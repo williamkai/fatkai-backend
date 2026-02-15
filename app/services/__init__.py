@@ -1,7 +1,7 @@
 from .auth_service import AuthService
+from .food_item_service import FoodItemService
 from .token_service import TokenService
 from .user_service import UserService
-from .food_item_service import FoodItemService
 
 __all__ = [
     "AuthService",

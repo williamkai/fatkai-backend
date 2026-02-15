@@ -1,13 +1,15 @@
 from __future__ import annotations
+
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ForeignKey, String, Text, Integer
+from sqlalchemy import ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.database.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
-    from .user import User
     from .file_resource import FileResource
+    from .user import User
 
 
 class Note(Base, TimestampMixin):
@@ -21,11 +23,11 @@ class Note(Base, TimestampMixin):
     content: Mapped[str] = mapped_column(Text, comment="內容")
     tags: Mapped[str | None] = mapped_column(String(255), comment="標籤(JSON或逗號分隔)")
 
-    user: Mapped["User"] = relationship("User")
+    user: Mapped[User] = relationship("User")
 
     # 關聯圖片 (Polymorphic Association)
     # 這裡的 primaryjoin 意思是：找出 FileResource 裡 resource_type='note' 且 resource_id=本筆記ID 的檔案
-    images: Mapped[list["FileResource"]] = relationship(
+    images: Mapped[list[FileResource]] = relationship(
         "FileResource",
         primaryjoin="and_(foreign(FileResource.resource_id)==Note.id, FileResource.resource_type=='note')",
         viewonly=True,

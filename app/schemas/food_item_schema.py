@@ -1,7 +1,5 @@
-from datetime import datetime
-from typing import Optional
 
-from pydantic import BaseModel, Field, ConfigDict, computed_field
+from pydantic import BaseModel, Field, computed_field, ConfigDict
 
 from app.schemas.base import AutoSchema
 
@@ -33,30 +31,35 @@ class FoodRead(AutoSchema):
     brand: str | None = None
     description: str | None = None
 
-    # 這裡我們把扁平的 Model 轉回巢狀結構 (方便前端顯示)
-    # Pydantic v2 可以用 @computed_field 或是 root_validator 做，
-    # 但最簡單是直接定義欄位，由 Repository 層或 ORM 轉換。
-    # 這裡我們為了效能，保持扁平讀取，前端如有需要再組裝，或者用下列 computed_field:
-
+    # 份量資訊
     serving_amount: float
     serving_unit: str
     total_servings: float
 
+    # 營養資訊 (基礎)
     calories: float
     protein: float
     fat: float
     carbohydrates: float
-    # ... 其他細項可視需求加入 ...
 
+    # 🔥 [補齊] 營養資訊 (詳細) - 這裡一定要補上，否則前端拿不到數據
+    saturated_fat: float | None = None
+    trans_fat: float | None = None
+    sugar: float | None = None
+    fiber: float | None = None
+    sodium: float | None = None
+
+    # 權限與來源
     is_public: bool
     user_id: int | None
     original_food_id: int | None
 
-    # 圖片支援
-    # images: list[FileResourceRead] = [] # 等之後 FileSchema 寫好再打開
+    # 圖片 (預留)
+    # images: list[FileResourceRead] = []
 
     @computed_field
     def display_title(self) -> str:
+        """前端顯示用的標題 (ex: 統一 牛肉麵)"""
         brand_str = f"{self.brand} " if self.brand else ""
         return f"{brand_str}{self.name}"
 
@@ -67,18 +70,16 @@ class FoodCreate(BaseModel):
     brand: str | None = Field(None, max_length=50)
     description: str | None = None
 
-    # 份量
     serving_amount: float = Field(1.0, gt=0)
     serving_unit: str = Field("g", max_length=20)
     total_servings: float = Field(1.0, gt=0)
 
-    # 營養 (必填)
     calories: float = Field(..., ge=0)
     protein: float = Field(..., ge=0)
     fat: float = Field(..., ge=0)
     carbohydrates: float = Field(..., ge=0)
 
-    # 營養 (選填)
+    # 選填營養素
     sodium: float | None = None
     sugar: float | None = None
     fiber: float | None = None
@@ -88,17 +89,22 @@ class FoodCreate(BaseModel):
 
 # --- [Update] 更新用的 Schema (全選填) ---
 class FoodUpdate(BaseModel):
-    name: str | None = None
-    brand: str | None = None
+    name: str | None = Field(None, max_length=100)
+    brand: str | None = Field(None, max_length=50)
     description: str | None = None
 
-    serving_amount: float | None = None
-    serving_unit: str | None = None
-    total_servings: float | None = None
+    serving_amount: float | None = Field(None, gt=0)
+    serving_unit: str | None = Field(None, max_length=20)
+    total_servings: float | None = Field(None, gt=0)
 
-    calories: float | None = None
-    protein: float | None = None
-    fat: float | None = None
-    carbohydrates: float | None = None
-    sodium: float | None = None
-    # ... 其他略 ...
+    calories: float | None = Field(None, ge=0)
+    protein: float | None = Field(None, ge=0)
+    fat: float | None = Field(None, ge=0)
+    carbohydrates: float | None = Field(None, ge=0)
+
+    # 🔥 [補齊] Update 也要確認有這些
+    sodium: float | None = Field(None, ge=0)
+    sugar: float | None = Field(None, ge=0)
+    fiber: float | None = Field(None, ge=0)
+    saturated_fat: float | None = Field(None, ge=0)
+    trans_fat: float | None = Field(None, ge=0)

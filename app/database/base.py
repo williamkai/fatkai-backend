@@ -2,7 +2,7 @@ import re
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Boolean, func
+from sqlalchemy import Boolean, DateTime, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 

@@ -1,4 +1,4 @@
-# app/schemas/base.py
+# app/schemas/base_doc.py
 
 from pydantic import BaseModel, ConfigDict
 

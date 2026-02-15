@@ -1,8 +1,10 @@
 from __future__ import annotations
+
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Float, ForeignKey, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.database.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
@@ -33,5 +35,5 @@ class WorkoutSet(Base, TimestampMixin):
     rpe: Mapped[float | None] = mapped_column(Float, comment="RPE")
     rest_seconds: Mapped[int | None] = mapped_column(Integer, comment="休息秒數")
 
-    session: Mapped["WorkoutSession"] = relationship("WorkoutSession", back_populates="sets")
-    exercise: Mapped["Exercise"] = relationship("Exercise", lazy="joined")
+    session: Mapped[WorkoutSession] = relationship("WorkoutSession", back_populates="sets")
+    exercise: Mapped[Exercise] = relationship("Exercise", lazy="joined")

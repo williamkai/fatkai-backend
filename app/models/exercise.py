@@ -1,14 +1,15 @@
 from __future__ import annotations
+
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database.base import Base, TimestampMixin, SoftDeleteMixin
+from app.database.base import Base, SoftDeleteMixin, TimestampMixin
 
 if TYPE_CHECKING:
-    from .user import User
     from .file_resource import FileResource
+    from .user import User
 
 class Exercise(Base, TimestampMixin, SoftDeleteMixin):
     __tablename__ = "exercises"
@@ -29,8 +30,8 @@ class Exercise(Base, TimestampMixin, SoftDeleteMixin):
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True, comment="建立者")
 
     # 關聯
-    creator: Mapped["User"] = relationship("User", foreign_keys=[user_id])
-    images: Mapped[list["FileResource"]] = relationship(
+    creator: Mapped[User] = relationship("User", foreign_keys=[user_id])
+    images: Mapped[list[FileResource]] = relationship(
         "FileResource",
         primaryjoin="and_(foreign(FileResource.resource_id)==Exercise.id, FileResource.resource_type=='exercise')",
         viewonly=True,  # 建議設為唯讀，新增刪除透過 Service 操作 Repository

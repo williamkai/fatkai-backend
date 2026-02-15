@@ -1,7 +1,10 @@
 from __future__ import annotations
+
 from typing import TYPE_CHECKING
-from sqlalchemy import Boolean, String, Text, Integer
+
+from sqlalchemy import Boolean, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.database.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
@@ -17,4 +20,4 @@ class SystemModule(Base, TimestampMixin):
     description: Mapped[str | None] = mapped_column(Text, comment="描述")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, comment="是否開放")
 
-    access_records: Mapped[list["UserModuleAccess"]] = relationship("UserModuleAccess", back_populates="module")
+    access_records: Mapped[list[UserModuleAccess]] = relationship("UserModuleAccess", back_populates="module")

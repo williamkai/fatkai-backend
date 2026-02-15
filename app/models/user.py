@@ -1,8 +1,9 @@
 from __future__ import annotations
+
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, ForeignKey, String, Integer
+from sqlalchemy import Boolean, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin
@@ -43,10 +44,10 @@ class User(Base, TimestampMixin):
     )
 
     # --- 系統關聯 (只保留這些) ---
-    role: Mapped["UserRole"] = relationship("UserRole", back_populates="users")
+    role: Mapped[UserRole] = relationship("UserRole", back_populates="users")
 
     # 個人資料 (一對一)
-    profile: Mapped["UserProfile"] = relationship(
+    profile: Mapped[UserProfile] = relationship(
         "UserProfile",
         back_populates="user",
         uselist=False,
@@ -54,7 +55,7 @@ class User(Base, TimestampMixin):
     )
 
     # 模組權限 (一對多)
-    module_access: Mapped[list["UserModuleAccess"]] = relationship(
+    module_access: Mapped[list[UserModuleAccess]] = relationship(
         "UserModuleAccess",
         back_populates="user",
         cascade="all, delete-orphan"

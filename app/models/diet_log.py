@@ -1,4 +1,5 @@
 from __future__ import annotations
+
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -8,8 +9,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
-    from .user import User
     from .food_item import FoodItem
+    from .user import User
 
 
 class DietLog(Base, TimestampMixin):
@@ -38,5 +39,5 @@ class DietLog(Base, TimestampMixin):
     logged_sodium: Mapped[float] = mapped_column(Float, default=0.0, comment="計算後鈉")
 
     # 關聯
-    user: Mapped["User"] = relationship("User")
-    food_item: Mapped["FoodItem"] = relationship("FoodItem")
+    user: Mapped[User] = relationship("User")
+    food_item: Mapped[FoodItem] = relationship("FoodItem")

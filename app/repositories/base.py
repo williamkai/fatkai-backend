@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from math import ceil
 from typing import Any, TypeVar
 
-from sqlalchemy import delete, func, select, update, Select
+from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.base import Base
@@ -23,8 +23,7 @@ class BaseRepository[ModelType: Base]:
 
     async def get_by_id(self, id: Any) -> ModelType | None:
         stmt = select(self.model).where(self.model.id == id)
-
-        # 🕵️‍♂️ 檢查是否有軟刪除欄位
+        # 🕵️‍♂️ 檢查軟刪除 (建議：如果你的 Model 都有這欄位，可以由 Base Model 繼承，這裡就不用 getattr)
         if hasattr(self.model, "is_deleted"):
             stmt = stmt.where(self.model.is_deleted.is_(False))
 
@@ -33,59 +32,27 @@ class BaseRepository[ModelType: Base]:
 
     async def get_by_uuid(self, uuid: str) -> ModelType | None:
         """
-        🔥 [優化] 通用 UUID 查詢
-        只要你的 Model 有 uuid 欄位，這個方法就會自動生效
+        🔥 [優化] 更安全的 UUID 查詢
+        優先查找 model 中定義的 uuid 欄位，避免硬編碼字串
         """
-        # 這裡用 getattr 避免靜態檢查報錯，或者你可以確保所有 Model 都有 uuid
-        # 優先檢查是否有名為 "uuid" 的欄位
-        if hasattr(self.model, "uuid"):
-            target_col = self.model.uuid
-        # 其次檢查是否有名為 "user_uuid" 的欄位 (針對 User 特化，或乾脆統一欄位名)
-        elif hasattr(self.model, "user_uuid"):
-            target_col = self.model.user_uuid
-        else:
-            return None  # 或拋出開發錯誤
+        # 1. 嘗試直接拿 'uuid' 欄位
+        target_col = getattr(self.model, "uuid", None)
+
+        # 2. 如果沒有，嘗試拿 'user_uuid' (針對 User 表的特例)
+        if target_col is None:
+            target_col = getattr(self.model, "user_uuid", None)
+
+        if target_col is None:
+            raise ValueError(f"Model {self.model.__name__} 沒有 uuid 或 user_uuid 欄位")
 
         stmt = select(self.model).where(target_col == uuid)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
     async def get_all(self, skip: int = 0, limit: int = 100) -> Sequence[ModelType]:
-        query = select(self.model).offset(skip).limit(limit)
-        result = await self.db.execute(query)
-        return result.scalars().all()
-
-    async def get_with_pagination_query(
-            self,
-            stmt: Select,
-            page: int = 1,
-            size: int = 20
-    ) -> dict[str, Any]:
-        """
-        [優化] 支援傳入複雜 SQLAlchemy Select 語句的分頁查詢
-        """
-        # 1. 計算總數 (Count)
-        # 用 subquery 包起來算 count 比較安全 (支援 group by 等複雜語句)
-        count_stmt = select(func.count()).select_from(stmt.subquery())
-        total_result = await self.db.execute(count_stmt)
-        total = total_result.scalar() or 0
-
-        # 2. 分頁
-        if size > 0:
-            stmt = stmt.offset((page - 1) * size).limit(size)
-
+        stmt = select(self.model).offset(skip).limit(limit)
         result = await self.db.execute(stmt)
-        items = result.scalars().all()
-
-        pages = ceil(total / size) if size > 0 else 0
-
-        return {
-            "items": items,
-            "total": total,
-            "page": page,
-            "size": size,
-            "pages": pages
-        }
+        return result.scalars().all()
 
     async def create(self, obj_in: dict[str, Any]) -> ModelType:
         db_obj = self.model(**obj_in)
@@ -95,21 +62,51 @@ class BaseRepository[ModelType: Base]:
         return db_obj
 
     async def update(self, id: Any, obj_in: dict[str, Any]) -> ModelType | None:
-        # 使用 execute(stmt) 方式更新
-        if not obj_in:  # Guard Clause: 如果沒有要更新的欄位，直接回傳當前物件
+        if not obj_in:
             return await self.get_by_id(id)
+
+        # 🔥 [優化] 使用 execution_options 確保更新後能拿回資料
+        # 注意：某些 DB (如 SQLite 舊版) 不支援 RETURNING，這寫法主要針對 Postgres/MySQL
         stmt = (
             update(self.model)
             .where(self.model.id == id)
             .values(**obj_in)
-            .returning(self.model)
+            .execution_options(synchronize_session="fetch")
         )
-        result = await self.db.execute(stmt)
+        await self.db.execute(stmt)
         await self.db.commit()
-        return result.scalars().first()
+
+        # 重新撈取以確保拿到最新的 (包含 trigger 或 default 值)
+        return await self.get_by_id(id)
 
     async def delete(self, id: Any) -> bool:
         stmt = delete(self.model).where(self.model.id == id)
         result = await self.db.execute(stmt)
         await self.db.commit()
         return result.rowcount > 0
+
+    async def get_with_pagination_query(
+            self,
+            stmt: Select,
+            page: int = 1,
+            size: int = 20
+    ) -> dict[str, Any]:
+        """保留你的分頁邏輯，這寫得不錯"""
+        count_stmt = select(func.count()).select_from(stmt.subquery())
+        total_result = await self.db.execute(count_stmt)
+        total = total_result.scalar() or 0
+
+        if size > 0:
+            stmt = stmt.offset((page - 1) * size).limit(size)
+
+        result = await self.db.execute(stmt)
+        items = result.scalars().all()
+        pages = ceil(total / size) if size > 0 else 0
+
+        return {
+            "items": items,
+            "total": total,
+            "page": page,
+            "size": size,
+            "pages": pages
+        }

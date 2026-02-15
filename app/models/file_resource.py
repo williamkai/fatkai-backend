@@ -1,12 +1,14 @@
 from __future__ import annotations
+
 from typing import TYPE_CHECKING
 
-from sqlalchemy import String, Integer, ForeignKey
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import ForeignKey, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column
+
 from app.database.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
-    from .note import Note
+    pass
 
 
 class FileResource(Base, TimestampMixin):

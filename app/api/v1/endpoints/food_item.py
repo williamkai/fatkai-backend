@@ -1,64 +1,95 @@
-from typing import Annotated
+# app/api/v1/endpoints/food_item.py
+from fastapi import APIRouter, Query
 
-from fastapi import APIRouter, Depends, Query, Path
+# 1. 引入共用依賴 (User)
+from app.api.dependencies import CurrentUser
 
-from app.api.dependencies import CurrentUser, get_food_item_service
-from app.schemas.food_item_schema import FoodRead, FoodCreate, FoodUpdate
-from app.schemas.response import ResponseSchema, PageResponseSchema
-from app.services.food_item_service import FoodItemService
+# 2. 引入組裝好的 Service 依賴 (直接用，不用再 Depends 了)
+from app.api.dependencies.services import FoodItemServiceDep
+
+# 3. 引入文檔
+from app.api.v1.docs import food_item_doc
+
+# 4. 引入 Schemas
+from app.schemas.food_item_schema import FoodCreate, FoodRead, FoodUpdate
+from app.schemas.response import PageResponseSchema, ResponseSchema
 
 router = APIRouter()
 
-# 定義 Service 依賴類型 (這樣下面參數比較短)
-FoodServiceDep = Annotated[FoodItemService, Depends(get_food_item_service)]
 
-@router.get("/", response_model=PageResponseSchema[FoodRead], summary="搜尋食物庫")
+@router.get(
+    "/",
+    response_model=PageResponseSchema[FoodRead],
+    summary=food_item_doc.SEARCH_SUMMARY,
+    description=food_item_doc.SEARCH_DESC,
+)
 async def search_foods(
-    service: FoodServiceDep,
+    service: FoodItemServiceDep,  # 👈 乾淨的依賴注入
     current_user: CurrentUser,
     keyword: str | None = Query(None, description="關鍵字搜尋"),
     scope: str = Query("smart", description="搜尋範圍: smart, mine, all"),
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
 ):
-    """
-    搜尋食物，支援 Smart Scope (自動過濾已 Fork 的公開食物)。
-    """
     result = await service.search_foods(current_user, keyword, scope, page, size)
     return ResponseSchema(data=result)
 
-@router.post("/", response_model=ResponseSchema[FoodRead], summary="建立新食物")
+
+@router.post(
+    "/",
+    response_model=ResponseSchema[FoodRead],
+    summary=food_item_doc.CREATE_SUMMARY,
+    description=food_item_doc.CREATE_DESC,
+)
 async def create_food(
-    service: FoodServiceDep,
+    service: FoodItemServiceDep,
     current_user: CurrentUser,
     data: FoodCreate,
 ):
     new_food = await service.create_food(current_user, data)
     return ResponseSchema(data=new_food)
 
-@router.get("/{food_id}", response_model=ResponseSchema[FoodRead], summary="取得單一食物詳情")
+
+@router.get(
+    "/{food_id}",
+    response_model=ResponseSchema[FoodRead],
+    summary=food_item_doc.GET_SUMMARY,
+    responses=food_item_doc.GET_RESPONSES,
+)
 async def get_food(
     food_id: int,
-    service: FoodServiceDep,
+    service: FoodItemServiceDep,
     current_user: CurrentUser,
 ):
     food = await service.get_food_by_id(food_id, current_user)
     return ResponseSchema(data=food)
 
-@router.patch("/{food_id}", response_model=ResponseSchema[FoodRead], summary="更新食物資訊")
+
+@router.patch(
+    "/{food_id}",
+    response_model=ResponseSchema[FoodRead],
+    summary=food_item_doc.UPDATE_SUMMARY,
+    responses=food_item_doc.UPDATE_RESPONSES,
+)
 async def update_food(
     food_id: int,
-    service: FoodServiceDep,
+    service: FoodItemServiceDep,
     current_user: CurrentUser,
     data: FoodUpdate,
 ):
     updated_food = await service.update_food(food_id, current_user, data)
     return ResponseSchema(data=updated_food)
 
-@router.delete("/{food_id}", response_model=ResponseSchema[bool], summary="刪除食物")
+
+@router.delete(
+    "/{food_id}",
+    response_model=ResponseSchema[bool],
+    summary=food_item_doc.DELETE_SUMMARY,
+    responses=food_item_doc.DELETE_RESPONSES,
+)
 async def delete_food(
     food_id: int,
-    service: FoodServiceDep,
+    service: FoodItemServiceDep,
     current_user: CurrentUser,
 ):
     result = await service.delete_food(food_id, current_user)

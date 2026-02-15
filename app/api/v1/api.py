@@ -4,8 +4,8 @@ from fastapi import APIRouter
 # 💡 [Template Note]: 當你新增一個功能模組 (如 User)，請在這裡匯入
 from app.api.v1.endpoints import (
     auth,
-    user,
     food_item,
+    user,
 )
 
 # 建立一個總管 Router

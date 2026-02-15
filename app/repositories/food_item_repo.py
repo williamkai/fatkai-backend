@@ -1,24 +1,21 @@
-from typing import Any, Sequence
-from math import ceil
+# app/repositories/food_item_repo.py
+from typing import Any
 
-from sqlalchemy import select, or_, and_, desc, asc, func
+from sqlalchemy import and_, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.food_item import FoodItem  # <--- Model 在這裡引入
+from app.models.food_item import FoodItem
 from app.repositories.base import BaseRepository
 
 
 class FoodItemRepository(BaseRepository[FoodItem]):
     def __init__(self, db: AsyncSession):
-        # 🔥 修改點：直接在這裡綁定 FoodItem Model
         super().__init__(model=FoodItem, db=db)
 
-    # ==========================
-    #  搜尋策略 (Smart Scope)
-    # ==========================
+    # ==========================\n    #  搜尋策略 (Smart Scope)\n    # ==========================
 
     def _filter_smart_scope(self, query, user_id: int):
-        """Smart Scope 過濾邏輯"""
+        """Smart Scope 過濾邏輯 (保留在 Repo，因為這是 SQL 組裝邏輯)"""
         forked_subquery = select(self.model.original_food_id).where(
             self.model.user_id == user_id,
             self.model.original_food_id.is_not(None)
@@ -63,11 +60,10 @@ class FoodItemRepository(BaseRepository[FoodItem]):
 
         return await self.get_with_pagination_query(stmt, page, size)
 
-    # ==========================
-    #  業務邏輯 (Fork & Check)
-    # ==========================
+    # ==========================\n    #  查詢輔助\n    # ==========================
 
     async def is_food_exists(self, name: str, brand: str | None, user_id: int) -> bool:
+        """檢查名稱與品牌是否重複"""
         stmt = select(self.model.id).where(
             self.model.name == name,
             self.model.user_id == user_id
@@ -80,56 +76,17 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         result = await self.db.execute(stmt)
         return result.scalars().first() is not None
 
-    async def get_my_fork_or_create(self, user_id: int, original_food: FoodItem) -> FoodItem:
-        # 1. 如果是自己的食物，直接回傳
-        if original_food.user_id == user_id:
-            return original_food
+    async def get_forked_item(self, user_id: int, original_food_id: int) -> FoodItem | None:
+        """
+        查詢是否已經 Fork 過該食物
 
-        # 2. 檢查是否已經 Fork 過 (避免重複 Fork)
+        注意：根據你的業務邏輯，如果使用者改了 Fork 後食物的名字，
+        這個查詢依然會因為 original_food_id 找到它，避免重複 Fork。
+        這是正確的 Snapshot 行為。
+        """
         stmt = select(self.model).where(
             self.model.user_id == user_id,
-            self.model.original_food_id == original_food.id
+            self.model.original_food_id == original_food_id
         )
         result = await self.db.execute(stmt)
-        existing_fork = result.scalars().first()
-
-        if existing_fork:
-            return existing_fork
-
-        # 3. 動態複製欄位 (Dynamic Copy)
-        # 定義不需要複製的系統欄位 & 關聯欄位
-        exclude_fields = {
-            "id",
-            "user_id",
-            "created_at",
-            "updated_at",
-            "original_food_id",
-            "is_public",
-            "last_editor_id",
-            "_sa_instance_state", # SQLAlchemy 的內部狀態
-            "creator", # 關聯物件
-            "last_editor", # 關聯物件
-            "images" # 關聯物件
-        }
-
-        # 從原始物件的 __dict__ 複製資料，並過濾掉上述欄位
-        food_data = {
-            k: v for k, v in original_food.__dict__.items()
-            if k not in exclude_fields and not k.startswith("_")
-        }
-
-        # 4. 覆蓋關鍵欄位 (Override)
-        food_data.update({
-            "user_id": user_id,
-            "last_editor_id": user_id,
-            "original_food_id": original_food.id,
-            "is_public": False  # Fork 出來的預設為私有
-        })
-
-        # 5. 建立新物件
-        new_fork = self.model(**food_data)
-
-        self.db.add(new_fork)
-        await self.db.commit()
-        await self.db.refresh(new_fork)
-        return new_fork
+        return result.scalars().first()

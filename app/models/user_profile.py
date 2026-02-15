@@ -1,8 +1,9 @@
 from __future__ import annotations
+
 from datetime import date
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Date, ForeignKey, String, Text, Integer
+from sqlalchemy import Date, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin
@@ -32,4 +33,4 @@ class UserProfile(Base, TimestampMixin):
     avatar_url: Mapped[str | None] = mapped_column(String(500), comment="大頭貼連結")
 
     # 關聯
-    user: Mapped["User"] = relationship("User", back_populates="profile")
+    user: Mapped[User] = relationship("User", back_populates="profile")
