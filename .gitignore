@@ -1,0 +1,31 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+
+# --- Virtual Env (重要) ---
+.venv/
+venv/
+env/
+
+# --- PyCharm / IDE (重要) ---
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# --- Environment Variables (絕對不能上傳) ---
+.env
+.env.local
+
+# --- Local database (如果有的話) ---
+*.sqlite3
+*.db
+
+# --- Logs ---
+*.log
+logs/
+
+# --- 給ai看的忽略 ---
+
+backend-context.json

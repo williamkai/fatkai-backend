@@ -1,0 +1,70 @@
+[project]
+name = "fastapi-clean-async"
+version = "0.1.0"
+description = "FastAPI Enterprise Template"
+# 🔥 [更新] 鎖定 Python 3.14 或更新版本
+requires-python = ">=3.14"
+dependencies = [
+    "asyncpg>=0.31.0",
+    "bcrypt>=5.0.0",
+    "email-validator>=2.3.0",
+    "fastapi>=0.128.7",
+    "loguru>=0.7.3",
+    "psycopg2-binary>=2.9.11",
+    "pydantic-settings>=2.12.0",
+    "pyjwt>=2.11.0",
+    "sentry-sdk>=2.52.0",
+    "sqlalchemy>=2.0.46",
+    "uvicorn[standard]>=0.40.0",
+]
+
+# 開發工具依賴
+[dependency-groups]
+dev = [
+    "ruff>=0.9.0",
+    "pytest>=8.0.0",
+    "alembic>=1.14.0",
+]
+
+# --- Ruff 設定 (取代 Flake8, Black, Isort) ---
+[tool.ruff]
+line-length = 120
+# 🔥 [更新] 告訴 Ruff 我們用的是 Python 3.14，它會允許新語法
+target-version = "py314"
+
+# 排除不需要檢查的目錄
+exclude = [
+    ".venv",
+    "dist"
+]
+
+[tool.ruff.lint]
+# 規則選擇 (參考你的模板並優化)：
+# E, W: 基本語法錯誤 (Pycodestyle)
+# F: 邏輯錯誤 (Pyflakes)
+# I: Import 排序 (Isort) -這很重要，保持引用整齊
+# N: 命名規範 (Pep8-naming)
+# UP: 自動升級語法 (Pyupgrade) - 會自動把舊寫法改成 Python 3.14 新寫法
+# B: 潛在 Bug (Flake8-bugbear)
+# SIM: 簡化代碼 (Flake8-simplify)
+# S: 安全性檢查 (Bandit) - 檢查密碼寫死等問題
+# PL: Pylint 規則 (部分) - 嚴格的代碼品質檢查
+select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "S", "PL"]
+
+ignore = [
+    "B008",    # ❌ 必須忽略！FastAPI 的 Depends() 需要這個寫法
+    "S101",    # ⚠️ 允許使用 assert (測試代碼常會用到，或者是讓 pytest 跑)
+    "PLR2004", # ℹ️ 允許 "Magic Value" (例如 if x > 5 的 5)，不然太嚴格
+]
+
+[tool.ruff.lint.per-file-ignores]
+# 針對特定檔案放寬標準
+"tests/*" = ["S101", "ARG001", "PLR2004"] # 測試檔允許 assert
+"__init__.py" = ["F401"] # init 檔允許 import 但不使用 (Barrel Pattern)
+"app/core/config.py" = ["S104", "S105"]
+"migrations/versions/*" = ["E501"]
+"app/schemas/auth_schema.py" = ["S105"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
