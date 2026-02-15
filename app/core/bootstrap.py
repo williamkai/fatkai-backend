@@ -1,12 +1,10 @@
 # app/core/bootstrap.py
 from loguru import logger
-
+from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.security import hash_password
-from app.database.session import AsyncSessionLocal
-from app.models.user import User
-from app.models.user_role import UserRole
-from app.repositories import UserRepository, UserRoleRepository
+from app.repositories.user_repo import UserRepository
+from app.repositories.user_role_repo import UserRoleRepository
 
 INITIAL_ROLES = [
     {
@@ -24,41 +22,42 @@ INITIAL_ROLES = [
 ]
 
 
-async def init_system_data() -> None:
+async def init_system_data(session: AsyncSession) -> None:
     """
-    [系統啟動初始化入口]
-    這裡負責呼叫各種初始化函式，避免汙染 factory.py
+    系統啟動時的初始化任務：
+    1. 建立預設角色 (Admin, User)
+    2. 建立超級管理員
     """
     logger.info("⚙️ Running System Bootstrap...")
 
-    async with AsyncSessionLocal() as session:
-        try:
-            # 1. 初始化角色
-            await _init_roles(session)
-            # 2. 初始化超級管理員
-            await _init_superuser(session)
+    # 🔥 [修正] 不要並用參數 session 和內部的 AsyncSessionLocal
+    # 直接使用參數傳進來的 session，讓生命週期由外部控制
+    try:
+        # 1. 初始化角色
+        await _init_roles(session)
+        # 2. 初始化超級管理員
+        await _init_superuser(session)
 
-            # 未來可以在這裡加更多：
-            # await _init_system_modules(session)
-
-        except Exception as e:
-            logger.error(f"❌ Bootstrap Failed: {e}")
-            # 視需求決定是否要 raise e 讓系統啟動失敗 (目前選擇僅紀錄 Log)
+    except Exception as e:
+        logger.error(f"❌ Bootstrap Failed: {e}")
+        # 視需求決定是否要 raise e
+        # raise e
 
 
-async def _init_roles(session):
-    repo = UserRoleRepository(UserRole, session)
+async def _init_roles(session: AsyncSession) -> None:
+    # 🔥 [修正] Repo 已經自己綁定 Model 了，這裡只要傳 session
+    repo = UserRoleRepository(session)
 
-    # 🔥 [優化] 用迴圈取代重複的 if 判斷
     for role_data in INITIAL_ROLES:
         if not await repo.get_by_name(role_data["name"]):
             logger.info(f"   ↳ Creating '{role_data['name']}' role...")
             await repo.create(role_data)
 
 
-async def _init_superuser(session):
-    user_repo = UserRepository(User, session)
-    role_repo = UserRoleRepository(UserRole, session)
+async def _init_superuser(session: AsyncSession) -> None:
+    # 🔥 [修正] Repo 已經自己綁定 Model 了，這裡只要傳 session
+    user_repo = UserRepository(session)
+    role_repo = UserRoleRepository(session)
 
     admin_email = settings.project.init_admin.email
 
@@ -78,7 +77,8 @@ async def _init_superuser(session):
     await user_repo.create({
         "username": settings.project.init_admin.username,
         "email": admin_email,
-        "hashed_password": hash_password(settings.project.init_admin.password),
+        # 這裡記得 key 是 password_hash，對應 User Model
+        "password_hash": hash_password(settings.project.init_admin.password),
         "is_active": True,
         "role_id": admin_role.id
     })

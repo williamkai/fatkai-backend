@@ -31,7 +31,7 @@ class UserService:
 
         # 4. 密碼加密與資料準備
         user_data = obj_in.model_dump()
-        user_data["hashed_password"] = hash_password(obj_in.password)
+        user_data["password_hash"] = hash_password(obj_in.password)
         user_data["role_id"] = role.id
 
         # 移除明文密碼，避免寫入 DB (雖然 Model 有定義 hashed_password，但乾淨一點比較好)

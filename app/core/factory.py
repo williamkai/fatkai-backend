@@ -13,7 +13,7 @@ from app.core.config import settings
 from app.core.exceptions.handler import register_exception_handlers
 from app.core.utils.banner import print_banner
 from app.core.utils.logger import setup_logging
-from app.database.session import check_db_connection, engine
+from app.database.session import AsyncSessionLocal, check_db_connection, engine
 
 
 def init_sentry() -> None:
@@ -29,9 +29,10 @@ def init_sentry() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    """
-    FastAPI 生命週期管理器
-    負責：啟動時連線 DB、初始化資料；關閉時斷開連線
+    """"
+    FastAPI 生命週期管理：
+    1. 啟動時：檢查資料庫連線 -> 初始化系統資料
+    2. 關閉時：關閉資料庫連線池
     """
     # --- [啟動階段 Startup] ---
     setup_logging()
@@ -44,8 +45,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     if await check_db_connection():
         logger.info("✅ Database connection successful!")
 
-        # 🔥 呼叫 Bootstrap 進行資料初始化 (建立預設 Admin 等)
-        await init_system_data()
+        # 🔥 [修正] 建立 Session 並傳入 init_system_data
+        async with AsyncSessionLocal() as session:
+            await init_system_data(session)
 
     else:
         logger.error("❌ Database connection FAILED! Please check your .env config.")

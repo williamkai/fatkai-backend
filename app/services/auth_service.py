@@ -8,14 +8,8 @@ from app.services.token_service import TokenService
 
 
 class AuthService:
-    def __init__(
-            self,
-            user_repo: UserRepository,
-            role_repo: UserRoleRepository,
-            token_service: TokenService
-    ):
+    def __init__(self, user_repo: UserRepository, token_service: TokenService):
         self.user_repo = user_repo
-        self.role_repo = role_repo
         self.token_service = token_service
 
     async def login(self, data: LoginRequest) -> Token:
@@ -26,7 +20,7 @@ class AuthService:
         user = await self.user_repo.get_by_username(data.username)
 
         # 🔥 [優化] 將 "找不到人" 或 "密碼錯" 合併處理，邏輯更像自然語言，且更安全
-        if not user or not verify_password(data.password, user.hashed_password):
+        if not user or not verify_password(data.password, user.password_hash):
             raise AuthenticationError(message="帳號或密碼錯誤")
 
         # 3. 檢查帳號狀態 (Guard Clause)
@@ -35,8 +29,8 @@ class AuthService:
 
         # 4. 發放 Token
         return Token(
-            access_token=self.token_service.create_access_token(subject=user.uuid),
-            refresh_token=self.token_service.create_refresh_token(subject=user.uuid),
+            access_token=self.token_service.create_access_token(subject=user.user_uuid),
+            refresh_token=self.token_service.create_refresh_token(subject=user.user_uuid),
             token_type="bearer"  # noqa: S106
         )
 

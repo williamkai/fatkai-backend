@@ -1,11 +1,15 @@
-# app/repositories/user_repo.py
-from sqlalchemy import select
+from typing import Optional, Tuple
 
-from app.models.user import User
+from sqlalchemy import select, desc, asc, or_
+
+from app.models.user import User  # <--- Model 在這裡引入
 from app.repositories.base import BaseRepository
 
 
 class UserRepository(BaseRepository[User]):
+    def __init__(self, db):
+        super().__init__(model=User, db=db)
+
     async def get_by_email(self, email: str) -> User | None:
         # 這裡我們使用 joinedload 預先載入 role，因為登入後通常會需要檢查角色
         # 但為了效能，單純登入驗證可以先不載入，等需要時再查。
@@ -19,7 +23,3 @@ class UserRepository(BaseRepository[User]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    async def get_by_uuid(self, uuid: str) -> User | None:
-        stmt = select(self.model).where(self.model.uuid == uuid)
-        result = await self.db.execute(stmt)
-        return result.scalars().first()

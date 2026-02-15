@@ -2,10 +2,30 @@ import re
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, func
+from sqlalchemy import DateTime, Boolean, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 
+# 1. 軟刪除模組 (Soft Delete)
+class SoftDeleteMixin:
+    is_deleted: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default="0",
+        comment="是否已刪除 (0:否, 1:是)"
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        comment="刪除時間"
+    )
+
+    def soft_delete(self):
+        """執行軟刪除"""
+        self.is_deleted = True
+        self.deleted_at = datetime.now()
+
+# 2. 時間戳模組
 class TimestampMixin:
     """
     [通用 Mixin] 自動處理建立與更新時間
@@ -13,18 +33,20 @@ class TimestampMixin:
     """
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False, comment="建立時間 (UTC)"
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+        comment="建立時間"
     )
-
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
         onupdate=func.now(),
         nullable=False,
-        comment="最後更新時間 (UTC)",
+        comment="最後更新時間",
     )
 
-
+# 3. ORM 基底
 class Base(DeclarativeBase):
     """
     [ORM 基底] 所有 Model 都要繼承它
@@ -41,13 +63,8 @@ class Base(DeclarativeBase):
     @declared_attr
     @classmethod
     def __tablename__(cls) -> str:
-        # 取得類別名稱，例如 "UserORM" 或 "DietLog"
+        # 自動將 ClassName 轉為 snake_case (例如 UserLog -> user_logs)
         name = cls.__name__
-
-        # 1. 移除 ORM 後綴 (如果有的話)，讓表名回歸業務名稱
-        if name.endswith("ORM"):
-            name = name[:-3]
-
-        # 2. 將大寫字母前加上底線並轉小寫 (CamelCase to snake_case)
-        # 例如 DietLog -> diet_log
-        return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+        # 簡單的正則轉換：大寫轉小寫並加底線
+        name = re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+        return name + "s"  # 自動加 s

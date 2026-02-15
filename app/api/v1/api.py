@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from app.api.v1.endpoints import (
     auth,
     user,
+    food_item,
 )
 
 # 建立一個總管 Router
@@ -19,3 +20,4 @@ api_router = APIRouter()
 
 api_router.include_router(auth.router, prefix="/auth", tags=["Auth"])
 api_router.include_router(user.router, prefix="/users", tags=["Users"]) # 👈 確保這行存在
+api_router.include_router(food_item.router, prefix="/foods", tags=["Foods"]) # 👈 新增註冊

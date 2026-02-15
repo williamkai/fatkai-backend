@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from math import ceil
 from typing import Any, TypeVar
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, update, Select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.base import Base
@@ -22,9 +22,13 @@ class BaseRepository[ModelType: Base]:
         self.db = db
 
     async def get_by_id(self, id: Any) -> ModelType | None:
-        """透過 Primary Key (ID) 查詢"""
-        query = select(self.model).where(self.model.id == id)
-        result = await self.db.execute(query)
+        stmt = select(self.model).where(self.model.id == id)
+
+        # 🕵️‍♂️ 檢查是否有軟刪除欄位
+        if hasattr(self.model, "is_deleted"):
+            stmt = stmt.where(self.model.is_deleted.is_(False))
+
+        result = await self.db.execute(stmt)
         return result.scalars().first()
 
     async def get_by_uuid(self, uuid: str) -> ModelType | None:
@@ -33,11 +37,17 @@ class BaseRepository[ModelType: Base]:
         只要你的 Model 有 uuid 欄位，這個方法就會自動生效
         """
         # 這裡用 getattr 避免靜態檢查報錯，或者你可以確保所有 Model 都有 uuid
-        if not hasattr(self.model, "uuid"):
-            return None
+        # 優先檢查是否有名為 "uuid" 的欄位
+        if hasattr(self.model, "uuid"):
+            target_col = self.model.uuid
+        # 其次檢查是否有名為 "user_uuid" 的欄位 (針對 User 特化，或乾脆統一欄位名)
+        elif hasattr(self.model, "user_uuid"):
+            target_col = self.model.user_uuid
+        else:
+            return None  # 或拋出開發錯誤
 
-        query = select(self.model).where(self.model.uuid == uuid)
-        result = await self.db.execute(query)
+        stmt = select(self.model).where(target_col == uuid)
+        result = await self.db.execute(stmt)
         return result.scalars().first()
 
     async def get_all(self, skip: int = 0, limit: int = 100) -> Sequence[ModelType]:
@@ -45,40 +55,30 @@ class BaseRepository[ModelType: Base]:
         result = await self.db.execute(query)
         return result.scalars().all()
 
-    async def get_with_pagination(
+    async def get_with_pagination_query(
             self,
+            stmt: Select,
             page: int = 1,
-            size: int = 20,
-            **filters  # 讓你傳入過濾條件
+            size: int = 20
     ) -> dict[str, Any]:
         """
-        通用分頁查詢，回傳符合 PageData 結構的字典
+        [優化] 支援傳入複雜 SQLAlchemy Select 語句的分頁查詢
         """
-        # 1. 建構基礎查詢
-        query = select(self.model)
-
-        # 簡單過濾 (例如: is_active=True)
-        for key, value in filters.items():
-            if hasattr(self.model, key) and value is not None:
-                query = query.where(getattr(self.model, key) == value)
-
-        # 2. 計算總筆數 (Count) - 使用 func.count()
-        # 這是 SQLAlchemy 2.0 的標準寫法，不能用 query.count()
-        count_query = select(func.count()).select_from(query.subquery())
-        total_result = await self.db.execute(count_query)
+        # 1. 計算總數 (Count)
+        # 用 subquery 包起來算 count 比較安全 (支援 group by 等複雜語句)
+        count_stmt = select(func.count()).select_from(stmt.subquery())
+        total_result = await self.db.execute(count_stmt)
         total = total_result.scalar() or 0
 
-        # 3. 查詢該頁資料
+        # 2. 分頁
         if size > 0:
-            query = query.offset((page - 1) * size).limit(size)
+            stmt = stmt.offset((page - 1) * size).limit(size)
 
-        result = await self.db.execute(query)
+        result = await self.db.execute(stmt)
         items = result.scalars().all()
 
-        # 4. 計算總頁數
         pages = ceil(total / size) if size > 0 else 0
 
-        # 回傳字典，這可以直接餵給 Schema
         return {
             "items": items,
             "total": total,
