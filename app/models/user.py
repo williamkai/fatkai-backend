@@ -16,9 +16,12 @@ if TYPE_CHECKING:
 
 class User(Base, TimestampMixin):
     __tablename__ = "users"
-    __table_args__ = ({"comment": "使用者帳號主表 (僅存核心登入資訊)"},)
+    __table_args__ = ({"comment": "使用者帳號主表 (核心登入與權限)"},)
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # =========================
+    # 主鍵與識別
+    # =========================
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, nullable=False, comment="主鍵ID")
 
     user_uuid: Mapped[str] = mapped_column(
         String(36),
@@ -26,37 +29,45 @@ class User(Base, TimestampMixin):
         index=True,
         default=lambda: str(uuid.uuid4()),
         nullable=False,
-        comment="公開的唯一識別碼 (UUID)"
+        comment="公開唯一識別碼 (UUID)"
     )
 
+    # =========================
+    # 登入資訊
+    # =========================
     email: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False, comment="電子信箱")
-    username: Mapped[str | None] = mapped_column(String(50), unique=True, index=True, comment="登入帳號")
-    password_hash: Mapped[str | None] = mapped_column(String(255), comment="密碼雜湊")
+    username: Mapped[str | None] = mapped_column(String(50), unique=True, index=True, nullable=True,
+                                                 comment="使用者帳號 (可選)")
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="密碼雜湊 (第三方登入可為空)")
 
-    is_active: Mapped[bool] = mapped_column(
-        Boolean, default=True, comment="帳號啟用狀態 (0:停用, 1:啟用)"
-    )
+    # =========================
+    # 狀態與權限
+    # =========================
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, comment="帳號狀態 (啟用/停用)")
 
     role_id: Mapped[int] = mapped_column(
         ForeignKey("user_roles.id", ondelete="RESTRICT"),
-        default=1,  # 假設 1 是 User
+        index=True,
+        nullable=False,
         comment="所屬角色ID"
     )
 
-    # --- 系統關聯 (只保留這些) ---
-    role: Mapped[UserRole] = relationship("UserRole", back_populates="users")
+    # =========================
+    # Relationships
+    # =========================
+    role: Mapped[UserRole] = relationship("UserRole", back_populates="users", lazy="joined")
 
-    # 個人資料 (一對一)
     profile: Mapped[UserProfile] = relationship(
         "UserProfile",
         back_populates="user",
         uselist=False,
-        cascade="all, delete-orphan"
+        cascade="all, delete-orphan",
+        lazy="selectin"
     )
 
-    # 模組權限 (一對多)
     module_access: Mapped[list[UserModuleAccess]] = relationship(
         "UserModuleAccess",
         back_populates="user",
-        cascade="all, delete-orphan"
+        cascade="all, delete-orphan",
+        lazy="selectin"
     )

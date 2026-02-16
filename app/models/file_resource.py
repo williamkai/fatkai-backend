@@ -13,15 +13,31 @@ if TYPE_CHECKING:
 
 class FileResource(Base, TimestampMixin):
     __tablename__ = "file_resources"
-    __table_args__ = ({"comment": "統一檔案資源表"},)
+    __table_args__ = ({"comment": "統一檔案資源表 (圖片/文件)"},)
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True, nullable=False)
+    # =========================
+    # 主鍵與擁有者
+    # =========================
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, nullable=False, comment="主鍵ID")
 
-    url: Mapped[str] = mapped_column(String(500), nullable=False, comment="檔案連結")
-    filename: Mapped[str] = mapped_column(String(255), comment="原始檔名")
-    file_type: Mapped[str] = mapped_column(String(50), comment="MIME Type")
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+        comment="上傳者ID"
+    )
 
-    # --- 關鍵：只留這兩欄，不寫 relationship ---
-    resource_type: Mapped[str] = mapped_column(String(50), index=True, comment="關聯類型")
-    resource_id: Mapped[int] = mapped_column(Integer, index=True, comment="關聯ID")
+    # =========================
+    # 檔案資訊
+    # =========================
+    url: Mapped[str] = mapped_column(String(500), nullable=False, comment="檔案連結 (S3/Local Path)")
+    filename: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="原始檔名")
+    file_type: Mapped[str | None] = mapped_column(String(50), nullable=True, comment="MIME Type (如: image/jpeg)")
+
+    # =========================
+    # 多型關聯 (Polymorphic Association)
+    # 用於連結不同實體 (Food, Exercise, Note)
+    # =========================
+    resource_type: Mapped[str] = mapped_column(String(50), index=True, nullable=False,
+                                               comment="關聯類型 (如: food, note, exercise)")
+    resource_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False, comment="關聯ID")

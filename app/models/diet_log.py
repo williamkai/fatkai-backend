@@ -15,29 +15,56 @@ if TYPE_CHECKING:
 
 class DietLog(Base, TimestampMixin):
     __tablename__ = "diet_logs"
-    __table_args__ = ({"comment": "飲食紀錄 (快照模式)"},)
+    __table_args__ = ({"comment": "飲食紀錄表 (快照模式)"},)
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True, nullable=False)
+    # =========================
+    # 主鍵與外鍵
+    # =========================
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, nullable=False, comment="主鍵ID")
 
-    # 原始食物 (設為 SET NULL，因為如果食物被(軟)刪除，紀錄還在)
-    food_item_id: Mapped[int | None] = mapped_column(ForeignKey("food_items.id", ondelete="SET NULL"))
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+        comment="使用者ID"
+    )
+    food_item_id: Mapped[int | None] = mapped_column(
+        ForeignKey("food_items.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+        comment="原始食物ID (若原始食物刪除則為NULL)"
+    )
 
-    meal_type: Mapped[int] = mapped_column(Integer, comment="餐別")
-    serving_count: Mapped[float] = mapped_column(Float, default=1.0, comment="份數")
-    record_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, comment="紀錄時間")
+    # =========================
+    # 紀錄情境 (Context)
+    # =========================
+    meal_type: Mapped[int] = mapped_column(
+        Integer,
+        index=True,
+        nullable=False,
+        comment="時段 (1:早餐, 2:午餐, 3:晚餐, 4:點心)"
+    )
+    record_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False, comment="飲食時間點")
+    serving_count: Mapped[float] = mapped_column(Float, default=1.0, nullable=False, comment="攝取份數")
 
-    # --- 快照 (Snapshot) ---
-    snapshot_food_name: Mapped[str] = mapped_column(String(100), comment="快照:名稱")
-    snapshot_brand: Mapped[str | None] = mapped_column(String(50), comment="快照:品牌")
-    snapshot_unit: Mapped[str | None] = mapped_column(String(20), comment="快照:單位")
+    # =========================
+    # 快照資料 (Snapshot)
+    # =========================
+    snapshot_food_name: Mapped[str] = mapped_column(String(100), nullable=False, comment="快照:食物名稱")
+    snapshot_brand: Mapped[str | None] = mapped_column(String(50), nullable=True, comment="快照:品牌")
+    snapshot_unit: Mapped[str | None] = mapped_column(String(20), nullable=True, comment="快照:單位")
 
-    logged_calories: Mapped[float] = mapped_column(Float, default=0.0, comment="計算後熱量")
-    logged_protein: Mapped[float] = mapped_column(Float, default=0.0, comment="計算後蛋白質")
-    logged_fat: Mapped[float] = mapped_column(Float, default=0.0, comment="計算後脂肪")
-    logged_carbs: Mapped[float] = mapped_column(Float, default=0.0, comment="計算後碳水")
-    logged_sodium: Mapped[float] = mapped_column(Float, default=0.0, comment="計算後鈉")
+    # =========================
+    # 計算後總值 (Calculated)
+    # =========================
+    logged_calories: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="總熱量 (kcal)")
+    logged_protein: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="總蛋白質 (g)")
+    logged_fat: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="總脂肪 (g)")
+    logged_carbs: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="總碳水 (g)")
+    logged_sodium: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="總鈉 (mg)")
 
-    # 關聯
-    user: Mapped[User] = relationship("User")
-    food_item: Mapped[FoodItem] = relationship("FoodItem")
+    # =========================
+    # Relationships
+    # =========================
+    user: Mapped[User] = relationship("User", lazy="joined")
+    food_item: Mapped[FoodItem] = relationship("FoodItem", lazy="joined")

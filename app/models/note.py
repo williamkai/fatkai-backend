@@ -14,19 +14,33 @@ if TYPE_CHECKING:
 
 class Note(Base, TimestampMixin):
     __tablename__ = "notes"
-    __table_args__ = ({"comment": "筆記表"},)
+    __table_args__ = ({"comment": "個人筆記表"},)
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True, nullable=False)
+    # =========================
+    # 主鍵與擁有者
+    # =========================
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, nullable=False, comment="主鍵ID")
 
-    title: Mapped[str] = mapped_column(String(200), comment="標題")
-    content: Mapped[str] = mapped_column(Text, comment="內容")
-    tags: Mapped[str | None] = mapped_column(String(255), comment="標籤(JSON或逗號分隔)")
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+        comment="使用者ID"
+    )
 
-    user: Mapped[User] = relationship("User")
+    # =========================
+    # 筆記內容
+    # =========================
+    title: Mapped[str] = mapped_column(String(200), nullable=False, comment="標題")
+    content: Mapped[str] = mapped_column(Text, nullable=False, comment="內容")
+    tags: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="標籤 (JSON或逗號分隔)")
 
-    # 關聯圖片 (Polymorphic Association)
-    # 這裡的 primaryjoin 意思是：找出 FileResource 裡 resource_type='note' 且 resource_id=本筆記ID 的檔案
+    # =========================
+    # Relationships
+    # =========================
+    user: Mapped[User] = relationship("User", lazy="joined")
+
+    # 關聯圖片 (Polymorphic: 找出 resource_type='note' 且 resource_id=本筆記ID 的檔案)
     images: Mapped[list[FileResource]] = relationship(
         "FileResource",
         primaryjoin="and_(foreign(FileResource.resource_id)==Note.id, FileResource.resource_type=='note')",
