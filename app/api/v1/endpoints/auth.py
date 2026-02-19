@@ -5,7 +5,7 @@ from fastapi import APIRouter
 
 from app.api.dependencies import CurrentUser
 from app.api.v1.docs import auth_doc
-from app.schemas.auth_schema import LoginRequest, Token
+from app.schemas.auth_schema import LoginRequest, Token, RefreshTokenInput
 from app.schemas.response import ResponseSchema
 from app.schemas.user_schema import UserRead
 from app.api.dependencies.services import AuthServiceDep
@@ -35,3 +35,18 @@ async def get_me(
         current_user: CurrentUser
 ):
     return ResponseSchema(data=current_user)
+
+
+@router.post(
+    "/refresh",
+    response_model=ResponseSchema[Token],
+    summary=auth_doc.REFRESH_SUMMARY,
+    description=auth_doc.REFRESH_DESC,
+    responses=auth_doc.REFRESH_RESPONSES,
+)
+async def refresh_token(
+    data: RefreshTokenInput,
+    service: AuthServiceDep
+):
+    token_data = await service.refresh_token(data)
+    return ResponseSchema(data=token_data)

@@ -1,7 +1,7 @@
 # app/api/dependencies/__init__.py
 
 # 1. 導出最常用的 User 物件
-from .auth import CurrentUser, TokenDep
+from .auth import CurrentUser, CurrentSuperUser, TokenDep
 
 # 2. 導出所有的 Service 依賴 (API 主要用的東西)
 from .services import (

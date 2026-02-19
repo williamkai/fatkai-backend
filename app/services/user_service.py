@@ -1,9 +1,10 @@
 # app/services/user_service.py
+from typing import Any
 from app.core.exceptions.types import ConflictError, NotFoundError
 from app.core.security import hash_password
 from app.models.user import User
 from app.repositories import UserRepository, UserRoleRepository
-from app.schemas.user_schema import UserCreate
+from app.schemas.user_schema import UserCreate, UserUpdateAdmin
 
 
 class UserService:
@@ -45,3 +46,18 @@ class UserService:
 
         # 5. 寫入資料庫 (IO -> async)
         return await self.user_repo.create(user_data)
+
+    async def get_users(self, page: int, size: int) -> dict[str, Any]:
+        """[Admin] 取得所有使用者列表"""
+        # 🔥 修改處：直接呼叫 Repo 方法，不處理 SQL
+        return await self.user_repo.get_all_users(page, size)
+
+    async def update_user_status(self, user_id: int, obj_in: UserUpdateAdmin) -> User:
+        """[Admin] 修改使用者狀態"""
+        user = await self.user_repo.get_by_id(user_id)
+        if not user:
+            raise NotFoundError(message="使用者不存在")
+
+        # 這裡的邏輯沒變，Repo.update 已經封裝好了
+        update_data = obj_in.model_dump(exclude_unset=True)
+        return await self.user_repo.update(user_id, update_data)

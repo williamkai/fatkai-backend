@@ -3,7 +3,7 @@ from app.core.exceptions.types import AuthenticationError
 from app.core.security import verify_password
 from app.models import User
 from app.repositories import UserRepository
-from app.schemas.auth_schema import LoginRequest, Token
+from app.schemas.auth_schema import LoginRequest, Token, RefreshTokenInput
 from app.services.token_service import TokenService
 
 
@@ -59,3 +59,27 @@ class AuthService:
             raise AuthenticationError(message="帳號已被停用")
 
         return user
+
+    async def refresh_token(self, data: RefreshTokenInput) -> Token:
+        """
+        憑證換發 (Refresh Token Rotation)
+        """
+        # 1. 驗證 Refresh Token (CPU -> sync)
+        # 如果過期或無效，這裡會直接拋出 Exception
+        user_uuid = self.token_service.verify_refresh_token(data.refresh_token)
+
+        # 2. 確認用戶狀態 (IO -> async)
+        # 即使 Token 有效，也要確認人還在且帳號沒被鎖
+        user = await self.user_repo.get_by_uuid(user_uuid)
+        if not user:
+            raise AuthenticationError(message="用戶不存在")
+
+        if not user.is_active:
+            raise AuthenticationError(message="帳號已被停用")
+
+        # 3. 發放全新的一組 Token (Access + Refresh)
+        return Token(
+            access_token=self.token_service.create_access_token(user_uuid),
+            refresh_token=self.token_service.create_refresh_token(user_uuid),
+            token_type="bearer"
+        )

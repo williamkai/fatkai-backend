@@ -37,3 +37,20 @@ ME_DESC = """
 
 # 這裡可以直接組合多個標準錯誤
 ME_RESPONSES = AUTH_ERROR_401
+
+
+# app/api/v1/docs/auth_doc.py
+
+# ... (保留 LOGIN, ME 相關)
+
+REFRESH_SUMMARY = "[公開] 換發憑證"
+REFRESH_DESC = """
+## 功能說明
+使用有效的 **Refresh Token** 來換取新的 Access Token 與 Refresh Token。
+這用於當 Access Token 過期時，在背景自動延長使用者登入狀態。
+
+## 注意事項
+- 必須在 Refresh Token 過期前使用。
+- 若 Refresh Token 也過期，則必須重新登入。
+"""
+REFRESH_RESPONSES = AUTH_ERROR_401 # 共用 401 錯誤
