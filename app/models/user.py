@@ -71,3 +71,7 @@ class User(Base, TimestampMixin):
         cascade="all, delete-orphan",
         lazy="selectin"
     )
+
+    @property
+    def role_name(self) -> str:
+        return self.role.name if self.role else "unknown"

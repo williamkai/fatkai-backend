@@ -48,3 +48,23 @@ class UserModuleAccess(Base, TimestampMixin):
     # =========================
     user: Mapped[User] = relationship("User", back_populates="module_access", lazy="joined")
     module: Mapped[SystemModule] = relationship("SystemModule", back_populates="access_records", lazy="joined")
+
+    # =========================
+    # Helper Properties (Flatten)
+    # =========================
+    @property
+    def module_code(self) -> str:
+        return self.module.code if self.module else "unknown"
+
+    @property
+    def module_name(self) -> str:
+        return self.module.name if self.module else "unknown"
+
+    # 🔥 [新增] 讓 Schema 可以直接讀取使用者資訊
+    @property
+    def username(self) -> str:
+        return self.user.username if self.user else "unknown"
+
+    @property
+    def email(self) -> str:
+        return self.user.email if self.user else "unknown"

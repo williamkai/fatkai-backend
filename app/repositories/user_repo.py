@@ -1,7 +1,8 @@
 # app/repositories/user_repo.py
 from typing import Any
-from sqlalchemy import select, desc
-from sqlalchemy.orm import joinedload # 👈 引入這個
+
+from sqlalchemy import desc, select
+from sqlalchemy.orm import joinedload  # 👈 引入這個
 
 from app.models.user import User
 from app.repositories.base import BaseRepository
@@ -16,7 +17,7 @@ class UserRepository(BaseRepository[User]):
         # 這樣你的 Service 層讀取 user.role 時就不會產生額外的 SQL
         stmt = (
             select(self.model)
-            .options(joinedload(self.model.role)) 
+            .options(joinedload(self.model.role))
             .where(self.model.email == email)
         )
         result = await self.db.execute(stmt)

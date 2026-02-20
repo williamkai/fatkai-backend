@@ -3,6 +3,7 @@ from fastapi import APIRouter
 # 引入你的 Endpoints
 # 💡 [Template Note]: 當你新增一個功能模組 (如 User)，請在這裡匯入
 from app.api.v1.endpoints import (
+    admin,
     auth,
     food_item,
     user,
@@ -21,3 +22,4 @@ api_router = APIRouter()
 api_router.include_router(auth.router, prefix="/auth", tags=["Auth"])
 api_router.include_router(user.router, prefix="/users", tags=["Users"]) # 👈 確保這行存在
 api_router.include_router(food_item.router, prefix="/foods", tags=["Foods"]) # 👈 新增註冊
+api_router.include_router(admin.router, prefix="/admin", tags=["Admin"])

@@ -1,21 +1,20 @@
 # app/api/v1/endpoints/food_item.py
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
 # 1. 引入共用依賴 (User)
-from app.api.dependencies import CurrentUser
+from app.api.dependencies import CurrentUser, FoodItemServiceDep
+from app.api.dependencies.permissions import require_module
 
-# 2. 引入組裝好的 Service 依賴 (直接用，不用再 Depends 了)
-from app.api.dependencies.services import FoodItemServiceDep
-
-# 3. 引入文檔
+# 2. 引入文檔
 from app.api.v1.docs import food_item_doc
 
-# 4. 引入 Schemas
+# 3. 引入 Schemas
 from app.schemas.food_item_schema import FoodCreate, FoodRead, FoodUpdate
 from app.schemas.response import PageResponseSchema, ResponseSchema
 
-router = APIRouter()
-
+router = APIRouter(
+    dependencies=[Depends(require_module("diet"))]
+)
 
 @router.get(
     "/",
@@ -27,9 +26,9 @@ async def search_foods(
     service: FoodItemServiceDep,  # 👈 乾淨的依賴注入
     current_user: CurrentUser,
     keyword: str | None = Query(None, description="關鍵字搜尋"),
-    scope: str = Query("smart", description="搜尋範圍: smart, mine, all"),
-    page: int = Query(1, ge=1),
-    size: int = Query(20, ge=1, le=100),
+    scope: str = Query("smart", description="搜尋範圍: smart (智慧), mine (我的), all (全部公開)"),
+    page: int = Query(1, ge=1, description="頁碼"),
+    size: int = Query(20, ge=1, le=100, description="每頁筆數"),
 ):
     result = await service.search_foods(current_user, keyword, scope, page, size)
     return ResponseSchema(data=result)
@@ -49,7 +48,6 @@ async def create_food(
     new_food = await service.create_food(current_user, data)
     return ResponseSchema(data=new_food)
 
-
 @router.get(
     "/{food_id}",
     response_model=ResponseSchema[FoodRead],
@@ -63,7 +61,6 @@ async def get_food(
 ):
     food = await service.get_food_by_id(food_id, current_user)
     return ResponseSchema(data=food)
-
 
 @router.patch(
     "/{food_id}",
@@ -79,7 +76,6 @@ async def update_food(
 ):
     updated_food = await service.update_food(food_id, current_user, data)
     return ResponseSchema(data=updated_food)
-
 
 @router.delete(
     "/{food_id}",

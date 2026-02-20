@@ -1,9 +1,5 @@
 # app/api/v1/docs/user_doc.py
-from app.api.v1.docs.base_doc import (
-    make_error_response,
-    PERMISSION_ERROR_403,
-    NOT_FOUND_ERROR_404
-)
+from app.api.v1.docs.base_doc import NOT_FOUND_ERROR_404, PERMISSION_ERROR_403, make_error_response
 
 # ==========================================
 #  Register API (公開)

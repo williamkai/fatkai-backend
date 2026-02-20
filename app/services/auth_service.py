@@ -3,7 +3,7 @@ from app.core.exceptions.types import AuthenticationError
 from app.core.security import verify_password
 from app.models import User
 from app.repositories import UserRepository
-from app.schemas.auth_schema import LoginRequest, Token, RefreshTokenInput
+from app.schemas.auth_schema import LoginRequest, RefreshTokenInput, Token
 from app.services.token_service import TokenService
 
 
@@ -38,7 +38,8 @@ class AuthService:
         return Token(
             access_token=self.token_service.create_access_token(sub),
             refresh_token=self.token_service.create_refresh_token(sub),
-            token_type="bearer"
+            token_type="bearer",
+            user=user
         )
 
     async def get_current_user(self, token: str) -> User:
@@ -81,5 +82,6 @@ class AuthService:
         return Token(
             access_token=self.token_service.create_access_token(user_uuid),
             refresh_token=self.token_service.create_refresh_token(user_uuid),
-            token_type="bearer"
+            token_type="bearer",
+            user=user
         )

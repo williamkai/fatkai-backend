@@ -1,16 +1,13 @@
 # app/api/v1/endpoints/user.py
 from fastapi import APIRouter, Query
 
-from app.schemas.response import ResponseSchema, PageResponseSchema
-from app.schemas.user_schema import UserCreate, UserRead, UserUpdateAdmin
 # 👇 引用整理好的依賴
-from app.api.dependencies import (
-    UserServiceDep,
-    CurrentSuperUser
-)
+from app.api.dependencies import CurrentSuperUser, UserServiceDep
+
 # 👇 引用整理好的文件
 from app.api.v1.docs import user_doc
-
+from app.schemas.response import PageResponseSchema, ResponseSchema
+from app.schemas.user_schema import UserCreate, UserRead, UserUpdateAdmin
 
 router = APIRouter()
 
@@ -34,7 +31,7 @@ async def register(
     response_model=PageResponseSchema[UserRead],
     summary=user_doc.GET_USERS_SUMMARY,
     description=user_doc.GET_USERS_DESC,
-    responses=user_doc.GET_USERS_RESPONSES,  # 🔥 記得加上這個，Swagger 才會顯示 403 錯誤
+    responses=user_doc.GET_USERS_RESPONSES,
 )
 async def get_users(
     service: UserServiceDep,
@@ -51,7 +48,7 @@ async def get_users(
     response_model=ResponseSchema[UserRead],
     summary=user_doc.UPDATE_STATUS_SUMMARY,
     description=user_doc.UPDATE_STATUS_DESC,
-    responses=user_doc.UPDATE_STATUS_RESPONSES, # 🔥 記得加上這個
+    responses=user_doc.UPDATE_STATUS_RESPONSES,
 )
 async def update_user_status(
     user_id: int,

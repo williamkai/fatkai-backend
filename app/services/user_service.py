@@ -1,5 +1,6 @@
 # app/services/user_service.py
 from typing import Any
+
 from app.core.exceptions.types import ConflictError, NotFoundError
 from app.core.security import hash_password
 from app.models.user import User

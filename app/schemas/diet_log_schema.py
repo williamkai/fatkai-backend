@@ -3,104 +3,91 @@ from datetime import date, datetime
 
 from pydantic import Field, computed_field
 
-from app.models.diet_log import DietLog  # 僅用於 type hinting 或屬性參考
 from app.schemas.base import AutoSchema
 
-
-# ==========================================
-#  共用組件 (Composition)
-# ==========================================
-class DietNutrients(AutoSchema):
-    """[Inner] 營養素攝取細節"""
-    calories: float = Field(..., description="攝取總熱量 (kcal)")
-    protein: float = Field(..., description="攝取總蛋白質 (g)")
-    fat: float = Field(..., description="攝取總脂肪 (g)")
-    carbohydrates: float = Field(..., description="攝取總碳水 (g)")
-    sodium: float = Field(..., description="攝取總鈉 (mg)")
-
-
-class DietRecordInfo(AutoSchema):
-    """[Inner] 紀錄快照詳情"""
-    snapshot_food_name: str = Field(..., description="食物名稱 (快照)")
-    snapshot_brand: str | None = Field(None, description="品牌 (快照)")
-    snapshot_unit: str | None = Field(None, description="單位 (快照)")
-
-    # 這裡我們可以用 flatten 的方式，或者維持巢狀，視你的前端需求
-    # 根據你的 Model，數值是存在 DietLog 表上的，所以這裡可以讓 Pydantic 自動從 Model 提取
-
-    @computed_field
-    def nutrients(self) -> DietNutrients:
-        # 注意：因為是從 DietLog ORM 讀取，self 在這裡是 Pydantic model
-        # 但如果是 from_attributes，我們會希望直接從 ORM 取值
-        # 簡單作法：在 Read Schema 層級處理
-        return DietNutrients(
-            calories=self.logged_calories,  # type: ignore
-            protein=self.logged_protein,  # type: ignore
-            fat=self.logged_fat,  # type: ignore
-            carbohydrates=self.logged_carbs,  # type: ignore
-            sodium=self.logged_sodium  # type: ignore
-        )
+# 定義餐別對照表 (方便維護與前端顯示)
+MEAL_TYPE_MAP = {
+    1: "早餐",
+    2: "午餐",
+    3: "晚餐",
+    4: "點心"
+}
 
 
 # ==========================================
 #  [Read] 讀取用的 Schema (Output)
 # ==========================================
 class DietLogRead(AutoSchema):
-    """對應 Flask 的 DietLogItemData"""
-    id: int
-    record_at: datetime
-    meal_type: int
-    serving_count: float
+    """
+    [回傳格式] 單筆飲食紀錄詳情 (含快照數據)
+    """
+    id: int = Field(..., description="紀錄 ID")
+    food_item_id: int | None = Field(None, description="原始食物 ID (若原始食物被刪除則為 null)")
 
-    # 直接映射 Model 的欄位
-    logged_calories: float
-    logged_protein: float
-    logged_fat: float
-    logged_carbs: float
-    logged_sodium: float
+    # 紀錄情境
+    record_at: datetime = Field(..., description="紀錄時間點")
+    meal_type: int = Field(..., description="餐別代碼 (1:早餐, 2:午餐, 3:晚餐, 4:點心)")
+    serving_count: float = Field(..., description="攝取份數 (例如 1.5 份)", examples=[1.5])
 
-    # 快照資訊
-    snapshot_food_name: str
-    snapshot_brand: str | None
-    snapshot_unit: str | None
+    # 快照資訊 (Snapshot) - 記錄當下的食物資訊，不受原始食物修改影響
+    snapshot_food_name: str = Field(..., description="食物名稱 (快照)", examples=["水煮雞胸肉"])
+    snapshot_brand: str | None = Field(None, description="品牌 (快照)", examples=["7-11"])
+    snapshot_unit: str | None = Field(None, description="單位 (快照)", examples=["g"])
 
+    # 計算後的總營養素 (Calculated)
+    logged_calories: float = Field(..., description="總熱量 (kcal)", examples=[150.0])
+    logged_protein: float = Field(..., description="總蛋白質 (g)", examples=[23.0])
+    logged_fat: float = Field(..., description="總脂肪 (g)", examples=[5.0])
+    logged_carbs: float = Field(..., description="總碳水 (g)", examples=[2.0])
+    logged_sodium: float = Field(..., description="總鈉 (mg)", examples=[100.0])
+
+    # 🔥 [Computed] 自動轉換餐別名稱，前端直接顯示
     @computed_field
     def meal_type_name(self) -> str:
-        # 這裡可以之後補上 Enum 轉換邏輯，暫時回傳字串
-        return str(self.meal_type)
+        return MEAL_TYPE_MAP.get(self.meal_type, "未知")
+
+    # 🔥 [Computed] 前端顯示用的標題
+    @computed_field
+    def display_title(self) -> str:
+        brand_str = f"{self.snapshot_brand} " if self.snapshot_brand else ""
+        return f"{brand_str}{self.snapshot_food_name} (x{self.serving_count})"
 
 
 class DailySummary(AutoSchema):
-    """[Inner] 當日營養統計數據"""
-    date: date
-    total_calories: float
-    total_protein: float
-    total_fat: float
-    total_carbohydrates: float
-    total_sodium: float
+    """
+    [統計格式] 當日營養攝取總結 (用於 Dashboard 圖表)
+    """
+    date: date = Field(..., description="日期")
+    total_calories: float = Field(..., description="當日總熱量 (kcal)", examples=[2000.0])
+    total_protein: float = Field(..., description="當日總蛋白質 (g)", examples=[150.0])
+    total_fat: float = Field(..., description="當日總脂肪 (g)", examples=[60.0])
+    total_carbohydrates: float = Field(..., description="當日總碳水 (g)", examples=[250.0])
+    total_sodium: float = Field(..., description="當日總鈉 (mg)", examples=[2300.0])
+
+    record_count: int = Field(..., description="當日紀錄筆數", examples=[5])
 
 
 # ==========================================
 #  [Create] 寫入用的 Schema (Input)
 # ==========================================
 class DietLogCreate(AutoSchema):
-    """對應 Flask 的 DietLogCreateInput"""
-    food_item_id: int = Field(..., description="食物資料庫 ID")
-    serving_count: float = Field(..., gt=0, description="攝取份數")
-    meal_type: int = Field(..., ge=1, le=4, description="餐別: 1=早, 2=午, 3=晚, 4=點心")
-    record_at: datetime | None = Field(None, description="用餐時間 (未填則默認當前)")
+    """
+    [新增請求] 建立飲食紀錄
+    """
+    food_item_id: int = Field(..., description="食物資料庫 ID", examples=[10])
+    serving_count: float = Field(..., gt=0, description="攝取份數 (必須大於 0)", examples=[1.0])
+    meal_type: int = Field(..., ge=1, le=4, description="餐別 (1:早餐, 2:午餐, 3:晚餐, 4:點心)", examples=[2])
+    record_at: datetime | None = Field(None, description="用餐時間 (未填則預設為當前時間)")
 
 
+# ==========================================
+#  [Update] 更新用的 Schema (Input)
+# ==========================================
 class DietLogUpdate(AutoSchema):
-    """對應 Flask 的 DietLogUpdateInput (全選填)"""
-    serving_count: float | None = Field(None, gt=0)
-    meal_type: int | None = Field(None, ge=1, le=4)
-    record_at: datetime | None = Field(None)
-
-
-# ==========================================
-#  Search Query (Query Parameters)
-# ==========================================
-class DietLogSearchQuery(AutoSchema):
-    start_date: date
-    end_date: date
+    """
+    [更新請求] 修改飲食紀錄 (僅能修改份量、時間與餐別)
+    注意：修改份量會觸發後端重新計算營養素快照
+    """
+    serving_count: float | None = Field(None, gt=0, description="新的攝取份數")
+    meal_type: int | None = Field(None, ge=1, le=4, description="新的餐別")
+    record_at: datetime | None = Field(None, description="新的用餐時間")

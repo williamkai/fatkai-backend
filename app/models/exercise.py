@@ -65,7 +65,7 @@ class Exercise(Base, TimestampMixin, SoftDeleteMixin):
     # Relationships
     # =========================
     # 自關聯
-    parent: Mapped["Exercise"] = relationship("Exercise", remote_side=[id], backref="children", lazy="selectin")
+    parent: Mapped[Exercise] = relationship("Exercise", remote_side=[id], backref="children", lazy="selectin")
 
     # 使用者關聯
     creator: Mapped[User] = relationship("User", foreign_keys=[creator_id], lazy="joined")

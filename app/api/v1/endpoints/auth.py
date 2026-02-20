@@ -1,14 +1,14 @@
 # app/api/v1/endpoints/auth.py
-from typing import Annotated
 
 from fastapi import APIRouter
 
 from app.api.dependencies import CurrentUser
+from app.api.dependencies.services import AuthServiceDep
 from app.api.v1.docs import auth_doc
-from app.schemas.auth_schema import LoginRequest, Token, RefreshTokenInput
+from app.schemas.auth_schema import LoginRequest, RefreshTokenInput, Token
 from app.schemas.response import ResponseSchema
 from app.schemas.user_schema import UserRead
-from app.api.dependencies.services import AuthServiceDep
+
 router = APIRouter()
 
 

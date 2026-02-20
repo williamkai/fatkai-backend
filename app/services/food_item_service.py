@@ -1,5 +1,6 @@
 # app/services/food_item_service.py
 from typing import Any
+
 from sqlalchemy import inspect
 
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
@@ -49,10 +50,10 @@ class FoodItemService:
             raise ConflictError(message="相同名稱與品牌的食物已存在，請勿重複建立。")
 
         data = obj_in.model_dump()
-        data["user_id"] = user.id
+        data["creator_id"] = user.id
         data["last_editor_id"] = user.id
         data["is_public"] = True
-        data["original_food_id"] = None
+        data["parent_id"] = None
 
         return await self.food_item_repo.create(data)
 
@@ -60,7 +61,7 @@ class FoodItemService:
         """更新食物"""
         food = await self.get_food_by_id(food_id, user)
 
-        if food.user_id != user.id:
+        if food.creator_id != user.id:
             raise AccessDeniedError(message="您無權修改此食物")
 
         update_data = obj_in.model_dump(exclude_unset=True)
@@ -72,7 +73,7 @@ class FoodItemService:
         """刪除食物"""
         food = await self.get_food_by_id(food_id, user)
 
-        if food.user_id != user.id:
+        if food.creator_id != user.id:
             raise AccessDeniedError(message="您無權刪除此食物")
 
         return await self.food_item_repo.delete(food_id)
@@ -86,7 +87,7 @@ class FoodItemService:
 
         # 2. 邏輯判斷：如果這已經是「我的」且是「私有的」，直接回傳
         # (代表這已經是之前 Fork 出來或者是你自己建的私有食物)
-        if not original_food.is_public and original_food.user_id == user.id:
+        if not original_food.is_public and original_food.creator_id == user.id:
             return original_food
 
         # 3. 邏輯判斷：檢查是否已經 Fork 過這個原始食物
@@ -102,9 +103,9 @@ class FoodItemService:
         # 這些欄位絕對不能複製，必須重設或忽略
         exclude_fields = {
             "id",
-            "user_id",
+            "creator_id",
             "last_editor_id",
-            "original_food_id",
+            "parent_id",
             "is_public",
             "created_at",
             "updated_at"
@@ -119,9 +120,9 @@ class FoodItemService:
 
         # 5. 覆蓋關鍵業務欄位
         food_data.update({
-            "user_id": user.id,  # 變成我的
+            "creator_id": user.id,  # 變成我的
             "last_editor_id": user.id,  # 最後編輯者是我
-            "original_food_id": original_food.id,  # 標記來源 (Foreign Key)
+            "parent_id": original_food.id,  # 標記來源 (Foreign Key)
             "is_public": False,  # 🔥 Fork 出來的必定是私有
         })
 

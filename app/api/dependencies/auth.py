@@ -1,11 +1,13 @@
 # app/api/dependencies/auth.py
-from typing import Annotated, TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
+
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.api.dependencies.services import AuthServiceDep
+
 # 👇 [新增] 引入 Exception 用來報錯
 from app.core.exceptions.types import AccessDeniedError
-from app.api.dependencies.services import AuthServiceDep
 
 if TYPE_CHECKING:
     from app.models.user import User
@@ -20,7 +22,7 @@ TokenDep = Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)]
 async def get_current_user(
         credentials: TokenDep,
         service: AuthServiceDep
-) -> "User":
+) -> User:
     token = credentials.credentials
     return await service.get_current_user(token)
 
@@ -35,8 +37,8 @@ CurrentUser = Annotated["User", Depends(get_current_user)]
 async def get_current_superuser(
         # 🔥 重點在這裡：我們直接依賴上面的 get_current_user
         # 這代表：先跑完上面的驗證，拿到 user 後，再進來這裡執行
-        current_user: "User" = Depends(get_current_user),
-) -> "User":
+        current_user: User = Depends(get_current_user),
+) -> User:
     """
     驗證是否為超級管理員
     邏輯：

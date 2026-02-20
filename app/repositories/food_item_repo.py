@@ -16,11 +16,11 @@ class FoodItemRepository(BaseRepository[FoodItem]):
 
     def _filter_smart_scope(self, query, user_id: int):
         """Smart Scope 過濾邏輯 (保留在 Repo，因為這是 SQL 組裝邏輯)"""
-        forked_subquery = select(self.model.original_food_id).where(
-            self.model.user_id == user_id,
-            self.model.original_food_id.is_not(None)
+        forked_subquery = select(self.model.parent_id).where(
+            self.model.creator_id == user_id,
+            self.model.parent_id.is_not(None)
         )
-        my_foods = self.model.user_id == user_id
+        my_foods = self.model.creator_id == user_id
         valid_public = and_(
             self.model.is_public.is_(True),
             self.model.id.not_in(forked_subquery)
@@ -47,14 +47,14 @@ class FoodItemRepository(BaseRepository[FoodItem]):
             )
 
         if scope == "mine":
-            stmt = stmt.where(self.model.user_id == user_id)
+            stmt = stmt.where(self.model.creator_id == user_id)
         elif scope == "all":
-            stmt = stmt.where(or_(self.model.is_public.is_(True), self.model.user_id == user_id))
+            stmt = stmt.where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))
         else:  # default smart
             stmt = self._filter_smart_scope(stmt, user_id)
 
         stmt = stmt.order_by(
-            desc(self.model.user_id == user_id),
+            desc(self.model.creator_id == user_id),
             desc(self.model.updated_at)
         )
 
@@ -66,7 +66,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         """檢查名稱與品牌是否重複"""
         stmt = select(self.model.id).where(
             self.model.name == name,
-            self.model.user_id == user_id
+            self.model.creator_id == user_id
         )
         if brand:
             stmt = stmt.where(self.model.brand == brand)

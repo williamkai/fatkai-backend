@@ -91,7 +91,7 @@ class FoodItem(Base, TimestampMixin):
     # =========================
     creator: Mapped[User] = relationship("User", foreign_keys=[creator_id], lazy="selectin")
     last_editor: Mapped[User] = relationship("User", foreign_keys=[last_editor_id], lazy="selectin")
-    parent: Mapped["FoodItem"] = relationship(
+    parent: Mapped[FoodItem] = relationship(
         "FoodItem",
         remote_side=[id],
         backref="derived_items",
