@@ -38,7 +38,7 @@ class AuthService:
         return Token(
             access_token=self.token_service.create_access_token(sub),
             refresh_token=self.token_service.create_refresh_token(sub),
-            token_type="bearer",
+            token_type="bearer",  # noqa: S106
             user=user
         )
 
@@ -82,6 +82,6 @@ class AuthService:
         return Token(
             access_token=self.token_service.create_access_token(user_uuid),
             refresh_token=self.token_service.create_refresh_token(user_uuid),
-            token_type="bearer",
+            token_type="bearer",  # noqa: S106
             user=user
         )

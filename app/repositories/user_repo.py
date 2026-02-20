@@ -2,9 +2,9 @@
 from typing import Any
 
 from sqlalchemy import desc, select
-from sqlalchemy.orm import joinedload  # 👈 引入這個
+from sqlalchemy.orm import joinedload, selectinload  # 👈 引入這個
 
-from app.models.user import User
+from app.models import User, UserModuleAccess
 from app.repositories.base import BaseRepository
 
 
@@ -34,11 +34,17 @@ class UserRepository(BaseRepository[User]):
 
     async def get_all_users(self, page: int, size: int) -> dict[str, Any]:
         """
-        [Admin] 取得所有使用者列表 (含分頁與 Role 預加載)
+        [Admin] 取得所有使用者列表 (含分頁與 所有關聯資料預加載)
         """
         stmt = (
             select(self.model)
-            .options(joinedload(self.model.role))  # 🔥 預先載入角色資訊
-            .order_by(desc(self.model.created_at))  # 依照建立時間倒序
+            .options(
+                joinedload(self.model.role),           # 1. 載入角色 (Many-to-One 適合 joinedload)
+                selectinload(self.model.profile),      # 2. 載入個資 (One-to-One 適合 selectinload)
+                # 3. 載入模組權限 (One-to-Many 適合 selectinload)
+                #    並進一步載入 module 本身，這樣 Schema 的 module_name 才拿得到值
+                selectinload(self.model.module_access).joinedload(UserModuleAccess.module)
+            )
+            .order_by(desc(self.model.created_at))
         )
         return await self.get_with_pagination_query(stmt, page, size)

@@ -2,9 +2,9 @@ from collections.abc import Sequence
 from typing import Any
 
 from app.core.exceptions.types import ConflictError, NotFoundError
-from app.models import SystemModule, UserModuleAccess
+from app.models import SystemModule, User, UserModuleAccess
 from app.repositories import SystemModuleRepository, UserModuleAccessRepository, UserRepository
-from app.schemas.admin_schema import SystemModuleCreate, SystemModuleUpdate
+from app.schemas.admin_schema import SystemModuleCreate, SystemModuleUpdate, UserUpdateAdmin
 
 
 class AdminService:
@@ -17,6 +17,24 @@ class AdminService:
         self.system_module_repo = system_module_repo
         self.user_module_access_repo = user_module_access_repo
         self.user_repo = user_repo
+
+    # =========================
+    # 使用者帳號管理 (User Management)
+    # =========================
+    async def get_users(self, page: int, size: int) -> dict[str, Any]:
+        """[Admin] 取得所有使用者列表"""
+        # 直接呼叫 user_repo 的方法
+        return await self.user_repo.get_all_users(page, size)
+
+    async def update_user_status(self, user_id: int, obj_in: UserUpdateAdmin) -> User:
+        """[Admin] 修改使用者狀態"""
+        user = await self.user_repo.get_by_id(user_id)
+        if not user:
+            raise NotFoundError(message="使用者不存在")
+
+        # 執行更新
+        update_data = obj_in.model_dump(exclude_unset=True)
+        return await self.user_repo.update(user_id, update_data)
 
     # =========================
     # System Module 管理

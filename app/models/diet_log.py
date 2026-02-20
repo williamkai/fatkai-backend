@@ -44,7 +44,12 @@ class DietLog(Base, TimestampMixin):
         nullable=False,
         comment="時段 (1:早餐, 2:午餐, 3:晚餐, 4:點心)"
     )
-    record_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False, comment="飲食時間點")
+    record_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        index=True,
+        nullable=False,
+        comment="飲食時間點"
+    )
     serving_count: Mapped[float] = mapped_column(Float, default=1.0, nullable=False, comment="攝取份數")
 
     # =========================

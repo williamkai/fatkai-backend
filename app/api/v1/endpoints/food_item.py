@@ -13,7 +13,7 @@ from app.schemas.food_item_schema import FoodCreate, FoodRead, FoodUpdate
 from app.schemas.response import PageResponseSchema, ResponseSchema
 
 router = APIRouter(
-    dependencies=[Depends(require_module("diet"))]
+    dependencies=[Depends(require_module("food_itme"))]
 )
 
 @router.get(
@@ -22,7 +22,7 @@ router = APIRouter(
     summary=food_item_doc.SEARCH_SUMMARY,
     description=food_item_doc.SEARCH_DESC,
 )
-async def search_foods(
+async def search_foods(  # noqa: PLR0913
     service: FoodItemServiceDep,  # 👈 乾淨的依賴注入
     current_user: CurrentUser,
     keyword: str | None = Query(None, description="關鍵字搜尋"),

@@ -31,7 +31,7 @@ class TokenService:
         核心簽發邏輯：統一處理時間計算與加密
         """
         # 1. 根據類型自動決定過期時間
-        if token_type == "access":
+        if token_type == "access":  # noqa: S105
             delta = timedelta(minutes=settings.auth.access_token_expire_minutes)
         else:
             delta = timedelta(days=settings.auth.refresh_token_expire_days)

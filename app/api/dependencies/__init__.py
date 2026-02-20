@@ -7,6 +7,13 @@ from .auth import CurrentSuperUser, CurrentUser, TokenDep
 from .core import DBSessionDep
 
 # 2. 導出所有的 Service 依賴 (API 主要用的東西)
-from .services import AdminServiceDep, AuthServiceDep, FoodItemServiceDep, TokenServiceDep, UserServiceDep
-
-# 注意：我們通常 *不導出* repos，因為 Router 不應該直接呼叫 Repo
+from .services import (
+    AdminServiceDep,
+    AuthServiceDep,
+    DietLogServiceDep,
+    ExerciseServiceDep,
+    FoodItemServiceDep,
+    TokenServiceDep,
+    UserServiceDep,
+    WorkoutServiceDep,
+)

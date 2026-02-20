@@ -68,10 +68,8 @@ class FoodItemRepository(BaseRepository[FoodItem]):
             self.model.name == name,
             self.model.creator_id == user_id
         )
-        if brand:
-            stmt = stmt.where(self.model.brand == brand)
-        else:
-            stmt = stmt.where(self.model.brand.is_(None))
+
+        stmt = stmt.where(self.model.brand == brand) if brand else stmt.where(self.model.brand.is_(None))
 
         result = await self.db.execute(stmt)
         return result.scalars().first() is not None
@@ -85,8 +83,8 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         這是正確的 Snapshot 行為。
         """
         stmt = select(self.model).where(
-            self.model.user_id == user_id,
-            self.model.original_food_id == original_food_id
+            self.model.creator_id == user_id,
+            self.model.parent_id == original_food_id
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()

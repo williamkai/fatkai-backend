@@ -12,12 +12,12 @@ class LoginRequest(AutoSchema):
     username: str = Field(
         ...,
         description="使用者帳號 (Username)",
-        examples=["fatkai"]
+        examples=["admin"]
     )
     password: str = Field(
         ...,
         description="登入密碼",
-        examples=["password123"]
+        examples=["123123"]
     )
 
 

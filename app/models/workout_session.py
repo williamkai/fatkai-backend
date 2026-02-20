@@ -34,7 +34,12 @@ class WorkoutSession(Base, TimestampMixin):
     # =========================
     title: Mapped[str | None] = mapped_column(String(100), nullable=True, comment="訓練標題 (如: 週一推胸日)")
     note: Mapped[str | None] = mapped_column(Text, nullable=True, comment="訓練筆記/心得")
-    start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False, comment="開始時間")
+    start_time: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        index=True,
+        nullable=False,
+        comment="開始時間"
+    )
     end_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, comment="結束時間")
 
     # =========================

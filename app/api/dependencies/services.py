@@ -1,26 +1,67 @@
+# app/api/dependencies/services.py
 from typing import Annotated
 
 from fastapi import Depends
 
+# ==========================================
+#  [1. 引入 Repo (型別與工廠)] - 按領域分組
+# ==========================================
+# --- 系統與會員 (User & Admin) ---
+# --- 飲食紀錄 (Diet & Food) ---
+# --- 健身訓練 (Fitness & Workout) ---
 from app.repositories import (
+    DietLogRepository,
+    ExerciseRepository,
     FoodItemRepository,
     SystemModuleRepository,
     UserModuleAccessRepository,
+    UserProfileRepository,
     UserRepository,
     UserRoleRepository,
+    WorkoutSessionRepository,
+    WorkoutSetRepository,
 )
 
-# 引入 Service 類別
-from app.services import AdminService, AuthService, FoodItemService, TokenService, UserService
+# ==========================================
+#  [2. 引入 Service 類別] - 按領域分組
+# ==========================================
+# --- 系統與會員 (User & Admin) ---
+# --- 飲食紀錄 (Diet & Food) ---
+# --- 健身訓練 (Fitness & Workout) ---
+from app.services import (
+    AdminService,
+    AuthService,
+    DietLogService,
+    ExerciseService,
+    FoodItemService,
+    TokenService,
+    UserService,
+    WorkoutService,
+)
 
-# 引入 Repos 工廠
-from .repos import get_food_item_repo, get_role_repo, get_system_module_repo, get_user_module_access_repo, get_user_repo
+from .repos import (
+    get_diet_log_repo,
+    get_exercise_repo,
+    get_food_item_repo,
+    get_role_repo,
+    get_system_module_repo,
+    get_user_module_access_repo,
+    get_user_profile_repo,
+    get_user_repo,
+    get_workout_session_repo,
+    get_workout_set_repo,
+)
 
-# --- 1. 定義 Service Factory (組裝邏輯) ---
-# 這裡負責把 Repo 塞進 Service 裡
+# ==========================================
+#  [3. 定義 Service 工廠 (DI 邏輯)] - 按領域分組
+# ==========================================
 
+# -----------------------------------
+#  Domain: User & Admin
+# -----------------------------------
 def get_token_service() -> TokenService:
     return TokenService()
+
 
 def get_auth_service(
     user_repo: Annotated[UserRepository, Depends(get_user_repo)],
@@ -28,28 +69,71 @@ def get_auth_service(
 ) -> AuthService:
     return AuthService(user_repo, token_service)
 
+
 def get_user_service(
     user_repo: Annotated[UserRepository, Depends(get_user_repo)],
     role_repo: Annotated[UserRoleRepository, Depends(get_role_repo)],
+    user_profile_repo: Annotated[UserProfileRepository, Depends(get_user_profile_repo)],
+    system_module_repo: Annotated[SystemModuleRepository, Depends(get_system_module_repo)],
+    user_module_access_repo: Annotated[UserModuleAccessRepository, Depends(get_user_module_access_repo)],
 ) -> UserService:
-    return UserService(user_repo, role_repo)
-
-def get_food_service(
-    food_repo: Annotated[FoodItemRepository, Depends(get_food_item_repo)]
-) -> FoodItemService:
-    return FoodItemService(food_repo)
+    return UserService(user_repo, role_repo, user_profile_repo, system_module_repo, user_module_access_repo)
 
 def get_admin_service(
-    system_module_repo:Annotated[SystemModuleRepository, Depends(get_system_module_repo)],
-    user_module_access_repo:Annotated[UserModuleAccessRepository, Depends(get_user_module_access_repo)],
+    system_module_repo: Annotated[SystemModuleRepository, Depends(get_system_module_repo)],
+    user_module_access_repo: Annotated[UserModuleAccessRepository, Depends(get_user_module_access_repo)],
     user_repo: Annotated[UserRepository, Depends(get_user_repo)],
-)->AdminService:
+) -> AdminService:
     return AdminService(system_module_repo, user_module_access_repo, user_repo)
-# --- 2. 定義依賴注入別名 (Router 專用) ---
-# 🔥 這是關鍵！在 Router 只要用這些 Type 就好，看起來超乾淨
 
+
+# -----------------------------------
+#  Domain: Diet & Food
+# -----------------------------------
+def get_food_item_service(
+    food_item_repo: Annotated[FoodItemRepository, Depends(get_food_item_repo)]
+) -> FoodItemService:
+    return FoodItemService(food_item_repo)
+
+
+def get_diet_log_service(
+    diet_log_repo: Annotated[DietLogRepository, Depends(get_diet_log_repo)],
+    food_service: Annotated[FoodItemService, Depends(get_food_item_service)] # 這裡重複利用之前的！
+) -> DietLogService:
+    return DietLogService(diet_log_repo, food_service)
+
+
+# -----------------------------------
+#  Domain: Fitness & Workout
+# -----------------------------------
+def get_exercise_service(
+    exercise_repo: Annotated[ExerciseRepository, Depends(get_exercise_repo)]
+) -> ExerciseService:
+    return ExerciseService(exercise_repo)
+
+
+def get_workout_service(
+    workout_session_repo: Annotated[WorkoutSessionRepository, Depends(get_workout_session_repo)],
+    workout_set_repo: Annotated[WorkoutSetRepository, Depends(get_workout_set_repo)],
+    exercise_service: Annotated[ExerciseService, Depends(get_exercise_service)] # 👈
+) -> WorkoutService:
+    return WorkoutService(workout_session_repo, workout_set_repo, exercise_service)
+
+
+# ==========================================
+#  [4. 導出 Router 專用的別名 (Type Aliases)]
+# ==========================================
+
+# --- 系統與會員 ---
 TokenServiceDep = Annotated[TokenService, Depends(get_token_service)]
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
-FoodItemServiceDep = Annotated[FoodItemService, Depends(get_food_service)]
 AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]
+
+# --- 飲食紀錄 ---
+FoodItemServiceDep = Annotated[FoodItemService, Depends(get_food_item_service)]
+DietLogServiceDep = Annotated[DietLogService, Depends(get_diet_log_service)]
+
+# --- 健身訓練 ---
+ExerciseServiceDep = Annotated[ExerciseService, Depends(get_exercise_service)]
+WorkoutServiceDep = Annotated[WorkoutService, Depends(get_workout_service)]

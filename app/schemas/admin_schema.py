@@ -7,6 +7,62 @@ from app.schemas.base import AutoSchema
 
 
 # =========================
+#  巢狀顯示用的子 Schema
+# =========================
+class UserProfileSimple(AutoSchema):
+    """[Admin] 內嵌在使用者列表中的簡略個資"""
+    nickname: str | None = Field(None, description="暱稱")
+    purpose: str | None = Field(None, description="申請用途")
+    gender: str | None = Field(None, description="性別")
+    avatar_url: str | None = Field(None, description="頭像連結")
+
+
+class UserModuleAccessSimple(AutoSchema):
+    """[Admin] 內嵌在使用者列表中的權限狀態"""
+    module_code: str = Field(..., description="模組代碼")
+    module_name: str = Field(..., description="模組名稱")
+    status: str = Field(..., description="狀態 (active/pending/rejected)")
+
+
+# =========================
+#  User Admin Read (核心)
+# =========================
+class UserReadAdmin(AutoSchema):
+    """
+    [Admin 回傳格式] 完整的使用者資訊 (包含 Profile 與 權限)
+    """
+    id: int = Field(..., description="User ID")
+    user_uuid: str = Field(..., description="UUID")
+    username: str | None = Field(None, description="帳號")
+    email: str = Field(..., description="信箱")
+    is_active: bool = Field(..., description="啟用狀態")
+    created_at: datetime = Field(..., description="註冊時間")  # Admin 需要知道這人何時來的
+
+    # 角色資訊
+    role_id: int = Field(..., description="角色 ID")
+    role_name: str = Field(..., description="角色名稱")
+
+    # 🔥 巢狀資料：一次把詳細資料帶出來
+    profile: UserProfileSimple | None = Field(None, description="個人檔案")
+    module_access: list[UserModuleAccessSimple] = Field(default=[], description="擁有的模組權限")
+
+
+class UserUpdateAdmin(AutoSchema):
+    """
+    [Admin] 修改使用者狀態專用 Schema (Patch 更新)
+    """
+    is_active: bool | None = Field(
+        None,
+        description="帳號啟用狀態 (True: 正常, False: 停權/黑名單)",
+        examples=[True]
+    )
+    role_id: int | None = Field(
+        None,
+        description="變更角色 ID (1: 一般會員, 2: 管理員)",
+        examples=[2]
+    )
+
+# =========================
 # System Module (系統模組)
 # =========================
 class SystemModuleCreate(AutoSchema):

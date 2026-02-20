@@ -48,3 +48,11 @@ class WorkoutSet(Base, TimestampMixin):
     # =========================
     session: Mapped[WorkoutSession] = relationship("WorkoutSession", back_populates="sets")
     exercise: Mapped[Exercise] = relationship("Exercise", lazy="joined")
+
+    @property
+    def exercise_name(self) -> str:
+        return self.exercise.name if self.exercise else "未知動作"
+
+    @property
+    def exercise_part(self) -> str | None:
+        return self.exercise.part if self.exercise else None

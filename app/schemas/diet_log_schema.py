@@ -1,5 +1,5 @@
 # app/schemas/diet_log_schema.py
-from datetime import date, datetime
+import datetime  # 🔥 修改 1：直接引入整個 datetime 模組
 
 from pydantic import Field, computed_field
 
@@ -25,7 +25,8 @@ class DietLogRead(AutoSchema):
     food_item_id: int | None = Field(None, description="原始食物 ID (若原始食物被刪除則為 null)")
 
     # 紀錄情境
-    record_at: datetime = Field(..., description="紀錄時間點")
+    # 🔥 修改 2：使用 datetime.datetime
+    record_at: datetime.datetime = Field(..., description="紀錄時間點")
     meal_type: int = Field(..., description="餐別代碼 (1:早餐, 2:午餐, 3:晚餐, 4:點心)")
     serving_count: float = Field(..., description="攝取份數 (例如 1.5 份)", examples=[1.5])
 
@@ -57,7 +58,8 @@ class DailySummary(AutoSchema):
     """
     [統計格式] 當日營養攝取總結 (用於 Dashboard 圖表)
     """
-    date: date = Field(..., description="日期")
+    # 🔥 修改 3：使用 datetime.date，這樣就不會跟 date 變數撞名了！
+    date: datetime.date = Field(..., description="日期")
     total_calories: float = Field(..., description="當日總熱量 (kcal)", examples=[2000.0])
     total_protein: float = Field(..., description="當日總蛋白質 (g)", examples=[150.0])
     total_fat: float = Field(..., description="當日總脂肪 (g)", examples=[60.0])
@@ -77,7 +79,7 @@ class DietLogCreate(AutoSchema):
     food_item_id: int = Field(..., description="食物資料庫 ID", examples=[10])
     serving_count: float = Field(..., gt=0, description="攝取份數 (必須大於 0)", examples=[1.0])
     meal_type: int = Field(..., ge=1, le=4, description="餐別 (1:早餐, 2:午餐, 3:晚餐, 4:點心)", examples=[2])
-    record_at: datetime | None = Field(None, description="用餐時間 (未填則預設為當前時間)")
+    record_at: datetime.datetime | None = Field(None, description="用餐時間 (未填則預設為當前時間)")
 
 
 # ==========================================
@@ -90,4 +92,4 @@ class DietLogUpdate(AutoSchema):
     """
     serving_count: float | None = Field(None, gt=0, description="新的攝取份數")
     meal_type: int | None = Field(None, ge=1, le=4, description="新的餐別")
-    record_at: datetime | None = Field(None, description="新的用餐時間")
+    record_at: datetime.datetime | None = Field(None, description="新的用餐時間")

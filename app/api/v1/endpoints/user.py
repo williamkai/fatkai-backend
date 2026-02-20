@@ -1,13 +1,18 @@
 # app/api/v1/endpoints/user.py
-from fastapi import APIRouter, Query
+from fastapi import APIRouter
 
 # 👇 引用整理好的依賴
-from app.api.dependencies import CurrentSuperUser, UserServiceDep
+from app.api.dependencies import CurrentUser, UserServiceDep
 
 # 👇 引用整理好的文件
 from app.api.v1.docs import user_doc
-from app.schemas.response import PageResponseSchema, ResponseSchema
-from app.schemas.user_schema import UserCreate, UserRead, UserUpdateAdmin
+from app.schemas.response import ResponseSchema
+from app.schemas.user_schema import (
+    AvailableModuleRead,
+    UserCreate,
+    UserProfileUpdate,
+    UserRead,
+)
 
 router = APIRouter()
 
@@ -25,36 +30,63 @@ async def register(
     new_user = await service.register_user(user_in)
     return ResponseSchema(data=new_user)
 
-
+# =========================
+#  個人資料管理
+# =========================
 @router.get(
-    "/",
-    response_model=PageResponseSchema[UserRead],
-    summary=user_doc.GET_USERS_SUMMARY,
-    description=user_doc.GET_USERS_DESC,
-    responses=user_doc.GET_USERS_RESPONSES,
+    "/me",
+    response_model=ResponseSchema[UserRead],
+    summary=user_doc.GET_ME_SUMMARY,          # 👈 替換
+    description=user_doc.GET_ME_DESC,         # 👈 替換
+    responses=user_doc.USER_RESPONSES         # 👈 加入錯誤回應
 )
-async def get_users(
-    service: UserServiceDep,
-    admin_user: CurrentSuperUser,
-    page: int = Query(1, ge=1, description="頁碼"),
-    size: int = Query(20, ge=1, le=100, description="每頁筆數"),
-):
-    result = await service.get_users(page, size)
-    return ResponseSchema(data=result)
-
+async def get_me(service: UserServiceDep, current_user: CurrentUser):
+    # 因為 current_user 已經包含大部分資料，但為了保險起見 (確保 Profile 是最新的)，
+    # 我們還是呼叫 service 重撈一次
+    user = await service.get_me(current_user.id)
+    return ResponseSchema(data=user)
 
 @router.patch(
-    "/{user_id}/status",
+    "/me",
     response_model=ResponseSchema[UserRead],
-    summary=user_doc.UPDATE_STATUS_SUMMARY,
-    description=user_doc.UPDATE_STATUS_DESC,
-    responses=user_doc.UPDATE_STATUS_RESPONSES,
+    summary=user_doc.UPDATE_ME_SUMMARY,       # 👈 替換
+    description=user_doc.UPDATE_ME_DESC,      # 👈 替換
+    responses=user_doc.USER_RESPONSES         # 👈 加入錯誤回應
 )
-async def update_user_status(
-    user_id: int,
-    user_in: UserUpdateAdmin,
+async def update_me(
+    data: UserProfileUpdate,
     service: UserServiceDep,
-    admin_user: CurrentSuperUser,
+    current_user: CurrentUser
 ):
-    user = await service.update_user_status(user_id, user_in)
-    return ResponseSchema(data=user)
+    updated_user = await service.update_me(current_user, data)
+    return ResponseSchema(data=updated_user)
+
+
+# =========================
+#  模組廣場 (Self-Service)
+# =========================
+@router.get(
+    "/modules",
+    response_model=ResponseSchema[list[AvailableModuleRead]],
+    summary=user_doc.MODULES_SUMMARY,         # 👈 替換
+    description=user_doc.MODULES_DESC,        # 👈 替換
+    responses=user_doc.USER_RESPONSES
+)
+async def get_my_modules(service: UserServiceDep, current_user: CurrentUser):
+    result = await service.get_available_modules(current_user)
+    return ResponseSchema(data=result)
+
+@router.post(
+    "/modules/{module_code}/apply",
+    response_model=ResponseSchema[str],
+    summary=user_doc.APPLY_SUMMARY,           # 👈 替換
+    description=user_doc.APPLY_DESC,          # 👈 替換
+    responses=user_doc.APPLY_RESPONSES        # 👈 加入 404 錯誤
+)
+async def apply_module(
+    module_code: str,
+    service: UserServiceDep,
+    current_user: CurrentUser
+):
+    msg = await service.apply_module(current_user, module_code)
+    return ResponseSchema(message=msg)
