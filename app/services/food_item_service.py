@@ -39,7 +39,7 @@ class FoodItemService:
         if not food:
             raise NotFoundError(message="找不到該食物項目")
 
-        if not food.is_public and food.user_id != user.id:
+        if not food.is_public and food.creator_id != user.id:
             raise AccessDeniedError(message="您無權查看此私人食物")
 
         return food

@@ -32,13 +32,14 @@ class DietLogRepository(BaseRepository[DietLog]):
         )
         return await self.get_with_pagination_query(stmt, page, size)
 
-    async def get_daily_logs_unpaginated(self, user_id: int, target_date: date) -> list[DietLog]:
-        """[內部統計用] 取得某日的所有紀錄，不分頁"""
+    async def get_logs_by_range_unpaginated(self, user_id: int, start_date: date, end_date: date) -> list[DietLog]:
+        """[內部統計用] 取得特定範圍內的所有紀錄，不分頁"""
         stmt = (
             select(self.model)
             .where(
                 self.model.user_id == user_id,
-                cast(self.model.record_at, Date) == target_date
+                cast(self.model.record_at, Date) >= start_date,  # 👈 改為範圍
+                cast(self.model.record_at, Date) <= end_date
             )
         )
         result = await self.db.execute(stmt)

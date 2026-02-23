@@ -1,4 +1,5 @@
 # app/api/v1/endpoints/workout.py
+from datetime import date
 from fastapi import APIRouter, Depends, Query
 
 from app.api.dependencies import CurrentUser, WorkoutServiceDep
@@ -22,10 +23,15 @@ router = APIRouter(
 async def search_sessions(
     service: WorkoutServiceDep,
     current_user: CurrentUser,
+    start_date: date | None = Query(None, description="開始日期 (YYYY-MM-DD)，若未提供則不限制"),
+    end_date: date | None = Query(None, description="結束日期 (YYYY-MM-DD)，若未提供則不限制"),
+    keyword: str | None = Query(None, description="搜尋標題或筆記 (模糊搜尋)"),
     page: int = Query(1, ge=1, description="頁碼"),
-    size: int = Query(20, ge=1, le=100, description="每頁筆數"),
+    size: int = Query(40, ge=1, le=100, description="每頁幾筆訓練場次 (預設 40 場)"),  # 👈 對齊你的舊版設計
 ):
-    result = await service.search_sessions(current_user, page, size)
+    result = await service.search_sessions(
+        current_user, page, size, start_date, end_date, keyword
+    )
     return ResponseSchema(data=result)
 
 @router.post(

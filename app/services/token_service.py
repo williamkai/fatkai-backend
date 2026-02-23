@@ -32,9 +32,9 @@ class TokenService:
         """
         # 1. 根據類型自動決定過期時間
         if token_type == "access":  # noqa: S105
-            delta = timedelta(minutes=settings.auth.access_token_expire_minutes)
+            delta = timedelta(minutes=settings.jwt.access_token_expire_minutes)
         else:
-            delta = timedelta(days=settings.auth.refresh_token_expire_days)
+            delta = timedelta(days=settings.jwt.refresh_token_expire_days)
 
         # 2. 建立 Payload
         to_encode = {
@@ -44,7 +44,7 @@ class TokenService:
         }
 
         # 3. 加密回傳
-        return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.auth.algorithm)
+        return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.jwt.algorithm)
 
     def decode_token(self, token: str) -> str:
         """
@@ -68,7 +68,7 @@ class TokenService:
             payload = jwt.decode(
                 token,
                 settings.SECRET_KEY,
-                algorithms=[settings.auth.algorithm]
+                algorithms=[settings.jwt.algorithm]
             )
 
             # 1. 嚴格檢查 Token 類型 (防止拿 Access Token 當 Refresh Token 用)

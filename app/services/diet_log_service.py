@@ -50,6 +50,19 @@ class DietLogService:
         # 5. 寫入資料庫
         return await self.diet_log_repo.create(data)
 
+    async def create_logs_batch(self, user: User, obj_in: list[DietLogCreate]) -> list[DietLog]:
+        """
+        批量新增飲食紀錄
+        """
+        created_logs = []
+        # 💡 依序執行新增，這樣能完美繼承 create_log 內部的 fork 與營養素計算邏輯
+        for item in obj_in:
+            log = await self.create_log(user, item)
+            created_logs.append(log)
+
+        return created_logs
+
+
     async def update_log(self, log_id: int, user: User, obj_in: DietLogUpdate) -> DietLog:
         """更新飲食紀錄 (支援自動重算營養素)"""
         log = await self.diet_log_repo.get_by_id(log_id)
@@ -92,11 +105,17 @@ class DietLogService:
 
         return await self.diet_log_repo.delete(log_id)
 
-    async def get_daily_summary(self, user_id: int, target_date: date) -> DailySummary:
-        logs = await self.diet_log_repo.get_daily_logs_unpaginated(user_id, target_date)
+    async def get_daily_summary(
+            self,
+            user_id: int,
+            start_date: date,
+            end_date: date
+    ) -> DailySummary:
+        logs = await self.diet_log_repo.get_logs_by_range_unpaginated(user_id, start_date, end_date)
 
         return DailySummary(
-            date=target_date,
+            start_date=start_date,
+            end_date=end_date,
             total_calories=sum(log.logged_calories for log in logs),
             total_protein=sum(log.logged_protein for log in logs),
             total_fat=sum(log.logged_fat for log in logs),

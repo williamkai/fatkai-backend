@@ -1,4 +1,5 @@
 # app/services/workout_service.py
+from datetime import date
 from typing import Any
 
 from app.core.exceptions.types import NotFoundError
@@ -48,9 +49,19 @@ class WorkoutService:
             raise NotFoundError(message="找不到該訓練紀錄")
         return session
 
-    async def search_sessions(self, user: User, page: int, size: int) -> dict[str, Any]:
-        return await self.session_repo.search_user_sessions(user.id, page, size)
-
+    async def search_sessions(
+        self,
+        user: User,
+        page: int,
+        size: int,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        keyword: str | None = None
+    ) -> dict[str, Any]:
+        # 直接透傳給 Repo
+        return await self.session_repo.search_user_sessions(
+            user.id, page, size, start_date, end_date, keyword
+        )
     async def update_session(self, session_id: int, user: User, obj_in: WorkoutSessionUpdate) -> WorkoutSession:
         # 1. 取得舊紀錄並驗證是否存在 (get_session 裡面有用 user_id 過濾，自帶權限保護)
         session = await self.get_session(session_id, user)

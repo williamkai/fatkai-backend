@@ -74,7 +74,7 @@ class SentryConfig(BaseModel):
     dsn: str | None = None
     environment: str = "development"
 
-class AuthConfig(BaseModel):
+class JwtConfig(BaseModel):
     """認證相關設定"""
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
@@ -94,7 +94,7 @@ class Settings(BaseSettings):
     database: DatabaseConfig = DatabaseConfig()
     project: ProjectConfig = ProjectConfig()
     sentry: SentryConfig = SentryConfig()
-    auth: AuthConfig = AuthConfig()
+    jwt: JwtConfig = JwtConfig()
     BACKEND_CORS_ORIGINS: list[str] = []  #  AnyHttpUrl
 
     model_config = SettingsConfigDict(

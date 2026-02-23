@@ -26,7 +26,7 @@ SEARCH_DESC = """
 SEARCH_RESPONSES = BASE_RESPONSES | VALIDATION_ERROR_422
 
 
-SUMMARY_SUMMARY = "取得當日營養總結 (Dashboard)"
+SUMMARY_SUMMARY = "取得當日營養總結"
 SUMMARY_DESC = """
 ## 功能說明
 獲取特定日期的**總熱量**與**巨量營養素**加總。
@@ -60,6 +60,22 @@ CREATE_RESPONSES = (
         examples={"找不到食物": "找不到該食物項目"}
     )
 )
+
+
+CREATE_BATCH_SUMMARY = "批量新增飲食紀錄"
+CREATE_BATCH_DESC = """
+## 功能說明
+一次上傳多筆飲食紀錄（適用於購物籃/暫存籃整批送出）。
+
+## 💡 執行邏輯
+後端會遍歷陣列，逐一執行與單筆新增相同的核心邏輯（包含營養素自動計算與食物快照 Fork）。
+
+## ⚠️ 錯誤處理
+若陣列中包含不存在或無權限存取的食物 ID，整批操作將被阻擋並返回 404 錯誤。
+"""
+# 錯誤情境與單筆新增完全相同
+CREATE_BATCH_RESPONSES = CREATE_RESPONSES
+
 
 
 UPDATE_SUMMARY = "修改飲食紀錄"

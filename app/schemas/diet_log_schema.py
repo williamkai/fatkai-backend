@@ -59,7 +59,8 @@ class DailySummary(AutoSchema):
     [統計格式] 當日營養攝取總結 (用於 Dashboard 圖表)
     """
     # 🔥 修改 3：使用 datetime.date，這樣就不會跟 date 變數撞名了！
-    date: datetime.date = Field(..., description="日期")
+    start_date: datetime.date = Field(..., description="起始日期")
+    end_date: datetime.date = Field(..., description="結束日期")
     total_calories: float = Field(..., description="當日總熱量 (kcal)", examples=[2000.0])
     total_protein: float = Field(..., description="當日總蛋白質 (g)", examples=[150.0])
     total_fat: float = Field(..., description="當日總脂肪 (g)", examples=[60.0])
@@ -81,7 +82,11 @@ class DietLogCreate(AutoSchema):
     meal_type: int = Field(..., ge=1, le=4, description="餐別 (1:早餐, 2:午餐, 3:晚餐, 4:點心)", examples=[2])
     record_at: datetime.datetime | None = Field(None, description="用餐時間 (未填則預設為當前時間)")
 
-
+class DietLogBatchCreate(AutoSchema):
+    """
+    [新增請求] 批量建立飲食紀錄
+    """
+    items: list[DietLogCreate] = Field(..., description="要批量新增的飲食紀錄列表")
 # ==========================================
 #  [Update] 更新用的 Schema (Input)
 # ==========================================

@@ -10,7 +10,7 @@ from app.schemas.base import AutoSchema
 #  Workout Set (訓練組數 - 從表)
 # ==========================================
 class WorkoutSetBase(BaseModel):
-    set_order: int = Field(..., description="排序順序 (第幾組)", examples=[1])
+    set_order: int | None = Field(None, description="組數順序",examples=[1])
     weight: float = Field(default=0.0, description="重量 (kg)", examples=[50.5])
     reps: int = Field(..., description="次數", examples=[10])
     rpe: float | None = Field(None, description="自覺強度 (RPE 1-10)", examples=[8.0])
