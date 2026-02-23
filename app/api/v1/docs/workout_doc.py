@@ -1,8 +1,14 @@
 # app/api/v1/docs/workout_doc.py
-from app.api.v1.docs.base_doc import NOT_FOUND_ERROR_404, PERMISSION_ERROR_403
+from app.api.v1.docs.base_doc import (
+    AUTH_ERROR_401,
+    PERMISSION_ERROR_403,
+    VALIDATION_ERROR_422,
+    doc_from_exc,
+)
+from app.core.exceptions.types import AccessDeniedError, NotFoundError
 
-# 共用錯誤 (找不到紀錄 或 無權限)
-WORKOUT_RESPONSES = NOT_FOUND_ERROR_404 | PERMISSION_ERROR_403
+# 💡 共用基底：所有 API 都綁定了 require_module("fitness")
+BASE_RESPONSES = AUTH_ERROR_401 | PERMISSION_ERROR_403
 
 # =========================================
 # 查詢與列表
@@ -13,6 +19,9 @@ SEARCH_DESC = """
 獲取使用者的歷史訓練場次 (Session) 列表，支援分頁。
 回傳的資料會以 `start_time` 由新到舊排序，並且**包含該場次底下的所有訓練組數與動作名稱**。
 """
+# 包含分頁 Query 參數，會有 422
+SEARCH_RESPONSES = BASE_RESPONSES | VALIDATION_ERROR_422
+
 
 GET_SUMMARY = "取得單一訓練紀錄"
 GET_DESC = """
@@ -20,6 +29,16 @@ GET_DESC = """
 透過指定的 `session_id` 取得單次訓練的完整細節。
 包含訓練標題、心得、時間，以及所有詳細的訓練組數 (WorkoutSet)。
 """
+# 對應 get_session 檢查
+GET_RESPONSES = (
+    BASE_RESPONSES |
+    VALIDATION_ERROR_422 |
+    doc_from_exc(
+        NotFoundError,
+        description="資源不存在",
+        examples={"找不到紀錄": "找不到該訓練紀錄"}
+    )
+)
 
 # =========================================
 # 增、更新、刪操作
@@ -34,6 +53,21 @@ CREATE_DESC = """
 - 若為公開動作：系統自動在背景 Fork 一份私有動作，並將紀錄綁定至新 Fork 的 ID。
 - 這確保了使用者的訓練紀錄**絕對不會**因為公開庫動作被修改或刪除而受到影響 (類似 Snapshot 概念)。
 """
+# 建立時會檢查傳入的動作是否存在或有權限
+CREATE_RESPONSES = (
+    BASE_RESPONSES |
+    VALIDATION_ERROR_422 |
+    doc_from_exc(
+        AccessDeniedError,
+        description="動作權限不足",
+        examples={"查看動作權限不足": "您無權使用或查看此私人動作"}
+    ) |
+    doc_from_exc(
+        NotFoundError,
+        description="資源不存在",
+        examples={"找不到動作": "找不到指定的健身動作"}
+    )
+)
 
 
 UPDATE_SUMMARY = "修改訓練紀錄 (支援全量替換)"
@@ -48,6 +82,24 @@ UPDATE_DESC = """
     原有的組數保持不變。
 - 寫入時同樣支援「自動 Fork 機制」，確保私有化數據不被污染。
 """
+# 包含 get_session 檢查，以及替換組數時的動作權限檢查
+UPDATE_RESPONSES = (
+    BASE_RESPONSES |
+    VALIDATION_ERROR_422 |
+    doc_from_exc(
+        AccessDeniedError,
+        description="動作權限不足",
+        examples={"查看動作權限不足": "您無權使用或查看此私人動作"}
+    ) |
+    doc_from_exc(
+        NotFoundError,
+        description="資源不存在",
+        examples={
+            "找不到紀錄": "找不到該訓練紀錄或無權限修改",
+            "找不到動作": "找不到指定的健身動作"
+        }
+    )
+)
 
 
 DELETE_SUMMARY = "刪除訓練紀錄"
@@ -56,5 +108,15 @@ DELETE_DESC = """
 徹底刪除指定的訓練場次。
 
 ## ⚠️ 關聯刪除警告 (Cascade Delete)
-刪除主表 (Session) 時，系統會自動觸發資料庫的 Cascade 機制，**連帶刪除該場次底下的所有訓練組數 (Sets)**，無需逐一刪除。
+刪除主表 (Session) 時，系統會自動觸發資料庫的 Cascade 機制，**連帶刪除該場次底下的所有訓練組數**(Sets)，無需逐一刪除。
 """
+# 對應 delete_session 檢查
+DELETE_RESPONSES = (
+    BASE_RESPONSES |
+    VALIDATION_ERROR_422 |
+    doc_from_exc(
+        NotFoundError,
+        description="資源不存在",
+        examples={"找不到紀錄": "找不到該訓練紀錄或無權限修改"}
+    )
+)

@@ -3,6 +3,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from loguru import logger
 
+from app.core.config import settings
 from app.core.exceptions.base import AppExceptionError
 from app.schemas.response import ResponseSchema
 
@@ -18,7 +19,8 @@ def register_exception_handlers(app: FastAPI):
         return JSONResponse(
             status_code=exc.status_code,
             content=ResponseSchema(
-                code=exc.status_code,  # 這裡看你要回傳 HTTP code 還是自定義 string code
+                result=False,
+                code=exc.code,  # 這裡看你要回傳 HTTP code 還是自定義 string code
                 message=exc.message,
                 data=exc.data,
             ).model_dump(),
@@ -32,9 +34,13 @@ def register_exception_handlers(app: FastAPI):
 
         return JSONResponse(
             status_code=422,
-            content=ResponseSchema(code=422, message=f"參數驗證失敗: {error_msg}", data=None).model_dump(),
+            content=ResponseSchema(
+                result=False,
+                code="VALIDATION_ERROR",  # 🔥 修正：給一個明確的字串 Code
+                message=f"參數驗證失敗: {error_msg}",
+                data=exc.errors()  # 把詳細錯誤放在 data 裡，方便 Debug
+            ).model_dump(),
         )
-
     # 3. 攔截未知的 500 錯誤
     @app.exception_handler(Exception)
     async def global_exception_handler(request: Request, exc: Exception):
@@ -42,8 +48,9 @@ def register_exception_handlers(app: FastAPI):
         return JSONResponse(
             status_code=500,
             content=ResponseSchema(
-                code=500,
+                result=False,
+                code="INTERNAL_SERVER_ERROR",
                 message="系統發生未預期錯誤，請聯繫管理員",
-                data=str(exc),  # 生產環境建議設為 None
+                data=str(exc) if settings.MODE == "development" else None  # 生產環境建議設為 None
             ).model_dump(),
         )

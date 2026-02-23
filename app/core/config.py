@@ -79,14 +79,14 @@ class AuthConfig(BaseModel):
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
     refresh_token_expire_days: int = 7
+
+
 # --- 2. 主設定 ---
-
-
 class Settings(BaseSettings):
     PROJECT_NAME: str = "FastAPI Enterprise"
     VERSION: str = "0.1.0"
     MODE: Literal["development", "testing", "production"] = "development"
-    API_V1_STR: str = "/api/v1"
+    API_V1_STR: str = "/v1"
     SECRET_KEY: str
 
     # 組織所有設定
@@ -95,7 +95,7 @@ class Settings(BaseSettings):
     project: ProjectConfig = ProjectConfig()
     sentry: SentryConfig = SentryConfig()
     auth: AuthConfig = AuthConfig()
-    BACKEND_CORS_ORIGINS: list[AnyHttpUrl] = []
+    BACKEND_CORS_ORIGINS: list[str] = []  #  AnyHttpUrl
 
     model_config = SettingsConfigDict(
         env_file=".env",

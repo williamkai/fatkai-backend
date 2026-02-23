@@ -27,7 +27,7 @@ router = APIRouter(
     response_model=PageResponseSchema[UserReadAdmin], # 👈 這裡換掉 Response Model
     summary=admin_doc.GET_USERS_SUMMARY,
     description=admin_doc.GET_USERS_DESC,
-    responses=admin_doc.ADMIN_RESPONSES
+    responses=admin_doc.GET_USERS_RESPONSES
 )
 async def get_users(
     service: AdminServiceDep,
@@ -42,7 +42,7 @@ async def get_users(
     response_model=ResponseSchema[UserReadAdmin], # 👈 這裡也換掉
     summary=admin_doc.UPDATE_STATUS_SUMMARY,
     description=admin_doc.UPDATE_STATUS_DESC,
-    responses=admin_doc.ADMIN_RESPONSES
+    responses=admin_doc.UPDATE_STATUS_RESPONSES
 )
 async def update_user_status(
     user_id: int,
@@ -61,7 +61,7 @@ async def update_user_status(
     response_model=ResponseSchema[list[SystemModuleRead]],
     summary=admin_doc.MODULES_SUMMARY,
     description=admin_doc.MODULES_DESC,
-    responses=admin_doc.ADMIN_RESPONSES
+    responses=admin_doc.MODULES_RESPONSES
 )
 async def get_modules(service: AdminServiceDep):
     modules = await service.get_all_modules()
@@ -72,7 +72,7 @@ async def get_modules(service: AdminServiceDep):
     response_model=ResponseSchema[SystemModuleRead],
     summary=admin_doc.MODULE_CREATE_SUMMARY,
     description=admin_doc.MODULE_CREATE_DESC,
-    responses=admin_doc.ADMIN_RESPONSES
+    responses=admin_doc.MODULE_CREATE_RESPONSES
 )
 async def create_module(data: SystemModuleCreate, service: AdminServiceDep):
     module = await service.init_module(data)
@@ -83,7 +83,7 @@ async def create_module(data: SystemModuleCreate, service: AdminServiceDep):
     response_model=ResponseSchema[SystemModuleRead],
     summary=admin_doc.MODULE_UPDATE_SUMMARY,
     description=admin_doc.MODULE_UPDATE_DESC,
-    responses=admin_doc.ADMIN_RESPONSES
+    responses=admin_doc.MODULE_UPDATE_RESPONSES
 )
 async def update_module(module_id: int, data: SystemModuleUpdate, service: AdminServiceDep):
     module = await service.update_module(module_id, data)
@@ -94,7 +94,7 @@ async def update_module(module_id: int, data: SystemModuleUpdate, service: Admin
     response_model=ResponseSchema[bool],
     summary=admin_doc.MODULE_DELETE_SUMMARY,
     description=admin_doc.MODULE_DELETE_DESC,
-    responses=admin_doc.ADMIN_RESPONSES
+    responses=admin_doc.MODULE_DELETE_RESPONSES
 )
 async def delete_module(module_id: int, service: AdminServiceDep):
     result = await service.delete_module(module_id)
@@ -109,7 +109,7 @@ async def delete_module(module_id: int, service: AdminServiceDep):
     response_model=ResponseSchema[list[UserModuleAccessRead]],
     summary=admin_doc.USER_ACCESS_SUMMARY,
     description=admin_doc.USER_ACCESS_DESC,
-    responses=admin_doc.ADMIN_RESPONSES
+    responses=admin_doc.USER_ACCESS_RESPONSES
 )
 async def get_user_modules(user_id: int, service: AdminServiceDep):
     records = await service.get_user_access_records(user_id)
@@ -120,7 +120,7 @@ async def get_user_modules(user_id: int, service: AdminServiceDep):
     response_model=ResponseSchema[UserModuleAccessRead],
     summary=admin_doc.GRANT_SUMMARY,
     description=admin_doc.GRANT_DESC,
-    responses=admin_doc.ADMIN_RESPONSES
+    responses=admin_doc.GRANT_RESPONSES
 )
 async def grant_user_module(
     user_id: int,
@@ -135,7 +135,7 @@ async def grant_user_module(
     response_model=ResponseSchema[UserModuleAccessRead],
     summary=admin_doc.REVOKE_SUMMARY,
     description=admin_doc.REVOKE_DESC,
-    responses=admin_doc.ADMIN_RESPONSES
+    responses=admin_doc.REVOKE_RESPONSES
 )
 async def revoke_user_module(
     user_id: int,
@@ -150,7 +150,7 @@ async def revoke_user_module(
     response_model=PageResponseSchema[UserModuleAccessRead],
     summary=admin_doc.ACCESS_LOGS_SUMMARY,
     description=admin_doc.ACCESS_LOGS_DESC,
-    responses=admin_doc.ADMIN_RESPONSES
+    responses=admin_doc.ACCESS_LOGS_RESPONSES
 )
 async def search_access_logs(  # noqa: PLR0913
     service: AdminServiceDep,

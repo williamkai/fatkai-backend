@@ -18,6 +18,7 @@ router = APIRouter(
     response_model=PageResponseSchema[DietLogRead],
     summary=diet_log_doc.SEARCH_SUMMARY,
     description=diet_log_doc.SEARCH_DESC,  # 👈 新增 description
+    responses=diet_log_doc.SEARCH_RESPONSES,
 )
 async def search_logs(  # noqa: PLR0913
     service: DietLogServiceDep,
@@ -35,6 +36,7 @@ async def search_logs(  # noqa: PLR0913
     response_model=ResponseSchema[DailySummary],
     summary=diet_log_doc.SUMMARY_SUMMARY,
     description=diet_log_doc.SUMMARY_DESC,  # 👈 新增 description
+    responses=diet_log_doc.SUMMARY_RESPONSES, # 👈 補上這行
 )
 async def get_daily_summary(
     service: DietLogServiceDep,
@@ -49,7 +51,7 @@ async def get_daily_summary(
     response_model=ResponseSchema[DietLogRead],
     summary=diet_log_doc.CREATE_SUMMARY,
     description=diet_log_doc.CREATE_DESC,  # 👈 新增 description
-    responses=diet_log_doc.DIET_RESPONSES
+    responses=diet_log_doc.CREATE_RESPONSES
 )
 async def create_log(data: DietLogCreate, service: DietLogServiceDep, current_user: CurrentUser):
     new_log = await service.create_log(current_user, data)
@@ -60,7 +62,7 @@ async def create_log(data: DietLogCreate, service: DietLogServiceDep, current_us
     response_model=ResponseSchema[DietLogRead],
     summary=diet_log_doc.UPDATE_SUMMARY,
     description=diet_log_doc.UPDATE_DESC,  # 👈 新增 description
-    responses=diet_log_doc.DIET_RESPONSES
+    responses=diet_log_doc.UPDATE_RESPONSES
 )
 async def update_log(log_id: int, data: DietLogUpdate, service: DietLogServiceDep, current_user: CurrentUser):
     updated_log = await service.update_log(log_id, current_user, data)
@@ -71,7 +73,7 @@ async def update_log(log_id: int, data: DietLogUpdate, service: DietLogServiceDe
     response_model=ResponseSchema[bool],
     summary=diet_log_doc.DELETE_SUMMARY,
     description=diet_log_doc.DELETE_DESC,  # 👈 新增 description
-    responses=diet_log_doc.DIET_RESPONSES
+    responses=diet_log_doc.DELETE_RESPONSES
 )
 async def delete_log(log_id: int, service: DietLogServiceDep, current_user: CurrentUser):
     result = await service.delete_log(log_id, current_user)

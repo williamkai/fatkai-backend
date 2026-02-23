@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 class ResponseSchema[T](BaseModel):
     """[統一回應格式]"""
     result: bool = Field(True, description="執行結果狀態", examples=[True])
-    code: int = Field(200, description="業務狀態碼 (通常對應 HTTP Status Code)", examples=[200])
+    code: str | int = Field(200, description="業務狀態碼 (通常對應 HTTP Status Code)", examples=[200])
     message: str = Field("Success", description="回應訊息描述", examples=["Success", "資料建立成功", "找不到資源"])
     data: T | None = Field(None, description="實際資料內容 (可能是物件、列表或 Null)")
 

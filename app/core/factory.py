@@ -65,6 +65,9 @@ def _setup_middlewares(app: FastAPI):
     [內部函式] 專門負責掛載 Middleware
     將這些設定抽離，讓 create_app 更乾淨
     """
+    print(f"DEBUG: BACKEND_CORS_ORIGINS = {settings.BACKEND_CORS_ORIGINS}")
+    print(f"DEBUG: Type = {type(settings.BACKEND_CORS_ORIGINS)}")
+
     # 1. CORS 設定
     if settings.BACKEND_CORS_ORIGINS:
         app.add_middleware(

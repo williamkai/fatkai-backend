@@ -17,6 +17,7 @@ router = APIRouter(
     response_model=PageResponseSchema[ExerciseRead],
     summary=exercise_doc.SEARCH_SUMMARY,
     description=exercise_doc.SEARCH_DESC,
+    responses=exercise_doc.SEARCH_RESPONSES,
 )
 async def search_exercises(  # noqa: PLR0913
     service: ExerciseServiceDep,
@@ -33,6 +34,8 @@ async def search_exercises(  # noqa: PLR0913
     "/",
     response_model=ResponseSchema[ExerciseRead],
     summary=exercise_doc.CREATE_SUMMARY,
+    description=exercise_doc.CREATE_DESC,     # 👈 順便把我們剛寫好的 description 補上
+    responses=exercise_doc.CREATE_RESPONSES,  # 👈 補上這行
 )
 async def create_exercise(data: ExerciseCreate, service: ExerciseServiceDep, current_user: CurrentUser):
     new_exercise = await service.create_exercise(current_user, data)
@@ -42,7 +45,7 @@ async def create_exercise(data: ExerciseCreate, service: ExerciseServiceDep, cur
     "/{exercise_id}",
     response_model=ResponseSchema[ExerciseRead],
     summary=exercise_doc.GET_SUMMARY,
-    responses=exercise_doc.EXERCISE_RESPONSES
+    responses=exercise_doc.GET_RESPONSES
 )
 async def get_exercise(exercise_id: int, service: ExerciseServiceDep, current_user: CurrentUser):
     exercise = await service.get_exercise_by_id(exercise_id, current_user)
@@ -52,7 +55,7 @@ async def get_exercise(exercise_id: int, service: ExerciseServiceDep, current_us
     "/{exercise_id}",
     response_model=ResponseSchema[ExerciseRead],
     summary=exercise_doc.UPDATE_SUMMARY,
-    responses=exercise_doc.EXERCISE_RESPONSES
+    responses=exercise_doc.UPDATE_RESPONSES
 )
 async def update_exercise(
         exercise_id: int,
@@ -67,7 +70,8 @@ async def update_exercise(
     "/{exercise_id}",
     response_model=ResponseSchema[bool],
     summary=exercise_doc.DELETE_SUMMARY,
-    responses=exercise_doc.EXERCISE_RESPONSES
+    description=exercise_doc.DELETE_DESC,  # 👈 補上智慧刪除機制的說明
+    responses=exercise_doc.DELETE_RESPONSES  # 👈 換成這個
 )
 async def delete_exercise(exercise_id: int, service: ExerciseServiceDep, current_user: CurrentUser):
     result = await service.delete_exercise(exercise_id, current_user)

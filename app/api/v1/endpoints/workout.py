@@ -17,6 +17,7 @@ router = APIRouter(
     response_model=PageResponseSchema[WorkoutSessionRead],
     summary=workout_doc.SEARCH_SUMMARY,
     description=workout_doc.SEARCH_DESC,
+    responses=workout_doc.SEARCH_RESPONSES,
 )
 async def search_sessions(
     service: WorkoutServiceDep,
@@ -32,7 +33,7 @@ async def search_sessions(
     response_model=ResponseSchema[WorkoutSessionRead],
     summary=workout_doc.CREATE_SUMMARY,
     description=workout_doc.CREATE_DESC,
-    responses=workout_doc.WORKOUT_RESPONSES
+    responses=workout_doc.CREATE_RESPONSES
 )
 async def create_session(data: WorkoutSessionCreate, service: WorkoutServiceDep, current_user: CurrentUser):
     session = await service.create_session(current_user, data)
@@ -43,7 +44,7 @@ async def create_session(data: WorkoutSessionCreate, service: WorkoutServiceDep,
     response_model=ResponseSchema[WorkoutSessionRead],
     summary=workout_doc.GET_SUMMARY,
     description=workout_doc.GET_DESC,
-    responses=workout_doc.WORKOUT_RESPONSES
+    responses=workout_doc.GET_RESPONSES
 )
 async def get_session(session_id: int, service: WorkoutServiceDep, current_user: CurrentUser):
     session = await service.get_session(session_id, current_user)
@@ -55,7 +56,7 @@ async def get_session(session_id: int, service: WorkoutServiceDep, current_user:
     response_model=ResponseSchema[WorkoutSessionRead],
     summary=workout_doc.UPDATE_SUMMARY,
     description=workout_doc.UPDATE_DESC,
-    responses=workout_doc.WORKOUT_RESPONSES
+    responses=workout_doc.UPDATE_RESPONSES
 )
 async def update_session(
     session_id: int,
@@ -72,7 +73,7 @@ async def update_session(
     response_model=ResponseSchema[bool],
     summary=workout_doc.DELETE_SUMMARY,
     description=workout_doc.DELETE_DESC,
-    responses=workout_doc.WORKOUT_RESPONSES
+    responses=workout_doc.DELETE_RESPONSES
 )
 async def delete_session(session_id: int, service: WorkoutServiceDep, current_user: CurrentUser):
     result = await service.delete_session(session_id, current_user)

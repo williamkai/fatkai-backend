@@ -38,7 +38,7 @@ async def register(
     response_model=ResponseSchema[UserRead],
     summary=user_doc.GET_ME_SUMMARY,          # 👈 替換
     description=user_doc.GET_ME_DESC,         # 👈 替換
-    responses=user_doc.USER_RESPONSES         # 👈 加入錯誤回應
+    responses=user_doc.GET_ME_RESPONSES         # 👈 加入錯誤回應
 )
 async def get_me(service: UserServiceDep, current_user: CurrentUser):
     # 因為 current_user 已經包含大部分資料，但為了保險起見 (確保 Profile 是最新的)，
@@ -51,7 +51,7 @@ async def get_me(service: UserServiceDep, current_user: CurrentUser):
     response_model=ResponseSchema[UserRead],
     summary=user_doc.UPDATE_ME_SUMMARY,       # 👈 替換
     description=user_doc.UPDATE_ME_DESC,      # 👈 替換
-    responses=user_doc.USER_RESPONSES         # 👈 加入錯誤回應
+    responses=user_doc.UPDATE_ME_RESPONSES         # 👈 加入錯誤回應
 )
 async def update_me(
     data: UserProfileUpdate,
@@ -70,7 +70,7 @@ async def update_me(
     response_model=ResponseSchema[list[AvailableModuleRead]],
     summary=user_doc.MODULES_SUMMARY,         # 👈 替換
     description=user_doc.MODULES_DESC,        # 👈 替換
-    responses=user_doc.USER_RESPONSES
+    responses=user_doc.MODULES_RESPONSES
 )
 async def get_my_modules(service: UserServiceDep, current_user: CurrentUser):
     result = await service.get_available_modules(current_user)
