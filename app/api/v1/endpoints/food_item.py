@@ -1,15 +1,10 @@
 # app/api/v1/endpoints/food_item.py
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 
-# 1. 引入共用依賴 (User)
 from app.api.dependencies import CurrentUser, FoodItemServiceDep
 from app.api.dependencies.permissions import require_module
-
-# 2. 引入文檔
 from app.api.v1.docs import food_item_doc
-
-# 3. 引入 Schemas
-from app.schemas.food_item_schema import FoodCreate, FoodRead, FoodUpdate
+from app.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
 from app.schemas.response import PageResponseSchema, ResponseSchema
 
 router = APIRouter(dependencies=[Depends(require_module("food_item"))])
@@ -22,14 +17,14 @@ router = APIRouter(dependencies=[Depends(require_module("food_item"))])
     responses=food_item_doc.SEARCH_RESPONSES,
 )
 async def search_foods(  # noqa: PLR0913
-    service: FoodItemServiceDep,  # 👈 乾淨的依賴注入
-    current_user: CurrentUser,
-    keyword: str | None = Query(None, description="關鍵字搜尋"),
-    scope: str = Query("smart", description="搜尋範圍: smart (智慧), mine (我的), all (全部公開)"),
-    page: int = Query(1, ge=1, description="頁碼"),
-    size: int = Query(20, ge=1, le=100, description="每頁筆數"),
-):
-    result = await service.search_foods(current_user, keyword, scope, page, size)
+        service: FoodItemServiceDep,
+        current_user: CurrentUser,
+        params: FoodSearchParams = Depends()
+        ):
+    result = await service.search_foods(
+        user=current_user,
+        params=params
+    )
     return ResponseSchema(data=result)
 
 
@@ -53,6 +48,7 @@ async def create_food(
     "/{food_id}",
     response_model=ResponseSchema[FoodRead],
     summary=food_item_doc.GET_SUMMARY,
+    description=food_item_doc.GET_DESC,
     responses=food_item_doc.GET_RESPONSES,
 )
 async def get_food(
@@ -68,7 +64,7 @@ async def get_food(
     "/{food_id}",
     response_model=ResponseSchema[FoodRead],
     summary=food_item_doc.UPDATE_SUMMARY,
-    # 🧹 刪除了錯誤的 description
+    description=food_item_doc.UPDATE_DESC,
     responses=food_item_doc.UPDATE_RESPONSES,
 )
 async def update_food(
@@ -85,7 +81,7 @@ async def update_food(
     "/{food_id}",
     response_model=ResponseSchema[bool],
     summary=food_item_doc.DELETE_SUMMARY,
-    # 🧹 刪除了錯誤的 description
+    description=food_item_doc.DELETE_DESC,
     responses=food_item_doc.DELETE_RESPONSES,
 )
 async def delete_food(

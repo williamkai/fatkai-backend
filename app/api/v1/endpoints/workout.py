@@ -1,12 +1,17 @@
 # app/api/v1/endpoints/workout.py
-from datetime import date
-from fastapi import APIRouter, Depends, Query
+
+from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser, WorkoutServiceDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import workout_doc
 from app.schemas.response import PageResponseSchema, ResponseSchema
-from app.schemas.workout_schema import WorkoutSessionCreate, WorkoutSessionRead, WorkoutSessionUpdate
+from app.schemas.workout_schema import (
+    WorkoutSearchParams,
+    WorkoutSessionCreate,
+    WorkoutSessionRead,
+    WorkoutSessionUpdate,
+)
 
 # 一樣掛在 fitness 模組下
 router = APIRouter(
@@ -23,15 +28,10 @@ router = APIRouter(
 async def search_sessions(
     service: WorkoutServiceDep,
     current_user: CurrentUser,
-    start_date: date | None = Query(None, description="開始日期 (YYYY-MM-DD)，若未提供則不限制"),
-    end_date: date | None = Query(None, description="結束日期 (YYYY-MM-DD)，若未提供則不限制"),
-    keyword: str | None = Query(None, description="搜尋標題或筆記 (模糊搜尋)"),
-    page: int = Query(1, ge=1, description="頁碼"),
-    size: int = Query(40, ge=1, le=100, description="每頁幾筆訓練場次 (預設 40 場)"),  # 👈 對齊你的舊版設計
+    params: WorkoutSearchParams = Depends(),
 ):
-    result = await service.search_sessions(
-        current_user, page, size, start_date, end_date, keyword
-    )
+    # 直接傳遞 params 物件
+    result = await service.search_sessions(current_user, params)
     return ResponseSchema(data=result)
 
 @router.post(

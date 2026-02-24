@@ -1,5 +1,5 @@
 # app/schemas/diet_log_schema.py
-import datetime  # 🔥 修改 1：直接引入整個 datetime 模組
+from datetime import date, datetime
 
 from pydantic import Field, computed_field
 
@@ -13,9 +13,82 @@ MEAL_TYPE_MAP = {
     4: "點心"
 }
 
+# ==========================================
+#  [Request] 寫入/更新請求 (Input)
+# ==========================================
+class DietLogCreate(AutoSchema):
+    """
+    [新增請求] 建立飲食紀錄
+    """
+    food_item_id: int = Field(..., description="食物資料庫 ID", examples=[10])
+    serving_count: float = Field(..., gt=0, description="攝取份數 (必須大於 0)", examples=[1.0])
+    meal_type: int = Field(..., ge=1, le=4, description="餐別 (1:早餐, 2:午餐, 3:晚餐, 4:點心)", examples=[2])
+    record_at: datetime | None = Field(None, description="用餐時間 (未填則預設為當前時間)")
+
+class DietLogBatchCreate(AutoSchema):
+    """
+    [建立請求] 批量新增 (例如：一次勾選多個食物加入早餐)
+    """
+    items: list[DietLogCreate] = Field(..., description="要批量新增的飲食紀錄列表")
+
 
 # ==========================================
-#  [Read] 讀取用的 Schema (Output)
+#  [Request] 搜尋參數 (Query Params)
+# ==========================================
+class DietLogSearchParams(AutoSchema):
+    """
+    [搜尋參數封裝] 飲食紀錄搜尋
+    """
+    start_date: date | None = Field(
+        default=None,
+        title="起始日期",  # 🔥 強制指定標題，取代自動生成的 "Start Date"
+        description="格式: YYYY-MM-DD"
+    )
+    end_date: date | None = Field(
+        default=None,
+        title="結束日期",
+        description="格式: YYYY-MM-DD"
+    )
+    meal_type: int | None = Field(
+        default=None,
+        title="餐別篩選",
+        ge=1,
+        le=4,
+        description="1:早餐, 2:午餐, 3:晚餐, 4:點心"
+    )
+    page: int = Field(
+        default=1,
+        ge=1,
+        title="頁碼",
+        description="目前頁數"
+    )
+    per_page: int = Field(
+        default=20,
+        ge=1,
+        le=100,
+        title="每頁筆數",
+        description="單頁顯示數量"
+    )
+
+class DietLogSummaryParams(AutoSchema):
+    """
+    [統計參數封裝] 取得飲食統計數據
+    🔥 這裡不設 default=None，因為統計一定要有範圍，這樣 Swagger 就不會顯示 (null)
+    """
+    start_date: date = Field(
+        ...,
+        title="起始日期",
+        description="統計開始日 (YYYY-MM-DD)"
+    )
+    end_date: date = Field(
+        ...,
+        title="結束日期",
+        description="統計結束日 (YYYY-MM-DD)"
+    )
+
+
+# ==========================================
+#  [Response] 讀取回傳 (Output)
 # ==========================================
 class DietLogRead(AutoSchema):
     """
@@ -25,22 +98,21 @@ class DietLogRead(AutoSchema):
     food_item_id: int | None = Field(None, description="原始食物 ID (若原始食物被刪除則為 null)")
 
     # 紀錄情境
-    # 🔥 修改 2：使用 datetime.datetime
-    record_at: datetime.datetime = Field(..., description="紀錄時間點")
+    record_at: datetime = Field(..., description="紀錄時間點")
     meal_type: int = Field(..., description="餐別代碼 (1:早餐, 2:午餐, 3:晚餐, 4:點心)")
-    serving_count: float = Field(..., description="攝取份數 (例如 1.5 份)", examples=[1.5])
+    serving_count: float = Field(..., description="攝取份數 (例如 1.5 份)")
 
     # 快照資訊 (Snapshot) - 記錄當下的食物資訊，不受原始食物修改影響
-    snapshot_food_name: str = Field(..., description="食物名稱 (快照)", examples=["水煮雞胸肉"])
-    snapshot_brand: str | None = Field(None, description="品牌 (快照)", examples=["7-11"])
-    snapshot_unit: str | None = Field(None, description="單位 (快照)", examples=["g"])
+    snapshot_food_name: str = Field(..., description="食物名稱 (快照)")
+    snapshot_brand: str | None = Field(None, description="品牌 (快照)")
+    snapshot_unit: str | None = Field(None, description="單位 (快照)")
 
     # 計算後的總營養素 (Calculated)
-    logged_calories: float = Field(..., description="總熱量 (kcal)", examples=[150.0])
-    logged_protein: float = Field(..., description="總蛋白質 (g)", examples=[23.0])
-    logged_fat: float = Field(..., description="總脂肪 (g)", examples=[5.0])
-    logged_carbs: float = Field(..., description="總碳水 (g)", examples=[2.0])
-    logged_sodium: float = Field(..., description="總鈉 (mg)", examples=[100.0])
+    logged_calories: float = Field(..., description="總熱量 (kcal)")
+    logged_protein: float = Field(..., description="總蛋白質 (g)")
+    logged_fat: float = Field(..., description="總脂肪 (g)")
+    logged_carbs: float = Field(..., description="總碳水 (g)")
+    logged_sodium: float = Field(..., description="總鈉 (mg)")
 
     # 🔥 [Computed] 自動轉換餐別名稱，前端直接顯示
     @computed_field
@@ -58,35 +130,16 @@ class DailySummary(AutoSchema):
     """
     [統計格式] 當日營養攝取總結 (用於 Dashboard 圖表)
     """
-    # 🔥 修改 3：使用 datetime.date，這樣就不會跟 date 變數撞名了！
-    start_date: datetime.date = Field(..., description="起始日期")
-    end_date: datetime.date = Field(..., description="結束日期")
+    start_date: date = Field(..., description="起始日期")
+    end_date: date = Field(..., description="結束日期")
     total_calories: float = Field(..., description="當日總熱量 (kcal)", examples=[2000.0])
     total_protein: float = Field(..., description="當日總蛋白質 (g)", examples=[150.0])
     total_fat: float = Field(..., description="當日總脂肪 (g)", examples=[60.0])
     total_carbohydrates: float = Field(..., description="當日總碳水 (g)", examples=[250.0])
     total_sodium: float = Field(..., description="當日總鈉 (mg)", examples=[2300.0])
-
     record_count: int = Field(..., description="當日紀錄筆數", examples=[5])
 
 
-# ==========================================
-#  [Create] 寫入用的 Schema (Input)
-# ==========================================
-class DietLogCreate(AutoSchema):
-    """
-    [新增請求] 建立飲食紀錄
-    """
-    food_item_id: int = Field(..., description="食物資料庫 ID", examples=[10])
-    serving_count: float = Field(..., gt=0, description="攝取份數 (必須大於 0)", examples=[1.0])
-    meal_type: int = Field(..., ge=1, le=4, description="餐別 (1:早餐, 2:午餐, 3:晚餐, 4:點心)", examples=[2])
-    record_at: datetime.datetime | None = Field(None, description="用餐時間 (未填則預設為當前時間)")
-
-class DietLogBatchCreate(AutoSchema):
-    """
-    [新增請求] 批量建立飲食紀錄
-    """
-    items: list[DietLogCreate] = Field(..., description="要批量新增的飲食紀錄列表")
 # ==========================================
 #  [Update] 更新用的 Schema (Input)
 # ==========================================
@@ -97,4 +150,4 @@ class DietLogUpdate(AutoSchema):
     """
     serving_count: float | None = Field(None, gt=0, description="新的攝取份數")
     meal_type: int | None = Field(None, ge=1, le=4, description="新的餐別")
-    record_at: datetime.datetime | None = Field(None, description="新的用餐時間")
+    record_at: datetime | None = Field(None, description="新的用餐時間")

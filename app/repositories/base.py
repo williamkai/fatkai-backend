@@ -89,24 +89,24 @@ class BaseRepository[ModelType: Base]:
             self,
             stmt: Select,
             page: int = 1,
-            size: int = 20
+            per_page: int = 20
     ) -> dict[str, Any]:
         """保留你的分頁邏輯，這寫得不錯"""
         count_stmt = select(func.count()).select_from(stmt.subquery())
         total_result = await self.db.execute(count_stmt)
         total = total_result.scalar() or 0
 
-        if size > 0:
-            stmt = stmt.offset((page - 1) * size).limit(size)
+        if per_page > 0:
+            stmt = stmt.offset((page - 1) * per_page).limit(per_page)
 
         result = await self.db.execute(stmt)
         items = result.scalars().all()
-        pages = ceil(total / size) if size > 0 else 0
+        pages = ceil(total / per_page) if per_page > 0 else 0
 
         return {
             "items": items,
             "total": total,
             "page": page,
-            "size": size,
+            "per_page": per_page,
             "pages": pages
         }

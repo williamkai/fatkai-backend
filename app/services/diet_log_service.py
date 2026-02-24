@@ -1,9 +1,16 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
+from typing import Any
 
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
 from app.models import DietLog, FoodItem, User
 from app.repositories.diet_log_repo import DietLogRepository
-from app.schemas.diet_log_schema import DailySummary, DietLogCreate, DietLogUpdate
+from app.schemas.diet_log_schema import (
+    DailySummary,
+    DietLogCreate,
+    DietLogSearchParams,
+    DietLogSummaryParams,
+    DietLogUpdate,
+)
 
 # 🔥 引入 FoodItemService，因為我們需要它的 Fork 業務邏輯
 from app.services.food_item_service import FoodItemService
@@ -23,6 +30,7 @@ class DietLogService:
             "logged_carbs": food.carbohydrates * serving_count,
             "logged_sodium": (food.sodium or 0.0) * serving_count,
         }
+
 
     async def create_log(self, user: User, obj_in: DietLogCreate) -> DietLog:
         """新增飲食紀錄 (Wiki 模式：先 Fork 再紀錄)"""
@@ -50,6 +58,7 @@ class DietLogService:
         # 5. 寫入資料庫
         return await self.diet_log_repo.create(data)
 
+
     async def create_logs_batch(self, user: User, obj_in: list[DietLogCreate]) -> list[DietLog]:
         """
         批量新增飲食紀錄
@@ -62,6 +71,50 @@ class DietLogService:
 
         return created_logs
 
+
+    async def search_logs(
+            self,
+            user: User,
+            params: DietLogSearchParams  # 👈 接收參數物件
+    ) -> dict[str, Any]:
+        """
+        查詢飲食紀錄列表
+        """
+        return await self.diet_log_repo.search_logs(
+            user_id=user.id,
+            page=params.page,
+            per_page=params.per_page,
+            start_date=params.start_date,
+            end_date=params.end_date,
+            meal_type=params.meal_type
+        )
+
+
+    async def get_daily_summary(
+            self,
+            user_id: int,
+            params: DietLogSummaryParams  # 👈 改為接收物件
+    ) -> DailySummary:
+        """
+        取得區間飲食統計
+        """
+        # 轉發參數給 Repo (Repo 還是接收原始型別，保持底層純淨)
+        logs = await self.diet_log_repo.get_logs_by_range_unpaginated(
+            user_id,
+            params.start_date,
+            params.end_date
+        )
+
+        return DailySummary(
+            start_date=params.start_date,
+            end_date=params.end_date,
+            total_calories=sum(log.logged_calories for log in logs),
+            total_protein=sum(log.logged_protein for log in logs),
+            total_fat=sum(log.logged_fat for log in logs),
+            total_carbohydrates=sum(log.logged_carbs for log in logs),
+            total_sodium=sum(log.logged_sodium for log in logs),
+            record_count=len(logs)
+        )
 
     async def update_log(self, log_id: int, user: User, obj_in: DietLogUpdate) -> DietLog:
         """更新飲食紀錄 (支援自動重算營養素)"""
@@ -104,22 +157,3 @@ class DietLogService:
             raise AccessDeniedError(message="無權刪除此紀錄")
 
         return await self.diet_log_repo.delete(log_id)
-
-    async def get_daily_summary(
-            self,
-            user_id: int,
-            start_date: date,
-            end_date: date
-    ) -> DailySummary:
-        logs = await self.diet_log_repo.get_logs_by_range_unpaginated(user_id, start_date, end_date)
-
-        return DailySummary(
-            start_date=start_date,
-            end_date=end_date,
-            total_calories=sum(log.logged_calories for log in logs),
-            total_protein=sum(log.logged_protein for log in logs),
-            total_fat=sum(log.logged_fat for log in logs),
-            total_carbohydrates=sum(log.logged_carbs for log in logs),
-            total_sodium=sum(log.logged_sodium for log in logs),
-            record_count=len(logs)
-        )

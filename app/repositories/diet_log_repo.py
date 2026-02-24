@@ -11,26 +11,35 @@ class DietLogRepository(BaseRepository[DietLog]):
     def __init__(self, db):
         super().__init__(model=DietLog, db=db)
 
-    async def search_by_date_range(
+    async def search_logs(  # noqa: PLR0913
         self,
         user_id: int,
-        start_date: date,
-        end_date: date,
         page: int,
-        size: int
+        per_page: int,           # 👈 size 改為 per_page
+        start_date: date | None = None,
+        end_date: date | None = None,
+        meal_type: int | None = None, # 👈 新增餐別篩選
     ) -> dict[str, Any]:
-        """查詢特定日期範圍內的飲食紀錄"""
-        stmt = (
-            select(self.model)
-            # 使用 cast 忽略具體時間，只比對日期
-            .where(
-                self.model.user_id == user_id,
-                cast(self.model.record_at, Date) >= start_date,
-                cast(self.model.record_at, Date) <= end_date
-            )
-            .order_by(desc(self.model.record_at))
-        )
-        return await self.get_with_pagination_query(stmt, page, size)
+        """
+        [搜尋] 支援日期範圍、餐別篩選與分頁
+        """
+        stmt = select(self.model).where(self.model.user_id == user_id)
+
+        # 1. 日期範圍過濾 (Optional)
+        if start_date:
+            stmt = stmt.where(cast(self.model.record_at, Date) >= start_date)
+        if end_date:
+            stmt = stmt.where(cast(self.model.record_at, Date) <= end_date)
+
+        # 2. 餐別過濾 (Optional)
+        if meal_type:
+            stmt = stmt.where(self.model.meal_type == meal_type)
+
+        # 3. 排序 (最新的在最上面)
+        stmt = stmt.order_by(desc(self.model.record_at))
+
+        # 4. 分頁 (轉接給 BaseRepo 的 size 參數)
+        return await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
 
     async def get_logs_by_range_unpaginated(self, user_id: int, start_date: date, end_date: date) -> list[DietLog]:
         """[內部統計用] 取得特定範圍內的所有紀錄，不分頁"""

@@ -1,10 +1,10 @@
 # app/api/v1/endpoints/exercise.py
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser, ExerciseServiceDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import exercise_doc
-from app.schemas.exercise_schema import ExerciseCreate, ExerciseRead, ExerciseUpdate
+from app.schemas.exercise_schema import ExerciseCreate, ExerciseRead, ExerciseSearchParams, ExerciseUpdate
 from app.schemas.response import PageResponseSchema, ResponseSchema
 
 # 🔥 統一掛上 "fitness" 模組的權限守門員
@@ -19,15 +19,14 @@ router = APIRouter(
     description=exercise_doc.SEARCH_DESC,
     responses=exercise_doc.SEARCH_RESPONSES,
 )
-async def search_exercises(  # noqa: PLR0913
+async def search_exercises(
     service: ExerciseServiceDep,
     current_user: CurrentUser,
-    keyword: str | None = Query(None, description="搜尋動作名稱或部位"),
-    scope: str = Query("smart", description="搜尋範圍: smart, mine, all"),
-    page: int = Query(1, ge=1, description="頁碼"),
-    size: int = Query(20, ge=1, le=100, description="每頁筆數"),
+    # 🔥 參數物件化：乾淨、清爽
+    params: ExerciseSearchParams = Depends(),
 ):
-    result = await service.search_exercises(current_user, keyword, scope, page, size)
+    # 直接傳遞 params 物件給 Service
+    result = await service.search_exercises(current_user, params)
     return ResponseSchema(data=result)
 
 @router.post(
@@ -45,6 +44,7 @@ async def create_exercise(data: ExerciseCreate, service: ExerciseServiceDep, cur
     "/{exercise_id}",
     response_model=ResponseSchema[ExerciseRead],
     summary=exercise_doc.GET_SUMMARY,
+    description=exercise_doc.GET_DESC,
     responses=exercise_doc.GET_RESPONSES
 )
 async def get_exercise(exercise_id: int, service: ExerciseServiceDep, current_user: CurrentUser):
@@ -55,6 +55,7 @@ async def get_exercise(exercise_id: int, service: ExerciseServiceDep, current_us
     "/{exercise_id}",
     response_model=ResponseSchema[ExerciseRead],
     summary=exercise_doc.UPDATE_SUMMARY,
+    description=exercise_doc.UPDATE_DESC,
     responses=exercise_doc.UPDATE_RESPONSES
 )
 async def update_exercise(

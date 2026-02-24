@@ -6,7 +6,7 @@ from sqlalchemy import inspect
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
 from app.models import FoodItem, User
 from app.repositories.food_item_repo import FoodItemRepository
-from app.schemas.food_item_schema import FoodCreate, FoodUpdate
+from app.schemas.food_item_schema import FoodCreate, FoodSearchParams, FoodUpdate
 
 
 class FoodItemService:
@@ -17,20 +17,18 @@ class FoodItemService:
         self.food_item_repo = food_item_repo
 
     async def search_foods(
-            self,
-            user: User,
-            keyword: str | None,
-            scope: str,
-            page: int,
-            size: int
+        self,
+        user: User,
+        params: FoodSearchParams, # 直接收物件
     ) -> dict[str, Any]:
-        """搜尋食物"""
         return await self.food_item_repo.search_foods(
             user_id=user.id,
-            keyword=keyword,
-            scope=scope,
-            page=page,
-            size=size
+            keyword=params.keyword,
+            scope=params.scope,
+            page=params.page,
+            per_page=params.per_page,
+            sort_by=params.sort_by,
+            order=params.order
         )
 
     async def get_food_by_id(self, food_id: int, user: User) -> FoodItem:

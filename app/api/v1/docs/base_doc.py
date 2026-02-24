@@ -1,16 +1,17 @@
 # app/api/v1/docs/base_doc.py
-from typing import Any, Type
+from typing import Any
+
 from app.core.exceptions.base import AppExceptionError
 from app.core.exceptions.types import (
     AccessDeniedError,
     AuthenticationError,
     NotFoundError,
-    ValidationErrorDoc,
+    ValidationDocError,
 )
 
 
 def doc_from_exc(
-    exc_class: Type[AppExceptionError],
+    exc_class: type[AppExceptionError],
     description: str = None,
     examples: dict[str, str] = None  # 🔥 這裡補上 examples 參數
 ) -> dict[int, Any]:
@@ -68,4 +69,4 @@ def doc_from_exc(
 AUTH_ERROR_401 = doc_from_exc(AuthenticationError, description="憑證已過期或無效 (認證失敗)")
 PERMISSION_ERROR_403 = doc_from_exc(AccessDeniedError, description="權限不足 (禁止存取)")
 NOT_FOUND_ERROR_404 = doc_from_exc(NotFoundError, description="找不到指定的資源")
-VALIDATION_ERROR_422 = doc_from_exc(ValidationErrorDoc, description="資料格式錯誤 (Validation Error)")
+VALIDATION_ERROR_422 = doc_from_exc(ValidationDocError, description="資料格式錯誤 (Validation Error)")

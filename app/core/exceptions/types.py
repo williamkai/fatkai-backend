@@ -1,5 +1,6 @@
 from app.core.exceptions.base import AppExceptionError
 
+
 # ==========================================
 # 1. 認證與權限相關 (Authentication & Authorization)
 # ==========================================
@@ -52,7 +53,7 @@ class BusinessError(AppExceptionError):
     code = "BIZ_RULE_VIOLATION"
     message = "違反業務規則"
 
-class ValidationErrorDoc(AppExceptionError):
+class ValidationDocError(AppExceptionError):
     """僅供 Swagger 文件展示用 (實際 422 攔截在 handler.py)"""
     status_code = 422
     code = "VALIDATION_ERROR"

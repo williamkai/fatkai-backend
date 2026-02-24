@@ -1,12 +1,18 @@
 # app/api/v1/endpoints/diet_log.py
-from datetime import date
-
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser, DietLogServiceDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import diet_log_doc
-from app.schemas.diet_log_schema import DailySummary, DietLogCreate, DietLogRead, DietLogUpdate,DietLogBatchCreate
+from app.schemas.diet_log_schema import (
+    DailySummary,
+    DietLogBatchCreate,
+    DietLogCreate,
+    DietLogRead,
+    DietLogSearchParams,
+    DietLogSummaryParams,
+    DietLogUpdate,
+)
 from app.schemas.response import PageResponseSchema, ResponseSchema
 
 router = APIRouter(
@@ -18,18 +24,15 @@ router = APIRouter(
     "/",
     response_model=PageResponseSchema[DietLogRead],
     summary=diet_log_doc.SEARCH_SUMMARY,
-    description=diet_log_doc.SEARCH_DESC,  # 👈 新增 description
+    description=diet_log_doc.SEARCH_DESC,
     responses=diet_log_doc.SEARCH_RESPONSES,
 )
-async def search_logs(  # noqa: PLR0913
+async def search_logs(
     service: DietLogServiceDep,
     current_user: CurrentUser,
-    start_date: date = Query(..., description="開始日期 (YYYY-MM-DD)"),
-    end_date: date = Query(..., description="結束日期 (YYYY-MM-DD)"),
-    page: int = Query(1, ge=1, description="頁碼"),
-    size: int = Query(20, ge=1, le=100, description="每頁筆數"),
+    params: DietLogSearchParams = Depends(),
 ):
-    result = await service.diet_log_repo.search_by_date_range(current_user.id, start_date, end_date, page, size)
+    result = await service.search_logs(current_user, params)
     return ResponseSchema(data=result)
 
 
@@ -43,10 +46,9 @@ async def search_logs(  # noqa: PLR0913
 async def get_daily_summary(
     service: DietLogServiceDep,
     current_user: CurrentUser,
-    start_date: date = Query(..., description="開始日期 (YYYY-MM-DD)"),
-    end_date: date = Query(..., description="結束日期 (YYYY-MM-DD)"),
+    params: DietLogSummaryParams = Depends(),
 ):
-    summary = await service.get_daily_summary(current_user.id, start_date, end_date)
+    summary = await service.get_daily_summary(current_user.id, params)
     return ResponseSchema(data=summary)
 
 
@@ -54,7 +56,7 @@ async def get_daily_summary(
     "/",
     response_model=ResponseSchema[DietLogRead],
     summary=diet_log_doc.CREATE_SUMMARY,
-    description=diet_log_doc.CREATE_DESC,  # 👈 新增 description
+    description=diet_log_doc.CREATE_DESC,
     responses=diet_log_doc.CREATE_RESPONSES
 )
 async def create_log(data: DietLogCreate, service: DietLogServiceDep, current_user: CurrentUser):
@@ -94,7 +96,7 @@ async def update_log(log_id: int, data: DietLogUpdate, service: DietLogServiceDe
     "/{log_id}",
     response_model=ResponseSchema[bool],
     summary=diet_log_doc.DELETE_SUMMARY,
-    description=diet_log_doc.DELETE_DESC,  # 👈 新增 description
+    description=diet_log_doc.DELETE_DESC,
     responses=diet_log_doc.DELETE_RESPONSES
 )
 async def delete_log(log_id: int, service: DietLogServiceDep, current_user: CurrentUser):

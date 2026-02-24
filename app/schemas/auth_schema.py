@@ -1,57 +1,61 @@
-# app/schemas/auth_schema.py
 from pydantic import Field
 
 from app.schemas.base import AutoSchema
-from app.schemas.user_schema import UserRead
 
+# ==========================================
+#  [Request] 認證請求 (Input)
+# ==========================================
 
 class LoginRequest(AutoSchema):
     """
-    [登入請求] 帳號密碼登入
+    [登入請求] 用戶端發送帳號密碼進行驗證
     """
     username: str = Field(
         ...,
-        description="使用者帳號 (Username)",
-        examples=["admin"]
+        description="使用者帳號 (Username) 或 Email",
+        examples=["fatkai"],
+        min_length=3
     )
     password: str = Field(
         ...,
         description="登入密碼",
-        examples=["123123"]
+        examples=["password123"],
+        min_length=6
     )
 
 
+class RefreshTokenInput(AutoSchema):
+    """
+    [換發憑證請求] 當 Access Token 過期時，使用 Refresh Token 換取新的
+    """
+    refresh_token: str = Field(
+        ...,
+        description="目前持有的有效 Refresh Token (長效期)",
+        examples=["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."]
+    )
+
+
+# ==========================================
+#  [Response] 認證回傳 (Output)
+# ==========================================
+
 class Token(AutoSchema):
     """
-    [回傳格式] 登入成功憑證與使用者資訊
+    [登入成功回傳] 僅回傳憑證，不夾帶使用者個資
+    前端拿到 Token 後，應自行呼叫 /users/me 取得使用者資料
     """
     access_token: str = Field(
         ...,
-        description="短效期存取憑證 (Bearer Token)，用於後續呼叫 API",
+        description="短效期存取憑證 (Bearer Token)",
         examples=["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."]
     )
     refresh_token: str = Field(
         ...,
-        description="長效期換發憑證，用於當 access_token 過期時重新換發",
+        description="長效期換發憑證",
         examples=["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."]
     )
     token_type: str = Field(
         "bearer",
         description="憑證類型 (固定為 bearer)",
         examples=["bearer"]
-    )
-    user: UserRead = Field(
-        ...,
-        description="當前登入使用者的詳細資訊 (前端可直接存入狀態管理)"
-    )
-
-
-class RefreshTokenInput(AutoSchema):
-    """
-    [換發憑證請求] 使用舊有 Refresh Token 取得全新憑證
-    """
-    refresh_token: str = Field(
-        ...,
-        description="目前持有的未過期 Refresh Token",
-        examples=["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."]
     )

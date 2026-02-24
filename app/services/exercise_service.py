@@ -7,7 +7,7 @@ from sqlalchemy import inspect
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
 from app.models import Exercise, User
 from app.repositories import ExerciseRepository
-from app.schemas.exercise_schema import ExerciseCreate, ExerciseUpdate
+from app.schemas.exercise_schema import ExerciseCreate, ExerciseSearchParams, ExerciseUpdate
 
 
 class ExerciseService:
@@ -15,14 +15,19 @@ class ExerciseService:
         self.exercise_repo = exercise_repo
 
     async def search_exercises(
-            self,
-            user: User,
-            keyword: str | None,
-            scope: str,
-            page: int,
-            size: int
+        self,
+        user: User,
+        params: ExerciseSearchParams,  # 👈 接收物件
     ) -> dict[str, Any]:
-        return await self.exercise_repo.search_exercises(user.id, keyword, scope, page, size)
+        return await self.exercise_repo.search_exercises(
+            user_id=user.id,
+            keyword=params.keyword,
+            scope=params.scope,
+            page=params.page,
+            per_page=params.per_page,  # size -> per_page
+            sort_by=params.sort_by,    # 新增
+            order=params.order         # 新增
+        )
 
     async def get_exercise_by_id(self, exercise_id: int, user: User) -> Exercise:
         exercise = await self.exercise_repo.get_by_id(exercise_id)
@@ -86,14 +91,49 @@ class ExerciseService:
         """
         將公開動作複製為私人動作 (準備加入訓練菜單前的處理)
         """
-        original_exercise = await self.get_exercise_by_id(exercise_id, user)
+        try:
+            original_exercise = await self.get_exercise_by_id(exercise_id, user)
+        except NotFoundError:
+            # 🔥 [新增邏輯] 404 救援機制
+            # 如果前端傳來的是一個「已刪除的私人動作 ID」，我們在這裡攔截並復活它
+            deleted_exercise = await self.exercise_repo.get_by_id_include_deleted(exercise_id)
 
+            # 條件：資料存在 + 確實是刪除狀態 + 是我自己建立的 (防止偷用別人刪除的)
+            if (deleted_exercise and
+                    deleted_exercise.deleted_at is not None and
+                    deleted_exercise.creator_id == user.id):
+                # 執行復活 (清空刪除時間)
+                return await self.exercise_repo.update(
+                    deleted_exercise.id,
+                    {"deleted_at": None}
+                )
+
+            # 如果真的不存在，或不是我的，那就維持原本的 404 錯誤
+            raise
+
+            # 2. (以下維持原本邏輯，處理公開動作的分支...)
+
+            # 如果原本就是私人的且是自己的，直接回傳
         if not original_exercise.is_public and original_exercise.creator_id == user.id:
             return original_exercise
 
-        existing_fork = await self.exercise_repo.get_forked_item(user.id, original_exercise.id)
+        existing_fork = await self.exercise_repo.get_forked_item_include_deleted(
+            user.id,
+            original_exercise.id
+        )
+
         if existing_fork:
-            return existing_fork
+            # A. 如果找到的分支是「活著的」，直接回傳
+            if existing_fork.deleted_at is None:
+                return existing_fork
+
+            # B. 🔥 如果找到的分支是「已軟刪除的」，執行「復活 (Restore)」
+            # 清空 deleted_at，讓它重新變成可用狀態
+            restored_exercise = await self.exercise_repo.update(
+                existing_fork.id,
+                {"deleted_at": None}
+            )
+            return restored_exercise
 
         mapper = inspect(Exercise)
         exclude_fields = {

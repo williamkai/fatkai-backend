@@ -1,23 +1,35 @@
 # app/schemas/response.py
 from pydantic import BaseModel, Field
 
-# 🔥 移除 typing import Generic, TypeVar 和 T = TypeVar("T")
+# 🔥 使用 Python 3.12+ 的 Type Parameter 語法 (無需 import TypeVar)
 
 class ResponseSchema[T](BaseModel):
-    """[統一回應格式]"""
+    """
+    [統一回應格式]
+    所有 API 回傳的 JSON 都應該長這樣，讓前端可以統一攔截處理
+    """
     result: bool = Field(True, description="執行結果狀態", examples=[True])
-    code: str = Field("SUCCESS", description="業務狀態碼")
-    message: str = Field("Success", description="回應訊息描述", examples=["Success", "資料建立成功", "找不到資源"])
+    code: str = Field("SUCCESS", description="業務狀態碼 (例如: USER_NOT_FOUND)")
+    message: str = Field("Success", description="對開發者友善的除錯訊息", examples=["Success", "找不到資源"])
     data: T | None = Field(None, description="實際資料內容 (可能是物件、列表或 Null)")
 
+
 class PageData[T](BaseModel):
-    """[分頁資料內容] 放在 BaseResponse 的 data 裡面"""
+    """
+    [分頁資料結構]
+    對應 SQL 的 LIMIT / OFFSET 結果
+    """
     items: list[T] = Field(..., description="該頁的資料列表")
     total: int = Field(..., description="符合條件的總筆數", examples=[100])
     page: int = Field(..., description="當前頁碼", examples=[1])
-    size: int = Field(..., description="每頁顯示筆數", examples=[20])
+    per_page: int = Field(..., description="每頁顯示筆數", examples=[20])
+
     pages: int = Field(..., description="總頁數", examples=[5])
 
+
 class PageResponseSchema[T](ResponseSchema[PageData[T]]):
-    """[分頁回應專用]"""
+    """
+    [分頁回應專用]
+    這是一個捷徑，讓 Router 定義 response_model 時可以少打一點字
+    """
     pass
