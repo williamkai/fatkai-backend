@@ -1,10 +1,19 @@
 from collections.abc import Sequence
 from typing import Any
 
-from app.core.exceptions.types import ConflictError, NotFoundError
-from app.models import SystemModule, User, UserModuleAccess
-from app.repositories import SystemModuleRepository, UserModuleAccessRepository, UserRepository
-from app.schemas.admin_schema import SystemModuleCreate, SystemModuleUpdate, UserUpdateAdmin
+from app.core.exceptions.types import BusinessError, ConflictError, NotFoundError
+from app.models import SystemModule, User, UserModuleAccess, UserRole
+from app.repositories import SystemModuleRepository, UserModuleAccessRepository, UserRepository, UserRoleRepository
+from app.schemas.admin_schema import (
+    SystemModuleCreate,
+    SystemModuleUpdate,
+    UserRoleCreate,
+    UserRoleUpdate,
+    UserUpdateAdmin,
+    UserSearchParams,
+    UserReadAdmin,
+)
+from app.schemas.response import PageResponseSchema
 
 
 class AdminService:
@@ -12,19 +21,29 @@ class AdminService:
             self,
             system_module_repo: SystemModuleRepository,
             user_module_access_repo: UserModuleAccessRepository,
-            user_repo: UserRepository
+            user_repo: UserRepository,
+            role_repo: UserRoleRepository,
     ):
         self.system_module_repo = system_module_repo
         self.user_module_access_repo = user_module_access_repo
         self.user_repo = user_repo
+        self.role_repo = role_repo
 
     # =========================
     # 使用者帳號管理 (User Management)
     # =========================
-    async def get_users(self, page: int, size: int) -> dict[str, Any]:
+    async def get_users(
+            self,
+            params: UserSearchParams
+    ) -> PageResponseSchema[UserReadAdmin]:
         """[Admin] 取得所有使用者列表"""
         # 直接呼叫 user_repo 的方法
-        return await self.user_repo.get_all_users(page, size)
+        return await self.user_repo.get_paged_list(
+            page=params.page,
+            per_page=params.per_page,  # 👈 這裡同步改為 per_page
+            keyword=params.keyword,
+            is_active=params.is_active
+        )
 
     async def update_user_status(self, user_id: int, obj_in: UserUpdateAdmin) -> User:
         """[Admin] 修改使用者狀態"""
@@ -115,7 +134,7 @@ class AdminService:
             module_code: str | None,
             status: str | None,
             page: int,
-            size: int
+            per_page: int
     ) -> dict[str, Any]:
         """[Admin] 搜尋授權紀錄"""
         return await self.user_module_access_repo.search_access_records(
@@ -123,5 +142,46 @@ class AdminService:
             module_code=module_code,
             status=status,
             page=page,
-            size=size
+            per_page=per_page
         )
+
+    # =========================
+    # User Role 管理 🔥 新增
+    # =========================
+    async def get_all_roles(self) -> Sequence[UserRole]:
+        return await self.role_repo.get_all()
+
+    async def create_role(self, obj_in: UserRoleCreate) -> UserRole:
+        if await self.role_repo.get_by_name(obj_in.name):
+            raise ConflictError(message=f"角色代碼 {obj_in.name} 已存在")
+
+        # 如果新角色設為 Default，需要把舊的 Default 取消嗎？
+        # 通常系統只能有一個 Default，這裡簡化處理：
+        # 若設為 default，則需檢查業務邏輯 (可選)
+
+        return await self.role_repo.create(obj_in.model_dump())
+
+    async def update_role(self, role_id: int, obj_in: UserRoleUpdate) -> UserRole:
+        role = await self.role_repo.get_by_id(role_id)
+        if not role:
+            raise NotFoundError(message="角色不存在")
+
+        if role.name == "admin"and obj_in.permissions is not None and "all" not in obj_in.permissions:
+            raise BusinessError(message="無法移除超級管理員的權限")
+
+        return await self.role_repo.update(role_id, obj_in.model_dump(exclude_unset=True))
+
+    async def delete_role(self, role_id: int) -> bool:
+        role = await self.role_repo.get_by_id(role_id)
+        if not role:
+            raise NotFoundError(message="角色不存在")
+
+        # 🛡️ 保護機制
+        if role.name == "admin":
+            raise BusinessError(message="無法刪除系統預設管理員角色")
+        if role.is_default:
+            raise BusinessError(message="無法刪除系統預設會員角色 (請先指定其他角色為 Default)")
+
+        # TODO: 檢查是否有 User 正在使用此 Role，若有則禁止刪除 (需要 UserRepo 配合 count)
+
+        return await self.role_repo.delete(role_id)

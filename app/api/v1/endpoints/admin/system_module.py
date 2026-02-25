@@ -1,57 +1,16 @@
-# app/api/v1/endpoints/admin.py
-from fastapi import APIRouter, Body, Depends, Query
+from fastapi import APIRouter, Body, Query
 
 from app.api.dependencies import AdminServiceDep
-from app.api.dependencies.auth import get_current_superuser
 from app.api.v1.docs import admin_doc
 from app.schemas.admin_schema import (
     SystemModuleCreate,
     SystemModuleRead,
     SystemModuleUpdate,
     UserModuleAccessRead,
-    UserReadAdmin,
-    UserUpdateAdmin,
 )
 from app.schemas.response import PageResponseSchema, ResponseSchema
 
-router = APIRouter(
-    dependencies=[Depends(get_current_superuser)]
-)
-
-
-# =========================================================
-# 使用者帳號管理 (User Management)
-# =========================================================
-@router.get(
-    "/users",
-    response_model=PageResponseSchema[UserReadAdmin], # 👈 這裡換掉 Response Model
-    summary=admin_doc.GET_USERS_SUMMARY,
-    description=admin_doc.GET_USERS_DESC,
-    responses=admin_doc.GET_USERS_RESPONSES
-)
-async def get_users(
-    service: AdminServiceDep,
-    page: int = Query(1, ge=1, description="頁碼"),
-    size: int = Query(20, ge=1, le=100, description="每頁筆數"),
-):
-    result = await service.get_users(page, size)
-    return ResponseSchema(data=result)
-
-@router.patch(
-    "/users/{user_id}/status",
-    response_model=ResponseSchema[UserReadAdmin], # 👈 這裡也換掉
-    summary=admin_doc.UPDATE_STATUS_SUMMARY,
-    description=admin_doc.UPDATE_STATUS_DESC,
-    responses=admin_doc.UPDATE_STATUS_RESPONSES
-)
-async def update_user_status(
-    user_id: int,
-    user_in: UserUpdateAdmin,
-    service: AdminServiceDep,
-):
-    user = await service.update_user_status(user_id, user_in)
-    return ResponseSchema(data=user)
-
+router = APIRouter()
 
 # ---------------------------------------------------------
 # 系統模組管理 (System Modules)

@@ -25,7 +25,7 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
             module_code: str | None = None,  # 過濾特定模組 (如: diet)
             status: str | None = None,  # 過濾狀態 (如: pending)
             page: int = 1,
-            size: int = 20
+            per_page: int = 20
     ) -> dict[str, Any]:
         """
         後台專用的多功能搜尋
@@ -63,4 +63,4 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
         # 如果排序邏輯比較複雜，可以簡化為只按時間倒序：
         # stmt = stmt.order_by(desc(self.model.updated_at))
 
-        return await self.get_with_pagination_query(stmt, page, size)
+        return await self.get_with_pagination_query(stmt, page, per_page)

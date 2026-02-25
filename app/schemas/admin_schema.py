@@ -10,6 +10,16 @@ from app.schemas.base import AutoSchema
 #  [Section 1] User Management (使用者管理)
 # ==========================================
 
+class UserSearchParams(AutoSchema):
+    """
+    [查詢參數封裝] 管理端使用者列表查詢
+    """
+    page: int = Field(default=1, ge=1, description="當前頁碼")
+    per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
+    # 預留未來擴充，例如關鍵字搜尋或狀態過濾
+    keyword: str | None = Field(default=None, description="搜尋帳號或信箱")
+    is_active: bool | None = Field(default=None, description="過濾啟用狀態")
+
 # --- [Request] Search Params ---
 class AdminUserSearchParams(AutoSchema):
     """
@@ -152,3 +162,30 @@ class UserModuleAccessRead(AutoSchema):
     module_name: str = Field(..., description="模組名稱")
     username: str | None = Field(None, description="申請者帳號")
     email: str = Field(..., description="申請者信箱")
+
+
+# ==========================================
+#  [Section 4] User Role (角色權限管理) 🔥 新增
+# ==========================================
+
+class UserRoleCreate(AutoSchema):
+    """[建立] 新增角色"""
+    name: str = Field(..., min_length=3, max_length=50, description="角色代碼 (如: editor)", examples=["editor"])
+    display_name: str = Field(..., max_length=50, description="顯示名稱 (如: 編輯者)", examples=["編輯者"])
+    permissions: list[str] = Field(default=[], description="權限列表", examples=[["manage_posts", "read_reports"]])
+    is_default: bool = Field(False, description="是否為新註冊用戶的預設角色")
+
+class UserRoleUpdate(AutoSchema):
+    """[更新] 修改角色"""
+    display_name: str | None = Field(None, max_length=50)
+    permissions: list[str] | None = Field(None, description="權限列表 (全量覆蓋)")
+    is_default: bool | None = Field(None)
+
+class UserRoleRead(AutoSchema):
+    """[回傳] 角色詳情"""
+    id: int
+    name: str
+    display_name: str
+    permissions: list[str]
+    is_default: bool
+    # 可以加一個 user_count 讓前端知道這個角色有多少人用，但需要 Repo 配合計算，暫時先不加

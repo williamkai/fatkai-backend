@@ -1,3 +1,4 @@
+
 from pydantic import Field
 
 from app.schemas.base import AutoSchema
@@ -34,7 +35,15 @@ class RefreshTokenInput(AutoSchema):
         examples=["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."]
     )
 
-
+class UserInfo(AutoSchema):
+    """
+    這裡定義你「登入成功後」想回傳給前端的欄位
+    """
+    id: int
+    user_uuid: str
+    username: str
+    nickname: str | None = None
+    role_id: int
 # ==========================================
 #  [Response] 認證回傳 (Output)
 # ==========================================
@@ -58,4 +67,8 @@ class Token(AutoSchema):
         "bearer",
         description="憑證類型 (固定為 bearer)",
         examples=["bearer"]
+    )
+    user: UserInfo = Field(
+        ...,
+        description="登入使用者的基本資料"
     )

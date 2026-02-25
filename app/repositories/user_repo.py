@@ -26,7 +26,10 @@ class UserRepository(BaseRepository[User]):
     async def get_by_username(self, username: str) -> User | None:
         stmt = (
             select(self.model)
-            .options(joinedload(self.model.role))
+            .options(
+                joinedload(self.model.role),  # 載入角色
+                selectinload(self.model.profile)  # 載入個資 (nickname 在這)
+            )
             .where(self.model.username == username)
         )
         result = await self.db.execute(stmt)

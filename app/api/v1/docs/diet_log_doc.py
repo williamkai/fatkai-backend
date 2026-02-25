@@ -120,6 +120,7 @@ DELETE_DESC = """
 """
 DELETE_RESPONSES = (
     BASE_RESPONSES |
+    VALIDATION_ERROR_422 |
     doc_from_exc(NotFoundError, description="找不到該紀錄") |
     doc_from_exc(AccessDeniedError, description="無權刪除此紀錄")
 )

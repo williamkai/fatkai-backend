@@ -83,8 +83,9 @@ def get_admin_service(
     system_module_repo: Annotated[SystemModuleRepository, Depends(get_system_module_repo)],
     user_module_access_repo: Annotated[UserModuleAccessRepository, Depends(get_user_module_access_repo)],
     user_repo: Annotated[UserRepository, Depends(get_user_repo)],
+    role_repo: Annotated[UserRoleRepository, Depends(get_role_repo)],
 ) -> AdminService:
-    return AdminService(system_module_repo, user_module_access_repo, user_repo)
+    return AdminService(system_module_repo, user_module_access_repo, user_repo,role_repo)
 
 
 # -----------------------------------
