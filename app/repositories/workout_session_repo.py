@@ -26,13 +26,13 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         return result.scalars().first()
 
     async def search_user_sessions(  # noqa: PLR0913
-            self,
-            user_id: int,
-            page: int,
-            per_page: int,
-            start_date: date | None = None,
-            end_date: date | None = None,
-            keyword: str | None = None
+        self,
+        user_id: int,
+        page: int,
+        per_page: int,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        keyword: str | None = None,
     ) -> dict[str, Any]:
         """查詢使用者的歷史訓練紀錄"""
 
@@ -52,15 +52,9 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         # 3. 關鍵字模糊搜尋
         if keyword:
             pattern = f"%{keyword}%"
-            stmt = stmt.where(
-                or_(
-                    self.model.title.ilike(pattern),
-                    self.model.note.ilike(pattern)
-                )
-            )
+            stmt = stmt.where(or_(self.model.title.ilike(pattern), self.model.note.ilike(pattern)))
 
         # 4. 排序 (最新的在最上面)
         stmt = stmt.order_by(desc(self.model.start_time))
 
         return await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
-

@@ -6,27 +6,16 @@ services:
     image: postgres:18-alpine
     container_name: fatkai_api_dev_db
     restart: always
-
-    # 讀取根目錄的 .env 檔案，將環境變數注入容器
     env_file:
-      - .env
-
-    # 環境變數對應 (左邊是 Postgres 官方變數，右邊是我們 .env 的變數)
+      - ../../.env
     environment:
       - POSTGRES_USER=${DATABASE__POSTGRES__USER}
       - POSTGRES_PASSWORD=${DATABASE__POSTGRES__PASSWORD}
       - POSTGRES_DB=${DATABASE__POSTGRES__DB_NAME}
-
-    # 端口映射: "本機端口:容器端口"
-    # 開發時可以改左邊，避免與本機其他資料庫衝突
     ports:
       - "${DATABASE__POSTGRES__PORT}:5432"
-
-    # 資料持久化: 確保容器刪除後，資料庫檔案還在
     volumes:
       - fatkai_api_dev_pg_data:/var/lib/postgresql/data
-
-    # 指定網路，讓後端容器可以用 "db" 這個名稱連線到它
     networks:
       - fastapi_net
 
@@ -44,17 +33,10 @@ services:
     networks:
       - fastapi_net
 
-# =========================================================
-# 💾 Volumes (資料卷) 設定
-# =========================================================
 volumes:
-  # 使用具名 Volume，方便管理且避免跟其他專案混淆
   fatkai_api_dev_pg_data:
   fatkai_api_dev_redis_data:
 
-# =========================================================
-# 🌐 Network (網路) 設定
-# =========================================================
 networks:
   fastapi_net:
     driver: bridge

@@ -13,7 +13,7 @@ from app.core.exceptions.types import (
 def doc_from_exc(
     exc_class: type[AppExceptionError],
     description: str = None,
-    examples: dict[str, str] = None  # 🔥 這裡補上 examples 參數
+    examples: dict[str, str] = None,  # 🔥 這裡補上 examples 參數
 ) -> dict[int, Any]:
     """
     自動化文件產生器：直接傳入 Exception 類別，自動解構並產出 Swagger 格式
@@ -29,21 +29,12 @@ def doc_from_exc(
         for summary_name, msg in examples.items():
             openapi_examples[summary_name] = {
                 "summary": summary_name,
-                "value": {
-                    "result": False,
-                    "code": code,
-                    "message": msg,
-                    "data": None
-                }
+                "value": {"result": False, "code": code, "message": msg, "data": None},
             }
         return {
             status_code: {
                 "description": description or default_message,
-                "content": {
-                    "application/json": {
-                        "examples": openapi_examples
-                    }
-                }
+                "content": {"application/json": {"examples": openapi_examples}},
             }
         }
 
@@ -53,14 +44,9 @@ def doc_from_exc(
             "description": description or default_message,
             "content": {
                 "application/json": {
-                    "example": {
-                        "result": False,
-                        "code": code,
-                        "message": default_message,
-                        "data": None
-                    }
+                    "example": {"result": False, "code": code, "message": default_message, "data": None}
                 }
-            }
+            },
         }
     }
 

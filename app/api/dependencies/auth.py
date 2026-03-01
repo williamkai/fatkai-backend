@@ -19,10 +19,7 @@ TokenDep = Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)]
 # ==========================================
 #  1. 原有的：取得一般使用者
 # ==========================================
-async def get_current_user(
-        credentials: TokenDep,
-        service: AuthServiceDep
-) -> User:
+async def get_current_user(credentials: TokenDep, service: AuthServiceDep) -> User:
     token = credentials.credentials
     return await service.get_current_user(token)
 
@@ -35,9 +32,9 @@ CurrentUser = Annotated["User", Depends(get_current_user)]
 #  2. 👇 [新增]：取得超級管理員
 # ==========================================
 async def get_current_superuser(
-        # 🔥 重點在這裡：我們直接依賴上面的 get_current_user
-        # 這代表：先跑完上面的驗證，拿到 user 後，再進來這裡執行
-        current_user: User = Depends(get_current_user),
+    # 🔥 重點在這裡：我們直接依賴上面的 get_current_user
+    # 這代表：先跑完上面的驗證，拿到 user 後，再進來這裡執行
+    current_user: User = Depends(get_current_user),
 ) -> User:
     """
     驗證是否為超級管理員

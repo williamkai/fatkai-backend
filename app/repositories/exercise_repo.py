@@ -16,7 +16,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
     async def get_by_id(self, id: Any) -> Exercise | None:
         stmt = select(self.model).where(
             self.model.id == id,
-            self.model.deleted_at.is_(None)  # 確保未被軟刪除
+            self.model.deleted_at.is_(None),  # 確保未被軟刪除
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -27,23 +27,15 @@ class ExerciseRepository(BaseRepository[Exercise]):
     def _get_forked_parent_ids(self, user_id: int):
         """取得「我已經 Fork 過」的來源動作 ID 列表"""
         return select(self.model.parent_id).where(
-            self.model.creator_id == user_id,
-            self.model.parent_id.is_not(None),
-            self.model.deleted_at.is_(None)
+            self.model.creator_id == user_id, self.model.parent_id.is_not(None), self.model.deleted_at.is_(None)
         )
 
     def _filter_smart_scope(self, stmt, user_id: int):
         """Smart Scope: 我的私人 + (公開 - 我Fork過的)"""
         forked_subquery = self._get_forked_parent_ids(user_id)
 
-        my_private = and_(
-            self.model.creator_id == user_id,
-            self.model.is_public.is_(False)
-        )
-        valid_public = and_(
-            self.model.is_public.is_(True),
-            self.model.id.not_in(forked_subquery)
-        )
+        my_private = and_(self.model.creator_id == user_id, self.model.is_public.is_(False))
+        valid_public = and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
         return stmt.where(or_(my_private, valid_public))
 
     def _filter_mine_scope(self, stmt, user_id: int):
@@ -55,35 +47,26 @@ class ExerciseRepository(BaseRepository[Exercise]):
 
         # 過濾邏輯：(是私人) OR (是公開 且 沒有被我 Fork 過)
         smart_filter = or_(
-            self.model.is_public.is_(False),
-            and_(
-                self.model.is_public.is_(True),
-                self.model.id.not_in(forked_subquery)
-            )
+            self.model.is_public.is_(False), and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
         )
         return stmt.where(and_(base_condition, smart_filter))
 
     def _filter_all_scope(self, stmt, user_id: int):
         """All Scope: 全部公開 + 全部我的"""
-        return stmt.where(
-            or_(
-                self.model.is_public.is_(True),
-                self.model.creator_id == user_id
-            )
-        )
+        return stmt.where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))
 
     # ==========================
     #  主搜尋功能
     # ==========================
     async def search_exercises(  # noqa: PLR0913
-            self,
-            user_id: int,
-            keyword: str | None = None,
-            scope: str = "all",  # 預設改為 all
-            page: int = 1,
-            per_page: int = 20,  # size -> per_page
-            sort_by: str = "updated_at",
-            order: Literal["asc", "desc"] = "desc",
+        self,
+        user_id: int,
+        keyword: str | None = None,
+        scope: str = "all",  # 預設改為 all
+        page: int = 1,
+        per_page: int = 20,  # size -> per_page
+        sort_by: str = "updated_at",
+        order: Literal["asc", "desc"] = "desc",
     ) -> dict[str, Any]:
 
         # 預設只搜尋未軟刪除的資料
@@ -104,21 +87,20 @@ class ExerciseRepository(BaseRepository[Exercise]):
                 or_(
                     self.model.name.ilike(pattern),
                     self.model.part.ilike(pattern),
-                    self.model.exercise_type.ilike(pattern)
+                    self.model.exercise_type.ilike(pattern),
                 )
             )
 
         # 3. 排序邏輯
         # 特殊欄位映射：前端傳 "type" -> DB 欄位 "exercise_type"
-        sort_field_name = "exercise_type" if sort_by == "type" else sort_by
 
         # 安全性：雖然 Schema 有擋，但 getattr 預防萬一
-        sort_column = getattr(self.model, sort_field_name, self.model.updated_at)
+        sort_column = getattr(self.model, sort_by, self.model.updated_at)
         sort_func = desc if order == "desc" else asc
 
         stmt = stmt.order_by(
-            desc(self.model.creator_id == user_id),  # 🔥 優先顯示自己建立的
-            sort_func(sort_column)
+            desc(self.model.creator_id == user_id),
+            sort_func(sort_column),
         )
 
         # 穩定排序：若非 updated_at，則加它當第二鍵
@@ -130,9 +112,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
 
     async def is_exercise_exists(self, name: str, part: str | None, user_id: int) -> bool:
         stmt = select(self.model.id).where(
-            self.model.name == name,
-            self.model.creator_id == user_id,
-            self.model.deleted_at.is_(None)
+            self.model.name == name, self.model.creator_id == user_id, self.model.deleted_at.is_(None)
         )
         if part:
             stmt = stmt.where(self.model.part == part)
@@ -144,7 +124,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         stmt = select(self.model).where(
             self.model.creator_id == user_id,
             self.model.parent_id == original_exercise_id,
-            self.model.deleted_at.is_(None)
+            self.model.deleted_at.is_(None),
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -165,7 +145,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         """
         stmt = select(self.model).where(
             self.model.creator_id == user_id,
-            self.model.parent_id == original_exercise_id
+            self.model.parent_id == original_exercise_id,
             # ⚠️ 重點：這裡故意不加 deleted_at.is_(None) 的過濾條件
         )
         result = await self.db.execute(stmt)

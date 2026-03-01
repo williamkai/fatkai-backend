@@ -29,8 +29,8 @@ class UserService:
         user_repo: UserRepository,
         role_repo: UserRoleRepository,
         user_profile_repo: UserProfileRepository,
-        system_module_repo: SystemModuleRepository,      # 👈 新增
-        user_module_access_repo: UserModuleAccessRepository # 👈 新增
+        system_module_repo: SystemModuleRepository,  # 👈 新增
+        user_module_access_repo: UserModuleAccessRepository,  # 👈 新增
     ):
         self.user_repo = user_repo
         self.role_repo = role_repo
@@ -106,10 +106,7 @@ class UserService:
 
         # 2. 取得使用者目前的申請紀錄
         # 因為 user.module_access 是 lazy="selectin"，可以直接讀
-        my_access_map = {
-            access.module_id: access.status
-            for access in user.module_access
-        }
+        my_access_map = {access.module_id: access.status for access in user.module_access}
 
         # 3. 組裝結果
         result = []
@@ -119,12 +116,9 @@ class UserService:
 
             status = my_access_map.get(mod.id, "none")  # 預設狀態為 none
 
-            result.append(AvailableModuleRead(
-                code=mod.code,
-                name=mod.name,
-                description=mod.description,
-                current_status=status
-            ))
+            result.append(
+                AvailableModuleRead(code=mod.code, name=mod.name, description=mod.description, current_status=status)
+            )
 
         return result
 
@@ -148,12 +142,12 @@ class UserService:
                 return "已重新送出申請"
 
         # 3. 建立新申請
-        await self.user_module_access_repo.create({
-            "user_id": user.id,
-            "module_id": module.id,
-            "status": "pending"  # 預設需要審核，如果要自動通過可改 active
-        })
+        await self.user_module_access_repo.create(
+            {
+                "user_id": user.id,
+                "module_id": module.id,
+                "status": "pending",  # 預設需要審核，如果要自動通過可改 active
+            }
+        )
 
         return "申請已送出"
-
-

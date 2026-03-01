@@ -14,9 +14,8 @@ from app.schemas.workout_schema import (
 )
 
 # 一樣掛在 fitness 模組下
-router = APIRouter(
-    dependencies=[Depends(require_module("fitness"))]
-)
+router = APIRouter(dependencies=[Depends(require_module("fitness"))])
+
 
 @router.get(
     "/",
@@ -34,23 +33,25 @@ async def search_sessions(
     result = await service.search_sessions(current_user, params)
     return ResponseSchema(data=result)
 
+
 @router.post(
     "/",
     response_model=ResponseSchema[WorkoutSessionRead],
     summary=workout_doc.CREATE_SUMMARY,
     description=workout_doc.CREATE_DESC,
-    responses=workout_doc.CREATE_RESPONSES
+    responses=workout_doc.CREATE_RESPONSES,
 )
 async def create_session(data: WorkoutSessionCreate, service: WorkoutServiceDep, current_user: CurrentUser):
     session = await service.create_session(current_user, data)
     return ResponseSchema(data=session)
+
 
 @router.get(
     "/{session_id}",
     response_model=ResponseSchema[WorkoutSessionRead],
     summary=workout_doc.GET_SUMMARY,
     description=workout_doc.GET_DESC,
-    responses=workout_doc.GET_RESPONSES
+    responses=workout_doc.GET_RESPONSES,
 )
 async def get_session(session_id: int, service: WorkoutServiceDep, current_user: CurrentUser):
     session = await service.get_session(session_id, current_user)
@@ -62,13 +63,10 @@ async def get_session(session_id: int, service: WorkoutServiceDep, current_user:
     response_model=ResponseSchema[WorkoutSessionRead],
     summary=workout_doc.UPDATE_SUMMARY,
     description=workout_doc.UPDATE_DESC,
-    responses=workout_doc.UPDATE_RESPONSES
+    responses=workout_doc.UPDATE_RESPONSES,
 )
 async def update_session(
-    session_id: int,
-    data: WorkoutSessionUpdate,
-    service: WorkoutServiceDep,
-    current_user: CurrentUser
+    session_id: int, data: WorkoutSessionUpdate, service: WorkoutServiceDep, current_user: CurrentUser
 ):
     updated_session = await service.update_session(session_id, current_user, data)
     return ResponseSchema(data=updated_session)
@@ -79,7 +77,7 @@ async def update_session(
     response_model=ResponseSchema[bool],
     summary=workout_doc.DELETE_SUMMARY,
     description=workout_doc.DELETE_DESC,
-    responses=workout_doc.DELETE_RESPONSES
+    responses=workout_doc.DELETE_RESPONSES,
 )
 async def delete_session(session_id: int, service: WorkoutServiceDep, current_user: CurrentUser):
     result = await service.delete_session(session_id, current_user)

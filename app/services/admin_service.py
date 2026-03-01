@@ -7,22 +7,22 @@ from app.repositories import SystemModuleRepository, UserModuleAccessRepository,
 from app.schemas.admin_schema import (
     SystemModuleCreate,
     SystemModuleUpdate,
+    UserReadAdmin,
     UserRoleCreate,
     UserRoleUpdate,
-    UserUpdateAdmin,
     UserSearchParams,
-    UserReadAdmin,
+    UserUpdateAdmin,
 )
 from app.schemas.response import PageResponseSchema
 
 
 class AdminService:
     def __init__(
-            self,
-            system_module_repo: SystemModuleRepository,
-            user_module_access_repo: UserModuleAccessRepository,
-            user_repo: UserRepository,
-            role_repo: UserRoleRepository,
+        self,
+        system_module_repo: SystemModuleRepository,
+        user_module_access_repo: UserModuleAccessRepository,
+        user_repo: UserRepository,
+        role_repo: UserRoleRepository,
     ):
         self.system_module_repo = system_module_repo
         self.user_module_access_repo = user_module_access_repo
@@ -32,17 +32,14 @@ class AdminService:
     # =========================
     # 使用者帳號管理 (User Management)
     # =========================
-    async def get_users(
-            self,
-            params: UserSearchParams
-    ) -> PageResponseSchema[UserReadAdmin]:
+    async def get_users(self, params: UserSearchParams) -> PageResponseSchema[UserReadAdmin]:
         """[Admin] 取得所有使用者列表"""
         # 直接呼叫 user_repo 的方法
         return await self.user_repo.get_paged_list(
             page=params.page,
             per_page=params.per_page,  # 👈 這裡同步改為 per_page
             keyword=params.keyword,
-            is_active=params.is_active
+            is_active=params.is_active,
         )
 
     async def update_user_status(self, user_id: int, obj_in: UserUpdateAdmin) -> User:
@@ -109,11 +106,9 @@ class AdminService:
                 return await self.user_module_access_repo.update(existing.id, {"status": "active"})
             return existing
 
-        return await self.user_module_access_repo.create({
-            "user_id": user_id,
-            "module_id": module.id,
-            "status": "active"
-        })
+        return await self.user_module_access_repo.create(
+            {"user_id": user_id, "module_id": module.id, "status": "active"}
+        )
 
     async def revoke_module_access(self, user_id: int, module_code: str) -> UserModuleAccess:
         """撤銷授權 (將狀態改為 rejected)"""
@@ -125,24 +120,16 @@ class AdminService:
         if not existing:
             raise NotFoundError(message="該使用者原本就沒有此模組權限")
 
-        return await self.user_module_access_repo.update(existing.id,
-                                                         {"status": "rejected", "admin_note": "管理員手動撤銷"})
+        return await self.user_module_access_repo.update(
+            existing.id, {"status": "rejected", "admin_note": "管理員手動撤銷"}
+        )
 
     async def search_access_records(
-            self,
-            keyword: str | None,
-            module_code: str | None,
-            status: str | None,
-            page: int,
-            per_page: int
+        self, keyword: str | None, module_code: str | None, status: str | None, page: int, per_page: int
     ) -> dict[str, Any]:
         """[Admin] 搜尋授權紀錄"""
         return await self.user_module_access_repo.search_access_records(
-            keyword=keyword,
-            module_code=module_code,
-            status=status,
-            page=page,
-            per_page=per_page
+            keyword=keyword, module_code=module_code, status=status, page=page, per_page=per_page
         )
 
     # =========================
@@ -166,7 +153,7 @@ class AdminService:
         if not role:
             raise NotFoundError(message="角色不存在")
 
-        if role.name == "admin"and obj_in.permissions is not None and "all" not in obj_in.permissions:
+        if role.name == "admin" and obj_in.permissions is not None and "all" not in obj_in.permissions:
             raise BusinessError(message="無法移除超級管理員的權限")
 
         return await self.role_repo.update(role_id, obj_in.model_dump(exclude_unset=True))

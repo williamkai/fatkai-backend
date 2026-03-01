@@ -14,16 +14,10 @@ LOGIN_DESC = """
 # 對應 AuthService.login 的邏輯：
 # 1. 驗證失敗 -> "帳號或密碼錯誤"
 # 2. 帳號狀態 -> "帳號已被停用"
-LOGIN_RESPONSES = (
-    VALIDATION_ERROR_422 |
-    doc_from_exc(
-        AuthenticationError,
-        description="登入失敗 (帳號密碼錯誤或已被停用)",
-        examples={
-            "密碼錯誤": "帳號或密碼錯誤",
-            "帳號停用": "帳號已被停用"
-        }
-    )
+LOGIN_RESPONSES = VALIDATION_ERROR_422 | doc_from_exc(
+    AuthenticationError,
+    description="登入失敗 (帳號密碼錯誤或已被停用)",
+    examples={"密碼錯誤": "帳號或密碼錯誤", "帳號停用": "帳號已被停用"},
 )
 
 # ==========================================
@@ -43,12 +37,7 @@ ME_DESC = """
 ME_RESPONSES = doc_from_exc(
     AuthenticationError,
     description="憑證驗證失敗或帳號狀態異常",
-    examples={
-        "憑證過期": "憑證已過期",
-        "憑證無效": "無效的憑證",
-        "找不到人": "用戶不存在",
-        "帳號停用": "帳號已被停用"
-    }
+    examples={"憑證過期": "憑證已過期", "憑證無效": "無效的憑證", "找不到人": "用戶不存在", "帳號停用": "帳號已被停用"},
 )
 
 # ==========================================
@@ -62,16 +51,13 @@ REFRESH_DESC = """
 
 # 對應 AuthService.refresh_token 的邏輯：
 # 除了基本的驗證外，Service 裡特別檢查了用戶狀態
-REFRESH_RESPONSES = (
-    VALIDATION_ERROR_422 |
-    doc_from_exc(
-        AuthenticationError,
-        description="換發失敗 (憑證過期或帳號異常)",
-        examples={
-            "憑證過期": "憑證已過期，請重新登入",
-            "憑證無效": "無效的憑證",
-            "找不到人": "用戶不存在",
-            "帳號停用": "帳號已被停用"
-        }
-    )
+REFRESH_RESPONSES = VALIDATION_ERROR_422 | doc_from_exc(
+    AuthenticationError,
+    description="換發失敗 (憑證過期或帳號異常)",
+    examples={
+        "憑證過期": "憑證已過期，請重新登入",
+        "憑證無效": "無效的憑證",
+        "找不到人": "用戶不存在",
+        "帳號停用": "帳號已被停用",
+    },
 )

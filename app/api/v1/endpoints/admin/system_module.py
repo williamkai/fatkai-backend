@@ -12,6 +12,7 @@ from app.schemas.response import PageResponseSchema, ResponseSchema
 
 router = APIRouter()
 
+
 # ---------------------------------------------------------
 # 系統模組管理 (System Modules)
 # ---------------------------------------------------------
@@ -20,40 +21,43 @@ router = APIRouter()
     response_model=ResponseSchema[list[SystemModuleRead]],
     summary=admin_doc.MODULES_SUMMARY,
     description=admin_doc.MODULES_DESC,
-    responses=admin_doc.MODULES_RESPONSES
+    responses=admin_doc.MODULES_RESPONSES,
 )
 async def get_modules(service: AdminServiceDep):
     modules = await service.get_all_modules()
     return ResponseSchema(data=modules)
+
 
 @router.post(
     "/modules",
     response_model=ResponseSchema[SystemModuleRead],
     summary=admin_doc.MODULE_CREATE_SUMMARY,
     description=admin_doc.MODULE_CREATE_DESC,
-    responses=admin_doc.MODULE_CREATE_RESPONSES
+    responses=admin_doc.MODULE_CREATE_RESPONSES,
 )
 async def create_module(data: SystemModuleCreate, service: AdminServiceDep):
     module = await service.init_module(data)
     return ResponseSchema(data=module)
+
 
 @router.patch(
     "/modules/{module_id}",
     response_model=ResponseSchema[SystemModuleRead],
     summary=admin_doc.MODULE_UPDATE_SUMMARY,
     description=admin_doc.MODULE_UPDATE_DESC,
-    responses=admin_doc.MODULE_UPDATE_RESPONSES
+    responses=admin_doc.MODULE_UPDATE_RESPONSES,
 )
 async def update_module(module_id: int, data: SystemModuleUpdate, service: AdminServiceDep):
     module = await service.update_module(module_id, data)
     return ResponseSchema(data=module)
+
 
 @router.delete(
     "/modules/{module_id}",
     response_model=ResponseSchema[bool],
     summary=admin_doc.MODULE_DELETE_SUMMARY,
     description=admin_doc.MODULE_DELETE_DESC,
-    responses=admin_doc.MODULE_DELETE_RESPONSES
+    responses=admin_doc.MODULE_DELETE_RESPONSES,
 )
 async def delete_module(module_id: int, service: AdminServiceDep):
     result = await service.delete_module(module_id)
@@ -68,48 +72,51 @@ async def delete_module(module_id: int, service: AdminServiceDep):
     response_model=ResponseSchema[list[UserModuleAccessRead]],
     summary=admin_doc.USER_ACCESS_SUMMARY,
     description=admin_doc.USER_ACCESS_DESC,
-    responses=admin_doc.USER_ACCESS_RESPONSES
+    responses=admin_doc.USER_ACCESS_RESPONSES,
 )
 async def get_user_modules(user_id: int, service: AdminServiceDep):
     records = await service.get_user_access_records(user_id)
     return ResponseSchema(data=records)
+
 
 @router.post(
     "/users/{user_id}/modules/grant",
     response_model=ResponseSchema[UserModuleAccessRead],
     summary=admin_doc.GRANT_SUMMARY,
     description=admin_doc.GRANT_DESC,
-    responses=admin_doc.GRANT_RESPONSES
+    responses=admin_doc.GRANT_RESPONSES,
 )
 async def grant_user_module(
     user_id: int,
     service: AdminServiceDep,
-    module_code: str = Body(..., embed=True, description="要開通的模組代碼 (如: diet)", examples=["diet"])
+    module_code: str = Body(..., embed=True, description="要開通的模組代碼 (如: diet)", examples=["diet"]),
 ):
     result = await service.grant_module_access(user_id, module_code)
     return ResponseSchema(data=result)
+
 
 @router.post(
     "/users/{user_id}/modules/revoke",
     response_model=ResponseSchema[UserModuleAccessRead],
     summary=admin_doc.REVOKE_SUMMARY,
     description=admin_doc.REVOKE_DESC,
-    responses=admin_doc.REVOKE_RESPONSES
+    responses=admin_doc.REVOKE_RESPONSES,
 )
 async def revoke_user_module(
     user_id: int,
     service: AdminServiceDep,
-    module_code: str = Body(..., embed=True, description="要撤銷的模組代碼 (如: diet)", examples=["diet"])
+    module_code: str = Body(..., embed=True, description="要撤銷的模組代碼 (如: diet)", examples=["diet"]),
 ):
     result = await service.revoke_module_access(user_id, module_code)
     return ResponseSchema(data=result)
+
 
 @router.get(
     "/access-logs",
     response_model=PageResponseSchema[UserModuleAccessRead],
     summary=admin_doc.ACCESS_LOGS_SUMMARY,
     description=admin_doc.ACCESS_LOGS_DESC,
-    responses=admin_doc.ACCESS_LOGS_RESPONSES
+    responses=admin_doc.ACCESS_LOGS_RESPONSES,
 )
 async def search_access_logs(  # noqa: PLR0913
     service: AdminServiceDep,

@@ -29,9 +29,6 @@ async def login(data: LoginRequest, service: AuthServiceDep):
     description=auth_doc.REFRESH_DESC,
     responses=auth_doc.REFRESH_RESPONSES,
 )
-async def refresh_token(
-    data: RefreshTokenInput,
-    service: AuthServiceDep
-):
+async def refresh_token(data: RefreshTokenInput, service: AuthServiceDep):
     token_data = await service.refresh_token(data)
     return ResponseSchema(data=token_data)

@@ -8,18 +8,8 @@ from app.repositories.user_repo import UserRepository
 from app.repositories.user_role_repo import UserRoleRepository
 
 INITIAL_ROLES = [
-    {
-        "name": "admin",
-        "display_name": "超級管理員",
-        "permissions": ["all"],
-        "is_default": False
-    },
-    {
-        "name": "user",
-        "display_name": "一般會員",
-        "permissions": [],
-        "is_default": True
-    },
+    {"name": "admin", "display_name": "超級管理員", "permissions": ["all"], "is_default": False},
+    {"name": "user", "display_name": "一般會員", "permissions": [], "is_default": True},
 ]
 
 
@@ -75,11 +65,13 @@ async def _init_superuser(session: AsyncSession) -> None:
         return
 
     # 建立管理員
-    await user_repo.create({
-        "username": settings.project.init_admin.username,
-        "email": admin_email,
-        # 這裡記得 key 是 password_hash，對應 User Model
-        "password_hash": hash_password(settings.project.init_admin.password),
-        "is_active": True,
-        "role_id": admin_role.id
-    })
+    await user_repo.create(
+        {
+            "username": settings.project.init_admin.username,
+            "email": admin_email,
+            # 這裡記得 key 是 password_hash，對應 User Model
+            "password_hash": hash_password(settings.project.init_admin.password),
+            "is_active": True,
+            "role_id": admin_role.id,
+        }
+    )

@@ -16,30 +16,19 @@ class FoodItem(Base, TimestampMixin):
     __tablename__ = "food_items"
     __table_args__ = (
         UniqueConstraint("brand", "name", "creator_id", "parent_id", name="uq_food_brand_name_uid"),
-        {
-            "comment": (
-                "食物資料庫：儲存各類食物的營養素資訊。"
-                "所有數值皆以『每一份量 (Per Serving)』為基準。"
-            )
-        },
+        {"comment": ("食物資料庫：儲存各類食物的營養素資訊。所有數值皆以『每一份量 (Per Serving)』為基準。")},
     )
 
     # =========================
     # 主鍵與識別
     # =========================
-    id: Mapped[int] = mapped_column(
-        Integer,
-        primary_key=True,
-        autoincrement=True,
-        nullable=False,
-        comment="主鍵ID"
-    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, nullable=False, comment="主鍵ID")
 
     parent_id: Mapped[int | None] = mapped_column(
         ForeignKey("food_items.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
-        comment="來源食物ID (若是複製或衍生自其他食物，此欄位紀錄來源)"
+        comment="來源食物ID (若是複製或衍生自其他食物，此欄位紀錄來源)",
     )
 
     # =========================
@@ -78,12 +67,10 @@ class FoodItem(Base, TimestampMixin):
         ForeignKey("users.id", ondelete="SET NULL"),
         index=True,
         nullable=True,
-        comment="建立者ID (系統內建食物可為NULL)"
+        comment="建立者ID (系統內建食物可為NULL)",
     )
     last_editor_id: Mapped[int | None] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"),
-        nullable=True,
-        comment="最後編輯者ID"
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, comment="最後編輯者ID"
     )
 
     # =========================
@@ -91,17 +78,12 @@ class FoodItem(Base, TimestampMixin):
     # =========================
     creator: Mapped[User] = relationship("User", foreign_keys=[creator_id], lazy="selectin")
     last_editor: Mapped[User] = relationship("User", foreign_keys=[last_editor_id], lazy="selectin")
-    parent: Mapped[FoodItem] = relationship(
-        "FoodItem",
-        remote_side=[id],
-        backref="derived_items",
-        lazy="selectin"
-    )
+    parent: Mapped[FoodItem] = relationship("FoodItem", remote_side=[id], backref="derived_items", lazy="selectin")
     # 圖片資源 (唯讀，透過 Service 操作)
     images: Mapped[list[FileResource]] = relationship(
         "FileResource",
         primaryjoin="and_(foreign(FileResource.resource_id)==FoodItem.id, FileResource.resource_type=='food')",
         viewonly=True,
         lazy="selectin",
-        cascade="all, delete-orphan"
+        cascade="all, delete-orphan",
     )

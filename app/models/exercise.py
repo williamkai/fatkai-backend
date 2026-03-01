@@ -16,8 +16,7 @@ class Exercise(Base, TimestampMixin, SoftDeleteMixin):
     __tablename__ = "exercises"
     __table_args__ = (
         UniqueConstraint(
-            "name", "part", "parent_id", "exercise_type", "creator_id", "deleted_at",
-            name="uq_exercise_uid"
+            "name", "part", "parent_id", "exercise_type", "creator_id", "deleted_at", name="uq_exercise_uid"
         ),
         {"comment": "健身動作資料表 (支援軟刪除與自訂動作衍生)"},
     )
@@ -28,10 +27,7 @@ class Exercise(Base, TimestampMixin, SoftDeleteMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, nullable=False, comment="主鍵ID")
 
     parent_id: Mapped[int | None] = mapped_column(
-        ForeignKey("exercises.id", ondelete="SET NULL"),
-        index=True,
-        nullable=True,
-        comment="父動作ID (來源/衍生關係)"
+        ForeignKey("exercises.id", ondelete="SET NULL"), index=True, nullable=True, comment="父動作ID (來源/衍生關係)"
     )
 
     # =========================
@@ -39,26 +35,26 @@ class Exercise(Base, TimestampMixin, SoftDeleteMixin):
     # =========================
     name: Mapped[str] = mapped_column(String(100), index=True, nullable=False, comment="動作名稱")
     part: Mapped[str | None] = mapped_column(String(50), index=True, nullable=True, comment="訓練部位 (如: 胸, 腿, 背)")
-    exercise_type: Mapped[str | None] = mapped_column(String(50), nullable=True,
-                                                      comment="動作類型 (如: 槓鈴、啞鈴、機械)")
+    exercise_type: Mapped[str | None] = mapped_column(
+        String(50), nullable=True, comment="動作類型 (如: 槓鈴、啞鈴、機械)"
+    )
     description: Mapped[str | None] = mapped_column(Text, nullable=True, comment="動作說明或備註")
 
     # =========================
     # 權限與管理
     # =========================
-    is_public: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False,
-                                            comment="是否公開 (系統預設或公開庫)")
+    is_public: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False, comment="是否公開 (系統預設或公開庫)"
+    )
 
     creator_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"),
         index=True,
         nullable=True,
-        comment="建立者ID (使用者刪除時設為NULL)"
+        comment="建立者ID (使用者刪除時設為NULL)",
     )
     last_editor_id: Mapped[int | None] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"),
-        nullable=True,
-        comment="最後編輯者ID"
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, comment="最後編輯者ID"
     )
 
     # =========================
@@ -76,5 +72,5 @@ class Exercise(Base, TimestampMixin, SoftDeleteMixin):
         "FileResource",
         primaryjoin="and_(foreign(FileResource.resource_id)==Exercise.id, FileResource.resource_type=='exercise')",
         viewonly=True,
-        lazy="selectin"
+        lazy="selectin",
     )

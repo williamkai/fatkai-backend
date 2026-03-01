@@ -1,3 +1,10 @@
+import sys
+from pathlib import Path
+
+# ⚠️ [新增]: 將專案根目錄加入系統路徑
+# 從 env.py 往上推兩層 (parents[2])：migrations -> deploy -> 根目錄
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 import asyncio
 from logging.config import fileConfig
 

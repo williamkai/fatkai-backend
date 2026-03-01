@@ -12,7 +12,16 @@ from .workout_session import WorkoutSession
 from .workout_set import WorkoutSet
 
 __all__ = [
-    "User", "UserRole", "UserProfile", "UserModuleAccess", "SystemModule",
-    "FoodItem", "DietLog", "Exercise", "WorkoutSession", "WorkoutSet",
-    "Note", "FileResource"
+    "User",
+    "UserRole",
+    "UserProfile",
+    "UserModuleAccess",
+    "SystemModule",
+    "FoodItem",
+    "DietLog",
+    "Exercise",
+    "WorkoutSession",
+    "WorkoutSet",
+    "Note",
+    "FileResource",
 ]

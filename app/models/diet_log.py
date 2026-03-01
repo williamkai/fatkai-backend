@@ -23,32 +23,23 @@ class DietLog(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, nullable=False, comment="主鍵ID")
 
     user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"),
-        index=True,
-        nullable=False,
-        comment="使用者ID"
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False, comment="使用者ID"
     )
     food_item_id: Mapped[int | None] = mapped_column(
         ForeignKey("food_items.id", ondelete="SET NULL"),
         index=True,
         nullable=True,
-        comment="原始食物ID (若原始食物刪除則為NULL)"
+        comment="原始食物ID (若原始食物刪除則為NULL)",
     )
 
     # =========================
     # 紀錄情境 (Context)
     # =========================
     meal_type: Mapped[int] = mapped_column(
-        Integer,
-        index=True,
-        nullable=False,
-        comment="時段 (1:早餐, 2:午餐, 3:晚餐, 4:點心)"
+        Integer, index=True, nullable=False, comment="時段 (1:早餐, 2:午餐, 3:晚餐, 4:點心)"
     )
     record_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        index=True,
-        nullable=False,
-        comment="飲食時間點"
+        DateTime(timezone=True), index=True, nullable=False, comment="飲食時間點"
     )
     serving_count: Mapped[float] = mapped_column(Float, default=1.0, nullable=False, comment="攝取份數")
 

@@ -23,23 +23,18 @@ class UserModuleAccess(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, nullable=False, comment="主鍵ID")
 
     user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"),
-        index=True,
-        nullable=False,
-        comment="申請者ID"
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False, comment="申請者ID"
     )
     module_id: Mapped[int] = mapped_column(
-        ForeignKey("system_modules.id", ondelete="CASCADE"),
-        index=True,
-        nullable=False,
-        comment="模組ID"
+        ForeignKey("system_modules.id", ondelete="CASCADE"), index=True, nullable=False, comment="模組ID"
     )
 
     # =========================
     # 授權狀態
     # =========================
-    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False,
-                                        comment="狀態 (pending/active/rejected)")
+    status: Mapped[str] = mapped_column(
+        String(20), default="pending", nullable=False, comment="狀態 (pending/active/rejected)"
+    )
     admin_note: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="管理員審核備註")
     expired_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="授權到期日 (NULL表示永久)")
 

@@ -10,10 +10,10 @@ from app.services.exercise_service import ExerciseService
 
 class WorkoutService:
     def __init__(
-            self,
-            session_repo: WorkoutSessionRepository,
-            set_repo: WorkoutSetRepository,
-            exercise_service: ExerciseService  # 👈 注入動作服務
+        self,
+        session_repo: WorkoutSessionRepository,
+        set_repo: WorkoutSetRepository,
+        exercise_service: ExerciseService,  # 👈 注入動作服務
     ):
         self.session_repo = session_repo
         self.set_repo = set_repo
@@ -56,14 +56,13 @@ class WorkoutService:
         # 直接透傳給 Repo
         return await self.session_repo.search_user_sessions(
             user_id=user.id,
-            **params.model_dump()
+            **params.model_dump(),
             # 這會自動展開成：
             # page=params.page,
             # per_page=params.per_page,
             # start_date=...,
             # keyword=...
         )
-
 
     async def update_session(self, session_id: int, user: User, obj_in: WorkoutSessionUpdate) -> WorkoutSession:
         # 1. 取得舊紀錄並驗證是否存在 (get_session 裡面有用 user_id 過濾，自帶權限保護)
@@ -94,7 +93,6 @@ class WorkoutService:
 
         # 4. 重新撈取並回傳完整的最新資料
         return await self.session_repo.get_session_with_details(session_id, user.id)
-
 
     async def delete_session(self, session_id: int, user: User) -> bool:
         session = await self.get_session(session_id, user)

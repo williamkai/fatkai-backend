@@ -1,0 +1,32 @@
+services:
+  api:
+    # ⚠️ 替換為你的 GitHub 帳號與專案名稱 (需全小寫)
+    image: ghcr.io/williamkai/fatkai-api:latest
+    container_name: fatkai_api_prod
+    restart: always
+    env_file:
+      - ../../.env
+    networks:
+      - fastapi_net
+
+  nginx:
+    image: nginx:alpine
+    container_name: fatkai_nginx_prod
+    restart: always
+    ports:
+      - "80:80"
+      # 未來若需 SSL，取消註解下行
+      # - "443:443"
+    volumes:
+      # 掛載剛建立的 nginx.conf (唯讀模式)
+      - ../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - api
+    networks:
+      - fastapi_net
+
+networks:
+  fastapi_net:
+    # 宣告為外部網路 (由 make dk-db-up 建立)
+    external: true
+    name: fatkai-api_fastapi_net

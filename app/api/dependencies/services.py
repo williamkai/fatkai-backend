@@ -56,6 +56,7 @@ from .repos import (
 #  [3. 定義 Service 工廠 (DI 邏輯)] - 按領域分組
 # ==========================================
 
+
 # -----------------------------------
 #  Domain: User & Admin
 # -----------------------------------
@@ -65,7 +66,7 @@ def get_token_service() -> TokenService:
 
 def get_auth_service(
     user_repo: Annotated[UserRepository, Depends(get_user_repo)],
-    token_service: Annotated[TokenService, Depends(get_token_service)]
+    token_service: Annotated[TokenService, Depends(get_token_service)],
 ) -> AuthService:
     return AuthService(user_repo, token_service)
 
@@ -79,27 +80,28 @@ def get_user_service(
 ) -> UserService:
     return UserService(user_repo, role_repo, user_profile_repo, system_module_repo, user_module_access_repo)
 
+
 def get_admin_service(
     system_module_repo: Annotated[SystemModuleRepository, Depends(get_system_module_repo)],
     user_module_access_repo: Annotated[UserModuleAccessRepository, Depends(get_user_module_access_repo)],
     user_repo: Annotated[UserRepository, Depends(get_user_repo)],
     role_repo: Annotated[UserRoleRepository, Depends(get_role_repo)],
 ) -> AdminService:
-    return AdminService(system_module_repo, user_module_access_repo, user_repo,role_repo)
+    return AdminService(system_module_repo, user_module_access_repo, user_repo, role_repo)
 
 
 # -----------------------------------
 #  Domain: Diet & Food
 # -----------------------------------
 def get_food_item_service(
-    food_item_repo: Annotated[FoodItemRepository, Depends(get_food_item_repo)]
+    food_item_repo: Annotated[FoodItemRepository, Depends(get_food_item_repo)],
 ) -> FoodItemService:
     return FoodItemService(food_item_repo)
 
 
 def get_diet_log_service(
     diet_log_repo: Annotated[DietLogRepository, Depends(get_diet_log_repo)],
-    food_service: Annotated[FoodItemService, Depends(get_food_item_service)] # 這裡重複利用之前的！
+    food_service: Annotated[FoodItemService, Depends(get_food_item_service)],  # 這裡重複利用之前的！
 ) -> DietLogService:
     return DietLogService(diet_log_repo, food_service)
 
@@ -107,16 +109,14 @@ def get_diet_log_service(
 # -----------------------------------
 #  Domain: Fitness & Workout
 # -----------------------------------
-def get_exercise_service(
-    exercise_repo: Annotated[ExerciseRepository, Depends(get_exercise_repo)]
-) -> ExerciseService:
+def get_exercise_service(exercise_repo: Annotated[ExerciseRepository, Depends(get_exercise_repo)]) -> ExerciseService:
     return ExerciseService(exercise_repo)
 
 
 def get_workout_service(
     workout_session_repo: Annotated[WorkoutSessionRepository, Depends(get_workout_session_repo)],
     workout_set_repo: Annotated[WorkoutSetRepository, Depends(get_workout_set_repo)],
-    exercise_service: Annotated[ExerciseService, Depends(get_exercise_service)] # 👈
+    exercise_service: Annotated[ExerciseService, Depends(get_exercise_service)],  # 👈
 ) -> WorkoutService:
     return WorkoutService(workout_session_repo, workout_set_repo, exercise_service)
 

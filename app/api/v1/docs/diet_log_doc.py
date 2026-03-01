@@ -78,9 +78,7 @@ CREATE_DESC = """
   | `4`  | **點心** (Snack) |
 """
 CREATE_RESPONSES = (
-    BASE_RESPONSES |
-    VALIDATION_ERROR_422 |
-    doc_from_exc(NotFoundError, description="找不到指定的食物 ID")
+    BASE_RESPONSES | VALIDATION_ERROR_422 | doc_from_exc(NotFoundError, description="找不到指定的食物 ID")
 )
 
 CREATE_BATCH_SUMMARY = "批量新增紀錄"
@@ -106,10 +104,10 @@ UPDATE_DESC = """
 無法修改 `food_item_id` (更換食物)。若需更換食物，請刪除後重新建立。
 """
 UPDATE_RESPONSES = (
-    BASE_RESPONSES |
-    VALIDATION_ERROR_422 |
-    doc_from_exc(NotFoundError, description="找不到該紀錄") |
-    doc_from_exc(AccessDeniedError, description="無權修改此紀錄")
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="找不到該紀錄")
+    | doc_from_exc(AccessDeniedError, description="無權修改此紀錄")
 )
 
 DELETE_SUMMARY = "刪除紀錄"
@@ -119,8 +117,8 @@ DELETE_DESC = """
 統計數據 (`/summary`) 將會自動扣除該筆紀錄的數值。
 """
 DELETE_RESPONSES = (
-    BASE_RESPONSES |
-    VALIDATION_ERROR_422 |
-    doc_from_exc(NotFoundError, description="找不到該紀錄") |
-    doc_from_exc(AccessDeniedError, description="無權刪除此紀錄")
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="找不到該紀錄")
+    | doc_from_exc(AccessDeniedError, description="無權刪除此紀錄")
 )

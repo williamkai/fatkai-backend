@@ -49,14 +49,12 @@ CREATE_DESC = """
 - 營養素 (`calories`, `protein`...) 不可為負數。
 """
 CREATE_RESPONSES = (
-    BASE_RESPONSES |
-    VALIDATION_ERROR_422 |
-    doc_from_exc(
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(
         ConflictError,
         description="建立失敗 (資料衝突)",
-        examples={
-            "食物已存在": "相同名稱與品牌的食物已存在，請勿重複建立。"
-        }
+        examples={"食物已存在": "相同名稱與品牌的食物已存在，請勿重複建立。"},
     )
 )
 
@@ -77,23 +75,14 @@ GET_DESC = """
     - `parent_id`: 若有值，代表此食物是從另一個公開食物 Fork 出來的（修改版）。
 """
 GET_RESPONSES = (
-    VALIDATION_ERROR_422 |
-    AUTH_ERROR_401 |
-    doc_from_exc(
+    VALIDATION_ERROR_422
+    | AUTH_ERROR_401
+    | doc_from_exc(
         AccessDeniedError,
         description="權限不足 (模組權限或私有資源限制)",
-        examples={
-            "模組未開通": "權限不足 (禁止存取)",
-            "查看權限不足": "您無權查看此私人食物"
-        }
-    ) |
-    doc_from_exc(
-        NotFoundError,
-        description="資源不存在",
-        examples={
-            "找不到食物": "找不到該食物項目"
-        }
+        examples={"模組未開通": "權限不足 (禁止存取)", "查看權限不足": "您無權查看此私人食物"},
     )
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到食物": "找不到該食物項目"})
 )
 
 
@@ -108,24 +97,18 @@ UPDATE_DESC = """
 """
 
 UPDATE_RESPONSES = (
-    AUTH_ERROR_401 |
-    VALIDATION_ERROR_422 |
-    doc_from_exc(
+    AUTH_ERROR_401
+    | VALIDATION_ERROR_422
+    | doc_from_exc(
         AccessDeniedError,
         description="權限不足 (模組權限、私有資源或非建立者)",
         examples={
             "模組未開通": "權限不足 (禁止存取)",
             "查看權限不足": "您無權查看此私人食物",
-            "修改權限不足": "您無權修改此食物 (非建立者)"
-        }
-    ) |
-    doc_from_exc(
-        NotFoundError,
-        description="資源不存在",
-        examples={
-            "找不到食物": "找不到該食物項目"
-        }
+            "修改權限不足": "您無權修改此食物 (非建立者)",
+        },
     )
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到食物": "找不到該食物項目"})
 )
 
 
@@ -140,20 +123,8 @@ DELETE_DESC = """
 """
 
 DELETE_RESPONSES = (
-    VALIDATION_ERROR_422 |
-    AUTH_ERROR_401 |
-    doc_from_exc(
-        AccessDeniedError,
-        description="權限不足",
-        examples={
-            "刪除權限不足": "您無權刪除此食物 (非建立者)"
-        }
-    ) |
-    doc_from_exc(
-        NotFoundError,
-        description="資源不存在",
-        examples={
-            "找不到食物": "找不到該食物項目"
-        }
-    )
+    VALIDATION_ERROR_422
+    | AUTH_ERROR_401
+    | doc_from_exc(AccessDeniedError, description="權限不足", examples={"刪除權限不足": "您無權刪除此食物 (非建立者)"})
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到食物": "找不到該食物項目"})
 )

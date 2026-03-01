@@ -29,15 +29,16 @@ class User(Base, TimestampMixin):
         index=True,
         default=lambda: str(uuid.uuid4()),
         nullable=False,
-        comment="公開唯一識別碼 (UUID)"
+        comment="公開唯一識別碼 (UUID)",
     )
 
     # =========================
     # 登入資訊
     # =========================
     email: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False, comment="電子信箱")
-    username: Mapped[str | None] = mapped_column(String(50), unique=True, index=True, nullable=True,
-                                                 comment="使用者帳號 (可選)")
+    username: Mapped[str | None] = mapped_column(
+        String(50), unique=True, index=True, nullable=True, comment="使用者帳號 (可選)"
+    )
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="密碼雜湊 (第三方登入可為空)")
 
     # =========================
@@ -46,10 +47,7 @@ class User(Base, TimestampMixin):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, comment="帳號狀態 (啟用/停用)")
 
     role_id: Mapped[int] = mapped_column(
-        ForeignKey("user_roles.id", ondelete="RESTRICT"),
-        index=True,
-        nullable=False,
-        comment="所屬角色ID"
+        ForeignKey("user_roles.id", ondelete="RESTRICT"), index=True, nullable=False, comment="所屬角色ID"
     )
 
     # =========================
@@ -58,18 +56,11 @@ class User(Base, TimestampMixin):
     role: Mapped[UserRole] = relationship("UserRole", back_populates="users", lazy="joined")
 
     profile: Mapped[UserProfile] = relationship(
-        "UserProfile",
-        back_populates="user",
-        uselist=False,
-        cascade="all, delete-orphan",
-        lazy="selectin"
+        "UserProfile", back_populates="user", uselist=False, cascade="all, delete-orphan", lazy="selectin"
     )
 
     module_access: Mapped[list[UserModuleAccess]] = relationship(
-        "UserModuleAccess",
-        back_populates="user",
-        cascade="all, delete-orphan",
-        lazy="selectin"
+        "UserModuleAccess", back_populates="user", cascade="all, delete-orphan", lazy="selectin"
     )
 
     @property

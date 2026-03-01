@@ -26,7 +26,7 @@ class UserProfile(Base, TimestampMixin):
         unique=True,
         index=True,
         nullable=False,
-        comment="關聯使用者ID (一對一)"
+        comment="關聯使用者ID (一對一)",
     )
 
     # =========================

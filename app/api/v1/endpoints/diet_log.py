@@ -15,9 +15,7 @@ from app.schemas.diet_log_schema import (
 )
 from app.schemas.response import PageResponseSchema, ResponseSchema
 
-router = APIRouter(
-    dependencies=[Depends(require_module("diet_log"))]
-)
+router = APIRouter(dependencies=[Depends(require_module("diet_log"))])
 
 
 @router.get(
@@ -57,7 +55,7 @@ async def get_daily_summary(
     response_model=ResponseSchema[DietLogRead],
     summary=diet_log_doc.CREATE_SUMMARY,
     description=diet_log_doc.CREATE_DESC,
-    responses=diet_log_doc.CREATE_RESPONSES
+    responses=diet_log_doc.CREATE_RESPONSES,
 )
 async def create_log(data: DietLogCreate, service: DietLogServiceDep, current_user: CurrentUser):
     new_log = await service.create_log(current_user, data)
@@ -69,13 +67,9 @@ async def create_log(data: DietLogCreate, service: DietLogServiceDep, current_us
     response_model=ResponseSchema[list[DietLogRead]],
     summary=diet_log_doc.CREATE_BATCH_SUMMARY,
     description=diet_log_doc.CREATE_BATCH_DESC,
-    responses=diet_log_doc.CREATE_BATCH_RESPONSES
+    responses=diet_log_doc.CREATE_BATCH_RESPONSES,
 )
-async def create_logs_batch(
-    data: DietLogBatchCreate,
-    service: DietLogServiceDep,
-    current_user: CurrentUser
-):
+async def create_logs_batch(data: DietLogBatchCreate, service: DietLogServiceDep, current_user: CurrentUser):
     new_logs = await service.create_logs_batch(current_user, data.items)
     return ResponseSchema(data=new_logs)
 
@@ -85,7 +79,7 @@ async def create_logs_batch(
     response_model=ResponseSchema[DietLogRead],
     summary=diet_log_doc.UPDATE_SUMMARY,
     description=diet_log_doc.UPDATE_DESC,  # 👈 新增 description
-    responses=diet_log_doc.UPDATE_RESPONSES
+    responses=diet_log_doc.UPDATE_RESPONSES,
 )
 async def update_log(log_id: int, data: DietLogUpdate, service: DietLogServiceDep, current_user: CurrentUser):
     updated_log = await service.update_log(log_id, current_user, data)
@@ -97,7 +91,7 @@ async def update_log(log_id: int, data: DietLogUpdate, service: DietLogServiceDe
     response_model=ResponseSchema[bool],
     summary=diet_log_doc.DELETE_SUMMARY,
     description=diet_log_doc.DELETE_DESC,
-    responses=diet_log_doc.DELETE_RESPONSES
+    responses=diet_log_doc.DELETE_RESPONSES,
 )
 async def delete_log(log_id: int, service: DietLogServiceDep, current_user: CurrentUser):
     result = await service.delete_log(log_id, current_user)

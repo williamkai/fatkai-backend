@@ -53,14 +53,12 @@ CREATE_DESC = """
 - 相同名稱與部位的動作不可重複建立。
 """
 CREATE_RESPONSES = (
-    BASE_RESPONSES |
-    VALIDATION_ERROR_422 |
-    doc_from_exc(
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(
         ConflictError,
         description="建立失敗 (資料衝突)",
-        examples={
-            "動作已存在": "相同名稱與部位的動作已存在，請勿重複建立。"
-        }
+        examples={"動作已存在": "相同名稱與部位的動作已存在，請勿重複建立。"},
     )
 )
 
@@ -81,23 +79,14 @@ GET_DESC = """
 """
 
 GET_RESPONSES = (
-    VALIDATION_ERROR_422 |
-    AUTH_ERROR_401 |
-    doc_from_exc(
+    VALIDATION_ERROR_422
+    | AUTH_ERROR_401
+    | doc_from_exc(
         AccessDeniedError,
         description="權限不足",
-        examples={
-            "模組未開通": "權限不足 (禁止存取)",
-            "查看權限不足": "您無權查看此私人動作"
-        }
-    ) |
-    doc_from_exc(
-        NotFoundError,
-        description="資源不存在",
-        examples={
-            "找不到動作": "找不到該動作項目"
-        }
+        examples={"模組未開通": "權限不足 (禁止存取)", "查看權限不足": "您無權查看此私人動作"},
     )
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"})
 )
 
 
@@ -112,24 +101,18 @@ UPDATE_DESC = """
 """
 
 UPDATE_RESPONSES = (
-    VALIDATION_ERROR_422 |
-    AUTH_ERROR_401 |
-    doc_from_exc(
+    VALIDATION_ERROR_422
+    | AUTH_ERROR_401
+    | doc_from_exc(
         AccessDeniedError,
         description="權限不足",
         examples={
             "模組未開通": "權限不足 (禁止存取)",
             "查看權限不足": "您無權查看此私人動作",
-            "修改權限不足": "您無權修改此動作 (非建立者)"
-        }
-    ) |
-    doc_from_exc(
-        NotFoundError,
-        description="資源不存在",
-        examples={
-            "找不到動作": "找不到該動作項目"
-        }
+            "修改權限不足": "您無權修改此動作 (非建立者)",
+        },
     )
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"})
 )
 
 
@@ -147,20 +130,8 @@ DELETE_DESC = """
 """
 
 DELETE_RESPONSES = (
-    VALIDATION_ERROR_422 |
-    AUTH_ERROR_401 |
-    doc_from_exc(
-        AccessDeniedError,
-        description="權限不足",
-        examples={
-            "刪除權限不足": "您無權刪除此動作 (非建立者)"
-        }
-    ) |
-    doc_from_exc(
-        NotFoundError,
-        description="資源不存在",
-        examples={
-            "找不到動作": "找不到該動作項目"
-        }
-    )
+    VALIDATION_ERROR_422
+    | AUTH_ERROR_401
+    | doc_from_exc(AccessDeniedError, description="權限不足", examples={"刪除權限不足": "您無權刪除此動作 (非建立者)"})
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"})
 )

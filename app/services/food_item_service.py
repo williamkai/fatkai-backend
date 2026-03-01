@@ -19,7 +19,7 @@ class FoodItemService:
     async def search_foods(
         self,
         user: User,
-        params: FoodSearchParams, # 直接收物件
+        params: FoodSearchParams,  # 直接收物件
     ) -> dict[str, Any]:
         return await self.food_item_repo.search_foods(
             user_id=user.id,
@@ -28,7 +28,7 @@ class FoodItemService:
             page=params.page,
             per_page=params.per_page,
             sort_by=params.sort_by,
-            order=params.order
+            order=params.order,
         )
 
     async def get_food_by_id(self, food_id: int, user: User) -> FoodItem:
@@ -99,15 +99,7 @@ class FoodItemService:
         mapper = inspect(FoodItem)
 
         # 這些欄位絕對不能複製，必須重設或忽略
-        exclude_fields = {
-            "id",
-            "creator_id",
-            "last_editor_id",
-            "parent_id",
-            "is_public",
-            "created_at",
-            "updated_at"
-        }
+        exclude_fields = {"id", "creator_id", "last_editor_id", "parent_id", "is_public", "created_at", "updated_at"}
 
         # 開始複製：只複製存在於 Table 的欄位
         food_data = {}
@@ -117,12 +109,14 @@ class FoodItemService:
                 food_data[key] = getattr(original_food, key)
 
         # 5. 覆蓋關鍵業務欄位
-        food_data.update({
-            "creator_id": user.id,  # 變成我的
-            "last_editor_id": user.id,  # 最後編輯者是我
-            "parent_id": original_food.id,  # 標記來源 (Foreign Key)
-            "is_public": False,  # 🔥 Fork 出來的必定是私有
-        })
+        food_data.update(
+            {
+                "creator_id": user.id,  # 變成我的
+                "last_editor_id": user.id,  # 最後編輯者是我
+                "parent_id": original_food.id,  # 標記來源 (Foreign Key)
+                "is_public": False,  # 🔥 Fork 出來的必定是私有
+            }
+        )
 
         # 注意：你的 Model 沒有 images 的欄位複製邏輯
         # Fork 出來的食物預設不會有圖片 (因為圖片是另外一張表 FileResource)

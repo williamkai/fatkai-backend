@@ -22,17 +22,9 @@ class WorkoutSet(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, nullable=False, comment="主鍵ID")
 
     session_id: Mapped[int] = mapped_column(
-        ForeignKey("workout_sessions.id", ondelete="CASCADE"),
-        index=True,
-        nullable=False,
-        comment="所屬場次ID"
+        ForeignKey("workout_sessions.id", ondelete="CASCADE"), index=True, nullable=False, comment="所屬場次ID"
     )
-    exercise_id: Mapped[int] = mapped_column(
-        ForeignKey("exercises.id"),
-        index=True,
-        nullable=False,
-        comment="動作ID"
-    )
+    exercise_id: Mapped[int] = mapped_column(ForeignKey("exercises.id"), index=True, nullable=False, comment="動作ID")
 
     # =========================
     # 訓練數據

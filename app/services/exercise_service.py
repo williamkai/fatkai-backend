@@ -17,16 +17,16 @@ class ExerciseService:
     async def search_exercises(
         self,
         user: User,
-        params: ExerciseSearchParams,  # 👈 接收物件
+        params: ExerciseSearchParams,
     ) -> dict[str, Any]:
         return await self.exercise_repo.search_exercises(
             user_id=user.id,
             keyword=params.keyword,
             scope=params.scope,
             page=params.page,
-            per_page=params.per_page,  # size -> per_page
-            sort_by=params.sort_by,    # 新增
-            order=params.order         # 新增
+            per_page=params.per_page,
+            sort_by=params.sort_by,
+            order=params.order,
         )
 
     async def get_exercise_by_id(self, exercise_id: int, user: User) -> Exercise:
@@ -99,14 +99,9 @@ class ExerciseService:
             deleted_exercise = await self.exercise_repo.get_by_id_include_deleted(exercise_id)
 
             # 條件：資料存在 + 確實是刪除狀態 + 是我自己建立的 (防止偷用別人刪除的)
-            if (deleted_exercise and
-                    deleted_exercise.deleted_at is not None and
-                    deleted_exercise.creator_id == user.id):
+            if deleted_exercise and deleted_exercise.deleted_at is not None and deleted_exercise.creator_id == user.id:
                 # 執行復活 (清空刪除時間)
-                return await self.exercise_repo.update(
-                    deleted_exercise.id,
-                    {"deleted_at": None}
-                )
+                return await self.exercise_repo.update(deleted_exercise.id, {"deleted_at": None})
 
             # 如果真的不存在，或不是我的，那就維持原本的 404 錯誤
             raise
@@ -117,10 +112,7 @@ class ExerciseService:
         if not original_exercise.is_public and original_exercise.creator_id == user.id:
             return original_exercise
 
-        existing_fork = await self.exercise_repo.get_forked_item_include_deleted(
-            user.id,
-            original_exercise.id
-        )
+        existing_fork = await self.exercise_repo.get_forked_item_include_deleted(user.id, original_exercise.id)
 
         if existing_fork:
             # A. 如果找到的分支是「活著的」，直接回傳
@@ -129,16 +121,19 @@ class ExerciseService:
 
             # B. 🔥 如果找到的分支是「已軟刪除的」，執行「復活 (Restore)」
             # 清空 deleted_at，讓它重新變成可用狀態
-            restored_exercise = await self.exercise_repo.update(
-                existing_fork.id,
-                {"deleted_at": None}
-            )
+            restored_exercise = await self.exercise_repo.update(existing_fork.id, {"deleted_at": None})
             return restored_exercise
 
         mapper = inspect(Exercise)
         exclude_fields = {
-            "id", "creator_id", "last_editor_id", "parent_id",
-            "is_public", "created_at", "updated_at", "deleted_at"
+            "id",
+            "creator_id",
+            "last_editor_id",
+            "parent_id",
+            "is_public",
+            "created_at",
+            "updated_at",
+            "deleted_at",
         }
 
         exercise_data = {}
@@ -147,11 +142,13 @@ class ExerciseService:
             if key not in exclude_fields:
                 exercise_data[key] = getattr(original_exercise, key)
 
-        exercise_data.update({
-            "creator_id": user.id,
-            "last_editor_id": user.id,
-            "parent_id": original_exercise.id,
-            "is_public": False,
-        })
+        exercise_data.update(
+            {
+                "creator_id": user.id,
+                "last_editor_id": user.id,
+                "parent_id": original_exercise.id,
+                "is_public": False,
+            }
+        )
 
         return await self.exercise_repo.create(exercise_data)

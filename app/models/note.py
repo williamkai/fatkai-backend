@@ -22,10 +22,7 @@ class Note(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, nullable=False, comment="主鍵ID")
 
     user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"),
-        index=True,
-        nullable=False,
-        comment="使用者ID"
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False, comment="使用者ID"
     )
 
     # =========================
@@ -46,5 +43,5 @@ class Note(Base, TimestampMixin):
         primaryjoin="and_(foreign(FileResource.resource_id)==Note.id, FileResource.resource_type=='note')",
         viewonly=True,
         lazy="selectin",
-        cascade="all, delete-orphan"
+        cascade="all, delete-orphan",
     )

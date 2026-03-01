@@ -17,21 +17,14 @@ REGISTER_DESC = """
 
 # 對應 UserService.register_user 的邏輯
 REGISTER_RESPONSES = (
-    VALIDATION_ERROR_422 |
-    doc_from_exc(
+    VALIDATION_ERROR_422
+    | doc_from_exc(
         ConflictError,
         description="註冊失敗 (資料重複)",
-        examples={
-            "Email 重複": "此 Email 已經被註冊",
-            "帳號重複": "此使用者名稱已經被使用"
-        }
-    ) |
-    doc_from_exc(
-        NotFoundError,
-        description="系統設定錯誤",
-        examples={
-            "缺少預設角色": "系統錯誤：找不到預設角色 'user'"
-        }
+        examples={"Email 重複": "此 Email 已經被註冊", "帳號重複": "此使用者名稱已經被使用"},
+    )
+    | doc_from_exc(
+        NotFoundError, description="系統設定錯誤", examples={"缺少預設角色": "系統錯誤：找不到預設角色 'user'"}
     )
 )
 
@@ -45,15 +38,8 @@ GET_ME_DESC = """
 """
 
 # 對應 UserService.get_me 的邏輯
-GET_ME_RESPONSES = (
-    AUTH_ERROR_401 |
-    doc_from_exc(
-        NotFoundError,
-        description="找不到該使用者的資料",
-        examples={
-            "使用者不存在": "使用者不存在"
-        }
-    )
+GET_ME_RESPONSES = AUTH_ERROR_401 | doc_from_exc(
+    NotFoundError, description="找不到該使用者的資料", examples={"使用者不存在": "使用者不存在"}
 )
 
 UPDATE_ME_SUMMARY = "[個人] 更新我的個人檔案"
@@ -86,13 +72,7 @@ APPLY_DESC = """
 
 # 對應 UserService.apply_module 的邏輯
 APPLY_RESPONSES = (
-    AUTH_ERROR_401 |
-    VALIDATION_ERROR_422 |
-    doc_from_exc(
-        NotFoundError,
-        description="模組申請失敗",
-        examples={
-            "模組不存在": "該模組不存在或未開放申請"
-        }
-    )
+    AUTH_ERROR_401
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="模組申請失敗", examples={"模組不存在": "該模組不存在或未開放申請"})
 )

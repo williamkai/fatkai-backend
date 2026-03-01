@@ -9,18 +9,23 @@ class AuthenticationError(AppExceptionError):
     code = "AUTH_FAILED"
     message = "認證失敗"
 
+
 class TokenExpiredError(AuthenticationError):
     """繼承 AuthenticationError，自動沿用 401 狀態碼"""
+
     code = "AUTH_TOKEN_EXPIRED"
     message = "憑證已過期"
+
 
 class AccessDeniedError(AppExceptionError):
     status_code = 403
     code = "AUTH_ACCESS_DENIED"
     message = "權限不足"
 
+
 class AccountLockedError(AppExceptionError):
     """歸類移至認證區塊，屬於登入時的拒絕存取狀態"""
+
     status_code = 400
     code = "AUTH_LOCKED"
     message = "帳號被鎖定"
@@ -34,6 +39,7 @@ class NotFoundError(AppExceptionError):
     code = "RES_NOT_FOUND"
     message = "資源不存在"
 
+
 class ConflictError(AppExceptionError):
     status_code = 409
     code = "RES_CONFLICT"
@@ -45,16 +51,20 @@ class ConflictError(AppExceptionError):
 # ==========================================
 class UserConflictError(ConflictError):
     """改為繼承 ConflictError，自動沿用 409 狀態碼"""
+
     code = "USER_CONFLICT"
     message = "此 Email 或使用者名稱已被註冊"
+
 
 class BusinessError(AppExceptionError):
     status_code = 422
     code = "BIZ_RULE_VIOLATION"
     message = "違反業務規則"
 
+
 class ValidationDocError(AppExceptionError):
     """僅供 Swagger 文件展示用 (實際 422 攔截在 handler.py)"""
+
     status_code = 422
     code = "VALIDATION_ERROR"
     message = "參數驗證失敗"
@@ -67,6 +77,7 @@ class DatabaseError(AppExceptionError):
     status_code = 500
     code = "DB_ERROR"
     message = "資料庫操作失敗"
+
 
 class RoleMissingError(AppExceptionError):
     status_code = 500

@@ -21,10 +21,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         取得「我已經 Fork 過」的來源食物 ID 列表 (Subquery)
         對應舊版: _get_forked_public_ids
         """
-        return select(self.model.parent_id).where(
-            self.model.creator_id == user_id,
-            self.model.parent_id.is_not(None)
-        )
+        return select(self.model.parent_id).where(self.model.creator_id == user_id, self.model.parent_id.is_not(None))
 
     def _filter_smart_scope(self, stmt, user_id: int):
         """
@@ -35,16 +32,10 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         forked_subquery = self._get_forked_parent_ids(user_id)
 
         # 條件 A: 我的私人食物
-        my_private = and_(
-            self.model.creator_id == user_id,
-            self.model.is_public.is_(False)
-        )
+        my_private = and_(self.model.creator_id == user_id, self.model.is_public.is_(False))
 
         # 條件 B: 公開食物，但排除我已經 Fork 的
-        valid_public = and_(
-            self.model.is_public.is_(True),
-            self.model.id.not_in(forked_subquery)
-        )
+        valid_public = and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
 
         return stmt.where(or_(my_private, valid_public))
 
@@ -61,11 +52,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
 
         # 過濾邏輯：(是私人) OR (是公開 且 沒有被我 Fork 過)
         smart_filter = or_(
-            self.model.is_public.is_(False),
-            and_(
-                self.model.is_public.is_(True),
-                self.model.id.not_in(forked_subquery)
-            )
+            self.model.is_public.is_(False), and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
         )
 
         return stmt.where(and_(base_condition, smart_filter))
@@ -75,26 +62,21 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         All Scope (全部):
         顯示所有公開 + 所有我的。不過濾重複 (Fork 關係)。
         """
-        return stmt.where(
-            or_(
-                self.model.is_public.is_(True),
-                self.model.creator_id == user_id
-            )
-        )
+        return stmt.where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))
 
     # ==========================
     #  主搜尋功能
     # ==========================
 
     async def search_foods(  # noqa: PLR0913
-            self,
-            user_id: int,
-            keyword: str | None = None,
-            scope: str = "all",  # 預設改為 all
-            page: int = 1,
-            per_page: int = 20,
-            sort_by: str = "updated_at",
-            order: Literal["asc", "desc"] = "desc",
+        self,
+        user_id: int,
+        keyword: str | None = None,
+        scope: str = "all",  # 預設改為 all
+        page: int = 1,
+        per_page: int = 20,
+        sort_by: str = "updated_at",
+        order: Literal["asc", "desc"] = "desc",
     ) -> dict[str, Any]:
 
         stmt = select(self.model)
@@ -111,12 +93,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         # 2. 關鍵字過濾
         if keyword:
             pattern = f"%{keyword}%"
-            stmt = stmt.where(
-                or_(
-                    self.model.name.ilike(pattern),
-                    self.model.brand.ilike(pattern)
-                )
-            )
+            stmt = stmt.where(or_(self.model.name.ilike(pattern), self.model.brand.ilike(pattern)))
 
         # 3. 排序邏輯 (移植你的優化邏輯)
         # 規則： "自己的東西" 永遠排在最前面 (Creator Priority)
@@ -128,7 +105,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
 
         stmt = stmt.order_by(
             desc(self.model.creator_id == user_id),  # 🔥 優先顯示自己建立的
-            sort_func(sort_column)  # 接著依據使用者選擇排序
+            sort_func(sort_column),  # 接著依據使用者選擇排序
         )
 
         # 額外增加 updated_at 作為最後的穩定排序鍵
@@ -142,10 +119,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
 
     async def is_food_exists(self, name: str, brand: str | None, user_id: int) -> bool:
         """檢查名稱與品牌是否重複"""
-        stmt = select(self.model.id).where(
-            self.model.name == name,
-            self.model.creator_id == user_id
-        )
+        stmt = select(self.model.id).where(self.model.name == name, self.model.creator_id == user_id)
 
         stmt = stmt.where(self.model.brand == brand) if brand else stmt.where(self.model.brand.is_(None))
 
@@ -160,9 +134,6 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         這個查詢依然會因為 original_food_id 找到它，避免重複 Fork。
         這是正確的 Snapshot 行為。
         """
-        stmt = select(self.model).where(
-            self.model.creator_id == user_id,
-            self.model.parent_id == original_food_id
-        )
+        stmt = select(self.model).where(self.model.creator_id == user_id, self.model.parent_id == original_food_id)
         result = await self.db.execute(stmt)
         return result.scalars().first()

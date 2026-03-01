@@ -8,7 +8,7 @@ from app.core.config import settings
 # 1. 建立 PostgreSQL 異步引擎
 engine = create_async_engine(
     settings.database.postgres.url,  # 讀取巢狀設定
-    echo=(settings.MODE == "development"),
+    echo=False,  # (settings.MODE == "development"),
     pool_pre_ping=True,
     future=True,
 )

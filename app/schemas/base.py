@@ -10,6 +10,7 @@ class AutoSchema(BaseModel):
     2. 統一開啟 populate_by_name: 允許用 field name 或 alias 賦值
     3. 統一開啟 str_strip_whitespace: 自動去除字串前後空白 (Input Cleaning)
     """
+
     model_config = ConfigDict(
         from_attributes=True,
         populate_by_name=True,

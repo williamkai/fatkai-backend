@@ -31,7 +31,6 @@ class DietLogService:
             "logged_sodium": (food.sodium or 0.0) * serving_count,
         }
 
-
     async def create_log(self, user: User, obj_in: DietLogCreate) -> DietLog:
         """新增飲食紀錄 (Wiki 模式：先 Fork 再紀錄)"""
 
@@ -58,7 +57,6 @@ class DietLogService:
         # 5. 寫入資料庫
         return await self.diet_log_repo.create(data)
 
-
     async def create_logs_batch(self, user: User, obj_in: list[DietLogCreate]) -> list[DietLog]:
         """
         批量新增飲食紀錄
@@ -71,11 +69,10 @@ class DietLogService:
 
         return created_logs
 
-
     async def search_logs(
-            self,
-            user: User,
-            params: DietLogSearchParams  # 👈 接收參數物件
+        self,
+        user: User,
+        params: DietLogSearchParams,  # 👈 接收參數物件
     ) -> dict[str, Any]:
         """
         查詢飲食紀錄列表
@@ -86,24 +83,19 @@ class DietLogService:
             per_page=params.per_page,
             start_date=params.start_date,
             end_date=params.end_date,
-            meal_type=params.meal_type
+            meal_type=params.meal_type,
         )
 
-
     async def get_daily_summary(
-            self,
-            user_id: int,
-            params: DietLogSummaryParams  # 👈 改為接收物件
+        self,
+        user_id: int,
+        params: DietLogSummaryParams,  # 👈 改為接收物件
     ) -> DailySummary:
         """
         取得區間飲食統計
         """
         # 轉發參數給 Repo (Repo 還是接收原始型別，保持底層純淨)
-        logs = await self.diet_log_repo.get_logs_by_range_unpaginated(
-            user_id,
-            params.start_date,
-            params.end_date
-        )
+        logs = await self.diet_log_repo.get_logs_by_range_unpaginated(user_id, params.start_date, params.end_date)
 
         return DailySummary(
             start_date=params.start_date,
@@ -113,7 +105,7 @@ class DietLogService:
             total_fat=sum(log.logged_fat for log in logs),
             total_carbohydrates=sum(log.logged_carbs for log in logs),
             total_sodium=sum(log.logged_sodium for log in logs),
-            record_count=len(logs)
+            record_count=len(logs),
         )
 
     async def update_log(self, log_id: int, user: User, obj_in: DietLogUpdate) -> DietLog:
@@ -138,13 +130,15 @@ class DietLogService:
             else:
                 # 若私有食物已被使用者刪除，按比例縮放
                 ratio = new_count / log.serving_count
-                update_data.update({
-                    "logged_calories": log.logged_calories * ratio,
-                    "logged_protein": log.logged_protein * ratio,
-                    "logged_fat": log.logged_fat * ratio,
-                    "logged_carbs": log.logged_carbs * ratio,
-                    "logged_sodium": log.logged_sodium * ratio,
-                })
+                update_data.update(
+                    {
+                        "logged_calories": log.logged_calories * ratio,
+                        "logged_protein": log.logged_protein * ratio,
+                        "logged_fat": log.logged_fat * ratio,
+                        "logged_carbs": log.logged_carbs * ratio,
+                        "logged_sodium": log.logged_sodium * ratio,
+                    }
+                )
 
         return await self.diet_log_repo.update(log_id, update_data)
 

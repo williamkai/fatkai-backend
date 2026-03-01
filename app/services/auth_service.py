@@ -39,7 +39,7 @@ class AuthService:
             access_token=self.token_service.create_access_token(sub),
             refresh_token=self.token_service.create_refresh_token(sub),
             token_type="bearer",  # noqa: S106
-            user=user
+            user=user,
         )
 
     async def get_current_user(self, token: str) -> User:
@@ -83,5 +83,5 @@ class AuthService:
             access_token=self.token_service.create_access_token(user_uuid),
             refresh_token=self.token_service.create_refresh_token(user_uuid),
             token_type="bearer",  # noqa: S106
-            user=user
+            user=user,
         )

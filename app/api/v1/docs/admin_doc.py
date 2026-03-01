@@ -37,13 +37,9 @@ UPDATE_STATUS_DESC = """
 """
 # 對應 AdminService.update_user_status
 UPDATE_STATUS_RESPONSES = (
-    BASE_RESPONSES |
-    VALIDATION_ERROR_422 |
-    doc_from_exc(
-        NotFoundError,
-        description="資源不存在",
-        examples={"找不到使用者": "使用者不存在"}
-    )
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到使用者": "使用者不存在"})
 )
 
 
@@ -69,13 +65,9 @@ MODULE_CREATE_DESC = """
 """
 # 對應 AdminService.init_module
 MODULE_CREATE_RESPONSES = (
-    BASE_RESPONSES |
-    VALIDATION_ERROR_422 |
-    doc_from_exc(
-        ConflictError,
-        description="建立失敗 (資料衝突)",
-        examples={"代碼重複": "模組代碼 XXX 已存在"}
-    )
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(ConflictError, description="建立失敗 (資料衝突)", examples={"代碼重複": "模組代碼 XXX 已存在"})
 )
 
 
@@ -86,13 +78,9 @@ MODULE_UPDATE_DESC = """
 """
 # 對應 AdminService.update_module
 MODULE_UPDATE_RESPONSES = (
-    BASE_RESPONSES |
-    VALIDATION_ERROR_422 |
-    doc_from_exc(
-        NotFoundError,
-        description="資源不存在",
-        examples={"找不到模組": "找不到該模組"}
-    )
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到模組": "找不到該模組"})
 )
 
 
@@ -106,13 +94,9 @@ MODULE_DELETE_DESC = """
 """
 # 對應 AdminService.delete_module
 MODULE_DELETE_RESPONSES = (
-    BASE_RESPONSES |
-    VALIDATION_ERROR_422 |
-    doc_from_exc(
-        NotFoundError,
-        description="資源不存在",
-        examples={"找不到模組": "找不到該模組"}
-    )
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到模組": "找不到該模組"})
 )
 
 
@@ -126,13 +110,9 @@ USER_ACCESS_DESC = """
 """
 # 對應 AdminService.get_user_access_records
 USER_ACCESS_RESPONSES = (
-    BASE_RESPONSES |
-    VALIDATION_ERROR_422 |
-    doc_from_exc(
-        NotFoundError,
-        description="資源不存在",
-        examples={"找不到使用者": "使用者不存在"}
-    )
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到使用者": "使用者不存在"})
 )
 
 
@@ -143,15 +123,10 @@ GRANT_DESC = """
 """
 # 對應 AdminService.grant_module_access
 GRANT_RESPONSES = (
-    BASE_RESPONSES |
-    VALIDATION_ERROR_422 |
-    doc_from_exc(
-        NotFoundError,
-        description="資源不存在",
-        examples={
-            "找不到模組": "模組不存在",
-            "找不到使用者": "使用者不存在"
-        }
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(
+        NotFoundError, description="資源不存在", examples={"找不到模組": "模組不存在", "找不到使用者": "使用者不存在"}
     )
 )
 
@@ -163,15 +138,12 @@ REVOKE_DESC = """
 """
 # 對應 AdminService.revoke_module_access
 REVOKE_RESPONSES = (
-    BASE_RESPONSES |
-    VALIDATION_ERROR_422 |
-    doc_from_exc(
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(
         NotFoundError,
         description="資源不存在或無紀錄",
-        examples={
-            "找不到模組": "模組不存在",
-            "無權限紀錄": "該使用者原本就沒有此模組權限"
-        }
+        examples={"找不到模組": "模組不存在", "無權限紀錄": "該使用者原本就沒有此模組權限"},
     )
 )
 
@@ -207,13 +179,9 @@ ROLE_CREATE_DESC = """
 - **permissions**: 必須是系統認可的權限字串列表。
 """
 ROLE_CREATE_RESPONSES = (
-    BASE_RESPONSES |
-    VALIDATION_ERROR_422 |
-    doc_from_exc(
-        ConflictError,
-        description="角色已存在",
-        examples={"代碼重複": "角色代碼 editor 已存在"}
-    )
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(ConflictError, description="角色已存在", examples={"代碼重複": "角色代碼 editor 已存在"})
 )
 
 
@@ -227,18 +195,10 @@ ROLE_UPDATE_DESC = """
 - 系統會保護 `admin` 角色，防止移除關鍵管理權限。
 """
 ROLE_UPDATE_RESPONSES = (
-    BASE_RESPONSES |
-    VALIDATION_ERROR_422 |
-    doc_from_exc(
-        NotFoundError,
-        description="角色不存在",
-        examples={"找不到": "角色不存在"}
-    ) |
-    doc_from_exc(
-        BusinessError,
-        description="操作違反系統規則",
-        examples={"保護機制": "無法移除超級管理員的權限"}
-    )
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="角色不存在", examples={"找不到": "角色不存在"})
+    | doc_from_exc(BusinessError, description="操作違反系統規則", examples={"保護機制": "無法移除超級管理員的權限"})
 )
 
 
@@ -254,18 +214,11 @@ ROLE_DELETE_DESC = """
 3. (選用) 尚有使用者隸屬於該角色時。
 """
 ROLE_DELETE_RESPONSES = (
-    BASE_RESPONSES |
-    doc_from_exc(
-        NotFoundError,
-        description="角色不存在",
-        examples={"找不到": "角色不存在"}
-    ) |
-    doc_from_exc(
+    BASE_RESPONSES
+    | doc_from_exc(NotFoundError, description="角色不存在", examples={"找不到": "角色不存在"})
+    | doc_from_exc(
         BusinessError,
         description="拒絕刪除",
-        examples={
-            "系統保護": "無法刪除系統預設管理員角色",
-            "預設角色": "無法刪除系統預設會員角色"
-        }
+        examples={"系統保護": "無法刪除系統預設管理員角色", "預設角色": "無法刪除系統預設會員角色"},
     )
 )

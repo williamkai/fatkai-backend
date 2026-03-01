@@ -38,9 +38,10 @@ def register_exception_handlers(app: FastAPI):
                 result=False,
                 code="VALIDATION_ERROR",  # 🔥 修正：給一個明確的字串 Code
                 message=f"參數驗證失敗: {error_msg}",
-                data=exc.errors()  # 把詳細錯誤放在 data 裡，方便 Debug
+                data=exc.errors(),  # 把詳細錯誤放在 data 裡，方便 Debug
             ).model_dump(),
         )
+
     # 3. 攔截未知的 500 錯誤
     @app.exception_handler(Exception)
     async def global_exception_handler(request: Request, exc: Exception):
@@ -51,6 +52,6 @@ def register_exception_handlers(app: FastAPI):
                 result=False,
                 code="INTERNAL_SERVER_ERROR",
                 message="系統發生未預期錯誤，請聯繫管理員",
-                data=str(exc) if settings.MODE == "development" else None  # 生產環境建議設為 None
+                data=str(exc) if settings.MODE == "development" else None,  # 生產環境建議設為 None
             ).model_dump(),
         )

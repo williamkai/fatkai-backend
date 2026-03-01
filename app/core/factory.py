@@ -29,7 +29,7 @@ def init_sentry() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    """"
+    """ "
     FastAPI 生命週期管理：
     1. 啟動時：檢查資料庫連線 -> 初始化系統資料
     2. 關閉時：關閉資料庫連線池
@@ -82,11 +82,13 @@ def _setup_middlewares(app: FastAPI):
     @app.middleware("http")
     async def add_no_cache_header(request: Request, call_next):
         response = await call_next(request)
-        response.headers.update({
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "Pragma": "no-cache",
-            "Expires": "0",
-        })
+        response.headers.update(
+            {
+                "Cache-Control": "no-cache, no-store, must-revalidate",
+                "Pragma": "no-cache",
+                "Expires": "0",
+            }
+        )
         return response
 
 
@@ -101,7 +103,6 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         docs_url="/docs" if settings.MODE == "development" else None,
         redoc_url="/redoc" if settings.MODE == "development" else None,
-
         openapi_tags=[
             {"name": "Auth", "description": "認證與授權相關 API"},
         ],

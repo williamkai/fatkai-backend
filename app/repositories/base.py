@@ -85,12 +85,7 @@ class BaseRepository[ModelType: Base]:
         await self.db.commit()
         return result.rowcount > 0
 
-    async def get_with_pagination_query(
-            self,
-            stmt: Select,
-            page: int = 1,
-            per_page: int = 20
-    ) -> dict[str, Any]:
+    async def get_with_pagination_query(self, stmt: Select, page: int = 1, per_page: int = 20) -> dict[str, Any]:
         """保留你的分頁邏輯，這寫得不錯"""
         count_stmt = select(func.count()).select_from(stmt.subquery())
         total_result = await self.db.execute(count_stmt)
@@ -101,12 +96,6 @@ class BaseRepository[ModelType: Base]:
 
         result = await self.db.execute(stmt)
         items = result.scalars().all()
-        pages = ceil(total / per_page) if per_page > 0 else 0
+        total_pages = ceil(total / per_page) if per_page > 0 else 0
 
-        return {
-            "items": items,
-            "total": total,
-            "page": page,
-            "per_page": per_page,
-            "pages": pages
-        }
+        return {"items": items, "total": total, "page": page, "per_page": per_page, "total_pages": total_pages}

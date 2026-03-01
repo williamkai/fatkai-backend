@@ -9,48 +9,35 @@ from app.schemas.base import AutoSchema
 #  [Request] 搜尋參數 (Query Params)
 # ==========================================
 
+
 class FoodSearchParams(AutoSchema):
     """
     [搜尋參數封裝] 食物資料庫搜尋
     """
-    keyword: str | None = Field(
-        default=None,
-        description="搜尋食物名稱與品牌"
-    )
+
+    keyword: str | None = Field(default=None, description="搜尋食物名稱與品牌")
     scope: Literal["all", "mine", "smart"] = Field(
-        default="all",
-        description="搜尋範圍策略: smart (混合), mine (僅限自己), all (全部公開)"
+        default="all", description="搜尋範圍策略: smart (混合), mine (僅限自己), all (全部公開)"
     )
-    page: int = Field(
-        default=1,
-        ge=1,
-        description="當前頁碼 (從 1 開始)"
-    )
-    per_page: int = Field(
-        default=20,
-        ge=1,
-        le=100,
-        description="每頁顯示筆數 (最大 100)"
-    )
+    page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
+    per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
     sort_by: Literal["updated_at", "created_at", "calories", "protein", "fat", "carbohydrates"] = Field(
-        default="updated_at",
-        description="排序基準欄位"
+        default="updated_at", description="排序基準欄位"
     )
-    order: Literal["asc", "desc"] = Field(
-        default="desc",
-        description="排序方向"
-    )
+    order: Literal["asc", "desc"] = Field(default="desc", description="排序方向")
 
 
 # ==========================================
 #  [Request] 寫入/更新請求 (Input)
 # ==========================================
 
+
 class FoodCreate(AutoSchema):
     """
     [建立請求] 新增食物資料
     繼承 AutoSchema 可自動去除字串前後空白 (str_strip_whitespace=True)
     """
+
     # 基本資訊
     name: str = Field(..., min_length=1, max_length=100, description="食物名稱", examples=["大燕麥片"])
     brand: str | None = Field(None, max_length=50, description="品牌名稱", examples=["桂格"])
@@ -80,6 +67,7 @@ class FoodUpdate(AutoSchema):
     [更新請求] 修改食物資料 (全選填)
     未傳入的欄位將保持原值
     """
+
     name: str | None = Field(None, max_length=100, description="食物名稱")
     brand: str | None = Field(None, max_length=50, description="品牌名稱")
     description: str | None = Field(None, description="食物描述或備註")
@@ -104,10 +92,12 @@ class FoodUpdate(AutoSchema):
 #  [Response] 讀取回傳 (Output)
 # ==========================================
 
+
 class FoodRead(AutoSchema):
     """
     [回傳格式] 食物資料與營養素 (包含前端顯示用屬性)
     """
+
     id: int = Field(..., description="系統食物 ID")
     name: str = Field(..., description="食物名稱")
     brand: str | None = Field(None, description="品牌名稱")

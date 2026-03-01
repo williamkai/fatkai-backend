@@ -15,11 +15,7 @@ class UserRepository(BaseRepository[User]):
     async def get_by_email(self, email: str) -> User | None:
         # 🔥 [優化] 預先載入 (Eager Loading) Role
         # 這樣你的 Service 層讀取 user.role 時就不會產生額外的 SQL
-        stmt = (
-            select(self.model)
-            .options(joinedload(self.model.role))
-            .where(self.model.email == email)
-        )
+        stmt = select(self.model).options(joinedload(self.model.role)).where(self.model.email == email)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -28,7 +24,7 @@ class UserRepository(BaseRepository[User]):
             select(self.model)
             .options(
                 joinedload(self.model.role),  # 載入角色
-                selectinload(self.model.profile)  # 載入個資 (nickname 在這)
+                selectinload(self.model.profile),  # 載入個資 (nickname 在這)
             )
             .where(self.model.username == username)
         )
@@ -42,11 +38,11 @@ class UserRepository(BaseRepository[User]):
         stmt = (
             select(self.model)
             .options(
-                joinedload(self.model.role),           # 1. 載入角色 (Many-to-One 適合 joinedload)
-                selectinload(self.model.profile),      # 2. 載入個資 (One-to-One 適合 selectinload)
+                joinedload(self.model.role),  # 1. 載入角色 (Many-to-One 適合 joinedload)
+                selectinload(self.model.profile),  # 2. 載入個資 (One-to-One 適合 selectinload)
                 # 3. 載入模組權限 (One-to-Many 適合 selectinload)
                 #    並進一步載入 module 本身，這樣 Schema 的 module_name 才拿得到值
-                selectinload(self.model.module_access).joinedload(UserModuleAccess.module)
+                selectinload(self.model.module_access).joinedload(UserModuleAccess.module),
             )
             .order_by(desc(self.model.created_at))
         )

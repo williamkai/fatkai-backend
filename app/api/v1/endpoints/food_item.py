@@ -9,6 +9,7 @@ from app.schemas.response import PageResponseSchema, ResponseSchema
 
 router = APIRouter(dependencies=[Depends(require_module("food_item"))])
 
+
 @router.get(
     "/",
     response_model=PageResponseSchema[FoodRead],
@@ -17,14 +18,9 @@ router = APIRouter(dependencies=[Depends(require_module("food_item"))])
     responses=food_item_doc.SEARCH_RESPONSES,
 )
 async def search_foods(  # noqa: PLR0913
-        service: FoodItemServiceDep,
-        current_user: CurrentUser,
-        params: FoodSearchParams = Depends()
-        ):
-    result = await service.search_foods(
-        user=current_user,
-        params=params
-    )
+    service: FoodItemServiceDep, current_user: CurrentUser, params: FoodSearchParams = Depends()
+):
+    result = await service.search_foods(user=current_user, params=params)
     return ResponseSchema(data=result)
 
 

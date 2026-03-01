@@ -21,10 +21,7 @@ class FileResource(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, nullable=False, comment="主鍵ID")
 
     user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"),
-        index=True,
-        nullable=False,
-        comment="上傳者ID"
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False, comment="上傳者ID"
     )
 
     # =========================
@@ -38,6 +35,7 @@ class FileResource(Base, TimestampMixin):
     # 多型關聯 (Polymorphic Association)
     # 用於連結不同實體 (Food, Exercise, Note)
     # =========================
-    resource_type: Mapped[str] = mapped_column(String(50), index=True, nullable=False,
-                                               comment="關聯類型 (如: food, note, exercise)")
+    resource_type: Mapped[str] = mapped_column(
+        String(50), index=True, nullable=False, comment="關聯類型 (如: food, note, exercise)"
+    )
     resource_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False, comment="關聯ID")

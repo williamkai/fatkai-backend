@@ -7,10 +7,8 @@ from app.api.v1.docs import exercise_doc
 from app.schemas.exercise_schema import ExerciseCreate, ExerciseRead, ExerciseSearchParams, ExerciseUpdate
 from app.schemas.response import PageResponseSchema, ResponseSchema
 
-# 🔥 統一掛上 "fitness" 模組的權限守門員
-router = APIRouter(
-    dependencies=[Depends(require_module("fitness"))]
-)
+router = APIRouter(dependencies=[Depends(require_module("fitness"))])
+
 
 @router.get(
     "/",
@@ -22,57 +20,56 @@ router = APIRouter(
 async def search_exercises(
     service: ExerciseServiceDep,
     current_user: CurrentUser,
-    # 🔥 參數物件化：乾淨、清爽
     params: ExerciseSearchParams = Depends(),
 ):
-    # 直接傳遞 params 物件給 Service
     result = await service.search_exercises(current_user, params)
     return ResponseSchema(data=result)
+
 
 @router.post(
     "/",
     response_model=ResponseSchema[ExerciseRead],
     summary=exercise_doc.CREATE_SUMMARY,
-    description=exercise_doc.CREATE_DESC,     # 👈 順便把我們剛寫好的 description 補上
-    responses=exercise_doc.CREATE_RESPONSES,  # 👈 補上這行
+    description=exercise_doc.CREATE_DESC,
+    responses=exercise_doc.CREATE_RESPONSES,
 )
 async def create_exercise(data: ExerciseCreate, service: ExerciseServiceDep, current_user: CurrentUser):
     new_exercise = await service.create_exercise(current_user, data)
     return ResponseSchema(data=new_exercise)
+
 
 @router.get(
     "/{exercise_id}",
     response_model=ResponseSchema[ExerciseRead],
     summary=exercise_doc.GET_SUMMARY,
     description=exercise_doc.GET_DESC,
-    responses=exercise_doc.GET_RESPONSES
+    responses=exercise_doc.GET_RESPONSES,
 )
 async def get_exercise(exercise_id: int, service: ExerciseServiceDep, current_user: CurrentUser):
     exercise = await service.get_exercise_by_id(exercise_id, current_user)
     return ResponseSchema(data=exercise)
+
 
 @router.patch(
     "/{exercise_id}",
     response_model=ResponseSchema[ExerciseRead],
     summary=exercise_doc.UPDATE_SUMMARY,
     description=exercise_doc.UPDATE_DESC,
-    responses=exercise_doc.UPDATE_RESPONSES
+    responses=exercise_doc.UPDATE_RESPONSES,
 )
 async def update_exercise(
-        exercise_id: int,
-        data: ExerciseUpdate,
-        service: ExerciseServiceDep,
-        current_user: CurrentUser
+    exercise_id: int, data: ExerciseUpdate, service: ExerciseServiceDep, current_user: CurrentUser
 ):
     updated_exercise = await service.update_exercise(exercise_id, current_user, data)
     return ResponseSchema(data=updated_exercise)
+
 
 @router.delete(
     "/{exercise_id}",
     response_model=ResponseSchema[bool],
     summary=exercise_doc.DELETE_SUMMARY,
-    description=exercise_doc.DELETE_DESC,  # 👈 補上智慧刪除機制的說明
-    responses=exercise_doc.DELETE_RESPONSES  # 👈 換成這個
+    description=exercise_doc.DELETE_DESC,
+    responses=exercise_doc.DELETE_RESPONSES,
 )
 async def delete_exercise(exercise_id: int, service: ExerciseServiceDep, current_user: CurrentUser):
     result = await service.delete_exercise(exercise_id, current_user)

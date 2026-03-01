@@ -12,4 +12,3 @@ class SystemModuleRepository(BaseRepository[SystemModule]):
         stmt = select(self.model).where(self.model.code == code)
         result = await self.db.execute(stmt)
         return result.scalars().first()
-

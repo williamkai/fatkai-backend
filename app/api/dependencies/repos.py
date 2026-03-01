@@ -19,9 +19,12 @@ from app.repositories.base import BaseRepository
 
 def get_repo[T: BaseRepository](repo_class: type[T]) -> Callable[[DBSessionDep], T]:
     """泛型 Repo 依賴工廠"""
+
     def _get_repo(db: DBSessionDep) -> T:
         return repo_class(db)
+
     return _get_repo
+
 
 get_user_repo = get_repo(UserRepository)
 get_role_repo = get_repo(UserRoleRepository)
@@ -30,10 +33,9 @@ get_food_item_repo = get_repo(FoodItemRepository)
 get_user_module_access_repo = get_repo(UserModuleAccessRepository)
 get_system_module_repo = get_repo(SystemModuleRepository)
 get_diet_log_repo = get_repo(DietLogRepository)
-get_exercise_repo  = get_repo(ExerciseRepository)
+get_exercise_repo = get_repo(ExerciseRepository)
 get_workout_session_repo = get_repo(WorkoutSessionRepository)
 get_workout_set_repo = get_repo(WorkoutSetRepository)
-
 
 
 # # 定義 Repo 依賴別名 (內部使用，或者極少數情況 API 需要直接讀 DB 時用)

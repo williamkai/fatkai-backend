@@ -40,7 +40,7 @@ class TokenService:
         to_encode = {
             "exp": datetime.now(UTC) + delta,
             "sub": str(subject),
-            "type": token_type  # 🔥 寫入類型，以便解析時驗證
+            "type": token_type,  # 🔥 寫入類型，以便解析時驗證
         }
 
         # 3. 加密回傳
@@ -65,11 +65,7 @@ class TokenService:
         [內部核心] 解析並驗證 Token 類型與內容
         """
         try:
-            payload = jwt.decode(
-                token,
-                settings.SECRET_KEY,
-                algorithms=[settings.jwt.algorithm]
-            )
+            payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.jwt.algorithm])
 
             # 1. 嚴格檢查 Token 類型 (防止拿 Access Token 當 Refresh Token 用)
             token_type = payload.get("type")
