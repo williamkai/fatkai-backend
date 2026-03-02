@@ -66,3 +66,15 @@ class User(Base, TimestampMixin):
     @property
     def role_name(self) -> str:
         return self.role.name if self.role else "unknown"
+
+    @property
+    def active_modules(self) -> list[str]:
+        """過濾出啟用狀態的模組代碼"""
+        if getattr(self, "module_access", None) is None:
+            return []
+
+        return [
+            access.module.code
+            for access in self.module_access
+            if access.status == "active"
+        ]

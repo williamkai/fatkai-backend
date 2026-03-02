@@ -25,6 +25,7 @@ class UserRepository(BaseRepository[User]):
             .options(
                 joinedload(self.model.role),  # 載入角色
                 selectinload(self.model.profile),  # 載入個資 (nickname 在這)
+                selectinload(self.model.module_access).joinedload(UserModuleAccess.module),
             )
             .where(self.model.username == username)
         )
