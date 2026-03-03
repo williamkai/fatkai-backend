@@ -32,7 +32,7 @@ class UserRepository(BaseRepository[User]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    async def get_all_users(self, page: int, per_page: int) -> dict[str, Any]:
+    async def get_all_users(self, page: int, per_page: int, keyword: str, is_active: bool) -> dict[str, Any]:
         """
         [Admin] 取得所有使用者列表 (含分頁與 所有關聯資料預加載)
         """

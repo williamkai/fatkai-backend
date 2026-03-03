@@ -12,7 +12,7 @@ router = APIRouter()
 
 @router.get(
     "/",  # 注意：因為在主路由會 prefix /users，所以這裡變成 /
-    response_model=PageResponseSchema[UserReadAdmin],  # 👈 這裡換掉 Response Model
+    response_model=PageResponseSchema[UserReadAdmin],
     summary=admin_doc.GET_USERS_SUMMARY,
     description=admin_doc.GET_USERS_DESC,
     responses=admin_doc.GET_USERS_RESPONSES,

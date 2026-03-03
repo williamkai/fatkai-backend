@@ -29,3 +29,4 @@ logs/
 # --- 給ai看的忽略 ---
 筆記.md
 backend-context.json
+*uploads

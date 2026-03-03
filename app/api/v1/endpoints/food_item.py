@@ -7,7 +7,7 @@ from app.api.v1.docs import food_item_doc
 from app.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
 from app.schemas.response import PageResponseSchema, ResponseSchema
 
-router = APIRouter(dependencies=[Depends(require_module("food_item"))])
+router = APIRouter(dependencies=[Depends(require_module("FOOD_LIB"))])
 
 
 @router.get(

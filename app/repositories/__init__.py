@@ -1,7 +1,9 @@
 # app/repositories/__init__.py
 from .diet_log_repo import DietLogRepository
 from .exercise_repo import ExerciseRepository
+from .file_resource_repo import FileResourceRepository
 from .food_item_repo import FoodItemRepository
+from .note_repo import NoteRepository
 from .system_module_repo import SystemModuleRepository
 from .user_module_access_repo import UserModuleAccessRepository
 from .user_profile_repo import UserProfileRepository
@@ -21,4 +23,6 @@ __all__ = [
     "WorkoutSessionRepository",
     "WorkoutSetRepository",
     "UserProfileRepository",
+    "FileResourceRepository",
+    "NoteRepository"
 ]

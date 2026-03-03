@@ -15,7 +15,7 @@ from app.schemas.diet_log_schema import (
 )
 from app.schemas.response import PageResponseSchema, ResponseSchema
 
-router = APIRouter(dependencies=[Depends(require_module("diet_log"))])
+router = APIRouter(dependencies=[Depends(require_module("DIET_LOG"))])
 
 
 @router.get(

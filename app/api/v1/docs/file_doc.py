@@ -1,0 +1,55 @@
+# app/api/v1/docs/file_doc.py
+from app.api.v1.docs.base_doc import (
+    AUTH_ERROR_401,
+    PERMISSION_ERROR_403,
+    VALIDATION_ERROR_422,
+    doc_from_exc,
+)
+from app.core.exceptions.types import BusinessError, NotFoundError
+
+# =========================================
+#  Upload API (上傳檔案)
+# =========================================
+UPLOAD_SUMMARY = "上傳圖片檔案"
+UPLOAD_DESC = """
+## 功能說明
+上傳圖片並將其保存至伺服器。支援 JPG, PNG, GIF, WEBP 格式。
+成功上傳後，將回傳一組對外的公開 `url`。
+
+## 💡 使用情境
+前端編輯器（如 Markdown 或富文本）攔截圖片上傳事件，呼叫此 API 後，
+將拿到的 `url` 直接插入至編輯器內容中，例如：`![圖片標題](回傳的URL)`。
+
+## 參數限制
+- 檔案必須為圖片格式。
+- `resource_type` 用於標記此圖片關聯的業務模組 (例如: `note`, `exercise`, `food`)。
+"""
+# 包含 401, 403, 422 以及 格式錯誤的 400 (BusinessError)
+UPLOAD_RESPONSES = (
+    AUTH_ERROR_401
+    | PERMISSION_ERROR_403
+    | VALIDATION_ERROR_422
+    | doc_from_exc(
+        BusinessError,
+        description="業務邏輯錯誤",
+        examples={"格式不符": "僅支援上傳圖片格式 (JPG, PNG, GIF, WEBP)"})
+)
+
+
+# =========================================
+#  Serve API (讀取/顯示圖片)
+# =========================================
+SERVE_SUMMARY = "[公開] 讀取/顯示圖片"
+SERVE_DESC = """
+## 功能說明
+透過 UUID 檔名讀取並回傳實體圖片檔案。
+
+## 💡 隱晦式安全 (Security by Obscurity)
+此 API **不需攜帶 Token**，以便前端 `<img>` 標籤能直接無縫渲染。
+安全性由 32 位數的隨機 UUID 檔名來保證，無法被輕易猜解或列舉。
+"""
+# 因為是公開的，所以沒有 401/403，只有 404
+SERVE_RESPONSES = (
+    VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="檔案不存在", examples={"找不到圖片": "找不到該圖片檔案"})
+)

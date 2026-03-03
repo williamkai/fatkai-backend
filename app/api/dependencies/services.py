@@ -12,7 +12,9 @@ from fastapi import Depends
 from app.repositories import (
     DietLogRepository,
     ExerciseRepository,
+    FileResourceRepository,
     FoodItemRepository,
+    NoteRepository,
     SystemModuleRepository,
     UserModuleAccessRepository,
     UserProfileRepository,
@@ -33,7 +35,9 @@ from app.services import (
     AuthService,
     DietLogService,
     ExerciseService,
+    FileService,
     FoodItemService,
+    NoteService,
     TokenService,
     UserService,
     WorkoutService,
@@ -42,7 +46,9 @@ from app.services import (
 from .repos import (
     get_diet_log_repo,
     get_exercise_repo,
+    get_file_resource_repo,
     get_food_item_repo,
+    get_note_repo,
     get_role_repo,
     get_system_module_repo,
     get_user_module_access_repo,
@@ -121,6 +127,22 @@ def get_workout_service(
     return WorkoutService(workout_session_repo, workout_set_repo, exercise_service)
 
 
+# -----------------------------------
+#  Domain: Note & file
+# -----------------------------------
+
+def get_file_resource_service(
+    file_resource_repo:Annotated[FileResourceRepository, Depends(get_file_resource_repo)],
+)-> FileService:
+    return FileService(file_resource_repo)
+
+def get_note_service(
+    note_repo: Annotated[NoteRepository, Depends(get_note_repo)],
+    file_repo: Annotated[FileResourceRepository, Depends(get_file_resource_repo)]
+) -> NoteService:
+    return NoteService(note_repo, file_repo)
+
+
 # ==========================================
 #  [4. 導出 Router 專用的別名 (Type Aliases)]
 # ==========================================
@@ -138,3 +160,10 @@ DietLogServiceDep = Annotated[DietLogService, Depends(get_diet_log_service)]
 # --- 健身訓練 ---
 ExerciseServiceDep = Annotated[ExerciseService, Depends(get_exercise_service)]
 WorkoutServiceDep = Annotated[WorkoutService, Depends(get_workout_service)]
+
+# --- 檔案處理 ---
+FileServiceDep=  Annotated[FileService, Depends(get_file_resource_service)]
+
+# --- 筆記 ---
+
+NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]

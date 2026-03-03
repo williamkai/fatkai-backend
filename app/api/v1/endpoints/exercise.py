@@ -7,7 +7,7 @@ from app.api.v1.docs import exercise_doc
 from app.schemas.exercise_schema import ExerciseCreate, ExerciseRead, ExerciseSearchParams, ExerciseUpdate
 from app.schemas.response import PageResponseSchema, ResponseSchema
 
-router = APIRouter(dependencies=[Depends(require_module("fitness"))])
+router = APIRouter(dependencies=[Depends(require_module("EXERCISE_LIB"))])
 
 
 @router.get(

@@ -5,7 +5,9 @@ from app.api.dependencies.core import DBSessionDep
 from app.repositories import (
     DietLogRepository,
     ExerciseRepository,
+    FileResourceRepository,
     FoodItemRepository,
+    NoteRepository,
     SystemModuleRepository,
     UserModuleAccessRepository,
     UserProfileRepository,
@@ -36,7 +38,8 @@ get_diet_log_repo = get_repo(DietLogRepository)
 get_exercise_repo = get_repo(ExerciseRepository)
 get_workout_session_repo = get_repo(WorkoutSessionRepository)
 get_workout_set_repo = get_repo(WorkoutSetRepository)
-
+get_file_resource_repo =get_repo(FileResourceRepository)
+get_note_repo = get_repo(NoteRepository)
 
 # # 定義 Repo 依賴別名 (內部使用，或者極少數情況 API 需要直接讀 DB 時用)
 # def get_user_repo(db: DBSessionDep) -> UserRepository:

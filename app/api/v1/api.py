@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import auth, diet_log, exercise, food_item, user, workout
+from app.api.v1.endpoints import auth, diet_log, exercise, file, food_item, note, user, workout
 from app.api.v1.endpoints.admin import admin_router
 
 # 建立一個總管 Router
@@ -21,3 +21,5 @@ api_router.include_router(food_item.router, prefix="/food-items", tags=["FoodIte
 api_router.include_router(diet_log.router, prefix="/diet-logs", tags=["DietLogs"])
 api_router.include_router(exercise.router, prefix="/exercises", tags=["Exercises"])
 api_router.include_router(workout.router, prefix="/workout-logs", tags=["WorkoutLogs"])
+api_router.include_router(file.router, prefix="/files", tags=["Files"])
+api_router.include_router(note.router, prefix="/notes", tags=["Notes"])

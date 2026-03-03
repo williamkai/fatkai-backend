@@ -35,9 +35,9 @@ class AdminService:
     async def get_users(self, params: UserSearchParams) -> PageResponseSchema[UserReadAdmin]:
         """[Admin] 取得所有使用者列表"""
         # 直接呼叫 user_repo 的方法
-        return await self.user_repo.get_paged_list(
+        return await self.user_repo.get_all_users(
             page=params.page,
-            per_page=params.per_page,  # 👈 這裡同步改為 per_page
+            per_page=params.per_page,
             keyword=params.keyword,
             is_active=params.is_active,
         )

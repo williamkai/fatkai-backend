@@ -73,8 +73,4 @@ class User(Base, TimestampMixin):
         if getattr(self, "module_access", None) is None:
             return []
 
-        return [
-            access.module.code
-            for access in self.module_access
-            if access.status == "active"
-        ]
+        return [access.module.code for access in self.module_access if access.status == "active"]

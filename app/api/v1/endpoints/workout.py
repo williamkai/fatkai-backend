@@ -14,7 +14,7 @@ from app.schemas.workout_schema import (
 )
 
 # 一樣掛在 fitness 模組下
-router = APIRouter(dependencies=[Depends(require_module("fitness"))])
+router = APIRouter(dependencies=[Depends(require_module("WORKOUT_LOG"))])
 
 
 @router.get(
