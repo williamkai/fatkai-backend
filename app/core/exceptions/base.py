@@ -2,25 +2,20 @@ from typing import Any
 
 
 class AppExceptionError(Exception):
-    """
-    所有應用程式錯誤的基類
-    """
+    """應用程式異常基類"""
 
     status_code: int = 400
     code: str = "GENERIC_ERROR"
     message: str = "發生未預期的錯誤"
-    data: Any | None = None
 
-    def __init__(self, message: str = None, status_code: int = None, code: str = None, data: Any = None):
-        super().__init__(message)
-        if message:
-            self.message = message
-        if status_code:
-            self.status_code = status_code
-        if code:
-            self.code = code
-        if data:
-            self.data = data
+    def __init__(
+        self, message: str | None = None, status_code: int | None = None, code: str | None = None, data: Any = None
+    ):
+        self.message = message or self.message
+        self.status_code = status_code or self.status_code
+        self.code = code or self.code
+        self.data = data
+        super().__init__(self.message)
 
     def __str__(self):
         return f"[{self.code}] {self.status_code}: {self.message}"

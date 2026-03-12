@@ -1,7 +1,7 @@
 [project]
 name = "fastapi-clean-async"
 version = "0.1.0"
-description = "FastAPI Enterprise Template"
+description = "FastAPI 專案"
 # 🔥 [更新] 鎖定 Python 3.14 或更新版本
 requires-python = ">=3.14"
 dependencies = [
@@ -40,16 +40,6 @@ exclude = [
 ]
 
 [tool.ruff.lint]
-# 規則選擇 (參考你的模板並優化)：
-# E, W: 基本語法錯誤 (Pycodestyle)
-# F: 邏輯錯誤 (Pyflakes)
-# I: Import 排序 (Isort) -這很重要，保持引用整齊
-# N: 命名規範 (Pep8-naming)
-# UP: 自動升級語法 (Pyupgrade) - 會自動把舊寫法改成 Python 3.14 新寫法
-# B: 潛在 Bug (Flake8-bugbear)
-# SIM: 簡化代碼 (Flake8-simplify)
-# S: 安全性檢查 (Bandit) - 檢查密碼寫死等問題
-# PL: Pylint 規則 (部分) - 嚴格的代碼品質檢查
 select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "S", "PL"]
 
 ignore = [

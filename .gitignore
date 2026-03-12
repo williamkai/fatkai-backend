@@ -10,7 +10,6 @@ env/
 
 # --- PyCharm / IDE (重要) ---
 .idea/
-.vscode/
 *.swp
 *.swo
 

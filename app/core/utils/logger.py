@@ -15,11 +15,14 @@ def setup_logging():
         "<level>{message}</level>"
     )
 
-    logger.add(
-        sys.stdout, format=log_format, level="DEBUG" if settings.MODE == "development" else "INFO", colorize=True
-    )
+    is_dev = settings.MODE == "development"
 
-    if settings.MODE != "testing":
-        logger.add(
-            "logs/app_{time:YYYY-MM-DD}.log", rotation="00:00", retention="7 days", level="INFO", encoding="utf-8"
-        )
+    # 設定輸出至終端機
+    logger.add(
+        sys.stdout,
+        format=log_format,
+        level="DEBUG" if is_dev else "INFO",
+        colorize=True,
+        backtrace=is_dev,
+        diagnose=is_dev,
+    )
