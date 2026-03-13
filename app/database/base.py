@@ -27,7 +27,7 @@ class TimestampMixin:
     """
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False, comment="建立時間"
+        DateTime(timezone=True), index=True, server_default=func.now(), nullable=False, comment="建立時間"
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

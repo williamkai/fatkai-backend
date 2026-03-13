@@ -1,9 +1,17 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import auth, diet_log, exercise, file, food_item, note, user, workout
+from app.api.v1.endpoints import (
+    auth,
+    diet_log,
+    exercise,
+    file,
+    food_item,
+    note,
+    user,
+    workout,
+)
 from app.api.v1.endpoints.admin import admin_router
 
-# 建立一個總管 Router
 api_router = APIRouter()
 
 
@@ -13,13 +21,17 @@ api_router = APIRouter()
 # 未來範例:
 # api_router.include_router(user.router, prefix="/users", tags=["Users"])
 
+# --- 核心模組 ---
 api_router.include_router(auth.router, prefix="/auth", tags=["Auth"])
 api_router.include_router(user.router, prefix="/users", tags=["Users"])
 api_router.include_router(admin_router, prefix="/admin")
 
-api_router.include_router(food_item.router, prefix="/food-items", tags=["FoodItems"])  # 👈 新增註冊
+# --- 業務模組 (健康/生活) ---
+api_router.include_router(food_item.router, prefix="/food-items", tags=["FoodItems"])
 api_router.include_router(diet_log.router, prefix="/diet-logs", tags=["DietLogs"])
 api_router.include_router(exercise.router, prefix="/exercises", tags=["Exercises"])
 api_router.include_router(workout.router, prefix="/workout-logs", tags=["WorkoutLogs"])
-api_router.include_router(file.router, prefix="/files", tags=["Files"])
 api_router.include_router(note.router, prefix="/notes", tags=["Notes"])
+
+# --- 工具模組 ---
+api_router.include_router(file.router, prefix="/files", tags=["Files"])
