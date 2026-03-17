@@ -1,0 +1,70 @@
+version: "3.8"
+
+services:
+  # =========================================================
+  # 🌐 Nginx 代理服務 (負責靜態檔案與路由)
+  # =========================================================
+  nginx:
+    image: nginx:alpine
+    container_name: fatkai_api_nginx
+    restart: always
+    ports:
+      - "80:80"
+    volumes:
+      - ../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ../../uploads:/var/www/uploads:ro
+      - ../../logs/nginx:/var/log/nginx
+    depends_on:
+      - backend
+    networks:
+      - fastapi_net
+
+  # =========================================================
+  # 🚀 FastAPI 後端服務 (從 GitHub 雲端拉取)
+  # =========================================================
+  backend:
+    image: ghcr.io/${GITHUB_REPOSITORY}/fatkai-api:latest  # CI/CD 會自動替換此變數
+    container_name: fatkai_api_backend
+    restart: always
+    env_file:
+      - ../../.env
+    volumes:
+      - ../../uploads:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - fastapi_net
+
+  # =========================================================
+  # 🐘 PostgreSQL 資料庫服務
+  # =========================================================
+  db:
+    image: postgres:18-alpine
+    container_name: fatkai_api_db
+    restart: always
+    env_file:
+      - ../../.env
+    environment:
+      - POSTGRES_USER=${DATABASE__POSTGRES__USER}
+      - POSTGRES_PASSWORD=${DATABASE__POSTGRES__PASSWORD}
+      - POSTGRES_DB=${DATABASE__POSTGRES__DB_NAME}
+    # ports:
+    #   - "${DATABASE__POSTGRES__PORT}:5432"  # 生產環境不建議對外映射
+    volumes:
+      - fatkai_api_pg_data:/var/lib/postgresql/data
+    networks:
+      - fastapi_net
+    # 加入健康檢查，確保後端啟動時 DB 已可接受連線
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE__POSTGRES__USER} -d ${DATABASE__POSTGRES__DB_NAME}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  fatkai_api_pg_data:
+
+networks:
+  fastapi_net:
+    driver: bridge
