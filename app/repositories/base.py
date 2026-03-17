@@ -25,7 +25,7 @@ class BaseRepository[ModelType: Base]:
         return (await self.db.execute(stmt)).scalars().first()
 
     async def get_by_uuid(self, uuid: str) -> ModelType | None:
-        target = next((getattr(self.model, col, None) for col in ("uuid", "user_uuid")), None)
+        target = next((getattr(self.model, col) for col in ("uuid", "user_uuid") if hasattr(self.model, col)), None)
         if target is None:
             raise exc.DatabaseError(message=f"模型 {self.model.__name__} 尚未定義 UUID 識別欄位")
 
