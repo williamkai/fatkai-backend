@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.core.constants import MealType
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
 from app.models import DietLog, FoodItem, User, UserRole
 from app.schemas.diet_log_schema import DietLogCreate, DietLogSummaryParams, DietLogUpdate
@@ -64,7 +65,7 @@ def make_log(
         id=id,
         user_id=user_id,
         food_item_id=1,
-        meal_type=1,
+        meal_type=MealType.BREAKFAST.value,
         record_at=datetime.now(UTC),
         serving_count=serving_count,
         snapshot_food_name="大燕麥片",
@@ -161,7 +162,7 @@ class TestCreateLog:
 
         mock_diet_repo.create.side_effect = capture_create
 
-        await service.create_log(user, DietLogCreate(food_item_id=1, serving_count=1.5, meal_type=1))
+        await service.create_log(user, DietLogCreate(food_item_id=1, serving_count=1.5, meal_type=MealType.BREAKFAST))
 
         mock_food_service.fork_food.assert_called_once_with(1, user)
         assert captured["food_item_id"] == forked_food.id
@@ -188,7 +189,7 @@ class TestCreateLog:
 
         mock_diet_repo.create.side_effect = capture_create
 
-        await service.create_log(user, DietLogCreate(food_item_id=1, serving_count=2.0, meal_type=2))
+        await service.create_log(user, DietLogCreate(food_item_id=1, serving_count=2.0, meal_type=MealType.LUNCH))
 
         assert captured["logged_calories"] == food.calories * 2.0
         assert captured["logged_protein"] == food.protein * 2.0
@@ -213,8 +214,8 @@ class TestCreateLogsBatch:
         mock_diet_repo.create.side_effect = lambda data: make_log()
 
         items = [
-            DietLogCreate(food_item_id=1, serving_count=1.0, meal_type=1),
-            DietLogCreate(food_item_id=2, serving_count=1.5, meal_type=1),
+            DietLogCreate(food_item_id=1, serving_count=1.0, meal_type=MealType.BREAKFAST),
+            DietLogCreate(food_item_id=2, serving_count=1.5, meal_type=MealType.BREAKFAST),
         ]
         result = await service.create_logs_batch(user, items)
 
@@ -308,7 +309,7 @@ class TestUpdateLog:
         mock_diet_repo.get_by_id.return_value = None
 
         with pytest.raises(NotFoundError, match="找不到該飲食紀錄"):
-            await service.update_log(999, make_user(), DietLogUpdate(meal_type=2))
+            await service.update_log(999, make_user(), DietLogUpdate(meal_type=MealType.LUNCH))
 
     async def test_raises_when_user_is_not_owner(
         self,
@@ -319,7 +320,7 @@ class TestUpdateLog:
         mock_diet_repo.get_by_id.return_value = log
 
         with pytest.raises(AccessDeniedError, match="無權修改此紀錄"):
-            await service.update_log(1, make_user(id=1), DietLogUpdate(meal_type=2))
+            await service.update_log(1, make_user(id=1), DietLogUpdate(meal_type=MealType.LUNCH))
 
     async def test_admin_can_update_others_log(
         self,
@@ -330,7 +331,7 @@ class TestUpdateLog:
         mock_diet_repo.get_by_id.return_value = log
         mock_diet_repo.update.return_value = log
 
-        await service.update_log(1, make_user(id=2, role_name="admin"), DietLogUpdate(meal_type=2))
+        await service.update_log(1, make_user(id=2, role_name="admin"), DietLogUpdate(meal_type=MealType.LUNCH))
 
         mock_diet_repo.update.assert_called_once()
 
