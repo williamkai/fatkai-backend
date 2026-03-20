@@ -1,8 +1,8 @@
-"""initial_schema
+"""_init_-schema
 
-Revision ID: e0b568912ea2
+Revision ID: 56241a8f00f7
 Revises:
-Create Date: 2026-02-16 10:42:54.837296
+Create Date: 2026-03-20 17:12:09.692791
 
 """
 
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "e0b568912ea2"
+revision: str = "56241a8f00f7"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -33,19 +33,20 @@ def upgrade() -> None:
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="建立時間",
+            comment="建立時間 (UTC)",
         ),
         sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="最後更新時間",
+            comment="最後更新時間 (UTC)",
         ),
         sa.PrimaryKeyConstraint("id"),
         comment="系統功能模組清單 (Feature Toggles / 模組開關)",
     )
     op.create_index(op.f("ix_system_modules_code"), "system_modules", ["code"], unique=True)
+    op.create_index(op.f("ix_system_modules_created_at"), "system_modules", ["created_at"], unique=False)
     op.create_table(
         "user_roles",
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False, comment="主鍵ID"),
@@ -58,19 +59,21 @@ def upgrade() -> None:
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="建立時間",
+            comment="建立時間 (UTC)",
         ),
         sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="最後更新時間",
+            comment="最後更新時間 (UTC)",
         ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("name"),
         comment="角色定義表 (RBAC核心)",
     )
+    op.create_index(op.f("ix_user_roles_created_at"), "user_roles", ["created_at"], unique=False)
+    op.create_index("ix_user_roles_is_default", "user_roles", ["is_default"], unique=False)
     op.create_table(
         "users",
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False, comment="主鍵ID"),
@@ -85,50 +88,87 @@ def upgrade() -> None:
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="建立時間",
+            comment="建立時間 (UTC)",
         ),
         sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="最後更新時間",
+            comment="最後更新時間 (UTC)",
         ),
         sa.ForeignKeyConstraint(["role_id"], ["user_roles.id"], ondelete="RESTRICT"),
         sa.PrimaryKeyConstraint("id"),
         comment="使用者帳號主表 (核心登入與權限)",
     )
+    op.create_index(op.f("ix_users_created_at"), "users", ["created_at"], unique=False)
     op.create_index(op.f("ix_users_email"), "users", ["email"], unique=True)
     op.create_index(op.f("ix_users_role_id"), "users", ["role_id"], unique=False)
     op.create_index(op.f("ix_users_user_uuid"), "users", ["user_uuid"], unique=True)
     op.create_index(op.f("ix_users_username"), "users", ["username"], unique=True)
     op.create_table(
+        "body_metric_logs",
+        sa.Column("id", sa.Integer(), autoincrement=True, nullable=False, comment="主鍵ID"),
+        sa.Column("user_id", sa.Integer(), nullable=False, comment="關聯使用者ID"),
+        sa.Column("record_date", sa.Date(), nullable=False, comment="紀錄日期"),
+        sa.Column("weight", sa.Float(), nullable=False, comment="體重 (kg)"),
+        sa.Column("height", sa.Float(), nullable=True, comment="身高 (cm)"),
+        sa.Column("body_fat", sa.Float(), nullable=True, comment="體脂率 (%)"),
+        sa.Column(
+            "activity_level",
+            sa.String(length=20),
+            nullable=True,
+            comment="活動量等級 (sedentary/light/moderate/active/very_active)",
+        ),
+        sa.Column("bmr", sa.Float(), nullable=True, comment="基礎代謝率快照 (kcal)"),
+        sa.Column("tdee", sa.Float(), nullable=True, comment="總熱量消耗快照 (kcal)"),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+            comment="建立時間 (UTC)",
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+            comment="最後更新時間 (UTC)",
+        ),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("user_id", "record_date", name="uq_body_metric_user_date"),
+        comment="身體數據紀錄表 (用於追蹤體重、體脂、計算TDEE)",
+    )
+    op.create_index(op.f("ix_body_metric_logs_created_at"), "body_metric_logs", ["created_at"], unique=False)
+    op.create_index("ix_body_metric_user_date", "body_metric_logs", ["user_id", "record_date"], unique=False)
+    op.create_table(
         "exercises",
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False, comment="主鍵ID"),
         sa.Column("parent_id", sa.Integer(), nullable=True, comment="父動作ID (來源/衍生關係)"),
         sa.Column("name", sa.String(length=100), nullable=False, comment="動作名稱"),
-        sa.Column("part", sa.String(length=50), nullable=True, comment="訓練部位 (如: 胸, 腿, 背)"),
-        sa.Column("exercise_type", sa.String(length=50), nullable=True, comment="動作類型 (如: 槓鈴、啞鈴、機械)"),
+        sa.Column("part", sa.String(length=50), nullable=True, comment="訓練部位"),
+        sa.Column("exercise_type", sa.String(length=50), nullable=True, comment="動作類型 (槓鈴/啞鈴/機械...)"),
         sa.Column("description", sa.Text(), nullable=True, comment="動作說明或備註"),
-        sa.Column("is_public", sa.Boolean(), nullable=False, comment="是否公開 (系統預設或公開庫)"),
-        sa.Column("creator_id", sa.Integer(), nullable=True, comment="建立者ID (使用者刪除時設為NULL)"),
+        sa.Column("is_public", sa.Boolean(), nullable=False, comment="是否公開"),
+        sa.Column("creator_id", sa.Integer(), nullable=True, comment="建立者ID"),
         sa.Column("last_editor_id", sa.Integer(), nullable=True, comment="最後編輯者ID"),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="建立時間",
+            comment="建立時間 (UTC)",
         ),
         sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="最後更新時間",
+            comment="最後更新時間 (UTC)",
         ),
-        sa.Column("is_deleted", sa.Boolean(), server_default="0", nullable=False, comment="是否已刪除 (0:否, 1:是)"),
-        sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True, comment="刪除時間"),
+        sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True, comment="刪除時間 (NULL 代表未刪除)"),
         sa.ForeignKeyConstraint(["creator_id"], ["users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["last_editor_id"], ["users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["parent_id"], ["exercises.id"], ondelete="SET NULL"),
@@ -138,7 +178,12 @@ def upgrade() -> None:
         ),
         comment="健身動作資料表 (支援軟刪除與自訂動作衍生)",
     )
+    op.create_index("ix_exercise_creator", "exercises", ["creator_id", "is_public"], unique=False)
+    op.create_index("ix_exercise_public_name", "exercises", ["is_public", "name"], unique=False)
+    op.create_index(op.f("ix_exercises_created_at"), "exercises", ["created_at"], unique=False)
     op.create_index(op.f("ix_exercises_creator_id"), "exercises", ["creator_id"], unique=False)
+    op.create_index(op.f("ix_exercises_deleted_at"), "exercises", ["deleted_at"], unique=False)
+    op.create_index(op.f("ix_exercises_last_editor_id"), "exercises", ["last_editor_id"], unique=False)
     op.create_index(op.f("ix_exercises_name"), "exercises", ["name"], unique=False)
     op.create_index(op.f("ix_exercises_parent_id"), "exercises", ["parent_id"], unique=False)
     op.create_index(op.f("ix_exercises_part"), "exercises", ["part"], unique=False)
@@ -148,42 +193,40 @@ def upgrade() -> None:
         sa.Column("user_id", sa.Integer(), nullable=False, comment="上傳者ID"),
         sa.Column("url", sa.String(length=500), nullable=False, comment="檔案連結 (S3/Local Path)"),
         sa.Column("filename", sa.String(length=255), nullable=True, comment="原始檔名"),
-        sa.Column("file_type", sa.String(length=50), nullable=True, comment="MIME Type (如: image/jpeg)"),
-        sa.Column("resource_type", sa.String(length=50), nullable=False, comment="關聯類型 (如: food, note, exercise)"),
-        sa.Column("resource_id", sa.Integer(), nullable=False, comment="關聯ID"),
+        sa.Column("file_type", sa.String(length=50), nullable=True, comment="MIME Type (image/jpeg...)"),
+        sa.Column("resource_type", sa.String(length=50), nullable=False, comment="關聯類型 (food/note/exercise)"),
+        sa.Column("resource_id", sa.Integer(), nullable=False, comment="關聯資源ID"),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="建立時間",
+            comment="建立時間 (UTC)",
         ),
         sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="最後更新時間",
+            comment="最後更新時間 (UTC)",
         ),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         comment="統一檔案資源表 (圖片/文件)",
     )
-    op.create_index(op.f("ix_file_resources_resource_id"), "file_resources", ["resource_id"], unique=False)
-    op.create_index(op.f("ix_file_resources_resource_type"), "file_resources", ["resource_type"], unique=False)
+    op.create_index("ix_file_resource_type_id", "file_resources", ["resource_type", "resource_id"], unique=False)
+    op.create_index(op.f("ix_file_resources_created_at"), "file_resources", ["created_at"], unique=False)
     op.create_index(op.f("ix_file_resources_user_id"), "file_resources", ["user_id"], unique=False)
     op.create_table(
         "food_items",
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False, comment="主鍵ID"),
-        sa.Column(
-            "parent_id", sa.Integer(), nullable=True, comment="來源食物ID (若是複製或衍生自其他食物，此欄位紀錄來源)"
-        ),
+        sa.Column("parent_id", sa.Integer(), nullable=True, comment="來源食物ID (Fork 來源)"),
         sa.Column("name", sa.String(length=100), nullable=False, comment="食物名稱"),
-        sa.Column("brand", sa.String(length=50), nullable=True, comment="品牌名稱 (可為空)"),
+        sa.Column("brand", sa.String(length=50), nullable=True, comment="品牌名稱"),
         sa.Column("description", sa.Text(), nullable=True, comment="描述與備註"),
-        sa.Column("serving_amount", sa.Float(), nullable=False, comment="每份數量 (數值)"),
-        sa.Column("serving_unit", sa.String(length=20), nullable=False, comment="單位 (如: g, ml)"),
-        sa.Column("total_servings", sa.Float(), nullable=False, comment="包裝總份數 (參考用)"),
+        sa.Column("serving_amount", sa.Float(), nullable=False, comment="每份數量"),
+        sa.Column("serving_unit", sa.String(length=20), nullable=False, comment="單位 (g, ml...)"),
+        sa.Column("total_servings", sa.Float(), nullable=False, comment="包裝總份數"),
         sa.Column("calories", sa.Float(), nullable=False, comment="熱量 (kcal)"),
         sa.Column("protein", sa.Float(), nullable=False, comment="蛋白質 (g)"),
         sa.Column("fat", sa.Float(), nullable=False, comment="脂肪總量 (g)"),
@@ -193,32 +236,36 @@ def upgrade() -> None:
         sa.Column("sugar", sa.Float(), nullable=True, comment="糖 (g)"),
         sa.Column("fiber", sa.Float(), nullable=True, comment="膳食纖維 (g)"),
         sa.Column("sodium", sa.Float(), nullable=True, comment="鈉 (mg)"),
-        sa.Column("is_public", sa.Boolean(), nullable=False, comment="是否公開 (公共庫/私有)"),
-        sa.Column("creator_id", sa.Integer(), nullable=True, comment="建立者ID (系統內建食物可為NULL)"),
+        sa.Column("is_public", sa.Boolean(), nullable=False, comment="是否公開"),
+        sa.Column("creator_id", sa.Integer(), nullable=True, comment="建立者ID (系統內建食物可為 NULL)"),
         sa.Column("last_editor_id", sa.Integer(), nullable=True, comment="最後編輯者ID"),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="建立時間",
+            comment="建立時間 (UTC)",
         ),
         sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="最後更新時間",
+            comment="最後更新時間 (UTC)",
         ),
         sa.ForeignKeyConstraint(["creator_id"], ["users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["last_editor_id"], ["users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["parent_id"], ["food_items.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("brand", "name", "creator_id", "parent_id", name="uq_food_brand_name_uid"),
-        comment="食物資料庫：儲存各類食物的營養素資訊。所有數值皆以『每一份量 (Per Serving)』為基準。",
+        comment="食物資料庫：儲存各類食物的營養素資訊，數值以每一份量為基準",
     )
+    op.create_index("ix_food_item_creator", "food_items", ["creator_id", "is_public"], unique=False)
+    op.create_index("ix_food_item_public_name", "food_items", ["is_public", "name"], unique=False)
     op.create_index(op.f("ix_food_items_brand"), "food_items", ["brand"], unique=False)
+    op.create_index(op.f("ix_food_items_created_at"), "food_items", ["created_at"], unique=False)
     op.create_index(op.f("ix_food_items_creator_id"), "food_items", ["creator_id"], unique=False)
+    op.create_index(op.f("ix_food_items_last_editor_id"), "food_items", ["last_editor_id"], unique=False)
     op.create_index(op.f("ix_food_items_name"), "food_items", ["name"], unique=False)
     op.create_index(op.f("ix_food_items_parent_id"), "food_items", ["parent_id"], unique=False)
     op.create_table(
@@ -227,25 +274,26 @@ def upgrade() -> None:
         sa.Column("user_id", sa.Integer(), nullable=False, comment="使用者ID"),
         sa.Column("title", sa.String(length=200), nullable=False, comment="標題"),
         sa.Column("content", sa.Text(), nullable=False, comment="內容"),
-        sa.Column("tags", sa.String(length=255), nullable=True, comment="標籤 (JSON或逗號分隔)"),
+        sa.Column("tags", sa.Text(), nullable=True, comment='標籤 (JSON 陣列格式，如 ["健身","飲食"])'),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="建立時間",
+            comment="建立時間 (UTC)",
         ),
         sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="最後更新時間",
+            comment="最後更新時間 (UTC)",
         ),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         comment="個人筆記表",
     )
+    op.create_index(op.f("ix_notes_created_at"), "notes", ["created_at"], unique=False)
     op.create_index(op.f("ix_notes_user_id"), "notes", ["user_id"], unique=False)
     op.create_table(
         "user_module_access",
@@ -254,27 +302,30 @@ def upgrade() -> None:
         sa.Column("module_id", sa.Integer(), nullable=False, comment="模組ID"),
         sa.Column("status", sa.String(length=20), nullable=False, comment="狀態 (pending/active/rejected)"),
         sa.Column("admin_note", sa.String(length=255), nullable=True, comment="管理員審核備註"),
-        sa.Column("expired_at", sa.DateTime(), nullable=True, comment="授權到期日 (NULL表示永久)"),
+        sa.Column("expired_at", sa.DateTime(timezone=True), nullable=True, comment="授權到期日 (NULL 表示永久有效)"),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="建立時間",
+            comment="建立時間 (UTC)",
         ),
         sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="最後更新時間",
+            comment="最後更新時間 (UTC)",
         ),
         sa.ForeignKeyConstraint(["module_id"], ["system_modules.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("user_id", "module_id", name="uq_user_module_access"),
         comment="使用者模組授權紀錄 (記錄申請與審核狀態)",
     )
+    op.create_index(op.f("ix_user_module_access_created_at"), "user_module_access", ["created_at"], unique=False)
     op.create_index(op.f("ix_user_module_access_module_id"), "user_module_access", ["module_id"], unique=False)
+    op.create_index("ix_user_module_access_status", "user_module_access", ["status"], unique=False)
     op.create_index(op.f("ix_user_module_access_user_id"), "user_module_access", ["user_id"], unique=False)
     op.create_table(
         "user_profiles",
@@ -290,19 +341,20 @@ def upgrade() -> None:
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="建立時間",
+            comment="建立時間 (UTC)",
         ),
         sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="最後更新時間",
+            comment="最後更新時間 (UTC)",
         ),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         comment="使用者詳細個資表 (擴充資訊)",
     )
+    op.create_index(op.f("ix_user_profiles_created_at"), "user_profiles", ["created_at"], unique=False)
     op.create_index(op.f("ix_user_profiles_user_id"), "user_profiles", ["user_id"], unique=True)
     op.create_table(
         "workout_sessions",
@@ -317,27 +369,30 @@ def upgrade() -> None:
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="建立時間",
+            comment="建立時間 (UTC)",
         ),
         sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="最後更新時間",
+            comment="最後更新時間 (UTC)",
         ),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         comment="訓練場次 (Workout Header)",
     )
+    op.create_index(op.f("ix_workout_sessions_created_at"), "workout_sessions", ["created_at"], unique=False)
     op.create_index(op.f("ix_workout_sessions_start_time"), "workout_sessions", ["start_time"], unique=False)
     op.create_index(op.f("ix_workout_sessions_user_id"), "workout_sessions", ["user_id"], unique=False)
     op.create_table(
         "diet_logs",
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False, comment="主鍵ID"),
         sa.Column("user_id", sa.Integer(), nullable=False, comment="使用者ID"),
-        sa.Column("food_item_id", sa.Integer(), nullable=True, comment="原始食物ID (若原始食物刪除則為NULL)"),
-        sa.Column("meal_type", sa.Integer(), nullable=False, comment="時段 (1:早餐, 2:午餐, 3:晚餐, 4:點心)"),
+        sa.Column(
+            "food_item_id", sa.Integer(), nullable=True, comment="原始食物ID (食物刪除後為 NULL，歷史快照仍保留)"
+        ),
+        sa.Column("meal_type", sa.String(length=20), nullable=False, comment="餐別 (breakfast/lunch/dinner/snack)"),
         sa.Column("record_at", sa.DateTime(timezone=True), nullable=False, comment="飲食時間點"),
         sa.Column("serving_count", sa.Float(), nullable=False, comment="攝取份數"),
         sa.Column("snapshot_food_name", sa.String(length=100), nullable=False, comment="快照:食物名稱"),
@@ -353,23 +408,24 @@ def upgrade() -> None:
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="建立時間",
+            comment="建立時間 (UTC)",
         ),
         sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="最後更新時間",
+            comment="最後更新時間 (UTC)",
         ),
         sa.ForeignKeyConstraint(["food_item_id"], ["food_items.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         comment="飲食紀錄表 (快照模式)",
     )
+    op.create_index("ix_diet_log_user_meal", "diet_logs", ["user_id", "meal_type"], unique=False)
+    op.create_index("ix_diet_log_user_record_at", "diet_logs", ["user_id", "record_at"], unique=False)
+    op.create_index(op.f("ix_diet_logs_created_at"), "diet_logs", ["created_at"], unique=False)
     op.create_index(op.f("ix_diet_logs_food_item_id"), "diet_logs", ["food_item_id"], unique=False)
-    op.create_index(op.f("ix_diet_logs_meal_type"), "diet_logs", ["meal_type"], unique=False)
-    op.create_index(op.f("ix_diet_logs_record_at"), "diet_logs", ["record_at"], unique=False)
     op.create_index(op.f("ix_diet_logs_user_id"), "diet_logs", ["user_id"], unique=False)
     op.create_table(
         "workout_sets",
@@ -386,23 +442,21 @@ def upgrade() -> None:
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="建立時間",
+            comment="建立時間 (UTC)",
         ),
         sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
-            comment="最後更新時間",
+            comment="最後更新時間 (UTC)",
         ),
-        sa.ForeignKeyConstraint(
-            ["exercise_id"],
-            ["exercises.id"],
-        ),
+        sa.ForeignKeyConstraint(["exercise_id"], ["exercises.id"], ondelete="RESTRICT"),
         sa.ForeignKeyConstraint(["session_id"], ["workout_sessions.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         comment="訓練組數 (Workout Detail)",
     )
+    op.create_index(op.f("ix_workout_sets_created_at"), "workout_sets", ["created_at"], unique=False)
     op.create_index(op.f("ix_workout_sets_exercise_id"), "workout_sets", ["exercise_id"], unique=False)
     op.create_index(op.f("ix_workout_sets_session_id"), "workout_sets", ["session_id"], unique=False)
     # ### end Alembic commands ###
@@ -413,42 +467,65 @@ def downgrade() -> None:
     # ### commands auto generated by Alembic - please adjust! ###
     op.drop_index(op.f("ix_workout_sets_session_id"), table_name="workout_sets")
     op.drop_index(op.f("ix_workout_sets_exercise_id"), table_name="workout_sets")
+    op.drop_index(op.f("ix_workout_sets_created_at"), table_name="workout_sets")
     op.drop_table("workout_sets")
     op.drop_index(op.f("ix_diet_logs_user_id"), table_name="diet_logs")
-    op.drop_index(op.f("ix_diet_logs_record_at"), table_name="diet_logs")
-    op.drop_index(op.f("ix_diet_logs_meal_type"), table_name="diet_logs")
     op.drop_index(op.f("ix_diet_logs_food_item_id"), table_name="diet_logs")
+    op.drop_index(op.f("ix_diet_logs_created_at"), table_name="diet_logs")
+    op.drop_index("ix_diet_log_user_record_at", table_name="diet_logs")
+    op.drop_index("ix_diet_log_user_meal", table_name="diet_logs")
     op.drop_table("diet_logs")
     op.drop_index(op.f("ix_workout_sessions_user_id"), table_name="workout_sessions")
     op.drop_index(op.f("ix_workout_sessions_start_time"), table_name="workout_sessions")
+    op.drop_index(op.f("ix_workout_sessions_created_at"), table_name="workout_sessions")
     op.drop_table("workout_sessions")
     op.drop_index(op.f("ix_user_profiles_user_id"), table_name="user_profiles")
+    op.drop_index(op.f("ix_user_profiles_created_at"), table_name="user_profiles")
     op.drop_table("user_profiles")
     op.drop_index(op.f("ix_user_module_access_user_id"), table_name="user_module_access")
+    op.drop_index("ix_user_module_access_status", table_name="user_module_access")
     op.drop_index(op.f("ix_user_module_access_module_id"), table_name="user_module_access")
+    op.drop_index(op.f("ix_user_module_access_created_at"), table_name="user_module_access")
     op.drop_table("user_module_access")
     op.drop_index(op.f("ix_notes_user_id"), table_name="notes")
+    op.drop_index(op.f("ix_notes_created_at"), table_name="notes")
     op.drop_table("notes")
     op.drop_index(op.f("ix_food_items_parent_id"), table_name="food_items")
     op.drop_index(op.f("ix_food_items_name"), table_name="food_items")
+    op.drop_index(op.f("ix_food_items_last_editor_id"), table_name="food_items")
     op.drop_index(op.f("ix_food_items_creator_id"), table_name="food_items")
+    op.drop_index(op.f("ix_food_items_created_at"), table_name="food_items")
     op.drop_index(op.f("ix_food_items_brand"), table_name="food_items")
+    op.drop_index("ix_food_item_public_name", table_name="food_items")
+    op.drop_index("ix_food_item_creator", table_name="food_items")
     op.drop_table("food_items")
     op.drop_index(op.f("ix_file_resources_user_id"), table_name="file_resources")
-    op.drop_index(op.f("ix_file_resources_resource_type"), table_name="file_resources")
-    op.drop_index(op.f("ix_file_resources_resource_id"), table_name="file_resources")
+    op.drop_index(op.f("ix_file_resources_created_at"), table_name="file_resources")
+    op.drop_index("ix_file_resource_type_id", table_name="file_resources")
     op.drop_table("file_resources")
     op.drop_index(op.f("ix_exercises_part"), table_name="exercises")
     op.drop_index(op.f("ix_exercises_parent_id"), table_name="exercises")
     op.drop_index(op.f("ix_exercises_name"), table_name="exercises")
+    op.drop_index(op.f("ix_exercises_last_editor_id"), table_name="exercises")
+    op.drop_index(op.f("ix_exercises_deleted_at"), table_name="exercises")
     op.drop_index(op.f("ix_exercises_creator_id"), table_name="exercises")
+    op.drop_index(op.f("ix_exercises_created_at"), table_name="exercises")
+    op.drop_index("ix_exercise_public_name", table_name="exercises")
+    op.drop_index("ix_exercise_creator", table_name="exercises")
     op.drop_table("exercises")
+    op.drop_index("ix_body_metric_user_date", table_name="body_metric_logs")
+    op.drop_index(op.f("ix_body_metric_logs_created_at"), table_name="body_metric_logs")
+    op.drop_table("body_metric_logs")
     op.drop_index(op.f("ix_users_username"), table_name="users")
     op.drop_index(op.f("ix_users_user_uuid"), table_name="users")
     op.drop_index(op.f("ix_users_role_id"), table_name="users")
     op.drop_index(op.f("ix_users_email"), table_name="users")
+    op.drop_index(op.f("ix_users_created_at"), table_name="users")
     op.drop_table("users")
+    op.drop_index("ix_user_roles_is_default", table_name="user_roles")
+    op.drop_index(op.f("ix_user_roles_created_at"), table_name="user_roles")
     op.drop_table("user_roles")
+    op.drop_index(op.f("ix_system_modules_created_at"), table_name="system_modules")
     op.drop_index(op.f("ix_system_modules_code"), table_name="system_modules")
     op.drop_table("system_modules")
     # ### end Alembic commands ###

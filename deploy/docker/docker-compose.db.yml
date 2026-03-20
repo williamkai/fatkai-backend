@@ -19,23 +19,8 @@ services:
     networks:
       - fastapi_net
 
-  # =========================================================
-  # 🚀 Redis 快取服務
-  # =========================================================
-  redis:
-    image: redis:7-alpine
-    container_name: fatkai_api_dev_redis
-    restart: always
-    ports:
-      - "${DATABASE__REDIS__PORT}:6379"
-    volumes:
-      - fatkai_api_dev_redis_data:/data
-    networks:
-      - fastapi_net
-
 volumes:
   fatkai_api_dev_pg_data:
-  fatkai_api_dev_redis_data:
 
 networks:
   fastapi_net:

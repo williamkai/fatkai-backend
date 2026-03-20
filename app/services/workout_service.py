@@ -65,24 +65,14 @@ class WorkoutService:
         )
 
     async def update_session(self, session_id: int, user: User, obj_in: WorkoutSessionUpdate) -> WorkoutSession:
-        # 1. 取得舊紀錄並驗證是否存在 (get_session 裡面有用 user_id 過濾，自帶權限保護)
-        session = await self.get_session(session_id, user)
-        if not session:
-            raise NotFoundError(message="找不到該訓練紀錄或無權限修改")
-
-        # 2. 更新主表 (Session) 基本資料
-        # 排除掉 sets，只保留標題、時間等欄位
+        await self.get_session(session_id, user)
         update_data = obj_in.model_dump(exclude_unset=True, exclude={"sets"})
         if update_data:
             await self.session_repo.update(session_id, update_data)
 
-        # 3. 處理從表 (Sets) 全量替換
-        # 只有當前端明確傳了 sets 時，才執行替換 (這樣前端如果只想改個標題就不會誤刪資料)
         if obj_in.sets is not None:
-            # (A) 清空舊組數
             await self.set_repo.delete_by_session_id(session_id)
 
-            # (B) 重建新組數 (包含 Fork 魔法)
             for set_in in obj_in.sets:
                 forked_exercise = await self.exercise_service.fork_exercise(set_in.exercise_id, user)
 
@@ -91,10 +81,8 @@ class WorkoutService:
                 set_data["exercise_id"] = forked_exercise.id
                 await self.set_repo.create(set_data)
 
-        # 4. 重新撈取並回傳完整的最新資料
         return await self.session_repo.get_session_with_details(session_id, user.id)
 
     async def delete_session(self, session_id: int, user: User) -> bool:
         session = await self.get_session(session_id, user)
-        # 刪除 Session 會透過 SQLAlchemy 的 cascade="all, delete-orphan" 自動刪除底下的 Sets
         return await self.session_repo.delete(session.id)

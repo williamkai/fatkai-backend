@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
     auth,
+    body_metric,
     diet_log,
     exercise,
     file,
@@ -31,6 +32,7 @@ api_router.include_router(food_item.router, prefix="/food-items", tags=["FoodIte
 api_router.include_router(diet_log.router, prefix="/diet-logs", tags=["DietLogs"])
 api_router.include_router(exercise.router, prefix="/exercises", tags=["Exercises"])
 api_router.include_router(workout.router, prefix="/workout-logs", tags=["WorkoutLogs"])
+api_router.include_router(body_metric.router, prefix="/body-metrics", tags=["BodyMetrics"])
 api_router.include_router(note.router, prefix="/notes", tags=["Notes"])
 
 # --- 工具模組 ---

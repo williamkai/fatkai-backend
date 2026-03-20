@@ -22,9 +22,15 @@ dependencies = [
 # 開發工具依賴
 [dependency-groups]
 dev = [
-    "ruff>=0.9.0",
-    "pytest>=8.0.0",
+    "pytest>=8.3.3,<9",
+    "pytest-asyncio>=0.23.0",
+    "pytest-mock>=3.14.0,<4",
+    "pytest-cov>=6.0.0,<7",
+    "requests-mock>=1.12.1,<2",
+    "ruff>=0.14.14",
     "alembic>=1.14.0",
+    "httpx>=0.28.1",
+    "aiosqlite>=0.22.1",
 ]
 
 # --- Ruff 設定 (取代 Flake8, Black, Isort) ---
@@ -34,10 +40,7 @@ line-length = 120
 target-version = "py314"
 
 # 排除不需要檢查的目錄
-exclude = [
-    ".venv",
-    "dist"
-]
+exclude = [".venv", "dist"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "S", "PL"]
@@ -49,13 +52,30 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# 針對特定檔案放寬標準
-"tests/*" = ["S101", "ARG001", "PLR2004"] # 測試檔允許 assert
-"__init__.py" = ["F401"] # init 檔允許 import 但不使用 (Barrel Pattern)
+"__init__.py" = ["F401"]
 "app/core/config.py" = ["S104", "S105"]
-"migrations/versions/*" = ["E501"]
+"deploy/migrations/versions/*" = ["E501", "PLR0915"]
 "app/schemas/auth_schema.py" = ["S105"]
-
+"tests/*" = [
+    "S101",    # 允許 assert
+    "S105",    # 允許 hardcoded password（測試用假密碼）
+    "S106",    # 同上
+    "S107",    # 同上
+    "S311",    # 允許 random（測試用）
+    "ARG",     # 允許未使用的函式參數（fixture 常見）
+    "FBT",     # 允許 boolean positional argument
+    "PLR0913", # 允許超過 5 個參數（fixture 多的 service 測試）
+    "PLR2004", # 允許 magic value
+    "ERA001",  # 允許註解掉的程式碼
+    "PLC0415", # 允許非 top-level import（少數測試需要）
+]
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
+
+[tool.pytest.ini_options]
+# 解決 ModuleNotFoundError: No module named 'app'
+pythonpath = ["."]
+# 自動處理 async 測試，不需要手動管理 event loop
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"

@@ -1,4 +1,5 @@
 # app/repositories/__init__.py
+from .body_metric_log_repo import BodyMetricLogRepository
 from .diet_log_repo import DietLogRepository
 from .exercise_repo import ExerciseRepository
 from .file_resource_repo import FileResourceRepository
@@ -24,5 +25,6 @@ __all__ = [
     "WorkoutSetRepository",
     "UserProfileRepository",
     "FileResourceRepository",
-    "NoteRepository"
+    "NoteRepository",
+    "BodyMetricLogRepository",
 ]

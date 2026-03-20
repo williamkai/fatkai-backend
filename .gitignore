@@ -16,7 +16,8 @@ env/
 # --- Environment Variables (絕對不能上傳) ---
 .env
 .env.local
-
+.env**
+!.env.example
 # --- Local database (如果有的話) ---
 *.sqlite3
 *.db

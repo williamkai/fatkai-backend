@@ -1,0 +1,81 @@
+# app/api/v1/endpoints/body_metric.py
+from fastapi import APIRouter, Depends
+
+from app.api.dependencies import BodyMetricServiceDep, CurrentUser
+from app.api.dependencies.permissions import require_module
+from app.api.v1.docs import body_metric_doc
+from app.schemas.body_metric_schema import (
+    BodyMetricCreate,
+    BodyMetricRead,
+    BodyMetricSearchParams,
+    BodyMetricUpdate,
+)
+from app.schemas.response import PageResponseSchema, ResponseSchema
+
+# 假設身體數據與飲食紀錄模組綁定，若有獨立模組請替換 "DIET_LOG"
+router = APIRouter(dependencies=[Depends(require_module("DIET_LOG"))])
+
+
+@router.get(
+    "/",
+    response_model=PageResponseSchema[BodyMetricRead],
+    summary=body_metric_doc.SEARCH_SUMMARY,
+    description=body_metric_doc.SEARCH_DESC,
+    responses=body_metric_doc.SEARCH_RESPONSES,
+)
+async def search_logs(
+    service: BodyMetricServiceDep,
+    current_user: CurrentUser,
+    params: BodyMetricSearchParams = Depends(),
+):
+    result = await service.search_logs(current_user, params)
+    return ResponseSchema(data=result)
+
+
+@router.post(
+    "/",
+    response_model=ResponseSchema[BodyMetricRead],
+    summary=body_metric_doc.CREATE_SUMMARY,
+    description=body_metric_doc.CREATE_DESC,
+    responses=body_metric_doc.CREATE_RESPONSES,
+)
+async def create_log(
+    data: BodyMetricCreate,
+    service: BodyMetricServiceDep,
+    current_user: CurrentUser,
+):
+    new_log = await service.create_log(current_user, data)
+    return ResponseSchema(data=new_log)
+
+
+@router.patch(
+    "/{log_id}",
+    response_model=ResponseSchema[BodyMetricRead],
+    summary=body_metric_doc.UPDATE_SUMMARY,
+    description=body_metric_doc.UPDATE_DESC,
+    responses=body_metric_doc.UPDATE_RESPONSES,
+)
+async def update_log(
+    log_id: int,
+    data: BodyMetricUpdate,
+    service: BodyMetricServiceDep,
+    current_user: CurrentUser,
+):
+    updated_log = await service.update_log(log_id, current_user, data)
+    return ResponseSchema(data=updated_log)
+
+
+@router.delete(
+    "/{log_id}",
+    response_model=ResponseSchema[bool],
+    summary=body_metric_doc.DELETE_SUMMARY,
+    description=body_metric_doc.DELETE_DESC,
+    responses=body_metric_doc.DELETE_RESPONSES,
+)
+async def delete_log(
+    log_id: int,
+    service: BodyMetricServiceDep,
+    current_user: CurrentUser,
+):
+    result = await service.delete_log(log_id, current_user)
+    return ResponseSchema(data=result)

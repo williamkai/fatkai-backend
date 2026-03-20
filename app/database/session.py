@@ -5,7 +5,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import settings
-from app.core.exceptions import DatabaseError  # 💡 使用我們定義的錯誤
+from app.core.exceptions import DatabaseError
 
 # 1. 建立 PostgreSQL 異步引擎
 engine = create_async_engine(

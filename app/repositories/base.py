@@ -20,8 +20,9 @@ class BaseRepository[ModelType: Base]:
 
     async def get_by_id(self, id: Any) -> ModelType | None:
         stmt = select(self.model).where(self.model.id == id)
-        if hasattr(self.model, "is_deleted"):
-            stmt = stmt.where(self.model.is_deleted.is_(False))
+        # 修正：統一使用 deleted_at 判斷軟刪除，不再使用 is_deleted 布林欄位
+        if hasattr(self.model, "deleted_at"):
+            stmt = stmt.where(self.model.deleted_at.is_(None))
         return (await self.db.execute(stmt)).scalars().first()
 
     async def get_by_uuid(self, uuid: str) -> ModelType | None:

@@ -10,6 +10,7 @@ from app.schemas.response import ResponseSchema
 
 router = APIRouter()
 
+
 @router.post(
     "/upload",
     response_model=ResponseSchema[FileUploadResponse],

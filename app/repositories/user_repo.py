@@ -1,7 +1,7 @@
 # app/repositories/user_repo.py
 from typing import Any
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.orm import joinedload, selectinload  # 👈 引入這個
 
 from app.models import User, UserModuleAccess
@@ -47,4 +47,9 @@ class UserRepository(BaseRepository[User]):
             )
             .order_by(desc(self.model.created_at))
         )
+        if keyword:
+            pattern = f"%{keyword}%"
+            stmt = stmt.where(or_(self.model.username.ilike(pattern), self.model.email.ilike(pattern)))
+        if is_active is not None:
+            stmt = stmt.where(self.model.is_active == is_active)
         return await self.get_with_pagination_query(stmt, page, per_page)

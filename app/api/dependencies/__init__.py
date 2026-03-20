@@ -10,6 +10,7 @@ from .core import DBSessionDep
 from .services import (
     AdminServiceDep,
     AuthServiceDep,
+    BodyMetricServiceDep,
     DietLogServiceDep,
     ExerciseServiceDep,
     FileServiceDep,

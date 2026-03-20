@@ -1,3 +1,4 @@
+from .body_metric_log import BodyMetricLog
 from .diet_log import DietLog
 from .exercise import Exercise
 from .file_resource import FileResource
@@ -24,4 +25,5 @@ __all__ = [
     "WorkoutSet",
     "Note",
     "FileResource",
+    "BodyMetricLog",
 ]

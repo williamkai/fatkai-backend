@@ -10,6 +10,7 @@ from fastapi import Depends
 # --- 飲食紀錄 (Diet & Food) ---
 # --- 健身訓練 (Fitness & Workout) ---
 from app.repositories import (
+    BodyMetricLogRepository,
     DietLogRepository,
     ExerciseRepository,
     FileResourceRepository,
@@ -33,6 +34,7 @@ from app.repositories import (
 from app.services import (
     AdminService,
     AuthService,
+    BodyMetricService,
     DietLogService,
     ExerciseService,
     FileService,
@@ -44,6 +46,7 @@ from app.services import (
 )
 
 from .repos import (
+    get_body_metric_repo,
     get_diet_log_repo,
     get_exercise_repo,
     get_file_resource_repo,
@@ -131,16 +134,29 @@ def get_workout_service(
 #  Domain: Note & file
 # -----------------------------------
 
+
 def get_file_resource_service(
-    file_resource_repo:Annotated[FileResourceRepository, Depends(get_file_resource_repo)],
-)-> FileService:
+    file_resource_repo: Annotated[FileResourceRepository, Depends(get_file_resource_repo)],
+) -> FileService:
     return FileService(file_resource_repo)
+
 
 def get_note_service(
     note_repo: Annotated[NoteRepository, Depends(get_note_repo)],
-    file_repo: Annotated[FileResourceRepository, Depends(get_file_resource_repo)]
+    file_repo: Annotated[FileResourceRepository, Depends(get_file_resource_repo)],
 ) -> NoteService:
     return NoteService(note_repo, file_repo)
+
+
+# -----------------------------------
+#  Domain: BodyMetric
+# -----------------------------------
+
+
+def get_body_metric_service(
+    metric_repo: Annotated[BodyMetricLogRepository, Depends(get_body_metric_repo)],
+) -> BodyMetricService:
+    return BodyMetricService(metric_repo)
 
 
 # ==========================================
@@ -161,9 +177,11 @@ DietLogServiceDep = Annotated[DietLogService, Depends(get_diet_log_service)]
 ExerciseServiceDep = Annotated[ExerciseService, Depends(get_exercise_service)]
 WorkoutServiceDep = Annotated[WorkoutService, Depends(get_workout_service)]
 
+# --- 體態紀錄 ---
+BodyMetricServiceDep = Annotated[BodyMetricService, Depends(get_body_metric_service)]
+
 # --- 檔案處理 ---
-FileServiceDep=  Annotated[FileService, Depends(get_file_resource_service)]
+FileServiceDep = Annotated[FileService, Depends(get_file_resource_service)]
 
 # --- 筆記 ---
-
 NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]

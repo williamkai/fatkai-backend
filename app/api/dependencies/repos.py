@@ -3,6 +3,7 @@ from collections.abc import Callable
 
 from app.api.dependencies.core import DBSessionDep
 from app.repositories import (
+    BodyMetricLogRepository,
     DietLogRepository,
     ExerciseRepository,
     FileResourceRepository,
@@ -38,33 +39,6 @@ get_diet_log_repo = get_repo(DietLogRepository)
 get_exercise_repo = get_repo(ExerciseRepository)
 get_workout_session_repo = get_repo(WorkoutSessionRepository)
 get_workout_set_repo = get_repo(WorkoutSetRepository)
-get_file_resource_repo =get_repo(FileResourceRepository)
+get_file_resource_repo = get_repo(FileResourceRepository)
 get_note_repo = get_repo(NoteRepository)
-
-# # 定義 Repo 依賴別名 (內部使用，或者極少數情況 API 需要直接讀 DB 時用)
-# def get_user_repo(db: DBSessionDep) -> UserRepository:
-#     return UserRepository(db)
-#
-# def get_role_repo(db: DBSessionDep) -> UserRoleRepository:
-#     return UserRoleRepository(db)
-#
-# def get_food_item_repo(db: DBSessionDep) -> FoodItemRepository:
-#     return FoodItemRepository(db)
-#
-# def get_user_module_access_repo(db: DBSessionDep)->UserModuleAccessRepository:
-#     return UserModuleAccessRepository(db)
-#
-# def get_system_module_repo(db: DBSessionDep)->SystemModuleRepository:
-#     return SystemModuleRepository(db)
-#
-# def get_diet_log_repo(db: DBSessionDep) -> DietLogRepository:
-#     return DietLogRepository(db)
-#
-# def get_exercise_repo(db: DBSessionDep) -> ExerciseRepository:
-#     return ExerciseRepository(db)
-#
-# def get_workout_session_repo(db: DBSessionDep) -> WorkoutSessionRepository:
-#     return WorkoutSessionRepository(db)
-#
-# def get_workout_set_repo(db: DBSessionDep) -> WorkoutSetRepository:
-#     return WorkoutSetRepository(db)
+get_body_metric_repo = get_repo(BodyMetricLogRepository)

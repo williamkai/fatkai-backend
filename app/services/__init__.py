@@ -1,5 +1,6 @@
 from .admin_service import AdminService
 from .auth_service import AuthService
+from .body_metric_service import BodyMetricService
 from .diet_log_service import DietLogService
 from .exercise_service import ExerciseService
 from .file_service import FileService
@@ -19,5 +20,6 @@ __all__ = [
     "ExerciseService",
     "WorkoutService",
     "FileService",
-    "NoteService"
+    "NoteService",
+    "BodyMetricService",
 ]
