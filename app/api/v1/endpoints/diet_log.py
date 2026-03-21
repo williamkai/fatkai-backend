@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser, DietLogServiceDep
 from app.api.dependencies.permissions import require_module
+from app.core.constants import ModuleCode
 from app.api.v1.docs import diet_log_doc
 from app.schemas.diet_log_schema import (
     DailySummary,
@@ -15,7 +16,7 @@ from app.schemas.diet_log_schema import (
 )
 from app.schemas.response import PageResponseSchema, ResponseSchema
 
-router = APIRouter(dependencies=[Depends(require_module("DIET_LOG"))])
+router = APIRouter(dependencies=[Depends(require_module(ModuleCode.DIET_LOG))])
 
 
 @router.get(

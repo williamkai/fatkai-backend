@@ -60,7 +60,6 @@ class JwtConfig(BaseModel):
 class ResendConfig(BaseModel):
     api_key: str | None = None
     from_email: EmailStr | None = None
-    api_url: str = "https://api.resend.com/emails"
 
 
 class Settings(BaseSettings):

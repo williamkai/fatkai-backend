@@ -4,10 +4,11 @@ from fastapi import APIRouter, Depends
 from app.api.dependencies import CurrentUser, FoodItemServiceDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import food_item_doc
+from app.core.constants import ModuleCode
 from app.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
 from app.schemas.response import PageResponseSchema, ResponseSchema
 
-router = APIRouter(dependencies=[Depends(require_module("FOOD_LIB"))])
+router = APIRouter(dependencies=[Depends(require_module(ModuleCode.FOOD_LIB))])
 
 
 @router.get(

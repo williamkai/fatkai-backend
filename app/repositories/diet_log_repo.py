@@ -18,7 +18,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         per_page: int,  # 👈 size 改為 per_page
         start_date: date | None = None,
         end_date: date | None = None,
-        meal_type: int | None = None,  # 👈 新增餐別篩選
+        meal_type: str | None = None,  # 👈 新增餐別篩選
     ) -> dict[str, Any]:
         """
         [搜尋] 支援日期範圍、餐別篩選與分頁
@@ -45,7 +45,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         """[內部統計用] 取得特定範圍內的所有紀錄，不分頁"""
         stmt = select(self.model).where(
             self.model.user_id == user_id,
-            cast(self.model.record_at, Date) >= start_date,  # 👈 改為範圍
+            cast(self.model.record_at, Date) >= start_date,
             cast(self.model.record_at, Date) <= end_date,
         )
         result = await self.db.execute(stmt)

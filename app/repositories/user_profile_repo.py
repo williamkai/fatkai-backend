@@ -30,13 +30,13 @@ class UserProfileRepository(BaseRepository[UserProfile]):
             # A. 更新模式
             for key, value in data.items():
                 setattr(profile, key, value)
-            # 這裡不需要 add，因為物件已經在 Session 中
+            # 物件已在 Session 中，不需要 add
         else:
             # B. 新增模式
             profile = self.model(user_id=user_id, **data)
             self.db.add(profile)
 
-        # 2. 統一提交
-        await self.db.commit()
+        # 2. flush 暫存，commit 由 Service 層或 get_db() 管理
+        await self._save_to_db()
         await self.db.refresh(profile)
         return profile

@@ -15,8 +15,13 @@ class BaseRepository[ModelType: Base]:
         self.model = model
         self.db = db
 
-    async def _save_to_db(self, use_flush: bool = False, instances: Any = None) -> None:
-        await save_to_db(self.db, use_flush=use_flush, instances=instances)
+    async def _save_to_db(self, instances: Any = None) -> None:
+        """統一 flush 入口，commit 決策交由 Service 層或 get_db() 管理。"""
+        await save_to_db(self.db, instances=instances)
+
+    async def refresh(self, instance: ModelType) -> None:
+        """重新從資料庫載入物件狀態，避免 Service 層直接存取 self.db。"""
+        await self.db.refresh(instance)
 
     async def get_by_id(self, id: Any) -> ModelType | None:
         stmt = select(self.model).where(self.model.id == id)
@@ -38,15 +43,15 @@ class BaseRepository[ModelType: Base]:
         result = await self.db.execute(stmt)
         return result.scalars().all()
 
-    async def create(self, obj_in: dict[str, Any], use_flush: bool = False) -> ModelType:
+    async def create(self, obj_in: dict[str, Any], use_flush: bool = True) -> ModelType:
+        # use_flush 保留供向後相容，行為統一為 flush（commit 由上層管理）
         db_obj = self.model(**obj_in)
-        await self._save_to_db(use_flush=use_flush, instances=db_obj)
-
-        if not use_flush:
-            await self.db.refresh(db_obj)
+        await self._save_to_db(instances=db_obj)
+        await self.db.refresh(db_obj)
         return db_obj
 
-    async def update(self, id: Any, obj_in: dict[str, Any], use_flush: bool = False) -> ModelType | None:
+    async def update(self, id: Any, obj_in: dict[str, Any], use_flush: bool = True) -> ModelType | None:
+        # use_flush 保留供向後相容，行為統一為 flush
         if not obj_in:
             return await self.get_by_id(id)
 
@@ -57,14 +62,15 @@ class BaseRepository[ModelType: Base]:
             .execution_options(synchronize_session="fetch")
         )
         await self.db.execute(stmt)
-        await self._save_to_db(use_flush=use_flush)
+        await self._save_to_db()
 
         return await self.get_by_id(id)
 
-    async def delete(self, id: Any, use_flush: bool = False) -> bool:
+    async def delete(self, id: Any, use_flush: bool = True) -> bool:
+        # use_flush 保留供向後相容，行為統一為 flush
         stmt = delete(self.model).where(self.model.id == id)
         result = await self.db.execute(stmt)
-        await self._save_to_db(use_flush=use_flush)
+        await self._save_to_db()
         return result.rowcount > 0
 
     async def get_with_pagination_query(self, stmt: Select, page: int = 1, per_page: int = 20) -> dict[str, Any]:

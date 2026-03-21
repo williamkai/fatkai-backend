@@ -2,6 +2,7 @@
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.constants import UNBOUND_RESOURCE_ID
 from app.models.file_resource import FileResource
 from app.repositories.base import BaseRepository
 
@@ -22,10 +23,10 @@ class FileResourceRepository(BaseRepository[FileResource]):
             .where(
                 self.model.user_id == user_id,
                 self.model.url.in_(urls),
-                self.model.resource_id == 0,  # 確保只綁定尚未綁定的檔案
+                self.model.resource_id == UNBOUND_RESOURCE_ID,
             )
             .values(resource_type=resource_type, resource_id=resource_id)
         )
         result = await self.db.execute(stmt)
-        await self.db.commit()
+        await self._save_to_db()
         return result.rowcount

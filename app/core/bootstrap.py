@@ -5,6 +5,7 @@ from app.core import exceptions as exc
 from app.core.config import settings
 from app.core.constants import RoleName
 from app.core.security import hash_password
+from app.database.session import transactional
 from app.repositories.user_repo import UserRepository
 from app.repositories.user_role_repo import UserRoleRepository
 
@@ -28,12 +29,11 @@ async def init_system_data(session: AsyncSession) -> None:
     """系統啟動時的初始化任務 (原子性)"""
     logger.info("⚙️ Running System Bootstrap...")
     try:
-        await _init_roles(session)
-        await _init_superuser(session)
-        await session.commit()
+        async with transactional(session):
+            await _init_roles(session)
+            await _init_superuser(session)
         logger.info("✅ System Bootstrap completed successfully.")
     except Exception as e:
-        await session.rollback()
         logger.critical(f"❌ Bootstrap Failed (Rollbacked): {e}")
         raise exc.DatabaseError(message=f"系統初始化失敗，程序中斷: {str(e)}") from e
 

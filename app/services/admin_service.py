@@ -39,6 +39,7 @@ class AdminService:
             per_page=params.per_page,
             keyword=params.keyword,
             is_active=params.is_active,
+            role_id=params.role_id,
         )
 
     async def update_user_status(self, user_id: int, obj_in: UserUpdateAdmin) -> User:

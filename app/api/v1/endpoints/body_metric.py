@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from app.api.dependencies import BodyMetricServiceDep, CurrentUser
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import body_metric_doc
+from app.core.constants import ModuleCode
 from app.schemas.body_metric_schema import (
     BodyMetricCreate,
     BodyMetricRead,
@@ -12,8 +13,7 @@ from app.schemas.body_metric_schema import (
 )
 from app.schemas.response import PageResponseSchema, ResponseSchema
 
-# 假設身體數據與飲食紀錄模組綁定，若有獨立模組請替換 "DIET_LOG"
-router = APIRouter(dependencies=[Depends(require_module("DIET_LOG"))])
+router = APIRouter(dependencies=[Depends(require_module(ModuleCode.DIET_LOG))])
 
 
 @router.get(

@@ -45,12 +45,14 @@ class ModuleAccessStatus(StrEnum):
 
 
 class ModuleCode(StrEnum):
-    """系統模組代碼 (對應 system_modules.code)"""
+    """系統模組代碼 (對應 system_modules.code，值必須與資料庫完全一致)"""
 
-    DIET_LOG = "diet_log"
-    EXERCISE = "exercise"
-    BODY_METRIC = "body_metric"
-    NOTE = "note"
+    DIET_LOG = "DIET_LOG"
+    EXERCISE_LIB = "EXERCISE_LIB"
+    FOOD_LIB = "FOOD_LIB"
+    WORKOUT_LOG = "WORKOUT_LOG"
+    FILES = "FILES"
+    NOTE = "note"  # 注意：資料庫目前存小寫 "note"，如需統一請同步更新 DB
 
 
 # ──────────────────────────────────────────────
@@ -145,3 +147,5 @@ ALLOWED_IMAGE_TYPES: frozenset[str] = frozenset(
         "image/webp",
     }
 )
+
+UNBOUND_RESOURCE_ID: int = 0  # 暫存檔案尚未綁定資源時的佔位值

@@ -121,7 +121,9 @@ class TestGetUsers:
 
         await service.get_users(params)
 
-        mock_user_repo.get_all_users.assert_called_once_with(page=2, per_page=10, keyword="kai", is_active=True)
+        mock_user_repo.get_all_users.assert_called_once_with(
+            page=2, per_page=10, keyword="kai", is_active=True, role_id=None
+        )
 
 
 class TestUpdateUserStatus:

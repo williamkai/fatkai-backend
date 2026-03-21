@@ -4,10 +4,9 @@ from uuid import uuid4
 
 import pytest
 
-from app.core.exceptions.types import ConflictError, NotFoundError
-from app.core.security import verify_password
+from app.core.exceptions.types import NotFoundError
 from app.models import SystemModule, User, UserModuleAccess, UserRole
-from app.schemas.user_schema import UserCreate, UserProfileUpdate
+from app.schemas.user_schema import UserProfileUpdate
 from app.services.user_service import UserService
 
 # ──────────────────────────────────────────────
@@ -92,126 +91,6 @@ def service(
 
 
 # ──────────────────────────────────────────────
-#  register_user
-# ──────────────────────────────────────────────
-
-
-class TestRegisterUser:
-    """UserService.register_user — 使用者註冊流程"""
-
-    async def test_returns_user_on_success(
-        self,
-        service: UserService,
-        mock_user_repo: AsyncMock,
-        mock_role_repo: AsyncMock,
-    ) -> None:
-        """email/username 皆不重複且角色存在時，應成功建立使用者"""
-        mock_user_repo.get_by_email.return_value = None
-        mock_user_repo.get_by_username.return_value = None
-        mock_role_repo.get_by_name.return_value = make_role()
-        expected_user = make_user()
-        mock_user_repo.create.return_value = expected_user
-
-        result = await service.register_user(
-            UserCreate(username="newuser", email="new@example.com", password="password123")
-        )
-
-        assert result.id == expected_user.id
-        mock_user_repo.create.assert_called_once()
-
-    async def test_stores_hashed_password_not_plaintext(
-        self,
-        service: UserService,
-        mock_user_repo: AsyncMock,
-        mock_role_repo: AsyncMock,
-    ) -> None:
-        """存入 DB 的密碼必須是雜湊值，且可被 verify_password 驗證"""
-        mock_user_repo.get_by_email.return_value = None
-        mock_user_repo.get_by_username.return_value = None
-        mock_role_repo.get_by_name.return_value = make_role()
-
-        captured: dict = {}
-
-        async def capture_create(data: dict) -> User:
-            captured.update(data)
-            return make_user()
-
-        mock_user_repo.create.side_effect = capture_create
-
-        plain_password = "password123"
-        await service.register_user(UserCreate(username="newuser", email="new@example.com", password=plain_password))
-
-        assert captured.get("password_hash") != plain_password
-        assert verify_password(plain_password, captured["password_hash"])
-
-    async def test_assigns_role_id_from_default_role(
-        self,
-        service: UserService,
-        mock_user_repo: AsyncMock,
-        mock_role_repo: AsyncMock,
-    ) -> None:
-        """建立的使用者 role_id 應對應到查詢到的預設角色"""
-        mock_user_repo.get_by_email.return_value = None
-        mock_user_repo.get_by_username.return_value = None
-        mock_role_repo.get_by_name.return_value = make_role(id=99)
-
-        captured: dict = {}
-
-        async def capture_create(data: dict) -> User:
-            captured.update(data)
-            return make_user()
-
-        mock_user_repo.create.side_effect = capture_create
-
-        await service.register_user(UserCreate(username="newuser", email="new@example.com", password="password123"))
-
-        assert captured["role_id"] == 99
-
-    async def test_raises_when_email_already_exists(
-        self,
-        service: UserService,
-        mock_user_repo: AsyncMock,
-    ) -> None:
-        """Email 重複應立即拋出 ConflictError，不繼續往下檢查"""
-        mock_user_repo.get_by_email.return_value = make_user()
-
-        with pytest.raises(ConflictError, match="Email 已經被註冊"):
-            await service.register_user(
-                UserCreate(username="newuser", email="existing@example.com", password="password123")
-            )
-
-        mock_user_repo.get_by_username.assert_not_called()
-
-    async def test_raises_when_username_already_exists(
-        self,
-        service: UserService,
-        mock_user_repo: AsyncMock,
-    ) -> None:
-        """Username 重複應拋出 ConflictError"""
-        mock_user_repo.get_by_email.return_value = None
-        mock_user_repo.get_by_username.return_value = make_user()
-
-        with pytest.raises(ConflictError, match="使用者名稱已經被使用"):
-            await service.register_user(
-                UserCreate(username="existinguser", email="new@example.com", password="password123")
-            )
-
-    async def test_raises_when_default_role_not_configured(
-        self,
-        service: UserService,
-        mock_user_repo: AsyncMock,
-        mock_role_repo: AsyncMock,
-    ) -> None:
-        """找不到預設角色代表系統設定錯誤，應拋出 NotFoundError"""
-        mock_user_repo.get_by_email.return_value = None
-        mock_user_repo.get_by_username.return_value = None
-        mock_role_repo.get_by_name.return_value = None
-
-        with pytest.raises(NotFoundError, match="找不到預設角色"):
-            await service.register_user(UserCreate(username="newuser", email="new@example.com", password="password123"))
-
-
-# ──────────────────────────────────────────────
 #  get_me
 # ──────────────────────────────────────────────
 
@@ -259,12 +138,11 @@ class TestUpdateMe:
     ) -> None:
         """應依序呼叫 profile upsert、refresh user，並回傳同一個 user 物件"""
         user = make_user()
-        mock_user_repo.db = AsyncMock()
 
         result = await service.update_me(user, UserProfileUpdate(nickname="凱哥", gender="M"))
 
         mock_profile_repo.upsert.assert_called_once_with(user.id, {"nickname": "凱哥", "gender": "M"})
-        mock_user_repo.db.refresh.assert_called_once_with(user)
+        mock_user_repo.refresh.assert_called_once_with(user)
         assert result is user
 
     async def test_only_sends_set_fields_to_upsert(
@@ -275,7 +153,6 @@ class TestUpdateMe:
     ) -> None:
         """未傳入的欄位不應出現在 upsert 的資料中（依賴 exclude_unset）"""
         user = make_user()
-        mock_user_repo.db = AsyncMock()
 
         await service.update_me(user, UserProfileUpdate(nickname="測試暱稱"))
 

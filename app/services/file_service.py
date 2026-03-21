@@ -7,13 +7,17 @@ import anyio
 from fastapi import UploadFile
 
 from app.core.config import settings
-from app.core.constants import ALLOWED_IMAGE_TYPES
+from app.core.constants import ALLOWED_IMAGE_TYPES, UNBOUND_RESOURCE_ID
 from app.core.exceptions.types import BusinessError, NotFoundError
 from app.models import FileResource, User
 from app.repositories.file_resource_repo import FileResourceRepository
 
 UPLOAD_DIR = Path("uploads")
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _ensure_upload_dir() -> None:
+    """確保上傳目錄存在（lazy 建立，避免 import 副作用）"""
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
 class FileService:
@@ -22,8 +26,8 @@ class FileService:
 
     async def upload_file(self, user: User, file: UploadFile, resource_type: str) -> FileResource:
         """處理檔案上傳並寫入資料庫"""
+        _ensure_upload_dir()
 
-        # 使用集中管理的 ALLOWED_IMAGE_TYPES，不再散落在 service 裡
         if file.content_type not in ALLOWED_IMAGE_TYPES:
             allowed = ", ".join(sorted(ALLOWED_IMAGE_TYPES))
             raise BusinessError(message=f"僅支援上傳圖片格式 ({allowed})")
@@ -50,7 +54,7 @@ class FileService:
             "filename": file.filename,
             "file_type": file.content_type,
             "resource_type": resource_type,
-            "resource_id": 0,
+            "resource_id": UNBOUND_RESOURCE_ID,
         }
         return await self.file_repo.create(file_data)
 

@@ -5,6 +5,7 @@ from fastapi.responses import FileResponse
 from app.api.dependencies import CurrentUser, FileServiceDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import file_doc
+from app.core.constants import ModuleCode
 from app.schemas.file_schema import FileUploadInput, FileUploadResponse
 from app.schemas.response import ResponseSchema
 
@@ -17,7 +18,7 @@ router = APIRouter()
     summary=file_doc.UPLOAD_SUMMARY,
     description=file_doc.UPLOAD_DESC,
     responses=file_doc.UPLOAD_RESPONSES,
-    dependencies=[Depends(require_module("FILES"))],
+    dependencies=[Depends(require_module(ModuleCode.FILES))],
 )
 async def upload_image(
     service: FileServiceDep,

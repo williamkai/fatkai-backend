@@ -48,6 +48,7 @@ from app.services import (
     WorkoutService,
 )
 
+from .core import DBSessionDep
 from .repos import (
     get_body_metric_repo,
     get_diet_log_repo,
@@ -142,11 +143,12 @@ def get_exercise_service(exercise_repo: Annotated[ExerciseRepository, Depends(ge
 
 
 def get_workout_service(
+    db: DBSessionDep,
     workout_session_repo: Annotated[WorkoutSessionRepository, Depends(get_workout_session_repo)],
     workout_set_repo: Annotated[WorkoutSetRepository, Depends(get_workout_set_repo)],
-    exercise_service: Annotated[ExerciseService, Depends(get_exercise_service)],  # 👈
+    exercise_service: Annotated[ExerciseService, Depends(get_exercise_service)],
 ) -> WorkoutService:
-    return WorkoutService(workout_session_repo, workout_set_repo, exercise_service)
+    return WorkoutService(db, workout_session_repo, workout_set_repo, exercise_service)
 
 
 # -----------------------------------

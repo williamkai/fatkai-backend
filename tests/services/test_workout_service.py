@@ -110,11 +110,13 @@ def mock_exercise_service() -> AsyncMock:
 
 @pytest.fixture
 def service(
+    mock_db: AsyncMock,
     mock_session_repo: AsyncMock,
     mock_set_repo: AsyncMock,
     mock_exercise_service: AsyncMock,
 ) -> WorkoutService:
     return WorkoutService(
+        db=mock_db,
         session_repo=mock_session_repo,
         set_repo=mock_set_repo,
         exercise_service=mock_exercise_service,

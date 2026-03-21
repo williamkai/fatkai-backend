@@ -2,7 +2,7 @@
 from typing import Any
 
 from sqlalchemy import delete, desc, or_, select
-from sqlalchemy.orm import joinedload, selectinload  # 👈 引入這個
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.models import User, UserModuleAccess
 from app.repositories.base import BaseRepository
@@ -12,9 +12,21 @@ class UserRepository(BaseRepository[User]):
     def __init__(self, db):
         super().__init__(model=User, db=db)
 
+    async def get_by_uuid(self, uuid: str) -> User | None:
+        """覆寫 BaseRepository 版本，補上完整的 eager loading 避免 N+1 查詢。"""
+        stmt = (
+            select(self.model)
+            .options(
+                joinedload(self.model.role),
+                selectinload(self.model.profile),
+                selectinload(self.model.module_access).joinedload(UserModuleAccess.module),
+            )
+            .where(self.model.user_uuid == uuid)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_by_email(self, email: str) -> User | None:
-        # 🔥 [優化] 預先載入 (Eager Loading) Role
-        # 這樣你的 Service 層讀取 user.role 時就不會產生額外的 SQL
         stmt = select(self.model).options(joinedload(self.model.role)).where(self.model.email == email)
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -32,7 +44,9 @@ class UserRepository(BaseRepository[User]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    async def get_all_users(self, page: int, per_page: int, keyword: str, is_active: bool) -> dict[str, Any]:
+    async def get_all_users(
+        self, page: int, per_page: int, keyword: str, is_active: bool, role_id: int | None = None
+    ) -> dict[str, Any]:
         """
         [Admin] 取得所有使用者列表 (含分頁與 所有關聯資料預加載)
         """
@@ -52,11 +66,13 @@ class UserRepository(BaseRepository[User]):
             stmt = stmt.where(or_(self.model.username.ilike(pattern), self.model.email.ilike(pattern)))
         if is_active is not None:
             stmt = stmt.where(self.model.is_active == is_active)
+        if role_id is not None:
+            stmt = stmt.where(self.model.role_id == role_id)
         return await self.get_with_pagination_query(stmt, page, per_page)
 
     async def delete_inactive_users_created_before(self, cutoff) -> int:
         """刪除非啟用帳號：created_at 早於 cutoff 的資料，避免未驗證帳號堆積。"""
         stmt = delete(self.model).where(self.model.is_active.is_(False)).where(self.model.created_at < cutoff)
         result = await self.db.execute(stmt)
-        await self.db.commit()
+        await self.db.flush()
         return int(result.rowcount or 0)

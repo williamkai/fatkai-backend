@@ -21,7 +21,6 @@ REGISTER_DESC = """
 2. **Email**: 必須唯一且符合格式。
 """
 
-# 對應 UserService.register_user 的邏輯
 REGISTER_RESPONSES = (
     VALIDATION_ERROR_422
     | doc_from_exc(

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from app.api.dependencies import CurrentUser, WorkoutServiceDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import workout_doc
+from app.core.constants import ModuleCode
 from app.schemas.response import PageResponseSchema, ResponseSchema
 from app.schemas.workout_schema import (
     WorkoutSearchParams,
@@ -13,8 +14,7 @@ from app.schemas.workout_schema import (
     WorkoutSessionUpdate,
 )
 
-# 一樣掛在 fitness 模組下
-router = APIRouter(dependencies=[Depends(require_module("WORKOUT_LOG"))])
+router = APIRouter(dependencies=[Depends(require_module(ModuleCode.WORKOUT_LOG))])
 
 
 @router.get(

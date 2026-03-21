@@ -48,12 +48,10 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
             )
 
         # 4. 排序：優先顯示「待審核 (pending)」，其次按更新時間倒序
+        # desc() 讓 True(1) 排在最前，確保 pending 優先顯示
         stmt = stmt.order_by(
-            self.model.status == "pending",  # True 在 SQL 會被視為 1, 這裡可能需要根據 DB 調整排序邏輯
+            desc(self.model.status == "pending"),
             desc(self.model.updated_at),
         )
-
-        # 如果排序邏輯比較複雜，可以簡化為只按時間倒序：
-        # stmt = stmt.order_by(desc(self.model.updated_at))
 
         return await self.get_with_pagination_query(stmt, page, per_page)

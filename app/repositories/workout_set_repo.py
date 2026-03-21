@@ -12,4 +12,4 @@ class WorkoutSetRepository(BaseRepository[WorkoutSet]):
     async def delete_by_session_id(self, session_id: int) -> None:
         stmt = delete(self.model).where(self.model.session_id == session_id)
         await self.db.execute(stmt)
-        await self.db.commit()
+        await self.db.flush()

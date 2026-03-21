@@ -124,7 +124,11 @@ class TestDecodeToken:
 
     def test_raises_when_token_is_expired(self, service: TokenService, user_uuid: str) -> None:
         """過期的 Access Token 應拋出 TokenExpiredError"""
-        expired = service._create_token_with_delta(user_uuid, "access", timedelta(seconds=-1))
+        expired = jwt.encode(
+            {"exp": datetime.now(UTC) - timedelta(seconds=1), "sub": user_uuid, "type": "access"},
+            settings.SECRET_KEY,
+            algorithm=settings.jwt.algorithm,
+        )
         with pytest.raises(TokenExpiredError, match="憑證已過期"):
             service.decode_token(expired)
 
@@ -169,7 +173,11 @@ class TestVerifyRefreshToken:
 
     def test_raises_with_relogin_message_when_token_is_expired(self, service: TokenService, user_uuid: str) -> None:
         """過期的 Refresh Token 錯誤訊息應提示重新登入"""
-        expired = service._create_token_with_delta(user_uuid, "refresh", timedelta(seconds=-1))
+        expired = jwt.encode(
+            {"exp": datetime.now(UTC) - timedelta(seconds=1), "sub": user_uuid, "type": "refresh"},
+            settings.SECRET_KEY,
+            algorithm=settings.jwt.algorithm,
+        )
         with pytest.raises(TokenExpiredError, match="請重新登入"):
             service.verify_refresh_token(expired)
 

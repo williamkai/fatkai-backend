@@ -46,14 +46,6 @@ class TokenService:
         # 3. 加密回傳
         return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.jwt.algorithm)
 
-    def _create_token_with_delta(self, subject, token_type, delta):
-        to_encode = {
-            "exp": datetime.now(UTC) + delta,
-            "sub": str(subject),
-            "type": token_type,
-        }
-        return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.jwt.algorithm)
-
     def decode_token(self, token: str) -> str:
         """
         解析並驗證 Access Token (預設行為)

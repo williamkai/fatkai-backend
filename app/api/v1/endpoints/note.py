@@ -4,11 +4,11 @@ from fastapi import APIRouter, Depends
 from app.api.dependencies import CurrentUser, NoteServiceDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import note_doc
+from app.core.constants import ModuleCode
 from app.schemas.note_schema import NoteCreate, NoteRead, NoteSearchParams, NoteUpdate
 from app.schemas.response import PageResponseSchema, ResponseSchema
 
-# 掛載權限驗證 (假設你的系統模組代碼叫做 "note" 或 "NOTE_LOG")
-router = APIRouter(dependencies=[Depends(require_module("note"))])
+router = APIRouter(dependencies=[Depends(require_module(ModuleCode.NOTE))])
 
 
 @router.get(

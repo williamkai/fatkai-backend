@@ -1,10 +1,12 @@
 # tests/services/test_auth_service.py
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import jwt
 import pytest
 
+from app.core.config import settings
 from app.core.exceptions.types import AuthenticationError, TokenExpiredError
 from app.core.security import hash_password
 from app.models import User, UserRole
@@ -203,11 +205,13 @@ class TestGetCurrentUser:
     async def test_raises_when_token_is_expired(
         self,
         service: AuthService,
-        token_service: TokenService,
     ) -> None:
         """過期的 token 應拋出 TokenExpiredError"""
-        expired_token = token_service._create_token_with_delta(str(uuid4()), "access", timedelta(seconds=-1))
-
+        expired_token = jwt.encode(
+            {"exp": datetime.now(UTC) - timedelta(seconds=1), "sub": str(uuid4()), "type": "access"},
+            settings.SECRET_KEY,
+            algorithm=settings.jwt.algorithm,
+        )
         with pytest.raises(TokenExpiredError):
             await service.get_current_user(expired_token)
 
@@ -286,10 +290,12 @@ class TestRefreshToken:
     async def test_raises_when_refresh_token_is_expired(
         self,
         service: AuthService,
-        token_service: TokenService,
     ) -> None:
         """過期的 refresh token 應拋出 TokenExpiredError 並提示重新登入"""
-        expired_token = token_service._create_token_with_delta(str(uuid4()), "refresh", timedelta(seconds=-1))
-
+        expired_token = jwt.encode(
+            {"exp": datetime.now(UTC) - timedelta(seconds=1), "sub": str(uuid4()), "type": "refresh"},
+            settings.SECRET_KEY,
+            algorithm=settings.jwt.algorithm,
+        )
         with pytest.raises(TokenExpiredError, match="請重新登入"):
             await service.refresh_token(RefreshTokenInput(refresh_token=expired_token))
