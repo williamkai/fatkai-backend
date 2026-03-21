@@ -2,6 +2,8 @@ from .admin_service import AdminService
 from .auth_service import AuthService
 from .body_metric_service import BodyMetricService
 from .diet_log_service import DietLogService
+from .email_sender import ResendEmailSender
+from .email_verification_service import EmailVerificationService
 from .exercise_service import ExerciseService
 from .file_service import FileService
 from .food_item_service import FoodItemService
@@ -22,4 +24,6 @@ __all__ = [
     "FileService",
     "NoteService",
     "BodyMetricService",
+    "EmailVerificationService",
+    "ResendEmailSender",
 ]

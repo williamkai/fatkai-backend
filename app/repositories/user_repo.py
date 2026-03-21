@@ -1,7 +1,7 @@
 # app/repositories/user_repo.py
 from typing import Any
 
-from sqlalchemy import desc, or_, select
+from sqlalchemy import delete, desc, or_, select
 from sqlalchemy.orm import joinedload, selectinload  # 👈 引入這個
 
 from app.models import User, UserModuleAccess
@@ -53,3 +53,10 @@ class UserRepository(BaseRepository[User]):
         if is_active is not None:
             stmt = stmt.where(self.model.is_active == is_active)
         return await self.get_with_pagination_query(stmt, page, per_page)
+
+    async def delete_inactive_users_created_before(self, cutoff) -> int:
+        """刪除非啟用帳號：created_at 早於 cutoff 的資料，避免未驗證帳號堆積。"""
+        stmt = delete(self.model).where(self.model.is_active.is_(False)).where(self.model.created_at < cutoff)
+        result = await self.db.execute(stmt)
+        await self.db.commit()
+        return int(result.rowcount or 0)

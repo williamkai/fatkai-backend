@@ -1,4 +1,4 @@
-from pydantic import Field
+from pydantic import EmailStr, Field
 
 from app.schemas.base import AutoSchema
 
@@ -61,3 +61,24 @@ class Token(AutoSchema):
     refresh_token: str = Field(..., description="長效期換發憑證", examples=["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."])
     token_type: str = Field("bearer", description="憑證類型 (固定為 bearer)", examples=["bearer"])
     user: UserInfo = Field(..., description="登入使用者的基本資料")
+
+
+# ==========================================
+#  Email verification (兩階段註冊)
+# ==========================================
+
+
+class VerifyEmailRequest(AutoSchema):
+    """
+    [Email 驗證] 用戶點擊驗證信後，前端把 token 送到此 API。
+    """
+
+    token: str = Field(..., description="Email 驗證 token", min_length=20)
+
+
+class ResendVerificationRequest(AutoSchema):
+    """
+    [Email 重送] 使用者重新要求寄送驗證信（不洩漏帳號是否存在）。
+    """
+
+    email: EmailStr = Field(..., description="電子信箱")

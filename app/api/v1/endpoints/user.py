@@ -2,7 +2,7 @@
 from fastapi import APIRouter
 
 # 👇 引用整理好的依賴
-from app.api.dependencies import CurrentUser, UserServiceDep
+from app.api.dependencies import CurrentUser, EmailVerificationServiceDep, UserServiceDep
 
 # 👇 引用整理好的文件
 from app.api.v1.docs import user_doc
@@ -24,8 +24,9 @@ router = APIRouter()
     description=user_doc.REGISTER_DESC,
     responses=user_doc.REGISTER_RESPONSES,
 )
-async def register(user_in: UserCreate, service: UserServiceDep):
-    new_user = await service.register_user(user_in)
+async def register(user_in: UserCreate, service: EmailVerificationServiceDep):
+    # 註冊改成兩階段：先建立未啟用帳號並寄驗證信
+    new_user = await service.register_user_with_email_verification(user_in)
     return ResponseSchema(data=new_user)
 
 
@@ -35,9 +36,9 @@ async def register(user_in: UserCreate, service: UserServiceDep):
 @router.get(
     "/me",
     response_model=ResponseSchema[UserRead],
-    summary=user_doc.GET_ME_SUMMARY,  # 👈 替換
-    description=user_doc.GET_ME_DESC,  # 👈 替換
-    responses=user_doc.GET_ME_RESPONSES,  # 👈 加入錯誤回應
+    summary=user_doc.GET_ME_SUMMARY,
+    description=user_doc.GET_ME_DESC,
+    responses=user_doc.GET_ME_RESPONSES,
 )
 async def get_me(service: UserServiceDep, current_user: CurrentUser):
     # 因為 current_user 已經包含大部分資料，但為了保險起見 (確保 Profile 是最新的)，

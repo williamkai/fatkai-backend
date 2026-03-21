@@ -11,6 +11,7 @@ from app.database.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
     from .body_metric_log import BodyMetricLog
+    from .email_verification_token import EmailVerificationToken
     from .user_module_access import UserModuleAccess
     from .user_profile import UserProfile
     from .user_role import UserRole
@@ -55,6 +56,13 @@ class User(Base, TimestampMixin):
     )
     metric_logs: Mapped[list[BodyMetricLog]] = relationship(
         "BodyMetricLog", back_populates="user", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+    email_verification_tokens: Mapped[list[EmailVerificationToken]] = relationship(
+        "EmailVerificationToken",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        lazy="selectin",
     )
 
     @property

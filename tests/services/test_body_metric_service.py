@@ -126,8 +126,6 @@ class TestCalculateAge:
     def test_returns_correct_age_before_birthday(self, service: BodyMetricService) -> None:
         """生日還沒到，年齡應少一歲"""
         today = datetime.now(UTC).date()
-        # 生日設為今天之後的月/日
-        birthday = date(today.year - 30, today.month, today.day)
         # 往前一天代表生日還沒到
         birthday_not_yet = date(today.year - 30, today.month, today.day)
         age = service._calculate_age(birthday_not_yet)

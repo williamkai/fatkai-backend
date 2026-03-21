@@ -8,7 +8,13 @@ from app.core.exceptions.types import ConflictError, NotFoundError
 REGISTER_SUMMARY = "[一般] 使用者註冊"
 REGISTER_DESC = """
 ## 功能說明
-開放給外部使用者的註冊接口。註冊成功後，帳號預設為啟用狀態，並賦予 `user` (一般會員) 權限。
+開放給外部使用者的註冊接口。
+
+註冊成功後：
+1. 會先建立使用者帳號，但預設 **未啟用**（`is_active=false`）。
+2. 系統會寄送 email 驗證信，使用者點擊驗證後才會啟用帳號。
+
+啟用完成後，系統會賦予 `user`（一般會員）權限。
 
 ## 限制條件
 1. **Username**: 必須唯一。

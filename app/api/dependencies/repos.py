@@ -5,6 +5,7 @@ from app.api.dependencies.core import DBSessionDep
 from app.repositories import (
     BodyMetricLogRepository,
     DietLogRepository,
+    EmailVerificationTokenRepository,
     ExerciseRepository,
     FileResourceRepository,
     FoodItemRepository,
@@ -42,3 +43,4 @@ get_workout_set_repo = get_repo(WorkoutSetRepository)
 get_file_resource_repo = get_repo(FileResourceRepository)
 get_note_repo = get_repo(NoteRepository)
 get_body_metric_repo = get_repo(BodyMetricLogRepository)
+get_email_verification_token_repo = get_repo(EmailVerificationTokenRepository)

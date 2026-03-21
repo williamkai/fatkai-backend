@@ -12,6 +12,7 @@ from .services import (
     AuthServiceDep,
     BodyMetricServiceDep,
     DietLogServiceDep,
+    EmailVerificationServiceDep,
     ExerciseServiceDep,
     FileServiceDep,
     FoodItemServiceDep,

@@ -1,6 +1,6 @@
 # app/api/v1/docs/auth_doc.py
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
-from app.core.exceptions.types import AuthenticationError
+from app.core.exceptions.types import AuthenticationError, NotFoundError
 
 # ==========================================
 # 1. Login (登入)
@@ -60,4 +60,52 @@ REFRESH_RESPONSES = VALIDATION_ERROR_422 | doc_from_exc(
         "找不到人": "用戶不存在",
         "帳號停用": "帳號已被停用",
     },
+)
+
+# ==========================================
+# 4. Verify Email (驗證信箱)
+# ==========================================
+
+VERIFY_EMAIL_SUMMARY = "[一般] 驗證信箱"
+VERIFY_EMAIL_DESC = """
+## 功能說明
+使用者點擊驗證信後，前端會把驗證 token 傳到此 API。
+系統會將對應帳號標記為啟用。
+"""
+
+VERIFY_EMAIL_RESPONSES = (
+    VALIDATION_ERROR_422
+    | doc_from_exc(
+        AuthenticationError,
+        description="驗證失敗 (token 無效/過期/已使用/已撤銷)",
+        examples={
+            "token 無效": "驗證 token 無效",
+            "已使用": "此驗證連結已使用",
+            "已失效": "此驗證連結已失效",
+            "已過期": "此驗證連結已過期",
+        },
+    )
+    | doc_from_exc(
+        NotFoundError,
+        description="系統設定錯誤",
+        examples={"缺少設定": "系統設定錯誤：缺少 FRONTEND_URL"},
+    )
+)
+
+# ==========================================
+# 5. Resend Verification Email (重送驗證信)
+# ==========================================
+
+RESEND_VERIFICATION_SUMMARY = "[一般] 重送驗證信"
+RESEND_VERIFICATION_DESC = """
+## 功能說明
+使用者可要求重送驗證信。
+
+系統不會洩漏信箱是否存在或是否已啟用（回傳一致訊息）。
+"""
+
+RESEND_VERIFICATION_RESPONSES = VALIDATION_ERROR_422 | doc_from_exc(
+    NotFoundError,
+    description="系統設定錯誤",
+    examples={"缺少設定": "系統設定錯誤：缺少 FRONTEND_URL"},
 )

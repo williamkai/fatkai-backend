@@ -57,6 +57,12 @@ class JwtConfig(BaseModel):
     refresh_token_expire_days: int = 7
 
 
+class ResendConfig(BaseModel):
+    api_key: str | None = None
+    from_email: EmailStr | None = None
+    api_url: str = "https://api.resend.com/emails"
+
+
 class Settings(BaseSettings):
     PROJECT_NAME: str = "FastAPI Enterprise"
     VERSION: str = "0.1.0"
@@ -69,6 +75,11 @@ class Settings(BaseSettings):
     project: ProjectConfig
     sentry: SentryConfig = SentryConfig()
     jwt: JwtConfig
+
+    # --- Email verification ---
+    FRONTEND_URL: AnyHttpUrl | str = "http://localhost:3000"
+    EMAIL_VERIFICATION_EXPIRE_HOURS: int = 24
+    resend: ResendConfig = ResendConfig()
 
     BACKEND_CORS_ORIGINS: list[str] = []
 

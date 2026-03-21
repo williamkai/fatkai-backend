@@ -12,6 +12,7 @@ from fastapi import Depends
 from app.repositories import (
     BodyMetricLogRepository,
     DietLogRepository,
+    EmailVerificationTokenRepository,
     ExerciseRepository,
     FileResourceRepository,
     FoodItemRepository,
@@ -36,10 +37,12 @@ from app.services import (
     AuthService,
     BodyMetricService,
     DietLogService,
+    EmailVerificationService,
     ExerciseService,
     FileService,
     FoodItemService,
     NoteService,
+    ResendEmailSender,
     TokenService,
     UserService,
     WorkoutService,
@@ -48,6 +51,7 @@ from app.services import (
 from .repos import (
     get_body_metric_repo,
     get_diet_log_repo,
+    get_email_verification_token_repo,
     get_exercise_repo,
     get_file_resource_repo,
     get_food_item_repo,
@@ -71,6 +75,10 @@ from .repos import (
 # -----------------------------------
 def get_token_service() -> TokenService:
     return TokenService()
+
+
+def get_email_sender() -> ResendEmailSender:
+    return ResendEmailSender()
 
 
 def get_auth_service(
@@ -97,6 +105,17 @@ def get_admin_service(
     role_repo: Annotated[UserRoleRepository, Depends(get_role_repo)],
 ) -> AdminService:
     return AdminService(system_module_repo, user_module_access_repo, user_repo, role_repo)
+
+
+def get_email_verification_service(
+    user_repo: Annotated[UserRepository, Depends(get_user_repo)],
+    role_repo: Annotated[UserRoleRepository, Depends(get_role_repo)],
+    token_repo: Annotated[EmailVerificationTokenRepository, Depends(get_email_verification_token_repo)],
+    email_sender: Annotated[ResendEmailSender, Depends(get_email_sender)],
+) -> EmailVerificationService:
+    return EmailVerificationService(
+        user_repo=user_repo, role_repo=role_repo, token_repo=token_repo, email_sender=email_sender
+    )
 
 
 # -----------------------------------
@@ -168,6 +187,7 @@ TokenServiceDep = Annotated[TokenService, Depends(get_token_service)]
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]
+EmailVerificationServiceDep = Annotated[EmailVerificationService, Depends(get_email_verification_service)]
 
 # --- 飲食紀錄 ---
 FoodItemServiceDep = Annotated[FoodItemService, Depends(get_food_item_service)]
