@@ -38,9 +38,10 @@ class Gender(StrEnum):
 class ModuleAccessStatus(StrEnum):
     """模組申請與授權狀態 (對應 user_module_access.status)"""
 
-    PENDING = "pending"
-    ACTIVE = "active"
-    REJECTED = "rejected"
+    PENDING = "pending"  # 申請審核中
+    ACTIVE = "active"  # 已授予
+    REJECTED = "rejected"  # 申請被拒絕（從未授予）
+    REVOKED = "revoked"  # 授予後被管理員撤銷（語義與 REJECTED 不同）
     NONE = "none"  # 前端顯示用：代表尚未申請
 
 
@@ -52,7 +53,8 @@ class ModuleCode(StrEnum):
     FOOD_LIB = "FOOD_LIB"
     WORKOUT_LOG = "WORKOUT_LOG"
     FILES = "FILES"
-    NOTE = "note"  # 注意：資料庫目前存小寫 "note"，如需統一請同步更新 DB
+    NOTE = "NOTE"
+    BODY_METRIC = "BODY_METRIC"
 
 
 # ──────────────────────────────────────────────

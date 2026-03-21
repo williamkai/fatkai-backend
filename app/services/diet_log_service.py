@@ -2,7 +2,10 @@
 from datetime import UTC, datetime
 from typing import Any
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
+from app.database.session import transactional
 from app.models import DietLog, FoodItem, User
 from app.repositories.diet_log_repo import DietLogRepository
 from app.schemas.diet_log_schema import (
@@ -16,7 +19,8 @@ from app.services.food_item_service import FoodItemService
 
 
 class DietLogService:
-    def __init__(self, diet_log_repo: DietLogRepository, food_item_service: FoodItemService):
+    def __init__(self, db: AsyncSession, diet_log_repo: DietLogRepository, food_item_service: FoodItemService):
+        self._db = db
         self.diet_log_repo = diet_log_repo
         self.food_item_service = food_item_service
 
@@ -49,11 +53,12 @@ class DietLogService:
         return await self.diet_log_repo.create(data)
 
     async def create_logs_batch(self, user: User, obj_in: list[DietLogCreate]) -> list[DietLog]:
-        """批量新增飲食紀錄"""
+        """批量新增飲食紀錄（整批為一個原子操作，任一筆失敗則全部回滾）"""
         created_logs = []
-        for item in obj_in:
-            log = await self.create_log(user, item)
-            created_logs.append(log)
+        async with transactional(self._db):
+            for item in obj_in:
+                log = await self.create_log(user, item)
+                created_logs.append(log)
         return created_logs
 
     async def search_logs(self, user: User, params: DietLogSearchParams) -> dict[str, Any]:

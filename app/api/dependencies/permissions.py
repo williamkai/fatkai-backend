@@ -9,14 +9,14 @@ from app.core.exceptions.types import AccessDeniedError
 def require_module(module_code: str) -> Callable:
     async def _check(current_user: CurrentUser) -> CurrentUser:
         # 管理員無限制
-        if current_user.role_name == RoleName.ADMIN.value:
+        if current_user.role_name == RoleName.ADMIN:
             return current_user
 
         for access in current_user.module_access:
             if access.module.code == module_code:
                 if not access.module.is_active:
                     raise AccessDeniedError(message=f"模組 {module_code} 維護中")
-                if access.status != ModuleAccessStatus.ACTIVE.value:
+                if access.status != ModuleAccessStatus.ACTIVE:
                     raise AccessDeniedError(message="權限未開通")
                 return current_user
 

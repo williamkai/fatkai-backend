@@ -2,13 +2,14 @@ from datetime import date
 from typing import Any
 
 from sqlalchemy import Date, cast, desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import DietLog
 from app.repositories.base import BaseRepository
 
 
 class DietLogRepository(BaseRepository[DietLog]):
-    def __init__(self, db):
+    def __init__(self, db: AsyncSession):
         super().__init__(model=DietLog, db=db)
 
     async def search_logs(  # noqa: PLR0913

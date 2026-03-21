@@ -17,7 +17,7 @@ router = APIRouter()
 # 系統模組管理 (System Modules)
 # ---------------------------------------------------------
 @router.get(
-    "/modules",
+    "/",
     response_model=ResponseSchema[list[SystemModuleRead]],
     summary=admin_doc.MODULES_SUMMARY,
     description=admin_doc.MODULES_DESC,
@@ -29,7 +29,7 @@ async def get_modules(service: AdminServiceDep):
 
 
 @router.post(
-    "/modules",
+    "/",
     response_model=ResponseSchema[SystemModuleRead],
     summary=admin_doc.MODULE_CREATE_SUMMARY,
     description=admin_doc.MODULE_CREATE_DESC,
@@ -41,7 +41,7 @@ async def create_module(data: SystemModuleCreate, service: AdminServiceDep):
 
 
 @router.patch(
-    "/modules/{module_id}",
+    "/{module_id}",
     response_model=ResponseSchema[SystemModuleRead],
     summary=admin_doc.MODULE_UPDATE_SUMMARY,
     description=admin_doc.MODULE_UPDATE_DESC,
@@ -53,7 +53,7 @@ async def update_module(module_id: int, data: SystemModuleUpdate, service: Admin
 
 
 @router.delete(
-    "/modules/{module_id}",
+    "/{module_id}",
     response_model=ResponseSchema[bool],
     summary=admin_doc.MODULE_DELETE_SUMMARY,
     description=admin_doc.MODULE_DELETE_DESC,
@@ -124,7 +124,7 @@ async def search_access_logs(  # noqa: PLR0913
     module_code: str | None = Query(None, description="過濾模組代碼 (如: diet)"),
     status: str | None = Query(None, description="過濾狀態 (active, pending, rejected)"),
     page: int = Query(1, ge=1, description="頁碼"),
-    size: int = Query(20, ge=1, le=100, description="每頁筆數"),
+    per_page: int = Query(20, ge=1, le=100, description="每頁筆數"),
 ):
-    result = await service.search_access_records(keyword, module_code, status, page, size)
+    result = await service.search_access_records(keyword, module_code, status, page, per_page)
     return ResponseSchema(data=result)

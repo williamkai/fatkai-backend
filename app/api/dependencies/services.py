@@ -129,10 +129,11 @@ def get_food_item_service(
 
 
 def get_diet_log_service(
+    db: DBSessionDep,
     diet_log_repo: Annotated[DietLogRepository, Depends(get_diet_log_repo)],
-    food_service: Annotated[FoodItemService, Depends(get_food_item_service)],  # 這裡重複利用之前的！
+    food_service: Annotated[FoodItemService, Depends(get_food_item_service)],
 ) -> DietLogService:
-    return DietLogService(diet_log_repo, food_service)
+    return DietLogService(db, diet_log_repo, food_service)
 
 
 # -----------------------------------

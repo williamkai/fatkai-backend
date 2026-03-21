@@ -20,7 +20,7 @@ class VerificationEmailSender(Protocol):
 
 
 class EmailVerificationService:
-    DEFAULT_ROLE_NAME = RoleName.USER.value
+    DEFAULT_ROLE_NAME = RoleName.USER
 
     def __init__(
         self,
@@ -45,8 +45,7 @@ class EmailVerificationService:
 
     async def cleanup_expired_unverified_users(self) -> None:
         """刪除過期未驗證帳號與其 token，避免 DB 堆積。"""
-        expire_hours = getattr(settings, "EMAIL_VERIFICATION_EXPIRE_HOURS", 24)
-        cutoff = datetime.now(UTC) - timedelta(hours=expire_hours)
+        cutoff = datetime.now(UTC) - timedelta(hours=settings.EMAIL_VERIFICATION_EXPIRE_HOURS)
 
         # 1) 先清 token（只刪未使用且已過期的）
         await self.token_repo.delete_expired_unused_tokens(now=datetime.now(UTC))
@@ -77,8 +76,7 @@ class EmailVerificationService:
         token_plain = self._generate_token()
         token_hash = self._hash_token(token_plain)
 
-        expire_hours = getattr(settings, "EMAIL_VERIFICATION_EXPIRE_HOURS", 24)
-        expires_at = datetime.now(UTC) + timedelta(hours=expire_hours)
+        expires_at = datetime.now(UTC) + timedelta(hours=settings.EMAIL_VERIFICATION_EXPIRE_HOURS)
 
         await self.token_repo.create(
             {
@@ -88,11 +86,7 @@ class EmailVerificationService:
             }
         )
 
-        frontend_url = getattr(settings, "FRONTEND_URL", None)
-        if not frontend_url:
-            raise NotFoundError(message="系統設定錯誤：缺少 FRONTEND_URL")
-
-        verify_link = f"{frontend_url}/verify?token={token_plain}"
+        verify_link = f"{settings.FRONTEND_URL}/verify?token={token_plain}"
 
         await self.email_sender.send_verification_email(to_email=user.email, verify_link=verify_link)
 
@@ -143,8 +137,7 @@ class EmailVerificationService:
         token_plain = self._generate_token()
         token_hash = self._hash_token(token_plain)
 
-        expire_hours = getattr(settings, "EMAIL_VERIFICATION_EXPIRE_HOURS", 24)
-        expires_at = now + timedelta(hours=expire_hours)
+        expires_at = now + timedelta(hours=settings.EMAIL_VERIFICATION_EXPIRE_HOURS)
 
         await self.token_repo.create(
             {
@@ -154,11 +147,7 @@ class EmailVerificationService:
             }
         )
 
-        frontend_url = getattr(settings, "FRONTEND_URL", None)
-        if not frontend_url:
-            raise NotFoundError(message="系統設定錯誤：缺少 FRONTEND_URL")
-
-        verify_link = f"{frontend_url}/verify?token={token_plain}"
+        verify_link = f"{settings.FRONTEND_URL}/verify?token={token_plain}"
         await self.email_sender.send_verification_email(to_email=user.email, verify_link=verify_link)
 
         return {"message": "已重新寄出驗證信"}

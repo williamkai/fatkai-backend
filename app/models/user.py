@@ -66,17 +66,26 @@ class User(Base, TimestampMixin):
     )
 
     @property
+    def nickname(self) -> str | None:
+        """從 profile 關聯取得暱稱，供 Pydantic schema (UserInfo) 直接序列化使用。"""
+        return self.profile.nickname if self.profile else None
+
+    @property
     def role_name(self) -> str:
         return self.role.name if self.role else RoleName.USER.value
 
     @property
     def is_admin(self) -> bool:
         """是否為管理員（避免在 Service 層比對魔法字串）"""
-        return self.role_name == RoleName.ADMIN.value
+        return self.role_name == RoleName.ADMIN
 
     @property
     def active_modules(self) -> list[str]:
         """過濾出啟用狀態的模組代碼"""
         if getattr(self, "module_access", None) is None:
             return []
-        return [access.module.code for access in self.module_access if access.status == ModuleAccessStatus.ACTIVE.value]
+        return [access.module.code for access in self.module_access if access.status == ModuleAccessStatus.ACTIVE]
+
+    @property
+    def nickname(self) -> str | None:  # noqa: N802
+        return self.profile.nickname if self.profile else None  # type: ignore

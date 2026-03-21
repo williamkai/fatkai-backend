@@ -1,6 +1,7 @@
 from typing import Any
 
 from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
 from app.models import SystemModule, User, UserModuleAccess
@@ -8,7 +9,7 @@ from app.repositories.base import BaseRepository
 
 
 class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
-    def __init__(self, db):
+    def __init__(self, db: AsyncSession):
         super().__init__(model=UserModuleAccess, db=db)
 
     async def get_record(self, user_id: int, module_id: int) -> UserModuleAccess | None:

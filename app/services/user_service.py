@@ -47,7 +47,7 @@ class UserService:
             if not mod.is_active:
                 continue
 
-            status = my_access_map.get(mod.id, ModuleAccessStatus.NONE.value)
+            status = my_access_map.get(mod.id, ModuleAccessStatus.NONE)
 
             result.append(
                 AvailableModuleRead(code=mod.code, name=mod.name, description=mod.description, current_status=status)
@@ -62,14 +62,14 @@ class UserService:
 
         existing = await self.user_module_access_repo.get_record(user.id, module.id)
         if existing:
-            if existing.status == ModuleAccessStatus.ACTIVE.value:
+            if existing.status == ModuleAccessStatus.ACTIVE:
                 return "您已擁有此權限，無需重複申請"
-            if existing.status == ModuleAccessStatus.PENDING.value:
+            if existing.status == ModuleAccessStatus.PENDING:
                 return "申請審核中，請耐心等候"
-            if existing.status == ModuleAccessStatus.REJECTED.value:
+            if existing.status == ModuleAccessStatus.REJECTED:
                 await self.user_module_access_repo.update(
                     existing.id,
-                    {"status": ModuleAccessStatus.PENDING.value, "admin_note": None},
+                    {"status": ModuleAccessStatus.PENDING, "admin_note": None},
                 )
                 return "已重新送出申請"
 
@@ -77,7 +77,7 @@ class UserService:
             {
                 "user_id": user.id,
                 "module_id": module.id,
-                "status": ModuleAccessStatus.PENDING.value,
+                "status": ModuleAccessStatus.PENDING,
             }
         )
 

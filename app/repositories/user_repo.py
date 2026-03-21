@@ -2,6 +2,7 @@
 from typing import Any
 
 from sqlalchemy import delete, desc, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.models import User, UserModuleAccess
@@ -9,7 +10,7 @@ from app.repositories.base import BaseRepository
 
 
 class UserRepository(BaseRepository[User]):
-    def __init__(self, db):
+    def __init__(self, db: AsyncSession):
         super().__init__(model=User, db=db)
 
     async def get_by_uuid(self, uuid: str) -> User | None:
@@ -45,7 +46,7 @@ class UserRepository(BaseRepository[User]):
         return result.scalars().first()
 
     async def get_all_users(
-        self, page: int, per_page: int, keyword: str, is_active: bool, role_id: int | None = None
+        self, page: int, per_page: int, keyword: str | None, is_active: bool | None, role_id: int | None = None
     ) -> dict[str, Any]:
         """
         [Admin] 取得所有使用者列表 (含分頁與 所有關聯資料預加載)
@@ -74,5 +75,5 @@ class UserRepository(BaseRepository[User]):
         """刪除非啟用帳號：created_at 早於 cutoff 的資料，避免未驗證帳號堆積。"""
         stmt = delete(self.model).where(self.model.is_active.is_(False)).where(self.model.created_at < cutoff)
         result = await self.db.execute(stmt)
-        await self.db.flush()
+        await self._save_to_db()
         return int(result.rowcount or 0)

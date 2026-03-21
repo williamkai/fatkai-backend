@@ -13,7 +13,7 @@ from app.schemas.body_metric_schema import (
 )
 from app.schemas.response import PageResponseSchema, ResponseSchema
 
-router = APIRouter(dependencies=[Depends(require_module(ModuleCode.DIET_LOG))])
+router = APIRouter(dependencies=[Depends(require_module(ModuleCode.BODY_METRIC))])
 
 
 @router.get(

@@ -97,8 +97,13 @@ def mock_food_service() -> AsyncMock:
 
 
 @pytest.fixture
-def service(mock_diet_repo: AsyncMock, mock_food_service: AsyncMock) -> DietLogService:
-    return DietLogService(diet_log_repo=mock_diet_repo, food_item_service=mock_food_service)
+def mock_db() -> AsyncMock:
+    return AsyncMock()
+
+
+@pytest.fixture
+def service(mock_db: AsyncMock, mock_diet_repo: AsyncMock, mock_food_service: AsyncMock) -> DietLogService:
+    return DietLogService(db=mock_db, diet_log_repo=mock_diet_repo, food_item_service=mock_food_service)
 
 
 # ──────────────────────────────────────────────

@@ -96,14 +96,12 @@ class AdminService:
 
         existing = await self.user_module_access_repo.get_record(user_id, module.id)
         if existing:
-            if existing.status != ModuleAccessStatus.ACTIVE.value:
-                return await self.user_module_access_repo.update(
-                    existing.id, {"status": ModuleAccessStatus.ACTIVE.value}
-                )
+            if existing.status != ModuleAccessStatus.ACTIVE:
+                return await self.user_module_access_repo.update(existing.id, {"status": ModuleAccessStatus.ACTIVE})
             return existing
 
         return await self.user_module_access_repo.create(
-            {"user_id": user_id, "module_id": module.id, "status": ModuleAccessStatus.ACTIVE.value}
+            {"user_id": user_id, "module_id": module.id, "status": ModuleAccessStatus.ACTIVE}
         )
 
     async def revoke_module_access(self, user_id: int, module_code: str) -> UserModuleAccess:
@@ -117,7 +115,7 @@ class AdminService:
 
         return await self.user_module_access_repo.update(
             existing.id,
-            {"status": ModuleAccessStatus.REJECTED.value, "admin_note": "管理員手動撤銷"},
+            {"status": ModuleAccessStatus.REVOKED, "admin_note": "管理員手動撤銷"},
         )
 
     async def search_access_records(
@@ -144,7 +142,7 @@ class AdminService:
             raise NotFoundError(message="角色不存在")
 
         # 使用 Enum 取代魔法字串 "admin" 和 "all"
-        if role.name == RoleName.ADMIN.value and obj_in.permissions is not None and "all" not in obj_in.permissions:
+        if role.name == RoleName.ADMIN and obj_in.permissions is not None and "all" not in obj_in.permissions:
             raise BusinessError(message="無法移除超級管理員的權限")
 
         return await self.role_repo.update(role_id, obj_in.model_dump(exclude_unset=True))
@@ -154,7 +152,7 @@ class AdminService:
         if not role:
             raise NotFoundError(message="角色不存在")
 
-        if role.name == RoleName.ADMIN.value:
+        if role.name == RoleName.ADMIN:
             raise BusinessError(message="無法刪除系統預設管理員角色")
         if role.is_default:
             raise BusinessError(message="無法刪除系統預設會員角色 (請先指定其他角色為 Default)")

@@ -70,7 +70,7 @@ class NoteService:
                     resource_id=updated_note.id,
                 )
 
-        return await self.get_note_by_id(note_id, user)
+        return updated_note
 
     async def delete_note(self, note_id: int, user: User) -> bool:
         note = await self.get_note_by_id(note_id, user)

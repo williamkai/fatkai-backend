@@ -39,9 +39,9 @@ class UserModuleAccess(Base, TimestampMixin):
 
     status: Mapped[str] = mapped_column(
         String(20),
-        default=ModuleAccessStatus.PENDING.value,
+        default=ModuleAccessStatus.PENDING,
         nullable=False,
-        comment=f"狀態 ({'/'.join(s.value for s in ModuleAccessStatus if s != ModuleAccessStatus.NONE)})",
+        comment=f"狀態 ({'/'.join(s for s in ModuleAccessStatus if s != ModuleAccessStatus.NONE)})",
     )
     admin_note: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="管理員審核備註")
     expired_at: Mapped[datetime | None] = mapped_column(

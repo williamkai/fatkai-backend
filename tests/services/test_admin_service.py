@@ -353,21 +353,21 @@ class TestGrantModuleAccess:
 class TestRevokeModuleAccess:
     """AdminService.revoke_module_access — 撤銷模組授權"""
 
-    async def test_updates_status_to_rejected_with_note(
+    async def test_updates_status_to_revoked_with_note(
         self,
         service: AdminService,
         mock_module_repo: AsyncMock,
         mock_access_repo: AsyncMock,
     ) -> None:
-        """撤銷應將狀態改為 rejected 並附上管理員備註"""
+        """撤銷應將狀態改為 revoked 並附上管理員備註（語義上與 rejected 不同）"""
         mock_module_repo.get_by_code.return_value = make_module(id=10)
         existing = make_access(id=5, status="active")
         mock_access_repo.get_record.return_value = existing
-        mock_access_repo.update.return_value = make_access(id=5, status="rejected")
+        mock_access_repo.update.return_value = make_access(id=5, status="revoked")
 
         await service.revoke_module_access(1, "diet_log")
 
-        mock_access_repo.update.assert_called_once_with(5, {"status": "rejected", "admin_note": "管理員手動撤銷"})
+        mock_access_repo.update.assert_called_once_with(5, {"status": "revoked", "admin_note": "管理員手動撤銷"})
 
     async def test_raises_when_module_not_found(
         self,
