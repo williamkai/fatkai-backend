@@ -49,6 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       packages: read # 明確宣告，讓伺服器可以用 GITHUB_TOKEN pull image
+      contents: read
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -60,9 +61,11 @@ jobs:
           sudo dpkg -i cloudflared.deb
 
       - name: Setup SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
           mkdir -p ~/.ssh
-          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
 
       - name: Upload deploy files to server
