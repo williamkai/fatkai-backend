@@ -85,7 +85,3 @@ class User(Base, TimestampMixin):
         if getattr(self, "module_access", None) is None:
             return []
         return [access.module.code for access in self.module_access if access.status == ModuleAccessStatus.ACTIVE]
-
-    @property
-    def nickname(self) -> str | None:  # noqa: N802
-        return self.profile.nickname if self.profile else None  # type: ignore

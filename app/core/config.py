@@ -63,7 +63,7 @@ class ResendConfig(BaseModel):
 
 
 class Settings(BaseSettings):
-    PROJECT_NAME: str = "FastAPI Enterprise"
+    PROJECT_NAME: str = "Fatkai FastAPI"
     VERSION: str = "0.1.0"
     MODE: Literal["development", "testing", "production"] = "development"
     API_V1_STR: str = "/v1"

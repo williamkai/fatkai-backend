@@ -8,8 +8,7 @@ on:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
-  # ⚠️ 等你連上伺服器確認絕對路徑後，只需修改此行
-  PROJECT_DIR: /home/tung/williamkai-project
+  PROJECT_DIR: /home/william/fatkai-api
 
 jobs:
   build-and-push:
@@ -21,14 +20,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Log in to the Container registry
+      - name: Log in to GHCR
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract metadata (tags, labels) for Docker
+      - name: Extract metadata
         id: meta
         uses: docker/metadata-action@v5
         with:
@@ -48,13 +47,16 @@ jobs:
   deploy:
     needs: build-and-push
     runs-on: ubuntu-latest
+    permissions:
+      packages: read # 明確宣告，讓伺服器可以用 GITHUB_TOKEN pull image
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
 
       - name: Install Cloudflared
         run: |
-          curl -L --output cloudflared.deb https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+          curl -L --output cloudflared.deb \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
           sudo dpkg -i cloudflared.deb
 
       - name: Setup SSH
@@ -63,65 +65,38 @@ jobs:
           echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
 
-      - name: Generate .env File
-        env:
-          DATABASE__POSTGRES__PASSWORD: ${{ secrets.DATABASE__POSTGRES__PASSWORD }}
-          DATABASE__POSTGRES__USER: ${{ secrets.DATABASE__POSTGRES__USER }}
-          DATABASE__POSTGRES__DB_NAME: ${{ secrets.DATABASE__POSTGRES__DB_NAME }}
-          # 視需求補齊其他環境變數
-        run: |
-          sudo apt-get update && sudo apt-get install -y gettext-base
-          envsubst < .env.example > .env
-          echo "✅ .env file generated."
-
-      - name: Upload Deployment Files to Server
+      - name: Upload deploy files to server
         env:
           HOST: ${{ secrets.HOST }}
           CF_ID: ${{ secrets.CLOUDFLARE_ACCESS_TOKEN_ID }}
           CF_SECRET: ${{ secrets.CLOUDFLARE_ACCESS_TOKEN_SECRET }}
         run: |
-          SSH_CMD="ssh -o StrictHostKeyChecking=no -o ProxyCommand=\"cloudflared access ssh --hostname %h --id $CF_ID --secret $CF_SECRET\""
-          SCP_CMD="scp -o StrictHostKeyChecking=no -o ProxyCommand=\"cloudflared access ssh --hostname %h --id $CF_ID --secret $CF_SECRET\""
+          SCP_CMD="scp -o StrictHostKeyChecking=no \
+            -o ProxyCommand=\"cloudflared access ssh --hostname %h --id $CF_ID --secret $CF_SECRET\""
 
-          # 1. 建立根目錄與上傳資料夾
-          $SSH_CMD tung@$HOST "mkdir -p ${{ env.PROJECT_DIR }}/uploads"
+          # 建立必要目錄
+          SSH_CMD="ssh -o StrictHostKeyChecking=no \
+            -o ProxyCommand=\"cloudflared access ssh --hostname %h --id $CF_ID --secret $CF_SECRET\""
+          $SSH_CMD william@$HOST "mkdir -p ${{ env.PROJECT_DIR }}/{uploads,logs/nginx,logs}"
 
-          # 2. 遞迴傳輸整包 deploy 目錄與 .env
-          $SCP_CMD -r deploy tung@$HOST:${{ env.PROJECT_DIR }}/
-          $SCP_CMD .env tung@$HOST:${{ env.PROJECT_DIR }}/.env
+          # 上傳 deploy 目錄（含 docker-compose, nginx conf, migrations, deploy.sh）
+          $SCP_CMD -r deploy william@$HOST:${{ env.PROJECT_DIR }}/
+          # 確保 deploy.sh 有執行權限
+          $SSH_CMD william@$HOST "chmod +x ${{ env.PROJECT_DIR }}/deploy/scripts/deploy.sh"
 
-      - name: Execute Remote Deployment
+      - name: Execute remote deployment
         env:
           HOST: ${{ secrets.HOST }}
           CF_ID: ${{ secrets.CLOUDFLARE_ACCESS_TOKEN_ID }}
           CF_SECRET: ${{ secrets.CLOUDFLARE_ACCESS_TOKEN_SECRET }}
+          # GITHUB_TOKEN 作為 GHCR PAT，只需 packages:read
           GHCR_PAT: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
         run: |
-          SSH_CMD="ssh -o StrictHostKeyChecking=no -o ProxyCommand=\"cloudflared access ssh --hostname %h --id $CF_ID --secret $CF_SECRET\""
+          SSH_CMD="ssh -o StrictHostKeyChecking=no \
+            -o ProxyCommand=\"cloudflared access ssh --hostname %h --id $CF_ID --secret $CF_SECRET\""
 
-          # 無引號 EOF 讓變數能在此階段被安全解析
-          $SSH_CMD tung@$HOST << EOF
-            set -e
-            cd ${{ env.PROJECT_DIR }}
-
-            echo "🐳 登入 GHCR..."
-            echo "${GHCR_PAT}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
-
-            echo "⬇️ 拉取最新 API 映像檔..."
-            docker compose -f deploy/docker/docker-compose-deploy.yml pull backend
-
-            echo "🚀 重啟 API 與相關服務..."
-            docker compose -f deploy/docker/docker-compose-deploy.yml up -d
-
-            echo "⏳ 等待資料庫與 API 就緒 (給予 10 秒緩衝)..."
-            sleep 10
-
-            echo "🛠️ 執行 Alembic 資料庫遷移..."
-            docker compose -f deploy/docker/docker-compose-deploy.yml exec -T backend alembic -c deploy/alembic.ini upgrade head
-
-            echo "🧹 清理過期映像檔..."
-            docker image prune -f
-
-            echo "✅ 部署完成！"
-          EOF
+          # 透過環境變數傳入，避免出現在 ps 輸出中
+          $SSH_CMD william@$HOST \
+            "GHCR_PAT='${GHCR_PAT}' GITHUB_ACTOR='${GITHUB_ACTOR}' \
+             bash ${{ env.PROJECT_DIR }}/deploy/scripts/deploy.sh"

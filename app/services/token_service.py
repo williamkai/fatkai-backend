@@ -26,6 +26,20 @@ class TokenService:
         """建立 Refresh Token"""
         return self._create_token(subject, "refresh")
 
+    def decode_token(self, token: str) -> str:
+        """
+        解析並驗證 Access Token (預設行為)
+        :return: User UUID (sub)
+        """
+        return self._decode(token, expected_type="access")
+
+    def verify_refresh_token(self, token: str) -> str:
+        """
+        解析並驗證 Refresh Token (換證專用)
+        :return: User UUID (sub)
+        """
+        return self._decode(token, expected_type="refresh")
+
     def _create_token(self, subject: str | Any, token_type: TokenType) -> str:
         """
         核心簽發邏輯：統一處理時間計算與加密
@@ -45,20 +59,6 @@ class TokenService:
 
         # 3. 加密回傳
         return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.jwt.algorithm)
-
-    def decode_token(self, token: str) -> str:
-        """
-        解析並驗證 Access Token (預設行為)
-        :return: User UUID (sub)
-        """
-        return self._decode(token, expected_type="access")
-
-    def verify_refresh_token(self, token: str) -> str:
-        """
-        解析並驗證 Refresh Token (換證專用)
-        :return: User UUID (sub)
-        """
-        return self._decode(token, expected_type="refresh")
 
     def _decode(self, token: str, expected_type: str) -> str:
         """

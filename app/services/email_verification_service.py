@@ -7,7 +7,7 @@ from typing import Any, Protocol
 
 from app.core.config import settings
 from app.core.constants import RoleName
-from app.core.exceptions.types import AuthenticationError, ConflictError, NotFoundError
+from app.core.exceptions.types import AuthenticationError, BusinessError, ConflictError, NotFoundError
 from app.core.security import hash_password
 from app.models import User
 from app.repositories import UserRepository, UserRoleRepository
@@ -53,7 +53,17 @@ class EmailVerificationService:
         # 2) 再清 users：非啟用且建立時間早於 cutoff 的
         await self.user_repo.delete_inactive_users_created_before(cutoff=cutoff)
 
-    async def register_user_with_email_verification(self, user_in: UserCreate) -> User:
+    async def register_user_with_email_verification(self, user_in: UserCreate) -> dict[str, str]:
+        """
+        建立未啟用帳號並寄送驗證信
+        1. 清理過期未驗證帳號與其 token
+        2. 檢查 Email 是否已經被註冊
+        3. 檢查使用者名稱是否已經被使用
+        4. 建立未啟用帳號
+        5. 生成驗證 token
+        6. 寄送驗證信
+        7. 返回寄信訊息
+        """
         await self.cleanup_expired_unverified_users()
 
         if await self.user_repo.get_by_email(user_in.email):
@@ -90,7 +100,7 @@ class EmailVerificationService:
 
         await self.email_sender.send_verification_email(to_email=user.email, verify_link=verify_link)
 
-        return user
+        return {"message": "帳號已建立，請到信箱進行驗證"}
 
     async def verify_email(self, token: str) -> User:
         await self.cleanup_expired_unverified_users()
@@ -127,8 +137,7 @@ class EmailVerificationService:
 
         user = await self.user_repo.get_by_email(email)
         if not user or user.is_active:
-            # 不洩漏該信箱是否存在
-            return {"message": "若帳號存在且尚未驗證，我們已重新寄出驗證信"}
+            raise BusinessError(code="RESEND_VERIFICATION_DENIED", message="若帳號存在且尚未驗證，我們已重新寄出驗證信")
 
         # resend 時撤銷舊 token 並發新 token
         now = datetime.now(UTC)

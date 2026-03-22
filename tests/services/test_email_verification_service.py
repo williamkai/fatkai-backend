@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.core.config import settings
+from app.core.exceptions.types import BusinessError
 from app.core.security import verify_password
 from app.models import EmailVerificationToken, User, UserRole
 from app.schemas.user_schema import UserCreate
@@ -99,8 +100,7 @@ class TestEmailVerificationServiceRegister:
         user_in = UserCreate(username="newuser", email="user@example.com", password="password123")
         result = await service.register_user_with_email_verification(user_in)
 
-        assert result.id == created_user.id
-        assert result.is_active is False
+        assert result["message"] == "帳號已建立，請到信箱進行驗證"
 
         created_data = user_repo.create.call_args[0][0]
         assert created_data["is_active"] is False
@@ -168,9 +168,11 @@ class TestEmailVerificationServiceResend:
         user_repo.delete_inactive_users_created_before.return_value = 0
         user_repo.get_by_email.return_value = None
 
-        result = await service.resend_verification("missing@example.com")
+        with pytest.raises(BusinessError) as exc_info:
+            await service.resend_verification("missing@example.com")
 
-        assert "若帳號存在" in result["message"]
+        assert exc_info.value.code == "RESEND_VERIFICATION_DENIED"
+        assert "若帳號存在" in exc_info.value.message
         email_sender.send_verification_email.assert_not_called()
         token_repo.revoke_tokens_for_user.assert_not_called()
         token_repo.create.assert_not_called()

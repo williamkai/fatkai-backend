@@ -19,13 +19,12 @@ router = APIRouter()
 
 @router.post(
     "/",
-    response_model=ResponseSchema[UserRead],
+    response_model=ResponseSchema[dict[str, str]],
     summary=user_doc.REGISTER_SUMMARY,
     description=user_doc.REGISTER_DESC,
     responses=user_doc.REGISTER_RESPONSES,
 )
 async def register(user_in: UserCreate, service: EmailVerificationServiceDep):
-    # 註冊改成兩階段：先建立未啟用帳號並寄驗證信
     new_user = await service.register_user_with_email_verification(user_in)
     return ResponseSchema(data=new_user)
 
