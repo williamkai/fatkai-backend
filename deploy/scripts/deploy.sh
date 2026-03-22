@@ -1,7 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 
-# CI/CD 透過環境變數傳入，不接受 positional args（避免 ps 可見）
 GHCR_PAT="${GHCR_PAT:?需要設定 GHCR_PAT}"
 GITHUB_ACTOR="${GITHUB_ACTOR:?需要設定 GITHUB_ACTOR}"
 PROJECT_DIR="/home/william/fatkai-api"
@@ -12,7 +11,8 @@ mkdir -p "$(dirname "$LOGFILE")"
 
 handle_error() {
     echo "❌ 部署失敗，輸出最後日誌..."
-    docker compose -f "$COMPOSE_FILE" logs --tail=30 backend || true
+    # 新增 --env-file .env
+    docker compose --env-file .env -f "$COMPOSE_FILE" logs --tail=30 backend || true
     exit 1
 }
 trap 'handle_error' ERR
@@ -25,16 +25,19 @@ trap 'handle_error' ERR
     echo "${GHCR_PAT}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
 
     echo "⬇️ 拉取最新 API 映像..."
-    docker compose -f "$COMPOSE_FILE" pull backend
+    # 新增 --env-file .env
+    docker compose --env-file .env -f "$COMPOSE_FILE" pull backend
 
     echo "🚀 重啟所有服務..."
-    docker compose -f "$COMPOSE_FILE" up -d --remove-orphans
+    # 新增 --env-file .env
+    docker compose --env-file .env -f "$COMPOSE_FILE" up -d --remove-orphans
 
     echo "⏳ 等待服務就緒（健康檢查 30 秒緩衝）..."
     sleep 30
 
     echo "🛠️ 執行 Alembic 資料庫 Migration..."
-    docker compose -f "$COMPOSE_FILE" exec -T backend \
+    # 新增 --env-file .env
+    docker compose --env-file .env -f "$COMPOSE_FILE" exec -T backend \
         alembic -c deploy/alembic.ini upgrade head
 
     echo "🧹 清理過期映像..."
