@@ -1,84 +1,71 @@
-# app/core/bootstrap.py
 from loguru import logger
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import exceptions as exc
 from app.core.config import settings
+from app.core.constants import RoleName
 from app.core.security import hash_password
-from app.database.session import AsyncSessionLocal
-from app.models.user import User
-from app.models.user_role import UserRole
-from app.repositories import UserRepository, UserRoleRepository
+from app.database.session import transactional
+from app.repositories.user_repo import UserRepository
+from app.repositories.user_role_repo import UserRoleRepository
 
 INITIAL_ROLES = [
     {
-        "name": "admin",
+        "name": RoleName.ADMIN.value,
         "display_name": "超級管理員",
         "permissions": ["all"],
-        "is_default": False
+        "is_default": False,
     },
     {
-        "name": "user",
+        "name": RoleName.USER.value,
         "display_name": "一般會員",
         "permissions": [],
-        "is_default": True
+        "is_default": True,
     },
 ]
 
 
-async def init_system_data() -> None:
-    """
-    [系統啟動初始化入口]
-    這裡負責呼叫各種初始化函式，避免汙染 factory.py
-    """
+async def init_system_data(session: AsyncSession) -> None:
+    """系統啟動時的初始化任務 (原子性)"""
     logger.info("⚙️ Running System Bootstrap...")
-
-    async with AsyncSessionLocal() as session:
-        try:
-            # 1. 初始化角色
+    try:
+        async with transactional(session):
             await _init_roles(session)
-            # 2. 初始化超級管理員
             await _init_superuser(session)
-
-            # 未來可以在這裡加更多：
-            # await _init_system_modules(session)
-
-        except Exception as e:
-            logger.error(f"❌ Bootstrap Failed: {e}")
-            # 視需求決定是否要 raise e 讓系統啟動失敗 (目前選擇僅紀錄 Log)
+        logger.info("✅ System Bootstrap completed successfully.")
+    except Exception as e:
+        logger.critical(f"❌ Bootstrap Failed (Rollbacked): {e}")
+        raise exc.DatabaseError(message=f"系統初始化失敗，程序中斷: {str(e)}") from e
 
 
-async def _init_roles(session):
-    repo = UserRoleRepository(UserRole, session)
-
-    # 🔥 [優化] 用迴圈取代重複的 if 判斷
+async def _init_roles(session: AsyncSession) -> None:
+    repo = UserRoleRepository(session)
     for role_data in INITIAL_ROLES:
         if not await repo.get_by_name(role_data["name"]):
-            logger.info(f"   ↳ Creating '{role_data['name']}' role...")
-            await repo.create(role_data)
+            logger.info(f"   ↳ Buffering '{role_data['name']}' role...")
+            await repo.create(role_data, use_flush=True)
 
 
-async def _init_superuser(session):
-    user_repo = UserRepository(User, session)
-    role_repo = UserRoleRepository(UserRole, session)
+async def _init_superuser(session: AsyncSession) -> None:
+    user_repo = UserRepository(session)
+    role_repo = UserRoleRepository(session)
 
     admin_email = settings.project.init_admin.email
-
-    # 如果管理員已存在，直接跳過
     if await user_repo.get_by_email(admin_email):
         return
 
-    logger.info(f"   ↳ Creating Superuser: {admin_email}")
-
-    # 取得 admin role 的 ID
-    admin_role = await role_repo.get_by_name("admin")
+    admin_role = await role_repo.get_by_name(RoleName.ADMIN.value)
     if not admin_role:
-        logger.warning("⚠️ Admin role not found, skipping superuser creation.")
-        return
+        raise exc.DatabaseError(message="無法建立超級管理員：找不到 'admin' 角色")
 
-    # 建立管理員
-    await user_repo.create({
-        "username": settings.project.init_admin.username,
-        "email": admin_email,
-        "hashed_password": hash_password(settings.project.init_admin.password),
-        "is_active": True,
-        "role_id": admin_role.id
-    })
+    logger.info(f"   ↳ Buffering Superuser: {admin_email}")
+    await user_repo.create(
+        {
+            "username": settings.project.init_admin.username,
+            "email": admin_email,
+            "password_hash": hash_password(settings.project.init_admin.password),
+            "is_active": True,
+            "role_id": admin_role.id,
+        },
+        use_flush=True,
+    )

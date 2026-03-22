@@ -10,14 +10,14 @@ env/
 
 # --- PyCharm / IDE (重要) ---
 .idea/
-.vscode/
 *.swp
 *.swo
 
 # --- Environment Variables (絕對不能上傳) ---
 .env
 .env.local
-
+.env**
+!.env.example
 # --- Local database (如果有的話) ---
 *.sqlite3
 *.db
@@ -27,5 +27,6 @@ env/
 logs/
 
 # --- 給ai看的忽略 ---
-
+筆記.md
 backend-context.json
+*uploads

@@ -1,0 +1,27 @@
+services:
+  # =========================================================
+  # 🐘 PostgreSQL 資料庫服務
+  # =========================================================
+  db:
+    image: postgres:18-alpine
+    container_name: fatkai_api_dev_db
+    restart: always
+    env_file:
+      - ../../.env
+    environment:
+      - POSTGRES_USER=${DATABASE__POSTGRES__USER}
+      - POSTGRES_PASSWORD=${DATABASE__POSTGRES__PASSWORD}
+      - POSTGRES_DB=${DATABASE__POSTGRES__DB_NAME}
+    ports:
+      - "${DATABASE__POSTGRES__PORT}:5432"
+    volumes:
+      - fatkai_api_dev_pg_data:/var/lib/postgresql/data
+    networks:
+      - fastapi_net
+
+volumes:
+  fatkai_api_dev_pg_data:
+
+networks:
+  fastapi_net:
+    driver: bridge

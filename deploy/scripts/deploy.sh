@@ -1,0 +1,47 @@
+#!/bin/bash
+set -euo pipefail
+
+# CI/CD 透過環境變數傳入，不接受 positional args（避免 ps 可見）
+GHCR_PAT="${GHCR_PAT:?需要設定 GHCR_PAT}"
+GITHUB_ACTOR="${GITHUB_ACTOR:?需要設定 GITHUB_ACTOR}"
+PROJECT_DIR="/home/william/fatkai-api"
+COMPOSE_FILE="deploy/docker/docker-compose-deploy.yml"
+
+LOGFILE="${PROJECT_DIR}/logs/deploy.log"
+mkdir -p "$(dirname "$LOGFILE")"
+
+handle_error() {
+    echo "❌ 部署失敗，輸出最後日誌..."
+    docker compose -f "$COMPOSE_FILE" logs --tail=30 backend || true
+    exit 1
+}
+trap 'handle_error' ERR
+
+{
+    echo "=== 部署開始：$(date) ==="
+    cd "$PROJECT_DIR"
+
+    echo "🐳 登入 GHCR..."
+    echo "${GHCR_PAT}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+    echo "⬇️ 拉取最新 API 映像..."
+    docker compose -f "$COMPOSE_FILE" pull backend
+
+    echo "🚀 重啟所有服務..."
+    docker compose -f "$COMPOSE_FILE" up -d --remove-orphans
+
+    echo "⏳ 等待服務就緒（健康檢查 30 秒緩衝）..."
+    sleep 30
+
+    echo "🛠️ 執行 Alembic 資料庫 Migration..."
+    docker compose -f "$COMPOSE_FILE" exec -T backend \
+        alembic -c deploy/alembic.ini upgrade head
+
+    echo "🧹 清理過期映像..."
+    docker image prune -f
+
+    echo "✅ 部署成功：$(date)"
+
+} >> "$LOGFILE" 2>&1
+
+echo "✅ 部署完成，詳見 $LOGFILE"

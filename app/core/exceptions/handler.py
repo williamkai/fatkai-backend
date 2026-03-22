@@ -1,49 +1,42 @@
+# app/core/exceptions/handler.py
+from typing import Any
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from loguru import logger
 
+from app.core.config import settings
 from app.core.exceptions.base import AppExceptionError
 from app.schemas.response import ResponseSchema
 
 
 def register_exception_handlers(app: FastAPI):
-    # 1. 攔截我們自定義的 AppExceptionError
+
+    # 💡 統一回應工廠，減少重複程式碼
+    def _make_res(status: int, code: str, msg: str, data: Any = None):
+        return JSONResponse(
+            status_code=status, content=ResponseSchema(result=False, code=code, message=msg, data=data).model_dump()
+        )
+
     @app.exception_handler(AppExceptionError)
     async def app_exception_handler(request: Request, exc: AppExceptionError):
-        # 根據狀態碼決定 Log 層級
-        log_method = logger.error if exc.status_code >= 500 else logger.warning
-        log_method(f"[{exc.code}]: {exc.message}")
+        # 根據狀態碼決定 Log 等級
+        level = "ERROR" if exc.status_code >= 500 else "WARNING"
+        logger.log(level, f"[{exc.code}]: {exc.message}")
+        return _make_res(exc.status_code, exc.code, exc.message, exc.data)
 
-        return JSONResponse(
-            status_code=exc.status_code,
-            content=ResponseSchema(
-                code=exc.status_code,  # 這裡看你要回傳 HTTP code 還是自定義 string code
-                message=exc.message,
-                data=exc.data,
-            ).model_dump(),
-        )
-
-    # 2. 攔截 FastAPI 原生的驗證錯誤 (Pydantic)
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request: Request, exc: RequestValidationError):
+        # 簡化驗證錯誤訊息提取
         error_msg = "; ".join([f"{e['loc'][-1]}: {e['msg']}" for e in exc.errors()])
         logger.warning(f"⚠️ Validation Error: {error_msg}")
+        return _make_res(422, "VALIDATION_ERROR", f"參數驗證失敗: {error_msg}", exc.errors())
 
-        return JSONResponse(
-            status_code=422,
-            content=ResponseSchema(code=422, message=f"參數驗證失敗: {error_msg}", data=None).model_dump(),
-        )
-
-    # 3. 攔截未知的 500 錯誤
     @app.exception_handler(Exception)
     async def global_exception_handler(request: Request, exc: Exception):
         logger.exception(f"☠️ Unhandled Exception: {exc}")
-        return JSONResponse(
-            status_code=500,
-            content=ResponseSchema(
-                code=500,
-                message="系統發生未預期錯誤，請聯繫管理員",
-                data=str(exc),  # 生產環境建議設為 None
-            ).model_dump(),
-        )
+        msg = "系統發生未預期錯誤，請聯繫管理員"
+        # 開發模式下才回傳具體 Python 報錯資訊
+        data = str(exc) if settings.MODE == "development" else None
+        return _make_res(500, "INTERNAL_SERVER_ERROR", msg, data)

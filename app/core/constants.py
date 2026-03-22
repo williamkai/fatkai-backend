@@ -1,0 +1,153 @@
+# app/core/constants.py
+"""
+全域常數定義 (Enum-based)
+
+原則：
+- 所有在多個地方出現的「有意義字串/數字」都集中在這裡
+- Model、Schema、Service 統一引用，不再有魔法字串
+- 新增選項只改這一個檔案，其他地方自動跟上
+"""
+
+from enum import StrEnum  # 👈 引入 StrEnum
+
+# ──────────────────────────────────────────────
+#  使用者與帳號
+# ──────────────────────────────────────────────
+
+
+class RoleName(StrEnum):
+    """系統角色名稱 (對應 user_roles.name)"""
+
+    ADMIN = "admin"
+    USER = "user"
+
+
+class Gender(StrEnum):
+    """性別 (對應 user_profiles.gender)"""
+
+    MALE = "M"
+    FEMALE = "F"
+    OTHER = "O"
+
+
+# ──────────────────────────────────────────────
+#  模組授權
+# ──────────────────────────────────────────────
+
+
+class ModuleAccessStatus(StrEnum):
+    """模組申請與授權狀態 (對應 user_module_access.status)"""
+
+    PENDING = "pending"  # 申請審核中
+    ACTIVE = "active"  # 已授予
+    REJECTED = "rejected"  # 申請被拒絕（從未授予）
+    REVOKED = "revoked"  # 授予後被管理員撤銷（語義與 REJECTED 不同）
+    NONE = "none"  # 前端顯示用：代表尚未申請
+
+
+class ModuleCode(StrEnum):
+    """系統模組代碼 (對應 system_modules.code，值必須與資料庫完全一致)"""
+
+    DIET_LOG = "DIET_LOG"
+    EXERCISE_LIB = "EXERCISE_LIB"
+    FOOD_LIB = "FOOD_LIB"
+    WORKOUT_LOG = "WORKOUT_LOG"
+    FILES = "FILES"
+    NOTE = "NOTE"
+    BODY_METRIC = "BODY_METRIC"
+
+
+# ──────────────────────────────────────────────
+#  飲食紀錄
+# ──────────────────────────────────────────────
+
+
+class MealType(StrEnum):
+    """
+    餐別 (對應 diet_logs.meal_type)
+    前後端統一用字串，DB 存字串，不需要任何轉換層。
+
+    Pydantic 收到 "lunch" → 自動驗證並轉成 MealType.LUNCH
+    model_dump() 輸出 "lunch"（字串）→ 直接寫進 DB，不需要額外轉換
+    """
+
+    BREAKFAST = "breakfast"
+    LUNCH = "lunch"
+    DINNER = "dinner"
+    SNACK = "snack"
+
+    @property
+    def label(self) -> str:
+        """回傳中文顯示名稱"""
+        return _MEAL_TYPE_LABELS[self]
+
+
+_MEAL_TYPE_LABELS: dict[MealType, str] = {
+    MealType.BREAKFAST: "早餐",
+    MealType.LUNCH: "午餐",
+    MealType.DINNER: "晚餐",
+    MealType.SNACK: "點心",
+}
+
+
+# ──────────────────────────────────────────────
+#  身體數據
+# ──────────────────────────────────────────────
+
+
+class ActivityLevel(StrEnum):
+    """活動量等級 (對應 body_metric_logs.activity_level)"""
+
+    SEDENTARY = "sedentary"  # 久坐，幾乎不運動
+    LIGHT = "light"  # 輕度，每週 1-3 次
+    MODERATE = "moderate"  # 中度，每週 3-5 次
+    ACTIVE = "active"  # 高度，每週 6-7 次
+    VERY_ACTIVE = "very_active"  # 極度，高強度訓練或體力勞動
+
+
+# 對應 Mifflin-St Jeor 公式的 TDEE 乘數
+ACTIVITY_MULTIPLIERS: dict[ActivityLevel, float] = {
+    ActivityLevel.SEDENTARY: 1.2,
+    ActivityLevel.LIGHT: 1.375,
+    ActivityLevel.MODERATE: 1.55,
+    ActivityLevel.ACTIVE: 1.725,
+    ActivityLevel.VERY_ACTIVE: 1.9,
+}
+
+
+# ──────────────────────────────────────────────
+#  食物 / 動作搜尋
+# ──────────────────────────────────────────────
+
+
+class SearchScope(StrEnum):
+    """搜尋範圍策略 (食物庫、動作庫共用)"""
+
+    ALL = "all"  # 全部公開
+    MINE = "mine"  # 僅限自己
+    SMART = "smart"  # 混合 (先我的，再公開)
+
+
+# ──────────────────────────────────────────────
+#  檔案資源
+# ──────────────────────────────────────────────
+
+
+class ResourceType(StrEnum):
+    """多型關聯的資源類型 (對應 file_resources.resource_type)"""
+
+    FOOD = "food"
+    NOTE = "note"
+    EXERCISE = "exercise"
+
+
+ALLOWED_IMAGE_TYPES: frozenset[str] = frozenset(
+    {
+        "image/jpeg",
+        "image/png",
+        "image/gif",
+        "image/webp",
+    }
+)
+
+UNBOUND_RESOURCE_ID: int = 0  # 暫存檔案尚未綁定資源時的佔位值

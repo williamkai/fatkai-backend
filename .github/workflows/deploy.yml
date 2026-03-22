@@ -1,0 +1,102 @@
+name: Deploy fatkai-api to Production
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+  PROJECT_DIR: /home/william/fatkai-api
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=latest
+            type=sha
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    permissions:
+      packages: read # 明確宣告，讓伺服器可以用 GITHUB_TOKEN pull image
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install Cloudflared
+        run: |
+          curl -L --output cloudflared.deb \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+          sudo dpkg -i cloudflared.deb
+
+      - name: Setup SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+      - name: Upload deploy files to server
+        env:
+          HOST: ${{ secrets.HOST }}
+          CF_ID: ${{ secrets.CLOUDFLARE_ACCESS_TOKEN_ID }}
+          CF_SECRET: ${{ secrets.CLOUDFLARE_ACCESS_TOKEN_SECRET }}
+        run: |
+          SCP_CMD="scp -o StrictHostKeyChecking=no \
+            -o ProxyCommand=\"cloudflared access ssh --hostname %h --id $CF_ID --secret $CF_SECRET\""
+
+          # 建立必要目錄
+          SSH_CMD="ssh -o StrictHostKeyChecking=no \
+            -o ProxyCommand=\"cloudflared access ssh --hostname %h --id $CF_ID --secret $CF_SECRET\""
+          $SSH_CMD william@$HOST "mkdir -p ${{ env.PROJECT_DIR }}/{uploads,logs/nginx,logs}"
+
+          # 上傳 deploy 目錄（含 docker-compose, nginx conf, migrations, deploy.sh）
+          $SCP_CMD -r deploy william@$HOST:${{ env.PROJECT_DIR }}/
+          # 確保 deploy.sh 有執行權限
+          $SSH_CMD william@$HOST "chmod +x ${{ env.PROJECT_DIR }}/deploy/scripts/deploy.sh"
+
+      - name: Execute remote deployment
+        env:
+          HOST: ${{ secrets.HOST }}
+          CF_ID: ${{ secrets.CLOUDFLARE_ACCESS_TOKEN_ID }}
+          CF_SECRET: ${{ secrets.CLOUDFLARE_ACCESS_TOKEN_SECRET }}
+          # GITHUB_TOKEN 作為 GHCR PAT，只需 packages:read
+          GHCR_PAT: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: |
+          SSH_CMD="ssh -o StrictHostKeyChecking=no \
+            -o ProxyCommand=\"cloudflared access ssh --hostname %h --id $CF_ID --secret $CF_SECRET\""
+
+          # 透過環境變數傳入，避免出現在 ps 輸出中
+          $SSH_CMD william@$HOST \
+            "GHCR_PAT='${GHCR_PAT}' GITHUB_ACTOR='${GITHUB_ACTOR}' \
+             bash ${{ env.PROJECT_DIR }}/deploy/scripts/deploy.sh"

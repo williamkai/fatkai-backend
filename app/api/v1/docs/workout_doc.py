@@ -1,0 +1,116 @@
+# app/api/v1/docs/workout_doc.py
+from app.api.v1.docs.base_doc import (
+    AUTH_ERROR_401,
+    PERMISSION_ERROR_403,
+    VALIDATION_ERROR_422,
+    doc_from_exc,
+)
+from app.core.exceptions.types import AccessDeniedError, NotFoundError
+
+# 💡 共用基底
+BASE_RESPONSES = AUTH_ERROR_401 | PERMISSION_ERROR_403
+
+# =========================================
+#  Search API (查詢與列表)
+# =========================================
+SEARCH_SUMMARY = "查詢歷史訓練紀錄"
+SEARCH_DESC = """
+## 功能說明
+獲取使用者的歷史訓練場次 (Session) 列表。
+回傳的資料會以 `start_time` 由新到舊排序，並且**包含該場次底下的所有訓練組數與動作名稱**。
+
+## 篩選參數說明
+- **關鍵字** (`keyword`)：模糊搜尋訓練標題 (`title`) 或心得 (`note`)。
+- **日期範圍**：`start_date` 與 `end_date` (格式 YYYY-MM-DD)。
+- **分頁機制**：預設每頁 20 筆 (`per_page`)。
+"""
+SEARCH_RESPONSES = BASE_RESPONSES | VALIDATION_ERROR_422
+
+
+# =========================================
+#  Get API (單一查詢)
+# =========================================
+GET_SUMMARY = "取得單一訓練紀錄"
+GET_DESC = """
+## 功能說明
+透過指定的 `session_id` 取得單次訓練的完整細節。
+包含訓練標題、心得、時間，以及所有詳細的訓練組數 (WorkoutSet) 與對應的動作名稱。
+"""
+GET_RESPONSES = (
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到紀錄": "找不到該訓練紀錄"})
+)
+
+
+# =========================================
+#  Create API (建立)
+# =========================================
+CREATE_SUMMARY = "新增訓練紀錄 (支援巢狀寫入)"
+CREATE_DESC = """
+## 功能說明
+建立全新的訓練場次 (WorkoutSession)，並允許在 `sets` 陣列中**一次傳入多個訓練組數** (WorkoutSet)。
+
+## 💡 核心魔法機制 (Auto-Fork)
+前端在傳遞 `exercise_id` 時，無論該動作是來自「全域公開庫」還是使用者的「私有庫」，後端都會自動處理：
+- **若為公開動作**：系統自動在背景 Fork 一份私有動作，並將紀錄綁定至新 Fork 的 ID。
+- **若為私有動作**：直接綁定。
+- **若已刪除**：嘗試復活該私有動作。
+
+這確保了使用者的訓練紀錄**絕對不會**因為公開庫動作被修改或刪除而受到影響 (類似 Snapshot 概念)。
+"""
+CREATE_RESPONSES = (
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(
+        AccessDeniedError, description="動作權限不足", examples={"查看動作權限不足": "您無權使用或查看此私人動作"}
+    )
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到指定的健身動作"})
+)
+
+
+# =========================================
+#  Update API (更新)
+# =========================================
+UPDATE_SUMMARY = "修改訓練紀錄 (支援全量替換)"
+UPDATE_DESC = """
+## 功能說明
+修改已建立的訓練場次資訊。
+
+## 💡 巢狀更新策略 (Full Replace)
+為了大幅降低前端串接難度，我們採用了「全量替換」策略：
+1. **部分更新**：若 Body 中**不包含** `sets` 欄位，則僅更新標題、時間等主表欄位。
+2. **全量替換**：若 Body 中**包含** `sets` 陣列，系統會**先刪除該場次舊有的所有組數**，再依照傳入的陣列重新建立。
+
+寫入時同樣支援「自動 Fork 機制」，確保私有化數據不被污染。
+"""
+UPDATE_RESPONSES = (
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(
+        AccessDeniedError, description="動作權限不足", examples={"查看動作權限不足": "您無權使用或查看此私人動作"}
+    )
+    | doc_from_exc(
+        NotFoundError,
+        description="資源不存在",
+        examples={"找不到紀錄": "找不到該訓練紀錄或無權限修改", "找不到動作": "找不到指定的健身動作"},
+    )
+)
+
+
+# =========================================
+#  Delete API (刪除)
+# =========================================
+DELETE_SUMMARY = "刪除訓練紀錄"
+DELETE_DESC = """
+## 功能說明
+徹底刪除指定的訓練場次。
+
+## ⚠️ 關聯刪除 (Cascade Delete)
+刪除主表 (Session) 時，系統會自動觸發資料庫的 Cascade 機制，**連帶刪除該場次底下的所有訓練組數**(Sets)，無需逐一刪除。
+"""
+DELETE_RESPONSES = (
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到紀錄": "找不到該訓練紀錄或無權限修改"})
+)

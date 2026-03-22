@@ -1,0 +1,90 @@
+# app/api/v1/endpoints/food_item.py
+from fastapi import APIRouter, Depends
+
+from app.api.dependencies import CurrentUser, FoodItemServiceDep
+from app.api.dependencies.permissions import require_module
+from app.api.v1.docs import food_item_doc
+from app.core.constants import ModuleCode
+from app.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
+from app.schemas.response import PageResponseSchema, ResponseSchema
+
+router = APIRouter(dependencies=[Depends(require_module(ModuleCode.FOOD_LIB))])
+
+
+@router.get(
+    "/",
+    response_model=PageResponseSchema[FoodRead],
+    summary=food_item_doc.SEARCH_SUMMARY,
+    description=food_item_doc.SEARCH_DESC,
+    responses=food_item_doc.SEARCH_RESPONSES,
+)
+async def search_foods(  # noqa: PLR0913
+    service: FoodItemServiceDep, current_user: CurrentUser, params: FoodSearchParams = Depends()
+):
+    result = await service.search_foods(user=current_user, params=params)
+    return ResponseSchema(data=result)
+
+
+@router.post(
+    "/",
+    response_model=ResponseSchema[FoodRead],
+    summary=food_item_doc.CREATE_SUMMARY,
+    description=food_item_doc.CREATE_DESC,
+    responses=food_item_doc.CREATE_RESPONSES,
+)
+async def create_food(
+    service: FoodItemServiceDep,
+    current_user: CurrentUser,
+    data: FoodCreate,
+):
+    new_food = await service.create_food(current_user, data)
+    return ResponseSchema(data=new_food)
+
+
+@router.get(
+    "/{food_id}",
+    response_model=ResponseSchema[FoodRead],
+    summary=food_item_doc.GET_SUMMARY,
+    description=food_item_doc.GET_DESC,
+    responses=food_item_doc.GET_RESPONSES,
+)
+async def get_food(
+    food_id: int,
+    service: FoodItemServiceDep,
+    current_user: CurrentUser,
+):
+    food = await service.get_food_by_id(food_id, current_user)
+    return ResponseSchema(data=food)
+
+
+@router.patch(
+    "/{food_id}",
+    response_model=ResponseSchema[FoodRead],
+    summary=food_item_doc.UPDATE_SUMMARY,
+    description=food_item_doc.UPDATE_DESC,
+    responses=food_item_doc.UPDATE_RESPONSES,
+)
+async def update_food(
+    food_id: int,
+    service: FoodItemServiceDep,
+    current_user: CurrentUser,
+    data: FoodUpdate,
+):
+    updated_food = await service.update_food(food_id, current_user, data)
+    return ResponseSchema(data=updated_food)
+
+
+@router.delete(
+    "/{food_id}",
+    response_model=ResponseSchema[bool],
+    summary=food_item_doc.DELETE_SUMMARY,
+    description=food_item_doc.DELETE_DESC,
+    responses=food_item_doc.DELETE_RESPONSES,
+)
+async def delete_food(
+    food_id: int,
+    service: FoodItemServiceDep,
+    current_user: CurrentUser,
+):
+    result = await service.delete_food(food_id, current_user)
+    return ResponseSchema(data=result)
