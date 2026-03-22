@@ -47,8 +47,8 @@ services:
       - POSTGRES_USER=${DATABASE__POSTGRES__USER}
       - POSTGRES_PASSWORD=${DATABASE__POSTGRES__PASSWORD}
       - POSTGRES_DB=${DATABASE__POSTGRES__DB_NAME}
-    # ports:
-    #   - "${DATABASE__POSTGRES__PORT}:5432"  # 生產環境不建議對外映射
+    ports:
+      - "5433:5432"  # 生產環境不建議對外映射
     volumes:
       - fatkai_api_pg_data:/var/lib/postgresql/data
     networks:
