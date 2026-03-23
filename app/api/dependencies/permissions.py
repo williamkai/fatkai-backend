@@ -9,7 +9,7 @@ from app.core.exceptions.types import AccessDeniedError
 def require_module(module_code: ModuleCode) -> Callable:
     async def _check(current_user: CurrentUser) -> CurrentUser:
         # 管理員無限制
-        if current_user.role_name == RoleName.ADMIN:
+        if current_user.is_admin:
             return current_user
 
         for access in current_user.module_access:

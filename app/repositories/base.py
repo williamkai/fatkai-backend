@@ -48,15 +48,13 @@ class BaseRepository[ModelType: Base]:
         result = await self.db.execute(stmt)
         return result.scalars().all()
 
-    async def create(self, obj_in: dict[str, Any], use_flush: bool = True) -> ModelType:
-        # use_flush 保留供向後相容，行為統一為 flush（commit 由上層管理）
+    async def create(self, obj_in: dict[str, Any]) -> ModelType:
         db_obj = self.model(**obj_in)
         await self._save_to_db(instances=db_obj)
         await self.db.refresh(db_obj)
         return db_obj
 
-    async def update(self, id: Any, obj_in: dict[str, Any], use_flush: bool = True) -> ModelType | None:
-        # use_flush 保留供向後相容，行為統一為 flush
+    async def update(self, id: Any, obj_in: dict[str, Any]) -> ModelType | None:
         if not obj_in:
             return await self.get_by_id(id)
 
@@ -71,8 +69,7 @@ class BaseRepository[ModelType: Base]:
 
         return await self.get_by_id(id)
 
-    async def delete(self, id: Any, use_flush: bool = True) -> bool:
-        # use_flush 保留供向後相容，行為統一為 flush
+    async def delete(self, id: Any) -> bool:
         stmt = delete(self.model).where(self.model.id == id)
         result = await self.db.execute(stmt)
         await self._save_to_db()

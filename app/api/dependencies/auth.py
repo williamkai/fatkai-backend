@@ -24,10 +24,10 @@ CurrentUser = Annotated["User", Depends(get_current_user)]
 
 
 async def get_current_superuser(
-    current_user: User = Depends(get_current_user),
+    current_user: CurrentUser,
 ) -> User:
     """驗證是否為超級管理員"""
-    if not current_user.role or current_user.role.name != RoleName.ADMIN.value:
+    if not current_user.is_admin:  # ← 直接用 is_admin
         raise AccessDeniedError(message="權限不足：需要管理員權限")
     return current_user
 
