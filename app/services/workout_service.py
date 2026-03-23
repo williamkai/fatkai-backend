@@ -7,7 +7,7 @@ from app.core.exceptions.types import NotFoundError
 from app.database.session import transactional
 from app.models import User, WorkoutSession
 from app.repositories import WorkoutSessionRepository, WorkoutSetRepository
-from app.schemas.workout_schema import WorkoutSearchParams, WorkoutSessionCreate, WorkoutSessionUpdate
+from app.schemas.workout_schema import WorkoutSearchParams, WorkoutSessionCreate, WorkoutSessionUpdate, WorkoutSetCreate
 from app.services.exercise_service import ExerciseService
 
 
@@ -31,12 +31,13 @@ class WorkoutService:
             session_data["user_id"] = user.id
             new_session = await self.session_repo.create(session_data)
 
-            for set_in in obj_in.sets:
+            for index, set_in in enumerate[WorkoutSetCreate](obj_in.sets, 1):
                 forked_exercise = await self.exercise_service.fork_exercise(set_in.exercise_id, user)
 
                 set_data = set_in.model_dump()
                 set_data["session_id"] = new_session.id
                 set_data["exercise_id"] = forked_exercise.id
+                set_data["set_order"] = index
 
                 await self.set_repo.create(set_data)
 
@@ -81,10 +82,11 @@ class WorkoutService:
 
                 await self.set_repo.delete_by_session_id(session_id)
 
-                for set_in, forked_exercise in forked_exercises:
+                for index, (set_in, forked_exercise) in enumerate(forked_exercises, start=1):
                     set_data = set_in.model_dump()
                     set_data["session_id"] = session_id
                     set_data["exercise_id"] = forked_exercise.id
+                    set_data["set_order"] = index
                     await self.set_repo.create(set_data)
 
         return await self.session_repo.get_session_with_details(session_id, user.id)
