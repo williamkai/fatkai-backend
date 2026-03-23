@@ -8,7 +8,7 @@ from app.repositories import (
     UserRepository,
     UserRoleRepository,
 )
-from app.schemas.user_schema import AvailableModuleRead, UserProfileUpdate
+from app.schemas.user_schema import AvailableModuleRead, ModuleApplyResult, UserProfileUpdate
 
 
 class UserService:
@@ -55,7 +55,7 @@ class UserService:
 
         return result
 
-    async def apply_module(self, user: User, module_code: str) -> str:
+    async def apply_module(self, user: User, module_code: str) -> ModuleApplyResult:
         module = await self.system_module_repo.get_by_code(module_code)
         if not module or not module.is_active:
             raise NotFoundError(message="該模組不存在或未開放申請")
@@ -63,15 +63,15 @@ class UserService:
         existing = await self.user_module_access_repo.get_record(user.id, module.id)
         if existing:
             if existing.status == ModuleAccessStatus.ACTIVE:
-                return "您已擁有此權限，無需重複申請"
+                return ModuleApplyResult(status=ModuleAccessStatus.ACTIVE, detail="您已擁有此權限，無需重複申請")
             if existing.status == ModuleAccessStatus.PENDING:
-                return "申請審核中，請耐心等候"
+                return ModuleApplyResult(status=ModuleAccessStatus.PENDING, detail="申請審核中，請耐心等候")
             if existing.status == ModuleAccessStatus.REJECTED:
                 await self.user_module_access_repo.update(
                     existing.id,
                     {"status": ModuleAccessStatus.PENDING, "admin_note": None},
                 )
-                return "已重新送出申請"
+                return ModuleApplyResult(status=ModuleAccessStatus.PENDING, detail="已重新送出申請")
 
         await self.user_module_access_repo.create(
             {
@@ -81,4 +81,4 @@ class UserService:
             }
         )
 
-        return "申請已送出"
+        return ModuleApplyResult(status=ModuleAccessStatus.PENDING, detail="申請已送出")

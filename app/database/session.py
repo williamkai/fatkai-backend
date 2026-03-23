@@ -60,7 +60,7 @@ async def save_to_db(session: AsyncSession, instances: Any = None) -> None:
         await session.flush()
     except Exception as e:
         await session.rollback()
-        logger.critical(f"❌ DB Flush Error: {e}")
+        logger.error(f"❌ DB Flush Error: {e}")
         raise DatabaseError(message=f"資料庫操作失敗: {str(e)}") from e
 
 

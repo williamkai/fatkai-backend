@@ -2,6 +2,7 @@ from datetime import date
 
 from pydantic import EmailStr, Field
 
+from app.core.constants import ModuleAccessStatus
 from app.schemas.base import AutoSchema
 
 # ==========================================
@@ -98,3 +99,8 @@ class AvailableModuleRead(AutoSchema):
     current_status: str = Field(
         "none", description="我的申請狀態 (none: 未申請, pending: 審核中, active: 已開通, rejected: 被拒)"
     )
+
+
+class ModuleApplyResult(AutoSchema):
+    status: ModuleAccessStatus = Field(..., description="申請後的最終狀態")
+    detail: str = Field(..., description="詳細說明文字")

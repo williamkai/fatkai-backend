@@ -2,11 +2,11 @@
 from collections.abc import Callable
 
 from app.api.dependencies.auth import CurrentUser
-from app.core.constants import ModuleAccessStatus, RoleName
+from app.core.constants import ModuleAccessStatus, ModuleCode, RoleName
 from app.core.exceptions.types import AccessDeniedError
 
 
-def require_module(module_code: str) -> Callable:
+def require_module(module_code: ModuleCode) -> Callable:
     async def _check(current_user: CurrentUser) -> CurrentUser:
         # 管理員無限制
         if current_user.role_name == RoleName.ADMIN:

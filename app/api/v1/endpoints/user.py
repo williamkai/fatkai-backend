@@ -9,6 +9,7 @@ from app.api.v1.docs import user_doc
 from app.schemas.response import ResponseSchema
 from app.schemas.user_schema import (
     AvailableModuleRead,
+    ModuleApplyResult,
     UserCreate,
     UserProfileUpdate,
     UserRead,
@@ -75,11 +76,11 @@ async def get_my_modules(service: UserServiceDep, current_user: CurrentUser):
 
 @router.post(
     "/modules/{module_code}/apply",
-    response_model=ResponseSchema[str],
-    summary=user_doc.APPLY_SUMMARY,  # 👈 替換
-    description=user_doc.APPLY_DESC,  # 👈 替換
-    responses=user_doc.APPLY_RESPONSES,  # 👈 加入 404 錯誤
+    response_model=ResponseSchema[ModuleApplyResult],
+    summary=user_doc.APPLY_SUMMARY,
+    description=user_doc.APPLY_DESC,
+    responses=user_doc.APPLY_RESPONSES,
 )
 async def apply_module(module_code: str, service: UserServiceDep, current_user: CurrentUser):
-    msg = await service.apply_module(current_user, module_code)
-    return ResponseSchema(message=msg)
+    result = await service.apply_module(current_user, module_code)
+    return ResponseSchema(data=result)
