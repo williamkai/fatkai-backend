@@ -173,7 +173,7 @@ class TestGetCurrentUser:
         result = await service.get_current_user(token)
 
         assert result.id == user.id
-        mock_user_repo.get_by_uuid.assert_called_once_with(user.user_uuid)
+        mock_user_repo.get_by_uuid.assert_called_once_with(record_uuid=user.user_uuid)
 
     async def test_raises_when_user_deleted_from_db(
         self,

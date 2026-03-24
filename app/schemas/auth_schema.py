@@ -1,5 +1,6 @@
 from pydantic import EmailStr, Field
 
+from app.core.constants import RoleName
 from app.schemas.base import AutoSchema
 
 
@@ -31,14 +32,21 @@ class UserInfo(AutoSchema):
     user_uuid: str
     username: str | None = None
     nickname: str | None = None
-    role_name: str
+    role_name: RoleName
     active_modules: list[str] = []
 
 
 class Token(AutoSchema):
     """
-    [登入成功回傳] 僅回傳憑證，不夾帶使用者個資
-    前端拿到 Token 後，應自行呼叫 /users/me 取得使用者資料
+    [登入成功回傳] 回傳憑證與使用者基本資料
+    使用者資料包含：
+    - id: 使用者內部 ID (資料庫 Primary Key)
+    - user_uuid: 使用者公開 UUID (用於外部參照)
+    - username: 使用者帳號 (第三方登入時可能為 null)
+    - nickname: 顯示暱稱
+    - role_name: 角色名稱 (admin / user)
+    - active_modules: 啟用狀態的模組代碼列表
+    前端拿到 Token 後，可自行呼叫 /users/me 取得使用者詳細資料
     """
 
     access_token: str = Field(

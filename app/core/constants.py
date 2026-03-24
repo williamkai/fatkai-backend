@@ -1,4 +1,3 @@
-# app/core/constants.py
 """
 全域常數定義 (Enum-based)
 
@@ -8,7 +7,7 @@
 - 新增選項只改這一個檔案，其他地方自動跟上
 """
 
-from enum import StrEnum  # 👈 引入 StrEnum
+from enum import StrEnum
 
 # ──────────────────────────────────────────────
 #  使用者與帳號
@@ -38,10 +37,10 @@ class Gender(StrEnum):
 class ModuleAccessStatus(StrEnum):
     """模組申請與授權狀態 (對應 user_module_access.status)"""
 
-    PENDING = "pending"  # 申請審核中
-    ACTIVE = "active"  # 已授予
-    REJECTED = "rejected"  # 申請被拒絕（從未授予）
-    REVOKED = "revoked"  # 授予後被管理員撤銷（語義與 REJECTED 不同）
+    PENDING = "pending"
+    ACTIVE = "active"
+    REJECTED = "rejected"
+    REVOKED = "revoked"
 
 
 class ModuleCode(StrEnum):

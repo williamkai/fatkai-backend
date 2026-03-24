@@ -41,8 +41,6 @@ async def register(user_in: UserCreate, service: EmailVerificationServiceDep):
     responses=user_doc.GET_ME_RESPONSES,
 )
 async def get_me(service: UserServiceDep, current_user: CurrentUser):
-    # 因為 current_user 已經包含大部分資料，但為了保險起見 (確保 Profile 是最新的)，
-    # 我們還是呼叫 service 重撈一次
     user = await service.get_me(current_user.id)
     return ResponseSchema(data=user)
 
@@ -50,9 +48,9 @@ async def get_me(service: UserServiceDep, current_user: CurrentUser):
 @router.patch(
     "/me",
     response_model=ResponseSchema[UserRead],
-    summary=user_doc.UPDATE_ME_SUMMARY,  # 👈 替換
-    description=user_doc.UPDATE_ME_DESC,  # 👈 替換
-    responses=user_doc.UPDATE_ME_RESPONSES,  # 👈 加入錯誤回應
+    summary=user_doc.UPDATE_ME_SUMMARY,
+    description=user_doc.UPDATE_ME_DESC,
+    responses=user_doc.UPDATE_ME_RESPONSES,
 )
 async def update_me(data: UserProfileUpdate, service: UserServiceDep, current_user: CurrentUser):
     updated_user = await service.update_me(current_user, data)
@@ -65,8 +63,8 @@ async def update_me(data: UserProfileUpdate, service: UserServiceDep, current_us
 @router.get(
     "/modules",
     response_model=ResponseSchema[list[AvailableModuleRead]],
-    summary=user_doc.MODULES_SUMMARY,  # 👈 替換
-    description=user_doc.MODULES_DESC,  # 👈 替換
+    summary=user_doc.MODULES_SUMMARY,
+    description=user_doc.MODULES_DESC,
     responses=user_doc.MODULES_RESPONSES,
 )
 async def get_my_modules(service: UserServiceDep, current_user: CurrentUser):
