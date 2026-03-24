@@ -76,7 +76,7 @@ class Settings(BaseSettings):
     jwt: JwtConfig
 
     # --- Email verification ---
-    FRONTEND_URL: AnyHttpUrl | str = "http://localhost:3000"
+    FRONTEND_URL: AnyHttpUrl = "http://localhost:3000"
     EMAIL_VERIFICATION_EXPIRE_HOURS: int = 24
     resend: ResendConfig = ResendConfig()
 

@@ -42,7 +42,6 @@ class ModuleAccessStatus(StrEnum):
     ACTIVE = "active"  # 已授予
     REJECTED = "rejected"  # 申請被拒絕（從未授予）
     REVOKED = "revoked"  # 授予後被管理員撤銷（語義與 REJECTED 不同）
-    NONE = "none"  # 前端顯示用：代表尚未申請
 
 
 class ModuleCode(StrEnum):

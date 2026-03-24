@@ -5,6 +5,9 @@ from app.core.config import settings
 
 
 def init_middlewares(app: FastAPI) -> None:
+    if not settings.BACKEND_CORS_ORIGINS and settings.MODE == "production":
+        raise ValueError("🚨 生產環境中 BACKEND_CORS_ORIGINS 不能為空，請檢查環境變數設定！")
+
     if settings.BACKEND_CORS_ORIGINS:
         app.add_middleware(
             CORSMiddleware,

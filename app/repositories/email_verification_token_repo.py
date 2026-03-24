@@ -40,7 +40,7 @@ class EmailVerificationTokenRepository(BaseRepository[EmailVerificationToken]):
         if used_at is None:
             used_at = datetime.now(UTC)
 
-        await self.update(id=token_id, obj_in={"used_at": used_at})
+        await self.update(record_id=token_id, obj_in={"used_at": used_at})
 
     async def delete_expired_unused_tokens(self, now: datetime | None = None) -> int:
         """刪除已過期且未使用的 token，避免 DB 堆積。"""

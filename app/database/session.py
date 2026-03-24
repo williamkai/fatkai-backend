@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.core.config import settings
 from app.core.exceptions import DatabaseError
 
-# 1. 建立 PostgreSQL 異步引擎
 engine = create_async_engine(
     settings.database.postgres.url,
     echo=False,
@@ -18,19 +17,17 @@ engine = create_async_engine(
     max_overflow=10,  # 超過 pool_size 後最多可額外建立的連線數
     pool_pre_ping=True,  # 每次取連線前先測一下，防止「連線已失效」錯誤
     pool_recycle=3600,  # 每小時回收連線，避免 DB 端強制中斷
-    future=True,
 )
 
-# 2. 建立 Session 工廠
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,
     class_=AsyncSession,
     autoflush=False,
-    expire_on_commit=False,  # 💡 禁止 commit 後自動過期，避免非同步環境下的 Lazy Load 問題
+    expire_on_commit=False,
 )
 
 
-# 3. 依賴注入（Request 生命週期 = 交易生命週期）
+#  依賴注入（Request 生命週期 = 交易生命週期）
 async def get_db() -> AsyncGenerator[AsyncSession]:
     """
     每個 Request 共用同一個 Session。
@@ -74,7 +71,7 @@ async def transactional(session: AsyncSession) -> AsyncGenerator[AsyncSession]:
     用法範例：
         async with transactional(self.some_repo.db) as session:
             await self.repo_a.create(data_a)
-            await self.repo_b.update(id, data_b)
+            await self.repo_b.update(record_id, data_b)
         # 成功 → 自動 commit；任何例外 → 自動 rollback 並重新拋出
     """
     try:
@@ -85,7 +82,7 @@ async def transactional(session: AsyncSession) -> AsyncGenerator[AsyncSession]:
         raise
 
 
-async def check_db_connection():
+async def check_db_connection() -> None:
     """啟動時測試資料庫連線"""
     try:
         async with AsyncSessionLocal() as session:

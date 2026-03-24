@@ -1,4 +1,3 @@
-# app/schemas/diet_log_schema.py
 from datetime import date, datetime
 
 from pydantic import Field, computed_field
@@ -12,10 +11,6 @@ class DietLogCreate(AutoSchema):
 
     food_item_id: int = Field(..., description="食物資料庫 ID", examples=[10])
     serving_count: float = Field(..., gt=0, description="攝取份數 (必須大於 0)", examples=[1.0])
-
-    # MealType 是 str Enum，Pydantic 自動驗證傳入值是否為合法值
-    # 傳入 "lunch" → 驗證通過；傳入 "invalid" → 自動 422
-    # 不需要 ge/le，不需要 @field_validator
     meal_type: MealType = Field(
         ...,
         description=f"餐別 ({', '.join(f'{m.value}={m.label}' for m in MealType)})",
@@ -52,17 +47,12 @@ class DietLogRead(AutoSchema):
 
     id: int = Field(..., description="紀錄 ID")
     food_item_id: int | None = Field(None, description="原始食物 ID (若原始食物被刪除則為 null)")
-
     record_at: datetime = Field(..., description="紀錄時間點")
-
-    # DB 存的是字串 "lunch"，回傳也是字串，前端直接顯示或自行對應中文
     meal_type: str = Field(..., description="餐別 (breakfast/lunch/dinner/snack)")
     serving_count: float = Field(..., description="攝取份數")
-
     snapshot_food_name: str = Field(..., description="食物名稱 (快照)")
     snapshot_brand: str | None = Field(None, description="品牌 (快照)")
     snapshot_unit: str | None = Field(None, description="單位 (快照)")
-
     logged_calories: float = Field(..., description="總熱量 (kcal)")
     logged_protein: float = Field(..., description="總蛋白質 (g)")
     logged_fat: float = Field(..., description="總脂肪 (g)")

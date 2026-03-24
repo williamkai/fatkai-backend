@@ -41,9 +41,7 @@ class WorkoutService:
 
                 await self.set_repo.create(set_data)
 
-            result = await self.session_repo.get_session_with_details(new_session.id, user.id)
-
-        return result
+        return await self.session_repo.get_session_with_details(new_session.id, user.id)
 
     async def get_session(self, session_id: int, user: User) -> WorkoutSession:
         session = await self.session_repo.get_session_with_details(session_id, user.id)
@@ -91,9 +89,7 @@ class WorkoutService:
                     set_data["set_order"] = index
                     await self.set_repo.create(set_data)
 
-            result = await self.session_repo.get_session_with_details(session_id, user.id)
-
-        return result
+        return await self.session_repo.get_session_with_details(session_id, user.id)
 
     async def delete_session(self, session_id: int, user: User) -> bool:
         session = await self.get_session(session_id, user)

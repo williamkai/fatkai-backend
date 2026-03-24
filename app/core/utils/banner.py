@@ -1,18 +1,25 @@
 import tomllib
 from pathlib import Path
+from typing import Any
+
+from loguru import logger
 
 from app.core.config import settings
 
 
-def get_project_info():
+def get_project_info() -> dict[str, Any]:
     root_path = Path(__file__).resolve().parents[3]
     pyproject_path = root_path / "pyproject.toml"
-    with open(pyproject_path, "rb") as f:
-        data = tomllib.load(f)
-    return data["project"]
+    try:
+        with open(pyproject_path, "rb") as f:
+            data = tomllib.load(f)
+        return data.get("project", {})
+    except Exception as e:
+        logger.warning(f"⚠️ 無法讀取 pyproject.toml，將使用預設專案資訊。原因: {e}")
+        return {}
 
 
-def print_banner():
+def print_banner() -> None:
     info = get_project_info()
     version = info.get("version", "0.0.0")
     name = info.get("name", settings.PROJECT_NAME).upper()
@@ -31,13 +38,21 @@ def print_banner():
     ░███     ░███ ░██░██ ░██ ░██ ░█████░██ ░██   ░██   ░██
      """
 
+    display_host = "127.0.0.1" if settings.server.host == "0.0.0.0" else settings.server.host  # noqa: S104
+
+    if settings.MODE == "development":
+        docs_text = f"""
+    📡 Docs     : http://{display_host}:{settings.server.port}/docs
+    📡 Redoc    : http://{display_host}:{settings.server.port}/redoc"""
+    else:
+        docs_text = f"""
+    📡 Docs     : {c_yellow}Disabled in {settings.MODE} mode{c_reset}"""
+
     info_text = f"""
     {c_green}🚀 {name} is ready to serve!{c_reset}
     ----------------------------------------------------
     📦 Version  : {c_bold}{version}{c_reset}
-    🔧 Mode     : {c_yellow}{settings.MODE}{c_reset}
-    📡 Docs     : http://{settings.server.host}:{settings.server.port}/docs
-    📡 Redoc    : http://{settings.server.host}:{settings.server.port}/redoc
+    🔧 Mode     : {c_yellow}{settings.MODE}{c_reset}{docs_text}
     ----------------------------------------------------
     """
     print(f"{c_cyan}{ascii_art}{c_reset}{info_text}")

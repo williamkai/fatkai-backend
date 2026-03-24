@@ -1,7 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.user_role import UserRole  # <--- Model 在這裡引入
+from app.models.user_role import UserRole
 from app.repositories.base import BaseRepository
 
 

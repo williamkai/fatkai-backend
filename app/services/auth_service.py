@@ -21,7 +21,7 @@ class AuthService:
 
         # 2. 驗證密碼與存在性 (CPU -> sync)
         # 注意：利用 Python 的短路特性，若 user 為 None，後面不會執行，安全且高效
-        if not user or not verify_password(data.password, user.password_hash):
+        if not user or not user.password_hash or not verify_password(data.password, user.password_hash):
             raise AuthenticationError(message="帳號或密碼錯誤")
 
         # 3. 檢查帳號狀態
@@ -46,7 +46,7 @@ class AuthService:
         user_uuid = self.token_service.decode_token(token)
 
         # 2. 查找用戶 (IO -> async)
-        user = await self.user_repo.get_by_uuid(user_uuid)
+        user = await self.user_repo.get_by_uuid(record_uuid=user_uuid)
 
         # 3. 雙重確認 (防止 Token 有效但 DB 使用者已被刪除)
         if not user:
@@ -67,7 +67,7 @@ class AuthService:
 
         # 2. 確認用戶狀態 (IO -> async)
         # 即使 Token 有效，也要確認人還在且帳號沒被鎖
-        user = await self.user_repo.get_by_uuid(user_uuid)
+        user = await self.user_repo.get_by_uuid(record_uuid=user_uuid)
         if not user:
             raise AuthenticationError(message="用戶不存在")
 

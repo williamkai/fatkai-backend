@@ -2,13 +2,7 @@ from datetime import date
 
 from pydantic import EmailStr, Field
 
-from app.core.constants import ModuleAccessStatus
 from app.schemas.base import AutoSchema
-
-# ==========================================
-#  [Request] 使用者請求 (Input)
-#  用途：註冊、修改資料
-# ==========================================
 
 
 class UserCreate(AutoSchema):
@@ -36,7 +30,7 @@ class UserProfileUpdate(AutoSchema):
     purpose: str | None = Field(None, max_length=500, description="使用目的/自我介紹", examples=["為了備戰健美比賽"])
     gender: str | None = Field(
         None,
-        pattern="^(M|F|O)$",  # 正則限制：M(男), F(女), O(其他)
+        pattern="^(M|F|O)$",
         description="性別 (M: Male, F: Female, O: Other)",
         examples=["M"],
     )
@@ -46,12 +40,6 @@ class UserProfileUpdate(AutoSchema):
         description="大頭貼連結 (通常由上傳 API 回傳 URL 後填入)",
         examples=["https://cdn.example.com/avatar/123.jpg"],
     )
-
-
-# ==========================================
-#  [Response] 使用者回傳 (Output)
-#  用途：查詢個人資訊、列表顯示
-# ==========================================
 
 
 class UserProfileRead(AutoSchema):
@@ -75,14 +63,10 @@ class UserRead(AutoSchema):
 
     id: int = Field(..., description="使用者內部 ID (資料庫 Primary Key)")
     user_uuid: str = Field(..., description="使用者公開 UUID (用於外部參照)")
-    username: str = Field(..., description="使用者帳號")
+    username: str | None = Field(None, description="使用者帳號 (第三方登入時可能為 null)")
     email: str = Field(..., description="電子信箱")
     is_active: bool = Field(..., description="帳號啟用狀態")
-
-    # 角色資訊 (扁平化顯示)
     role_name: str = Field(..., description="角色名稱 (admin / user / guest)")
-
-    # 🔥 巢狀結構：一次把 Profile 帶出來，前端不用打兩次 API
     profile: UserProfileRead | None = Field(None, description="詳細個人檔案 (若未設定則可能為 null)")
 
 
@@ -94,13 +78,11 @@ class AvailableModuleRead(AutoSchema):
     code: str = Field(..., description="模組代碼", examples=["diet_log"])
     name: str = Field(..., description="模組名稱", examples=["飲食紀錄"])
     description: str | None = Field(None, description="功能介紹")
-
-    # 這是動態計算欄位，告訴使用者他對這個模組的權限狀態
     current_status: str = Field(
         "none", description="我的申請狀態 (none: 未申請, pending: 審核中, active: 已開通, rejected: 被拒)"
     )
 
 
 class ModuleApplyResult(AutoSchema):
-    status: ModuleAccessStatus = Field(..., description="申請後的最終狀態")
+    status: str = Field(..., description="申請後的最終狀態")
     detail: str = Field(..., description="詳細說明文字")

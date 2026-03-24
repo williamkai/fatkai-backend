@@ -17,7 +17,7 @@ class ExerciseService:
         return await self.exercise_repo.search_exercises(
             user_id=user.id,
             keyword=params.keyword,
-            scope=params.scope.value,  # Enum → str 傳給 repo
+            scope=params.scope.value,
             page=params.page,
             per_page=params.per_page,
             sort_by=params.sort_by,
@@ -25,7 +25,7 @@ class ExerciseService:
         )
 
     async def get_exercise_by_id(self, exercise_id: int, user: User) -> Exercise:
-        exercise = await self.exercise_repo.get_by_id(exercise_id)
+        exercise = await self.exercise_repo.get_by_id(record_id=exercise_id)
         if not exercise:
             raise NotFoundError(message="找不到該動作項目")
 
@@ -35,7 +35,7 @@ class ExerciseService:
         return exercise
 
     async def create_exercise(self, user: User, obj_in: ExerciseCreate) -> Exercise:
-        if await self.exercise_repo.is_exercise_exists(obj_in.name, obj_in.part, user.id):
+        if await self.exercise_repo.is_exercise_exists(name=obj_in.name, part=obj_in.part, user_id=user.id):
             raise ConflictError(message="相同名稱與部位的動作已存在，請勿重複建立。")
 
         data = obj_in.model_dump()
@@ -83,7 +83,7 @@ class ExerciseService:
             original_exercise = await self.get_exercise_by_id(exercise_id, user)
         except NotFoundError:
             # 404 救援：嘗試復活已軟刪除的私人動作
-            deleted_exercise = await self.exercise_repo.get_by_id_include_deleted(exercise_id)
+            deleted_exercise = await self.exercise_repo.get_by_id_include_deleted(record_id=exercise_id)
 
             if deleted_exercise and deleted_exercise.deleted_at is not None and deleted_exercise.creator_id == user.id:
                 return await self.exercise_repo.update(deleted_exercise.id, {"deleted_at": None})

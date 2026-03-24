@@ -18,11 +18,11 @@ class TokenService:
     注意：此服務為純 CPU 運算，無需 async
     """
 
-    def create_access_token(self, subject: str | Any) -> str:
+    def create_access_token(self, subject: Any) -> str:
         """建立 Access Token"""
         return self._create_token(subject, "access")
 
-    def create_refresh_token(self, subject: str | Any) -> str:
+    def create_refresh_token(self, subject: Any) -> str:
         """建立 Refresh Token"""
         return self._create_token(subject, "refresh")
 
@@ -60,7 +60,7 @@ class TokenService:
         # 3. 加密回傳
         return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.jwt.algorithm)
 
-    def _decode(self, token: str, expected_type: str) -> str:
+    def _decode(self, token: str, expected_type: TokenType) -> str:
         """
         [內部核心] 解析並驗證 Token 類型與內容
         """

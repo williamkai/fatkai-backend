@@ -19,23 +19,28 @@ class BaseRepository[ModelType: Base]:
         """統一 flush 入口，commit 決策交由 Service 層或 get_db() 管理。"""
         await save_to_db(self.db, instances=instances)
 
+    def _filter_not_deleted(self, stmt: Select) -> Select:
+        """過濾已軟刪除的資料"""
+        if hasattr(self.model, "deleted_at"):
+            return stmt.where(self.model.deleted_at.is_(None))
+        return stmt
+
     async def refresh(self, instance: ModelType) -> None:
         """重新從資料庫載入物件狀態，避免 Service 層直接存取 self.db。"""
         await self.db.refresh(instance)
 
-    async def get_by_id(self, id: Any) -> ModelType | None:
-        stmt = select(self.model).where(self.model.id == id)
-        # 修正：統一使用 deleted_at 判斷軟刪除，不再使用 is_deleted 布林欄位
-        if hasattr(self.model, "deleted_at"):
-            stmt = stmt.where(self.model.deleted_at.is_(None))
+    async def get_by_id(self, record_id: Any) -> ModelType | None:
+        stmt = select(self.model).where(self.model.id == record_id)
+        stmt = self._filter_not_deleted(stmt)
         return (await self.db.execute(stmt)).scalars().first()
 
-    async def get_by_uuid(self, uuid: str) -> ModelType | None:
+    async def get_by_uuid(self, record_uuid: str) -> ModelType | None:
         target = next((getattr(self.model, col) for col in ("uuid", "user_uuid") if hasattr(self.model, col)), None)
         if target is None:
             raise exc.DatabaseError(message=f"模型 {self.model.__name__} 尚未定義 UUID 識別欄位")
 
-        stmt = select(self.model).where(target == uuid)
+        stmt = select(self.model).where(target == record_uuid)
+        stmt = self._filter_not_deleted(stmt)
         return (await self.db.execute(stmt)).scalars().first()
 
     async def get_all(self, skip: int = 0, limit: int = 100) -> Sequence[ModelType]:
@@ -54,28 +59,27 @@ class BaseRepository[ModelType: Base]:
         await self.db.refresh(db_obj)
         return db_obj
 
-    async def update(self, id: Any, obj_in: dict[str, Any]) -> ModelType | None:
+    async def update(self, record_id: Any, obj_in: dict[str, Any]) -> ModelType | None:
         if not obj_in:
-            return await self.get_by_id(id)
-
+            return await self.get_by_id(record_id)
         stmt = (
             update(self.model)
-            .where(self.model.id == id)
+            .where(self.model.id == record_id)
             .values(**obj_in)
             .execution_options(synchronize_session="fetch")
         )
         await self.db.execute(stmt)
         await self._save_to_db()
+        return await self.get_by_id(record_id)
 
-        return await self.get_by_id(id)
-
-    async def delete(self, id: Any) -> bool:
-        stmt = delete(self.model).where(self.model.id == id)
+    async def delete(self, record_id: Any) -> bool:
+        stmt = delete(self.model).where(self.model.id == record_id)
         result = await self.db.execute(stmt)
         await self._save_to_db()
         return result.rowcount > 0
 
     async def get_with_pagination_query(self, stmt: Select, page: int = 1, per_page: int = 20) -> dict[str, Any]:
+        page = max(1, page)
         count_stmt = select(func.count()).select_from(stmt.subquery())
         total_result = await self.db.execute(count_stmt)
         total = total_result.scalar() or 0

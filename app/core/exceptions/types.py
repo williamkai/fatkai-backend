@@ -21,7 +21,7 @@ class AccessDeniedError(AppExceptionError):
 
 
 class AccountLockedError(AppExceptionError):
-    status_code, code, message = 400, "AUTH_LOCKED", "帳號被鎖定"
+    status_code, code, message = 403, "AUTH_LOCKED", "帳號被鎖定"
 
 
 # ==========================================
@@ -40,10 +40,10 @@ class UserConflictError(ConflictError):
 
 
 # ==========================================
-# 3. 業務邏輯與資料驗證 (422)
+# 3. 業務邏輯與資料驗證 (400)
 # ==========================================
 class BusinessError(AppExceptionError):
-    status_code, code, message = 422, "BIZ_RULE_VIOLATION", "違反業務規則"
+    status_code, code, message = 400, "BIZ_RULE_VIOLATION", "違反業務規則"
 
 
 class ValidationDocError(AppExceptionError):
@@ -61,3 +61,11 @@ class DatabaseError(AppExceptionError):
 
 class RoleMissingError(AppExceptionError):
     status_code, code, message = 500, "SYS_ROLE_MISSING", "系統角色設定缺失"
+
+
+class ExternalServiceError(AppExceptionError):
+    status_code, code, message = 500, "SYS_EXTERNAL_SERVICE_ERROR", "外部服務異常"
+
+
+class EmailSendError(ExternalServiceError):
+    code, message = "SYS_EMAIL_SEND_FAILED", "驗證信寄送失敗，請稍後再試"

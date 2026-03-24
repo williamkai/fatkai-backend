@@ -252,7 +252,7 @@ class TestApplyModule:
 
         result = await service.apply_module(user, "diet_log")
 
-        assert result == "申請已送出"
+        assert result.detail == "申請已送出"
         mock_access_repo.create.assert_called_once()
 
     async def test_raises_when_module_not_found(
@@ -292,7 +292,7 @@ class TestApplyModule:
 
         result = await service.apply_module(user, "diet_log")
 
-        assert result == "您已擁有此權限，無需重複申請"
+        assert result.detail == "您已擁有此權限，無需重複申請"
         mock_access_repo.create.assert_not_called()
 
     async def test_returns_message_when_already_pending(
@@ -308,7 +308,7 @@ class TestApplyModule:
 
         result = await service.apply_module(user, "diet_log")
 
-        assert result == "申請審核中，請耐心等候"
+        assert result.detail == "申請審核中，請耐心等候"
         mock_access_repo.create.assert_not_called()
 
     async def test_resubmits_application_when_previously_rejected(
@@ -325,5 +325,5 @@ class TestApplyModule:
 
         result = await service.apply_module(user, "diet_log")
 
-        assert result == "已重新送出申請"
+        assert result.detail == "已重新送出申請"
         mock_access_repo.update.assert_called_once_with(existing.id, {"status": "pending", "admin_note": None})

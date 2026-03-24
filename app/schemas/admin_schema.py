@@ -1,4 +1,3 @@
-# app/schemas/admin_schema.py
 from datetime import datetime
 from typing import Literal
 
@@ -6,10 +5,6 @@ from pydantic import Field
 
 from app.core.constants import ModuleAccessStatus
 from app.schemas.base import AutoSchema
-
-# ==========================================
-#  [Section 1] User Management (使用者管理)
-# ==========================================
 
 
 class UserSearchParams(AutoSchema):
@@ -48,9 +43,7 @@ class UserModuleAccessSimple(AutoSchema):
 
     module_code: str = Field(..., description="模組代碼")
     module_name: str = Field(..., description="模組名稱")
-    status: str = Field(
-        ..., description=f"狀態 ({'/'.join(s.value for s in ModuleAccessStatus if s != ModuleAccessStatus.NONE)})"
-    )
+    status: str = Field(..., description=f"狀態 ({'/'.join(ModuleAccessStatus)})")
 
 
 class UserReadAdmin(AutoSchema):
@@ -62,17 +55,11 @@ class UserReadAdmin(AutoSchema):
     email: str = Field(..., description="信箱")
     is_active: bool = Field(..., description="啟用狀態")
     created_at: datetime = Field(..., description="註冊時間")
-
     role_id: int = Field(..., description="角色 ID")
     role_name: str = Field(..., description="角色名稱")
 
     profile: UserProfileSimple | None = Field(None, description="個人檔案")
     module_access: list[UserModuleAccessSimple] = Field(default=[], description="擁有的模組權限")
-
-
-# ==========================================
-#  [Section 2] System Modules (系統模組管理)
-# ==========================================
 
 
 class SystemModuleCreate(AutoSchema):
@@ -101,19 +88,14 @@ class SystemModuleRead(AutoSchema):
     is_active: bool = Field(..., description="全域啟用狀態")
 
 
-# ==========================================
-#  [Section 3] User Module Access (授權管理)
-# ==========================================
-
-
 class ModuleAccessReview(AutoSchema):
     """[審核請求] 管理員批核使用者的模組申請"""
 
-    # 排除 NONE（前端顯示用，不應出現在審核請求中）
-    status: Literal["active", "rejected", "pending"] = Field(
-        ...,
-        description="審核結果 (active: 通過, rejected: 拒絕)",
-    )
+    status: Literal[
+        ModuleAccessStatus.ACTIVE,
+        ModuleAccessStatus.REJECTED,
+        ModuleAccessStatus.PENDING,
+    ] = Field(..., description="審核結果")
     admin_note: str | None = Field(None, description="管理員備註 (例如拒絕原因)")
 
 
@@ -127,16 +109,10 @@ class UserModuleAccessRead(AutoSchema):
     admin_note: str | None = Field(None, description="管理員審核備註")
     created_at: datetime = Field(..., description="申請時間")
     updated_at: datetime = Field(..., description="最後更新時間")
-
     module_code: str = Field(..., description="模組代碼")
     module_name: str = Field(..., description="模組名稱")
     username: str | None = Field(None, description="申請者帳號")
     email: str = Field(..., description="申請者信箱")
-
-
-# ==========================================
-#  [Section 4] User Role (角色權限管理)
-# ==========================================
 
 
 class UserRoleCreate(AutoSchema):

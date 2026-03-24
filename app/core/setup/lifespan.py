@@ -14,14 +14,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     print_banner()
     logger.info("🚀 System starting up...")
 
-    await check_db_connection()
-    logger.info("✅ Database connection successful!")
-
-    async with AsyncSessionLocal() as session:
-        await init_system_data(session)
-
     try:
+        await check_db_connection()
+        logger.info("✅ Database connection successful!")
+
+        async with AsyncSessionLocal() as session:
+            await init_system_data(session)
+
         yield
+
     finally:
+        logger.info("🛑 System shutting down...")
         await engine.dispose()
         logger.info("👋 Database connection closed.")

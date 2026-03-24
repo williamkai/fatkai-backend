@@ -1,4 +1,3 @@
-# app/repositories/__init__.py
 from .body_metric_log_repo import BodyMetricLogRepository
 from .diet_log_repo import DietLogRepository
 from .email_verification_token_repo import EmailVerificationTokenRepository

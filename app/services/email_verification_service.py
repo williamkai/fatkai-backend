@@ -7,7 +7,7 @@ from typing import Any, Protocol
 
 from app.core.config import settings
 from app.core.constants import RoleName
-from app.core.exceptions.types import AuthenticationError, BusinessError, ConflictError, NotFoundError
+from app.core.exceptions.types import AuthenticationError, BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.core.security import hash_password
 from app.models import User
 from app.repositories import UserRepository, UserRoleRepository
@@ -122,12 +122,13 @@ class EmailVerificationService:
         if not user:
             raise AuthenticationError(message="用戶不存在")
 
-        # 啟用使用者 + 標記 token 已使用
-        user = await self.user_repo.update(user.id, {"is_active": True})
+        updated_user = await self.user_repo.update(user.id, {"is_active": True})
+        if not updated_user:
+            raise DatabaseError(message="啟用帳號失敗")
         await self.token_repo.mark_token_used(token_id=token_record.id, used_at=now)
-        await self.token_repo.revoke_tokens_for_user(user_id=user.id, revoked_at=now)
+        await self.token_repo.revoke_tokens_for_user(user_id=updated_user.id, revoked_at=now)
 
-        return user
+        return updated_user
 
     async def resend_verification(self, email: str) -> dict[str, Any]:
         """

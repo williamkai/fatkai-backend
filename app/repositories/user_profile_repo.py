@@ -24,20 +24,15 @@ class UserProfileRepository(BaseRepository[UserProfile]):
         如果 Profile 存在 -> 更新
         如果 Profile 不存在 -> 新增
         """
-        # 1. 先找找看有沒有
         profile = await self.get_by_user_id(user_id)
 
         if profile:
-            # A. 更新模式
             for key, value in data.items():
                 setattr(profile, key, value)
-            # 物件已在 Session 中，不需要 add
         else:
-            # B. 新增模式
             profile = self.model(user_id=user_id, **data)
             self.db.add(profile)
 
-        # 2. flush 暫存，commit 由 Service 層或 get_db() 管理
         await self._save_to_db()
         await self.db.refresh(profile)
         return profile

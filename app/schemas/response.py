@@ -1,7 +1,4 @@
-# app/schemas/response.py
 from pydantic import BaseModel, Field
-
-# 🔥 使用 Python 3.12+ 的 Type Parameter 語法 (無需 import TypeVar)
 
 
 class ResponseSchema[T](BaseModel):
@@ -23,7 +20,6 @@ class PageData[T](BaseModel):
     """
 
     items: list[T] = Field(..., description="該頁的資料列表")
-
     total: int = Field(..., description="符合條件的總筆數", examples=[100])
     page: int = Field(..., description="當前頁碼", examples=[1])
     per_page: int = Field(..., description="每頁顯示筆數", examples=[20])

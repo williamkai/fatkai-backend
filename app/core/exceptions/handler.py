@@ -11,7 +11,7 @@ from app.core.exceptions.base import AppExceptionError
 from app.schemas.response import ResponseSchema
 
 
-def register_exception_handlers(app: FastAPI):
+def register_exception_handlers(app: FastAPI) -> None:
 
     # 💡 統一回應工廠，減少重複程式碼
     def _make_res(status: int, code: str, msg: str, data: Any = None):

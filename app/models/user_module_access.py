@@ -23,7 +23,6 @@ class UserModuleAccess(Base, TimestampMixin):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, comment="主鍵ID")
-
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
         index=True,
@@ -36,12 +35,11 @@ class UserModuleAccess(Base, TimestampMixin):
         nullable=False,
         comment="模組ID",
     )
-
     status: Mapped[str] = mapped_column(
         String(20),
         default=ModuleAccessStatus.PENDING,
         nullable=False,
-        comment=f"狀態 ({'/'.join(s for s in ModuleAccessStatus if s != ModuleAccessStatus.NONE)})",
+        comment=f"狀態 ({'/'.join(ModuleAccessStatus)})",
     )
     admin_note: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="管理員審核備註")
     expired_at: Mapped[datetime | None] = mapped_column(
@@ -50,7 +48,7 @@ class UserModuleAccess(Base, TimestampMixin):
         comment="授權到期日 (NULL 表示永久有效)",
     )
 
-    user: Mapped[User] = relationship("User", back_populates="module_access", lazy="joined")
+    user: Mapped[User] = relationship("User", back_populates="module_access")
     module: Mapped[SystemModule] = relationship("SystemModule", back_populates="access_records", lazy="joined")
 
     @property

@@ -51,11 +51,9 @@ class BodyMetricRead(AutoSchema):
     id: int = Field(..., description="紀錄 ID")
     user_id: int = Field(..., description="使用者 ID")
     record_date: date = Field(..., description="測量日期")
-
     weight: float = Field(..., description="體重 (kg)")
     height: float | None = Field(None, description="身高 (cm)")
     body_fat: float | None = Field(None, description="體脂率 (%)")
     activity_level: str | None = Field(None, description="活動量等級")
-
     bmr: float | None = Field(None, description="基礎代謝率 (kcal)")
     tdee: float | None = Field(None, description="總熱量消耗 (kcal)")

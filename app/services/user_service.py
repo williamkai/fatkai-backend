@@ -47,7 +47,7 @@ class UserService:
             if not mod.is_active:
                 continue
 
-            status = my_access_map.get(mod.id, ModuleAccessStatus.NONE)
+            status = my_access_map.get(mod.id, "none")
 
             result.append(
                 AvailableModuleRead(code=mod.code, name=mod.name, description=mod.description, current_status=status)

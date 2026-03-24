@@ -2,17 +2,13 @@ from pydantic import EmailStr, Field
 
 from app.schemas.base import AutoSchema
 
-# ==========================================
-#  [Request] 認證請求 (Input)
-# ==========================================
-
 
 class LoginRequest(AutoSchema):
     """
     [登入請求] 用戶端發送帳號密碼進行驗證
     """
 
-    username: str = Field(..., description="使用者帳號 (Username) 或 Email", examples=["fatkai"], min_length=3)
+    username: str = Field(..., description="使用者帳號 (Username)", examples=["fatkai"], min_length=3)
     password: str = Field(..., description="登入密碼", examples=["password123"], min_length=6)
 
 
@@ -26,11 +22,6 @@ class RefreshTokenInput(AutoSchema):
     )
 
 
-# ==========================================
-#  [Response] 認證回傳 (user資料)
-# ==========================================
-
-
 class UserInfo(AutoSchema):
     """
     這裡定義你「登入成功後」想回傳給前端的欄位
@@ -38,15 +29,10 @@ class UserInfo(AutoSchema):
 
     id: int
     user_uuid: str
-    username: str
+    username: str | None = None
     nickname: str | None = None
     role_name: str
     active_modules: list[str] = []
-
-
-# ==========================================
-#  [Response] 認證回傳 (Output)
-# ==========================================
 
 
 class Token(AutoSchema):
@@ -61,11 +47,6 @@ class Token(AutoSchema):
     refresh_token: str = Field(..., description="長效期換發憑證", examples=["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."])
     token_type: str = Field("bearer", description="憑證類型 (固定為 bearer)", examples=["bearer"])
     user: UserInfo = Field(..., description="登入使用者的基本資料")
-
-
-# ==========================================
-#  Email verification (兩階段註冊)
-# ==========================================
 
 
 class VerifyEmailRequest(AutoSchema):

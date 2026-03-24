@@ -1,12 +1,10 @@
-import re
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import DateTime, func
-from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
-# 1. 軟刪除模組 (Soft Delete)
 class SoftDeleteMixin:
     """
     軟刪除 Mixin：只用 deleted_at 作為刪除狀態。
@@ -16,13 +14,13 @@ class SoftDeleteMixin:
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
-        index=True,  # 加索引：幾乎所有查詢都需要過濾 deleted_at IS NULL
+        index=True,
         comment="刪除時間 (NULL 代表未刪除)",
     )
 
     def soft_delete(self) -> None:
         """執行軟刪除"""
-        self.deleted_at = datetime.now(UTC)  # 修正：加入時區
+        self.deleted_at = datetime.now(UTC)
 
     @property
     def is_deleted(self) -> bool:
@@ -30,7 +28,6 @@ class SoftDeleteMixin:
         return self.deleted_at is not None
 
 
-# 2. 時間戳模組
 class TimestampMixin:
     """
     [通用 Mixin] 自動處理建立與更新時間
@@ -53,22 +50,10 @@ class TimestampMixin:
     )
 
 
-# 3. ORM 基底
 class Base(DeclarativeBase):
     """
-    [ORM 基底] 所有 Model 都要繼承它
-
-    自動將 ClassName 轉為 snake_case 的 table name。
-    例如: UserLog -> user_logs
-    若要自定義 Table 名稱，請在子類別定義: __tablename__ = "my_table"
+    [ORM 基底] 所有 Model 都要繼承它。
+    規範：所有繼承此類的子類別均須顯式定義 __tablename__。
     """
 
-    id: Any
-    __name__: str
-
-    @declared_attr
-    @classmethod
-    def __tablename__(cls) -> str:
-        name = cls.__name__
-        name = re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
-        return name + "s"
+    id: Any  # 型別提示：讓 IDE 知道所有 Model 都有 id 欄位，不影響 DB schema

@@ -50,7 +50,6 @@ class ExerciseRead(AutoSchema):
     part: str | None = Field(None, description="訓練部位")
     exercise_type: str | None = Field(None, description="動作類型")
     description: str | None = Field(None, description="動作說明或備註")
-
     is_public: bool = Field(..., description="是否公開至全域動作庫")
     creator_id: int | None = Field(None, description="建立者 ID")
     parent_id: int | None = Field(None, description="來源動作 ID (若此動作是 Fork 來的)")

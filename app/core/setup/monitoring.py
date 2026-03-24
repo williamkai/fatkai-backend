@@ -49,7 +49,7 @@ def init_monitoring() -> None:
                     event_level="ERROR",  # ERROR (含)以上才會成為獨立的 Issue 警報（扣除額度）
                 ),
             ],
-            send_default_pii=True,
+            send_default_pii=False,
             enable_logs=True,
             traces_sample_rate=sample_rate,
             profile_session_sample_rate=sample_rate,

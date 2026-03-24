@@ -6,6 +6,7 @@ import resend
 from loguru import logger
 
 from app.core.config import settings
+from app.core.exceptions.types import EmailSendError
 
 
 class ResendEmailSender:
@@ -46,4 +47,4 @@ class ResendEmailSender:
             logger.info("Resend send_email success to={to}", to=to_email)
         except Exception as e:
             logger.warning("Resend send_email failed: {err}", err=str(e))
-
+            raise EmailSendError() from e
