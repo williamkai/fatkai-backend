@@ -32,7 +32,7 @@ class NoteService:
             await self.file_repo.bind_resources(
                 user_id=user.id,
                 urls=urls,
-                resource_type=ResourceType.NOTE.value,  # 使用 Enum
+                resource_type=ResourceType.NOTE.value,
                 resource_id=note.id,
             )
 
@@ -50,22 +50,34 @@ class NoteService:
         return await self.note_repo.search_notes(
             user_id=user.id,
             keyword=params.keyword,
+            tag=params.tag,
             page=params.page,
             per_page=params.per_page,
         )
 
     async def update_note(self, note_id: int, user: User, obj_in: NoteUpdate) -> Note:
-        await self.get_note_by_id(note_id, user)
+        old_note = await self.get_note_by_id(note_id, user)
 
         update_data = obj_in.model_dump(exclude_unset=True)
         updated_note = await self.note_repo.update(note_id, update_data)
 
         if "content" in update_data:
-            urls = self._extract_image_urls(updated_note.content)
-            if urls:
+            old_urls = set(self._extract_image_urls(old_note.content or ""))
+            new_urls = set(self._extract_image_urls(updated_note.content or ""))
+
+            removed_urls = old_urls - new_urls
+            if removed_urls:
+                await self.file_repo.unbind_resources(
+                    urls=list(removed_urls),
+                    resource_type=ResourceType.NOTE.value,
+                    resource_id=updated_note.id,
+                )
+
+            added_urls = new_urls - old_urls
+            if added_urls:
                 await self.file_repo.bind_resources(
                     user_id=user.id,
-                    urls=urls,
+                    urls=list(added_urls),
                     resource_type=ResourceType.NOTE.value,
                     resource_id=updated_note.id,
                 )
@@ -74,4 +86,13 @@ class NoteService:
 
     async def delete_note(self, note_id: int, user: User) -> bool:
         note = await self.get_note_by_id(note_id, user)
+
+        urls = self._extract_image_urls(note.content or "")
+        if urls:
+            await self.file_repo.unbind_resources(
+                urls=urls,
+                resource_type=ResourceType.NOTE.value,
+                resource_id=note.id,
+            )
+
         return await self.note_repo.delete(note.id)

@@ -91,7 +91,6 @@ class DietLogService:
         if not log:
             raise NotFoundError(message="找不到該飲食紀錄")
 
-        # 使用 user.is_admin 取代魔法字串比對
         if log.user_id != user.id and not user.is_admin:
             raise AccessDeniedError(message="無權修改此紀錄")
 

@@ -43,12 +43,13 @@ class AdminService:
         )
 
     async def update_user_status(self, user_id: int, obj_in: UserUpdateAdmin) -> User:
-        user = await self.user_repo.get_by_id(user_id)
+        update_data = obj_in.model_dump(exclude_unset=True)
+        user = await self.user_repo.update(user_id, update_data)
+
         if not user:
             raise NotFoundError(message="使用者不存在")
 
-        update_data = obj_in.model_dump(exclude_unset=True)
-        return await self.user_repo.update(user_id, update_data)
+        return user
 
     # =========================
     # System Module 管理

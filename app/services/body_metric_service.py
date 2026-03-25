@@ -37,6 +37,12 @@ class BodyMetricService:
 
         return round(bmr, 2), round(bmr * multiplier, 2)
 
+    def _ensure_activity_level_string(self, data: dict) -> dict:
+        """確保 activity_level 為字串格式（DB 存字串值）"""
+        if isinstance(data.get("activity_level"), ActivityLevel):
+            data["activity_level"] = data["activity_level"].value
+        return data
+
     async def _process_metric_data(self, user: User, data: dict, target_date: date) -> dict:
         """[內部共用] 處理數據繼承與 BMR/TDEE 計算"""
         if data.get("height") is None or data.get("activity_level") is None:
@@ -74,9 +80,7 @@ class BodyMetricService:
             raise ConflictError(message="該日期已存在身體數據紀錄，請使用更新功能。")
 
         data = obj_in.model_dump(exclude_unset=True)
-        # ActivityLevel Enum → 字串（DB 存字串值）
-        if isinstance(data.get("activity_level"), ActivityLevel):
-            data["activity_level"] = data["activity_level"].value
+        self._ensure_activity_level_string(data)
         data["user_id"] = user.id
         data["record_date"] = target_date
 
@@ -101,8 +105,7 @@ class BodyMetricService:
             raise AccessDeniedError(message="無權修改此紀錄")
 
         update_data = obj_in.model_dump(exclude_unset=True)
-        if isinstance(update_data.get("activity_level"), ActivityLevel):
-            update_data["activity_level"] = update_data["activity_level"].value
+        self._ensure_activity_level_string(update_data)
 
         if any(k in update_data for k in ("weight", "height", "activity_level")):
             merged_data = {

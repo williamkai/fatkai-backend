@@ -48,7 +48,7 @@ class DietLogRead(AutoSchema):
     id: int = Field(..., description="紀錄 ID")
     food_item_id: int | None = Field(None, description="原始食物 ID (若原始食物被刪除則為 null)")
     record_at: datetime = Field(..., description="紀錄時間點")
-    meal_type: str = Field(..., description="餐別 (breakfast/lunch/dinner/snack)")
+    meal_type: MealType = Field(..., description=f"餐別 ({', '.join(f'{m.value}={m.label}' for m in MealType)})")
     serving_count: float = Field(..., description="攝取份數")
     snapshot_food_name: str = Field(..., description="食物名稱 (快照)")
     snapshot_brand: str | None = Field(None, description="品牌 (快照)")
@@ -62,10 +62,7 @@ class DietLogRead(AutoSchema):
     @computed_field
     def meal_type_label(self) -> str:
         """中文餐別名稱，供前端直接顯示"""
-        try:
-            return MealType(self.meal_type).label
-        except ValueError:
-            return "未知"
+        return self.meal_type.label
 
     @computed_field
     def display_title(self) -> str:

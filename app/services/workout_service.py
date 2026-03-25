@@ -54,15 +54,13 @@ class WorkoutService:
         user: User,
         params: WorkoutSearchParams,
     ) -> dict[str, Any]:
-        # 直接透傳給 Repo
         return await self.session_repo.search_user_sessions(
             user_id=user.id,
-            **params.model_dump(),
-            # 這會自動展開成：
-            # page=params.page,
-            # per_page=params.per_page,
-            # start_date=...,
-            # keyword=...
+            page=params.page,
+            per_page=params.per_page,
+            start_date=params.start_date,
+            end_date=params.end_date,
+            keyword=params.keyword,
         )
 
     async def update_session(self, session_id: int, user: User, obj_in: WorkoutSessionUpdate) -> WorkoutSession:

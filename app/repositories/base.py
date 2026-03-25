@@ -45,10 +45,7 @@ class BaseRepository[ModelType: Base]:
 
     async def get_all(self, skip: int = 0, limit: int = 100) -> Sequence[ModelType]:
         stmt = select(self.model)
-
-        if hasattr(self.model, "deleted_at"):
-            stmt = stmt.where(self.model.deleted_at.is_(None))
-
+        stmt = self._filter_not_deleted(stmt)
         stmt = stmt.offset(skip).limit(limit)
         result = await self.db.execute(stmt)
         return result.scalars().all()

@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Literal
 
 from pydantic import AnyHttpUrl, BaseModel, EmailStr, PostgresDsn, computed_field
@@ -79,6 +80,9 @@ class Settings(BaseSettings):
     FRONTEND_URL: AnyHttpUrl = "http://localhost:3000"
     EMAIL_VERIFICATION_EXPIRE_HOURS: int = 24
     resend: ResendConfig = ResendConfig()
+
+    # --- Upload directory ---
+    UPLOAD_DIR: Path = Path("uploads")
 
     BACKEND_CORS_ORIGINS: list[str] = []
 

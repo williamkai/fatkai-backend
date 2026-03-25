@@ -12,7 +12,7 @@ from app.core.exceptions.types import BusinessError, NotFoundError
 from app.models import FileResource, User
 from app.repositories.file_resource_repo import FileResourceRepository
 
-UPLOAD_DIR = Path("uploads")
+UPLOAD_DIR = settings.UPLOAD_DIR
 
 
 def _ensure_upload_dir() -> None:
@@ -32,11 +32,12 @@ class FileService:
             allowed = ", ".join(sorted(ALLOWED_IMAGE_TYPES))
             raise BusinessError(message=f"僅支援上傳圖片格式 ({allowed})")
 
+        if not file.filename:
+            raise BusinessError(message="無效的檔案，缺少檔案名稱")
+
         ext = os.path.splitext(file.filename)[1]
         unique_filename = f"{uuid.uuid4().hex}{ext}"
         file_path = UPLOAD_DIR / unique_filename
-
-        # 修正：使用 anyio 做非同步檔案寫入，避免 blocking event loop
 
         content = await file.read()
 

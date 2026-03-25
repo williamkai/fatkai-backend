@@ -10,16 +10,13 @@ from app.schemas.food_item_schema import FoodCreate, FoodSearchParams, FoodUpdat
 
 
 class FoodItemService:
-    # 宣告依賴
-    food_item_repo: FoodItemRepository
-
     def __init__(self, food_item_repo: FoodItemRepository):
         self.food_item_repo = food_item_repo
 
     async def search_foods(
         self,
         user: User,
-        params: FoodSearchParams,  # 直接收物件
+        params: FoodSearchParams,
     ) -> dict[str, Any]:
         return await self.food_item_repo.search_foods(
             user_id=user.id,
@@ -37,7 +34,7 @@ class FoodItemService:
         if not food:
             raise NotFoundError(message="找不到該食物項目")
 
-        if not food.is_public and food.creator_id != user.id:
+        if not food.is_public and food.creator_id != user.id and not user.is_admin:
             raise AccessDeniedError(message="您無權查看此私人食物")
 
         return food
@@ -56,10 +53,16 @@ class FoodItemService:
         return await self.food_item_repo.create(data)
 
     async def update_food(self, food_id: int, user: User, obj_in: FoodUpdate) -> FoodItem:
-        """更新食物"""
+        """
+        [公開項目編輯策略 - Wiki 協作模式]
+        公開食物（is_public=True）允許任何登入用戶修改內容，類似 Wiki 協作編輯。
+        修改時記錄 last_editor_id 保留編輯軌跡，但不轉移所有權。
+        刪除權限仍僅限建立者／Admin，防止他人誤刪公共資源。
+        ※ 此為刻意設計，非權限漏洞。
+        """
         food = await self.get_food_by_id(food_id, user)
 
-        if food.creator_id != user.id:
+        if not food.is_public and food.creator_id != user.id and not user.is_admin:
             raise AccessDeniedError(message="您無權修改此食物")
 
         update_data = obj_in.model_dump(exclude_unset=True)
@@ -71,7 +74,7 @@ class FoodItemService:
         """刪除食物"""
         food = await self.get_food_by_id(food_id, user)
 
-        if food.creator_id != user.id:
+        if food.creator_id != user.id and not user.is_admin:
             raise AccessDeniedError(message="您無權刪除此食物")
 
         return await self.food_item_repo.delete(food_id)

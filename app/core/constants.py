@@ -102,6 +102,17 @@ class ActivityLevel(StrEnum):
     ACTIVE = "active"  # 高度，每週 6-7 次
     VERY_ACTIVE = "very_active"  # 極度，高強度訓練或體力勞動
 
+    @property
+    def label(self) -> str:
+        """回傳對應的中文標籤"""
+        return {
+            ActivityLevel.SEDENTARY: "久坐",
+            ActivityLevel.LIGHT: "輕度",
+            ActivityLevel.MODERATE: "中度",
+            ActivityLevel.ACTIVE: "高度",
+            ActivityLevel.VERY_ACTIVE: "極度",
+        }.get(self, "")
+
 
 # 對應 Mifflin-St Jeor 公式的 TDEE 乘數
 ACTIVITY_MULTIPLIERS: dict[ActivityLevel, float] = {

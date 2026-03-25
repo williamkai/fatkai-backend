@@ -47,9 +47,16 @@ class ExerciseService:
         return await self.exercise_repo.create(data)
 
     async def update_exercise(self, exercise_id: int, user: User, obj_in: ExerciseUpdate) -> Exercise:
+        """
+        [公開項目編輯策略 - Wiki 協作模式]
+        公開動作（is_public=True）允許任何登入用戶修改內容，類似 Wiki 協作編輯。
+        修改時記錄 last_editor_id 保留編輯軌跡，但不轉移所有權。
+        刪除權限仍僅限建立者／Admin，防止他人誤刪公共資源。
+        ※ 此為刻意設計，非權限漏洞。
+        """
         exercise = await self.get_exercise_by_id(exercise_id, user)
 
-        if exercise.creator_id != user.id and not user.is_admin:
+        if not exercise.is_public and exercise.creator_id != user.id and not user.is_admin:
             raise AccessDeniedError(message="您無權修改此動作")
 
         update_data = obj_in.model_dump(exclude_unset=True)

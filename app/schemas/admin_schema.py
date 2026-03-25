@@ -43,7 +43,7 @@ class UserModuleAccessSimple(AutoSchema):
 
     module_code: str = Field(..., description="模組代碼")
     module_name: str = Field(..., description="模組名稱")
-    status: str = Field(..., description=f"狀態 ({'/'.join(ModuleAccessStatus)})")
+    status: ModuleAccessStatus = Field(..., description=f"狀態 ({', '.join(s.value for s in ModuleAccessStatus)})")
 
 
 class UserReadAdmin(AutoSchema):
@@ -105,7 +105,7 @@ class UserModuleAccessRead(AutoSchema):
     id: int = Field(..., description="授權紀錄 ID")
     user_id: int = Field(..., description="申請者 ID")
     module_id: int = Field(..., description="對應的模組 ID")
-    status: str = Field(..., description="授權狀態")
+    status: ModuleAccessStatus = Field(..., description=f"授權狀態 ({', '.join(s.value for s in ModuleAccessStatus)})")
     admin_note: str | None = Field(None, description="管理員審核備註")
     created_at: datetime = Field(..., description="申請時間")
     updated_at: datetime = Field(..., description="最後更新時間")

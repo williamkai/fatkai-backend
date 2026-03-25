@@ -30,3 +30,24 @@ class FileResourceRepository(BaseRepository[FileResource]):
         result = await self.db.execute(stmt)
         await self._save_to_db()
         return result.rowcount
+
+    async def unbind_resources(self, urls: list[str], resource_type: str, resource_id: int) -> int:
+        """
+        將指定 URLs 的圖片從資源解綁，恢復為暫存狀態 (resource_id=UNBOUND_RESOURCE_ID)
+        resource_type 保留不清除，與 bind_resources 以 resource_id 判斷綁定狀態一致。
+        """
+        if not urls:
+            return 0
+
+        stmt = (
+            update(self.model)
+            .where(
+                self.model.url.in_(urls),
+                self.model.resource_type == resource_type,
+                self.model.resource_id == resource_id,
+            )
+            .values(resource_id=UNBOUND_RESOURCE_ID)  # 只重置 resource_id
+        )
+        result = await self.db.execute(stmt)
+        await self._save_to_db()
+        return result.rowcount
