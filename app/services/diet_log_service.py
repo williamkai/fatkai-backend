@@ -19,7 +19,7 @@ from app.services.food_item_service import FoodItemService
 
 
 class DietLogService:
-    def __init__(self, db: AsyncSession, diet_log_repo: DietLogRepository, food_item_service: FoodItemService):
+    def __init__(self, db: AsyncSession, diet_log_repo: DietLogRepository, food_item_service: FoodItemService) -> None:
         self._db = db
         self.diet_log_repo = diet_log_repo
         self.food_item_service = food_item_service

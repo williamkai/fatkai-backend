@@ -28,7 +28,7 @@ async def search_sessions(
     service: WorkoutServiceDep,
     current_user: CurrentUser,
     params: WorkoutSearchParams = Depends(),
-):
+) -> PageResponseSchema[WorkoutSessionRead]:
     # 直接傳遞 params 物件
     result = await service.search_sessions(current_user, params)
     return ResponseSchema(data=result)
@@ -41,7 +41,9 @@ async def search_sessions(
     description=workout_doc.CREATE_DESC,
     responses=workout_doc.CREATE_RESPONSES,
 )
-async def create_session(data: WorkoutSessionCreate, service: WorkoutServiceDep, current_user: CurrentUser):
+async def create_session(
+    data: WorkoutSessionCreate, service: WorkoutServiceDep, current_user: CurrentUser
+) -> ResponseSchema[WorkoutSessionRead]:
     session = await service.create_session(current_user, data)
     return ResponseSchema(data=session)
 
@@ -53,7 +55,9 @@ async def create_session(data: WorkoutSessionCreate, service: WorkoutServiceDep,
     description=workout_doc.GET_DESC,
     responses=workout_doc.GET_RESPONSES,
 )
-async def get_session(session_id: int, service: WorkoutServiceDep, current_user: CurrentUser):
+async def get_session(
+    session_id: int, service: WorkoutServiceDep, current_user: CurrentUser
+) -> ResponseSchema[WorkoutSessionRead]:
     session = await service.get_session(session_id, current_user)
     return ResponseSchema(data=session)
 
@@ -67,7 +71,7 @@ async def get_session(session_id: int, service: WorkoutServiceDep, current_user:
 )
 async def update_session(
     session_id: int, data: WorkoutSessionUpdate, service: WorkoutServiceDep, current_user: CurrentUser
-):
+) -> ResponseSchema[WorkoutSessionRead]:
     updated_session = await service.update_session(session_id, current_user, data)
     return ResponseSchema(data=updated_session)
 
@@ -79,6 +83,8 @@ async def update_session(
     description=workout_doc.DELETE_DESC,
     responses=workout_doc.DELETE_RESPONSES,
 )
-async def delete_session(session_id: int, service: WorkoutServiceDep, current_user: CurrentUser):
+async def delete_session(
+    session_id: int, service: WorkoutServiceDep, current_user: CurrentUser
+) -> ResponseSchema[bool]:
     result = await service.delete_session(session_id, current_user)
     return ResponseSchema(data=result)

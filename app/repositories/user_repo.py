@@ -11,7 +11,7 @@ from app.repositories.base import BaseRepository
 
 
 class UserRepository(BaseRepository[User]):
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=User, db=db)
 
     async def get_by_uuid(self, record_uuid: str) -> User | None:

@@ -10,7 +10,7 @@ from app.schemas.food_item_schema import FoodCreate, FoodSearchParams, FoodUpdat
 
 
 class FoodItemService:
-    def __init__(self, food_item_repo: FoodItemRepository):
+    def __init__(self, food_item_repo: FoodItemRepository) -> None:
         self.food_item_repo = food_item_repo
 
     async def search_foods(

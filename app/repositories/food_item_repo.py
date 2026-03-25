@@ -9,7 +9,7 @@ from app.repositories.base import BaseRepository
 
 
 class FoodItemRepository(BaseRepository[FoodItem]):
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=FoodItem, db=db)
 
     def _get_forked_parent_ids(self, user_id: int) -> Select:

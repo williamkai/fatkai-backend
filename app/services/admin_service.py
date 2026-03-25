@@ -24,7 +24,7 @@ class AdminService:
         user_module_access_repo: UserModuleAccessRepository,
         user_repo: UserRepository,
         role_repo: UserRoleRepository,
-    ):
+    ) -> None:
         self.system_module_repo = system_module_repo
         self.user_module_access_repo = user_module_access_repo
         self.user_repo = user_repo

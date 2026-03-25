@@ -11,7 +11,7 @@ from app.schemas.note_schema import NoteCreate, NoteSearchParams, NoteUpdate
 
 
 class NoteService:
-    def __init__(self, note_repo: NoteRepository, file_repo: FileResourceRepository):
+    def __init__(self, note_repo: NoteRepository, file_repo: FileResourceRepository) -> None:
         self.note_repo = note_repo
         self.file_repo = file_repo
 

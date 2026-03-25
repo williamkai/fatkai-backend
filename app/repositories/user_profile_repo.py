@@ -9,7 +9,7 @@ from app.repositories.base import BaseRepository
 
 
 class UserProfileRepository(BaseRepository[UserProfile]):
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=UserProfile, db=db)
 
     async def get_by_user_id(self, user_id: int) -> UserProfile | None:

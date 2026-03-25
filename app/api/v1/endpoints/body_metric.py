@@ -27,7 +27,7 @@ async def search_logs(
     service: BodyMetricServiceDep,
     current_user: CurrentUser,
     params: BodyMetricSearchParams = Depends(),
-):
+) -> PageResponseSchema[BodyMetricRead]:
     result = await service.search_logs(current_user, params)
     return ResponseSchema(data=result)
 
@@ -43,7 +43,7 @@ async def create_log(
     data: BodyMetricCreate,
     service: BodyMetricServiceDep,
     current_user: CurrentUser,
-):
+) -> ResponseSchema[BodyMetricRead]:
     new_log = await service.create_log(current_user, data)
     return ResponseSchema(data=new_log)
 
@@ -60,7 +60,7 @@ async def update_log(
     data: BodyMetricUpdate,
     service: BodyMetricServiceDep,
     current_user: CurrentUser,
-):
+) -> ResponseSchema[BodyMetricRead]:
     updated_log = await service.update_log(log_id, current_user, data)
     return ResponseSchema(data=updated_log)
 
@@ -76,6 +76,6 @@ async def delete_log(
     log_id: int,
     service: BodyMetricServiceDep,
     current_user: CurrentUser,
-):
+) -> ResponseSchema[bool]:
     result = await service.delete_log(log_id, current_user)
     return ResponseSchema(data=result)

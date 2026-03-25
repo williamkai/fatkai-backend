@@ -15,7 +15,7 @@ router = APIRouter()
     description=admin_doc.ROLE_LIST_DESC,
     responses=admin_doc.ROLE_LIST_RESPONSES,
 )
-async def get_roles(service: AdminServiceDep):
+async def get_roles(service: AdminServiceDep) -> ResponseSchema[list[UserRoleRead]]:
     result = await service.get_all_roles()
     return ResponseSchema(data=result)
 
@@ -27,7 +27,7 @@ async def get_roles(service: AdminServiceDep):
     description=admin_doc.ROLE_CREATE_DESC,
     responses=admin_doc.ROLE_CREATE_RESPONSES,
 )
-async def create_role(service: AdminServiceDep, data: UserRoleCreate):
+async def create_role(service: AdminServiceDep, data: UserRoleCreate) -> ResponseSchema[UserRoleRead]:
     result = await service.create_role(data)
     return ResponseSchema(data=result)
 
@@ -39,7 +39,7 @@ async def create_role(service: AdminServiceDep, data: UserRoleCreate):
     description=admin_doc.ROLE_UPDATE_DESC,
     responses=admin_doc.ROLE_UPDATE_RESPONSES,
 )
-async def update_role(service: AdminServiceDep, role_id: int, data: UserRoleUpdate):
+async def update_role(service: AdminServiceDep, role_id: int, data: UserRoleUpdate) -> ResponseSchema[UserRoleRead]:
     result = await service.update_role(role_id, data)
     return ResponseSchema(data=result)
 
@@ -51,6 +51,6 @@ async def update_role(service: AdminServiceDep, role_id: int, data: UserRoleUpda
     description=admin_doc.ROLE_DELETE_DESC,
     responses=admin_doc.ROLE_DELETE_RESPONSES,
 )
-async def delete_role(service: AdminServiceDep, role_id: int):
+async def delete_role(service: AdminServiceDep, role_id: int) -> ResponseSchema[bool]:
     result = await service.delete_role(role_id)
     return ResponseSchema(data=result)

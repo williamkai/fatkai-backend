@@ -25,7 +25,7 @@ router = APIRouter()
     description=user_doc.REGISTER_DESC,
     responses=user_doc.REGISTER_RESPONSES,
 )
-async def register(user_in: UserCreate, service: EmailVerificationServiceDep):
+async def register(user_in: UserCreate, service: EmailVerificationServiceDep) -> ResponseSchema[dict[str, str]]:
     new_user = await service.register_user_with_email_verification(user_in)
     return ResponseSchema(data=new_user)
 
@@ -40,7 +40,7 @@ async def register(user_in: UserCreate, service: EmailVerificationServiceDep):
     description=user_doc.GET_ME_DESC,
     responses=user_doc.GET_ME_RESPONSES,
 )
-async def get_me(service: UserServiceDep, current_user: CurrentUser):
+async def get_me(service: UserServiceDep, current_user: CurrentUser) -> ResponseSchema[UserRead]:
     user = await service.get_me(current_user.id)
     return ResponseSchema(data=user)
 
@@ -52,7 +52,9 @@ async def get_me(service: UserServiceDep, current_user: CurrentUser):
     description=user_doc.UPDATE_ME_DESC,
     responses=user_doc.UPDATE_ME_RESPONSES,
 )
-async def update_me(data: UserProfileUpdate, service: UserServiceDep, current_user: CurrentUser):
+async def update_me(
+    data: UserProfileUpdate, service: UserServiceDep, current_user: CurrentUser
+) -> ResponseSchema[UserRead]:
     updated_user = await service.update_me(current_user, data)
     return ResponseSchema(data=updated_user)
 
@@ -67,7 +69,9 @@ async def update_me(data: UserProfileUpdate, service: UserServiceDep, current_us
     description=user_doc.MODULES_DESC,
     responses=user_doc.MODULES_RESPONSES,
 )
-async def get_my_modules(service: UserServiceDep, current_user: CurrentUser):
+async def get_my_modules(
+    service: UserServiceDep, current_user: CurrentUser
+) -> ResponseSchema[list[AvailableModuleRead]]:
     result = await service.get_available_modules(current_user)
     return ResponseSchema(data=result)
 
@@ -79,6 +83,8 @@ async def get_my_modules(service: UserServiceDep, current_user: CurrentUser):
     description=user_doc.APPLY_DESC,
     responses=user_doc.APPLY_RESPONSES,
 )
-async def apply_module(module_code: str, service: UserServiceDep, current_user: CurrentUser):
+async def apply_module(
+    module_code: str, service: UserServiceDep, current_user: CurrentUser
+) -> ResponseSchema[ModuleApplyResult]:
     result = await service.apply_module(current_user, module_code)
     return ResponseSchema(data=result)

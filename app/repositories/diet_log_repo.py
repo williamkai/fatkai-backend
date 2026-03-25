@@ -9,7 +9,7 @@ from app.repositories.base import BaseRepository
 
 
 class DietLogRepository(BaseRepository[DietLog]):
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=DietLog, db=db)
 
     async def search_logs(  # noqa: PLR0913

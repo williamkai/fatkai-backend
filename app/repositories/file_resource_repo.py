@@ -8,7 +8,7 @@ from app.repositories.base import BaseRepository
 
 
 class FileResourceRepository(BaseRepository[FileResource]):
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=FileResource, db=db)
 
     async def bind_resources(self, user_id: int, urls: list[str], resource_type: str, resource_id: int) -> int:

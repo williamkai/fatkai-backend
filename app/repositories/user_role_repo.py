@@ -6,7 +6,7 @@ from app.repositories.base import BaseRepository
 
 
 class UserRoleRepository(BaseRepository[UserRole]):
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=UserRole, db=db)
 
     async def get_by_name(self, name: str) -> UserRole | None:

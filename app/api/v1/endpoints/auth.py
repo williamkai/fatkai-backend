@@ -25,7 +25,7 @@ router = APIRouter()
     description=auth_doc.LOGIN_DESC,
     responses=auth_doc.LOGIN_RESPONSES,
 )
-async def login(data: LoginRequest, service: AuthServiceDep):
+async def login(data: LoginRequest, service: AuthServiceDep) -> ResponseSchema[Token]:
     token_data = await service.login(data)
     return ResponseSchema(data=token_data)
 
@@ -37,7 +37,7 @@ async def login(data: LoginRequest, service: AuthServiceDep):
     description=auth_doc.REFRESH_DESC,
     responses=auth_doc.REFRESH_RESPONSES,
 )
-async def refresh_token(data: RefreshTokenInput, service: AuthServiceDep):
+async def refresh_token(data: RefreshTokenInput, service: AuthServiceDep) -> ResponseSchema[Token]:
     token_data = await service.refresh_token(data)
     return ResponseSchema(data=token_data)
 
@@ -49,7 +49,7 @@ async def refresh_token(data: RefreshTokenInput, service: AuthServiceDep):
     description=auth_doc.VERIFY_EMAIL_DESC,
     responses=auth_doc.VERIFY_EMAIL_RESPONSES,
 )
-async def verify_email(data: VerifyEmailRequest, service: EmailVerificationServiceDep):
+async def verify_email(data: VerifyEmailRequest, service: EmailVerificationServiceDep) -> ResponseSchema[UserRead]:
     user = await service.verify_email(data.token)
     return ResponseSchema(data=user)
 
@@ -61,6 +61,8 @@ async def verify_email(data: VerifyEmailRequest, service: EmailVerificationServi
     description=auth_doc.RESEND_VERIFICATION_DESC,
     responses=auth_doc.RESEND_VERIFICATION_RESPONSES,
 )
-async def resend_verification(data: ResendVerificationRequest, service: EmailVerificationServiceDep):
+async def resend_verification(
+    data: ResendVerificationRequest, service: EmailVerificationServiceDep
+) -> ResponseSchema[dict[str, str]]:
     result = await service.resend_verification(data.email)
     return ResponseSchema(data=result)

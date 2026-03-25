@@ -10,7 +10,7 @@ from app.schemas.exercise_schema import ExerciseCreate, ExerciseSearchParams, Ex
 
 
 class ExerciseService:
-    def __init__(self, exercise_repo: ExerciseRepository):
+    def __init__(self, exercise_repo: ExerciseRepository) -> None:
         self.exercise_repo = exercise_repo
 
     async def search_exercises(self, user: User, params: ExerciseSearchParams) -> dict[str, Any]:

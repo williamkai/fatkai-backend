@@ -10,7 +10,7 @@ from app.repositories.base import BaseRepository
 
 
 class NoteRepository(BaseRepository[Note]):
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=Note, db=db)
 
     async def search_notes(

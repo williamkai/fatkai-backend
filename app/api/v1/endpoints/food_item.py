@@ -20,7 +20,7 @@ router = APIRouter(dependencies=[Depends(require_module(ModuleCode.FOOD_LIB))])
 )
 async def search_foods(  # noqa: PLR0913
     service: FoodItemServiceDep, current_user: CurrentUser, params: FoodSearchParams = Depends()
-):
+) -> PageResponseSchema[FoodRead]:
     result = await service.search_foods(user=current_user, params=params)
     return ResponseSchema(data=result)
 
@@ -36,7 +36,7 @@ async def create_food(
     service: FoodItemServiceDep,
     current_user: CurrentUser,
     data: FoodCreate,
-):
+) -> ResponseSchema[FoodRead]:
     new_food = await service.create_food(current_user, data)
     return ResponseSchema(data=new_food)
 
@@ -52,7 +52,7 @@ async def get_food(
     food_id: int,
     service: FoodItemServiceDep,
     current_user: CurrentUser,
-):
+) -> ResponseSchema[FoodRead]:
     food = await service.get_food_by_id(food_id, current_user)
     return ResponseSchema(data=food)
 
@@ -69,7 +69,7 @@ async def update_food(
     service: FoodItemServiceDep,
     current_user: CurrentUser,
     data: FoodUpdate,
-):
+) -> ResponseSchema[FoodRead]:
     updated_food = await service.update_food(food_id, current_user, data)
     return ResponseSchema(data=updated_food)
 
@@ -85,6 +85,6 @@ async def delete_food(
     food_id: int,
     service: FoodItemServiceDep,
     current_user: CurrentUser,
-):
+) -> ResponseSchema[bool]:
     result = await service.delete_food(food_id, current_user)
     return ResponseSchema(data=result)

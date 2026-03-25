@@ -19,7 +19,7 @@ class UserService:
         user_profile_repo: UserProfileRepository,
         system_module_repo: SystemModuleRepository,
         user_module_access_repo: UserModuleAccessRepository,
-    ):
+    ) -> None:
         self.user_repo = user_repo
         self.role_repo = role_repo
         self.user_profile_repo = user_profile_repo

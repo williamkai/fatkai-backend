@@ -3,8 +3,8 @@ from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser, DietLogServiceDep
 from app.api.dependencies.permissions import require_module
-from app.core.constants import ModuleCode
 from app.api.v1.docs import diet_log_doc
+from app.core.constants import ModuleCode
 from app.schemas.diet_log_schema import (
     DailySummary,
     DietLogBatchCreate,
@@ -30,7 +30,7 @@ async def search_logs(
     service: DietLogServiceDep,
     current_user: CurrentUser,
     params: DietLogSearchParams = Depends(),
-):
+) -> PageResponseSchema[DietLogRead]:
     result = await service.search_logs(current_user, params)
     return ResponseSchema(data=result)
 
@@ -46,7 +46,7 @@ async def get_daily_summary(
     service: DietLogServiceDep,
     current_user: CurrentUser,
     params: DietLogSummaryParams = Depends(),
-):
+) -> ResponseSchema[DailySummary]:
     summary = await service.get_daily_summary(current_user.id, params)
     return ResponseSchema(data=summary)
 
@@ -58,7 +58,11 @@ async def get_daily_summary(
     description=diet_log_doc.CREATE_DESC,
     responses=diet_log_doc.CREATE_RESPONSES,
 )
-async def create_log(data: DietLogCreate, service: DietLogServiceDep, current_user: CurrentUser):
+async def create_log(
+    data: DietLogCreate,
+    service: DietLogServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[DietLogRead]:
     new_log = await service.create_log(current_user, data)
     return ResponseSchema(data=new_log)
 
@@ -70,7 +74,11 @@ async def create_log(data: DietLogCreate, service: DietLogServiceDep, current_us
     description=diet_log_doc.CREATE_BATCH_DESC,
     responses=diet_log_doc.CREATE_BATCH_RESPONSES,
 )
-async def create_logs_batch(data: DietLogBatchCreate, service: DietLogServiceDep, current_user: CurrentUser):
+async def create_logs_batch(
+    data: DietLogBatchCreate,
+    service: DietLogServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[list[DietLogRead]]:
     new_logs = await service.create_logs_batch(current_user, data.items)
     return ResponseSchema(data=new_logs)
 
@@ -82,7 +90,12 @@ async def create_logs_batch(data: DietLogBatchCreate, service: DietLogServiceDep
     description=diet_log_doc.UPDATE_DESC,  # 👈 新增 description
     responses=diet_log_doc.UPDATE_RESPONSES,
 )
-async def update_log(log_id: int, data: DietLogUpdate, service: DietLogServiceDep, current_user: CurrentUser):
+async def update_log(
+    log_id: int,
+    data: DietLogUpdate,
+    service: DietLogServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[DietLogRead]:
     updated_log = await service.update_log(log_id, current_user, data)
     return ResponseSchema(data=updated_log)
 
@@ -94,6 +107,6 @@ async def update_log(log_id: int, data: DietLogUpdate, service: DietLogServiceDe
     description=diet_log_doc.DELETE_DESC,
     responses=diet_log_doc.DELETE_RESPONSES,
 )
-async def delete_log(log_id: int, service: DietLogServiceDep, current_user: CurrentUser):
+async def delete_log(log_id: int, service: DietLogServiceDep, current_user: CurrentUser) -> ResponseSchema[bool]:
     result = await service.delete_log(log_id, current_user)
     return ResponseSchema(data=result)

@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -18,7 +20,7 @@ def init_middlewares(app: FastAPI) -> None:
         )
 
     @app.middleware("http")
-    async def add_no_cache_header(request: Request, call_next):
+    async def add_no_cache_header(request: Request, call_next: Any) -> Any:
         response = await call_next(request)
         if request.url.path.startswith(settings.API_V1_STR):
             response.headers.update(

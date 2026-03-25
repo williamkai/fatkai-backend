@@ -24,7 +24,7 @@ async def upload_image(
     service: FileServiceDep,
     current_user: CurrentUser,
     data: FileUploadInput = Depends(),
-):
+) -> ResponseSchema[FileUploadResponse]:
     result = await service.upload_file(current_user, data.file, data.resource_type)
     return ResponseSchema(data=result)
 
@@ -35,6 +35,6 @@ async def upload_image(
     description=file_doc.SERVE_DESC,
     responses=file_doc.SERVE_RESPONSES,
 )
-async def serve_file(filename: str, service: FileServiceDep):
+async def serve_file(filename: str, service: FileServiceDep) -> FileResponse:
     file_path = service.get_local_file_path(filename)
     return FileResponse(path=file_path)

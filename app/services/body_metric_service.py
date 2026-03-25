@@ -9,7 +9,7 @@ from app.schemas.body_metric_schema import BodyMetricCreate, BodyMetricSearchPar
 
 
 class BodyMetricService:
-    def __init__(self, metric_repo: BodyMetricLogRepository):
+    def __init__(self, metric_repo: BodyMetricLogRepository) -> None:
         self.metric_repo = metric_repo
 
     def _calculate_age(self, birthday: date) -> int:

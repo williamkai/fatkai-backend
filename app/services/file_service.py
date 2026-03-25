@@ -21,7 +21,7 @@ def _ensure_upload_dir() -> None:
 
 
 class FileService:
-    def __init__(self, file_repo: FileResourceRepository):
+    def __init__(self, file_repo: FileResourceRepository) -> None:
         self.file_repo = file_repo
 
     async def upload_file(self, user: User, file: UploadFile, resource_type: str) -> FileResource:

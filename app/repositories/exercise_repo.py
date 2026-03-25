@@ -8,7 +8,7 @@ from app.repositories.base import BaseRepository
 
 
 class ExerciseRepository(BaseRepository[Exercise]):
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=Exercise, db=db)
 
     def _get_forked_parent_ids(self, user_id: int) -> Select:

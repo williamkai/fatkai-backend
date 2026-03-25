@@ -10,7 +10,7 @@ from app.repositories.base import BaseRepository
 
 
 class EmailVerificationTokenRepository(BaseRepository[EmailVerificationToken]):
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=EmailVerificationToken, db=db)
 
     async def get_by_token_hash(self, token_hash: str) -> EmailVerificationToken | None:

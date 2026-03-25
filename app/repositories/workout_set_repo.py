@@ -6,7 +6,7 @@ from app.repositories.base import BaseRepository
 
 
 class WorkoutSetRepository(BaseRepository[WorkoutSet]):
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=WorkoutSet, db=db)
 
     async def delete_by_session_id(self, session_id: int) -> None:

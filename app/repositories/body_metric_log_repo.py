@@ -10,7 +10,7 @@ from app.repositories.base import BaseRepository
 
 
 class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=BodyMetricLog, db=db)
 
     async def search_logs(

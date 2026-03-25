@@ -11,7 +11,7 @@ from app.repositories.base import BaseRepository
 
 
 class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=WorkoutSession, db=db)
 
     async def get_session_with_details(self, session_id: int, user_id: int) -> WorkoutSession | None:

@@ -14,7 +14,7 @@ class FileUploadInput:
         self,
         file: UploadFile = File(..., description="要上傳的圖片檔案"),
         resource_type: str = Form("note", description="檔案關聯的模組 (例如: note, exercise, food)"),
-    ):
+    ) -> None:
         self.file = file
         self.resource_type = resource_type
 

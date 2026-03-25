@@ -18,7 +18,7 @@ class WorkoutService:
         session_repo: WorkoutSessionRepository,
         set_repo: WorkoutSetRepository,
         exercise_service: ExerciseService,
-    ):
+    ) -> None:
         self._db = db
         self.session_repo = session_repo
         self.set_repo = set_repo

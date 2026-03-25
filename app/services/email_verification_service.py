@@ -28,7 +28,7 @@ class EmailVerificationService:
         role_repo: UserRoleRepository,
         token_repo: EmailVerificationTokenRepository,
         email_sender: VerificationEmailSender,
-    ):
+    ) -> None:
         self.user_repo = user_repo
         self.role_repo = role_repo
         self.token_repo = token_repo

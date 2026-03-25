@@ -8,7 +8,7 @@ from app.services.token_service import TokenService
 
 
 class AuthService:
-    def __init__(self, user_repo: UserRepository, token_service: TokenService):
+    def __init__(self, user_repo: UserRepository, token_service: TokenService) -> None:
         self.user_repo = user_repo
         self.token_service = token_service
 

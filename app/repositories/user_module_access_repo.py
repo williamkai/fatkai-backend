@@ -10,7 +10,7 @@ from app.repositories.base import BaseRepository
 
 
 class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=UserModuleAccess, db=db)
 
     async def get_record(self, user_id: int, module_id: int) -> UserModuleAccess | None:
