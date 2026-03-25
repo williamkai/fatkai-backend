@@ -279,12 +279,15 @@ class TestUpdateLog:
         self,
         service: DietLogService,
         mock_diet_repo: AsyncMock,
+        mock_food_service: AsyncMock,
     ) -> None:
         """修改份數時應依關聯食物重算營養素"""
         food = make_food()
         log = make_log(user_id=1, serving_count=1.0, food_item=food)
         mock_diet_repo.get_by_id.return_value = log
         mock_diet_repo.update.return_value = log
+        # update_log 會改用 get_food_by_id(log.food_item_id) 重新計算
+        mock_food_service.get_food_by_id.return_value = food
 
         await service.update_log(1, make_user(id=1), DietLogUpdate(serving_count=2.0))
 
@@ -295,9 +298,12 @@ class TestUpdateLog:
         self,
         service: DietLogService,
         mock_diet_repo: AsyncMock,
+        mock_food_service: AsyncMock,
     ) -> None:
         """食物已被刪除（food_item=None）時，應按比例縮放"""
         log = make_log(user_id=1, serving_count=1.0, food_item=None)
+        # DB 端「食物被刪除後」會把 diet_logs.food_item_id 變成 NULL
+        log.food_item_id = None
         mock_diet_repo.get_by_id.return_value = log
         mock_diet_repo.update.return_value = log
 

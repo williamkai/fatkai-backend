@@ -34,8 +34,12 @@ help:
 	@echo "🔎 [代碼品質]      make lint           (檢查程式碼語法錯誤)"
 	@echo "                   make quality        (一鍵執行修復、格式化與 Lint)"
 	@echo "-------------------------------------------------------------------"
-	@echo "🧪 [測試]          make test           (載入 .env.test 執行所有測試)"
-	@echo "                   make test-cov       (執行測試並產出覆蓋率報告)"
+	@echo "🧪 [測試]          make test           (執行所有測試)"
+	@echo "                   make test-int       (執行 integration 整合測試)"
+	@echo "                   make test-srv       (執行 services 單元測試)"
+	@echo "                   make test-util      (執行 utility 工具測試)"
+	@echo "                   make test-only f=X  (執行指定檔案，例如 f=tests/services/test_user_service.py)"
+	@echo "                   make test-cov       (執行所有測試並產出覆蓋率報告)"
 	@echo "-------------------------------------------------------------------"
 	@echo "🧹 [清理]          make clean          (清理快取與暫存檔)"
 	@echo "                   make reset-env      (🧨 刪除虛擬環境與 Lock 檔)"
@@ -109,13 +113,29 @@ quality:
 
 # ===== 6. 自動化測試 (Pytest) =====
 test:
-	@echo "🧪 正在載入 $(TEST_ENV_FILE) 並執行測試..."
+	@echo "🧪 正在載入 $(TEST_ENV_FILE) 並執行所有測試..."
 	@$(UV_RUN) bash -c 'set -a; source $(TEST_ENV_FILE); set +a; pytest -v'
 
-test-cov:
-	@echo "📊 正在執行測試並計算覆蓋率..."
-	@$(UV_RUN) bash -c 'set -a; source $(TEST_ENV_FILE); set +a; pytest --cov=app --cov-report=term-missing'
+test-int:
+	@echo "🧪 正在執行整合測試 (integration)..."
+	@$(UV_RUN) bash -c 'set -a; source $(TEST_ENV_FILE); set +a; pytest -v tests/integration'
 
+test-srv:
+	@echo "🧪 正在執行服務層單元測試 (services)..."
+	@$(UV_RUN) bash -c 'set -a; source $(TEST_ENV_FILE); set +a; pytest -v tests/services'
+
+test-util:
+	@echo "🧪 正在執行工具層測試 (utility)..."
+	@$(UV_RUN) bash -c 'set -a; source $(TEST_ENV_FILE); set +a; pytest -v tests/utility'
+
+test-only:
+	@if [ -z "$(f)" ]; then echo "❌ 請提供檔案路徑，例如: make test-only f=tests/services/test_auth_service.py"; exit 1; fi
+	@echo "🧪 正在執行指定測試: $(f)"
+	@$(UV_RUN) bash -c "set -a; source $(TEST_ENV_FILE); set +a; pytest -v $(f)"
+
+test-cov:
+	@echo "📊 正在執行所有測試並計算覆蓋率..."
+	@$(UV_RUN) bash -c 'set -a; source $(TEST_ENV_FILE); set +a; pytest --cov=app --cov-report=term-missing'
 # ===== 7. 清理與維護 =====
 clean:
 	@echo "🧹 正在清理暫存檔案..."

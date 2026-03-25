@@ -61,7 +61,22 @@ class FileService:
 
     def get_local_file_path(self, filename: str) -> Path:
         """取得本地實體檔案路徑 (供下載/讀取 API 使用)"""
-        file_path = UPLOAD_DIR / filename
-        if not file_path.exists():
+        # 防止路徑穿越：禁止任何包含路徑分隔符或 '..' 的輸入
+        # 由於上傳端實際檔名是 uuid + 副檔名，理論上永遠是「單一檔名」而非路徑。
+        normalized = filename.replace("\\", "/")
+        if not normalized or normalized in {".", ".."} or "/" in normalized:
             raise NotFoundError(message="找不到該圖片檔案")
-        return file_path
+
+        candidate_name = normalized.split("/")[-1]
+        candidate_path = UPLOAD_DIR / candidate_name
+
+        # 進一步用 resolve 與 parent 檢查，確保最終落點仍在 upload 目錄內
+        resolved_upload_dir = UPLOAD_DIR.resolve()
+        resolved_candidate = candidate_path.resolve()
+        if resolved_candidate != resolved_upload_dir and resolved_upload_dir not in resolved_candidate.parents:
+            raise NotFoundError(message="找不到該圖片檔案")
+
+        if not candidate_path.exists():
+            raise NotFoundError(message="找不到該圖片檔案")
+
+        return candidate_path

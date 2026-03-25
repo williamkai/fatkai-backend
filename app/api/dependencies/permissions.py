@@ -2,7 +2,7 @@
 from collections.abc import Callable
 
 from app.api.dependencies.auth import CurrentUser
-from app.core.constants import ModuleAccessStatus, ModuleCode, RoleName
+from app.core.constants import ModuleAccessStatus, ModuleCode
 from app.core.exceptions.types import AccessDeniedError
 
 

@@ -151,6 +151,9 @@ class TestUpdateUserStatus:
     ) -> None:
         mock_user_repo.get_by_id.return_value = None
 
+        # AdminService.update_user_status 內是以 update 回傳值判斷是否存在
+        mock_user_repo.update.return_value = None
+
         with pytest.raises(NotFoundError, match="使用者不存在"):
             await service.update_user_status(999, UserUpdateAdmin(is_active=False))
 

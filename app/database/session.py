@@ -32,7 +32,11 @@ async def get_db() -> AsyncGenerator[AsyncSession]:
     """
     每個 Request 共用同一個 Session。
     Request 正常結束 → 統一 commit；發生例外 → 統一 rollback。
-    Repository 只需 flush（暫存），commit 決策權在此處與 Service 層。
+
+    ✅ 本專案的預設策略：以「Request」為交易邊界（transaction boundary）。
+    - Repository：只負責 flush（寫入暫存區），不做 commit。
+    - Service：預設不做 commit/rollback 決策（避免與 get_db() 的 commit/rollback 重疊）。
+      只要 Service 往上拋出例外，本層就會 rollback，確保同一個 request 內的多步驟操作具備原子性。
     """
     async with AsyncSessionLocal() as session:
         try:
@@ -48,7 +52,10 @@ async def get_db() -> AsyncGenerator[AsyncSession]:
 async def save_to_db(session: AsyncSession, instances: Any = None) -> None:
     """
     [Repository 專用工具] 只負責 flush（寫入暫存區），永遠不 commit。
-    commit 的決策權屬於 Service 層（transactional）或 Request 生命週期（get_db）。
+
+    - 在 API request 內：commit/rollback 由 get_db() 統一處理。
+    - 在非 request 流程（例如啟動 bootstrap、背景任務、CLI 腳本）：
+      若需要原子性，請使用 transactional() 明確圈定交易邊界。
     """
     if inst := instances:
         session.add_all(inst) if isinstance(inst, list) else session.add(inst)
@@ -63,10 +70,14 @@ async def save_to_db(session: AsyncSession, instances: Any = None) -> None:
 @asynccontextmanager
 async def transactional(session: AsyncSession) -> AsyncGenerator[AsyncSession]:
     """
-    [Service 層工具] 明確圈定「原子性保護區」，用於跨多個 Repo 的複雜業務操作。
+    [交易工具] 明確圈定「原子性保護區」，用於跨多個 Repo 的複雜業務操作。
 
-    使用情境：當一個 Service 方法內有多個步驟必須「同時成功或同時失敗」時使用。
-    若只是單一 Repo 的簡單操作，直接依賴 get_db() 的 auto-commit 即可，不需要此工具。
+    ✅ 建議使用情境（本專案）：
+    - 非 API request 流程：例如啟動 bootstrap、背景任務、CLI 腳本（沒有 get_db() 代管 commit/rollback）。
+    - 明確需要「這一段」具備 commit/rollback 的唯一決策者。
+
+    ❌ 不建議使用情境：
+    - 已透過 get_db() 注入的 request-scoped session（否則會出現雙重 commit/rollback 決策，交易語意變得難以推理）。
 
     用法範例：
         async with transactional(self.some_repo.db) as session:

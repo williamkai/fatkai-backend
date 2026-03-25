@@ -13,8 +13,17 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=UserModuleAccess, db=db)
 
+    async def get_records_by_user_id(self, user_id: int) -> list[UserModuleAccess]:
+        stmt = select(self.model).where(self.model.user_id == user_id)
+        # API 序列化需要 username/email，確保 user 關聯已 eager load
+        stmt = stmt.options(joinedload(UserModuleAccess.user), joinedload(UserModuleAccess.module))
+        result = await self.db.execute(stmt)
+        return result.scalars().all()
+
     async def get_record(self, user_id: int, module_id: int) -> UserModuleAccess | None:
         stmt = select(self.model).where(self.model.user_id == user_id, self.model.module_id == module_id)
+        # 回傳給 API 序列化時需要 username/email；避免懶載入 user 關聯導致 MissingGreenlet
+        stmt = stmt.options(joinedload(UserModuleAccess.user))
         result = await self.db.execute(stmt)
         return result.scalars().first()
 

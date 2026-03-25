@@ -181,9 +181,11 @@ class TestUpdateExercise:
         mock_repo.update.assert_called_once()
 
     async def test_raises_when_user_is_not_creator(self, service: ExerciseService, mock_repo: AsyncMock) -> None:
-        mock_repo.get_by_id.return_value = make_exercise(creator_id=99, is_public=True)
+        # 公開動作是 wiki 模式：非建立者允許更新；因此這裡用私有動作驗證權限拒絕行為
+        mock_repo.get_by_id.return_value = make_exercise(creator_id=99, is_public=False)
 
-        with pytest.raises(AccessDeniedError, match="您無權修改此動作"):
+        # update_exercise 會先經 get_exercise_by_id 做「查看」權限檢查
+        with pytest.raises(AccessDeniedError, match="您無權查看此私人動作"):
             await service.update_exercise(1, make_user(id=1), ExerciseUpdate(name="新名稱"))
 
 

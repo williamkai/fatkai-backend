@@ -5,7 +5,6 @@ from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.api.dependencies.services import AuthServiceDep
-from app.core.constants import RoleName
 from app.core.exceptions.types import AccessDeniedError
 
 if TYPE_CHECKING:

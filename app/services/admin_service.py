@@ -84,7 +84,7 @@ class AdminService:
         user = await self.user_repo.get_by_id(user_id)
         if not user:
             raise NotFoundError(message="使用者不存在")
-        return user.module_access
+        return await self.user_module_access_repo.get_records_by_user_id(user_id)
 
     async def grant_module_access(self, user_id: int, module_code: str) -> UserModuleAccess:
         module = await self.system_module_repo.get_by_code(module_code)
@@ -98,12 +98,19 @@ class AdminService:
         existing = await self.user_module_access_repo.get_record(user_id, module.id)
         if existing:
             if existing.status != ModuleAccessStatus.ACTIVE:
-                return await self.user_module_access_repo.update(existing.id, {"status": ModuleAccessStatus.ACTIVE})
+                update_result = await self.user_module_access_repo.update(
+                    existing.id,
+                    {"status": ModuleAccessStatus.ACTIVE},
+                )
+                updated = await self.user_module_access_repo.get_record(user_id, module.id)
+                return updated or update_result or existing
             return existing
 
-        return await self.user_module_access_repo.create(
+        create_result = await self.user_module_access_repo.create(
             {"user_id": user_id, "module_id": module.id, "status": ModuleAccessStatus.ACTIVE}
         )
+        created = await self.user_module_access_repo.get_record(user_id, module.id)
+        return created or create_result
 
     async def revoke_module_access(self, user_id: int, module_code: str) -> UserModuleAccess:
         module = await self.system_module_repo.get_by_code(module_code)
@@ -114,10 +121,12 @@ class AdminService:
         if not existing:
             raise NotFoundError(message="該使用者原本就沒有此模組權限")
 
-        return await self.user_module_access_repo.update(
+        update_result = await self.user_module_access_repo.update(
             existing.id,
             {"status": ModuleAccessStatus.REVOKED, "admin_note": "管理員手動撤銷"},
         )
+        updated = await self.user_module_access_repo.get_record(user_id, module.id)
+        return updated or update_result or existing
 
     async def search_access_records(
         self, keyword: str | None, module_code: str | None, status: str | None, page: int, per_page: int

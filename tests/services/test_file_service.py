@@ -206,3 +206,8 @@ class TestGetLocalFilePath:
         """檔案不存在應拋出 NotFoundError"""
         with patch.object(Path, "exists", return_value=False), pytest.raises(NotFoundError, match="找不到該圖片檔案"):
             service.get_local_file_path("nonexistent.jpg")
+
+    def test_raises_when_path_traversal_detected(self, service: FileService) -> None:
+        """包含 '../' 或目錄分隔符的輸入應拒絕"""
+        with pytest.raises(NotFoundError, match="找不到該圖片檔案"):
+            service.get_local_file_path("../secret.jpg")

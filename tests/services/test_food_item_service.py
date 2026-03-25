@@ -223,10 +223,12 @@ class TestUpdateFood:
     ) -> None:
         """非建立者嘗試更新應拋出 AccessDeniedError"""
         user = make_user(id=1)
-        food = make_food(id=1, creator_id=99, is_public=True)
+        # 公開食物是 wiki 模式：非建立者允許更新；因此用私有食物驗證拒絕邏輯
+        food = make_food(id=1, creator_id=99, is_public=False)
         mock_repo.get_by_id.return_value = food
 
-        with pytest.raises(AccessDeniedError, match="您無權修改此食物"):
+        # update_food 會先經 get_food_by_id 做「查看」權限檢查
+        with pytest.raises(AccessDeniedError, match="您無權查看此私人食物"):
             await service.update_food(1, user, FoodUpdate(name="新名稱"))
 
         mock_repo.update.assert_not_called()

@@ -5,7 +5,6 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
-from app.database.session import transactional
 from app.models import DietLog, FoodItem, User
 from app.repositories.diet_log_repo import DietLogRepository
 from app.schemas.diet_log_schema import (
@@ -55,10 +54,9 @@ class DietLogService:
     async def create_logs_batch(self, user: User, obj_in: list[DietLogCreate]) -> list[DietLog]:
         """批量新增飲食紀錄（整批為一個原子操作，任一筆失敗則全部回滾）"""
         created_logs = []
-        async with transactional(self._db):
-            for item in obj_in:
-                log = await self.create_log(user, item)
-                created_logs.append(log)
+        for item in obj_in:
+            log = await self.create_log(user, item)
+            created_logs.append(log)
         return created_logs
 
     async def search_logs(self, user: User, params: DietLogSearchParams) -> dict[str, Any]:
@@ -98,8 +96,11 @@ class DietLogService:
 
         if "serving_count" in update_data and update_data["serving_count"] != log.serving_count:
             new_count = update_data["serving_count"]
-            if log.food_item:
-                nutrients = self._calculate_nutrients(new_count, log.food_item)
+            # 避免存取 log.food_item 觸發 async lazy-load（可能造成 MissingGreenlet）。
+            # 這裡改用 food_item_id 顯式查詢，缺失時回退到按 ratio 缩放既有快照數值。
+            if log.food_item_id is not None:
+                food_item = await self.food_item_service.get_food_by_id(log.food_item_id, user)
+                nutrients = self._calculate_nutrients(new_count, food_item)
                 update_data.update(nutrients)
             else:
                 ratio = new_count / log.serving_count

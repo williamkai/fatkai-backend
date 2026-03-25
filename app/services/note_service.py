@@ -59,10 +59,12 @@ class NoteService:
         old_note = await self.get_note_by_id(note_id, user)
 
         update_data = obj_in.model_dump(exclude_unset=True)
+        # 先把舊內容快照存下來，避免 note_repo.update 造成 old_note 在同一 session 內被同步更新
+        old_content = old_note.content if "content" in update_data else None
         updated_note = await self.note_repo.update(note_id, update_data)
 
         if "content" in update_data:
-            old_urls = set(self._extract_image_urls(old_note.content or ""))
+            old_urls = set(self._extract_image_urls(old_content or ""))
             new_urls = set(self._extract_image_urls(updated_note.content or ""))
 
             removed_urls = old_urls - new_urls

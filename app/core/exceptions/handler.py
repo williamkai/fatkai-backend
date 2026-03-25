@@ -16,7 +16,8 @@ def register_exception_handlers(app: FastAPI) -> None:
     # 💡 統一回應工廠，減少重複程式碼
     def _make_res(status: int, code: str, msg: str, data: Any = None) -> JSONResponse:
         return JSONResponse(
-            status_code=status, content=ResponseSchema(result=False, code=code, message=msg, data=data).model_dump()
+            status_code=status,
+            content=ResponseSchema[Any](result=False, code=code, message=msg, data=data).model_dump(),
         )
 
     @app.exception_handler(AppExceptionError)
