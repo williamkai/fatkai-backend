@@ -1,5 +1,4 @@
 from collections.abc import Sequence
-from typing import Any
 
 from app.core.constants import ModuleAccessStatus, RoleName
 from app.core.exceptions.types import BusinessError, ConflictError, NotFoundError
@@ -8,13 +7,14 @@ from app.repositories import SystemModuleRepository, UserModuleAccessRepository,
 from app.schemas.admin_schema import (
     SystemModuleCreate,
     SystemModuleUpdate,
+    UserModuleAccessRead,
     UserReadAdmin,
     UserRoleCreate,
     UserRoleUpdate,
     UserSearchParams,
     UserUpdateAdmin,
 )
-from app.schemas.response import PageResponseSchema
+from app.schemas.base import PageData, PageResponseSchema
 
 
 class AdminService:
@@ -130,9 +130,17 @@ class AdminService:
 
     async def search_access_records(
         self, keyword: str | None, module_code: str | None, status: str | None, page: int, per_page: int
-    ) -> dict[str, Any]:
-        return await self.user_module_access_repo.search_access_records(
+    ) -> PageData[UserModuleAccessRead]:
+        page_data_models = await self.user_module_access_repo.search_access_records(
             keyword=keyword, module_code=module_code, status=status, page=page, per_page=per_page
+        )
+        view_models = [UserModuleAccessRead.model_validate(m) for m in page_data_models.items]
+        return PageData[UserModuleAccessRead](
+            items=view_models,
+            total=page_data_models.total,
+            page=page_data_models.page,
+            per_page=page_data_models.per_page,
+            total_pages=page_data_models.total_pages,
         )
 
     # =========================

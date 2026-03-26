@@ -12,7 +12,7 @@ from app.schemas.auth_schema import (
     Token,
     VerifyEmailRequest,
 )
-from app.schemas.response import ResponseSchema
+from app.schemas.base import ResponseSchema
 from app.schemas.user_schema import UserRead
 
 router = APIRouter()

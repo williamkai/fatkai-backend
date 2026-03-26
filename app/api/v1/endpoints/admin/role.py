@@ -3,7 +3,7 @@ from fastapi import APIRouter
 from app.api.dependencies import AdminServiceDep
 from app.api.v1.docs import admin_doc
 from app.schemas.admin_schema import UserRoleCreate, UserRoleRead, UserRoleUpdate
-from app.schemas.response import ResponseSchema
+from app.schemas.base import ResponseSchema
 
 router = APIRouter()
 

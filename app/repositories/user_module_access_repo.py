@@ -7,6 +7,7 @@ from sqlalchemy.orm import contains_eager, joinedload
 from app.core.constants import ModuleAccessStatus
 from app.models import SystemModule, User, UserModuleAccess
 from app.repositories.base import BaseRepository
+from app.schemas.base import PageData
 
 
 class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
@@ -63,5 +64,12 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
             desc(self.model.status == ModuleAccessStatus.PENDING),
             desc(self.model.updated_at),
         )
+        raw_pagination = await self.get_with_pagination_query(stmt, page, per_page)
 
-        return await self.get_with_pagination_query(stmt, page, per_page)
+        return PageData[UserModuleAccess](
+            items=raw_pagination["items"],
+            total=raw_pagination["total"],
+            page=raw_pagination["page"],
+            per_page=raw_pagination["per_page"],
+            total_pages=raw_pagination["total_pages"],
+        )

@@ -8,7 +8,7 @@ from loguru import logger
 
 from app.core.config import settings
 from app.core.exceptions.base import AppExceptionError
-from app.schemas.response import ResponseSchema
+from app.schemas.base import ResponseSchema
 
 
 def register_exception_handlers(app: FastAPI) -> None:

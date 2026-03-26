@@ -5,7 +5,7 @@ from app.api.dependencies import AdminServiceDep
 # 引入 doc (如果要用 doc 檔，路徑可能要微調，或直接寫在 decorator)
 from app.api.v1.docs import admin_doc
 from app.schemas.admin_schema import UserReadAdmin, UserSearchParams, UserUpdateAdmin
-from app.schemas.response import PageResponseSchema, ResponseSchema
+from app.schemas.base import PageResponseSchema, ResponseSchema
 
 router = APIRouter()
 

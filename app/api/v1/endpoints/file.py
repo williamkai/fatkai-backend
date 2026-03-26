@@ -7,7 +7,7 @@ from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import file_doc
 from app.core.constants import ModuleCode
 from app.schemas.file_schema import FileUploadInput, FileUploadResponse
-from app.schemas.response import ResponseSchema
+from app.schemas.base import ResponseSchema
 
 router = APIRouter()
 

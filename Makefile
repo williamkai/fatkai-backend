@@ -1,4 +1,4 @@
-.PHONY: help dev db-up db-down db-clean mig-gen mig-up mig-down lint format test test-only test-cov clean
+.PHONY: help run db-up db-down db-clean mig-gen mig-up mig-down lint format test test-only test-cov clean
 
 # ===== 0. 全域變數設定 =====
 ENV_FILE := .env
@@ -10,7 +10,7 @@ COMPOSE_DB := docker compose -f deploy/docker/docker-compose.db.yml --env-file $
 help:
 	@echo "Fatkai API - 高效率開發指令集"
 	@echo "==================================================================="
-	@echo "🚀 [開發]           make dev            (啟動 FastAPI 測試伺服器)"
+	@echo "🚀 [開發]           make run            (啟動 FastAPI 測試伺服器)"
 	@echo "-------------------------------------------------------------------"
 	@echo "🐳 [Docker]        make db-up          (啟動資料庫/Redis 容器)"
 	@echo "                   make db-down        (停止並移除容器)"
@@ -31,7 +31,7 @@ help:
 	@echo "==================================================================="
 
 # ===== 1. 本地開發 =====
-dev:
+run:
 	$(UV_RUN) uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 # ===== 2. Docker 基礎設施管理 =====

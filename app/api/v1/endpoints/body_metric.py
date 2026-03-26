@@ -11,7 +11,7 @@ from app.schemas.body_metric_schema import (
     BodyMetricSearchParams,
     BodyMetricUpdate,
 )
-from app.schemas.response import PageResponseSchema, ResponseSchema
+from app.schemas.base import PageResponseSchema, ResponseSchema
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.BODY_METRIC))])
 

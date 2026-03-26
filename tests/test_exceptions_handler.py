@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 from app.core.exceptions.handler import register_exception_handlers
 from app.core.exceptions.types import AccessDeniedError
-from app.schemas.response import ResponseSchema
+from app.schemas.base import ResponseSchema
 
 
 class InputModel(BaseModel):

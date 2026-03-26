@@ -3,7 +3,7 @@ from fastapi import APIRouter
 
 from app.api.dependencies import CurrentUser, EmailVerificationServiceDep, UserServiceDep
 from app.api.v1.docs import user_doc
-from app.schemas.response import ResponseSchema
+from app.schemas.base import ResponseSchema
 from app.schemas.user_schema import (
     AvailableModuleRead,
     ModuleApplyResult,

@@ -8,7 +8,7 @@ from app.schemas.admin_schema import (
     SystemModuleUpdate,
     UserModuleAccessRead,
 )
-from app.schemas.response import PageResponseSchema, ResponseSchema
+from app.schemas.base import PageResponseSchema, ResponseSchema
 
 router = APIRouter()
 
