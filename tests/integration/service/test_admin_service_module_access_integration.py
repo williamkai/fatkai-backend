@@ -72,7 +72,7 @@ async def _create_system_module(session: AsyncSession, *, code: str, name: str =
 
 
 @pytest.mark.asyncio
-async def test_grant_module_access_creates_new_active_record() -> None:
+async def test_grant_module_access_no_existing_record_creates_active_record() -> None:
     if settings.MODE != "testing":
         pytest.skip("testing MODE only")
 
@@ -96,7 +96,7 @@ async def test_grant_module_access_creates_new_active_record() -> None:
 
 
 @pytest.mark.asyncio
-async def test_grant_module_access_updates_non_active_to_active() -> None:
+async def test_grant_module_access_existing_pending_record_updates_status_to_active() -> None:
     if settings.MODE != "testing":
         pytest.skip("testing MODE only")
 
@@ -126,7 +126,7 @@ async def test_grant_module_access_updates_non_active_to_active() -> None:
 
 
 @pytest.mark.asyncio
-async def test_revoke_module_access_updates_status_and_admin_note() -> None:
+async def test_revoke_module_access_existing_active_record_updates_status_to_revoked_and_sets_admin_note() -> None:
     if settings.MODE != "testing":
         pytest.skip("testing MODE only")
 
@@ -156,7 +156,7 @@ async def test_revoke_module_access_updates_status_and_admin_note() -> None:
 
 
 @pytest.mark.asyncio
-async def test_revoke_module_access_raises_when_access_record_missing() -> None:
+async def test_revoke_module_access_missing_access_record_raises_not_found_error() -> None:
     if settings.MODE != "testing":
         pytest.skip("testing MODE only")
 
@@ -174,7 +174,7 @@ async def test_revoke_module_access_raises_when_access_record_missing() -> None:
 
 
 @pytest.mark.asyncio
-async def test_search_access_records_filters_by_module_code() -> None:
+async def test_search_access_records_module_code_filter_returns_only_matching_records() -> None:
     if settings.MODE != "testing":
         pytest.skip("testing MODE only")
 

@@ -70,7 +70,13 @@ def upgrade() -> None:
         comment="標籤 (JSON 陣列格式)",
         existing_comment='標籤 (JSON 陣列格式，如 ["健身","飲食"])',
         existing_nullable=True,
-        postgresql_using="tags::jsonb",  # ← 這一行是修正
+        postgresql_using="""
+    CASE
+        WHEN tags IS NULL OR tags = '' THEN '[]'::jsonb
+        WHEN tags LIKE '[%' THEN tags::jsonb
+        ELSE to_jsonb(string_to_array(tags, ','))
+    END
+    """,
     )
     op.alter_column(
         "user_module_access",

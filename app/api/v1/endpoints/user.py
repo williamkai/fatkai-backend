@@ -1,10 +1,7 @@
 # app/api/v1/endpoints/user.py
 from fastapi import APIRouter
 
-# 👇 引用整理好的依賴
 from app.api.dependencies import CurrentUser, EmailVerificationServiceDep, UserServiceDep
-
-# 👇 引用整理好的文件
 from app.api.v1.docs import user_doc
 from app.schemas.response import ResponseSchema
 from app.schemas.user_schema import (
