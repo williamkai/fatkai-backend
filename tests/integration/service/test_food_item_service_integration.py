@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.exceptions.types import AccessDeniedError
 from app.database.base import Base
-from app.database.session import AsyncSessionLocal, engine
+from app.database.postgres import AsyncSessionLocal, engine
 from app.models import FoodItem, User, UserProfile, UserRole
 from app.repositories.food_item_repo import FoodItemRepository
 from app.schemas.food_item_schema import FoodCreate, FoodUpdate

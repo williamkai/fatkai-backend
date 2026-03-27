@@ -9,7 +9,7 @@ from app.core.config import settings
 from app.core.constants import ActivityLevel
 from app.core.exceptions.types import AccessDeniedError, ConflictError
 from app.database.base import Base
-from app.database.session import AsyncSessionLocal, engine
+from app.database.postgres import AsyncSessionLocal, engine
 from app.models import User, UserProfile, UserRole
 from app.repositories.body_metric_log_repo import BodyMetricLogRepository
 from app.schemas.body_metric_schema import BodyMetricCreate, BodyMetricUpdate

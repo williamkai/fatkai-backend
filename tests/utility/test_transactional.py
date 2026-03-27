@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.database.session import transactional
+from app.database.postgres import transactional
 
 
 @pytest.mark.asyncio

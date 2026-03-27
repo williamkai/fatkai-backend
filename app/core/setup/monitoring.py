@@ -34,13 +34,13 @@ def init_monitoring() -> None:
     )
 
     # --- 2. Sentry 初始化 ---
-    if settings.sentry.dsn and settings.MODE != "testing":
+    if settings.SENTRY.dsn and settings.MODE != "testing":
         logger.info("📡 Initializing Sentry monitoring...")
 
         sample_rate = 1.0 if is_dev else 0.1
 
         sentry_sdk.init(
-            dsn=settings.sentry.dsn,
+            dsn=settings.SENTRY.dsn,
             environment=settings.MODE,
             integrations=[
                 FastApiIntegration(),

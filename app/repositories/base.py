@@ -1,13 +1,14 @@
 from collections.abc import Sequence
 from math import ceil
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import Select, delete, func, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import exceptions as exc
-from app.database.base import Base
-from app.database.session import save_to_db
+from app.database.base import Base, SoftDeleteMixin
+from app.database.postgres import save_to_db
 
 
 class BaseRepository[ModelType: Base]:
@@ -22,7 +23,8 @@ class BaseRepository[ModelType: Base]:
     def _filter_not_deleted(self, stmt: Select) -> Select:
         """過濾已軟刪除的資料"""
         if hasattr(self.model, "deleted_at"):
-            return stmt.where(self.model.deleted_at.is_(None))
+            model = cast(type[SoftDeleteMixin], self.model)
+            return stmt.where(model.deleted_at.is_(None))
         return stmt
 
     async def refresh(self, instance: ModelType) -> None:
@@ -71,7 +73,7 @@ class BaseRepository[ModelType: Base]:
 
     async def delete(self, record_id: Any) -> bool:
         stmt = delete(self.model).where(self.model.id == record_id)
-        result = await self.db.execute(stmt)
+        result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]
         await self._save_to_db()
         return result.rowcount > 0
 

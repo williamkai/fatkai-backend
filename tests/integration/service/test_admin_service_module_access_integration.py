@@ -8,7 +8,7 @@ from app.core.config import settings
 from app.core.constants import ModuleAccessStatus, RoleName
 from app.core.exceptions.types import NotFoundError
 from app.database.base import Base
-from app.database.session import AsyncSessionLocal, engine
+from app.database.postgres import AsyncSessionLocal, engine
 from app.models import SystemModule, User, UserModuleAccess, UserRole
 from app.repositories.system_module_repo import SystemModuleRepository
 from app.repositories.user_module_access_repo import UserModuleAccessRepository

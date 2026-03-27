@@ -210,7 +210,7 @@ class TestGetCurrentUser:
         expired_token = jwt.encode(
             {"exp": datetime.now(UTC) - timedelta(seconds=1), "sub": str(uuid4()), "type": "access"},
             settings.SECRET_KEY,
-            algorithm=settings.jwt.algorithm,
+            algorithm=settings.JWT.algorithm,
         )
         with pytest.raises(TokenExpiredError):
             await service.get_current_user(expired_token)
@@ -295,7 +295,7 @@ class TestRefreshToken:
         expired_token = jwt.encode(
             {"exp": datetime.now(UTC) - timedelta(seconds=1), "sub": str(uuid4()), "type": "refresh"},
             settings.SECRET_KEY,
-            algorithm=settings.jwt.algorithm,
+            algorithm=settings.JWT.algorithm,
         )
         with pytest.raises(TokenExpiredError, match="請重新登入"):
             await service.refresh_token(RefreshTokenInput(refresh_token=expired_token))

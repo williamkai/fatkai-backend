@@ -9,7 +9,7 @@ from app.core.config import settings
 from app.core.constants import RoleName
 from app.core.exceptions.types import BusinessError, ConflictError
 from app.database.base import Base
-from app.database.session import engine
+from app.database.postgres import engine
 from app.repositories.system_module_repo import SystemModuleRepository
 from app.repositories.user_module_access_repo import UserModuleAccessRepository
 from app.repositories.user_repo import UserRepository
@@ -52,7 +52,7 @@ async def test_admin_create_role_success() -> None:
     await _create_schema()
     try:
         # 用 AsyncSessionLocal 建立 session（保持與其他 integration 測試同策略）
-        from app.database.session import AsyncSessionLocal
+        from app.database.postgres import AsyncSessionLocal
 
         async with AsyncSessionLocal() as session:
             service = _make_admin_service(
@@ -75,7 +75,7 @@ async def test_admin_create_role_conflict_when_name_exists() -> None:
 
     await _create_schema()
     try:
-        from app.database.session import AsyncSessionLocal
+        from app.database.postgres import AsyncSessionLocal
 
         async with AsyncSessionLocal() as session:
             # 先建立既有角色
@@ -108,7 +108,7 @@ async def test_admin_update_role_success() -> None:
 
     await _create_schema()
     try:
-        from app.database.session import AsyncSessionLocal
+        from app.database.postgres import AsyncSessionLocal
 
         async with AsyncSessionLocal() as session:
             role_repo = UserRoleRepository(session)
@@ -141,7 +141,7 @@ async def test_admin_update_role_admin_cannot_remove_all_permission() -> None:
 
     await _create_schema()
     try:
-        from app.database.session import AsyncSessionLocal
+        from app.database.postgres import AsyncSessionLocal
 
         async with AsyncSessionLocal() as session:
             role_repo = UserRoleRepository(session)
@@ -173,7 +173,7 @@ async def test_admin_update_role_admin_all_permission_allowed() -> None:
 
     await _create_schema()
     try:
-        from app.database.session import AsyncSessionLocal
+        from app.database.postgres import AsyncSessionLocal
 
         async with AsyncSessionLocal() as session:
             role_repo = UserRoleRepository(session)
@@ -208,7 +208,7 @@ async def test_admin_delete_role_success_and_delete_from_db() -> None:
 
     await _create_schema()
     try:
-        from app.database.session import AsyncSessionLocal
+        from app.database.postgres import AsyncSessionLocal
 
         async with AsyncSessionLocal() as session:
             role_repo = UserRoleRepository(session)
@@ -240,7 +240,7 @@ async def test_admin_delete_role_admin_forbidden() -> None:
 
     await _create_schema()
     try:
-        from app.database.session import AsyncSessionLocal
+        from app.database.postgres import AsyncSessionLocal
 
         async with AsyncSessionLocal() as session:
             role_repo = UserRoleRepository(session)
@@ -272,7 +272,7 @@ async def test_admin_delete_role_default_role_forbidden() -> None:
 
     await _create_schema()
     try:
-        from app.database.session import AsyncSessionLocal
+        from app.database.postgres import AsyncSessionLocal
 
         async with AsyncSessionLocal() as session:
             role_repo = UserRoleRepository(session)

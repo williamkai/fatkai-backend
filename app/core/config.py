@@ -1,14 +1,14 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AnyHttpUrl, BaseModel, EmailStr, PostgresDsn, computed_field
+from pydantic import AnyHttpUrl, BaseModel, EmailStr, Field, PostgresDsn, computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class ServerConfig(BaseModel):
     host: str = "0.0.0.0"
     port: int = 8000
-    base_url: AnyHttpUrl = "http://localhost:8000"
+    base_url: AnyHttpUrl = AnyHttpUrl("http://localhost:8000")
 
 
 class PostgresConfig(BaseModel):
@@ -33,13 +33,27 @@ class PostgresConfig(BaseModel):
         )
 
 
+class RedisConfig(BaseModel):
+    host: str
+    port: int
+    password: str | None = None
+    db: int = 0
+
+    @computed_field
+    @property
+    def url(self) -> str:
+        auth = f":{self.password}@" if self.password else ""
+        return f"redis://{auth}{self.host}:{self.port}/{self.db}"
+
+
 class DatabaseConfig(BaseModel):
     postgres: PostgresConfig
+    redis: RedisConfig
 
 
 class AdminConfig(BaseModel):
     username: str
-    email: EmailStr = "admin@example.com"
+    email: EmailStr
     password: str
 
 
@@ -64,26 +78,29 @@ class ResendConfig(BaseModel):
 
 
 class Settings(BaseSettings):
+    # --- 基本設定 ---
     PROJECT_NAME: str = "Fatkai FastAPI"
     VERSION: str = "0.1.0"
     MODE: Literal["development", "testing", "production"] = "development"
     API_V1_STR: str = "/v1"
-    SECRET_KEY: str
 
-    server: ServerConfig
-    database: DatabaseConfig
-    project: ProjectConfig
-    sentry: SentryConfig = SentryConfig()
-    jwt: JwtConfig
+    # --- 必填（需在 .env 設定）---
+    SECRET_KEY: str = Field(..., min_length=32)
+    DATABASE: DatabaseConfig
+    PROJECT: ProjectConfig
 
-    # --- Email verification ---
-    FRONTEND_URL: AnyHttpUrl = "http://localhost:3000"
+    # --- 選填（有預設值）---
+    SERVER: ServerConfig = ServerConfig()
+    JWT: JwtConfig = JwtConfig()
+    SENTRY: SentryConfig = SentryConfig()
+    RESEND: ResendConfig = ResendConfig()
+
+    # --- Email 驗證 ---
+    FRONTEND_URL: AnyHttpUrl = AnyHttpUrl("http://localhost:3000")
     EMAIL_VERIFICATION_EXPIRE_HOURS: int = 24
-    resend: ResendConfig = ResendConfig()
 
-    # --- Upload directory ---
+    # --- 其他 ---
     UPLOAD_DIR: Path = Path("uploads")
-
     BACKEND_CORS_ORIGINS: list[str] = []
 
     model_config = SettingsConfigDict(
@@ -95,4 +112,4 @@ class Settings(BaseSettings):
     )
 
 
-settings = Settings()
+settings = Settings()  # pyright: ignore[reportCallIssue]

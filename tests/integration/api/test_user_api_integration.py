@@ -7,12 +7,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.api.dependencies.services import get_email_sender
+from app.api.dependencies.services import ResendEmailSender
 from app.core.config import settings
 from app.core.factory import create_app
 from app.core.security import hash_password
 from app.database.base import Base
-from app.database.session import AsyncSessionLocal, engine
+from app.database.postgres import AsyncSessionLocal, engine
 from app.models import SystemModule
 from app.repositories.user_repo import UserRepository
 from app.repositories.user_role_repo import UserRoleRepository
@@ -72,13 +72,13 @@ async def _seed_roles_admin_user_and_food_lib_module(
         user_repo = UserRepository(session)
 
         # admin user
-        admin_email = settings.project.init_admin.email
+        admin_email = settings.PROJECT.init_admin.email
         if not await user_repo.get_by_email(admin_email):
             await user_repo.create(
                 {
-                    "username": settings.project.init_admin.username,
+                    "username": settings.PROJECT.init_admin.username,
                     "email": admin_email,
-                    "password_hash": hash_password(settings.project.init_admin.password),
+                    "password_hash": hash_password(settings.PROJECT.init_admin.password),
                     "is_active": True,
                     "role_id": admin_role.id,
                 }
@@ -131,7 +131,7 @@ def _login(client: TestClient, *, username: str, password: str) -> str:
 
 
 def _override_email_sender_if_needed(app) -> None:
-    app.dependency_overrides[get_email_sender] = lambda: None
+    app.dependency_overrides[ResendEmailSender] = lambda: None
 
 
 def _get_user_modules(client: TestClient, headers: dict[str, str]) -> list[dict[str, str]]:
@@ -247,8 +247,8 @@ def test_user_apply_food_lib_and_admin_grant_flow_http() -> None:
             # 3) admin grant -> active
             admin_token = _login(
                 client,
-                username=settings.project.init_admin.username,
-                password=settings.project.init_admin.password,
+                username=settings.PROJECT.init_admin.username,
+                password=settings.PROJECT.init_admin.password,
             )
             admin_headers = _auth_headers(admin_token)
             _grant_food_lib_to_user(client, admin_headers=admin_headers, user_id=user_id)

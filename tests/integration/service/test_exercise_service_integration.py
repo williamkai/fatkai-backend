@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.exceptions.types import AccessDeniedError
 from app.database.base import Base
-from app.database.session import AsyncSessionLocal, engine
+from app.database.postgres import AsyncSessionLocal, engine
 from app.models import Exercise, User, UserProfile, UserRole, WorkoutSession, WorkoutSet
 from app.repositories.exercise_repo import ExerciseRepository
 from app.schemas.exercise_schema import ExerciseCreate, ExerciseUpdate

@@ -15,8 +15,8 @@ class ResendEmailSender:
     """
 
     async def send_verification_email(self, to_email: str, verify_link: str) -> None:
-        api_key = settings.resend.api_key
-        from_email = settings.resend.from_email
+        api_key = settings.RESEND.api_key
+        from_email = settings.RESEND.from_email
 
         if not api_key or not from_email:
             logger.info(

@@ -8,7 +8,7 @@ from app.core.config import settings
 from app.core.constants import UNBOUND_RESOURCE_ID, ResourceType
 from app.core.exceptions.types import AccessDeniedError
 from app.database.base import Base
-from app.database.session import AsyncSessionLocal, engine
+from app.database.postgres import AsyncSessionLocal, engine
 from app.models import FileResource, Note, User, UserRole
 from app.repositories.file_resource_repo import FileResourceRepository
 from app.repositories.note_repo import NoteRepository

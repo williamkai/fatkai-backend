@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.exceptions.types import NotFoundError
 from app.database.base import Base
-from app.database.session import AsyncSessionLocal, engine
+from app.database.postgres import AsyncSessionLocal, engine
 from app.models import Exercise, User, UserRole, WorkoutSession, WorkoutSet
 from app.repositories.exercise_repo import ExerciseRepository
 from app.repositories.workout_session_repo import WorkoutSessionRepository

@@ -63,7 +63,7 @@ class TestCreateAccessToken:
         payload = jwt.decode(token, options={"verify_signature": False})
         exp = datetime.fromtimestamp(payload["exp"], tz=UTC)
 
-        expected_delta = timedelta(minutes=settings.jwt.access_token_expire_minutes)
+        expected_delta = timedelta(minutes=settings.JWT.access_token_expire_minutes)
         assert before + expected_delta <= exp <= after + expected_delta + timedelta(seconds=2)
 
 
@@ -94,7 +94,7 @@ class TestCreateRefreshToken:
         payload = jwt.decode(token, options={"verify_signature": False})
         exp = datetime.fromtimestamp(payload["exp"], tz=UTC)
 
-        expected_delta = timedelta(days=settings.jwt.refresh_token_expire_days)
+        expected_delta = timedelta(days=settings.JWT.refresh_token_expire_days)
         assert before + expected_delta <= exp <= after + expected_delta + timedelta(seconds=2)
 
     def test_refresh_token_expires_later_than_access_token(self, service: TokenService, user_uuid: str) -> None:
@@ -127,7 +127,7 @@ class TestDecodeToken:
         expired = jwt.encode(
             {"exp": datetime.now(UTC) - timedelta(seconds=1), "sub": user_uuid, "type": "access"},
             settings.SECRET_KEY,
-            algorithm=settings.jwt.algorithm,
+            algorithm=settings.JWT.algorithm,
         )
         with pytest.raises(TokenExpiredError, match="憑證已過期"):
             service.decode_token(expired)
@@ -148,7 +148,7 @@ class TestDecodeToken:
         token = jwt.encode(
             {"exp": datetime.now(UTC) + timedelta(minutes=30), "type": "access"},
             settings.SECRET_KEY,
-            algorithm=settings.jwt.algorithm,
+            algorithm=settings.JWT.algorithm,
         )
         with pytest.raises(AuthenticationError, match="缺少用戶標識"):
             service.decode_token(token)
@@ -176,7 +176,7 @@ class TestVerifyRefreshToken:
         expired = jwt.encode(
             {"exp": datetime.now(UTC) - timedelta(seconds=1), "sub": user_uuid, "type": "refresh"},
             settings.SECRET_KEY,
-            algorithm=settings.jwt.algorithm,
+            algorithm=settings.JWT.algorithm,
         )
         with pytest.raises(TokenExpiredError, match="請重新登入"):
             service.verify_refresh_token(expired)

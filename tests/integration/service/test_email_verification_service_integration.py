@@ -11,7 +11,7 @@ from app.core.config import settings
 from app.core.constants import RoleName
 from app.core.exceptions.types import BusinessError
 from app.database.base import Base
-from app.database.session import AsyncSessionLocal, engine
+from app.database.postgres import AsyncSessionLocal, engine
 from app.models import User
 from app.repositories.email_verification_token_repo import EmailVerificationTokenRepository
 from app.repositories.user_repo import UserRepository

@@ -7,7 +7,7 @@ import pytest
 
 from app.core.config import settings
 from app.core.exceptions.types import NotFoundError
-from app.database.session import AsyncSessionLocal
+from app.database.postgres import AsyncSessionLocal
 from app.repositories.file_resource_repo import FileResourceRepository
 from app.services.file_service import FileService
 

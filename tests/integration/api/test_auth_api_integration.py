@@ -6,11 +6,11 @@ from dataclasses import dataclass
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.dependencies.services import get_email_sender
+from app.api.dependencies.services import ResendEmailSender
 from app.core.config import settings
 from app.core.factory import create_app
 from app.database.base import Base
-from app.database.session import engine
+from app.database.postgres import engine
 
 
 @dataclass
@@ -57,7 +57,7 @@ def test_register_verify_login_refresh_flow_success() -> None:
 
     fake_sender = FakeEmailSender()
     app = create_app()
-    app.dependency_overrides[get_email_sender] = lambda: fake_sender
+    app.dependency_overrides[ResendEmailSender] = lambda: fake_sender
     asyncio.run(_create_schema())
     try:
         with TestClient(app) as client:
@@ -116,7 +116,7 @@ def test_resend_revokes_old_token_and_old_verify_fails() -> None:
 
     fake_sender = FakeEmailSender()
     app = create_app()
-    app.dependency_overrides[get_email_sender] = lambda: fake_sender
+    app.dependency_overrides[ResendEmailSender] = lambda: fake_sender
     asyncio.run(_create_schema())
     try:
         with TestClient(app) as client:

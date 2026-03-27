@@ -26,7 +26,7 @@ async def get_current_superuser(
     current_user: CurrentUser,
 ) -> User:
     """驗證是否為超級管理員"""
-    if not current_user.is_admin:  # ← 直接用 is_admin
+    if not current_user.is_admin:
         raise AccessDeniedError(message="權限不足：需要管理員權限")
     return current_user
 

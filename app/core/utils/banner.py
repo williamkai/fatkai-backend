@@ -38,12 +38,12 @@ def print_banner() -> None:
     ░███     ░███ ░██░██ ░██ ░██ ░█████░██ ░██   ░██   ░██
      """
 
-    display_host = "127.0.0.1" if settings.server.host == "0.0.0.0" else settings.server.host  # noqa: S104
+    display_host = "127.0.0.1" if settings.SERVER.host == "0.0.0.0" else settings.SERVER.host  # noqa: S104
 
     if settings.MODE == "development":
         docs_text = f"""
-    📡 Docs     : http://{display_host}:{settings.server.port}/docs
-    📡 Redoc    : http://{display_host}:{settings.server.port}/redoc"""
+    📡 Docs     : http://{display_host}:{settings.SERVER.port}/docs
+    📡 Redoc    : http://{display_host}:{settings.SERVER.port}/redoc"""
     else:
         docs_text = f"""
     📡 Docs     : {c_yellow}Disabled in {settings.MODE} mode{c_reset}"""

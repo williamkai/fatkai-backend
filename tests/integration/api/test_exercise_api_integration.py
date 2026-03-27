@@ -6,12 +6,12 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.dependencies.services import get_email_sender
+from app.api.dependencies.services import ResendEmailSender
 from app.core.config import settings
 from app.core.factory import create_app
 from app.core.security import hash_password
 from app.database.base import Base
-from app.database.session import AsyncSessionLocal, engine
+from app.database.postgres import AsyncSessionLocal, engine
 from app.models import SystemModule, UserModuleAccess
 from app.repositories.user_repo import UserRepository
 from app.repositories.user_role_repo import UserRoleRepository
@@ -135,7 +135,7 @@ async def _seed_exercise_lib_users() -> dict[str, object]:
 
 
 def _override_email_sender_if_needed(app) -> None:
-    app.dependency_overrides[get_email_sender] = lambda: None
+    app.dependency_overrides[ResendEmailSender] = lambda: None
 
 
 def _login(client: TestClient, *, username: str, password: str) -> str:
@@ -310,4 +310,3 @@ def test_exercises_crud_permissions_and_conflict_http_flow() -> None:
             _assert_get_not_found(client, creator_headers, exercise_id)
     finally:
         asyncio.run(_drop_schema())
-

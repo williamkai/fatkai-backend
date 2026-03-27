@@ -7,7 +7,7 @@ from app.core import exceptions as exc
 from app.core.config import settings
 from app.core.constants import RoleName
 from app.core.security import hash_password
-from app.database.session import transactional
+from app.database.postgres import transactional
 from app.repositories.user_repo import UserRepository
 from app.repositories.user_role_repo import UserRoleRepository
 
@@ -52,7 +52,7 @@ async def _init_superuser(session: AsyncSession) -> None:
     user_repo = UserRepository(session)
     role_repo = UserRoleRepository(session)
 
-    admin_email = settings.project.init_admin.email
+    admin_email = settings.PROJECT.init_admin.email
     if await user_repo.get_by_email(admin_email):
         return
 
@@ -63,9 +63,9 @@ async def _init_superuser(session: AsyncSession) -> None:
     logger.info(f"   ↳ Buffering Superuser: {admin_email}")
     await user_repo.create(
         {
-            "username": settings.project.init_admin.username,
+            "username": settings.PROJECT.init_admin.username,
             "email": admin_email,
-            "password_hash": hash_password(settings.project.init_admin.password),
+            "password_hash": hash_password(settings.PROJECT.init_admin.password),
             "is_active": True,
             "role_id": admin_role.id,
         },

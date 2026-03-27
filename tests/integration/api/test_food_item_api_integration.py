@@ -7,12 +7,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.api.dependencies.services import get_email_sender
+from app.api.dependencies.services import ResendEmailSender
 from app.core.config import settings
 from app.core.factory import create_app
 from app.core.security import hash_password
 from app.database.base import Base
-from app.database.session import AsyncSessionLocal, engine
+from app.database.postgres import AsyncSessionLocal, engine
 from app.models import SystemModule, User, UserModuleAccess
 from app.repositories.user_repo import UserRepository
 from app.repositories.user_role_repo import UserRoleRepository
@@ -151,7 +151,7 @@ async def _seed_food_lib_users() -> dict[str, object]:
 
 
 def _override_email_sender_if_needed(app) -> None:
-    app.dependency_overrides[get_email_sender] = lambda: None
+    app.dependency_overrides[ResendEmailSender] = lambda: None
 
 
 def _login(client: TestClient, *, username: str, password: str) -> str:

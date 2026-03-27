@@ -6,15 +6,17 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.dependencies.services import get_email_sender
 from app.core.config import settings
 from app.core.factory import create_app
 from app.core.security import hash_password
 from app.database.base import Base
-from app.database.session import AsyncSessionLocal, engine
+from app.database.postgres import AsyncSessionLocal, engine
 from app.models import SystemModule, UserModuleAccess
 from app.repositories.user_repo import UserRepository
 from app.repositories.user_role_repo import UserRoleRepository
+from app.services import (
+    TokenService,
+)
 
 
 def _auth_headers(access_token: str) -> dict[str, str]:
@@ -82,14 +84,14 @@ async def _seed_roles_and_admin() -> None:
             )
 
         user_repo = UserRepository(session)
-        admin_email = settings.project.init_admin.email
+        admin_email = settings.PROJECT.init_admin.email
         admin_exists = await user_repo.get_by_email(admin_email)
         if not admin_exists:
             await user_repo.create(
                 {
-                    "username": settings.project.init_admin.username,
+                    "username": settings.PROJECT.init_admin.username,
                     "email": admin_email,
-                    "password_hash": hash_password(settings.project.init_admin.password),
+                    "password_hash": hash_password(settings.PROJECT.init_admin.password),
                     "is_active": True,
                     "role_id": admin_role.id,
                 }
@@ -159,7 +161,7 @@ async def _prepare_admin_db_and_user_with_module_accesses(
 def _login_as_admin(client: TestClient) -> str:
     login_resp = client.post(
         f"{settings.API_V1_STR}/auth/login",
-        json={"username": settings.project.init_admin.username, "password": settings.project.init_admin.password},
+        json={"username": settings.PROJECT.init_admin.username, "password": settings.PROJECT.init_admin.password},
     )
     assert login_resp.status_code == 200
     payload = login_resp.json()
@@ -170,7 +172,7 @@ def _login_as_admin(client: TestClient) -> str:
 def _override_email_sender_if_needed(app) -> None:
     # 管理端不需要寄信，但為了避免 lifespan 或其他端點意外觸發外部寄信依賴
     # 仍保持依賴可控。
-    app.dependency_overrides[get_email_sender] = lambda: None
+    app.dependency_overrides[TokenService] = lambda: None
 
 
 def _create_module_from_api(client: TestClient, auth_headers: dict[str, str], *, code: str, name: str) -> int:
