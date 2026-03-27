@@ -9,7 +9,6 @@ from app.database.postgres import get_db
 from app.repositories import (
     BodyMetricLogRepository,
     DietLogRepository,
-    EmailVerificationTokenRepository,
     ExerciseRepository,
     FileResourceRepository,
     FoodItemRepository,
@@ -38,7 +37,6 @@ __all__ = [
     "FileResourceRepoDep",
     "NoteRepoDep",
     "BodyMetricRepoDep",
-    "EmailVerificationTokenRepoDep",
 ]
 
 
@@ -68,6 +66,3 @@ WorkoutSetRepoDep = Annotated[WorkoutSetRepository, Depends(get_repo(WorkoutSetR
 FileResourceRepoDep = Annotated[FileResourceRepository, Depends(get_repo(FileResourceRepository))]
 NoteRepoDep = Annotated[NoteRepository, Depends(get_repo(NoteRepository))]
 BodyMetricRepoDep = Annotated[BodyMetricLogRepository, Depends(get_repo(BodyMetricLogRepository))]
-EmailVerificationTokenRepoDep = Annotated[
-    EmailVerificationTokenRepository, Depends(get_repo(EmailVerificationTokenRepository))
-]

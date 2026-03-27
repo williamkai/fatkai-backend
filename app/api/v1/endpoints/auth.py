@@ -13,7 +13,6 @@ from app.schemas.auth_schema import (
     VerifyEmailRequest,
 )
 from app.schemas.base import ResponseSchema
-from app.schemas.user_schema import UserRead
 
 router = APIRouter()
 
@@ -44,14 +43,16 @@ async def refresh_token(data: RefreshTokenInput, service: AuthServiceDep) -> Res
 
 @router.post(
     "/verify-email",
-    response_model=ResponseSchema[UserRead],
+    response_model=ResponseSchema[dict[str, str]],
     summary=auth_doc.VERIFY_EMAIL_SUMMARY,
     description=auth_doc.VERIFY_EMAIL_DESC,
     responses=auth_doc.VERIFY_EMAIL_RESPONSES,
 )
-async def verify_email(data: VerifyEmailRequest, service: EmailVerificationServiceDep) -> ResponseSchema[UserRead]:
-    user = await service.verify_email(data.token)
-    return ResponseSchema(data=user)
+async def verify_email(
+    data: VerifyEmailRequest, service: EmailVerificationServiceDep
+) -> ResponseSchema[dict[str, str]]:
+    result = await service.verify_email(data.token)
+    return ResponseSchema(data=result)
 
 
 @router.post(

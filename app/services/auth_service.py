@@ -1,83 +1,112 @@
 # app/services/auth_service.py
-from app.core.exceptions.types import AuthenticationError
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from redis.asyncio import Redis
+
+from app.core.constants import RoleName
+from app.core.exceptions.types import AuthenticationError, TokenExpiredError
 from app.core.security import verify_password
-from app.models import User
 from app.repositories import UserRepository
-from app.schemas.auth_schema import LoginRequest, RefreshTokenInput, Token
+from app.schemas.auth_schema import LoginRequest, RefreshTokenInput, Token, UserInfo
 from app.services.token_service import TokenService
+
+# Redis key
+_BLACKLIST_PREFIX = "token_blacklist:"
+
+
+@dataclass
+class TokenUser:
+    """
+    從 JWT 解析出來的輕量使用者物件。
+    取代 ORM User，避免每次請求都查 DB。
+    """
+
+    user_uuid: str
+    role_name: str
+    active_modules: list[str] = field(default_factory=list)
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role_name == RoleName.ADMIN
 
 
 class AuthService:
-    def __init__(self, user_repo: UserRepository, token_service: TokenService) -> None:
+    def __init__(self, user_repo: UserRepository, token_service: TokenService, redis: Redis) -> None:
         self.user_repo = user_repo
         self.token_service = token_service
+        self.redis = redis
 
     async def login(self, data: LoginRequest) -> Token:
-        """
-        使用者登入邏輯
-        """
-        # 1. 尋找使用者 (IO -> async)
         user = await self.user_repo.get_by_username(data.username)
 
-        # 2. 驗證密碼與存在性 (CPU -> sync)
-        # 注意：利用 Python 的短路特性，若 user 為 None，後面不會執行，安全且高效
         if not user or not user.password_hash or not verify_password(data.password, user.password_hash):
             raise AuthenticationError(message="帳號或密碼錯誤")
 
-        # 3. 檢查帳號狀態
         if not user.is_active:
             raise AuthenticationError(message="帳號已被停用")
 
-        # 4. 發放 Token (提取 uuid 變數，讓下面整齊一點)
-        # 假設你的 TokenService 已經優化過，這裡就很乾淨
-        sub = user.user_uuid
-        return Token(
-            access_token=self.token_service.create_access_token(sub),
-            refresh_token=self.token_service.create_refresh_token(sub),
-            token_type="bearer",  # noqa: S106
-            user=user,
+        return self._build_token(user)
+
+    async def get_current_user(self, token: str) -> TokenUser:
+        """
+        解析 token → 查黑名單 → 回傳輕量 TokenUser
+        完全不查 DB
+        """
+        payload = self.token_service.decode_access_token(token)
+        user_uuid: str = payload["sub"]
+
+        # 查黑名單
+        is_blacklisted = await self.redis.exists(f"{_BLACKLIST_PREFIX}{user_uuid}")
+        if is_blacklisted:
+            raise TokenExpiredError(message="權限已變更，請重新換證")
+
+        return TokenUser(
+            user_uuid=user_uuid,
+            role_name=payload.get("role", ""),
+            active_modules=payload.get("modules", []),
         )
-
-    async def get_current_user(self, token: str) -> User:
-        """
-        解析 Token 並回傳當前使用者
-        """
-        # 1. 解析 Token (若過期會自動拋出 TokenExpiredError)
-        user_uuid = self.token_service.decode_token(token)
-
-        # 2. 查找用戶 (IO -> async)
-        user = await self.user_repo.get_by_uuid(record_uuid=user_uuid)
-
-        # 3. 雙重確認 (防止 Token 有效但 DB 使用者已被刪除)
-        if not user:
-            raise AuthenticationError(message="用戶不存在")
-
-        if not user.is_active:
-            raise AuthenticationError(message="帳號已被停用")
-
-        return user
 
     async def refresh_token(self, data: RefreshTokenInput) -> Token:
         """
-        憑證換發 (Refresh Token Rotation)
+        換證：從 DB 重查最新權限，清除黑名單，簽發新 token
         """
-        # 1. 驗證 Refresh Token (CPU -> sync)
-        # 如果過期或無效，這裡會直接拋出 Exception
-        user_uuid = self.token_service.verify_refresh_token(data.refresh_token)
+        user_uuid = self.token_service.decode_refresh_token(data.refresh_token)
 
-        # 2. 確認用戶狀態 (IO -> async)
-        # 即使 Token 有效，也要確認人還在且帳號沒被鎖
+        # 從 DB 取最新資料（這裡才查表）
         user = await self.user_repo.get_by_uuid(record_uuid=user_uuid)
         if not user:
             raise AuthenticationError(message="用戶不存在")
-
         if not user.is_active:
             raise AuthenticationError(message="帳號已被停用")
 
-        # 3. 發放全新的一組 Token (Access + Refresh)
+        # 換證成功，清除黑名單
+        await self.redis.delete(f"{_BLACKLIST_PREFIX}{user_uuid}")
+
+        return self._build_token(user)
+
+    def _build_token(self, user) -> Token:
+        """
+        統一的 token 簽發邏輯，login 跟 refresh_token 都用這個
+        """
+        user_info = UserInfo(
+            username=user.username,
+            nickname=user.nickname,
+            role_name=user.role_name,
+            active_modules=user.active_modules,
+        )
+
+        access_token = self.token_service.create_access_token(
+            subject=user.user_uuid,
+            role=str(user.role_name),
+            modules=user.active_modules,
+        )
+        refresh_token = self.token_service.create_refresh_token(subject=user.user_uuid)
+
         return Token(
-            access_token=self.token_service.create_access_token(user_uuid),
-            refresh_token=self.token_service.create_refresh_token(user_uuid),
-            token_type="bearer",  # noqa: S106
-            user=user,
+            access_token=access_token,
+            refresh_token=refresh_token,
+            token_type="bearer",  # noqa:S106
+            user=user_info,
         )

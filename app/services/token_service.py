@@ -12,74 +12,66 @@ TokenType = Literal["access", "refresh"]
 
 
 class TokenService:
-    """
-    JWT Token 服務
-    負責處理 Token 的簽發 (Encode) 與 解析 (Decode)
-    注意：此服務為純 CPU 運算，無需 async
-    """
+    def create_access_token(self, subject: str, role: str, modules: list[str]) -> str:
+        return self._create_token(subject, "access", role=role, modules=modules)
 
-    def create_access_token(self, subject: Any) -> str:
-        """建立 Access Token"""
-        return self._create_token(subject, "access")
-
-    def create_refresh_token(self, subject: Any) -> str:
-        """建立 Refresh Token"""
+    def create_refresh_token(self, subject: str) -> str:
+        # refresh token 只存 uuid，換證時從 DB 重查最新權限
         return self._create_token(subject, "refresh")
 
-    def decode_token(self, token: str) -> str:
+    def decode_access_token(self, token: str) -> dict:
         """
-        解析並驗證 Access Token (預設行為)
-        :return: User UUID (sub)
+        解析 Access Token
+        回傳: { "sub": uuid, "role": role_name, "modules": [...] }
         """
         return self._decode(token, expected_type="access")
 
-    def verify_refresh_token(self, token: str) -> str:
+    def decode_refresh_token(self, token: str) -> str:
         """
-        解析並驗證 Refresh Token (換證專用)
-        :return: User UUID (sub)
+        解析 Refresh Token
+        回傳: user_uuid
         """
-        return self._decode(token, expected_type="refresh")
+        payload = self._decode(token, expected_type="refresh")
+        return payload["sub"]
 
-    def _create_token(self, subject: str | Any, token_type: TokenType) -> str:
-        """
-        核心簽發邏輯：統一處理時間計算與加密
-        """
-        # 1. 根據類型自動決定過期時間
-        if token_type == "access":  # noqa: S105
+    def _create_token(
+        self,
+        subject: str,
+        token_type: TokenType,
+        role: str = "",
+        modules: list[str] | None = None,
+    ) -> str:
+        if token_type == "access":  # noqa:S105
             delta = timedelta(minutes=settings.JWT.access_token_expire_minutes)
         else:
             delta = timedelta(days=settings.JWT.refresh_token_expire_days)
 
-        # 2. 建立 Payload
-        to_encode = {
+        to_encode: dict[str, Any] = {
             "exp": datetime.now(UTC) + delta,
             "sub": str(subject),
-            "type": token_type,  # 🔥 寫入類型，以便解析時驗證
+            "type": token_type,
         }
 
-        # 3. 加密回傳
+        # access token 才放權限資料
+        if token_type == "access":  # noqa:S105
+            to_encode["role"] = role
+            to_encode["modules"] = modules or []
+
         return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.JWT.algorithm)
 
-    def _decode(self, token: str, expected_type: TokenType) -> str:
-        """
-        [內部核心] 解析並驗證 Token 類型與內容
-        """
+    def _decode(self, token: str, expected_type: TokenType) -> dict:
         try:
             payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT.algorithm])
 
-            # 1. 嚴格檢查 Token 類型 (防止拿 Access Token 當 Refresh Token 用)
-            token_type = payload.get("type")
-            if token_type != expected_type:
+            if payload.get("type") != expected_type:
                 raise AuthenticationError(message="憑證類型錯誤")
 
-            # 2. 檢查是否有用戶標識
-            if not (user_uuid := payload.get("sub")):
+            if not payload.get("sub"):
                 raise AuthenticationError(message="無效的憑證：缺少用戶標識")
 
-            return user_uuid
+            return payload
 
         except jwt.ExpiredSignatureError as err:
-            # 區分錯誤訊息，讓前端比較好判斷
             msg = "憑證已過期，請重新登入" if expected_type == "refresh" else "憑證已過期"
             raise TokenExpiredError(message=msg) from err
 

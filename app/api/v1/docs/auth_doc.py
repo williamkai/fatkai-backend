@@ -1,4 +1,6 @@
 # app/api/v1/docs/auth_doc.py
+from typing import Any, cast
+
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.core.exceptions.types import AuthenticationError, NotFoundError
 
@@ -14,10 +16,14 @@ LOGIN_DESC = """
 # 對應 AuthService.login 的邏輯：
 # 1. 驗證失敗 -> "帳號或密碼錯誤"
 # 2. 帳號狀態 -> "帳號已被停用"
-LOGIN_RESPONSES = VALIDATION_ERROR_422 | doc_from_exc(
-    AuthenticationError,
-    description="登入失敗 (帳號密碼錯誤或已被停用)",
-    examples={"密碼錯誤": "帳號或密碼錯誤", "帳號停用": "帳號已被停用"},
+LOGIN_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    VALIDATION_ERROR_422
+    | doc_from_exc(
+        AuthenticationError,
+        description="登入失敗 (帳號密碼錯誤或已被停用)",
+        examples={"密碼錯誤": "帳號或密碼錯誤", "帳號停用": "帳號已被停用"},
+    ),
 )
 
 # ==========================================
@@ -51,17 +57,20 @@ REFRESH_DESC = """
 
 # 對應 AuthService.refresh_token 的邏輯：
 # 除了基本的驗證外，Service 裡特別檢查了用戶狀態
-REFRESH_RESPONSES = VALIDATION_ERROR_422 | doc_from_exc(
-    AuthenticationError,
-    description="換發失敗 (憑證過期或帳號異常)",
-    examples={
-        "憑證過期": "憑證已過期，請重新登入",
-        "憑證無效": "無效的憑證",
-        "找不到人": "用戶不存在",
-        "帳號停用": "帳號已被停用",
-    },
+REFRESH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    VALIDATION_ERROR_422
+    | doc_from_exc(
+        AuthenticationError,
+        description="換發失敗 (憑證過期或帳號異常)",
+        examples={
+            "憑證過期": "憑證已過期，請重新登入",
+            "憑證無效": "無效的憑證",
+            "找不到人": "用戶不存在",
+            "帳號停用": "帳號已被停用",
+        },
+    ),
 )
-
 # ==========================================
 # 4. Verify Email (驗證信箱)
 # ==========================================
@@ -73,7 +82,8 @@ VERIFY_EMAIL_DESC = """
 系統會將對應帳號標記為啟用。
 """
 
-VERIFY_EMAIL_RESPONSES = (
+VERIFY_EMAIL_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     VALIDATION_ERROR_422
     | doc_from_exc(
         AuthenticationError,
@@ -89,7 +99,7 @@ VERIFY_EMAIL_RESPONSES = (
         NotFoundError,
         description="系統設定錯誤",
         examples={"缺少設定": "系統設定錯誤：缺少 FRONTEND_URL"},
-    )
+    ),
 )
 
 # ==========================================
@@ -104,8 +114,12 @@ RESEND_VERIFICATION_DESC = """
 系統不會洩漏信箱是否存在或是否已啟用（回傳一致訊息）。
 """
 
-RESEND_VERIFICATION_RESPONSES = VALIDATION_ERROR_422 | doc_from_exc(
-    NotFoundError,
-    description="系統設定錯誤",
-    examples={"缺少設定": "系統設定錯誤：缺少 FRONTEND_URL"},
+RESEND_VERIFICATION_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    VALIDATION_ERROR_422
+    | doc_from_exc(
+        NotFoundError,
+        description="系統設定錯誤",
+        examples={"缺少設定": "系統設定錯誤：缺少 FRONTEND_URL"},
+    ),
 )

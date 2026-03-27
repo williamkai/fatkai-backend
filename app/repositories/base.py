@@ -17,7 +17,7 @@ class BaseRepository[ModelType: Base]:
         self.db = db
 
     async def _save_to_db(self, instances: Any = None) -> None:
-        """統一 flush 入口，commit 決策交由 Service 層或 get_db() 管理。"""
+        """統一 flush 入口，commit 決策交由 get_db() 管理。"""
         await save_to_db(self.db, instances=instances)
 
     def _filter_not_deleted(self, stmt: Select) -> Select:

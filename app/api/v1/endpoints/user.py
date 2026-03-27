@@ -38,8 +38,8 @@ async def register(user_in: UserCreate, service: EmailVerificationServiceDep) ->
     responses=user_doc.GET_ME_RESPONSES,
 )
 async def get_me(service: UserServiceDep, current_user: CurrentUser) -> ResponseSchema[UserRead]:
-    user = await service.get_me(current_user.id)
-    return ResponseSchema(data=user)
+    result = await service.get_me(user_uuid=current_user.user_uuid)
+    return ResponseSchema(data=result)
 
 
 @router.patch(
@@ -52,8 +52,8 @@ async def get_me(service: UserServiceDep, current_user: CurrentUser) -> Response
 async def update_me(
     data: UserProfileUpdate, service: UserServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[UserRead]:
-    updated_user = await service.update_me(current_user, data)
-    return ResponseSchema(data=updated_user)
+    result = await service.update_me(user_uuid=current_user.user_uuid, obj_in=data)
+    return ResponseSchema(data=result)
 
 
 # =========================

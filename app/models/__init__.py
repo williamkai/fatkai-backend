@@ -1,6 +1,5 @@
 from .body_metric_log import BodyMetricLog
 from .diet_log import DietLog
-from .email_verification_token import EmailVerificationToken
 from .exercise import Exercise
 from .file_resource import FileResource
 from .food_item import FoodItem
@@ -18,7 +17,6 @@ __all__ = [
     "UserRole",
     "UserProfile",
     "UserModuleAccess",
-    "EmailVerificationToken",
     "SystemModule",
     "FoodItem",
     "DietLog",

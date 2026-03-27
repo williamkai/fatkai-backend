@@ -28,8 +28,6 @@ class UserInfo(AutoSchema):
     這裡定義你「登入成功後」想回傳給前端的欄位
     """
 
-    id: int
-    user_uuid: str
     username: str | None = None
     nickname: str | None = None
     role_name: RoleName
@@ -40,8 +38,6 @@ class Token(AutoSchema):
     """
     [登入成功回傳] 回傳憑證與使用者基本資料
     使用者資料包含：
-    - id: 使用者內部 ID (資料庫 Primary Key)
-    - user_uuid: 使用者公開 UUID (用於外部參照)
     - username: 使用者帳號 (第三方登入時可能為 null)
     - nickname: 顯示暱稱
     - role_name: 角色名稱 (admin / user)

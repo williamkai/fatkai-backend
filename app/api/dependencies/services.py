@@ -19,11 +19,10 @@ from app.services import (
     WorkoutService,
 )
 
-from .core import DBSessionDep
+from .core import DBSessionDep, RedisDep
 from .repos import (
     BodyMetricRepoDep,
     DietLogRepoDep,
-    EmailVerificationTokenRepoDep,
     ExerciseRepoDep,
     FileResourceRepoDep,
     FoodItemRepoDep,
@@ -75,8 +74,9 @@ EmailSenderDep = Annotated[ResendEmailSender, Depends(ResendEmailSender)]
 def get_auth_service(
     user_repo: UserRepoDep,
     token_service: TokenServiceDep,
+    redis: RedisDep,  # 新增
 ) -> AuthService:
-    return AuthService(user_repo, token_service)
+    return AuthService(user_repo, token_service, redis)
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
@@ -110,11 +110,14 @@ AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]
 def get_email_verification_service(
     user_repo: UserRepoDep,
     role_repo: RoleRepoDep,
-    token_repo: EmailVerificationTokenRepoDep,
+    redis: RedisDep,
     email_sender: EmailSenderDep,
 ) -> EmailVerificationService:
     return EmailVerificationService(
-        user_repo=user_repo, role_repo=role_repo, token_repo=token_repo, email_sender=email_sender
+        user_repo=user_repo,
+        role_repo=role_repo,
+        redis=redis,
+        email_sender=email_sender,
     )
 
 

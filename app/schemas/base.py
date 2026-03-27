@@ -23,9 +23,9 @@ class ResponseSchema[T](BaseModel):
     所有 API 回傳的 JSON 都應該長這樣，讓前端可以統一攔截處理
     """
 
-    result: bool = Field(True, description="執行結果狀態", examples=[True])
-    code: str = Field("SUCCESS", description="業務狀態碼 (例如: USER_NOT_FOUND)")
-    message: str = Field("Success", description="對開發者友善的除錯訊息", examples=["Success", "找不到資源"])
+    result: bool = Field(default=True, description="執行結果狀態", examples=[True])
+    code: str = Field(default="SUCCESS", description="業務狀態碼 (例如: USER_NOT_FOUND)")
+    message: str = Field(default="Success", description="對開發者友善的除錯訊息", examples=["Success", "找不到資源"])
     data: T | None = Field(None, description="實際資料內容 (可能是物件、列表或 Null)")
 
 

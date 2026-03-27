@@ -8,7 +8,7 @@ from app.repositories import (
     UserRepository,
     UserRoleRepository,
 )
-from app.schemas.user_schema import AvailableModuleRead, ModuleApplyResult, UserProfileUpdate
+from app.schemas.user_schema import AvailableModuleRead, ModuleApplyResult, UserProfileUpdate, UserRead
 
 
 class UserService:
@@ -26,17 +26,16 @@ class UserService:
         self.system_module_repo = system_module_repo
         self.user_module_access_repo = user_module_access_repo
 
-    async def get_me(self, user_id: int) -> User:
-        user = await self.user_repo.get_by_id(user_id)
+    async def get_me(self, user_uuid: str) -> UserRead:
+        user = await self.user_repo.get_by_uuid(user_uuid)
         if not user:
             raise NotFoundError(message="使用者不存在")
-        return user
+        return UserRead.model_validate(user)
 
-    async def update_me(self, user: User, obj_in: UserProfileUpdate) -> User:
+    async def update_me(self, user_uuid: str, obj_in: UserProfileUpdate) -> UserRead:
         update_data = obj_in.model_dump(exclude_unset=True)
-        await self.user_profile_repo.upsert(user.id, update_data)
-        await self.user_repo.refresh(user)
-        return user
+        user = await self.user_repo.update_profile(user_uuid=user_uuid, profile_data=update_data)
+        return UserRead.model_validate(user)
 
     async def get_available_modules(self, user: User) -> list[AvailableModuleRead]:
         all_modules = await self.system_module_repo.get_all()

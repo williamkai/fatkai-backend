@@ -3,10 +3,12 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import delete, desc, or_, select
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
-from app.models import User, UserModuleAccess
+from app.core.exceptions import NotFoundError
+from app.models import User, UserModuleAccess, UserProfile
 from app.repositories.base import BaseRepository
 
 
@@ -70,9 +72,37 @@ class UserRepository(BaseRepository[User]):
             stmt = stmt.where(self.model.role_id == role_id)
         return await self.get_with_pagination_query(stmt, page, per_page)
 
+    async def update_profile(self, user_uuid: str, profile_data: dict[str, Any]) -> User | None:
+        """
+        更新或建立使用者的 Profile。
+        將 ORM 物件操作完全封裝在 Repo 層，並使用基底的 _save_to_db 進行 flush。
+        """
+        user = await self.get_by_uuid(user_uuid)
+        if not user:
+            raise NotFoundError(message="使用者不存在")
+
+        if not profile_data:
+            return user
+
+        # 2. 判斷是更新還是新增 (Upsert 邏輯)
+        if user.profile:
+            # 存在：更新欄位
+            for key, value in profile_data.items():
+                setattr(user.profile, key, value)
+            # 使用基底的 flush 保存，傳入 user.profile
+            await self._save_to_db(instances=user.profile)
+        else:
+            # 不存在：建立新的 Profile
+            new_profile = UserProfile(user_id=user.id, **profile_data)
+            await self._save_to_db(instances=new_profile)
+            # 將新建的 profile 綁定回 user 物件，確保當下記憶體狀態正確
+            user.profile = new_profile
+        await self.refresh(user)
+        return user
+
     async def delete_inactive_users_created_before(self, cutoff: datetime) -> int:
         """刪除非啟用帳號：created_at 早於 cutoff 的資料，避免未驗證帳號堆積。"""
         stmt = delete(self.model).where(self.model.is_active.is_(False)).where(self.model.created_at < cutoff)
-        result = await self.db.execute(stmt)
+        result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]
         await self._save_to_db()
         return int(result.rowcount or 0)

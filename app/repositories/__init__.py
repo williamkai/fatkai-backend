@@ -1,6 +1,5 @@
 from .body_metric_log_repo import BodyMetricLogRepository
 from .diet_log_repo import DietLogRepository
-from .email_verification_token_repo import EmailVerificationTokenRepository
 from .exercise_repo import ExerciseRepository
 from .file_resource_repo import FileResourceRepository
 from .food_item_repo import FoodItemRepository
@@ -27,5 +26,4 @@ __all__ = [
     "FileResourceRepository",
     "NoteRepository",
     "BodyMetricLogRepository",
-    "EmailVerificationTokenRepository",
 ]
