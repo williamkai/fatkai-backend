@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import desc, select
@@ -14,7 +15,7 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=UserModuleAccess, db=db)
 
-    async def get_records_by_user_id(self, user_id: int) -> list[UserModuleAccess]:
+    async def get_records_by_user_id(self, user_id: int) -> Sequence[UserModuleAccess]:
         stmt = select(self.model).where(self.model.user_id == user_id)
         # API 序列化需要 username/email，確保 user 關聯已 eager load
         stmt = stmt.options(joinedload(UserModuleAccess.user), joinedload(UserModuleAccess.module))

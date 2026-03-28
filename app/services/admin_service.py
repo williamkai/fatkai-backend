@@ -1,8 +1,6 @@
-from collections.abc import Sequence
-
 from app.core.constants import ModuleAccessStatus, RoleName
 from app.core.exceptions.types import BusinessError, ConflictError, NotFoundError
-from app.models import SystemModule, User, UserModuleAccess, UserRole
+from app.models import User, UserModuleAccess
 from app.repositories import SystemModuleRepository, UserModuleAccessRepository, UserRepository, UserRoleRepository
 from app.schemas.admin_schema import (
     SystemModuleCreate,
@@ -11,6 +9,7 @@ from app.schemas.admin_schema import (
     UserModuleAccessRead,
     UserReadAdmin,
     UserRoleCreate,
+    UserRoleRead,
     UserRoleUpdate,
     UserSearchParams,
     UserUpdateAdmin,
@@ -59,20 +58,21 @@ class AdminService:
         all_modules = await self.system_module_repo.get_all()
         return [SystemModuleRead.model_validate(module) for module in all_modules]
 
-    async def init_module(self, obj_in: SystemModuleCreate) -> SystemModule:
+    async def init_module(self, obj_in: SystemModuleCreate) -> SystemModuleRead:
         if await self.system_module_repo.get_by_code(obj_in.code):
             raise ConflictError(message=f"模組代碼 {obj_in.code} 已存在")
 
         data = obj_in.model_dump()
         data["is_active"] = True
-        return await self.system_module_repo.create(data)
+        system_module = await self.system_module_repo.create(data)
+        return SystemModuleRead.model_validate(system_module)
 
-    async def update_module(self, module_id: int, obj_in: SystemModuleUpdate) -> SystemModule:
+    async def update_module(self, module_id: int, obj_in: SystemModuleUpdate) -> SystemModuleRead:
         module = await self.system_module_repo.get_by_id(module_id)
         if not module:
             raise NotFoundError(message="找不到該模組")
-
-        return await self.system_module_repo.update(module_id, obj_in.model_dump(exclude_unset=True))
+        system_module = await self.system_module_repo.update(module_id, obj_in.model_dump(exclude_unset=True))
+        return SystemModuleRead.model_validate(system_module)
 
     async def delete_module(self, module_id: int) -> bool:
         if not await self.system_module_repo.get_by_id(module_id):
@@ -82,13 +82,14 @@ class AdminService:
     # =========================
     # User Module Access 授權管理
     # =========================
-    async def get_user_access_records(self, user_id: int) -> Sequence[UserModuleAccess]:
+    async def get_user_access_records(self, user_id: int) -> list[UserModuleAccessRead]:
         user = await self.user_repo.get_by_id(user_id)
         if not user:
             raise NotFoundError(message="使用者不存在")
-        return await self.user_module_access_repo.get_records_by_user_id(user_id)
+        user_moeule_access = await self.user_module_access_repo.get_records_by_user_id(user_id)
+        return [UserModuleAccessRead.model_validate(module) for module in user_moeule_access]
 
-    async def grant_module_access(self, user_id: int, module_code: str) -> UserModuleAccess:
+    async def grant_module_access(self, user_id: int, module_code: str) -> UserModuleAccessRead:
         module = await self.system_module_repo.get_by_code(module_code)
         if not module:
             raise NotFoundError(message="模組不存在")
@@ -148,15 +149,17 @@ class AdminService:
     # =========================
     # User Role 管理
     # =========================
-    async def get_all_roles(self) -> Sequence[UserRole]:
-        return await self.role_repo.get_all()
+    async def get_all_roles(self) -> list[UserRoleRead]:
+        all_user_role = await self.role_repo.get_all()
+        return [UserRoleRead.model_validate(UserRole) for UserRole in all_user_role]
 
-    async def create_role(self, obj_in: UserRoleCreate) -> UserRole:
+    async def create_role(self, obj_in: UserRoleCreate) -> UserRoleRead:
         if await self.role_repo.get_by_name(obj_in.name):
             raise ConflictError(message=f"角色代碼 {obj_in.name} 已存在")
-        return await self.role_repo.create(obj_in.model_dump())
+        user_role = await self.role_repo.create(obj_in.model_dump())
+        return UserRoleRead.model_validate(user_role)
 
-    async def update_role(self, role_id: int, obj_in: UserRoleUpdate) -> UserRole:
+    async def update_role(self, role_id: int, obj_in: UserRoleUpdate) -> UserRoleRead:
         role = await self.role_repo.get_by_id(role_id)
         if not role:
             raise NotFoundError(message="角色不存在")
@@ -164,8 +167,8 @@ class AdminService:
         # 使用 Enum 取代魔法字串 "admin" 和 "all"
         if role.name == RoleName.ADMIN and obj_in.permissions is not None and "all" not in obj_in.permissions:
             raise BusinessError(message="無法移除超級管理員的權限")
-
-        return await self.role_repo.update(role_id, obj_in.model_dump(exclude_unset=True))
+        user_role = await self.role_repo.update(role_id, obj_in.model_dump(exclude_unset=True))
+        return UserRoleRead.model_validate(user_role)
 
     async def delete_role(self, role_id: int) -> bool:
         role = await self.role_repo.get_by_id(role_id)
