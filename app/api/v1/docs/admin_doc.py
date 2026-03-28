@@ -1,4 +1,5 @@
-# app/api/v1/docs/admin_doc.py
+from typing import Any, cast
+
 from app.api.v1.docs.base_doc import (
     AUTH_ERROR_401,
     PERMISSION_ERROR_403,
@@ -8,7 +9,9 @@ from app.api.v1.docs.base_doc import (
 from app.core.exceptions.types import BusinessError, ConflictError, NotFoundError
 
 # 💡 共用基底：Admin 所有 API 都需要超級管理員權限 (401 憑證失效, 403 非管理員)
-BASE_RESPONSES = AUTH_ERROR_401 | PERMISSION_ERROR_403
+BASE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], AUTH_ERROR_401 | PERMISSION_ERROR_403
+)
 
 # =========================================
 # 使用者帳號管理 (User Management)
@@ -23,8 +26,9 @@ GET_USERS_DESC = """
 - **size**: 每頁筆數 (預設 20, 最大 100)。
 """
 # 包含分頁參數，會有 422 驗證錯誤
-GET_USERS_RESPONSES = BASE_RESPONSES | VALIDATION_ERROR_422
-
+GET_USERS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
 
 UPDATE_STATUS_SUMMARY = "[Admin] 修改使用者狀態"
 UPDATE_STATUS_DESC = """
@@ -36,10 +40,11 @@ UPDATE_STATUS_DESC = """
 - **role_id**: 變更使用者角色權限 (例如升級為管理員)。
 """
 # 對應 AdminService.update_user_status
-UPDATE_STATUS_RESPONSES = (
+UPDATE_STATUS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到使用者": "使用者不存在"})
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到使用者": "使用者不存在"}),
 )
 
 
@@ -64,10 +69,11 @@ MODULE_CREATE_DESC = """
 - `code` 必須是全域唯一的，不可重複建立。
 """
 # 對應 AdminService.init_module
-MODULE_CREATE_RESPONSES = (
+MODULE_CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
-    | doc_from_exc(ConflictError, description="建立失敗 (資料衝突)", examples={"代碼重複": "模組代碼 XXX 已存在"})
+    | doc_from_exc(ConflictError, description="建立失敗 (資料衝突)", examples={"代碼重複": "模組代碼 XXX 已存在"}),
 )
 
 
@@ -77,10 +83,11 @@ MODULE_UPDATE_DESC = """
 更新特定系統模組的顯示資訊或全域啟用狀態。
 """
 # 對應 AdminService.update_module
-MODULE_UPDATE_RESPONSES = (
+MODULE_UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到模組": "找不到該模組"})
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到模組": "找不到該模組"}),
 )
 
 
@@ -93,10 +100,11 @@ MODULE_DELETE_DESC = """
 刪除模組會觸發資料庫的 Cascade Delete，**連帶刪除所有使用者的授權紀錄**。請謹慎操作。
 """
 # 對應 AdminService.delete_module
-MODULE_DELETE_RESPONSES = (
+MODULE_DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到模組": "找不到該模組"})
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到模組": "找不到該模組"}),
 )
 
 
@@ -109,10 +117,11 @@ USER_ACCESS_DESC = """
 列出指定 `user_id` 的所有模組申請與授權紀錄。
 """
 # 對應 AdminService.get_user_access_records
-USER_ACCESS_RESPONSES = (
+USER_ACCESS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到使用者": "使用者不存在"})
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到使用者": "使用者不存在"}),
 )
 
 
@@ -122,12 +131,13 @@ GRANT_DESC = """
 管理員手動為使用者開通特定模組的存取權限。
 """
 # 對應 AdminService.grant_module_access
-GRANT_RESPONSES = (
+GRANT_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
     | doc_from_exc(
         NotFoundError, description="資源不存在", examples={"找不到模組": "模組不存在", "找不到使用者": "使用者不存在"}
-    )
+    ),
 )
 
 
@@ -137,14 +147,15 @@ REVOKE_DESC = """
 管理員手動撤銷或封鎖使用者對特定模組的使用權。
 """
 # 對應 AdminService.revoke_module_access
-REVOKE_RESPONSES = (
+REVOKE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
     | doc_from_exc(
         NotFoundError,
         description="資源不存在或無紀錄",
         examples={"找不到模組": "模組不存在", "無權限紀錄": "該使用者原本就沒有此模組權限"},
-    )
+    ),
 )
 
 
@@ -154,8 +165,9 @@ ACCESS_LOGS_DESC = """
 後台專用的「全能查詢接口」，支援多維度過濾與分頁，方便管理員進行稽核與審查。
 """
 # 包含分頁與過濾參數，會有 422 驗證錯誤
-ACCESS_LOGS_RESPONSES = BASE_RESPONSES | VALIDATION_ERROR_422
-
+ACCESS_LOGS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
 
 # =========================================
 # 角色權限管理 (Role Management) 🔥 新增
@@ -166,7 +178,7 @@ ROLE_LIST_DESC = """
 ## 功能說明
 取得系統內所有定義的角色 (User Roles) 及其對應的權限列表。
 """
-ROLE_LIST_RESPONSES = BASE_RESPONSES
+ROLE_LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES)
 
 
 ROLE_CREATE_SUMMARY = "[Admin] 建立新角色"
@@ -178,10 +190,11 @@ ROLE_CREATE_DESC = """
 - **name**: 角色代碼必須唯一 (e.g., `editor`)。
 - **permissions**: 必須是系統認可的權限字串列表。
 """
-ROLE_CREATE_RESPONSES = (
+ROLE_CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
-    | doc_from_exc(ConflictError, description="角色已存在", examples={"代碼重複": "角色代碼 editor 已存在"})
+    | doc_from_exc(ConflictError, description="角色已存在", examples={"代碼重複": "角色代碼 editor 已存在"}),
 )
 
 
@@ -194,11 +207,12 @@ ROLE_UPDATE_DESC = """
 - 修改權限時為**全量覆蓋** (Full Replace)。
 - 系統會保護 `admin` 角色，防止移除關鍵管理權限。
 """
-ROLE_UPDATE_RESPONSES = (
+ROLE_UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
     | doc_from_exc(NotFoundError, description="角色不存在", examples={"找不到": "角色不存在"})
-    | doc_from_exc(BusinessError, description="操作違反系統規則", examples={"保護機制": "無法移除超級管理員的權限"})
+    | doc_from_exc(BusinessError, description="操作違反系統規則", examples={"保護機制": "無法移除超級管理員的權限"}),
 )
 
 
@@ -213,12 +227,13 @@ ROLE_DELETE_DESC = """
 2. 目前被設定為「新註冊預設」的角色 (`is_default=True`)。
 3. (選用) 尚有使用者隸屬於該角色時。
 """
-ROLE_DELETE_RESPONSES = (
+ROLE_DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | doc_from_exc(NotFoundError, description="角色不存在", examples={"找不到": "角色不存在"})
     | doc_from_exc(
         BusinessError,
         description="拒絕刪除",
         examples={"系統保護": "無法刪除系統預設管理員角色", "預設角色": "無法刪除系統預設會員角色"},
-    )
+    ),
 )

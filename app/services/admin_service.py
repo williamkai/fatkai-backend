@@ -6,6 +6,7 @@ from app.models import SystemModule, User, UserModuleAccess, UserRole
 from app.repositories import SystemModuleRepository, UserModuleAccessRepository, UserRepository, UserRoleRepository
 from app.schemas.admin_schema import (
     SystemModuleCreate,
+    SystemModuleRead,
     SystemModuleUpdate,
     UserModuleAccessRead,
     UserReadAdmin,
@@ -54,8 +55,9 @@ class AdminService:
     # =========================
     # System Module 管理
     # =========================
-    async def get_all_modules(self) -> Sequence[SystemModule]:
-        return await self.system_module_repo.get_all()
+    async def get_all_modules(self) -> list[SystemModuleRead]:
+        all_modules = await self.system_module_repo.get_all()
+        return [SystemModuleRead.model_validate(module) for module in all_modules]
 
     async def init_module(self, obj_in: SystemModuleCreate) -> SystemModule:
         if await self.system_module_repo.get_by_code(obj_in.code):
