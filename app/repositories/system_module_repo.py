@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,3 +15,8 @@ class SystemModuleRepository(BaseRepository[SystemModule]):
         stmt = select(self.model).where(self.model.code == code)
         result = await self.db.execute(stmt)
         return result.scalars().first()
+
+    async def get_all_active(self) -> Sequence[SystemModule]:
+        stmt = select(self.model).where(self.model.is_active.is_(True))
+        result = await self.db.execute(stmt)
+        return result.scalars().all()

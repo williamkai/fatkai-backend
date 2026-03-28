@@ -1,4 +1,3 @@
-# app/api/v1/endpoints/user.py
 from fastapi import APIRouter
 
 from app.api.dependencies import CurrentUser, EmailVerificationServiceDep, UserServiceDep
@@ -12,7 +11,7 @@ from app.schemas.user_schema import (
     UserRead,
 )
 
-router = APIRouter()
+router: APIRouter = APIRouter()
 
 
 @router.post(
@@ -23,8 +22,8 @@ router = APIRouter()
     responses=user_doc.REGISTER_RESPONSES,
 )
 async def register(user_in: UserCreate, service: EmailVerificationServiceDep) -> ResponseSchema[dict[str, str]]:
-    new_user = await service.register_user_with_email_verification(user_in)
-    return ResponseSchema(data=new_user)
+    new_user: dict[str, str] = await service.register_user_with_email_verification(user_in)
+    return ResponseSchema[dict[str, str]](data=new_user)
 
 
 # =========================
@@ -69,7 +68,7 @@ async def update_me(
 async def get_my_modules(
     service: UserServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[list[AvailableModuleRead]]:
-    result = await service.get_available_modules(current_user)
+    result = await service.get_available_modules(current_user.user_uuid)
     return ResponseSchema(data=result)
 
 
@@ -83,5 +82,5 @@ async def get_my_modules(
 async def apply_module(
     module_code: str, service: UserServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[ModuleApplyResult]:
-    result = await service.apply_module(current_user, module_code)
+    result = await service.apply_module(user_uuid=current_user.user_uuid, module_code=module_code)
     return ResponseSchema(data=result)

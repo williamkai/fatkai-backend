@@ -1,6 +1,5 @@
 from app.core.constants import ModuleAccessStatus
 from app.core.exceptions.types import NotFoundError
-from app.models import User
 from app.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
@@ -37,28 +36,31 @@ class UserService:
         user = await self.user_repo.update_profile(user_uuid=user_uuid, profile_data=update_data)
         return UserRead.model_validate(user)
 
-    async def get_available_modules(self, user: User) -> list[AvailableModuleRead]:
-        all_modules = await self.system_module_repo.get_all()
-        my_access_map = {access.module_id: access.status for access in user.module_access}
+    async def get_available_modules(self, user_uuid: str) -> list[AvailableModuleRead]:
+        user = await self.user_repo.get_by_uuid(user_uuid)
+        system_modules = await self.system_module_repo.get_all_active()
 
-        result = []
-        for mod in all_modules:
-            if not mod.is_active:
-                continue
+        access_map: dict[str, ModuleAccessStatus] = {
+            access.module.code: ModuleAccessStatus(access.status)
+            for access in user.module_access
+            if access.module is not None
+        }
 
-            status = my_access_map.get(mod.id, "none")
-
-            result.append(
-                AvailableModuleRead(code=mod.code, name=mod.name, description=mod.description, current_status=status)
+        return [
+            AvailableModuleRead(
+                code=m.code,
+                name=m.name,
+                description=m.description,
+                current_status=access_map.get(m.code, "none"),
             )
+            for m in system_modules
+        ]
 
-        return result
-
-    async def apply_module(self, user: User, module_code: str) -> ModuleApplyResult:
+    async def apply_module(self, user_uuid: str, module_code: str) -> ModuleApplyResult:
         module = await self.system_module_repo.get_by_code(module_code)
         if not module or not module.is_active:
             raise NotFoundError(message="該模組不存在或未開放申請")
-
+        user = await self.user_repo.get_by_uuid(user_uuid)
         existing = await self.user_module_access_repo.get_record(user.id, module.id)
         if existing:
             if existing.status == ModuleAccessStatus.ACTIVE:

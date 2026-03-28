@@ -16,7 +16,7 @@ class UserRepository(BaseRepository[User]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=User, db=db)
 
-    async def get_by_uuid(self, record_uuid: str) -> User | None:
+    async def get_by_uuid(self, record_uuid: str) -> User:
         """覆寫 BaseRepository 版本，補上完整的 eager loading 避免 N+1 查詢。"""
         stmt = (
             select(self.model)
@@ -28,7 +28,10 @@ class UserRepository(BaseRepository[User]):
             .where(self.model.user_uuid == record_uuid)
         )
         result = await self.db.execute(stmt)
-        return result.scalars().first()
+        user = result.scalars().first()
+        if user is None:
+            raise NotFoundError(message="使用者不存在")
+        return user
 
     async def get_by_email(self, email: str) -> User | None:
         stmt = select(self.model).options(joinedload(self.model.role)).where(self.model.email == email)
@@ -92,10 +95,8 @@ class UserRepository(BaseRepository[User]):
             # 使用基底的 flush 保存，傳入 user.profile
             await self._save_to_db(instances=user.profile)
         else:
-            # 不存在：建立新的 Profile
             new_profile = UserProfile(user_id=user.id, **profile_data)
             await self._save_to_db(instances=new_profile)
-            # 將新建的 profile 綁定回 user 物件，確保當下記憶體狀態正確
             user.profile = new_profile
         await self.refresh(user)
         return user

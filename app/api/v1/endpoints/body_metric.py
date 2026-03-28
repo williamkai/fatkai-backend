@@ -1,17 +1,16 @@
-# app/api/v1/endpoints/body_metric.py
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import BodyMetricServiceDep, CurrentUser
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import body_metric_doc
 from app.core.constants import ModuleCode
+from app.schemas.base import PageResponseSchema, ResponseSchema
 from app.schemas.body_metric_schema import (
     BodyMetricCreate,
     BodyMetricRead,
     BodyMetricSearchParams,
     BodyMetricUpdate,
 )
-from app.schemas.base import PageResponseSchema, ResponseSchema
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.BODY_METRIC))])
 

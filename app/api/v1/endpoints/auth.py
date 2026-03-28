@@ -1,5 +1,3 @@
-# app/api/v1/endpoints/auth.py
-
 from fastapi import APIRouter
 
 from app.api.dependencies import EmailVerificationServiceDep
@@ -14,7 +12,7 @@ from app.schemas.auth_schema import (
 )
 from app.schemas.base import ResponseSchema
 
-router = APIRouter()
+router: APIRouter = APIRouter()
 
 
 @router.post(

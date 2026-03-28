@@ -9,8 +9,7 @@ from redis.asyncio import Redis
 from app.core.config import settings
 from app.core.exceptions.types import AuthenticationError, BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.core.security import hash_password
-from app.repositories import UserRepository
-from app.repositories.user_role_repo import UserRoleRepository
+from app.repositories import UserRepository, UserRoleRepository
 from app.schemas.user_schema import UserCreate
 
 # Redis key 設計
@@ -34,10 +33,10 @@ class EmailVerificationService:
         redis: Redis,
         email_sender: VerificationEmailSender,
     ) -> None:
-        self.user_repo = user_repo
-        self.role_repo = role_repo
-        self.redis = redis
-        self.email_sender = email_sender
+        self.user_repo: UserRepository = user_repo
+        self.role_repo: UserRoleRepository = role_repo
+        self.redis: Redis = redis
+        self.email_sender: VerificationEmailSender = email_sender
 
     @staticmethod
     def _generate_token() -> str:

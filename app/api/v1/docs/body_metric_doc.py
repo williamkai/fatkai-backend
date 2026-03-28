@@ -1,4 +1,5 @@
-# app/api/v1/docs/body_metric_doc.py
+from typing import Any, cast
+
 from app.api.v1.docs.base_doc import (
     AUTH_ERROR_401,
     PERMISSION_ERROR_403,
@@ -8,7 +9,9 @@ from app.api.v1.docs.base_doc import (
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
 
 # 共用基底
-BASE_RESPONSES = AUTH_ERROR_401 | PERMISSION_ERROR_403
+BASE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], AUTH_ERROR_401 | PERMISSION_ERROR_403
+)
 
 # =========================================
 #  Search API (搜尋)
