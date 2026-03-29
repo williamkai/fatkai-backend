@@ -1,12 +1,12 @@
 # app/repositories/body_metric_log_repo.py
 from datetime import date
-from typing import Any
 
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.body_metric_log import BodyMetricLog
+from app.models import BodyMetricLog, User
 from app.repositories.base import BaseRepository
+from app.schemas.base import PageData
 
 
 class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
@@ -15,28 +15,34 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
 
     async def search_logs(
         self,
-        user_id: int,
+        user_uuid: str,
         page: int,
         per_page: int,
         start_date: date | None = None,
         end_date: date | None = None,
-    ) -> dict[str, Any]:
+    ) -> PageData[BodyMetricLog]:
         """[搜尋] 支援日期範圍與分頁，依時間倒序"""
-        stmt = select(self.model).where(self.model.user_id == user_id)
-
+        stmt = select(self.model).join(User, self.model.user_id == User.id).where(User.user_uuid == user_uuid)
         if start_date:
             stmt = stmt.where(self.model.record_date >= start_date)
         if end_date:
             stmt = stmt.where(self.model.record_date <= end_date)
 
         stmt = stmt.order_by(desc(self.model.record_date))
-        return await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
+        raw_pagination = await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
+        return PageData[BodyMetricLog](
+            items=raw_pagination["items"],
+            total=raw_pagination["total"],
+            page=raw_pagination["page"],
+            per_page=raw_pagination["per_page"],
+            total_pages=raw_pagination["total_pages"],
+        )
 
-    async def get_latest_log(self, user_id: int, before_date: date | None = None) -> BodyMetricLog | None:
+    async def get_latest_log(self, user_uuid: str, before_date: date | None = None) -> BodyMetricLog | None:
         """
         [輔助查詢] 取得最新的一筆紀錄，用於自動繼承身高與活動量
         """
-        stmt = select(self.model).where(self.model.user_id == user_id)
+        stmt = select(self.model).join(User, self.model.user_id == User.id).where(User.user_uuid == user_uuid)
         if before_date:
             stmt = stmt.where(self.model.record_date < before_date)
 

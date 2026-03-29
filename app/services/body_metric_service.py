@@ -1,16 +1,17 @@
 from datetime import UTC, date, datetime
-from typing import Any
 
 from app.core.constants import ACTIVITY_MULTIPLIERS, ActivityLevel
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
 from app.models import BodyMetricLog, User
-from app.repositories.body_metric_log_repo import BodyMetricLogRepository
-from app.schemas.body_metric_schema import BodyMetricCreate, BodyMetricSearchParams, BodyMetricUpdate
+from app.repositories import BodyMetricLogRepository, UserRepository
+from app.schemas.base import PageData
+from app.schemas.body_metric_schema import BodyMetricCreate, BodyMetricRead, BodyMetricSearchParams, BodyMetricUpdate
 
 
 class BodyMetricService:
-    def __init__(self, metric_repo: BodyMetricLogRepository) -> None:
-        self.metric_repo = metric_repo
+    def __init__(self, body_metric_repo: BodyMetricLogRepository, user_repo: UserRepository) -> None:
+        self.body_metric_repo = body_metric_repo
+        self.user_repo = user_repo
 
     def _calculate_age(self, birthday: date) -> int:
         """計算精準年齡"""
@@ -46,7 +47,7 @@ class BodyMetricService:
     async def _process_metric_data(self, user: User, data: dict, target_date: date) -> dict:
         """[內部共用] 處理數據繼承與 BMR/TDEE 計算"""
         if data.get("height") is None or data.get("activity_level") is None:
-            latest_log = await self.metric_repo.get_latest_log(user.id, before_date=target_date)
+            latest_log = await self.body_metric_repo.get_latest_log(user.id, before_date=target_date)
             if latest_log:
                 data["height"] = data.get("height") or latest_log.height
                 data["activity_level"] = data.get("activity_level") or latest_log.activity_level
@@ -73,10 +74,10 @@ class BodyMetricService:
 
         return data
 
-    async def create_log(self, user: User, obj_in: BodyMetricCreate) -> BodyMetricLog:
+    async def create_log(self, user_uuid: str, obj_in: BodyMetricCreate) -> BodyMetricLog:
         target_date = obj_in.record_date or datetime.now(UTC).date()
 
-        if await self.metric_repo.get_by_date(user.id, target_date):
+        if await self.body_metric_repo.get_by_date(user.id, target_date):
             raise ConflictError(message="該日期已存在身體數據紀錄，請使用更新功能。")
 
         data = obj_in.model_dump(exclude_unset=True)
@@ -85,19 +86,26 @@ class BodyMetricService:
         data["record_date"] = target_date
 
         data = await self._process_metric_data(user, data, target_date)
-        return await self.metric_repo.create(data)
+        return await self.body_metric_repo.create(data)
 
-    async def search_logs(self, user: User, params: BodyMetricSearchParams) -> dict[str, Any]:
-        return await self.metric_repo.search_logs(
-            user_id=user.id,
+    async def search_logs(self, user_uuid: str, params: BodyMetricSearchParams) -> PageData[BodyMetricRead]:
+        page_data_models = await self.body_metric_repo.search_logs(
+            user_uuid=user_uuid,
             page=params.page,
             per_page=params.per_page,
             start_date=params.start_date,
             end_date=params.end_date,
         )
+        return PageData[BodyMetricRead](
+            items=[BodyMetricRead.model_validate(m) for m in page_data_models.items],
+            total=page_data_models.total,
+            page=page_data_models.page,
+            per_page=page_data_models.per_page,
+            total_pages=page_data_models.total_pages,
+        )
 
     async def update_log(self, log_id: int, user: User, obj_in: BodyMetricUpdate) -> BodyMetricLog:
-        log = await self.metric_repo.get_by_id(log_id)
+        log = await self.body_metric_repo.get_by_id(log_id)
         if not log:
             raise NotFoundError(message="找不到該紀錄")
 
@@ -116,14 +124,14 @@ class BodyMetricService:
             merged_data = await self._process_metric_data(user, merged_data, log.record_date)
             update_data.update(merged_data)
 
-        return await self.metric_repo.update(log_id, update_data)
+        return await self.body_metric_repo.update(log_id, update_data)
 
     async def delete_log(self, log_id: int, user: User) -> bool:
-        log = await self.metric_repo.get_by_id(log_id)
+        log = await self.body_metric_repo.get_by_id(log_id)
         if not log:
             raise NotFoundError(message="找不到該紀錄")
 
         if log.user_id != user.id and not user.is_admin:
             raise AccessDeniedError(message="無權刪除此紀錄")
 
-        return await self.metric_repo.delete(log_id)
+        return await self.body_metric_repo.delete(log_id)

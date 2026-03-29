@@ -129,4 +129,4 @@ async def search_access_logs(  # noqa: PLR0913
     per_page: int = Query(20, ge=1, le=100, description="每頁筆數"),
 ) -> PageResponseSchema[UserModuleAccessRead]:
     result = await service.search_access_records(keyword, module_code, status, page, per_page)
-    return ResponseSchema(data=result)
+    return PageResponseSchema(data=result)

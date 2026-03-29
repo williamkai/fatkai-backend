@@ -11,9 +11,9 @@ from app.schemas.note_schema import NoteCreate, NoteSearchParams, NoteUpdate
 
 
 class NoteService:
-    def __init__(self, note_repo: NoteRepository, file_repo: FileResourceRepository) -> None:
+    def __init__(self, note_repo: NoteRepository, file_resource_repo: FileResourceRepository) -> None:
         self.note_repo = note_repo
-        self.file_repo = file_repo
+        self.file_resource_repo = file_resource_repo
 
     def _extract_image_urls(self, content: str) -> list[str]:
         """從文字中解析出本站上傳的圖片 URL"""
@@ -29,7 +29,7 @@ class NoteService:
 
         urls = self._extract_image_urls(note.content)
         if urls:
-            await self.file_repo.bind_resources(
+            await self.file_resource_repo.bind_resources(
                 user_id=user.id,
                 urls=urls,
                 resource_type=ResourceType.NOTE.value,
@@ -69,7 +69,7 @@ class NoteService:
 
             removed_urls = old_urls - new_urls
             if removed_urls:
-                await self.file_repo.unbind_resources(
+                await self.file_resource_repo.unbind_resources(
                     urls=list(removed_urls),
                     resource_type=ResourceType.NOTE.value,
                     resource_id=updated_note.id,
@@ -77,7 +77,7 @@ class NoteService:
 
             added_urls = new_urls - old_urls
             if added_urls:
-                await self.file_repo.bind_resources(
+                await self.file_resource_repo.bind_resources(
                     user_id=user.id,
                     urls=list(added_urls),
                     resource_type=ResourceType.NOTE.value,
@@ -91,7 +91,7 @@ class NoteService:
 
         urls = self._extract_image_urls(note.content or "")
         if urls:
-            await self.file_repo.unbind_resources(
+            await self.file_resource_repo.unbind_resources(
                 urls=urls,
                 resource_type=ResourceType.NOTE.value,
                 resource_id=note.id,

@@ -14,35 +14,35 @@ class WorkoutService:
     def __init__(
         self,
         db: AsyncSession,
-        session_repo: WorkoutSessionRepository,
-        set_repo: WorkoutSetRepository,
-        exercise_service: ExerciseService,
+        workout_session_repo: WorkoutSessionRepository,
+        workout_set_repo: WorkoutSetRepository,
+        exercise_service_repo: ExerciseService,
     ) -> None:
         self._db = db
-        self.session_repo = session_repo
-        self.set_repo = set_repo
-        self.exercise_service = exercise_service
+        self.workout_session_repo = workout_session_repo
+        self.workout_set_repo = workout_set_repo
+        self.exercise_service_repo = exercise_service_repo
 
     async def create_session(self, user: User, obj_in: WorkoutSessionCreate) -> WorkoutSession:
         """建立訓練場次與組數（含自動 Fork 機制），整個建立流程為一個原子操作"""
         session_data = obj_in.model_dump(exclude={"sets"})
         session_data["user_id"] = user.id
-        new_session = await self.session_repo.create(session_data)
+        new_session = await self.workout_session_repo.create(session_data)
 
         for index, set_in in enumerate(obj_in.sets, 1):
-            forked_exercise = await self.exercise_service.fork_exercise(set_in.exercise_id, user)
+            forked_exercise = await self.exercise_service_repo.fork_exercise(set_in.exercise_id, user)
 
             set_data = set_in.model_dump()
             set_data["session_id"] = new_session.id
             set_data["exercise_id"] = forked_exercise.id
             set_data["set_order"] = index
 
-            await self.set_repo.create(set_data)
+            await self.workout_set_repo.create(set_data)
 
-        return await self.session_repo.get_session_with_details(new_session.id, user.id)
+        return await self.workout_session_repo.get_session_with_details(new_session.id, user.id)
 
     async def get_session(self, session_id: int, user: User) -> WorkoutSession:
-        session = await self.session_repo.get_session_with_details(session_id, user.id)
+        session = await self.workout_session_repo.get_session_with_details(session_id, user.id)
         if not session:
             raise NotFoundError(message="找不到該訓練紀錄")
         return session
@@ -52,7 +52,7 @@ class WorkoutService:
         user: User,
         params: WorkoutSearchParams,
     ) -> dict[str, Any]:
-        return await self.session_repo.search_user_sessions(
+        return await self.workout_session_repo.search_user_sessions(
             user_id=user.id,
             page=params.page,
             per_page=params.per_page,
@@ -66,26 +66,26 @@ class WorkoutService:
         update_data = obj_in.model_dump(exclude_unset=True, exclude={"sets"})
 
         if update_data:
-            await self.session_repo.update(session_id, update_data)
+            await self.workout_session_repo.update(session_id, update_data)
 
         if obj_in.sets is not None:
             # fork_exercise 只做 flush，與後續的 delete + create 共同原子提交
             forked_exercises = []
             for set_in in obj_in.sets:
-                forked_exercise = await self.exercise_service.fork_exercise(set_in.exercise_id, user)
+                forked_exercise = await self.exercise_service_repo.fork_exercise(set_in.exercise_id, user)
                 forked_exercises.append((set_in, forked_exercise))
 
-            await self.set_repo.delete_by_session_id(session_id)
+            await self.workout_set_repo.delete_by_session_id(session_id)
 
             for index, (set_in, forked_exercise) in enumerate(forked_exercises, start=1):
                 set_data = set_in.model_dump()
                 set_data["session_id"] = session_id
                 set_data["exercise_id"] = forked_exercise.id
                 set_data["set_order"] = index
-                await self.set_repo.create(set_data)
+                await self.workout_set_repo.create(set_data)
 
-        return await self.session_repo.get_session_with_details(session_id, user.id)
+        return await self.workout_session_repo.get_session_with_details(session_id, user.id)
 
     async def delete_session(self, session_id: int, user: User) -> bool:
         session = await self.get_session(session_id, user)
-        return await self.session_repo.delete(session.id)
+        return await self.workout_session_repo.delete(session.id)

@@ -27,8 +27,8 @@ async def search_logs(
     current_user: CurrentUser,
     params: BodyMetricSearchParams = Depends(),
 ) -> PageResponseSchema[BodyMetricRead]:
-    result = await service.search_logs(current_user, params)
-    return ResponseSchema(data=result)
+    result = await service.search_logs(current_user.user_uuid, params)
+    return PageResponseSchema(data=result)
 
 
 @router.post(
@@ -43,7 +43,7 @@ async def create_log(
     service: BodyMetricServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[BodyMetricRead]:
-    new_log = await service.create_log(current_user, data)
+    new_log = await service.create_log(current_user.user_uuid, data)
     return ResponseSchema(data=new_log)
 
 

@@ -60,7 +60,7 @@ class UserModuleAccess(Base, TimestampMixin):
         return self.module.name if self.module else "unknown"
 
     @property
-    def username(self) -> str:
+    def username(self) -> str | None:
         return self.user.username if self.user else "unknown"
 
     @property

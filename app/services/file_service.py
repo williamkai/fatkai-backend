@@ -21,8 +21,8 @@ def _ensure_upload_dir() -> None:
 
 
 class FileService:
-    def __init__(self, file_repo: FileResourceRepository) -> None:
-        self.file_repo = file_repo
+    def __init__(self, file_resource_repo: FileResourceRepository) -> None:
+        self.file_resource_repo = file_resource_repo
 
     async def upload_file(self, user: User, file: UploadFile, resource_type: str) -> FileResource:
         """處理檔案上傳並寫入資料庫"""
@@ -57,7 +57,7 @@ class FileService:
             "resource_type": resource_type,
             "resource_id": UNBOUND_RESOURCE_ID,
         }
-        return await self.file_repo.create(file_data)
+        return await self.file_resource_repo.create(file_data)
 
     def get_local_file_path(self, filename: str) -> Path:
         """取得本地實體檔案路徑 (供下載/讀取 API 使用)"""

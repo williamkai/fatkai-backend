@@ -1,5 +1,4 @@
 from collections.abc import Sequence
-from typing import Any
 
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,7 +35,7 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
         status: str | None = None,
         page: int = 1,
         per_page: int = 20,
-    ) -> dict[str, Any]:
+    ) -> PageData[UserModuleAccess]:
         """
         後台專用的多功能搜尋。
         有過濾條件時用 contains_eager（搭配顯式 join），
