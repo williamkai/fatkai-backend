@@ -1,6 +1,5 @@
 # app/repositories/workout_session_repo.py
 from datetime import date
-from typing import Any
 
 from sqlalchemy import Date, cast, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,6 +7,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models import WorkoutSession, WorkoutSet
 from app.repositories.base import BaseRepository
+from app.schemas.base import PageData
 
 
 class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
@@ -32,7 +32,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         start_date: date | None = None,
         end_date: date | None = None,
         keyword: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> PageData[WorkoutSession]:
         """查詢使用者的歷史訓練紀錄"""
 
         stmt = (
@@ -49,5 +49,11 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
             stmt = stmt.where(or_(self.model.title.ilike(pattern), self.model.note.ilike(pattern)))
 
         stmt = stmt.order_by(desc(self.model.start_time))
-
-        return await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
+        raw_pagination = await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
+        return PageData[WorkoutSession](
+            items=raw_pagination["items"],
+            total=raw_pagination["total"],
+            page=raw_pagination["page"],
+            per_page=raw_pagination["per_page"],
+            total_pages=raw_pagination["total_pages"],
+        )

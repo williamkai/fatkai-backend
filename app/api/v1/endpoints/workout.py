@@ -30,8 +30,8 @@ async def search_sessions(
     params: WorkoutSearchParams = Depends(),
 ) -> PageResponseSchema[WorkoutSessionRead]:
     # 直接傳遞 params 物件
-    result = await service.search_sessions(current_user, params)
-    return ResponseSchema(data=result)
+    result = await service.search_sessions(user_uuid=current_user.user_uuid, params=params)
+    return PageResponseSchema(data=result)
 
 
 @router.post(
@@ -44,8 +44,8 @@ async def search_sessions(
 async def create_session(
     data: WorkoutSessionCreate, service: WorkoutServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[WorkoutSessionRead]:
-    session = await service.create_session(current_user, data)
-    return ResponseSchema(data=session)
+    result = await service.create_session(user_uuid=current_user.user_uuid, obj_in=data)
+    return ResponseSchema(data=result)
 
 
 @router.get(
@@ -58,7 +58,7 @@ async def create_session(
 async def get_session(
     session_id: int, service: WorkoutServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[WorkoutSessionRead]:
-    session = await service.get_session(session_id, current_user)
+    session = await service.get_session(session_id=session_id, user_uuid=current_user.user_uuid)
     return ResponseSchema(data=session)
 
 
@@ -72,7 +72,7 @@ async def get_session(
 async def update_session(
     session_id: int, data: WorkoutSessionUpdate, service: WorkoutServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[WorkoutSessionRead]:
-    updated_session = await service.update_session(session_id, current_user, data)
+    updated_session = await service.update_session(session_id=session_id, user_uuid=current_user.user_uuid, obj_in=data)
     return ResponseSchema(data=updated_session)
 
 
@@ -86,5 +86,5 @@ async def update_session(
 async def delete_session(
     session_id: int, service: WorkoutServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[bool]:
-    result = await service.delete_session(session_id, current_user)
+    result = await service.delete_session(session_id=session_id, user_uuid=current_user.user_uuid)
     return ResponseSchema(data=result)

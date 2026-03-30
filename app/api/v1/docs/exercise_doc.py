@@ -1,4 +1,6 @@
 # app/api/v1/docs/exercise_doc.py
+from typing import Any, cast
+
 from app.api.v1.docs.base_doc import (
     AUTH_ERROR_401,
     PERMISSION_ERROR_403,
@@ -8,7 +10,9 @@ from app.api.v1.docs.base_doc import (
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
 
 # 共用基底
-BASE_RESPONSES = AUTH_ERROR_401 | PERMISSION_ERROR_403
+BASE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], AUTH_ERROR_401 | PERMISSION_ERROR_403
+)
 
 
 # =========================================
@@ -32,7 +36,9 @@ SEARCH_DESC = """
 ## 分頁說明
 預設每頁顯示 20 筆 (`per_page`)。
 """
-SEARCH_RESPONSES = BASE_RESPONSES | VALIDATION_ERROR_422
+SEARCH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
 
 
 # =========================================
@@ -52,14 +58,15 @@ CREATE_DESC = """
 - `name` (名稱) 為必填。
 - 相同名稱與部位的動作不可重複建立。
 """
-CREATE_RESPONSES = (
+CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
     | doc_from_exc(
         ConflictError,
         description="建立失敗 (資料衝突)",
         examples={"動作已存在": "相同名稱與部位的動作已存在，請勿重複建立。"},
-    )
+    ),
 )
 
 
@@ -78,7 +85,8 @@ GET_DESC = """
     - `creator_id`: 建立者 ID。
 """
 
-GET_RESPONSES = (
+GET_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     VALIDATION_ERROR_422
     | AUTH_ERROR_401
     | doc_from_exc(
@@ -86,7 +94,7 @@ GET_RESPONSES = (
         description="權限不足",
         examples={"模組未開通": "權限不足 (禁止存取)", "查看權限不足": "您無權查看此私人動作"},
     )
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"})
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"}),
 )
 
 
@@ -100,7 +108,8 @@ UPDATE_DESC = """
 注意：僅能修改**自己建立**的動作。若嘗試修改公開庫的原始動作，應先執行 Fork 操作。
 """
 
-UPDATE_RESPONSES = (
+UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     VALIDATION_ERROR_422
     | AUTH_ERROR_401
     | doc_from_exc(
@@ -112,7 +121,7 @@ UPDATE_RESPONSES = (
             "修改權限不足": "您無權修改此動作 (非建立者)",
         },
     )
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"})
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"}),
 )
 
 
@@ -129,9 +138,10 @@ DELETE_DESC = """
 僅能刪除**自己建立**的動作。
 """
 
-DELETE_RESPONSES = (
+DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     VALIDATION_ERROR_422
     | AUTH_ERROR_401
     | doc_from_exc(AccessDeniedError, description="權限不足", examples={"刪除權限不足": "您無權刪除此動作 (非建立者)"})
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"})
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"}),
 )

@@ -1,3 +1,4 @@
+import logging
 import sys
 
 import sentry_sdk
@@ -45,8 +46,8 @@ def init_monitoring() -> None:
             integrations=[
                 FastApiIntegration(),
                 LoguruIntegration(
-                    level="INFO",  # INFO (含)以上會成為附加在錯誤中的 Breadcrumbs 軌跡
-                    event_level="ERROR",  # ERROR (含)以上才會成為獨立的 Issue 警報（扣除額度）
+                    level=logging.INFO,  # INFO (含)以上會成為附加在錯誤中的 Breadcrumbs 軌跡
+                    event_level=logging.ERROR,  # ERROR (含)以上才會成為獨立的 Issue 警報（扣除額度）
                 ),
             ],
             send_default_pii=False,

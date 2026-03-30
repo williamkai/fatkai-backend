@@ -1,4 +1,6 @@
 # app/api/v1/docs/diet_log_doc.py
+from typing import Any, cast
+
 from app.api.v1.docs.base_doc import (
     AUTH_ERROR_401,
     PERMISSION_ERROR_403,
@@ -8,7 +10,9 @@ from app.api.v1.docs.base_doc import (
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
 
 # 共用基底
-BASE_RESPONSES = AUTH_ERROR_401 | PERMISSION_ERROR_403
+BASE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], AUTH_ERROR_401 | PERMISSION_ERROR_403
+)
 
 # =========================================
 # 1. 查詢與列表 (Search)
@@ -33,29 +37,39 @@ SEARCH_DESC = """
 ## 排序規則
 - 預設依據 `record_at` (紀錄時間) **由新到舊** (DESC) 排序。
 """
-SEARCH_RESPONSES = BASE_RESPONSES | VALIDATION_ERROR_422
+SEARCH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
 
 
 # =========================================
 # 2. 統計總結 (Summary)
 # =========================================
-SUMMARY_SUMMARY = "取得營養攝取統計"
+SUMMARY_SUMMARY = "取得每日營養攝取統計 (分頁)"
 SUMMARY_DESC = """
 ## 功能說明
-計算指定日期區間內的**營養素總攝取量**。
-專門用於前端 Dashboard (圓餅圖、長條圖) 顯示。
+依日期分組，計算指定區間內**每日**的營養素總攝取量。
+支援分頁功能，專門用於前端 Dashboard (如每日趨勢圖、長條圖) 顯示。
 
-## 必填參數
-- `start_date`: 開始日期
-- `end_date`: 結束日期 (若要查詢單日，起始與結束填同一天即可)
+## 查詢參數
+- `start_date` (必填): 統計開始日 (YYYY-MM-DD)
+- `end_date` (必填): 統計結束日 (YYYY-MM-DD，若查詢單日則填同一天)
+- `page` (選填): 頁碼，預設為 1
+- `per_page` (選填): 每頁筆數，預設為 20 (最大 100)
 
-## 回傳數值
-- 總熱量 (kcal)
-- 三大營養素 (Pro, Fat, Carbs)
-- 總鈉含量 (Sodium)
-- 該區間的紀錄總筆數
+## 回傳結構
+回傳標準的分頁格式，其中 `items` 陣列包含各日期的統計數據：
+- `target_date`: 紀錄日期
+- `total_calories`: 該日總熱量 (kcal)
+- `total_protein`: 該日總蛋白質 (g)
+- `total_fat`: 該日總脂肪 (g)
+- `total_carbohydrates`: 該日總碳水 (g)
+- `total_sodium`: 該日總鈉 (mg)
+- `record_count`: 該日的紀錄總筆數
 """
-SUMMARY_RESPONSES = BASE_RESPONSES | VALIDATION_ERROR_422
+SUMMARY_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
 
 
 # =========================================
@@ -77,8 +91,9 @@ CREATE_DESC = """
   | `3`  | **晚餐** (Dinner) |
   | `4`  | **點心** (Snack) |
 """
-CREATE_RESPONSES = (
-    BASE_RESPONSES | VALIDATION_ERROR_422 | doc_from_exc(NotFoundError, description="找不到指定的食物 ID")
+CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    BASE_RESPONSES | VALIDATION_ERROR_422 | doc_from_exc(NotFoundError, description="找不到指定的食物 ID"),
 )
 
 CREATE_BATCH_SUMMARY = "批量新增紀錄"
@@ -87,7 +102,7 @@ CREATE_BATCH_DESC = """
 一次新增多筆紀錄 (例如：整餐一起送出)。
 邏輯與單筆新增相同，若其中任何一筆食物 ID 不存在，整批操作會失敗 (404)。
 """
-CREATE_BATCH_RESPONSES = CREATE_RESPONSES
+CREATE_BATCH_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], CREATE_RESPONSES)
 
 
 # =========================================
@@ -103,11 +118,12 @@ UPDATE_DESC = """
 ## 限制
 無法修改 `food_item_id` (更換食物)。若需更換食物，請刪除後重新建立。
 """
-UPDATE_RESPONSES = (
+UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
     | doc_from_exc(NotFoundError, description="找不到該紀錄")
-    | doc_from_exc(AccessDeniedError, description="無權修改此紀錄")
+    | doc_from_exc(AccessDeniedError, description="無權修改此紀錄"),
 )
 
 DELETE_SUMMARY = "刪除紀錄"
@@ -116,9 +132,10 @@ DELETE_DESC = """
 永久刪除該筆飲食紀錄，刪除後無法復原。
 統計數據 (`/summary`) 將會自動扣除該筆紀錄的數值。
 """
-DELETE_RESPONSES = (
+DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
     | doc_from_exc(NotFoundError, description="找不到該紀錄")
-    | doc_from_exc(AccessDeniedError, description="無權刪除此紀錄")
+    | doc_from_exc(AccessDeniedError, description="無權刪除此紀錄"),
 )

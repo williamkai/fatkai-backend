@@ -1,5 +1,8 @@
 # app/repositories/file_resource_repo.py
+from typing import cast
+
 from sqlalchemy import update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import UNBOUND_RESOURCE_ID
@@ -29,7 +32,7 @@ class FileResourceRepository(BaseRepository[FileResource]):
         )
         result = await self.db.execute(stmt)
         await self._save_to_db()
-        return result.rowcount
+        return cast(CursorResult, result).rowcount
 
     async def unbind_resources(self, urls: list[str], resource_type: str, resource_id: int) -> int:
         """
@@ -50,4 +53,4 @@ class FileResourceRepository(BaseRepository[FileResource]):
         )
         result = await self.db.execute(stmt)
         await self._save_to_db()
-        return result.rowcount
+        return cast(CursorResult, result).rowcount

@@ -1,8 +1,10 @@
 from app.core.constants import ModuleAccessStatus, RoleName
 from app.core.exceptions.types import BusinessError, ConflictError, NotFoundError
-from app.models import User, UserModuleAccess
+from app.models import User
 from app.repositories import SystemModuleRepository, UserModuleAccessRepository, UserRepository, UserRoleRepository
 from app.schemas.admin_schema import (
+    ModuleAccessInput,
+    ModuleAccessSearchParams,
     SystemModuleCreate,
     SystemModuleRead,
     SystemModuleUpdate,
@@ -14,7 +16,7 @@ from app.schemas.admin_schema import (
     UserSearchParams,
     UserUpdateAdmin,
 )
-from app.schemas.base import PageData, PageResponseSchema
+from app.schemas.base import PageData
 
 
 class AdminService:
@@ -33,13 +35,20 @@ class AdminService:
     # =========================
     # 使用者帳號管理
     # =========================
-    async def get_users(self, params: UserSearchParams) -> PageResponseSchema[UserReadAdmin]:
-        return await self.user_repo.get_all_users(
+    async def get_users(self, params: UserSearchParams) -> PageData[UserReadAdmin]:
+        page_data = await self.user_repo.get_all_users(
             page=params.page,
             per_page=params.per_page,
             keyword=params.keyword,
             is_active=params.is_active,
             role_id=params.role_id,
+        )
+        return PageData[UserReadAdmin](
+            items=[UserReadAdmin.model_validate(m) for m in page_data.items],
+            total=page_data.total,
+            page=page_data.page,
+            per_page=page_data.per_page,
+            total_pages=page_data.total_pages,
         )
 
     async def update_user_status(self, user_id: int, obj_in: UserUpdateAdmin) -> User:
@@ -89,8 +98,8 @@ class AdminService:
         user_moeule_access = await self.user_module_access_repo.get_records_by_user_id(user_id)
         return [UserModuleAccessRead.model_validate(module) for module in user_moeule_access]
 
-    async def grant_module_access(self, user_id: int, module_code: str) -> UserModuleAccessRead:
-        module = await self.system_module_repo.get_by_code(module_code)
+    async def grant_module_access(self, user_id: int, obj_in: ModuleAccessInput) -> UserModuleAccessRead:
+        module = await self.system_module_repo.get_by_code(obj_in.module_code)
         if not module:
             raise NotFoundError(message="模組不存在")
 
@@ -99,43 +108,46 @@ class AdminService:
             raise NotFoundError(message="使用者不存在")
 
         existing = await self.user_module_access_repo.get_record(user_id, module.id)
+
         if existing:
-            if existing.status != ModuleAccessStatus.ACTIVE:
-                update_result = await self.user_module_access_repo.update(
-                    existing.id,
-                    {"status": ModuleAccessStatus.ACTIVE},
-                )
-                updated = await self.user_module_access_repo.get_record(user_id, module.id)
-                return updated or update_result or existing
-            return existing
+            if existing.status == ModuleAccessStatus.ACTIVE:
+                return UserModuleAccessRead.model_validate(existing)
 
-        create_result = await self.user_module_access_repo.create(
-            {"user_id": user_id, "module_id": module.id, "status": ModuleAccessStatus.ACTIVE}
-        )
-        created = await self.user_module_access_repo.get_record(user_id, module.id)
-        return created or create_result
+            await self.user_module_access_repo.update(
+                existing.id,
+                {"status": ModuleAccessStatus.ACTIVE},
+            )
+        else:
+            await self.user_module_access_repo.create(
+                {"user_id": user_id, "module_id": module.id, "status": ModuleAccessStatus.ACTIVE}
+            )
 
-    async def revoke_module_access(self, user_id: int, module_code: str) -> UserModuleAccess:
-        module = await self.system_module_repo.get_by_code(module_code)
+        final_record = await self.user_module_access_repo.get_record(user_id, module.id)
+        return UserModuleAccessRead.model_validate(final_record)
+
+    async def revoke_module_access(self, user_id: int, obj_in: ModuleAccessInput) -> UserModuleAccessRead:
+        module = await self.system_module_repo.get_by_code(obj_in.module_code)
         if not module:
             raise NotFoundError(message="模組不存在")
 
         existing = await self.user_module_access_repo.get_record(user_id, module.id)
-        if not existing:
+        if not existing or existing.status == ModuleAccessStatus.REVOKED:
             raise NotFoundError(message="該使用者原本就沒有此模組權限")
 
-        update_result = await self.user_module_access_repo.update(
+        await self.user_module_access_repo.update(
             existing.id,
             {"status": ModuleAccessStatus.REVOKED, "admin_note": "管理員手動撤銷"},
         )
-        updated = await self.user_module_access_repo.get_record(user_id, module.id)
-        return updated or update_result or existing
+        final_record = await self.user_module_access_repo.get_record(user_id, module.id)
+        return UserModuleAccessRead.model_validate(final_record)
 
-    async def search_access_records(
-        self, keyword: str | None, module_code: str | None, status: str | None, page: int, per_page: int
-    ) -> PageData[UserModuleAccessRead]:
+    async def search_access_records(self, params: ModuleAccessSearchParams) -> PageData[UserModuleAccessRead]:
         page_data_models = await self.user_module_access_repo.search_access_records(
-            keyword=keyword, module_code=module_code, status=status, page=page, per_page=per_page
+            keyword=params.keyword,
+            module_code=params.module_code,
+            status=params.status,
+            page=params.page,
+            per_page=params.per_page,
         )
         view_models = [UserModuleAccessRead.model_validate(m) for m in page_data_models.items]
         return PageData[UserModuleAccessRead](

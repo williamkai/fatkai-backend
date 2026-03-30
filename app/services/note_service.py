@@ -1,19 +1,20 @@
 import re
-from typing import Any
 
 from app.core.config import settings
 from app.core.constants import ResourceType
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
-from app.models import Note, User
-from app.repositories.file_resource_repo import FileResourceRepository
-from app.repositories.note_repo import NoteRepository
-from app.schemas.note_schema import NoteCreate, NoteSearchParams, NoteUpdate
+from app.repositories import FileResourceRepository, NoteRepository, UserRepository
+from app.schemas.base import PageData
+from app.schemas.note_schema import NoteCreate, NoteRead, NoteSearchParams, NoteUpdate
 
 
 class NoteService:
-    def __init__(self, note_repo: NoteRepository, file_resource_repo: FileResourceRepository) -> None:
+    def __init__(
+        self, note_repo: NoteRepository, file_resource_repo: FileResourceRepository, user_repo: UserRepository
+    ) -> None:
         self.note_repo = note_repo
         self.file_resource_repo = file_resource_repo
+        self.user_repo = user_repo
 
     def _extract_image_urls(self, content: str) -> list[str]:
         """從文字中解析出本站上傳的圖片 URL"""
@@ -22,7 +23,8 @@ class NoteService:
         pattern = rf"({settings.API_V1_STR}/files/public/[\w.-]+)"
         return list(set(re.findall(pattern, content)))
 
-    async def create_note(self, user: User, obj_in: NoteCreate) -> Note:
+    async def create_note(self, user_uuid: str, obj_in: NoteCreate) -> NoteRead:
+        user = await self.user_repo.get_by_uuid(user_uuid)
         data = obj_in.model_dump()
         data["user_id"] = user.id
         note = await self.note_repo.create(data)
@@ -36,32 +38,47 @@ class NoteService:
                 resource_id=note.id,
             )
 
-        return await self.get_note_by_id(note.id, user)
+        return NoteRead.model_validate(note)
 
-    async def get_note_by_id(self, note_id: int, user: User) -> Note:
+    async def get_note_by_id(self, note_id: int, user_uuid: str) -> NoteRead:
+        user = await self.user_repo.get_by_uuid(user_uuid)
         note = await self.note_repo.get_by_id(note_id)
         if not note:
             raise NotFoundError(message="找不到該筆記")
         if note.user_id != user.id and not user.is_admin:
             raise AccessDeniedError(message="無權查看此筆記")
-        return note
+        return NoteRead.model_validate(note)
 
-    async def search_notes(self, user: User, params: NoteSearchParams) -> dict[str, Any]:
-        return await self.note_repo.search_notes(
+    async def search_notes(self, user_uuid: str, params: NoteSearchParams) -> PageData[NoteRead]:
+        user = await self.user_repo.get_by_uuid(user_uuid)
+        page_note_data = await self.note_repo.search_notes(
             user_id=user.id,
             keyword=params.keyword,
             tag=params.tag,
             page=params.page,
             per_page=params.per_page,
         )
+        return PageData[NoteRead](
+            items=[NoteRead.model_validate(m) for m in page_note_data.items],
+            total=page_note_data.total,
+            page=page_note_data.page,
+            per_page=page_note_data.per_page,
+            total_pages=page_note_data.total_pages,
+        )
 
-    async def update_note(self, note_id: int, user: User, obj_in: NoteUpdate) -> Note:
-        old_note = await self.get_note_by_id(note_id, user)
+    async def update_note(self, note_id: int, user_uuid: str, obj_in: NoteUpdate) -> NoteRead:
+        user = await self.user_repo.get_by_uuid(user_uuid)
+        old_note = await self.note_repo.get_by_id(note_id)
+        if not old_note:
+            raise NotFoundError(message="找不到該筆記")
+        if old_note.user_id != user.id and not user.is_admin:
+            raise AccessDeniedError(message="無權查看此筆記")
 
         update_data = obj_in.model_dump(exclude_unset=True)
-        # 先把舊內容快照存下來，避免 note_repo.update 造成 old_note 在同一 session 內被同步更新
         old_content = old_note.content if "content" in update_data else None
         updated_note = await self.note_repo.update(note_id, update_data)
+        if not updated_note:
+            raise NotFoundError(message="更新失敗，該筆記可能已被刪除")
 
         if "content" in update_data:
             old_urls = set(self._extract_image_urls(old_content or ""))
@@ -84,10 +101,15 @@ class NoteService:
                     resource_id=updated_note.id,
                 )
 
-        return updated_note
+        return NoteRead.model_validate(updated_note)
 
-    async def delete_note(self, note_id: int, user: User) -> bool:
-        note = await self.get_note_by_id(note_id, user)
+    async def delete_note(self, note_id: int, user_uuid: str) -> bool:
+        user = await self.user_repo.get_by_uuid(user_uuid)
+        note = await self.note_repo.get_by_id(note_id)
+        if not note:
+            raise NotFoundError(message="找不到該筆記")
+        if note.user_id != user.id and not user.is_admin:
+            raise AccessDeniedError(message="無權查看此筆記")
 
         urls = self._extract_image_urls(note.content or "")
         if urls:

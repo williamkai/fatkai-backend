@@ -71,13 +71,26 @@ class BaseRepository[ModelType: Base]:
         await self._save_to_db()
         return await self.get_by_id(record_id)
 
+    async def update_instance(self, db_obj: ModelType, obj_in: dict[str, Any]) -> ModelType:
+        """針對已載入的 ORM 實例進行更新，避免重複 SELECT"""
+        if not obj_in:
+            return db_obj
+
+        for field, value in obj_in.items():
+            setattr(db_obj, field, value)
+
+        await self._save_to_db()
+        return db_obj
+
     async def delete(self, record_id: Any) -> bool:
         stmt = delete(self.model).where(self.model.id == record_id)
         result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]
         await self._save_to_db()
         return result.rowcount > 0
 
-    async def get_with_pagination_query(self, stmt: Select, page: int = 1, per_page: int = 20) -> dict[str, Any]:
+    async def get_with_pagination_query(
+        self, stmt: Select, page: int = 1, per_page: int = 20, as_mapping: bool = False
+    ) -> dict[str, Any]:
         page = max(1, page)
         count_stmt = select(func.count()).select_from(stmt.subquery())
         total_result = await self.db.execute(count_stmt)
@@ -87,7 +100,7 @@ class BaseRepository[ModelType: Base]:
             stmt = stmt.offset((page - 1) * per_page).limit(per_page)
 
         result = await self.db.execute(stmt)
-        items = result.scalars().all()
+        items = result.mappings().all() if as_mapping else result.scalars().all()
         total_pages = ceil(total / per_page) if per_page > 0 else 0
 
         return {"items": items, "total": total, "page": page, "per_page": per_page, "total_pages": total_pages}

@@ -6,8 +6,8 @@ from app.api.dependencies import CurrentUser, FileServiceDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import file_doc
 from app.core.constants import ModuleCode
-from app.schemas.file_schema import FileUploadInput, FileUploadResponse
 from app.schemas.base import ResponseSchema
+from app.schemas.file_schema import FileUploadInput, FileUploadResponse
 
 router = APIRouter()
 
@@ -25,7 +25,9 @@ async def upload_image(
     current_user: CurrentUser,
     data: FileUploadInput = Depends(),
 ) -> ResponseSchema[FileUploadResponse]:
-    result = await service.upload_file(current_user, data.file, data.resource_type)
+    result = await service.upload_file(
+        user_uuid=current_user.user_uuid, file=data.file, resource_type=data.resource_type
+    )
     return ResponseSchema(data=result)
 
 

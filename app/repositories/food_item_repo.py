@@ -1,11 +1,12 @@
 # app/repositories/food_item_repo.py
-from typing import Any, Literal
+from typing import Literal
 
 from sqlalchemy import Select, and_, asc, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.food_item import FoodItem
 from app.repositories.base import BaseRepository
+from app.schemas.base import PageData
 
 
 class FoodItemRepository(BaseRepository[FoodItem]):
@@ -61,7 +62,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         per_page: int = 20,
         sort_by: str = "updated_at",
         order: Literal["asc", "desc"] = "desc",
-    ) -> dict[str, Any]:
+    ) -> PageData[FoodItem]:
 
         stmt = select(self.model)
 
@@ -86,7 +87,14 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         if sort_by != "updated_at":
             stmt = stmt.order_by(desc(self.model.updated_at))
 
-        return await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
+        raw_pagination = await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
+        return PageData[FoodItem](
+            items=raw_pagination["items"],
+            total=raw_pagination["total"],
+            page=raw_pagination["page"],
+            per_page=raw_pagination["per_page"],
+            total_pages=raw_pagination["total_pages"],
+        )
 
     async def is_food_exists(self, name: str, brand: str | None, user_id: int) -> bool:
         """檢查名稱與品牌是否重複"""

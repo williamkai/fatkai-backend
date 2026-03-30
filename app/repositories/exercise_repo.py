@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Exercise, WorkoutSet
 from app.repositories.base import BaseRepository
+from app.schemas.base import PageData
 
 
 class ExerciseRepository(BaseRepository[Exercise]):
@@ -47,7 +48,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         per_page: int = 20,
         sort_by: str = "updated_at",
         order: Literal["asc", "desc"] = "desc",
-    ) -> dict[str, Any]:
+    ) -> PageData[Exercise]:
 
         stmt = select(self.model).where(self.model.deleted_at.is_(None))
 
@@ -78,8 +79,14 @@ class ExerciseRepository(BaseRepository[Exercise]):
 
         if sort_by != "updated_at":
             stmt = stmt.order_by(desc(self.model.updated_at))
-
-        return await self.get_with_pagination_query(stmt, page, per_page)
+        raw_pagination = await self.get_with_pagination_query(stmt, page, per_page)
+        return PageData[Exercise](
+            items=raw_pagination["items"],
+            total=raw_pagination["total"],
+            page=raw_pagination["page"],
+            per_page=raw_pagination["per_page"],
+            total_pages=raw_pagination["total_pages"],
+        )
 
     async def is_exercise_exists(self, name: str, part: str | None, user_id: int) -> bool:
         stmt = select(self.model.id).where(

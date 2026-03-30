@@ -1,8 +1,10 @@
-from fastapi import APIRouter, Body, Query
+from fastapi import APIRouter, Depends
 
 from app.api.dependencies import AdminServiceDep
 from app.api.v1.docs import admin_doc
 from app.schemas.admin_schema import (
+    ModuleAccessInput,
+    ModuleAccessSearchParams,
     SystemModuleCreate,
     SystemModuleRead,
     SystemModuleUpdate,
@@ -91,9 +93,9 @@ async def get_user_modules(user_id: int, service: AdminServiceDep) -> ResponseSc
 async def grant_user_module(
     user_id: int,
     service: AdminServiceDep,
-    module_code: str = Body(..., embed=True, description="要開通的模組代碼 (如: diet)", examples=["diet"]),
+    module_code: ModuleAccessInput,
 ) -> ResponseSchema[UserModuleAccessRead]:
-    result = await service.grant_module_access(user_id, module_code)
+    result = await service.grant_module_access(user_id=user_id, obj_in=module_code)
     return ResponseSchema(data=result)
 
 
@@ -107,7 +109,7 @@ async def grant_user_module(
 async def revoke_user_module(
     user_id: int,
     service: AdminServiceDep,
-    module_code: str = Body(..., embed=True, description="要撤銷的模組代碼 (如: diet)", examples=["diet"]),
+    module_code: ModuleAccessInput,
 ) -> ResponseSchema[UserModuleAccessRead]:
     result = await service.revoke_module_access(user_id, module_code)
     return ResponseSchema(data=result)
@@ -120,13 +122,9 @@ async def revoke_user_module(
     description=admin_doc.ACCESS_LOGS_DESC,
     responses=admin_doc.ACCESS_LOGS_RESPONSES,
 )
-async def search_access_logs(  # noqa: PLR0913
+async def search_access_logs(
     service: AdminServiceDep,
-    keyword: str | None = Query(None, description="搜尋使用者 Email 或 Username"),
-    module_code: str | None = Query(None, description="過濾模組代碼 (如: diet)"),
-    status: str | None = Query(None, description="過濾狀態 (active, pending, rejected)"),
-    page: int = Query(1, ge=1, description="頁碼"),
-    per_page: int = Query(20, ge=1, le=100, description="每頁筆數"),
+    params: ModuleAccessSearchParams = Depends(),
 ) -> PageResponseSchema[UserModuleAccessRead]:
-    result = await service.search_access_records(keyword, module_code, status, page, per_page)
+    result = await service.search_access_records(params)
     return PageResponseSchema(data=result)

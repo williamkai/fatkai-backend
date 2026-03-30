@@ -5,8 +5,8 @@ from app.api.dependencies import CurrentUser, ExerciseServiceDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import exercise_doc
 from app.core.constants import ModuleCode
-from app.schemas.exercise_schema import ExerciseCreate, ExerciseRead, ExerciseSearchParams, ExerciseUpdate
 from app.schemas.base import PageResponseSchema, ResponseSchema
+from app.schemas.exercise_schema import ExerciseCreate, ExerciseRead, ExerciseSearchParams, ExerciseUpdate
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.EXERCISE_LIB))])
 
@@ -23,8 +23,8 @@ async def search_exercises(
     current_user: CurrentUser,
     params: ExerciseSearchParams = Depends(),
 ) -> PageResponseSchema[ExerciseRead]:
-    result = await service.search_exercises(current_user, params)
-    return ResponseSchema(data=result)
+    result = await service.search_exercises(user_uuid=current_user.user_uuid, params=params)
+    return PageResponseSchema(data=result)
 
 
 @router.post(
@@ -37,7 +37,7 @@ async def search_exercises(
 async def create_exercise(
     data: ExerciseCreate, service: ExerciseServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[ExerciseRead]:
-    new_exercise = await service.create_exercise(current_user, data)
+    new_exercise = await service.create_exercise(user_uuid=current_user.user_uuid, obj_in=data)
     return ResponseSchema(data=new_exercise)
 
 
@@ -51,7 +51,7 @@ async def create_exercise(
 async def get_exercise(
     exercise_id: int, service: ExerciseServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[ExerciseRead]:
-    exercise = await service.get_exercise_by_id(exercise_id, current_user)
+    exercise = await service.get_exercise_by_id(exercise_id=exercise_id, user_uuid=current_user.user_uuid)
     return ResponseSchema(data=exercise)
 
 
@@ -65,7 +65,9 @@ async def get_exercise(
 async def update_exercise(
     exercise_id: int, data: ExerciseUpdate, service: ExerciseServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[ExerciseRead]:
-    updated_exercise = await service.update_exercise(exercise_id, current_user, data)
+    updated_exercise = await service.update_exercise(
+        exercise_id=exercise_id, user_uuid=current_user.user_uuid, obj_in=data
+    )
     return ResponseSchema(data=updated_exercise)
 
 
@@ -79,5 +81,5 @@ async def update_exercise(
 async def delete_exercise(
     exercise_id: int, service: ExerciseServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[bool]:
-    result = await service.delete_exercise(exercise_id, current_user)
+    result = await service.delete_exercise(exercise_id=exercise_id, user_uuid=current_user.user_uuid)
     return ResponseSchema(data=result)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any, cast
 
 import resend
 from loguru import logger
@@ -43,7 +44,7 @@ class ResendEmailSender:
 
         try:
             # 因為 resend 是同步函式，我們用 to_thread 跑在背景，避免卡住 FastAPI
-            await asyncio.to_thread(resend.Emails.send, params)
+            await asyncio.to_thread(resend.Emails.send, cast(Any, params))
             logger.info("Resend send_email success to={to}", to=to_email)
         except Exception as e:
             logger.warning("Resend send_email failed: {err}", err=str(e))

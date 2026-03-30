@@ -48,8 +48,7 @@ class BodyMetricUpdate(AutoSchema):
 class BodyMetricRead(AutoSchema):
     """[回傳格式] 單筆身體數據紀錄詳情"""
 
-    id: int = Field(..., description="紀錄 ID")
-    user_id: int = Field(..., description="使用者 ID")
+    id: int = Field(..., description="紀錄 ID (用於更新/刪除 API)")
     record_date: date = Field(..., description="測量日期")
     weight: float = Field(..., description="體重 (kg)")
     height: float | None = Field(None, description="身高 (cm)")

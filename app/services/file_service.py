@@ -9,8 +9,8 @@ from fastapi import UploadFile
 from app.core.config import settings
 from app.core.constants import ALLOWED_IMAGE_TYPES, UNBOUND_RESOURCE_ID
 from app.core.exceptions.types import BusinessError, NotFoundError
-from app.models import FileResource, User
-from app.repositories.file_resource_repo import FileResourceRepository
+from app.repositories import FileResourceRepository, UserRepository
+from app.schemas.file_schema import FileUploadResponse
 
 UPLOAD_DIR = settings.UPLOAD_DIR
 
@@ -21,11 +21,13 @@ def _ensure_upload_dir() -> None:
 
 
 class FileService:
-    def __init__(self, file_resource_repo: FileResourceRepository) -> None:
+    def __init__(self, file_resource_repo: FileResourceRepository, user_repo: UserRepository) -> None:
         self.file_resource_repo = file_resource_repo
+        self.user_repo = user_repo
 
-    async def upload_file(self, user: User, file: UploadFile, resource_type: str) -> FileResource:
+    async def upload_file(self, user_uuid: str, file: UploadFile, resource_type: str) -> FileUploadResponse:
         """處理檔案上傳並寫入資料庫"""
+        user = await self.user_repo.get_by_uuid(user_uuid)
         _ensure_upload_dir()
 
         if file.content_type not in ALLOWED_IMAGE_TYPES:
@@ -57,7 +59,8 @@ class FileService:
             "resource_type": resource_type,
             "resource_id": UNBOUND_RESOURCE_ID,
         }
-        return await self.file_resource_repo.create(file_data)
+        file_obj = await self.file_resource_repo.create(file_data)
+        return FileUploadResponse.model_validate(file_obj)
 
     def get_local_file_path(self, filename: str) -> Path:
         """取得本地實體檔案路徑 (供下載/讀取 API 使用)"""

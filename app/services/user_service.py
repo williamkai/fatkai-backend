@@ -1,4 +1,4 @@
-from app.core.constants import ModuleAccessStatus
+from app.core.constants import ModuleAccessStatus, ModuleCode
 from app.core.exceptions.types import NotFoundError
 from app.repositories import (
     SystemModuleRepository,
@@ -56,7 +56,7 @@ class UserService:
             for m in system_modules
         ]
 
-    async def apply_module(self, user_uuid: str, module_code: str) -> ModuleApplyResult:
+    async def apply_module(self, user_uuid: str, module_code: ModuleCode) -> ModuleApplyResult:
         module = await self.system_module_repo.get_by_code(module_code)
         if not module or not module.is_active:
             raise NotFoundError(message="該模組不存在或未開放申請")

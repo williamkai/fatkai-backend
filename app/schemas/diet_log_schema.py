@@ -40,6 +40,8 @@ class DietLogSummaryParams(AutoSchema):
 
     start_date: date = Field(..., title="起始日期", description="統計開始日 (YYYY-MM-DD)")
     end_date: date = Field(..., title="結束日期", description="統計結束日 (YYYY-MM-DD)")
+    page: int = Field(default=1, ge=1, title="頁碼")
+    per_page: int = Field(default=20, ge=1, le=100, title="每頁筆數")
 
 
 class DietLogRead(AutoSchema):
@@ -73,8 +75,7 @@ class DietLogRead(AutoSchema):
 class DailySummary(AutoSchema):
     """[統計格式] 區間營養攝取總結"""
 
-    start_date: date = Field(..., description="起始日期")
-    end_date: date = Field(..., description="結束日期")
+    target_date: date = Field(..., description="紀錄日期")
     total_calories: float = Field(..., description="總熱量 (kcal)")
     total_protein: float = Field(..., description="總蛋白質 (g)")
     total_fat: float = Field(..., description="總脂肪 (g)")

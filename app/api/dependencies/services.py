@@ -142,8 +142,9 @@ EmailVerificationServiceDep = Annotated[EmailVerificationService, Depends(get_em
 
 def get_food_item_service(
     food_item_repo: FoodItemRepoDep,
+    user_repo: UserRepoDep,
 ) -> FoodItemService:
-    return FoodItemService(food_item_repo=food_item_repo)
+    return FoodItemService(food_item_repo=food_item_repo, user_repo=user_repo)
 
 
 FoodItemServiceDep = Annotated[FoodItemService, Depends(get_food_item_service)]
@@ -152,9 +153,10 @@ FoodItemServiceDep = Annotated[FoodItemService, Depends(get_food_item_service)]
 def get_diet_log_service(
     db: DBSessionDep,
     diet_log_repo: DietLogRepoDep,
+    user_repo: UserRepoDep,
     food_item_service: FoodItemServiceDep,
 ) -> DietLogService:
-    return DietLogService(db=db, diet_log_repo=diet_log_repo, food_item_service=food_item_service)
+    return DietLogService(db=db, diet_log_repo=diet_log_repo, user_repo=user_repo, food_item_service=food_item_service)
 
 
 DietLogServiceDep = Annotated[DietLogService, Depends(get_diet_log_service)]
@@ -167,8 +169,9 @@ DietLogServiceDep = Annotated[DietLogService, Depends(get_diet_log_service)]
 
 def get_exercise_service(
     exercise_repo: ExerciseRepoDep,
+    user_repo: UserRepoDep,
 ) -> ExerciseService:
-    return ExerciseService(exercise_repo=exercise_repo)
+    return ExerciseService(exercise_repo=exercise_repo, user_repo=user_repo)
 
 
 ExerciseServiceDep = Annotated[ExerciseService, Depends(get_exercise_service)]
@@ -179,12 +182,14 @@ def get_workout_service(
     workout_session_repo: WorkoutSessionRepoDep,
     workout_set_repo: WorkoutSetRepoDep,
     exercise_service_repo: ExerciseServiceDep,
+    user_repo: UserRepoDep,
 ) -> WorkoutService:
     return WorkoutService(
         db=db,
         workout_session_repo=workout_session_repo,
         workout_set_repo=workout_set_repo,
         exercise_service_repo=exercise_service_repo,
+        user_repo=user_repo,
     )
 
 
@@ -210,8 +215,9 @@ BodyMetricServiceDep = Annotated[BodyMetricService, Depends(get_body_metric_serv
 
 def get_file_resource_service(
     file_resource_repo: FileResourceRepoDep,
+    user_repo: UserRepoDep,
 ) -> FileService:
-    return FileService(file_resource_repo=file_resource_repo)
+    return FileService(file_resource_repo=file_resource_repo, user_repo=user_repo)
 
 
 FileServiceDep = Annotated[FileService, Depends(get_file_resource_service)]
@@ -220,8 +226,9 @@ FileServiceDep = Annotated[FileService, Depends(get_file_resource_service)]
 def get_note_service(
     note_repo: NoteRepoDep,
     file_resource_repo: FileResourceRepoDep,
+    user_repo: UserRepoDep,
 ) -> NoteService:
-    return NoteService(note_repo=note_repo, file_resource_repo=file_resource_repo)
+    return NoteService(note_repo=note_repo, file_resource_repo=file_resource_repo, user_repo=user_repo)
 
 
 NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]

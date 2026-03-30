@@ -5,8 +5,8 @@ from app.api.dependencies import CurrentUser, NoteServiceDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import note_doc
 from app.core.constants import ModuleCode
-from app.schemas.note_schema import NoteCreate, NoteRead, NoteSearchParams, NoteUpdate
 from app.schemas.base import PageResponseSchema, ResponseSchema
+from app.schemas.note_schema import NoteCreate, NoteRead, NoteSearchParams, NoteUpdate
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.NOTE))])
 
@@ -23,8 +23,8 @@ async def search_notes(
     current_user: CurrentUser,
     params: NoteSearchParams = Depends(),
 ) -> PageResponseSchema[NoteRead]:
-    result = await service.search_notes(current_user, params)
-    return ResponseSchema(data=result)
+    result = await service.search_notes(user_uuid=current_user.user_uuid, params=params)
+    return PageResponseSchema(data=result)
 
 
 @router.post(
@@ -39,7 +39,7 @@ async def create_note(
     service: NoteServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[NoteRead]:
-    new_note = await service.create_note(current_user, data)
+    new_note = await service.create_note(user_uuid=current_user.user_uuid, obj_in=data)
     return ResponseSchema(data=new_note)
 
 
@@ -55,7 +55,7 @@ async def get_note(
     service: NoteServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[NoteRead]:
-    note = await service.get_note_by_id(note_id, current_user)
+    note = await service.get_note_by_id(note_id=note_id, user_uuid=current_user.user_uuid)
     return ResponseSchema(data=note)
 
 
@@ -72,7 +72,7 @@ async def update_note(
     service: NoteServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[NoteRead]:
-    updated_note = await service.update_note(note_id, current_user, data)
+    updated_note = await service.update_note(note_id=note_id, user_uuid=current_user.user_uuid, obj_in=data)
     return ResponseSchema(data=updated_note)
 
 
@@ -88,5 +88,5 @@ async def delete_note(
     service: NoteServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[bool]:
-    result = await service.delete_note(note_id, current_user)
+    result = await service.delete_note(note_id=note_id, user_uuid=current_user.user_uuid)
     return ResponseSchema(data=result)

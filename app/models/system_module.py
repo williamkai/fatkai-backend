@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Boolean, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.constants import ModuleCode
 from app.database.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
@@ -16,8 +17,12 @@ class SystemModule(Base, TimestampMixin):
     __table_args__ = ({"comment": "系統功能模組清單 (Feature Toggles / 模組開關)"},)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, nullable=False, comment="主鍵ID")
-    code: Mapped[str] = mapped_column(
-        String(50), unique=True, index=True, nullable=False, comment="模組代碼 (如: diet, fitness)"
+    code: Mapped[ModuleCode] = mapped_column(
+        String(50),
+        unique=True,
+        index=True,
+        nullable=False,
+        comment=f"模組代碼 ({', '.join(m.value for m in ModuleCode)})",
     )
     name: Mapped[str] = mapped_column(String(50), nullable=False, comment="模組顯示名稱")
     description: Mapped[str | None] = mapped_column(Text, nullable=True, comment="模組描述與功能說明")

@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.dependencies import CurrentUser, EmailVerificationServiceDep, UserServiceDep
 from app.api.v1.docs import user_doc
+from app.core.constants import ModuleCode
 from app.schemas.base import ResponseSchema
 from app.schemas.user_schema import (
     AvailableModuleRead,
@@ -80,7 +81,7 @@ async def get_my_modules(
     responses=user_doc.APPLY_RESPONSES,
 )
 async def apply_module(
-    module_code: str, service: UserServiceDep, current_user: CurrentUser
+    module_code: ModuleCode, service: UserServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[ModuleApplyResult]:
     result = await service.apply_module(user_uuid=current_user.user_uuid, module_code=module_code)
     return ResponseSchema(data=result)

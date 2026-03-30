@@ -10,6 +10,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from app.core.exceptions import NotFoundError
 from app.models import User, UserModuleAccess, UserProfile
 from app.repositories.base import BaseRepository
+from app.schemas.base import PageData
 
 
 class UserRepository(BaseRepository[User]):
@@ -53,7 +54,7 @@ class UserRepository(BaseRepository[User]):
 
     async def get_all_users(
         self, page: int, per_page: int, keyword: str | None, is_active: bool | None, role_id: int | None = None
-    ) -> dict[str, Any]:
+    ) -> PageData[User]:
         """
         [Admin] 取得所有使用者列表 (含分頁與 所有關聯資料預加載)
         """
@@ -73,7 +74,14 @@ class UserRepository(BaseRepository[User]):
             stmt = stmt.where(self.model.is_active == is_active)
         if role_id is not None:
             stmt = stmt.where(self.model.role_id == role_id)
-        return await self.get_with_pagination_query(stmt, page, per_page)
+        raw_pagination = await self.get_with_pagination_query(stmt, page, per_page)
+        return PageData[User](
+            items=raw_pagination["items"],
+            total=raw_pagination["total"],
+            page=raw_pagination["page"],
+            per_page=raw_pagination["per_page"],
+            total_pages=raw_pagination["total_pages"],
+        )
 
     async def update_profile(self, user_uuid: str, profile_data: dict[str, Any]) -> User | None:
         """

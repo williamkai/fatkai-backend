@@ -60,7 +60,7 @@ async def update_log(
     service: BodyMetricServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[BodyMetricRead]:
-    updated_log = await service.update_log(log_id, current_user, data)
+    updated_log = await service.update_log(log_id, current_user.user_uuid, data)
     return ResponseSchema(data=updated_log)
 
 
@@ -76,5 +76,5 @@ async def delete_log(
     service: BodyMetricServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[bool]:
-    result = await service.delete_log(log_id, current_user)
+    result = await service.delete_log(log_id, current_user.user_uuid)
     return ResponseSchema(data=result)
