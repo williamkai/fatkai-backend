@@ -19,7 +19,7 @@ from app.services import (
     WorkoutService,
 )
 
-from .core import DBSessionDep, RedisDep
+from .core import RedisDep
 from .repos import (
     BodyMetricRepoDep,
     DietLogRepoDep,
@@ -151,12 +151,11 @@ FoodItemServiceDep = Annotated[FoodItemService, Depends(get_food_item_service)]
 
 
 def get_diet_log_service(
-    db: DBSessionDep,
     diet_log_repo: DietLogRepoDep,
     user_repo: UserRepoDep,
     food_item_service: FoodItemServiceDep,
 ) -> DietLogService:
-    return DietLogService(db=db, diet_log_repo=diet_log_repo, user_repo=user_repo, food_item_service=food_item_service)
+    return DietLogService(diet_log_repo=diet_log_repo, user_repo=user_repo, food_item_service=food_item_service)
 
 
 DietLogServiceDep = Annotated[DietLogService, Depends(get_diet_log_service)]
@@ -178,14 +177,12 @@ ExerciseServiceDep = Annotated[ExerciseService, Depends(get_exercise_service)]
 
 
 def get_workout_service(
-    db: DBSessionDep,
     workout_session_repo: WorkoutSessionRepoDep,
     workout_set_repo: WorkoutSetRepoDep,
     exercise_service_repo: ExerciseServiceDep,
     user_repo: UserRepoDep,
 ) -> WorkoutService:
     return WorkoutService(
-        db=db,
         workout_session_repo=workout_session_repo,
         workout_set_repo=workout_set_repo,
         exercise_service_repo=exercise_service_repo,

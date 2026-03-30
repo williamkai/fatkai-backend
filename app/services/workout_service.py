@@ -1,7 +1,3 @@
-# app/services/workout_service.py
-
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.core.exceptions.types import NotFoundError
 from app.repositories import UserRepository, WorkoutSessionRepository, WorkoutSetRepository
 from app.schemas.base import PageData
@@ -17,13 +13,11 @@ from app.services.exercise_service import ExerciseService
 class WorkoutService:
     def __init__(
         self,
-        db: AsyncSession,
         workout_session_repo: WorkoutSessionRepository,
         workout_set_repo: WorkoutSetRepository,
         exercise_service_repo: ExerciseService,
         user_repo: UserRepository,
     ) -> None:
-        self._db = db
         self.workout_session_repo = workout_session_repo
         self.workout_set_repo = workout_set_repo
         self.exercise_service_repo = exercise_service_repo

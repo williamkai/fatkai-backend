@@ -76,8 +76,13 @@ def mock_repo() -> AsyncMock:
 
 
 @pytest.fixture
-def service(mock_repo: AsyncMock) -> BodyMetricService:
-    return BodyMetricService(metric_repo=mock_repo)
+def mock_user_repo() -> AsyncMock:
+    return AsyncMock()
+
+
+@pytest.fixture
+def service(mock_repo: AsyncMock, mock_user_repo: AsyncMock) -> BodyMetricService:
+    return BodyMetricService(body_metric_repo=mock_repo, user_repo=mock_user_repo)
 
 
 # ──────────────────────────────────────────────
@@ -150,13 +155,15 @@ class TestCreateLog:
         self,
         service: BodyMetricService,
         mock_repo: AsyncMock,
+        mock_user_repo: AsyncMock,
     ) -> None:
         """完整個人資料時，應自動計算並寫入 BMR 與 TDEE"""
         user = make_user(gender="M")
+        mock_user_repo.get_by_uuid.return_value = user
         mock_repo.get_by_date.return_value = None
-        mock_repo.create.side_effect = lambda data: BodyMetricLog(**data)
+        mock_repo.create.side_effect = lambda data: BodyMetricLog(id=1, **data)
 
-        result = await service.create_log(user, BodyMetricCreate(weight=70.0, height=175.0, activity_level="moderate"))
+        result = await service.create_log(user.user_uuid, BodyMetricCreate(weight=70.0, height=175.0, activity_level="moderate"))
 
         assert result.bmr is not None
         assert result.tdee is not None
@@ -166,13 +173,15 @@ class TestCreateLog:
         self,
         service: BodyMetricService,
         mock_repo: AsyncMock,
+        mock_user_repo: AsyncMock,
     ) -> None:
         """同一天已有紀錄應拋出 ConflictError"""
         user = make_user()
+        mock_user_repo.get_by_uuid.return_value = user
         mock_repo.get_by_date.return_value = make_log()
 
         with pytest.raises(ConflictError, match="該日期已存在"):
-            await service.create_log(user, BodyMetricCreate(weight=70.0))
+            await service.create_log(user.user_uuid, BodyMetricCreate(weight=70.0))
 
         mock_repo.create.assert_not_called()
 
@@ -180,13 +189,15 @@ class TestCreateLog:
         self,
         service: BodyMetricService,
         mock_repo: AsyncMock,
+        mock_user_repo: AsyncMock,
     ) -> None:
         """個人資料不完整（無 gender）時，bmr/tdee 應為 None 但仍允許建立"""
         user = make_user(gender=None)
+        mock_user_repo.get_by_uuid.return_value = user
         mock_repo.get_by_date.return_value = None
-        mock_repo.create.side_effect = lambda data: BodyMetricLog(**data)
+        mock_repo.create.side_effect = lambda data: BodyMetricLog(id=1, **data)
 
-        result = await service.create_log(user, BodyMetricCreate(weight=70.0, height=175.0, activity_level="moderate"))
+        result = await service.create_log(user.user_uuid, BodyMetricCreate(weight=70.0, height=175.0, activity_level="moderate"))
 
         assert result.bmr is None
         assert result.tdee is None
@@ -195,9 +206,11 @@ class TestCreateLog:
         self,
         service: BodyMetricService,
         mock_repo: AsyncMock,
+        mock_user_repo: AsyncMock,
     ) -> None:
         """未傳入身高時，應從最近一筆紀錄繼承"""
         user = make_user()
+        mock_user_repo.get_by_uuid.return_value = user
         mock_repo.get_by_date.return_value = None
         mock_repo.get_latest_log.return_value = make_log(height=180.0)
 
@@ -205,12 +218,12 @@ class TestCreateLog:
 
         async def capture_create(data: dict) -> BodyMetricLog:
             captured.update(data)
-            return BodyMetricLog(**data)
+            return BodyMetricLog(id=1, **data)
 
         mock_repo.create.side_effect = capture_create
 
         # 只傳 weight，不傳 height
-        await service.create_log(user, BodyMetricCreate(weight=72.0, activity_level="moderate"))
+        await service.create_log(user.user_uuid, BodyMetricCreate(weight=72.0, activity_level="moderate"))
 
         assert captured.get("height") == 180.0
 
@@ -218,9 +231,11 @@ class TestCreateLog:
         self,
         service: BodyMetricService,
         mock_repo: AsyncMock,
+        mock_user_repo: AsyncMock,
     ) -> None:
         """未指定日期時，應預設為今日"""
         user = make_user()
+        mock_user_repo.get_by_uuid.return_value = user
         mock_repo.get_by_date.return_value = None
         mock_repo.create.side_effect = lambda data: BodyMetricLog(**data)
 
@@ -228,10 +243,13 @@ class TestCreateLog:
 
         async def capture_create(data: dict) -> BodyMetricLog:
             captured.update(data)
-            return BodyMetricLog(**data)
+            return BodyMetricLog(id=1, **data)
+
+        # weight 以外的欄位未提供時，Service 會向 get_latest_log 補 height/activity_level
+        mock_repo.get_latest_log.return_value = make_log(height=175.0, activity_level="moderate")
 
         mock_repo.create.side_effect = capture_create
-        await service.create_log(user, BodyMetricCreate(weight=70.0))
+        await service.create_log(user.user_uuid, BodyMetricCreate(weight=70.0))
 
         assert captured["record_date"] == datetime.now(UTC).date()
 
@@ -248,14 +266,16 @@ class TestUpdateLog:
         self,
         service: BodyMetricService,
         mock_repo: AsyncMock,
+        mock_user_repo: AsyncMock,
     ) -> None:
         """更新體重時應觸發重算 BMR/TDEE"""
         user = make_user()
         log = make_log(user_id=1, weight=70.0)
+        mock_user_repo.get_by_uuid.return_value = user
         mock_repo.get_by_id.return_value = log
         mock_repo.update.return_value = log
 
-        await service.update_log(1, user, BodyMetricUpdate(weight=75.0))
+        await service.update_log(1, user.user_uuid, BodyMetricUpdate(weight=75.0))
 
         update_args = mock_repo.update.call_args[0][1]
         assert "bmr" in update_args
@@ -269,32 +289,37 @@ class TestUpdateLog:
         mock_repo.get_by_id.return_value = None
 
         with pytest.raises(NotFoundError, match="找不到該紀錄"):
-            await service.update_log(999, make_user(), BodyMetricUpdate(weight=70.0))
+            await service.update_log(999, make_user().user_uuid, BodyMetricUpdate(weight=70.0))
 
     async def test_raises_when_user_is_not_owner(
         self,
         service: BodyMetricService,
         mock_repo: AsyncMock,
+        mock_user_repo: AsyncMock,
     ) -> None:
         """非擁有者且非 admin 應拋出 AccessDeniedError"""
         log = make_log(user_id=99)
         mock_repo.get_by_id.return_value = log
 
         with pytest.raises(AccessDeniedError, match="無權修改此紀錄"):
-            await service.update_log(1, make_user(id=1), BodyMetricUpdate(weight=70.0))
+            user = make_user(id=1)
+            mock_user_repo.get_by_uuid.return_value = user
+            await service.update_log(1, user.user_uuid, BodyMetricUpdate(weight=70.0))
 
     async def test_admin_can_update_others_log(
         self,
         service: BodyMetricService,
         mock_repo: AsyncMock,
+        mock_user_repo: AsyncMock,
     ) -> None:
         """admin 可以修改任何人的紀錄"""
         admin = make_user(id=2, role_name="admin")
-        log = make_log(user_id=1)
+        mock_user_repo.get_by_uuid.return_value = admin
+        log = make_log(user_id=1, weight=69.0)
         mock_repo.get_by_id.return_value = log
         mock_repo.update.return_value = log
 
-        await service.update_log(1, admin, BodyMetricUpdate(weight=70.0))
+        await service.update_log(1, admin.user_uuid, BodyMetricUpdate(weight=70.0))
 
         mock_repo.update.assert_called_once()
 
@@ -311,12 +336,15 @@ class TestDeleteLog:
         self,
         service: BodyMetricService,
         mock_repo: AsyncMock,
+        mock_user_repo: AsyncMock,
     ) -> None:
         log = make_log(user_id=1)
         mock_repo.get_by_id.return_value = log
         mock_repo.delete.return_value = True
 
-        result = await service.delete_log(1, make_user(id=1))
+        user = make_user(id=1)
+        mock_user_repo.get_by_uuid.return_value = user
+        result = await service.delete_log(1, user.user_uuid)
 
         assert result is True
         mock_repo.delete.assert_called_once_with(1)
@@ -329,29 +357,34 @@ class TestDeleteLog:
         mock_repo.get_by_id.return_value = None
 
         with pytest.raises(NotFoundError, match="找不到該紀錄"):
-            await service.delete_log(999, make_user())
+            await service.delete_log(999, make_user().user_uuid)
 
     async def test_raises_when_user_is_not_owner(
         self,
         service: BodyMetricService,
         mock_repo: AsyncMock,
+        mock_user_repo: AsyncMock,
     ) -> None:
         log = make_log(user_id=99)
         mock_repo.get_by_id.return_value = log
 
         with pytest.raises(AccessDeniedError, match="無權刪除此紀錄"):
-            await service.delete_log(1, make_user(id=1))
+            user = make_user(id=1)
+            mock_user_repo.get_by_uuid.return_value = user
+            await service.delete_log(1, user.user_uuid)
 
     async def test_admin_can_delete_others_log(
         self,
         service: BodyMetricService,
         mock_repo: AsyncMock,
+        mock_user_repo: AsyncMock,
     ) -> None:
         admin = make_user(id=2, role_name="admin")
+        mock_user_repo.get_by_uuid.return_value = admin
         log = make_log(user_id=1)
         mock_repo.get_by_id.return_value = log
         mock_repo.delete.return_value = True
 
-        result = await service.delete_log(1, admin)
+        result = await service.delete_log(1, admin.user_uuid)
 
         assert result is True

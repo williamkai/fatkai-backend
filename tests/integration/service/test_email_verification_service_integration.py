@@ -13,7 +13,6 @@ from app.core.exceptions.types import BusinessError
 from app.database.base import Base
 from app.database.postgres import AsyncSessionLocal, engine
 from app.models import User
-from app.repositories.email_verification_token_repo import EmailVerificationTokenRepository
 from app.repositories.user_repo import UserRepository
 from app.repositories.user_role_repo import UserRoleRepository
 from app.schemas.user_schema import UserCreate
@@ -74,6 +73,7 @@ async def _ensure_default_user_role(session: AsyncSession) -> None:
             "permissions": [],
         }
     )
+
 
 async def _make_verification_service(session: AsyncSession, email_sender: FakeEmailSender) -> EmailVerificationService:
     user_repo = UserRepository(session)
@@ -207,4 +207,3 @@ async def test_resend_verification_revokes_old_token_and_sends_new() -> None:
             assert token_record_2_after.used_at is None
     finally:
         await _drop_schema()
-

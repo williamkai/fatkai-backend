@@ -2,7 +2,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from app.models import EmailVerificationToken, User, UserRole
+from app.models import User, UserRole
 
 
 def make_role(*, id: int = 1, name: str = "user", is_default: bool = True) -> UserRole:

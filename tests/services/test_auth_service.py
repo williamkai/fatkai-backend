@@ -7,6 +7,7 @@ import jwt
 import pytest
 
 from app.core.config import settings
+from app.core.constants import RoleName
 from app.core.exceptions.types import AuthenticationError, TokenExpiredError
 from app.core.security import hash_password
 from app.models import User, UserRole
@@ -59,8 +60,16 @@ def token_service() -> TokenService:
 
 
 @pytest.fixture
-def service(mock_user_repo: AsyncMock, token_service: TokenService) -> AuthService:
-    return AuthService(user_repo=mock_user_repo, token_service=token_service)
+def mock_redis() -> AsyncMock:
+    redis = AsyncMock()
+    redis.exists.return_value = 0
+    redis.delete.return_value = 1
+    return redis
+
+
+@pytest.fixture
+def service(mock_user_repo: AsyncMock, token_service: TokenService, mock_redis: AsyncMock) -> AuthService:
+    return AuthService(user_repo=mock_user_repo, token_service=token_service, redis=mock_redis)
 
 
 # ──────────────────────────────────────────────
@@ -85,7 +94,9 @@ class TestLogin:
         assert result.access_token
         assert result.refresh_token
         assert result.token_type == "bearer"
-        assert result.user.id == user.id
+        assert result.user.username == user.username
+        assert str(result.user.role_name) == str(user.role_name)
+        assert result.user.active_modules == user.active_modules
 
     async def test_token_sub_matches_user_uuid(
         self,
@@ -100,7 +111,8 @@ class TestLogin:
 
         result = await service.login(LoginRequest(username="testuser", password="password123"))
 
-        assert token_service.decode_token(result.access_token) == fixed_uuid
+        payload = token_service.decode_access_token(result.access_token)
+        assert payload["sub"] == fixed_uuid
 
     async def test_raises_when_user_not_found(
         self,
@@ -167,13 +179,18 @@ class TestGetCurrentUser:
     ) -> None:
         """有效 token 應回傳對應使用者"""
         user = make_user()
-        token = token_service.create_access_token(user.user_uuid)
-        mock_user_repo.get_by_uuid.return_value = user
+        token = token_service.create_access_token(
+            subject=user.user_uuid,
+            role=str(user.role_name),
+            modules=user.active_modules,
+        )
 
         result = await service.get_current_user(token)
 
-        assert result.id == user.id
-        mock_user_repo.get_by_uuid.assert_called_once_with(record_uuid=user.user_uuid)
+        assert result.user_uuid == user.user_uuid
+        assert result.role_name == str(user.role_name)
+        assert result.active_modules == user.active_modules
+        mock_user_repo.get_by_uuid.assert_not_called()
 
     async def test_raises_when_user_deleted_from_db(
         self,
@@ -181,12 +198,18 @@ class TestGetCurrentUser:
         mock_user_repo: AsyncMock,
         token_service: TokenService,
     ) -> None:
-        """Token 有效但 DB 已無此人（例如帳號被刪除）應拋出 AuthenticationError"""
-        token = token_service.create_access_token(str(uuid4()))
+        """Token 有效：get_current_user 不查 DB（只驗 token + 檢查 black list）"""
+        user_uuid = str(uuid4())
+        token = token_service.create_access_token(
+            subject=user_uuid,
+            role="user",
+            modules=[],
+        )
         mock_user_repo.get_by_uuid.return_value = None
 
-        with pytest.raises(AuthenticationError, match="用戶不存在"):
-            await service.get_current_user(token)
+        result = await service.get_current_user(token)
+        assert result.user_uuid == user_uuid
+        mock_user_repo.get_by_uuid.assert_not_called()
 
     async def test_raises_when_account_is_inactive(
         self,
@@ -194,13 +217,18 @@ class TestGetCurrentUser:
         mock_user_repo: AsyncMock,
         token_service: TokenService,
     ) -> None:
-        """Token 有效但帳號已停用應拋出 AuthenticationError"""
+        """Token 有效：get_current_user 不查 DB，因此不會因 is_active 而拋錯"""
         user = make_user(is_active=False)
-        token = token_service.create_access_token(user.user_uuid)
+        token = token_service.create_access_token(
+            subject=user.user_uuid,
+            role=str(user.role_name),
+            modules=user.active_modules,
+        )
         mock_user_repo.get_by_uuid.return_value = user
 
-        with pytest.raises(AuthenticationError, match="帳號已被停用"):
-            await service.get_current_user(token)
+        result = await service.get_current_user(token)
+        assert result.user_uuid == user.user_uuid
+        mock_user_repo.get_by_uuid.assert_not_called()
 
     async def test_raises_when_token_is_expired(
         self,
@@ -247,7 +275,8 @@ class TestRefreshToken:
 
         assert result.access_token
         assert result.refresh_token
-        assert token_service.decode_token(result.access_token) == user.user_uuid
+        payload = token_service.decode_access_token(result.access_token)
+        assert payload["sub"] == user.user_uuid
 
     async def test_raises_when_given_access_token_instead(
         self,
@@ -255,7 +284,11 @@ class TestRefreshToken:
         token_service: TokenService,
     ) -> None:
         """拿 access token 當 refresh token 使用應拋出 AuthenticationError"""
-        access_token = token_service.create_access_token(str(uuid4()))
+        access_token = token_service.create_access_token(
+            subject=str(uuid4()),
+            role=RoleName.USER.value,
+            modules=[],
+        )
 
         with pytest.raises(AuthenticationError, match="憑證類型錯誤"):
             await service.refresh_token(RefreshTokenInput(refresh_token=access_token))

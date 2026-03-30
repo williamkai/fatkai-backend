@@ -1,7 +1,4 @@
-# app/services/diet_log_service.py
 from datetime import UTC, datetime
-
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
 from app.models import FoodItem
@@ -21,12 +18,10 @@ from app.services.food_item_service import FoodItemService
 class DietLogService:
     def __init__(
         self,
-        db: AsyncSession,
         diet_log_repo: DietLogRepository,
         user_repo: UserRepository,
         food_item_service: FoodItemService,
     ) -> None:
-        self._db = db
         self.diet_log_repo = diet_log_repo
         self.user_repo = user_repo
         self.food_item_service = food_item_service

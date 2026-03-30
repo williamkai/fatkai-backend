@@ -6,7 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.api.dependencies.services import AuthServiceDep
 from app.core.exceptions.types import AccessDeniedError
-from app.services.auth_service import TokenUser  # 改這裡
+from app.services.auth_service import TokenUser
 
 bearer_scheme = HTTPBearer()
 TokenDep = Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)]
