@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from redis.asyncio import Redis
 
 from app.core.constants import RoleName
-from app.core.exceptions.types import AuthenticationError, TokenExpiredError
+from app.core.exceptions.types import AuthenticationError, NotFoundError, TokenExpiredError
 from app.core.security import verify_password
 from app.repositories import UserRepository
 from app.schemas.auth_schema import LoginRequest, RefreshTokenInput, Token, UserInfo
@@ -23,6 +23,7 @@ class TokenUser:
     取代 ORM User，避免每次請求都查 DB。
     """
 
+    user_id: int
     user_uuid: str
     role_name: str
     active_modules: list[str] = field(default_factory=list)
@@ -61,8 +62,19 @@ class AuthService:
         is_blacklisted = await self.redis.exists(f"{_BLACKLIST_PREFIX}{user_uuid}")
         if is_blacklisted:
             raise TokenExpiredError(message="權限已變更，請重新換證")
+        cache_key = f"uuid_to_id:{user_uuid}"
+        cached_id = await self.redis.get(cache_key)
+        if cached_id:
+            user_id = int(cached_id)
+        else:
+            user = await self.user_repo.get_by_uuid(user_uuid)
+            if not user:
+                raise NotFoundError(message="使用者不存在")
+            user_id = user.id
+            await self.redis.set(cache_key, str(user_id), ex=2592000)
 
         return TokenUser(
+            user_id=user_id,
             user_uuid=user_uuid,
             role_name=payload.get("role", ""),
             active_modules=payload.get("modules", []),
