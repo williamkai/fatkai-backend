@@ -24,7 +24,7 @@ async def search_exercises(
     params: ExerciseSearchParams = Depends(),
 ) -> PageResponseSchema[ExerciseRead]:
     result = await service.search_exercises(user_id=current_user.user_id, params=params)
-    return PageResponseSchema(data=result)
+    return PageResponseSchema[ExerciseRead](data=result)
 
 
 @router.post(
@@ -38,7 +38,7 @@ async def create_exercise(
     data: ExerciseCreate, service: ExerciseServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[ExerciseRead]:
     new_exercise = await service.create_exercise(user_id=current_user.user_id, obj_in=data)
-    return ResponseSchema(data=new_exercise)
+    return ResponseSchema[ExerciseRead](data=new_exercise)
 
 
 @router.get(
@@ -52,7 +52,7 @@ async def get_exercise(
     exercise_id: int, service: ExerciseServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[ExerciseRead]:
     exercise = await service.get_exercise_by_id(exercise_id=exercise_id, current_user=current_user)
-    return ResponseSchema(data=exercise)
+    return ResponseSchema[ExerciseRead](data=exercise)
 
 
 @router.patch(
@@ -66,7 +66,7 @@ async def update_exercise(
     exercise_id: int, data: ExerciseUpdate, service: ExerciseServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[ExerciseRead]:
     updated_exercise = await service.update_exercise(exercise_id=exercise_id, current_user=current_user, obj_in=data)
-    return ResponseSchema(data=updated_exercise)
+    return ResponseSchema[ExerciseRead](data=updated_exercise)
 
 
 @router.delete(
@@ -80,4 +80,4 @@ async def delete_exercise(
     exercise_id: int, service: ExerciseServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[bool]:
     result = await service.delete_exercise(exercise_id=exercise_id, current_user=current_user)
-    return ResponseSchema(data=result)
+    return ResponseSchema[bool](data=result)

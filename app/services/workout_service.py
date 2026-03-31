@@ -78,7 +78,7 @@ class WorkoutService:
         update_data = obj_in.model_dump(exclude_unset=True, exclude={"sets"})
 
         if update_data:
-            await self.workout_session_repo.update(session_id, update_data)
+            await self.workout_session_repo.update_instance(session, update_data)
 
         if obj_in.sets is not None:
             # fork_exercise 只做 flush，與後續的 delete + create 共同原子提交
@@ -95,7 +95,6 @@ class WorkoutService:
                 set_data["exercise_id"] = forked_exercise.id
                 set_data["set_order"] = index
                 await self.workout_set_repo.create(set_data)
-
         return WorkoutSessionRead.model_validate(session)
 
     async def delete_session(self, session_id: int, user_id: int) -> bool:

@@ -4,9 +4,9 @@ from datetime import date
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.types import PaginationResult
 from app.models import BodyMetricLog
 from app.repositories.base import BaseRepository
-from app.schemas.base import PageData
 
 
 class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
@@ -20,7 +20,7 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
         per_page: int,
         start_date: date | None = None,
         end_date: date | None = None,
-    ) -> PageData[BodyMetricLog]:
+    ) -> PaginationResult[BodyMetricLog]:
         """[搜尋] 支援日期範圍與分頁，依時間倒序"""
         stmt = select(self.model).where(self.model.user_id == user_id)
 
@@ -31,7 +31,7 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
 
         stmt = stmt.order_by(desc(self.model.record_date))
         raw_pagination = await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
-        return PageData[BodyMetricLog](
+        return PaginationResult[BodyMetricLog](
             items=raw_pagination["items"],
             total=raw_pagination["total"],
             page=raw_pagination["page"],

@@ -51,13 +51,13 @@ class ModuleAccessStatus(StrEnum):
 class ModuleCode(StrEnum):
     """系統模組代碼 (對應 system_modules.code，值必須與資料庫完全一致)"""
 
-    DIET_LOG = "DIET_LOG"
     EXERCISE_LIB = "EXERCISE_LIB"
     FOOD_LIB = "FOOD_LIB"
+    BODY_METRIC = "BODY_METRIC"
+    DIET_LOG = "DIET_LOG"
     WORKOUT_LOG = "WORKOUT_LOG"
     FILES = "FILES"
     NOTE = "NOTE"
-    BODY_METRIC = "BODY_METRIC"
 
 
 # ──────────────────────────────────────────────

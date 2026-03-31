@@ -4,9 +4,9 @@ from typing import Literal
 from sqlalchemy import Select, and_, asc, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.types import PaginationResult
 from app.models.food_item import FoodItem
 from app.repositories.base import BaseRepository
-from app.schemas.base import PageData
 
 
 class FoodItemRepository(BaseRepository[FoodItem]):
@@ -62,7 +62,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         per_page: int = 20,
         sort_by: str = "updated_at",
         order: Literal["asc", "desc"] = "desc",
-    ) -> PageData[FoodItem]:
+    ) -> PaginationResult[FoodItem]:
 
         stmt = select(self.model)
 
@@ -88,7 +88,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
             stmt = stmt.order_by(desc(self.model.updated_at))
 
         raw_pagination = await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
-        return PageData[FoodItem](
+        return PaginationResult[FoodItem](
             items=raw_pagination["items"],
             total=raw_pagination["total"],
             page=raw_pagination["page"],

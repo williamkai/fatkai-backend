@@ -20,7 +20,7 @@ async def get_users(
     params: UserSearchParams = Depends(),
 ):
     result = await service.get_users(params)
-    return PageResponseSchema(data=result)
+    return PageResponseSchema[UserReadAdmin](data=result)
 
 
 @router.patch(
@@ -36,4 +36,4 @@ async def update_user_status(
     service: AdminServiceDep,
 ):
     user = await service.update_user_status(user_id, user_in)
-    return ResponseSchema(data=user)
+    return ResponseSchema[UserReadAdmin](data=user)

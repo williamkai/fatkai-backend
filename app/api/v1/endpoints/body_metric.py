@@ -28,7 +28,7 @@ async def search_logs(
     params: BodyMetricSearchParams = Depends(),
 ) -> PageResponseSchema[BodyMetricRead]:
     result = await service.search_logs(user_id=current_user.user_id, params=params)
-    return PageResponseSchema(data=result)
+    return PageResponseSchema[BodyMetricRead](data=result)
 
 
 @router.post(
@@ -44,7 +44,7 @@ async def create_log(
     current_user: CurrentUser,
 ) -> ResponseSchema[BodyMetricRead]:
     new_log = await service.create_log(user_id=current_user.user_id, obj_in=data)
-    return ResponseSchema(data=new_log)
+    return ResponseSchema[BodyMetricRead](data=new_log)
 
 
 @router.patch(
@@ -61,7 +61,7 @@ async def update_log(
     current_user: CurrentUser,
 ) -> ResponseSchema[BodyMetricRead]:
     updated_log = await service.update_log(log_id=log_id, user_id=current_user.user_id, obj_in=data)
-    return ResponseSchema(data=updated_log)
+    return ResponseSchema[BodyMetricRead](data=updated_log)
 
 
 @router.delete(
@@ -77,4 +77,4 @@ async def delete_log(
     current_user: CurrentUser,
 ) -> ResponseSchema[bool]:
     result = await service.delete_log(log_id, current_user)
-    return ResponseSchema(data=result)
+    return ResponseSchema[bool](data=result)

@@ -24,7 +24,7 @@ async def search_notes(
     params: NoteSearchParams = Depends(),
 ) -> PageResponseSchema[NoteRead]:
     result = await service.search_notes(user_id=current_user.user_id, params=params)
-    return PageResponseSchema(data=result)
+    return PageResponseSchema[NoteRead](data=result)
 
 
 @router.post(
@@ -40,7 +40,7 @@ async def create_note(
     current_user: CurrentUser,
 ) -> ResponseSchema[NoteRead]:
     new_note = await service.create_note(user_id=current_user.user_id, obj_in=data)
-    return ResponseSchema(data=new_note)
+    return ResponseSchema[NoteRead](data=new_note)
 
 
 @router.get(
@@ -56,7 +56,7 @@ async def get_note(
     current_user: CurrentUser,
 ) -> ResponseSchema[NoteRead]:
     note = await service.get_note_by_id(note_id=note_id, current_user=current_user)
-    return ResponseSchema(data=note)
+    return ResponseSchema[NoteRead](data=note)
 
 
 @router.patch(
@@ -73,7 +73,7 @@ async def update_note(
     current_user: CurrentUser,
 ) -> ResponseSchema[NoteRead]:
     updated_note = await service.update_note(note_id=note_id, current_user=current_user, obj_in=data)
-    return ResponseSchema(data=updated_note)
+    return ResponseSchema[NoteRead](data=updated_note)
 
 
 @router.delete(
@@ -89,4 +89,4 @@ async def delete_note(
     current_user: CurrentUser,
 ) -> ResponseSchema[bool]:
     result = await service.delete_note(note_id=note_id, current_user=current_user)
-    return ResponseSchema(data=result)
+    return ResponseSchema[bool](data=result)

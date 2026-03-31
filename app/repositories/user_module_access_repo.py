@@ -5,9 +5,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager, joinedload
 
 from app.core.constants import ModuleAccessStatus
+from app.core.types import PaginationResult
 from app.models import SystemModule, User, UserModuleAccess
 from app.repositories.base import BaseRepository
-from app.schemas.base import PageData
 
 
 class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
@@ -35,7 +35,7 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
         status: str | None = None,
         page: int = 1,
         per_page: int = 20,
-    ) -> PageData[UserModuleAccess]:
+    ) -> PaginationResult[UserModuleAccess]:
         """
         後台專用的多功能搜尋。
         有過濾條件時用 contains_eager（搭配顯式 join），
@@ -66,7 +66,7 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
         )
         raw_pagination = await self.get_with_pagination_query(stmt, page, per_page)
 
-        return PageData[UserModuleAccess](
+        return PaginationResult[UserModuleAccess](
             items=raw_pagination["items"],
             total=raw_pagination["total"],
             page=raw_pagination["page"],

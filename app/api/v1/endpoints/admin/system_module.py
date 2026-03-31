@@ -19,7 +19,7 @@ router = APIRouter()
 # 系統模組管理 (System Modules)
 # ---------------------------------------------------------
 @router.get(
-    "/",
+    "",
     response_model=ResponseSchema[list[SystemModuleRead]],
     summary=admin_doc.MODULES_SUMMARY,
     description=admin_doc.MODULES_DESC,
@@ -27,11 +27,11 @@ router = APIRouter()
 )
 async def get_modules(service: AdminServiceDep) -> ResponseSchema[list[SystemModuleRead]]:
     modules = await service.get_all_modules()
-    return ResponseSchema(data=modules)
+    return ResponseSchema[list[SystemModuleRead]](data=modules)
 
 
 @router.post(
-    "/",
+    "",
     response_model=ResponseSchema[SystemModuleRead],
     summary=admin_doc.MODULE_CREATE_SUMMARY,
     description=admin_doc.MODULE_CREATE_DESC,
@@ -39,7 +39,7 @@ async def get_modules(service: AdminServiceDep) -> ResponseSchema[list[SystemMod
 )
 async def create_module(data: SystemModuleCreate, service: AdminServiceDep) -> ResponseSchema[SystemModuleRead]:
     module = await service.init_module(data)
-    return ResponseSchema(data=module)
+    return ResponseSchema[SystemModuleRead](data=module)
 
 
 @router.patch(
@@ -53,7 +53,7 @@ async def update_module(
     module_id: int, data: SystemModuleUpdate, service: AdminServiceDep
 ) -> ResponseSchema[SystemModuleRead]:
     module = await service.update_module(module_id, data)
-    return ResponseSchema(data=module)
+    return ResponseSchema[SystemModuleRead](data=module)
 
 
 @router.delete(
@@ -65,7 +65,7 @@ async def update_module(
 )
 async def delete_module(module_id: int, service: AdminServiceDep) -> ResponseSchema[bool]:
     result = await service.delete_module(module_id)
-    return ResponseSchema(data=result)
+    return ResponseSchema[bool](data=result)
 
 
 # ---------------------------------------------------------
@@ -80,7 +80,7 @@ async def delete_module(module_id: int, service: AdminServiceDep) -> ResponseSch
 )
 async def get_user_modules(user_id: int, service: AdminServiceDep) -> ResponseSchema[list[UserModuleAccessRead]]:
     records = await service.get_user_access_records(user_id)
-    return ResponseSchema(data=records)
+    return ResponseSchema[list[UserModuleAccessRead]](data=records)
 
 
 @router.post(
@@ -96,7 +96,7 @@ async def grant_user_module(
     module_code: ModuleAccessInput,
 ) -> ResponseSchema[UserModuleAccessRead]:
     result = await service.grant_module_access(user_id=user_id, obj_in=module_code)
-    return ResponseSchema(data=result)
+    return ResponseSchema[UserModuleAccessRead](data=result)
 
 
 @router.post(
@@ -112,7 +112,7 @@ async def revoke_user_module(
     module_code: ModuleAccessInput,
 ) -> ResponseSchema[UserModuleAccessRead]:
     result = await service.revoke_module_access(user_id, module_code)
-    return ResponseSchema(data=result)
+    return ResponseSchema[UserModuleAccessRead](data=result)
 
 
 @router.get(
@@ -127,4 +127,4 @@ async def search_access_logs(
     params: ModuleAccessSearchParams = Depends(),
 ) -> PageResponseSchema[UserModuleAccessRead]:
     result = await service.search_access_records(params)
-    return PageResponseSchema(data=result)
+    return PageResponseSchema[UserModuleAccessRead](data=result)

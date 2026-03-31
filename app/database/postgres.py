@@ -49,10 +49,11 @@ async def save_to_db(session: AsyncSession, instances: DBInstance) -> None:
     Repository 專用，只負責 flush，永遠不 commit。
     commit/rollback 由 get_db() 或 transactional() 負責。
     """
-    if isinstance(instances, list):
-        session.add_all(instances)
-    else:
-        session.add(instances)
+    if instances is not None:
+        if isinstance(instances, list):
+            session.add_all(instances)
+        else:
+            session.add(instances)
 
     try:
         await session.flush()

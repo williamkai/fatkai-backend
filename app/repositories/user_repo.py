@@ -8,9 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.core.exceptions import NotFoundError
+from app.core.types import PaginationResult
 from app.models import User, UserModuleAccess, UserProfile
 from app.repositories.base import BaseRepository
-from app.schemas.base import PageData
 
 
 class UserRepository(BaseRepository[User]):
@@ -107,7 +107,7 @@ class UserRepository(BaseRepository[User]):
 
     async def get_all_users(
         self, page: int, per_page: int, keyword: str | None, is_active: bool | None, role_id: int | None = None
-    ) -> PageData[User]:
+    ) -> PaginationResult[User]:  # PaginationResult[User]
         """
         [Admin] 取得所有使用者列表 (含分頁與 所有關聯資料預加載)
         """
@@ -128,7 +128,7 @@ class UserRepository(BaseRepository[User]):
         if role_id is not None:
             stmt = stmt.where(self.model.role_id == role_id)
         raw_pagination = await self.get_with_pagination_query(stmt, page, per_page)
-        return PageData[User](
+        return PaginationResult[User](
             items=raw_pagination["items"],
             total=raw_pagination["total"],
             page=raw_pagination["page"],

@@ -4,9 +4,9 @@ from typing import Any
 from sqlalchemy import Date, cast, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.types import PaginationResult
 from app.models import DietLog
 from app.repositories.base import BaseRepository
-from app.schemas.base import PageData
 
 
 class DietLogRepository(BaseRepository[DietLog]):
@@ -21,7 +21,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         start_date: date | None = None,
         end_date: date | None = None,
         meal_type: str | None = None,
-    ) -> PageData[DietLog]:
+    ) -> PaginationResult[DietLog]:
         """
         [搜尋] 支援日期範圍、餐別篩選與分頁
         """
@@ -37,7 +37,7 @@ class DietLogRepository(BaseRepository[DietLog]):
 
         stmt = stmt.order_by(desc(self.model.record_at))
         raw_pagination = await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
-        return PageData[DietLog](
+        return PaginationResult[DietLog](
             items=raw_pagination["items"],
             total=raw_pagination["total"],
             page=raw_pagination["page"],
@@ -52,7 +52,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         end_date: date,
         page: int,
         per_page: int,
-    ) -> PageData[dict[str, Any]]:
+    ) -> PaginationResult[dict[str, Any]]:
         """[資料庫層級加總] 按日分組統計並分頁"""
         record_date_col = cast(self.model.record_at, Date)
         stmt = (
@@ -74,7 +74,7 @@ class DietLogRepository(BaseRepository[DietLog]):
             .order_by(desc(record_date_col))
         )
         raw_pagination = await self.get_with_pagination_query(stmt=stmt, page=page, per_page=per_page, as_mapping=True)
-        return PageData[dict[str, Any]](
+        return PaginationResult[dict[str, Any]](
             items=raw_pagination["items"],
             total=raw_pagination["total"],
             page=raw_pagination["page"],

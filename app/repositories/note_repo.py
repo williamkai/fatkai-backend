@@ -4,9 +4,9 @@ from sqlalchemy import cast, desc, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.types import PaginationResult
 from app.models.note import Note
 from app.repositories.base import BaseRepository
-from app.schemas.base import PageData
 
 
 class NoteRepository(BaseRepository[Note]):
@@ -20,7 +20,7 @@ class NoteRepository(BaseRepository[Note]):
         tag: str | None = None,
         page: int = 1,
         per_page: int = 20,
-    ) -> PageData[Note]:
+    ) -> PaginationResult[Note]:
         """搜尋個人的筆記列表"""
         stmt = select(self.model).where(self.model.user_id == user_id)
 
@@ -38,7 +38,7 @@ class NoteRepository(BaseRepository[Note]):
 
         stmt = stmt.order_by(desc(self.model.updated_at))
         raw_pagination = await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
-        return PageData[Note](
+        return PaginationResult[Note](
             items=raw_pagination["items"],
             total=raw_pagination["total"],
             page=raw_pagination["page"],

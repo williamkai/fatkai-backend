@@ -26,7 +26,7 @@ async def upload_image(
     data: FileUploadInput = Depends(),
 ) -> ResponseSchema[FileUploadResponse]:
     result = await service.upload_file(user_id=current_user.user_id, file=data.file, resource_type=data.resource_type)
-    return ResponseSchema(data=result)
+    return ResponseSchema[FileUploadResponse](data=result)
 
 
 @router.get(

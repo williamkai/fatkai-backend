@@ -1,6 +1,5 @@
 from app.core.constants import ModuleAccessStatus, RoleName
 from app.core.exceptions.types import BusinessError, ConflictError, NotFoundError
-from app.models import User
 from app.repositories import SystemModuleRepository, UserModuleAccessRepository, UserRepository, UserRoleRepository
 from app.schemas.admin_schema import (
     ModuleAccessInput,
@@ -51,14 +50,14 @@ class AdminService:
             total_pages=page_data.total_pages,
         )
 
-    async def update_user_status(self, user_id: int, obj_in: UserUpdateAdmin) -> User:
+    async def update_user_status(self, user_id: int, obj_in: UserUpdateAdmin) -> UserReadAdmin:
         update_data = obj_in.model_dump(exclude_unset=True)
         user = await self.user_repo.update(user_id, update_data)
 
         if not user:
             raise NotFoundError(message="使用者不存在")
 
-        return user
+        return UserReadAdmin.model_validate(user)
 
     # =========================
     # System Module 管理
@@ -113,10 +112,11 @@ class AdminService:
             if existing.status == ModuleAccessStatus.ACTIVE:
                 return UserModuleAccessRead.model_validate(existing)
 
-            await self.user_module_access_repo.update(
-                existing.id,
-                {"status": ModuleAccessStatus.ACTIVE},
-            )
+            else:
+                await self.user_module_access_repo.update_instance(
+                    db_obj=existing,
+                    obj_in={"status": ModuleAccessStatus.ACTIVE},
+                )
         else:
             await self.user_module_access_repo.create(
                 {"user_id": user_id, "module_id": module.id, "status": ModuleAccessStatus.ACTIVE}

@@ -17,7 +17,7 @@ router = APIRouter()
 )
 async def get_roles(service: AdminServiceDep) -> ResponseSchema[list[UserRoleRead]]:
     result = await service.get_all_roles()
-    return ResponseSchema(data=result)
+    return ResponseSchema[list[UserRoleRead]](data=result)
 
 
 @router.post(
@@ -29,7 +29,7 @@ async def get_roles(service: AdminServiceDep) -> ResponseSchema[list[UserRoleRea
 )
 async def create_role(service: AdminServiceDep, data: UserRoleCreate) -> ResponseSchema[UserRoleRead]:
     result = await service.create_role(data)
-    return ResponseSchema(data=result)
+    return ResponseSchema[UserRoleRead](data=result)
 
 
 @router.patch(
@@ -41,7 +41,7 @@ async def create_role(service: AdminServiceDep, data: UserRoleCreate) -> Respons
 )
 async def update_role(service: AdminServiceDep, role_id: int, data: UserRoleUpdate) -> ResponseSchema[UserRoleRead]:
     result = await service.update_role(role_id, data)
-    return ResponseSchema(data=result)
+    return ResponseSchema[UserRoleRead](data=result)
 
 
 @router.delete(
@@ -53,4 +53,4 @@ async def update_role(service: AdminServiceDep, role_id: int, data: UserRoleUpda
 )
 async def delete_role(service: AdminServiceDep, role_id: int) -> ResponseSchema[bool]:
     result = await service.delete_role(role_id)
-    return ResponseSchema(data=result)
+    return ResponseSchema[bool](data=result)

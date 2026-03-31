@@ -109,7 +109,7 @@ class BodyMetricService:
         if log.user_id != user.id and not user.is_admin:
             raise AccessDeniedError(message="無權修改此紀錄")
 
-        update_data = obj_in.model_dump(exclude_unset=True, mode="json")
+        update_data = obj_in.model_dump(exclude_unset=True)
         actual_updates = {k: v for k, v in update_data.items() if getattr(log, k, None) != v}
         if not actual_updates:
             return BodyMetricRead.model_validate(log)

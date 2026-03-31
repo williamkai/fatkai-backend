@@ -24,7 +24,7 @@ router: APIRouter = APIRouter()
 )
 async def login(data: LoginRequest, service: AuthServiceDep) -> ResponseSchema[Token]:
     token_data = await service.login(data)
-    return ResponseSchema(data=token_data)
+    return ResponseSchema[Token](data=token_data)
 
 
 @router.post(
@@ -36,7 +36,7 @@ async def login(data: LoginRequest, service: AuthServiceDep) -> ResponseSchema[T
 )
 async def refresh_token(data: RefreshTokenInput, service: AuthServiceDep) -> ResponseSchema[Token]:
     token_data = await service.refresh_token(data)
-    return ResponseSchema(data=token_data)
+    return ResponseSchema[Token](data=token_data)
 
 
 @router.post(
@@ -50,7 +50,7 @@ async def verify_email(
     data: VerifyEmailRequest, service: EmailVerificationServiceDep
 ) -> ResponseSchema[dict[str, str]]:
     result = await service.verify_email(data.token)
-    return ResponseSchema(data=result)
+    return ResponseSchema[dict[str, str]](data=result)
 
 
 @router.post(
@@ -64,4 +64,4 @@ async def resend_verification(
     data: ResendVerificationRequest, service: EmailVerificationServiceDep
 ) -> ResponseSchema[dict[str, str]]:
     result = await service.resend_verification(data.email)
-    return ResponseSchema(data=result)
+    return ResponseSchema[dict[str, str]](data=result)
