@@ -34,6 +34,59 @@ class UserRepository(BaseRepository[User]):
             raise NotFoundError(message="使用者不存在")
         return user
 
+    async def get_full_by_id(self, user_id: int) -> User:
+        stmt = (
+            select(self.model)
+            .options(
+                joinedload(self.model.role),
+                selectinload(self.model.profile),
+                selectinload(self.model.module_access).joinedload(UserModuleAccess.module),
+            )
+            .where(self.model.id == user_id)
+        )
+
+        result = await self.db.execute(stmt)
+        user = result.scalars().first()
+
+        if user is None:
+            raise NotFoundError(message="使用者不存在")
+
+        return user
+
+    async def get_with_module_access_by_id(self, user_id: int) -> User:
+        stmt = (
+            select(self.model)
+            .options(
+                selectinload(self.model.module_access).joinedload(UserModuleAccess.module),
+            )
+            .where(self.model.id == user_id)
+        )
+
+        result = await self.db.execute(stmt)
+        user = result.scalars().first()
+
+        if not user:
+            raise NotFoundError(message="使用者不存在")
+
+        return user
+
+    async def get_with_profile_by_id(self, user_id: int) -> User:
+        stmt = (
+            select(self.model)
+            .options(
+                joinedload(self.model.profile),
+            )
+            .where(self.model.id == user_id)
+        )
+
+        result = await self.db.execute(stmt)
+        user = result.scalars().first()
+
+        if not user:
+            raise NotFoundError(message="使用者不存在")
+
+        return user
+
     async def get_by_email(self, email: str) -> User | None:
         stmt = select(self.model).options(joinedload(self.model.role)).where(self.model.email == email)
         result = await self.db.execute(stmt)
@@ -83,24 +136,17 @@ class UserRepository(BaseRepository[User]):
             total_pages=raw_pagination["total_pages"],
         )
 
-    async def update_profile(self, user_uuid: str, profile_data: dict[str, Any]) -> User | None:
-        """
-        更新或建立使用者的 Profile。
-        將 ORM 物件操作完全封裝在 Repo 層，並使用基底的 _save_to_db 進行 flush。
-        """
-        user = await self.get_by_uuid(user_uuid)
+    async def update_profile(self, user_id: int, profile_data: dict[str, Any]) -> User | None:
+        user = await self.get_with_profile_by_id(user_id)
         if not user:
             raise NotFoundError(message="使用者不存在")
 
         if not profile_data:
             return user
 
-        # 2. 判斷是更新還是新增 (Upsert 邏輯)
         if user.profile:
-            # 存在：更新欄位
             for key, value in profile_data.items():
                 setattr(user.profile, key, value)
-            # 使用基底的 flush 保存，傳入 user.profile
             await self._save_to_db(instances=user.profile)
         else:
             new_profile = UserProfile(user_id=user.id, **profile_data)

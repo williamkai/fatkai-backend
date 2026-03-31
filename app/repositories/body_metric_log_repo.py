@@ -4,7 +4,7 @@ from datetime import date
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import BodyMetricLog, User
+from app.models import BodyMetricLog
 from app.repositories.base import BaseRepository
 from app.schemas.base import PageData
 
@@ -15,14 +15,15 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
 
     async def search_logs(
         self,
-        user_uuid: str,
+        user_id: int,
         page: int,
         per_page: int,
         start_date: date | None = None,
         end_date: date | None = None,
     ) -> PageData[BodyMetricLog]:
         """[搜尋] 支援日期範圍與分頁，依時間倒序"""
-        stmt = select(self.model).join(User, self.model.user_id == User.id).where(User.user_uuid == user_uuid)
+        stmt = select(self.model).where(self.model.user_id == user_id)
+
         if start_date:
             stmt = stmt.where(self.model.record_date >= start_date)
         if end_date:
@@ -38,11 +39,12 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
             total_pages=raw_pagination["total_pages"],
         )
 
-    async def get_latest_log(self, user_uuid: str, before_date: date | None = None) -> BodyMetricLog | None:
+    async def get_latest_log(self, user_id: int, before_date: date | None = None) -> BodyMetricLog | None:
         """
         [輔助查詢] 取得最新的一筆紀錄，用於自動繼承身高與活動量
         """
-        stmt = select(self.model).join(User, self.model.user_id == User.id).where(User.user_uuid == user_uuid)
+        stmt = select(self.model).where(self.model.user_id == user_id)
+
         if before_date:
             stmt = stmt.where(self.model.record_date < before_date)
 

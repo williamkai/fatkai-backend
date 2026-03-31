@@ -29,6 +29,11 @@ class Gender(StrEnum):
     OTHER = "O"
 
 
+class TokenType(StrEnum):
+    ACCESS = "access"
+    REFRESH = "refresh"
+
+
 # ──────────────────────────────────────────────
 #  模組授權
 # ──────────────────────────────────────────────

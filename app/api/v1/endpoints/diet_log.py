@@ -31,7 +31,7 @@ async def search_logs(
     current_user: CurrentUser,
     params: DietLogSearchParams = Depends(),
 ) -> PageResponseSchema[DietLogRead]:
-    result = await service.search_logs(user_uuid=current_user.user_uuid, params=params)
+    result = await service.search_logs(user_id=current_user.user_id, params=params)
     return PageResponseSchema(data=result)
 
 
@@ -47,7 +47,7 @@ async def get_daily_summary(
     current_user: CurrentUser,
     params: DietLogSummaryParams = Depends(),
 ) -> PageResponseSchema[DailySummary]:
-    summary = await service.get_daily_summary(user_uuid=current_user.user_uuid, params=params)
+    summary = await service.get_daily_summary(user_id=current_user.user_id, params=params)
     return PageResponseSchema(data=summary)
 
 
@@ -63,7 +63,7 @@ async def create_log(
     service: DietLogServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[DietLogRead]:
-    new_log = await service.create_log(user_uuid=current_user.user_uuid, obj_in=data)
+    new_log = await service.create_log(user_id=current_user.user_id, obj_in=data)
     return ResponseSchema(data=new_log)
 
 
@@ -79,7 +79,7 @@ async def create_logs_batch(
     service: DietLogServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[list[DietLogRead]]:
-    new_logs = await service.create_logs_batch(user_uuid=current_user.user_uuid, obj_in=data.items)
+    new_logs = await service.create_logs_batch(user_id=current_user.user_id, obj_in=data.items)
     return ResponseSchema(data=new_logs)
 
 
@@ -96,7 +96,7 @@ async def update_log(
     service: DietLogServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[DietLogRead]:
-    updated_log = await service.update_log(log_id=log_id, user_uuid=current_user.user_uuid, obj_in=data)
+    updated_log = await service.update_log(log_id=log_id, current_user=current_user, obj_in=data)
     return ResponseSchema(data=updated_log)
 
 
@@ -108,5 +108,5 @@ async def update_log(
     responses=diet_log_doc.DELETE_RESPONSES,
 )
 async def delete_log(log_id: int, service: DietLogServiceDep, current_user: CurrentUser) -> ResponseSchema[bool]:
-    result = await service.delete_log(log_id=log_id, user_uuid=current_user.user_uuid)
+    result = await service.delete_log(log_id=log_id, current_user=current_user)
     return ResponseSchema(data=result)

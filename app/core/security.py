@@ -1,4 +1,25 @@
+from dataclasses import dataclass, field
+
 import bcrypt
+
+from app.core.constants import RoleName
+
+
+@dataclass
+class TokenUser:
+    """
+    從 JWT 解析出來的輕量使用者物件。
+    取代 ORM User，避免每次請求都查 DB。
+    """
+
+    user_id: int
+    user_uuid: str
+    role_name: str
+    active_modules: list[str] = field(default_factory=list)
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role_name == RoleName.ADMIN
 
 
 def hash_password(password: str) -> str:

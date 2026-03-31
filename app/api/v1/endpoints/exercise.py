@@ -23,7 +23,7 @@ async def search_exercises(
     current_user: CurrentUser,
     params: ExerciseSearchParams = Depends(),
 ) -> PageResponseSchema[ExerciseRead]:
-    result = await service.search_exercises(user_uuid=current_user.user_uuid, params=params)
+    result = await service.search_exercises(user_id=current_user.user_id, params=params)
     return PageResponseSchema(data=result)
 
 
@@ -37,7 +37,7 @@ async def search_exercises(
 async def create_exercise(
     data: ExerciseCreate, service: ExerciseServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[ExerciseRead]:
-    new_exercise = await service.create_exercise(user_uuid=current_user.user_uuid, obj_in=data)
+    new_exercise = await service.create_exercise(user_id=current_user.user_id, obj_in=data)
     return ResponseSchema(data=new_exercise)
 
 
@@ -51,7 +51,7 @@ async def create_exercise(
 async def get_exercise(
     exercise_id: int, service: ExerciseServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[ExerciseRead]:
-    exercise = await service.get_exercise_by_id(exercise_id=exercise_id, user_uuid=current_user.user_uuid)
+    exercise = await service.get_exercise_by_id(exercise_id=exercise_id, current_user=current_user)
     return ResponseSchema(data=exercise)
 
 
@@ -65,9 +65,7 @@ async def get_exercise(
 async def update_exercise(
     exercise_id: int, data: ExerciseUpdate, service: ExerciseServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[ExerciseRead]:
-    updated_exercise = await service.update_exercise(
-        exercise_id=exercise_id, user_uuid=current_user.user_uuid, obj_in=data
-    )
+    updated_exercise = await service.update_exercise(exercise_id=exercise_id, current_user=current_user, obj_in=data)
     return ResponseSchema(data=updated_exercise)
 
 
@@ -81,5 +79,5 @@ async def update_exercise(
 async def delete_exercise(
     exercise_id: int, service: ExerciseServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[bool]:
-    result = await service.delete_exercise(exercise_id=exercise_id, user_uuid=current_user.user_uuid)
+    result = await service.delete_exercise(exercise_id=exercise_id, current_user=current_user)
     return ResponseSchema(data=result)

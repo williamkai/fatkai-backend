@@ -25,19 +25,19 @@ class UserService:
         self.system_module_repo = system_module_repo
         self.user_module_access_repo = user_module_access_repo
 
-    async def get_me(self, user_uuid: str) -> UserRead:
-        user = await self.user_repo.get_by_uuid(user_uuid)
+    async def get_me(self, user_id: int) -> UserRead:
+        user = await self.user_repo.get_full_by_id(user_id)
         if not user:
             raise NotFoundError(message="使用者不存在")
         return UserRead.model_validate(user)
 
-    async def update_me(self, user_uuid: str, obj_in: UserProfileUpdate) -> UserRead:
+    async def update_me(self, user_id: int, obj_in: UserProfileUpdate) -> UserRead:
         update_data = obj_in.model_dump(exclude_unset=True)
-        user = await self.user_repo.update_profile(user_uuid=user_uuid, profile_data=update_data)
+        user = await self.user_repo.update_profile(user_id=user_id, profile_data=update_data)
         return UserRead.model_validate(user)
 
-    async def get_available_modules(self, user_uuid: str) -> list[AvailableModuleRead]:
-        user = await self.user_repo.get_by_uuid(user_uuid)
+    async def get_available_modules(self, user_id: int) -> list[AvailableModuleRead]:
+        user = await self.user_repo.get_with_module_access_by_id(user_id)
         system_modules = await self.system_module_repo.get_all_active()
 
         access_map: dict[str, ModuleAccessStatus] = {
@@ -56,12 +56,11 @@ class UserService:
             for m in system_modules
         ]
 
-    async def apply_module(self, user_uuid: str, module_code: ModuleCode) -> ModuleApplyResult:
+    async def apply_module(self, user_id: int, module_code: ModuleCode) -> ModuleApplyResult:
         module = await self.system_module_repo.get_by_code(module_code)
         if not module or not module.is_active:
             raise NotFoundError(message="該模組不存在或未開放申請")
-        user = await self.user_repo.get_by_uuid(user_uuid)
-        existing = await self.user_module_access_repo.get_record(user.id, module.id)
+        existing = await self.user_module_access_repo.get_record(user_id, module.id)
         if existing:
             if existing.status == ModuleAccessStatus.ACTIVE:
                 return ModuleApplyResult(status=ModuleAccessStatus.ACTIVE, detail="您已擁有此權限，無需重複申請")
@@ -76,7 +75,7 @@ class UserService:
 
         await self.user_module_access_repo.create(
             {
-                "user_id": user.id,
+                "user_id": user_id,
                 "module_id": module.id,
                 "status": ModuleAccessStatus.PENDING,
             }

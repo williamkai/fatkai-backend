@@ -23,7 +23,7 @@ async def search_notes(
     current_user: CurrentUser,
     params: NoteSearchParams = Depends(),
 ) -> PageResponseSchema[NoteRead]:
-    result = await service.search_notes(user_uuid=current_user.user_uuid, params=params)
+    result = await service.search_notes(user_id=current_user.user_id, params=params)
     return PageResponseSchema(data=result)
 
 
@@ -39,7 +39,7 @@ async def create_note(
     service: NoteServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[NoteRead]:
-    new_note = await service.create_note(user_uuid=current_user.user_uuid, obj_in=data)
+    new_note = await service.create_note(user_id=current_user.user_id, obj_in=data)
     return ResponseSchema(data=new_note)
 
 
@@ -55,7 +55,7 @@ async def get_note(
     service: NoteServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[NoteRead]:
-    note = await service.get_note_by_id(note_id=note_id, user_uuid=current_user.user_uuid)
+    note = await service.get_note_by_id(note_id=note_id, current_user=current_user)
     return ResponseSchema(data=note)
 
 
@@ -72,7 +72,7 @@ async def update_note(
     service: NoteServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[NoteRead]:
-    updated_note = await service.update_note(note_id=note_id, user_uuid=current_user.user_uuid, obj_in=data)
+    updated_note = await service.update_note(note_id=note_id, current_user=current_user, obj_in=data)
     return ResponseSchema(data=updated_note)
 
 
@@ -88,5 +88,5 @@ async def delete_note(
     service: NoteServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[bool]:
-    result = await service.delete_note(note_id=note_id, user_uuid=current_user.user_uuid)
+    result = await service.delete_note(note_id=note_id, current_user=current_user)
     return ResponseSchema(data=result)

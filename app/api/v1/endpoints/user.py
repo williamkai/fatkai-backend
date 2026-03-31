@@ -38,7 +38,7 @@ async def register(user_in: UserCreate, service: EmailVerificationServiceDep) ->
     responses=user_doc.GET_ME_RESPONSES,
 )
 async def get_me(service: UserServiceDep, current_user: CurrentUser) -> ResponseSchema[UserRead]:
-    result = await service.get_me(user_uuid=current_user.user_uuid)
+    result = await service.get_me(user_id=current_user.user_id)
     return ResponseSchema(data=result)
 
 
@@ -52,7 +52,7 @@ async def get_me(service: UserServiceDep, current_user: CurrentUser) -> Response
 async def update_me(
     data: UserProfileUpdate, service: UserServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[UserRead]:
-    result = await service.update_me(user_uuid=current_user.user_uuid, obj_in=data)
+    result = await service.update_me(user_id=current_user.user_id, obj_in=data)
     return ResponseSchema(data=result)
 
 
@@ -69,7 +69,7 @@ async def update_me(
 async def get_my_modules(
     service: UserServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[list[AvailableModuleRead]]:
-    result = await service.get_available_modules(current_user.user_uuid)
+    result = await service.get_available_modules(user_id=current_user.user_id)
     return ResponseSchema(data=result)
 
 
@@ -83,5 +83,5 @@ async def get_my_modules(
 async def apply_module(
     module_code: ModuleCode, service: UserServiceDep, current_user: CurrentUser
 ) -> ResponseSchema[ModuleApplyResult]:
-    result = await service.apply_module(user_uuid=current_user.user_uuid, module_code=module_code)
+    result = await service.apply_module(user_id=current_user.user_id, module_code=module_code)
     return ResponseSchema(data=result)

@@ -3,7 +3,8 @@ from datetime import UTC, datetime
 from sqlalchemy import inspect
 
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
-from app.models import Exercise, User
+from app.core.security import TokenUser
+from app.models import Exercise
 from app.repositories import ExerciseRepository, UserRepository
 from app.schemas.base import PageData
 from app.schemas.exercise_schema import ExerciseCreate, ExerciseRead, ExerciseSearchParams, ExerciseUpdate
@@ -18,21 +19,20 @@ class ExerciseService:
         self.exercise_repo = exercise_repo
         self.user_repo = user_repo
 
-    async def _get_authorized_exercises(self, exercise_id: int, user: User) -> Exercise:
+    async def _get_authorized_exercises(self, exercise_id: int, current_user: TokenUser) -> Exercise:
         """[內部共用] 取得動作 ORM 實例並驗證權限"""
         exercise = await self.exercise_repo.get_by_id(record_id=exercise_id)
         if not exercise:
             raise NotFoundError(message="找不到該動作項目")
 
-        if not exercise.is_public and exercise.creator_id != user.id and not user.is_admin:
+        if not exercise.is_public and exercise.creator_id != current_user.user_id and not current_user.is_admin:
             raise AccessDeniedError(message="您無權查看或修改此私人動作")
 
         return exercise
 
-    async def search_exercises(self, user_uuid: str, params: ExerciseSearchParams) -> PageData[ExerciseRead]:
-        user = await self.user_repo.get_by_uuid(user_uuid)
+    async def search_exercises(self, user_id: int, params: ExerciseSearchParams) -> PageData[ExerciseRead]:
         page_exercise_data = await self.exercise_repo.search_exercises(
-            user_id=user.id,
+            user_id=user_id,
             keyword=params.keyword,
             scope=params.scope.value,
             page=params.page,
@@ -49,26 +49,24 @@ class ExerciseService:
             total_pages=page_exercise_data.total_pages,
         )
 
-    async def get_exercise_by_id(self, exercise_id: int, user_uuid: str) -> ExerciseRead:
-        user = await self.user_repo.get_by_uuid(user_uuid)
-        exercise = await self._get_authorized_exercises(exercise_id, user)
+    async def get_exercise_by_id(self, exercise_id: int, current_user: TokenUser) -> ExerciseRead:
+        exercise = await self._get_authorized_exercises(exercise_id, current_user)
 
         return ExerciseRead.model_validate(exercise)
 
-    async def create_exercise(self, user_uuid: str, obj_in: ExerciseCreate) -> ExerciseRead:
-        user = await self.user_repo.get_by_uuid(user_uuid)
-        if await self.exercise_repo.is_exercise_exists(name=obj_in.name, part=obj_in.part, user_id=user.id):
+    async def create_exercise(self, user_id: int, obj_in: ExerciseCreate) -> ExerciseRead:
+        if await self.exercise_repo.is_exercise_exists(name=obj_in.name, part=obj_in.part, user_id=user_id):
             raise ConflictError(message="相同名稱與部位的動作已存在，請勿重複建立。")
 
         data = obj_in.model_dump()
-        data["creator_id"] = user.id
-        data["last_editor_id"] = user.id
+        data["creator_id"] = user_id
+        data["last_editor_id"] = user_id
         data["is_public"] = True
         data["parent_id"] = None
         exercise_obj = await self.exercise_repo.create(data)
         return ExerciseRead.model_validate(exercise_obj)
 
-    async def update_exercise(self, exercise_id: int, user_uuid: str, obj_in: ExerciseUpdate) -> ExerciseRead:
+    async def update_exercise(self, exercise_id: int, current_user: TokenUser, obj_in: ExerciseUpdate) -> ExerciseRead:
         """
         [公開項目編輯策略 - Wiki 協作模式]
         公開動作（is_public=True）允許任何登入用戶修改內容，類似 Wiki 協作編輯。
@@ -76,8 +74,7 @@ class ExerciseService:
         刪除權限仍僅限建立者／Admin，防止他人誤刪公共資源。
         ※ 此為刻意設計，非權限漏洞。
         """
-        user = await self.user_repo.get_by_uuid(user_uuid)
-        exercise = await self._get_authorized_exercises(exercise_id, user)
+        exercise = await self._get_authorized_exercises(exercise_id, current_user)
 
         update_data = obj_in.model_dump(exclude_unset=True)
         actual_updates = {k: v for k, v in update_data.items() if getattr(exercise, k, None) != v}
@@ -85,22 +82,21 @@ class ExerciseService:
         if not actual_updates:
             return ExerciseRead.model_validate(exercise)
 
-        actual_updates["last_editor_id"] = user.id
+        actual_updates["last_editor_id"] = current_user.user_id
         updated_exercise = await self.exercise_repo.update(exercise_id, update_data)
         return ExerciseRead.model_validate(updated_exercise)
 
-    async def delete_exercise(self, exercise_id: int, user_uuid: str) -> bool:
+    async def delete_exercise(self, exercise_id: int, current_user: TokenUser) -> bool:
         """
         [智慧刪除機制]
         有訓練紀錄關聯 → 軟刪除（保護歷史）
         從未使用過 → 實體刪除（釋放空間）
         """
-        user = await self.user_repo.get_by_uuid(user_uuid)
         exercise = await self.exercise_repo.get_by_id(record_id=exercise_id)
         if not exercise:
             raise NotFoundError(message="找不到該動作項目")
 
-        if exercise.creator_id != user.id and not user.is_admin:
+        if exercise.creator_id != current_user.user_id and not current_user.is_admin:
             raise AccessDeniedError(message="您無權刪除此動作")
 
         has_deps = await self.exercise_repo.has_dependencies(exercise_id)
@@ -112,24 +108,22 @@ class ExerciseService:
 
         return True
 
-    async def fork_exercise(self, exercise_id: int, user_uuid: str) -> Exercise:
+    async def fork_exercise(self, exercise_id: int, user_id: int) -> Exercise:
         """
         [業務邏輯] 準備將動作加入訓練紀錄前的處理 (Fork 機制)
         與 Food 模組對齊：不處理原始項目的軟刪除復活（前端不可能傳入已刪除的 ID）。
         """
-        user = await self.user_repo.get_by_uuid(user_uuid)
-
         # 1. 取得原始動作 (只抓存活狀態)
         original_exercise = await self.exercise_repo.get_by_id(record_id=exercise_id)
         if not original_exercise:
             raise NotFoundError(message="找不到該動作項目")
 
         # 2. 邏輯判斷：如果這已經是「我的」且是「私有的」，直接回傳
-        if not original_exercise.is_public and original_exercise.creator_id == user.id:
+        if not original_exercise.is_public and original_exercise.creator_id == user_id:
             return original_exercise
 
         # 3. 邏輯判斷：檢查是否已經 Fork 過這個原始動作 (只抓存活狀態)
-        existing_fork = await self.exercise_repo.get_forked_item(user.id, original_exercise.id)
+        existing_fork = await self.exercise_repo.get_forked_item(user_id, original_exercise.id)
         if existing_fork:
             return existing_fork
 
@@ -155,8 +149,8 @@ class ExerciseService:
         # 5. 覆蓋關鍵業務欄位
         exercise_data.update(
             {
-                "creator_id": user.id,
-                "last_editor_id": user.id,
+                "creator_id": user_id,
+                "last_editor_id": user_id,
                 "parent_id": original_exercise.id,
                 "is_public": False,
             }

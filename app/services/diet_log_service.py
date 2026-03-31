@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
+from app.core.security import TokenUser
 from app.models import FoodItem
 from app.repositories import DietLogRepository, UserRepository
 from app.schemas.base import PageData
@@ -36,13 +37,12 @@ class DietLogService:
             "logged_sodium": (food.sodium or 0.0) * serving_count,
         }
 
-    async def create_log(self, user_uuid: str, obj_in: DietLogCreate) -> DietLogRead:
+    async def create_log(self, user_id: int, obj_in: DietLogCreate) -> DietLogRead:
         """新增飲食紀錄 (Wiki 模式：先 Fork 再紀錄)"""
-        user = await self.user_repo.get_by_uuid(user_uuid)
-        target_food = await self.food_item_service.fork_food(obj_in.food_item_id, user)
+        target_food = await self.food_item_service.fork_food(food_id=obj_in.food_item_id, user_id=user_id)
 
         data = obj_in.model_dump()
-        data["user_id"] = user.id
+        data["user_id"] = user_id
         data["food_item_id"] = target_food.id
         data["record_at"] = obj_in.record_at or datetime.now(UTC)
 
@@ -56,18 +56,17 @@ class DietLogService:
 
         return DietLogRead.model_validate(diet_log)
 
-    async def create_logs_batch(self, user_uuid: str, obj_in: list[DietLogCreate]) -> list[DietLogRead]:
+    async def create_logs_batch(self, user_id: int, obj_in: list[DietLogCreate]) -> list[DietLogRead]:
         """批量新增飲食紀錄（整批為一個原子操作，任一筆失敗則全部回滾）"""
         created_logs = []
         for item in obj_in:
-            log = await self.create_log(user_uuid, item)
+            log = await self.create_log(user_id, item)
             created_logs.append(log)
         return created_logs
 
-    async def search_logs(self, user_uuid: str, params: DietLogSearchParams) -> PageData[DietLogRead]:
-        user = await self.user_repo.get_by_uuid(user_uuid)
+    async def search_logs(self, user_id: int, params: DietLogSearchParams) -> PageData[DietLogRead]:
         page_diet_log_data = await self.diet_log_repo.search_logs(
-            user_id=user.id,
+            user_id=user_id,
             page=params.page,
             per_page=params.per_page,
             start_date=params.start_date,
@@ -82,10 +81,9 @@ class DietLogService:
             total_pages=page_diet_log_data.total_pages,
         )
 
-    async def get_daily_summary(self, user_uuid: str, params: DietLogSummaryParams) -> PageData[DailySummary]:
-        user = await self.user_repo.get_by_uuid(user_uuid)
+    async def get_daily_summary(self, user_id: int, params: DietLogSummaryParams) -> PageData[DailySummary]:
         raw_page_data = await self.diet_log_repo.get_daily_summaries_paginated(
-            user_id=user.id,
+            user_id=user_id,
             start_date=params.start_date,
             end_date=params.end_date,
             page=params.page,
@@ -100,14 +98,13 @@ class DietLogService:
             total_pages=raw_page_data.total_pages,
         )
 
-    async def update_log(self, log_id: int, user_uuid: str, obj_in: DietLogUpdate) -> DietLogRead:
+    async def update_log(self, log_id: int, current_user: TokenUser, obj_in: DietLogUpdate) -> DietLogRead:
         """更新飲食紀錄 (支援自動重算營養素)"""
-        user = await self.user_repo.get_by_uuid(user_uuid)
         log = await self.diet_log_repo.get_by_id(log_id)
         if not log:
             raise NotFoundError(message="找不到該飲食紀錄")
 
-        if log.user_id != user.id and not user.is_admin:
+        if log.user_id != current_user.user_id and not current_user.is_admin:
             raise AccessDeniedError(message="無權修改此紀錄")
 
         update_data = obj_in.model_dump(exclude_unset=True)
@@ -117,7 +114,7 @@ class DietLogService:
             # 避免存取 log.food_item 觸發 async lazy-load（可能造成 MissingGreenlet）。
             # 這裡改用 food_item_id 顯式查詢，缺失時回退到按 ratio 缩放既有快照數值。
             if log.food_item_id is not None:
-                food_item = await self.food_item_service._get_authorized_food(log.food_item_id, user)
+                food_item = await self.food_item_service._get_authorized_food(log.food_item_id, current_user)
                 nutrients = self._calculate_nutrients(new_count, food_item)
                 update_data.update(nutrients)
             else:
@@ -134,13 +131,12 @@ class DietLogService:
         updata = await self.diet_log_repo.update(log_id, update_data)
         return DietLogRead.model_validate(updata)
 
-    async def delete_log(self, log_id: int, user_uuid: str) -> bool:
-        user = await self.user_repo.get_by_uuid(user_uuid)
+    async def delete_log(self, log_id: int, current_user: TokenUser) -> bool:
         log = await self.diet_log_repo.get_by_id(log_id)
         if not log:
             raise NotFoundError(message="找不到該飲食紀錄")
 
-        if log.user_id != user.id and not user.is_admin:
+        if log.user_id != current_user.user_id and not current_user.is_admin:
             raise AccessDeniedError(message="無權刪除此紀錄")
 
         return await self.diet_log_repo.delete(log_id)

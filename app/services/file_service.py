@@ -25,9 +25,8 @@ class FileService:
         self.file_resource_repo = file_resource_repo
         self.user_repo = user_repo
 
-    async def upload_file(self, user_uuid: str, file: UploadFile, resource_type: str) -> FileUploadResponse:
+    async def upload_file(self, user_id: int, file: UploadFile, resource_type: str) -> FileUploadResponse:
         """處理檔案上傳並寫入資料庫"""
-        user = await self.user_repo.get_by_uuid(user_uuid)
         _ensure_upload_dir()
 
         if file.content_type not in ALLOWED_IMAGE_TYPES:
@@ -52,7 +51,7 @@ class FileService:
         file_url = f"{settings.API_V1_STR}/files/public/{unique_filename}"
 
         file_data = {
-            "user_id": user.id,
+            "user_id": user_id,
             "url": file_url,
             "filename": file.filename,
             "file_type": file.content_type,
