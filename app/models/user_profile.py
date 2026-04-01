@@ -29,5 +29,14 @@ class UserProfile(Base, TimestampMixin):
     gender: Mapped[str | None] = mapped_column(String(10), nullable=True, comment="性別 (M/F/O)")
     birthday: Mapped[date | None] = mapped_column(Date, nullable=True, comment="生日")
     avatar_url: Mapped[str | None] = mapped_column(String(2048), nullable=True, comment="大頭貼連結")
+    carbs_ratio: Mapped[int] = mapped_column(
+        Integer, default=50, server_default="50", nullable=False, comment="預設碳水比例(%)"
+    )
+    protein_ratio: Mapped[int] = mapped_column(
+        Integer, default=20, server_default="20", nullable=False, comment="預設蛋白質比例(%)"
+    )
+    fat_ratio: Mapped[int] = mapped_column(
+        Integer, default=30, server_default="30", nullable=False, comment="預設脂肪比例(%)"
+    )
 
     user: Mapped[User] = relationship("User", back_populates="profile")

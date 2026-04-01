@@ -8,6 +8,7 @@ from app.schemas.base import PageData
 from app.schemas.diet_log_schema import (
     DailySummary,
     DietLogCreate,
+    DietLogDashboardParams,
     DietLogRead,
     DietLogSearchParams,
     DietLogSummaryParams,
@@ -140,3 +141,6 @@ class DietLogService:
             raise AccessDeniedError(message="無權刪除此紀錄")
 
         return await self.diet_log_repo.delete(log_id)
+
+    async def get_daily_dashboard(self, user_id: int, params: DietLogDashboardParams):
+        pass

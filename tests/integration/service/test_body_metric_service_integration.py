@@ -326,4 +326,3 @@ async def test_body_metric_update_height_triggers_recalculation() -> None:
             assert updated.tdee != created_tdee
     finally:
         await _drop_schema()
-

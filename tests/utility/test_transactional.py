@@ -27,4 +27,3 @@ async def test_transactional_rolls_back_on_exception() -> None:
 
     session.commit.assert_not_called()
     session.rollback.assert_called_once()
-

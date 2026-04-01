@@ -70,4 +70,3 @@ def test_global_exception_handler_returns_contract() -> None:
     body = resp.json()
     assert body["result"] is False
     assert body["code"] == "INTERNAL_SERVER_ERROR"
-

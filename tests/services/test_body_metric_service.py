@@ -163,7 +163,9 @@ class TestCreateLog:
         mock_repo.get_by_date.return_value = None
         mock_repo.create.side_effect = lambda data: BodyMetricLog(id=1, **data)
 
-        result = await service.create_log(user.user_uuid, BodyMetricCreate(weight=70.0, height=175.0, activity_level="moderate"))
+        result = await service.create_log(
+            user.user_uuid, BodyMetricCreate(weight=70.0, height=175.0, activity_level="moderate")
+        )
 
         assert result.bmr is not None
         assert result.tdee is not None
@@ -197,7 +199,9 @@ class TestCreateLog:
         mock_repo.get_by_date.return_value = None
         mock_repo.create.side_effect = lambda data: BodyMetricLog(id=1, **data)
 
-        result = await service.create_log(user.user_uuid, BodyMetricCreate(weight=70.0, height=175.0, activity_level="moderate"))
+        result = await service.create_log(
+            user.user_uuid, BodyMetricCreate(weight=70.0, height=175.0, activity_level="moderate")
+        )
 
         assert result.bmr is None
         assert result.tdee is None

@@ -44,6 +44,14 @@ class DietLogSummaryParams(AutoSchema):
     per_page: int = Field(default=20, ge=1, le=100, title="每頁筆數")
 
 
+class DietLogDashboardParams(AutoSchema):
+    """[查詢參數封裝] 取得單日飲食儀表板"""
+
+    target_date: date = Field(
+        ..., title="查詢日期", description="欲查詢的目標日期 (YYYY-MM-DD)", examples=["2026-04-01"]
+    )
+
+
 class DietLogRead(AutoSchema):
     """[回傳格式] 單筆飲食紀錄詳情 (含快照數據)"""
 
@@ -90,3 +98,23 @@ class DietLogUpdate(AutoSchema):
     serving_count: float | None = Field(None, gt=0, description="新的攝取份數")
     meal_type: MealType | None = Field(None, description="新的餐別")
     record_at: datetime | None = Field(None, description="新的用餐時間")
+
+
+class MacroDetail(AutoSchema):
+    """單一營養素的詳細狀態"""
+
+    target: float = Field(..., description="目標值 (g 或 kcal)", examples=[2000.0])
+    consumed: float = Field(..., description="已攝取 (g 或 kcal)", examples=[1500.0])
+    remaining: float = Field(..., description="剩餘額度 (若小於0代表超標)", examples=[500.0])
+    is_excess: bool = Field(..., description="是否超標", examples=[False])
+
+
+class DailyDashboardRead(AutoSchema):
+    """[聚合格式] 單日飲食儀表板整合數據"""
+
+    target_date: date = Field(..., description="查詢日期")
+    has_tdee: bool = Field(..., description="是否有 TDEE 數據可供計算目標")
+    calories: MacroDetail = Field(..., description="總熱量狀態")
+    carbs: MacroDetail = Field(..., description="碳水化合物狀態")
+    protein: MacroDetail = Field(..., description="蛋白質狀態")
+    fat: MacroDetail = Field(..., description="脂肪狀態")

@@ -216,4 +216,3 @@ async def test_search_access_records_module_code_filter_returns_only_matching_re
             assert len(result["items"]) == 1
     finally:
         await _drop_schema()
-

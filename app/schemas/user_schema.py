@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import EmailStr, Field
+from pydantic import EmailStr, Field, model_validator
 
 from app.core.constants import Gender, ModuleAccessStatus, RoleName
 from app.schemas.base import AutoSchema
@@ -29,6 +29,20 @@ class UserProfileUpdate(AutoSchema):
         description="大頭貼連結 (通常由上傳 API 回傳 URL 後填入)",
         examples=["https://cdn.example.com/avatar/123.jpg"],
     )
+    carbs_ratio: int | None = Field(None, ge=0, le=100, description="碳水比例(%)", examples=[50])
+    protein_ratio: int | None = Field(None, ge=0, le=100, description="蛋白質比例(%)", examples=[20])
+    fat_ratio: int | None = Field(None, ge=0, le=100, description="脂肪比例(%)", examples=[30])
+
+    @model_validator(mode="after")
+    def validate_macros_sum(self) -> UserProfileUpdate:
+        if self.carbs_ratio is None and self.protein_ratio is None and self.fat_ratio is None:
+            return self
+        if self.carbs_ratio is None or self.protein_ratio is None or self.fat_ratio is None:
+            raise ValueError("若要更新營養素比例，必須同時提供 carbs_ratio, protein_ratio 與 fat_ratio")
+        total = self.carbs_ratio + self.protein_ratio + self.fat_ratio
+        if total != 100:
+            raise ValueError(f"三大營養素比例總和必須為 100% (當前輸入總和: {total}%)")
+        return self
 
 
 class UserProfileRead(AutoSchema):
@@ -37,6 +51,9 @@ class UserProfileRead(AutoSchema):
     gender: Gender | None = Field(None, description="性別")
     birthday: date | None = Field(None, description="生日")
     avatar_url: str | None = Field(None, description="大頭貼連結")
+    carbs_ratio: int = Field(..., description="碳水比例(%)")
+    protein_ratio: int = Field(..., description="蛋白質比例(%)")
+    fat_ratio: int = Field(..., description="脂肪比例(%)")
 
 
 class UserRead(AutoSchema):

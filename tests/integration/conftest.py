@@ -17,5 +17,3 @@ def isolate_db_schema() -> None:
 
     if settings.MODE != "testing":
         pytest.skip("integration test 僅在 testing MODE 下執行，避免誤刪非測試資料庫。")
-
-

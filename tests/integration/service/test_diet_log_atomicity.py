@@ -138,7 +138,9 @@ async def test_diet_log_create_logs_batch_is_atomic_on_second_item_failure() -> 
 
             forked_food_count = await _count(
                 session,
-                select(func.count()).select_from(FoodItem).where(
+                select(func.count())
+                .select_from(FoodItem)
+                .where(
                     FoodItem.creator_id == user_id,
                     FoodItem.parent_id == original_food.id,
                     FoodItem.is_public.is_(False),
@@ -147,4 +149,3 @@ async def test_diet_log_create_logs_batch_is_atomic_on_second_item_failure() -> 
             assert forked_food_count == 0
     finally:
         await _drop_schema()
-

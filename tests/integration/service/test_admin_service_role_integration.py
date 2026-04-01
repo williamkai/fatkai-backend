@@ -295,4 +295,3 @@ async def test_admin_delete_role_default_role_forbidden() -> None:
                 await service.delete_role(default_role.id)
     finally:
         await _drop_schema()
-

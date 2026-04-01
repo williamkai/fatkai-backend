@@ -126,15 +126,18 @@ async def test_food_item_fork_creates_private_derived() -> None:
             assert forked_other.creator_id == other_user.id
             assert forked_other.parent_id == original.id
             assert forked_other.name == original.name
-            assert await _count(
-                session,
-                FoodItem,
-                where_clause=(
-                    (FoodItem.parent_id == original.id)
-                    & (FoodItem.creator_id == other_user.id)
-                    & (FoodItem.is_public.is_(False))
-                ),
-            ) == 1
+            assert (
+                await _count(
+                    session,
+                    FoodItem,
+                    where_clause=(
+                        (FoodItem.parent_id == original.id)
+                        & (FoodItem.creator_id == other_user.id)
+                        & (FoodItem.is_public.is_(False))
+                    ),
+                )
+                == 1
+            )
     finally:
         await _drop_schema()
 
@@ -401,4 +404,3 @@ async def test_food_item_delete_permissions() -> None:
             assert remaining == 0
     finally:
         await _drop_schema()
-

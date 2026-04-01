@@ -139,3 +139,23 @@ DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | doc_from_exc(NotFoundError, description="找不到該紀錄")
     | doc_from_exc(AccessDeniedError, description="無權刪除此紀錄"),
 )
+
+
+# =========================================
+# 單日儀表板 (Dashboard)
+# =========================================
+DASHBOARD_SUMMARY = "取得單日飲食儀表板"
+DASHBOARD_DESC = """
+## 功能說明
+專為前端「單日飲食數據分析」頁面設計的聚合 API (BFF Pattern)。
+整合跨模組資訊，計算當日熱量與三大營養素的攝取進度與超標狀態。
+
+## 處理邏輯
+1. **實際攝取**：加總指定日期 (`target_date`) 的所有飲食紀錄。
+2. **動態基準 (TDEE)**：取得該日期適用的 TDEE (自動溯及最近一筆身體數據)。
+3. **靜態目標 (Profile)**：取得使用者的三大營養素比例 (若未設定則套用預設值 50/20/30)。
+4. **計算差額**：自動換算克數，回傳目標值、已攝取值、剩餘量與是否超標 (`is_excess`)。
+"""
+DASHBOARD_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)

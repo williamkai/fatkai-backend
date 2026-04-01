@@ -155,7 +155,11 @@ def get_diet_log_service(
     user_repo: UserRepoDep,
     food_item_service: FoodItemServiceDep,
 ) -> DietLogService:
-    return DietLogService(diet_log_repo=diet_log_repo, user_repo=user_repo, food_item_service=food_item_service)
+    return DietLogService(
+        diet_log_repo=diet_log_repo,
+        user_repo=user_repo,
+        food_item_service=food_item_service,
+    )
 
 
 DietLogServiceDep = Annotated[DietLogService, Depends(get_diet_log_service)]

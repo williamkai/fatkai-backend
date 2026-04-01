@@ -110,3 +110,19 @@ async def update_log(
 async def delete_log(log_id: int, service: DietLogServiceDep, current_user: CurrentUser) -> ResponseSchema[bool]:
     result = await service.delete_log(log_id=log_id, current_user=current_user)
     return ResponseSchema[bool](data=result)
+
+
+# @router.get(
+#     "/daily-dashboard",
+#     response_model=ResponseSchema[DailyDashboardRead],
+#     summary=diet_log_doc.DASHBOARD_SUMMARY,
+#     description=diet_log_doc.DASHBOARD_DESC,
+#     responses=diet_log_doc.DASHBOARD_RESPONSES,
+# )
+# async def get_daily_dashboard(
+#     service: DietLogServiceDep,
+#     current_user: CurrentUser,
+#     params: DietLogDashboardParams = Depends(),
+# ) -> ResponseSchema[DailyDashboardRead]:
+#     dashboard_data = await service.get_daily_dashboard(user_id=current_user.user_id, params=params)
+#     return ResponseSchema[DailyDashboardRead](data=dashboard_data)

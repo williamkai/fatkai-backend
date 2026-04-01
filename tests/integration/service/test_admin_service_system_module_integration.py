@@ -112,4 +112,3 @@ async def test_delete_module_success() -> None:
             assert await service.system_module_repo.get_by_id(created.id) is None
     finally:
         await _drop_schema()
-
