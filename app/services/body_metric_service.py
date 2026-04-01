@@ -6,7 +6,13 @@ from app.core.security import TokenUser
 from app.models import User
 from app.repositories import BodyMetricLogRepository, UserRepository
 from app.schemas.base import PageData
-from app.schemas.body_metric_schema import BodyMetricCreate, BodyMetricRead, BodyMetricSearchParams, BodyMetricUpdate
+from app.schemas.body_metric_schema import (
+    BodyMetricCreate,
+    BodyMetricLatestParams,
+    BodyMetricRead,
+    BodyMetricSearchParams,
+    BodyMetricUpdate,
+)
 
 
 class BodyMetricService:
@@ -99,6 +105,13 @@ class BodyMetricService:
             per_page=page_data_models.per_page,
             total_pages=page_data_models.total_pages,
         )
+
+    async def get_latest_log(self, user_id: int, params: BodyMetricLatestParams) -> BodyMetricRead:
+        latest_log = await self.body_metric_repo.get_latest_log(user_id=user_id, before_date=params.as_of_date)
+        if not latest_log:
+            raise NotFoundError("找不到任何身體數據紀錄")
+
+        return BodyMetricRead.model_validate(latest_log)
 
     async def update_log(self, log_id: int, user_id: int, obj_in: BodyMetricUpdate) -> BodyMetricRead:
         log = await self.body_metric_repo.get_by_id(log_id)

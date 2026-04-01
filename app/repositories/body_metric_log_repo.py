@@ -46,7 +46,7 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
         stmt = select(self.model).where(self.model.user_id == user_id)
 
         if before_date:
-            stmt = stmt.where(self.model.record_date < before_date)
+            stmt = stmt.where(self.model.record_date <= before_date)
 
         stmt = stmt.order_by(desc(self.model.record_date)).limit(1)
         result = await self.db.execute(stmt)

@@ -7,6 +7,7 @@ from app.core.constants import ModuleCode
 from app.schemas.base import PageResponseSchema, ResponseSchema
 from app.schemas.body_metric_schema import (
     BodyMetricCreate,
+    BodyMetricLatestParams,
     BodyMetricRead,
     BodyMetricSearchParams,
     BodyMetricUpdate,
@@ -29,6 +30,22 @@ async def search_logs(
 ) -> PageResponseSchema[BodyMetricRead]:
     result = await service.search_logs(user_id=current_user.user_id, params=params)
     return PageResponseSchema[BodyMetricRead](data=result)
+
+
+@router.get(
+    "/latest",
+    response_model=ResponseSchema[BodyMetricRead],
+    summary=body_metric_doc.GET_LATEST_SUMMARY,
+    description=body_metric_doc.GET_LATEST_DESC,
+    responses=body_metric_doc.GET_LATEST_RESPONSES,
+)
+async def get_latest_log(
+    service: BodyMetricServiceDep,
+    current_user: CurrentUser,
+    params: BodyMetricLatestParams = Depends(),
+) -> ResponseSchema[BodyMetricRead]:
+    result = await service.get_latest_log(user_id=current_user.user_id, params=params)
+    return ResponseSchema[BodyMetricRead](data=result)
 
 
 @router.post(

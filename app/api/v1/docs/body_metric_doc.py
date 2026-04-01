@@ -22,8 +22,22 @@ SEARCH_DESC = """
 取得使用者的身體數據紀錄列表，支援日期範圍與分頁。
 回傳資料會由新到舊排序，並包含後端計算的 BMR 與 TDEE 快照。
 """
-SEARCH_RESPONSES = BASE_RESPONSES | VALIDATION_ERROR_422
+SEARCH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
 
+# =========================================
+#  Get Last API (取得最新一筆)
+# =========================================
+GET_LATEST_SUMMARY = "取得最新身體數據紀錄"
+GET_LATEST_DESC = """
+## 功能說明
+根據指定日期（`as_of_date`），取得該日期（含）之前的最新一筆身體數據紀錄。
+若未指定日期，系統預設採用今日。
+
+- **用途**：適用於取得使用者當前的 TDEE、BMR 快照，或在未測量體重的日子沿用前次數據（LOCF 原則）。
+"""
+GET_LATEST_RESPONSES = BASE_RESPONSES | VALIDATION_ERROR_422 | doc_from_exc(NotFoundError, description="找不到任何紀錄")
 # =========================================
 #  Create API (建立)
 # =========================================
