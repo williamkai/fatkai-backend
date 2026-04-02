@@ -81,3 +81,16 @@ class DietLogRepository(BaseRepository[DietLog]):
             per_page=raw_pagination["per_page"],
             total_pages=raw_pagination["total_pages"],
         )
+
+    async def get_logs_by_date(self, user_id: int, target_date: date) -> list[DietLog]:
+        """查詢指定日期的所有飲食紀錄"""
+        stmt = (
+            select(self.model)
+            .where(
+                self.model.user_id == user_id,
+                cast(self.model.record_at, Date) == target_date,
+            )
+            .order_by(self.model.record_at)
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())

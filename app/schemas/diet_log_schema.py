@@ -109,12 +109,43 @@ class MacroDetail(AutoSchema):
     is_excess: bool = Field(..., description="是否超標", examples=[False])
 
 
-class DailyDashboardRead(AutoSchema):
-    """[聚合格式] 單日飲食儀表板整合數據"""
+class TdeeComparison(AutoSchema):
+    """TDEE 與實際攝取對比（有 TDEE 才有值）"""
 
-    target_date: date = Field(..., description="查詢日期")
     has_tdee: bool = Field(..., description="是否有 TDEE 數據可供計算目標")
     calories: MacroDetail = Field(..., description="總熱量狀態")
-    carbs: MacroDetail = Field(..., description="碳水化合物狀態")
     protein: MacroDetail = Field(..., description="蛋白質狀態")
     fat: MacroDetail = Field(..., description="脂肪狀態")
+    carbs: MacroDetail = Field(..., description="碳水化合物狀態")
+
+
+class MealGroupSummary(AutoSchema):
+    """各餐別飲食紀錄與熱量小計"""
+
+    meal_type: MealType = Field(..., description=f"餐別 ({', '.join(f'{m.value}={m.label}' for m in MealType)})")
+    total_calories: float = Field(..., description="該餐總熱量 (kcal)")
+    logs: list[DietLogRead] = Field(..., description="該餐所有飲食紀錄")
+
+    @computed_field
+    def meal_type_label(self) -> str:
+        return self.meal_type.label
+
+
+class MacroRatio(AutoSchema):
+    """當日三大營養素熱量比例（圓餅圖用）"""
+
+    protein_calories: float = Field(..., description="蛋白質熱量 (kcal)，g × 4")
+    fat_calories: float = Field(..., description="脂肪熱量 (kcal)，g × 9")
+    carbs_calories: float = Field(..., description="碳水熱量 (kcal)，g × 4")
+    protein_ratio: float = Field(..., description="蛋白質佔總熱量 %")
+    fat_ratio: float = Field(..., description="脂肪佔總熱量 %")
+    carbs_ratio: float = Field(..., description="碳水佔總熱量 %")
+
+
+class DailyDietDashboard(AutoSchema):
+    """[儀表板] 單日飲食整合數據"""
+
+    target_date: date = Field(..., description="查詢日期")
+    meal_groups: list[MealGroupSummary] = Field(..., description="各餐別分組（含餐別熱量小計與所有紀錄）")
+    macro_ratio: MacroRatio = Field(..., description="三大營養素熱量比例（圓餅圖）")
+    tdee_comparison: TdeeComparison | None = Field(None, description="TDEE 對比數據，無 TDEE 則為 null")

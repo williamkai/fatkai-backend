@@ -1,15 +1,17 @@
 # app/api/v1/endpoints/diet_log.py
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import CurrentUser, DietLogServiceDep
+from app.api.dependencies import CurrentUser, DietLogServiceDep, GetDailyDashboardUseCaseDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import diet_log_doc
 from app.core.constants import ModuleCode
 from app.schemas.base import PageResponseSchema, ResponseSchema
 from app.schemas.diet_log_schema import (
+    DailyDietDashboard,
     DailySummary,
     DietLogBatchCreate,
     DietLogCreate,
+    DietLogDashboardParams,
     DietLogRead,
     DietLogSearchParams,
     DietLogSummaryParams,
@@ -112,17 +114,20 @@ async def delete_log(log_id: int, service: DietLogServiceDep, current_user: Curr
     return ResponseSchema[bool](data=result)
 
 
-# @router.get(
-#     "/daily-dashboard",
-#     response_model=ResponseSchema[DailyDashboardRead],
-#     summary=diet_log_doc.DASHBOARD_SUMMARY,
-#     description=diet_log_doc.DASHBOARD_DESC,
-#     responses=diet_log_doc.DASHBOARD_RESPONSES,
-# )
-# async def get_daily_dashboard(
-#     service: DietLogServiceDep,
-#     current_user: CurrentUser,
-#     params: DietLogDashboardParams = Depends(),
-# ) -> ResponseSchema[DailyDashboardRead]:
-#     dashboard_data = await service.get_daily_dashboard(user_id=current_user.user_id, params=params)
-#     return ResponseSchema[DailyDashboardRead](data=dashboard_data)
+@router.get(
+    "/dashboard",
+    response_model=ResponseSchema[DailyDietDashboard],
+    summary=diet_log_doc.DASHBOARD_SUMMARY,
+    description=diet_log_doc.DASHBOARD_DESC,
+    responses=diet_log_doc.DASHBOARD_RESPONSES,
+)
+async def get_diet_dashboard(
+    use_case: GetDailyDashboardUseCaseDep,
+    current_user: CurrentUser,
+    params: DietLogDashboardParams = Depends(),
+) -> ResponseSchema[DailyDietDashboard]:
+    dashboard_data = await use_case.execute(
+        user_id=current_user.user_id,
+        target_date=params.target_date,
+    )
+    return ResponseSchema[DailyDietDashboard](data=dashboard_data)
