@@ -30,15 +30,19 @@ AsyncSessionLocal = async_sessionmaker(
 
 async def get_db() -> AsyncGenerator[AsyncSession]:
     """
-    依賴注入用，以 Request 為交易邊界。
-    - 正常結束 → commit
-    - 例外 → rollback 並重新拋出
-    Repository 只負責 flush，不做 commit/rollback 決策。
+    FastAPI 依賴注入用，作為 Request 生命週期的最後防線。
+
+    - 寫入型操作 (POST/PATCH/DELETE)：應由 Service 層在邏輯結束時主動執行 await session.commit()，
+      以確保資料在 Response 回傳前已落地，避免前端 Race Condition。
+    - 讀取型操作 (GET)：可由本依賴項在 yield 結束後自動處理。
+    - 安全機制：若 Service 忘記 commit 或發生未預期錯誤，此處會進行最終的 commit 或 rollback。
     """
     async with AsyncSessionLocal() as session:
         try:
             yield session
-            await session.commit()
+            if session.in_transaction():
+                logger.debug("[TX_BOUNDARY] Finalizing remaining changes...")
+                await session.commit()
         except Exception:
             await session.rollback()
             raise
@@ -46,8 +50,10 @@ async def get_db() -> AsyncGenerator[AsyncSession]:
 
 async def save_to_db(session: AsyncSession, instances: DBInstance) -> None:
     """
-    Repository 專用，只負責 flush，永遠不 commit。
-    commit/rollback 由 get_db() 或 transactional() 負責。
+    Repository 專用封裝，負責將變更同步至資料庫緩衝區 (Flush)。
+
+    - 僅執行 flush()：確保資料庫分配 ID、檢查約束，但不結束事務。
+    - 事務邊界管理：提交決策權交由 Service (業務邊界) 或 transactional (區塊邊界)。
     """
     if instances is not None:
         if isinstance(instances, list):
@@ -65,13 +71,9 @@ async def save_to_db(session: AsyncSession, instances: DBInstance) -> None:
 @asynccontextmanager
 async def transactional(session: AsyncSession) -> AsyncGenerator[AsyncSession]:
     """
-    明確圈定原子性保護區，用於非 request 流程（bootstrap、背景任務、CLI）。
-    已透過 get_db() 注入的 session 請勿使用，避免雙重 commit/rollback。
+    明確圈定原子性保護區，用於非 request 流程（如背景任務、CLI）。
 
-    用法：
-        async with transactional(session) as session:
-            await repo_a.create(...)
-            await repo_b.update(...)
+    與 get_db 不同，此處強制在退出區塊時 commit，適合與請求週期無關的獨立工作單元。
     """
     try:
         yield session

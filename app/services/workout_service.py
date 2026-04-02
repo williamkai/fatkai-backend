@@ -38,6 +38,7 @@ class WorkoutService:
             set_data["set_order"] = index
 
             await self.workout_set_repo.create(set_data)
+        await self.workout_session_repo.db.commit()
         workout_session_obj = await self.workout_session_repo.get_session_with_details(new_session.id, user_id)
         if not workout_session_obj:
             raise NotFoundError(message="找不到該健身紀錄")
@@ -95,10 +96,17 @@ class WorkoutService:
                 set_data["exercise_id"] = forked_exercise.id
                 set_data["set_order"] = index
                 await self.workout_set_repo.create(set_data)
-        return WorkoutSessionRead.model_validate(session)
+        await self.workout_session_repo.db.commit()
+
+        updated_session = await self.workout_session_repo.get_session_with_details(session_id, user_id)
+        if not updated_session:
+            raise NotFoundError(message="更新後無法獲取紀錄")
+        return WorkoutSessionRead.model_validate(updated_session)
 
     async def delete_session(self, session_id: int, user_id: int) -> bool:
         session = await self.workout_session_repo.get_session_with_details(session_id, user_id)
         if not session:
             raise NotFoundError(message="找不到該訓練紀錄")
-        return await self.workout_session_repo.delete(session.id)
+        await self.workout_session_repo.delete(session.id)
+        await self.workout_session_repo.db.commit()
+        return True

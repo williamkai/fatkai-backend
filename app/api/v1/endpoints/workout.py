@@ -29,7 +29,6 @@ async def search_sessions(
     current_user: CurrentUser,
     params: WorkoutSearchParams = Depends(),
 ) -> PageResponseSchema[WorkoutSessionRead]:
-    # 直接傳遞 params 物件
     result = await service.search_sessions(user_id=current_user.user_id, params=params)
     return PageResponseSchema[WorkoutSessionRead](data=result)
 

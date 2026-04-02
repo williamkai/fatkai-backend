@@ -86,6 +86,7 @@ class BaseRepository[ModelType: Base]:
         stmt = delete(self.model).where(self.model.id == record_id)
         result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]
         await self._save_to_db()
+        self.db.expire_all()
         return result.rowcount > 0
 
     async def get_with_pagination_query(
