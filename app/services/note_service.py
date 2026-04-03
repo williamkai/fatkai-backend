@@ -1,5 +1,7 @@
 import re
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.config import settings
 from app.core.constants import ResourceType
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
@@ -11,8 +13,13 @@ from app.schemas.note_schema import NoteCreate, NoteRead, NoteSearchParams, Note
 
 class NoteService:
     def __init__(
-        self, note_repo: NoteRepository, file_resource_repo: FileResourceRepository, user_repo: UserRepository
+        self,
+        session: AsyncSession,
+        note_repo: NoteRepository,
+        file_resource_repo: FileResourceRepository,
+        user_repo: UserRepository,
     ) -> None:
+        self.session = session
         self.note_repo = note_repo
         self.file_resource_repo = file_resource_repo
         self.user_repo = user_repo
@@ -37,7 +44,7 @@ class NoteService:
                 resource_type=ResourceType.NOTE.value,
                 resource_id=note.id,
             )
-
+        await self.session.commit()
         return NoteRead.model_validate(note)
 
     async def get_note_by_id(self, note_id: int, current_user: TokenUser) -> NoteRead:
@@ -98,6 +105,7 @@ class NoteService:
                     resource_id=updated_note.id,
                 )
 
+        await self.session.commit()
         return NoteRead.model_validate(updated_note)
 
     async def delete_note(self, note_id: int, current_user: TokenUser) -> bool:
@@ -115,4 +123,6 @@ class NoteService:
                 resource_id=note.id,
             )
 
-        return await self.note_repo.delete(note.id)
+        await self.note_repo.delete(note.id)
+        await self.session.commit()
+        return True

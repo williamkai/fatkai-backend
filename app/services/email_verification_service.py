@@ -5,6 +5,7 @@ import secrets
 from typing import Any, Protocol
 
 from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions.types import AuthenticationError, BusinessError, ConflictError, DatabaseError, NotFoundError
@@ -28,15 +29,17 @@ class VerificationEmailSender(Protocol):
 class EmailVerificationService:
     def __init__(
         self,
+        session: AsyncSession,
         user_repo: UserRepository,
         role_repo: UserRoleRepository,
         redis: Redis,
         email_sender: VerificationEmailSender,
     ) -> None:
-        self.user_repo: UserRepository = user_repo
-        self.role_repo: UserRoleRepository = role_repo
-        self.redis: Redis = redis
-        self.email_sender: VerificationEmailSender = email_sender
+        self.session = session
+        self.user_repo = user_repo
+        self.role_repo = role_repo
+        self.redis = redis
+        self.email_sender = email_sender
 
     @staticmethod
     def _generate_token() -> str:
@@ -83,8 +86,9 @@ class EmailVerificationService:
             "password_hash": hash_password(user_in.password),
         }
         await self._store_pending(token, user_in.email, data)
+        base_url = str(settings.FRONTEND_URL).rstrip("/")
 
-        verify_link = f"{settings.FRONTEND_URL}/verify?token={token}"
+        verify_link = f"{base_url}/verify?token={token}"
         await self.email_sender.send_verification_email(to_email=user_in.email, verify_link=verify_link)
 
         return {"message": "帳號已建立，請到信箱進行驗證"}
@@ -118,7 +122,7 @@ class EmailVerificationService:
             raise DatabaseError(message="建立帳號失敗")
 
         await self._delete_pending(token, data["email"])
-
+        await self.session.commit()
         return {"message": "驗證成功，請至登入頁面登入"}
 
     async def resend_verification(self, email: str) -> dict[str, Any]:
@@ -153,8 +157,8 @@ class EmailVerificationService:
 
         new_token = self._generate_token()
         await self._store_pending(new_token, email, data)
-
-        verify_link = f"{settings.FRONTEND_URL}/verify?token={new_token}"
+        base_url = str(settings.FRONTEND_URL).rstrip("/")
+        verify_link = f"{base_url}/verify?token={new_token}"
         await self.email_sender.send_verification_email(to_email=email, verify_link=verify_link)
 
         return {"message": "已重新寄出驗證信"}

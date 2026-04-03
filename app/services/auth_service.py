@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions.types import AuthenticationError, TokenExpiredError
 from app.core.security import TokenUser, verify_password
@@ -14,7 +15,10 @@ _BLACKLIST_PREFIX = "token_blacklist:"
 
 
 class AuthService:
-    def __init__(self, user_repo: UserRepository, token_service: TokenService, redis: Redis) -> None:
+    def __init__(
+        self, session: AsyncSession, user_repo: UserRepository, token_service: TokenService, redis: Redis
+    ) -> None:
+        self.session = session
         self.user_repo = user_repo
         self.token_service = token_service
         self.redis = redis

@@ -1,5 +1,7 @@
 from datetime import UTC, date, datetime
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.constants import ACTIVITY_MULTIPLIERS, ActivityLevel
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
 from app.core.security import TokenUser
@@ -16,7 +18,10 @@ from app.schemas.body_metric_schema import (
 
 
 class BodyMetricService:
-    def __init__(self, body_metric_repo: BodyMetricLogRepository, user_repo: UserRepository) -> None:
+    def __init__(
+        self, session: AsyncSession, body_metric_repo: BodyMetricLogRepository, user_repo: UserRepository
+    ) -> None:
+        self.session = session
         self.body_metric_repo = body_metric_repo
         self.user_repo = user_repo
 
@@ -88,6 +93,7 @@ class BodyMetricService:
 
         data = await self._process_metric_data(user, data, target_date)
         body_metric_log = await self.body_metric_repo.create(data)
+        await self.session.commit()
         return BodyMetricRead.model_validate(body_metric_log)
 
     async def search_logs(self, user_id: int, params: BodyMetricSearchParams) -> PageData[BodyMetricRead]:
@@ -136,6 +142,7 @@ class BodyMetricService:
             merged_data = await self._process_metric_data(user, merged_data, log.record_date)
             update_data.update(merged_data)
         body_metric_log = await self.body_metric_repo.update(log_id, update_data)
+        await self.session.commit()
         return BodyMetricRead.model_validate(body_metric_log)
 
     async def delete_log(self, log_id: int, current_user: TokenUser) -> bool:
@@ -144,5 +151,6 @@ class BodyMetricService:
             raise NotFoundError(message="找不到該紀錄")
         if log.user_id != current_user.user_id and not current_user.is_admin:
             raise AccessDeniedError(message="無權刪除此紀錄")
-
-        return await self.body_metric_repo.delete(log_id)
+        await self.body_metric_repo.delete(log_id)
+        await self.session.commit()
+        return True

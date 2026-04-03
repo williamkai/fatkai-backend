@@ -80,6 +80,7 @@ class BaseRepository[ModelType: Base]:
             setattr(db_obj, field, value)
 
         await self._save_to_db()
+        await self.db.refresh(db_obj)
         return db_obj
 
     async def delete(self, record_id: Any) -> bool:

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import anyio
 from fastapi import UploadFile
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.constants import ALLOWED_IMAGE_TYPES, UNBOUND_RESOURCE_ID
@@ -21,7 +22,10 @@ def _ensure_upload_dir() -> None:
 
 
 class FileService:
-    def __init__(self, file_resource_repo: FileResourceRepository, user_repo: UserRepository) -> None:
+    def __init__(
+        self, session: AsyncSession, file_resource_repo: FileResourceRepository, user_repo: UserRepository
+    ) -> None:
+        self.session = session
         self.file_resource_repo = file_resource_repo
         self.user_repo = user_repo
 
@@ -59,6 +63,7 @@ class FileService:
             "resource_id": UNBOUND_RESOURCE_ID,
         }
         file_obj = await self.file_resource_repo.create(file_data)
+        await self.session.commit()
         return FileUploadResponse.model_validate(file_obj)
 
     def get_local_file_path(self, filename: str) -> Path:

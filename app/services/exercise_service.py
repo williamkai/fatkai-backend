@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import inspect
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
 from app.core.security import TokenUser
@@ -13,9 +13,11 @@ from app.schemas.exercise_schema import ExerciseCreate, ExerciseRead, ExerciseSe
 class ExerciseService:
     def __init__(
         self,
+        session: AsyncSession,
         exercise_repo: ExerciseRepository,
         user_repo: UserRepository,
     ) -> None:
+        self.session = session
         self.exercise_repo = exercise_repo
         self.user_repo = user_repo
 
@@ -64,6 +66,7 @@ class ExerciseService:
         data["is_public"] = True
         data["parent_id"] = None
         exercise_obj = await self.exercise_repo.create(data)
+        await self.session.commit()
         return ExerciseRead.model_validate(exercise_obj)
 
     async def update_exercise(self, exercise_id: int, current_user: TokenUser, obj_in: ExerciseUpdate) -> ExerciseRead:
@@ -83,7 +86,8 @@ class ExerciseService:
             return ExerciseRead.model_validate(exercise)
 
         actual_updates["last_editor_id"] = current_user.user_id
-        updated_exercise = await self.exercise_repo.update(exercise_id, update_data)
+        updated_exercise = await self.exercise_repo.update(exercise_id, actual_updates)
+        await self.session.commit()
         return ExerciseRead.model_validate(updated_exercise)
 
     async def delete_exercise(self, exercise_id: int, current_user: TokenUser) -> bool:
@@ -106,55 +110,5 @@ class ExerciseService:
         else:
             await self.exercise_repo.delete(exercise_id)
 
+        await self.session.commit()
         return True
-
-    async def fork_exercise(self, exercise_id: int, user_id: int) -> Exercise:
-        """
-        [業務邏輯] 準備將動作加入訓練紀錄前的處理 (Fork 機制)
-        與 Food 模組對齊：不處理原始項目的軟刪除復活（前端不可能傳入已刪除的 ID）。
-        """
-        # 1. 取得原始動作 (只抓存活狀態)
-        original_exercise = await self.exercise_repo.get_by_id(record_id=exercise_id)
-        if not original_exercise:
-            raise NotFoundError(message="找不到該動作項目")
-
-        # 2. 邏輯判斷：如果這已經是「我的」且是「私有的」，直接回傳
-        if not original_exercise.is_public and original_exercise.creator_id == user_id:
-            return original_exercise
-
-        # 3. 邏輯判斷：檢查是否已經 Fork 過這個原始動作 (只抓存活狀態)
-        existing_fork = await self.exercise_repo.get_forked_item(user_id, original_exercise.id)
-        if existing_fork:
-            return existing_fork
-
-        # 4. 資料複製處理 (Data Clone)
-        mapper = inspect(Exercise)
-        exclude_fields = {
-            "id",
-            "creator_id",
-            "last_editor_id",
-            "parent_id",
-            "is_public",
-            "created_at",
-            "updated_at",
-            "deleted_at",
-        }
-
-        exercise_data = {
-            column.key: getattr(original_exercise, column.key)
-            for column in mapper.columns
-            if column.key not in exclude_fields
-        }
-
-        # 5. 覆蓋關鍵業務欄位
-        exercise_data.update(
-            {
-                "creator_id": user_id,
-                "last_editor_id": user_id,
-                "parent_id": original_exercise.id,
-                "is_public": False,
-            }
-        )
-
-        # 6. 呼叫 Repo 建立
-        return await self.exercise_repo.create(exercise_data)

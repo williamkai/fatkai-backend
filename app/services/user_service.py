@@ -1,3 +1,5 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.constants import ModuleAccessStatus, ModuleCode
 from app.core.exceptions.types import NotFoundError
 from app.repositories import (
@@ -11,14 +13,16 @@ from app.schemas.user_schema import AvailableModuleRead, ModuleApplyResult, User
 
 
 class UserService:
-    def __init__(
+    def __init__(  # noqa
         self,
+        session: AsyncSession,
         user_repo: UserRepository,
         role_repo: UserRoleRepository,
         user_profile_repo: UserProfileRepository,
         system_module_repo: SystemModuleRepository,
         user_module_access_repo: UserModuleAccessRepository,
     ) -> None:
+        self.session = session
         self.user_repo = user_repo
         self.role_repo = role_repo
         self.user_profile_repo = user_profile_repo
@@ -34,6 +38,7 @@ class UserService:
     async def update_me(self, user_id: int, obj_in: UserProfileUpdate) -> UserRead:
         update_data = obj_in.model_dump(exclude_unset=True)
         user = await self.user_repo.update_profile(user_id=user_id, profile_data=update_data)
+        await self.session.commit()
         return UserRead.model_validate(user)
 
     async def get_available_modules(self, user_id: int) -> list[AvailableModuleRead]:
@@ -71,6 +76,7 @@ class UserService:
                     existing.id,
                     {"status": ModuleAccessStatus.PENDING, "admin_note": None},
                 )
+                await self.session.commit()
                 return ModuleApplyResult(status=ModuleAccessStatus.PENDING, detail="已重新送出申請")
 
         await self.user_module_access_repo.create(
@@ -80,5 +86,5 @@ class UserService:
                 "status": ModuleAccessStatus.PENDING,
             }
         )
-
+        await self.session.commit()
         return ModuleApplyResult(status=ModuleAccessStatus.PENDING, detail="申請已送出")

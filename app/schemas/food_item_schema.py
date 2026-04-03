@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import Field, computed_field
+from pydantic import Field, computed_field, field_validator
 
 from app.core.constants import SearchScope
 from app.schemas.base import AutoSchema
@@ -41,6 +41,13 @@ class FoodCreate(AutoSchema):
     saturated_fat: float | None = Field(None, ge=0, description="飽和脂肪 (g)")
     trans_fat: float | None = Field(None, ge=0, description="反式脂肪 (g)")
 
+    @field_validator("calories", "protein", "fat", "carbohydrates", mode="before")
+    @classmethod
+    def sanitize_null_to_zero(cls, v: Any) -> float:
+        if v is None or v == "":
+            return 0.0
+        return v
+
 
 class FoodUpdate(AutoSchema):
     """[更新請求] 修改食物資料 (全選填)"""
@@ -60,6 +67,13 @@ class FoodUpdate(AutoSchema):
     fiber: float | None = Field(None, ge=0, description="膳食纖維 (g)")
     saturated_fat: float | None = Field(None, ge=0, description="飽和脂肪 (g)")
     trans_fat: float | None = Field(None, ge=0, description="反式脂肪 (g)")
+
+    @field_validator("calories", "protein", "fat", "carbohydrates", mode="before")
+    @classmethod
+    def sanitize_null_to_zero(cls, v: Any) -> float:
+        if v is None or v == "":
+            return 0.0
+        return v
 
 
 class FoodRead(AutoSchema):

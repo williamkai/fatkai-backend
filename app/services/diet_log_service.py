@@ -1,32 +1,46 @@
 from datetime import UTC, datetime
 
+from sqlalchemy import inspect
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
 from app.core.security import TokenUser
-from app.models import FoodItem
-from app.repositories import DietLogRepository, UserRepository
+from app.models import DietLog, FoodItem
+from app.repositories import DietLogRepository, FoodItemRepository, UserRepository
 from app.schemas.base import PageData
 from app.schemas.diet_log_schema import (
     DailySummary,
     DietLogCreate,
-    DietLogDashboardParams,
     DietLogRead,
     DietLogSearchParams,
     DietLogSummaryParams,
     DietLogUpdate,
 )
-from app.services.food_item_service import FoodItemService
 
 
 class DietLogService:
     def __init__(
         self,
+        session: AsyncSession,
         diet_log_repo: DietLogRepository,
+        food_item_repo: FoodItemRepository,
         user_repo: UserRepository,
-        food_item_service: FoodItemService,
     ) -> None:
+        self.session = session
         self.diet_log_repo = diet_log_repo
+        self.food_item_repo = food_item_repo
         self.user_repo = user_repo
-        self.food_item_service = food_item_service
+
+    async def _get_authorized_food(self, food_id: int, current_user: TokenUser) -> FoodItem:
+        """[內部共用] 取得食物 ORM 實例並驗證權限"""
+        food = await self.food_item_repo.get_by_id(record_id=food_id)
+        if not food:
+            raise NotFoundError(message="找不到該食物項目")
+
+        if not food.is_public and food.creator_id != current_user.user_id and not current_user.is_admin:
+            raise AccessDeniedError(message="您無權查看或修改此私人食物")
+
+        return food
 
     def _calculate_nutrients(self, serving_count: float, food: FoodItem) -> dict:
         """[內部工具] 根據份數計算總營養素"""
@@ -38,32 +52,35 @@ class DietLogService:
             "logged_sodium": (food.sodium or 0.0) * serving_count,
         }
 
-    async def create_log(self, user_id: int, obj_in: DietLogCreate) -> DietLogRead:
-        """新增飲食紀錄 (Wiki 模式：先 Fork 再紀錄)"""
-        target_food = await self.food_item_service.fork_food(food_id=obj_in.food_item_id, user_id=user_id)
+    async def _prepare_log_data(self, user_id: int, obj_in: DietLogCreate) -> DietLog:
+        """單筆建立邏輯，只 flush 不 commit，供批量操作共用"""
+        target_food = await self._fork_food(food_id=obj_in.food_item_id, user_id=user_id)
 
         data = obj_in.model_dump()
         data["user_id"] = user_id
         data["food_item_id"] = target_food.id
         data["record_at"] = obj_in.record_at or datetime.now(UTC)
-
         data["snapshot_food_name"] = target_food.name
         data["snapshot_brand"] = target_food.brand
         data["snapshot_unit"] = target_food.serving_unit
 
         nutrients = self._calculate_nutrients(obj_in.serving_count, target_food)
         data.update(nutrients)
-        diet_log = await self.diet_log_repo.create(data)
+        return await self.diet_log_repo.create(data)
 
+    async def create_log(self, user_id: int, obj_in: DietLogCreate) -> DietLogRead:
+        diet_log = await self._prepare_log_data(user_id, obj_in)
+        await self.session.commit()
         return DietLogRead.model_validate(diet_log)
 
     async def create_logs_batch(self, user_id: int, obj_in: list[DietLogCreate]) -> list[DietLogRead]:
-        """批量新增飲食紀錄（整批為一個原子操作，任一筆失敗則全部回滾）"""
-        created_logs = []
+        """批量新增，整批一個原子操作"""
+        diet_logs = []
         for item in obj_in:
-            log = await self.create_log(user_id, item)
-            created_logs.append(log)
-        return created_logs
+            log = await self._prepare_log_data(user_id, item)
+            diet_logs.append(log)
+        await self.session.commit()
+        return [DietLogRead.model_validate(diet_log) for diet_log in diet_logs]
 
     async def search_logs(self, user_id: int, params: DietLogSearchParams) -> PageData[DietLogRead]:
         page_diet_log_data = await self.diet_log_repo.search_logs(
@@ -115,7 +132,7 @@ class DietLogService:
             # 避免存取 log.food_item 觸發 async lazy-load（可能造成 MissingGreenlet）。
             # 這裡改用 food_item_id 顯式查詢，缺失時回退到按 ratio 缩放既有快照數值。
             if log.food_item_id is not None:
-                food_item = await self.food_item_service._get_authorized_food(log.food_item_id, current_user)
+                food_item = await self._get_authorized_food(log.food_item_id, current_user)
                 nutrients = self._calculate_nutrients(new_count, food_item)
                 update_data.update(nutrients)
             else:
@@ -130,6 +147,7 @@ class DietLogService:
                     }
                 )
         updata = await self.diet_log_repo.update(log_id, update_data)
+        await self.session.commit()
         return DietLogRead.model_validate(updata)
 
     async def delete_log(self, log_id: int, current_user: TokenUser) -> bool:
@@ -140,7 +158,56 @@ class DietLogService:
         if log.user_id != current_user.user_id and not current_user.is_admin:
             raise AccessDeniedError(message="無權刪除此紀錄")
 
-        return await self.diet_log_repo.delete(log_id)
+        await self.diet_log_repo.delete(log_id)
+        await self.session.commit()
+        return True
 
-    async def get_daily_dashboard(self, user_id: int, params: DietLogDashboardParams):
-        pass
+    async def _fork_food(self, food_id: int, user_id: int) -> FoodItem:
+        """
+        [業務邏輯] 準備將食物加入飲食紀錄前的處理 (Fork 機制)
+        """
+        # 1. 取得原始食物
+        original_food = await self.food_item_repo.get_by_id(record_id=food_id)
+        if not original_food:
+            raise NotFoundError(message="找不到該食物項目")
+        # 2. 邏輯判斷：如果這已經是「我的」且是「私有的」，直接回傳
+        # (代表這已經是之前 Fork 出來或者是你自己建的私有食物)
+        if not original_food.is_public and original_food.creator_id == user_id:
+            return original_food
+
+        # 3. 邏輯判斷：檢查是否已經 Fork 過這個原始食物
+        # (避免每次加入飲食紀錄都產生一個新的 Snapshot)
+        existing_fork = await self.food_item_repo.get_forked_item(user_id, original_food.id)
+        if existing_fork:
+            return existing_fork
+
+        # 4. 資料複製處理 (Data Clone)
+        # 使用 SQLAlchemy 的 inspect 來獲取真正的資料表欄位，避免複製到 relationship 或其他屬性
+        mapper = inspect(FoodItem)
+
+        # 這些欄位絕對不能複製，必須重設或忽略
+        exclude_fields = {"id", "creator_id", "last_editor_id", "parent_id", "is_public", "created_at", "updated_at"}
+
+        # 開始複製：只複製存在於 Table 的欄位
+        food_data = {}
+        for column in mapper.columns:
+            key = column.key
+            if key not in exclude_fields:
+                food_data[key] = getattr(original_food, key)
+
+        # 5. 覆蓋關鍵業務欄位
+        food_data.update(
+            {
+                "creator_id": user_id,  # 變成我的
+                "last_editor_id": user_id,  # 最後編輯者是我
+                "parent_id": original_food.id,  # 標記來源 (Foreign Key)
+                "is_public": False,  # 🔥 Fork 出來的必定是私有
+            }
+        )
+
+        # 注意：你的 Model 沒有 images 的欄位複製邏輯
+        # Fork 出來的食物預設不會有圖片 (因為圖片是另外一張表 FileResource)
+        # 這符合通常的設計 (Snapshot 不一定要佔用圖片空間，或者之後再處理)
+
+        # 6. 呼叫 Repo 建立
+        return await self.food_item_repo.create(food_data)

@@ -16,7 +16,7 @@ router: APIRouter = APIRouter()
 
 
 @router.post(
-    "/",
+    "/register",
     response_model=ResponseSchema[dict[str, str]],
     summary=user_doc.REGISTER_SUMMARY,
     description=user_doc.REGISTER_DESC,
