@@ -31,6 +31,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     networks:
       - fastapi_net
 
@@ -47,8 +49,8 @@ services:
       - POSTGRES_USER=${DATABASE__POSTGRES__USER}
       - POSTGRES_PASSWORD=${DATABASE__POSTGRES__PASSWORD}
       - POSTGRES_DB=${DATABASE__POSTGRES__DB_NAME}
-    ports:
-      - "5433:5432"  # 生產環境不建議對外映射
+    # ports:
+    #   - "5433:5432"  # 生產環境不建議對外映射
     volumes:
       - fatkai_api_pg_data:/var/lib/postgresql/data
     networks:
@@ -60,8 +62,34 @@ services:
       timeout: 5s
       retries: 5
 
+  # =========================================================
+  # 🔴 Redis 快取服務 (新增)
+  # =========================================================
+  redis:
+    image: redis:7-alpine
+    container_name: fatkai_api_redis
+    restart: always
+    env_file:
+      - ../../.env
+    # 使用環境變數設定密碼
+    command: ["redis-server", "--requirepass", "${DATABASE__REDIS__PASSWORD}"]
+    # 生產環境通常不對外對應 port，僅供內部網路連線
+    # 若需對外才取消註解：
+    # ports:
+    #   - "${DATABASE__REDIS__PORT}:6379"
+    volumes:
+      - fatkai_api_redis_data:/data
+    networks:
+      - fastapi_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
 volumes:
   fatkai_api_pg_data:
+  fatkai_api_redis_data:
 
 networks:
   fastapi_net:

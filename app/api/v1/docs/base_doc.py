@@ -12,8 +12,8 @@ from app.core.exceptions.types import (
 
 def doc_from_exc(
     exc_class: type[AppExceptionError],
-    description: str = None,
-    examples: dict[str, str] = None,  # 🔥 這裡補上 examples 參數
+    description: str | None = None,
+    examples: dict[str, str] | None = None,  # 🔥 這裡補上 examples 參數
 ) -> dict[int, Any]:
     """
     自動化文件產生器：直接傳入 Exception 類別，自動解構並產出 Swagger 格式
