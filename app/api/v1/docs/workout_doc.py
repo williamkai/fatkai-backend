@@ -1,4 +1,6 @@
 # app/api/v1/docs/workout_doc.py
+from typing import Any, cast
+
 from app.api.v1.docs.base_doc import (
     AUTH_ERROR_401,
     PERMISSION_ERROR_403,
@@ -8,7 +10,9 @@ from app.api.v1.docs.base_doc import (
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
 
 # 💡 共用基底
-BASE_RESPONSES = AUTH_ERROR_401 | PERMISSION_ERROR_403
+BASE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], AUTH_ERROR_401 | PERMISSION_ERROR_403
+)
 
 # =========================================
 #  Search API (查詢與列表)
@@ -24,7 +28,9 @@ SEARCH_DESC = """
 - **日期範圍**：`start_date` 與 `end_date` (格式 YYYY-MM-DD)。
 - **分頁機制**：預設每頁 20 筆 (`per_page`)。
 """
-SEARCH_RESPONSES = BASE_RESPONSES | VALIDATION_ERROR_422
+SEARCH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
 
 
 # =========================================
@@ -36,10 +42,11 @@ GET_DESC = """
 透過指定的 `session_id` 取得單次訓練的完整細節。
 包含訓練標題、心得、時間，以及所有詳細的訓練組數 (WorkoutSet) 與對應的動作名稱。
 """
-GET_RESPONSES = (
+GET_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到紀錄": "找不到該訓練紀錄"})
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到紀錄": "找不到該訓練紀錄"}),
 )
 
 
@@ -59,13 +66,14 @@ CREATE_DESC = """
 
 這確保了使用者的訓練紀錄**絕對不會**因為公開庫動作被修改或刪除而受到影響 (類似 Snapshot 概念)。
 """
-CREATE_RESPONSES = (
+CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
     | doc_from_exc(
         AccessDeniedError, description="動作權限不足", examples={"查看動作權限不足": "您無權使用或查看此私人動作"}
     )
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到指定的健身動作"})
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到指定的健身動作"}),
 )
 
 
@@ -84,7 +92,8 @@ UPDATE_DESC = """
 
 寫入時同樣支援「自動 Fork 機制」，確保私有化數據不被污染。
 """
-UPDATE_RESPONSES = (
+UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
     | doc_from_exc(
@@ -94,7 +103,7 @@ UPDATE_RESPONSES = (
         NotFoundError,
         description="資源不存在",
         examples={"找不到紀錄": "找不到該訓練紀錄或無權限修改", "找不到動作": "找不到指定的健身動作"},
-    )
+    ),
 )
 
 
@@ -109,8 +118,9 @@ DELETE_DESC = """
 ## ⚠️ 關聯刪除 (Cascade Delete)
 刪除主表 (Session) 時，系統會自動觸發資料庫的 Cascade 機制，**連帶刪除該場次底下的所有訓練組數**(Sets)，無需逐一刪除。
 """
-DELETE_RESPONSES = (
+DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到紀錄": "找不到該訓練紀錄或無權限修改"})
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到紀錄": "找不到該訓練紀錄或無權限修改"}),
 )

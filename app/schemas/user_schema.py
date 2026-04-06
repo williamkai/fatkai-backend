@@ -1,43 +1,33 @@
 from datetime import date
+from typing import Literal
 
-from pydantic import EmailStr, Field
+from pydantic import EmailStr, Field, model_validator
 
+from app.core.constants import Gender, ModuleAccessStatus, RoleName
 from app.schemas.base import AutoSchema
-
-# ==========================================
-#  [Request] 使用者請求 (Input)
-#  用途：註冊、修改資料
-# ==========================================
 
 
 class UserCreate(AutoSchema):
-    """
-    [註冊請求] 建立新使用者
-    通常用於公開的註冊 API (POST /auth/register 或 POST /users/)
-    """
-
     username: str = Field(
         ..., min_length=3, max_length=50, description="使用者帳號 (必須唯一，建議使用英數組合)", examples=["fatkai"]
     )
-    email: EmailStr = Field(..., description="電子信箱 (系統通知與找回密碼用)", examples=["kai@example.com"])
-    password: str = Field(
-        ..., min_length=6, description="登入密碼 (明碼，後端會自動雜湊加密)", examples=["password123"]
+    email: EmailStr = Field(..., description="電子信箱", examples=["kai@example.com"])
+    password: str = Field(..., min_length=6, description="登入密碼", examples=["password123"])
+    turnstile_token: str = Field(
+        ...,
+        min_length=1,
+        description="Cloudflare Turnstile 一次性 token",
+        examples=["0.xxx"],
     )
 
 
 class UserProfileUpdate(AutoSchema):
-    """
-    [更新請求] 使用者修改自己的個人資料 (PATCH /users/me/profile)
-    注意：這裡不包含帳號密碼修改，僅限於個資
-    """
-
     nickname: str | None = Field(None, max_length=50, description="顯示暱稱", examples=["凱哥"])
     purpose: str | None = Field(None, max_length=500, description="使用目的/自我介紹", examples=["為了備戰健美比賽"])
-    gender: str | None = Field(
+    gender: Gender | None = Field(
         None,
-        pattern="^(M|F|O)$",  # 正則限制：M(男), F(女), O(其他)
-        description="性別 (M: Male, F: Female, O: Other)",
-        examples=["M"],
+        description=f"性別 ({', '.join([gender.value for gender in Gender])}",
+        examples=[Gender.MALE.value, Gender.FEMALE.value, Gender.OTHER.value],
     )
     birthday: date | None = Field(None, description="生日 (用於計算年齡與代謝率)", examples=["1995-05-20"])
     avatar_url: str | None = Field(
@@ -45,56 +35,56 @@ class UserProfileUpdate(AutoSchema):
         description="大頭貼連結 (通常由上傳 API 回傳 URL 後填入)",
         examples=["https://cdn.example.com/avatar/123.jpg"],
     )
+    carbs_ratio: int | None = Field(None, ge=0, le=100, description="碳水比例(%)", examples=[50])
+    protein_ratio: int | None = Field(None, ge=0, le=100, description="蛋白質比例(%)", examples=[20])
+    fat_ratio: int | None = Field(None, ge=0, le=100, description="脂肪比例(%)", examples=[30])
 
-
-# ==========================================
-#  [Response] 使用者回傳 (Output)
-#  用途：查詢個人資訊、列表顯示
-# ==========================================
+    @model_validator(mode="after")
+    def validate_macros_sum(self) -> UserProfileUpdate:
+        if self.carbs_ratio is None and self.protein_ratio is None and self.fat_ratio is None:
+            return self
+        if self.carbs_ratio is None or self.protein_ratio is None or self.fat_ratio is None:
+            raise ValueError("若要更新營養素比例，必須同時提供 carbs_ratio, protein_ratio 與 fat_ratio")
+        total = self.carbs_ratio + self.protein_ratio + self.fat_ratio
+        if total != 100:
+            raise ValueError(f"三大營養素比例總和必須為 100% (當前輸入總和: {total}%)")
+        return self
 
 
 class UserProfileRead(AutoSchema):
-    """
-    [子組件] 個人檔案詳情
-    通常不單獨使用，而是被嵌入在 UserRead 中
-    """
-
     nickname: str | None = Field(None, description="暱稱")
     purpose: str | None = Field(None, description="使用目的")
-    gender: str | None = Field(None, description="性別")
+    gender: Gender | None = Field(None, description="性別")
     birthday: date | None = Field(None, description="生日")
     avatar_url: str | None = Field(None, description="大頭貼連結")
+    carbs_ratio: int = Field(..., description="碳水比例(%)")
+    protein_ratio: int = Field(..., description="蛋白質比例(%)")
+    fat_ratio: int = Field(..., description="脂肪比例(%)")
 
 
 class UserRead(AutoSchema):
-    """
-    [完整回傳] 使用者公開資訊 (Aggregate Root)
-    前端呼叫 GET /users/me 時取得的主要物件，包含帳號狀態與個人檔案。
-    """
-
-    id: int = Field(..., description="使用者內部 ID (資料庫 Primary Key)")
-    user_uuid: str = Field(..., description="使用者公開 UUID (用於外部參照)")
-    username: str = Field(..., description="使用者帳號")
+    user_uuid: str = Field(..., description="使用者公開 UUID")
+    username: str | None = Field(None, description="使用者帳號")
     email: str = Field(..., description="電子信箱")
     is_active: bool = Field(..., description="帳號啟用狀態")
-
-    # 角色資訊 (扁平化顯示)
-    role_name: str = Field(..., description="角色名稱 (admin / user / guest)")
-
-    # 🔥 巢狀結構：一次把 Profile 帶出來，前端不用打兩次 API
-    profile: UserProfileRead | None = Field(None, description="詳細個人檔案 (若未設定則可能為 null)")
+    role_name: RoleName = Field(..., description="角色名稱")
+    active_modules: list[str] = Field(default_factory=list, description="已啟用的模組代碼列表")
+    profile: UserProfileRead | None = Field(None, description="個人檔案")
 
 
 class AvailableModuleRead(AutoSchema):
-    """
-    [模組回傳] 系統模組狀態 (用於模組廣場 /user/modules)
-    """
-
     code: str = Field(..., description="模組代碼", examples=["diet_log"])
     name: str = Field(..., description="模組名稱", examples=["飲食紀錄"])
     description: str | None = Field(None, description="功能介紹")
-
-    # 這是動態計算欄位，告訴使用者他對這個模組的權限狀態
-    current_status: str = Field(
-        "none", description="我的申請狀態 (none: 未申請, pending: 審核中, active: 已開通, rejected: 被拒)"
+    current_status: Literal["none"] | ModuleAccessStatus = Field(
+        "none",
+        description="我的申請狀態 (none: 未申請, pending: 審核中, active: 已開通, rejected: 被拒, revoked: 已撤銷)",
     )
+
+
+class ModuleApplyResult(AutoSchema):
+    status: ModuleAccessStatus = Field(..., description=f"({'/'.join(ModuleAccessStatus)})")
+    detail: str = Field(..., description="詳細說明文字")
+
+
+# **⚠️ 警告：Schema 已異動，請確認前端 types 與解析邏輯！**

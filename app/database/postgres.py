@@ -1,0 +1,92 @@
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+from loguru import logger
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase
+
+from app.core.config import settings
+from app.core.exceptions import DatabaseError
+
+type DBInstance = DeclarativeBase | list[DeclarativeBase]
+
+engine = create_async_engine(
+    settings.DATABASE.postgres.url,
+    echo=False,
+    pool_size=20,
+    max_overflow=10,
+    pool_pre_ping=True,
+    pool_recycle=3600,
+)
+
+AsyncSessionLocal = async_sessionmaker(
+    bind=engine,
+    class_=AsyncSession,
+    autoflush=False,
+    expire_on_commit=False,
+)
+
+
+async def get_db() -> AsyncGenerator[AsyncSession]:
+    """
+    FastAPI 依賴注入用，作為 Request 生命週期的最後防線。
+
+    - 寫入型操作 (POST/PATCH/DELETE)：應由 Service 層在邏輯結束時主動執行 await session.commit()，
+      以確保資料在 Response 回傳前已落地，避免前端 Race Condition。
+    - 讀取型操作 (GET)：可由本依賴項在 yield 結束後自動處理。
+    - 安全機制：若 Service 忘記 commit 或發生未預期錯誤，此處會進行最終的 commit 或 rollback。
+    """
+    async with AsyncSessionLocal() as session:
+        try:
+            yield session
+            if session.in_transaction():
+                logger.debug("[TX_BOUNDARY] Finalizing remaining changes...")
+                await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
+
+
+async def save_to_db(session: AsyncSession, instances: DBInstance) -> None:
+    """
+    Repository 專用封裝，負責將變更同步至資料庫緩衝區 (Flush)。
+
+    - 僅執行 flush()：確保資料庫分配 ID、檢查約束，但不結束事務。
+    - 事務邊界管理：提交決策權交由 Service (業務邊界) 或 transactional (區塊邊界)。
+    """
+    if instances is not None:
+        if isinstance(instances, list):
+            session.add_all(instances)
+        else:
+            session.add(instances)
+
+    try:
+        await session.flush()
+    except Exception as e:
+        logger.error(f"❌ DB Flush Error: {e}")
+        raise DatabaseError(message=f"資料庫操作失敗: {str(e)}") from e
+
+
+@asynccontextmanager
+async def transactional(session: AsyncSession) -> AsyncGenerator[AsyncSession]:
+    """
+    明確圈定原子性保護區，用於非 request 流程（如背景任務、CLI）。
+
+    與 get_db 不同，此處強制在退出區塊時 commit，適合與請求週期無關的獨立工作單元。
+    """
+    try:
+        yield session
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        raise
+
+
+async def check_db_connection() -> None:
+    """啟動時測試資料庫連線"""
+    try:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+    except Exception as e:
+        raise DatabaseError(message=f"資料庫連線失敗: {str(e)}") from e

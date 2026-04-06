@@ -15,18 +15,15 @@ class FileResource(Base, TimestampMixin):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, comment="主鍵ID")
-
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
         index=True,
         nullable=False,
         comment="上傳者ID",
     )
-
-    url: Mapped[str] = mapped_column(String(500), nullable=False, comment="檔案連結 (S3/Local Path)")
+    url: Mapped[str] = mapped_column(String(2048), nullable=False, comment="檔案連結 (S3/Local Path)")
     filename: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="原始檔名")
     file_type: Mapped[str | None] = mapped_column(String(50), nullable=True, comment="MIME Type (image/jpeg...)")
-
     resource_type: Mapped[str] = mapped_column(
         String(50),
         nullable=False,

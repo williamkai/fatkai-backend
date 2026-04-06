@@ -1,4 +1,6 @@
 # app/api/v1/docs/file_doc.py
+from typing import Any, cast
+
 from app.api.v1.docs.base_doc import (
     AUTH_ERROR_401,
     PERMISSION_ERROR_403,
@@ -25,13 +27,14 @@ UPLOAD_DESC = """
 - `resource_type` 用於標記此圖片關聯的業務模組 (例如: `note`, `exercise`, `food`)。
 """
 # 包含 401, 403, 422 以及 格式錯誤的 400 (BusinessError)
-UPLOAD_RESPONSES = (
+UPLOAD_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     AUTH_ERROR_401
     | PERMISSION_ERROR_403
     | VALIDATION_ERROR_422
     | doc_from_exc(
         BusinessError, description="業務邏輯錯誤", examples={"格式不符": "僅支援上傳圖片格式 (JPG, PNG, GIF, WEBP)"}
-    )
+    ),
 )
 
 
@@ -48,6 +51,8 @@ SERVE_DESC = """
 安全性由 32 位數的隨機 UUID 檔名來保證，無法被輕易猜解或列舉。
 """
 # 因為是公開的，所以沒有 401/403，只有 404
-SERVE_RESPONSES = VALIDATION_ERROR_422 | doc_from_exc(
-    NotFoundError, description="檔案不存在", examples={"找不到圖片": "找不到該圖片檔案"}
+SERVE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="檔案不存在", examples={"找不到圖片": "找不到該圖片檔案"}),
 )

@@ -30,21 +30,17 @@ class Exercise(Base, TimestampMixin, SoftDeleteMixin):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, comment="主鍵ID")
-
     parent_id: Mapped[int | None] = mapped_column(
         ForeignKey("exercises.id", ondelete="SET NULL"),
         index=True,
         nullable=True,
         comment="父動作ID (來源/衍生關係)",
     )
-
     name: Mapped[str] = mapped_column(String(100), index=True, nullable=False, comment="動作名稱")
     part: Mapped[str | None] = mapped_column(String(50), index=True, nullable=True, comment="訓練部位")
     exercise_type: Mapped[str | None] = mapped_column(String(50), nullable=True, comment="動作類型 (槓鈴/啞鈴/機械...)")
     description: Mapped[str | None] = mapped_column(Text, nullable=True, comment="動作說明或備註")
-
     is_public: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, comment="是否公開")
-
     creator_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"),
         index=True,
@@ -58,10 +54,10 @@ class Exercise(Base, TimestampMixin, SoftDeleteMixin):
         comment="最後編輯者ID",
     )
 
-    parent: Mapped[Exercise | None] = relationship("Exercise", remote_side=[id], backref="children", lazy="selectin")
-    creator: Mapped[User | None] = relationship("User", foreign_keys=[creator_id], lazy="joined")
-    last_editor: Mapped[User | None] = relationship("User", foreign_keys=[last_editor_id], lazy="joined")
-
+    parent: Mapped[Exercise | None] = relationship("Exercise", remote_side=[id], back_populates="children")
+    children: Mapped[list[Exercise]] = relationship("Exercise", back_populates="parent", cascade="save-update, merge")
+    creator: Mapped[User | None] = relationship("User", foreign_keys=[creator_id])
+    last_editor: Mapped[User | None] = relationship("User", foreign_keys=[last_editor_id])
     images: Mapped[list[FileResource]] = relationship(
         "FileResource",
         primaryjoin="and_(foreign(FileResource.resource_id)==Exercise.id, FileResource.resource_type=='exercise')",

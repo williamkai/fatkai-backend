@@ -1,3 +1,5 @@
+from typing import Any
+
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -5,19 +7,19 @@ from app.core import exceptions as exc
 from app.core.config import settings
 from app.core.constants import RoleName
 from app.core.security import hash_password
-from app.database.session import transactional
+from app.database.postgres import transactional
 from app.repositories.user_repo import UserRepository
 from app.repositories.user_role_repo import UserRoleRepository
 
-INITIAL_ROLES = [
+INITIAL_ROLES: list[dict[str, Any]] = [
     {
-        "name": RoleName.ADMIN.value,
+        "name": RoleName.ADMIN,
         "display_name": "超級管理員",
         "permissions": ["all"],
         "is_default": False,
     },
     {
-        "name": RoleName.USER.value,
+        "name": RoleName.USER,
         "display_name": "一般會員",
         "permissions": [],
         "is_default": True,
@@ -43,29 +45,28 @@ async def _init_roles(session: AsyncSession) -> None:
     for role_data in INITIAL_ROLES:
         if not await repo.get_by_name(role_data["name"]):
             logger.info(f"   ↳ Buffering '{role_data['name']}' role...")
-            await repo.create(role_data, use_flush=True)
+            await repo.create(role_data)
 
 
 async def _init_superuser(session: AsyncSession) -> None:
     user_repo = UserRepository(session)
     role_repo = UserRoleRepository(session)
 
-    admin_email = settings.project.init_admin.email
+    admin_email = settings.PROJECT.init_admin.email
     if await user_repo.get_by_email(admin_email):
         return
 
-    admin_role = await role_repo.get_by_name(RoleName.ADMIN.value)
+    admin_role = await role_repo.get_by_name(RoleName.ADMIN)
     if not admin_role:
-        raise exc.DatabaseError(message="無法建立超級管理員：找不到 'admin' 角色")
+        raise exc.RoleMissingError(message="無法建立超級管理員：找不到 'admin' 角色")
 
     logger.info(f"   ↳ Buffering Superuser: {admin_email}")
     await user_repo.create(
         {
-            "username": settings.project.init_admin.username,
+            "username": settings.PROJECT.init_admin.username,
             "email": admin_email,
-            "password_hash": hash_password(settings.project.init_admin.password),
+            "password_hash": hash_password(settings.PROJECT.init_admin.password),
             "is_active": True,
             "role_id": admin_role.id,
         },
-        use_flush=True,
     )

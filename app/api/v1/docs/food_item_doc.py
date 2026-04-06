@@ -1,4 +1,6 @@
 # app/api/v1/docs/food_item_doc.py
+from typing import Any, cast
+
 from app.api.v1.docs.base_doc import (
     AUTH_ERROR_401,
     PERMISSION_ERROR_403,
@@ -8,7 +10,9 @@ from app.api.v1.docs.base_doc import (
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
 
 # 共用基底
-BASE_RESPONSES = AUTH_ERROR_401 | PERMISSION_ERROR_403
+BASE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], AUTH_ERROR_401 | PERMISSION_ERROR_403
+)
 
 
 # ==========================================
@@ -32,7 +36,9 @@ SEARCH_DESC = """
 ## 分頁說明
 預設每頁顯示 20 筆 (`per_page`)。
 """
-SEARCH_RESPONSES = BASE_RESPONSES | VALIDATION_ERROR_422
+SEARCH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
 
 
 # ==========================================
@@ -48,14 +54,15 @@ CREATE_DESC = """
 - `serving_amount` (份量) 與 `total_servings` (總份數) 必須大於 0。
 - 營養素 (`calories`, `protein`...) 不可為負數。
 """
-CREATE_RESPONSES = (
+CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
     | doc_from_exc(
         ConflictError,
         description="建立失敗 (資料衝突)",
         examples={"食物已存在": "相同名稱與品牌的食物已存在，請勿重複建立。"},
-    )
+    ),
 )
 
 
@@ -74,7 +81,8 @@ GET_DESC = """
     - `is_public`: 是否為全域公開食物。
     - `parent_id`: 若有值，代表此食物是從另一個公開食物 Fork 出來的（修改版）。
 """
-GET_RESPONSES = (
+GET_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     VALIDATION_ERROR_422
     | AUTH_ERROR_401
     | doc_from_exc(
@@ -82,7 +90,7 @@ GET_RESPONSES = (
         description="權限不足 (模組權限或私有資源限制)",
         examples={"模組未開通": "權限不足 (禁止存取)", "查看權限不足": "您無權查看此私人食物"},
     )
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到食物": "找不到該食物項目"})
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到食物": "找不到該食物項目"}),
 )
 
 
@@ -96,7 +104,8 @@ UPDATE_DESC = """
 注意：僅能修改**自己建立**的食物。若嘗試修改公開庫的原始食物，應先執行 Fork 操作。
 """
 
-UPDATE_RESPONSES = (
+UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     AUTH_ERROR_401
     | VALIDATION_ERROR_422
     | doc_from_exc(
@@ -108,7 +117,7 @@ UPDATE_RESPONSES = (
             "修改權限不足": "您無權修改此食物 (非建立者)",
         },
     )
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到食物": "找不到該食物項目"})
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到食物": "找不到該食物項目"}),
 )
 
 
@@ -122,9 +131,10 @@ DELETE_DESC = """
 僅能刪除**自己建立**的食物。
 """
 
-DELETE_RESPONSES = (
+DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     VALIDATION_ERROR_422
     | AUTH_ERROR_401
     | doc_from_exc(AccessDeniedError, description="權限不足", examples={"刪除權限不足": "您無權刪除此食物 (非建立者)"})
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到食物": "找不到該食物項目"})
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到食物": "找不到該食物項目"}),
 )

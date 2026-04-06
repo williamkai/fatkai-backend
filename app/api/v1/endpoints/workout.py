@@ -6,7 +6,7 @@ from app.api.dependencies import CurrentUser, WorkoutServiceDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import workout_doc
 from app.core.constants import ModuleCode
-from app.schemas.response import PageResponseSchema, ResponseSchema
+from app.schemas.base import PageResponseSchema, ResponseSchema
 from app.schemas.workout_schema import (
     WorkoutSearchParams,
     WorkoutSessionCreate,
@@ -28,10 +28,9 @@ async def search_sessions(
     service: WorkoutServiceDep,
     current_user: CurrentUser,
     params: WorkoutSearchParams = Depends(),
-):
-    # 直接傳遞 params 物件
-    result = await service.search_sessions(current_user, params)
-    return ResponseSchema(data=result)
+) -> PageResponseSchema[WorkoutSessionRead]:
+    result = await service.search_sessions(user_id=current_user.user_id, params=params)
+    return PageResponseSchema[WorkoutSessionRead](data=result)
 
 
 @router.post(
@@ -41,9 +40,11 @@ async def search_sessions(
     description=workout_doc.CREATE_DESC,
     responses=workout_doc.CREATE_RESPONSES,
 )
-async def create_session(data: WorkoutSessionCreate, service: WorkoutServiceDep, current_user: CurrentUser):
-    session = await service.create_session(current_user, data)
-    return ResponseSchema(data=session)
+async def create_session(
+    data: WorkoutSessionCreate, service: WorkoutServiceDep, current_user: CurrentUser
+) -> ResponseSchema[WorkoutSessionRead]:
+    result = await service.create_session(user_id=current_user.user_id, obj_in=data)
+    return ResponseSchema[WorkoutSessionRead](data=result)
 
 
 @router.get(
@@ -53,9 +54,11 @@ async def create_session(data: WorkoutSessionCreate, service: WorkoutServiceDep,
     description=workout_doc.GET_DESC,
     responses=workout_doc.GET_RESPONSES,
 )
-async def get_session(session_id: int, service: WorkoutServiceDep, current_user: CurrentUser):
-    session = await service.get_session(session_id, current_user)
-    return ResponseSchema(data=session)
+async def get_session(
+    session_id: int, service: WorkoutServiceDep, current_user: CurrentUser
+) -> ResponseSchema[WorkoutSessionRead]:
+    session = await service.get_session(session_id=session_id, user_id=current_user.user_id)
+    return ResponseSchema[WorkoutSessionRead](data=session)
 
 
 @router.patch(
@@ -67,9 +70,9 @@ async def get_session(session_id: int, service: WorkoutServiceDep, current_user:
 )
 async def update_session(
     session_id: int, data: WorkoutSessionUpdate, service: WorkoutServiceDep, current_user: CurrentUser
-):
-    updated_session = await service.update_session(session_id, current_user, data)
-    return ResponseSchema(data=updated_session)
+) -> ResponseSchema[WorkoutSessionRead]:
+    updated_session = await service.update_session(session_id=session_id, user_id=current_user.user_id, obj_in=data)
+    return ResponseSchema[WorkoutSessionRead](data=updated_session)
 
 
 @router.delete(
@@ -79,6 +82,8 @@ async def update_session(
     description=workout_doc.DELETE_DESC,
     responses=workout_doc.DELETE_RESPONSES,
 )
-async def delete_session(session_id: int, service: WorkoutServiceDep, current_user: CurrentUser):
-    result = await service.delete_session(session_id, current_user)
-    return ResponseSchema(data=result)
+async def delete_session(
+    session_id: int, service: WorkoutServiceDep, current_user: CurrentUser
+) -> ResponseSchema[bool]:
+    result = await service.delete_session(session_id=session_id, user_id=current_user.user_id)
+    return ResponseSchema[bool](data=result)

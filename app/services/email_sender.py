@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any, cast
 
 import resend
 from loguru import logger
 
 from app.core.config import settings
+from app.core.exceptions.types import EmailSendError
 
 
 class ResendEmailSender:
@@ -14,8 +16,8 @@ class ResendEmailSender:
     """
 
     async def send_verification_email(self, to_email: str, verify_link: str) -> None:
-        api_key = settings.resend.api_key
-        from_email = settings.resend.from_email
+        api_key = settings.RESEND.api_key
+        from_email = settings.RESEND.from_email
 
         if not api_key or not from_email:
             logger.info(
@@ -42,8 +44,8 @@ class ResendEmailSender:
 
         try:
             # 因為 resend 是同步函式，我們用 to_thread 跑在背景，避免卡住 FastAPI
-            await asyncio.to_thread(resend.Emails.send, params)
+            await asyncio.to_thread(resend.Emails.send, cast(Any, params))
             logger.info("Resend send_email success to={to}", to=to_email)
         except Exception as e:
             logger.warning("Resend send_email failed: {err}", err=str(e))
-
+            raise EmailSendError() from e

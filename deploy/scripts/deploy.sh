@@ -9,6 +9,13 @@ COMPOSE_FILE="deploy/docker/docker-compose-deploy.yml"
 LOGFILE="${PROJECT_DIR}/logs/deploy.log"
 mkdir -p "$(dirname "$LOGFILE")"
 
+# === 新增：日誌輪替 (保留最近 5 次) ===
+for i in {4..1}; do
+    [ -f "${LOGFILE}.$i" ] && mv "${LOGFILE}.$i" "${LOGFILE}.$((i+1))"
+done
+[ -f "${LOGFILE}" ] && mv "${LOGFILE}" "${LOGFILE}.1"
+# ==================================
+
 handle_error() {
     echo "❌ 部署失敗，輸出最後日誌..."
     # 新增 --env-file .env
@@ -45,6 +52,6 @@ trap 'handle_error' ERR
 
     echo "✅ 部署成功：$(date)"
 
-} >> "$LOGFILE" 2>&1
+} > "$LOGFILE" 2>&1
 
 echo "✅ 部署完成，詳見 $LOGFILE"

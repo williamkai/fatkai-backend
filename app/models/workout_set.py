@@ -17,23 +17,18 @@ class WorkoutSet(Base, TimestampMixin):
     __table_args__ = ({"comment": "訓練組數 (Workout Detail)"},)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, comment="主鍵ID")
-
     session_id: Mapped[int] = mapped_column(
         ForeignKey("workout_sessions.id", ondelete="CASCADE"),
         index=True,
         nullable=False,
         comment="所屬場次ID",
     )
-    # 修正：加入 ondelete="RESTRICT"
-    # 動作被刪除時不應該連帶刪除歷史訓練組數紀錄
-    # RESTRICT 確保有 WorkoutSet 參照的 Exercise 無法被直接刪除（需先軟刪除）
     exercise_id: Mapped[int] = mapped_column(
         ForeignKey("exercises.id", ondelete="RESTRICT"),
         index=True,
         nullable=False,
         comment="動作ID",
     )
-
     set_order: Mapped[int] = mapped_column(Integer, default=1, nullable=False, comment="排序順序")
     weight: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="重量 (kg)")
     reps: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="次數")

@@ -10,15 +10,15 @@ class AppExceptionError(Exception):
 
     def __init__(
         self, message: str | None = None, status_code: int | None = None, code: str | None = None, data: Any = None
-    ):
+    ) -> None:
         self.message = message or self.message
         self.status_code = status_code or self.status_code
         self.code = code or self.code
         self.data = data
         super().__init__(self.message)
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"[{self.code}] {self.status_code}: {self.message}"
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return self.__str__()

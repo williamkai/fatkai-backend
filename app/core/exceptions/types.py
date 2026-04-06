@@ -21,7 +21,7 @@ class AccessDeniedError(AppExceptionError):
 
 
 class AccountLockedError(AppExceptionError):
-    status_code, code, message = 400, "AUTH_LOCKED", "帳號被鎖定"
+    status_code, code, message = 403, "AUTH_LOCKED", "帳號被鎖定"
 
 
 # ==========================================
@@ -40,10 +40,16 @@ class UserConflictError(ConflictError):
 
 
 # ==========================================
-# 3. 業務邏輯與資料驗證 (422)
+# 3. 業務邏輯與資料驗證 (400)
 # ==========================================
 class BusinessError(AppExceptionError):
-    status_code, code, message = 422, "BIZ_RULE_VIOLATION", "違反業務規則"
+    status_code, code, message = 400, "BIZ_RULE_VIOLATION", "違反業務規則"
+
+
+class TurnstileVerificationError(BusinessError):
+    """Cloudflare Turnstile siteverify 未通過。"""
+
+    code, message = "TURNSTILE_FAILED", "人機驗證失敗，請重新驗證"
 
 
 class ValidationDocError(AppExceptionError):
@@ -53,7 +59,14 @@ class ValidationDocError(AppExceptionError):
 
 
 # ==========================================
-# 4. 系統與伺服器內部錯誤 (500)
+# 4. 限流 (429)
+# ==========================================
+class RateLimitError(AppExceptionError):
+    status_code, code, message = 429, "RATE_LIMIT_EXCEEDED", "請求過於頻繁，請稍後再試"
+
+
+# ==========================================
+# 5. 系統與伺服器內部錯誤 (500)
 # ==========================================
 class DatabaseError(AppExceptionError):
     status_code, code, message = 500, "DB_ERROR", "資料庫操作失敗"
@@ -61,3 +74,11 @@ class DatabaseError(AppExceptionError):
 
 class RoleMissingError(AppExceptionError):
     status_code, code, message = 500, "SYS_ROLE_MISSING", "系統角色設定缺失"
+
+
+class ExternalServiceError(AppExceptionError):
+    status_code, code, message = 500, "SYS_EXTERNAL_SERVICE_ERROR", "外部服務異常"
+
+
+class EmailSendError(ExternalServiceError):
+    code, message = "SYS_EMAIL_SEND_FAILED", "驗證信寄送失敗，請稍後再試"

@@ -1,13 +1,14 @@
 from collections.abc import Sequence
 from math import ceil
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import Select, delete, func, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import exceptions as exc
-from app.database.base import Base
-from app.database.session import save_to_db
+from app.database.base import Base, SoftDeleteMixin
+from app.database.postgres import save_to_db
 
 
 class BaseRepository[ModelType: Base]:
@@ -16,64 +17,83 @@ class BaseRepository[ModelType: Base]:
         self.db = db
 
     async def _save_to_db(self, instances: Any = None) -> None:
-        """統一 flush 入口，commit 決策交由 Service 層或 get_db() 管理。"""
+        """統一 flush 入口，commit 決策交由 get_db() 管理。"""
         await save_to_db(self.db, instances=instances)
+
+    def _filter_not_deleted(self, stmt: Select) -> Select:
+        """過濾已軟刪除的資料"""
+        if hasattr(self.model, "deleted_at"):
+            model = cast(type[SoftDeleteMixin], self.model)
+            return stmt.where(model.deleted_at.is_(None))
+        return stmt
 
     async def refresh(self, instance: ModelType) -> None:
         """重新從資料庫載入物件狀態，避免 Service 層直接存取 self.db。"""
         await self.db.refresh(instance)
 
-    async def get_by_id(self, id: Any) -> ModelType | None:
-        stmt = select(self.model).where(self.model.id == id)
-        # 修正：統一使用 deleted_at 判斷軟刪除，不再使用 is_deleted 布林欄位
-        if hasattr(self.model, "deleted_at"):
-            stmt = stmt.where(self.model.deleted_at.is_(None))
+    async def get_by_id(self, record_id: Any) -> ModelType | None:
+        stmt = select(self.model).where(self.model.id == record_id)
+        stmt = self._filter_not_deleted(stmt)
         return (await self.db.execute(stmt)).scalars().first()
 
-    async def get_by_uuid(self, uuid: str) -> ModelType | None:
+    async def get_by_uuid(self, record_uuid: str) -> ModelType | None:
         target = next((getattr(self.model, col) for col in ("uuid", "user_uuid") if hasattr(self.model, col)), None)
         if target is None:
             raise exc.DatabaseError(message=f"模型 {self.model.__name__} 尚未定義 UUID 識別欄位")
 
-        stmt = select(self.model).where(target == uuid)
+        stmt = select(self.model).where(target == record_uuid)
+        stmt = self._filter_not_deleted(stmt)
         return (await self.db.execute(stmt)).scalars().first()
 
     async def get_all(self, skip: int = 0, limit: int = 100) -> Sequence[ModelType]:
-        stmt = select(self.model).offset(skip).limit(limit)
+        stmt = select(self.model)
+        stmt = self._filter_not_deleted(stmt)
+        stmt = stmt.offset(skip).limit(limit)
         result = await self.db.execute(stmt)
         return result.scalars().all()
 
-    async def create(self, obj_in: dict[str, Any], use_flush: bool = True) -> ModelType:
-        # use_flush 保留供向後相容，行為統一為 flush（commit 由上層管理）
+    async def create(self, obj_in: dict[str, Any]) -> ModelType:
         db_obj = self.model(**obj_in)
         await self._save_to_db(instances=db_obj)
         await self.db.refresh(db_obj)
         return db_obj
 
-    async def update(self, id: Any, obj_in: dict[str, Any], use_flush: bool = True) -> ModelType | None:
-        # use_flush 保留供向後相容，行為統一為 flush
+    async def update(self, record_id: Any, obj_in: dict[str, Any]) -> ModelType | None:
         if not obj_in:
-            return await self.get_by_id(id)
-
+            return await self.get_by_id(record_id)
         stmt = (
             update(self.model)
-            .where(self.model.id == id)
+            .where(self.model.id == record_id)
             .values(**obj_in)
             .execution_options(synchronize_session="fetch")
         )
         await self.db.execute(stmt)
         await self._save_to_db()
+        return await self.get_by_id(record_id)
 
-        return await self.get_by_id(id)
+    async def update_instance(self, db_obj: ModelType, obj_in: dict[str, Any]) -> ModelType:
+        """針對已載入的 ORM 實例進行更新，避免重複 SELECT"""
+        if not obj_in:
+            return db_obj
 
-    async def delete(self, id: Any, use_flush: bool = True) -> bool:
-        # use_flush 保留供向後相容，行為統一為 flush
-        stmt = delete(self.model).where(self.model.id == id)
-        result = await self.db.execute(stmt)
+        for field, value in obj_in.items():
+            setattr(db_obj, field, value)
+
         await self._save_to_db()
+        await self.db.refresh(db_obj)
+        return db_obj
+
+    async def delete(self, record_id: Any) -> bool:
+        stmt = delete(self.model).where(self.model.id == record_id)
+        result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]
+        await self._save_to_db()
+        self.db.expire_all()
         return result.rowcount > 0
 
-    async def get_with_pagination_query(self, stmt: Select, page: int = 1, per_page: int = 20) -> dict[str, Any]:
+    async def get_with_pagination_query(
+        self, stmt: Select, page: int = 1, per_page: int = 20, as_mapping: bool = False
+    ) -> dict[str, Any]:
+        page = max(1, page)
         count_stmt = select(func.count()).select_from(stmt.subquery())
         total_result = await self.db.execute(count_stmt)
         total = total_result.scalar() or 0
@@ -82,7 +102,7 @@ class BaseRepository[ModelType: Base]:
             stmt = stmt.offset((page - 1) * per_page).limit(per_page)
 
         result = await self.db.execute(stmt)
-        items = result.scalars().all()
+        items = result.mappings().all() if as_mapping else result.scalars().all()
         total_pages = ceil(total / per_page) if per_page > 0 else 0
 
         return {"items": items, "total": total, "page": page, "per_page": per_page, "total_pages": total_pages}

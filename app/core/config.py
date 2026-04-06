@@ -1,13 +1,14 @@
-from typing import Literal
+from pathlib import Path
+from typing import Literal, Self
 
-from pydantic import AnyHttpUrl, BaseModel, EmailStr, PostgresDsn, computed_field
+from pydantic import AnyHttpUrl, BaseModel, EmailStr, Field, PostgresDsn, computed_field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class ServerConfig(BaseModel):
     host: str = "0.0.0.0"
     port: int = 8000
-    base_url: AnyHttpUrl = "http://localhost:8000"
+    base_url: AnyHttpUrl = AnyHttpUrl("http://localhost:8000")
 
 
 class PostgresConfig(BaseModel):
@@ -32,13 +33,27 @@ class PostgresConfig(BaseModel):
         )
 
 
+class RedisConfig(BaseModel):
+    host: str
+    port: int
+    password: str | None = None
+    db: int = 0
+
+    @computed_field
+    @property
+    def url(self) -> str:
+        auth = f":{self.password}@" if self.password else ""
+        return f"redis://{auth}{self.host}:{self.port}/{self.db}"
+
+
 class DatabaseConfig(BaseModel):
     postgres: PostgresConfig
+    redis: RedisConfig
 
 
 class AdminConfig(BaseModel):
     username: str
-    email: EmailStr = "admin@example.com"
+    email: EmailStr
     password: str
 
 
@@ -62,25 +77,72 @@ class ResendConfig(BaseModel):
     from_email: EmailStr | None = None
 
 
+class RateLimitConfig(BaseModel):
+    """fastapi-limiter 用，times = 次數，seconds = 時間窗口（秒）"""
+
+    login_times: int = 10
+    login_seconds: int = 60
+    register_times: int = 5
+    register_seconds: int = 60
+    resend_verification_times: int = 3
+    resend_verification_seconds: int = 60
+
+
 class Settings(BaseSettings):
+    # --- 基本設定 ---
     PROJECT_NAME: str = "Fatkai FastAPI"
     VERSION: str = "0.1.0"
     MODE: Literal["development", "testing", "production"] = "development"
     API_V1_STR: str = "/v1"
-    SECRET_KEY: str
 
-    server: ServerConfig
-    database: DatabaseConfig
-    project: ProjectConfig
-    sentry: SentryConfig = SentryConfig()
-    jwt: JwtConfig
+    # --- 必填（需在 .env 設定）---
+    SECRET_KEY: str = Field(..., min_length=32)
+    DATABASE: DatabaseConfig
+    PROJECT: ProjectConfig
 
-    # --- Email verification ---
-    FRONTEND_URL: AnyHttpUrl | str = "http://localhost:3000"
+    # --- 選填（有預設值）---
+    SERVER: ServerConfig = ServerConfig()
+    JWT: JwtConfig = JwtConfig()
+    SENTRY: SentryConfig = SentryConfig()
+    RESEND: ResendConfig = ResendConfig()
+
+    # --- Email 驗證 ---
+    FRONTEND_URL: AnyHttpUrl = AnyHttpUrl("http://localhost:3000")
     EMAIL_VERIFICATION_EXPIRE_HOURS: int = 24
-    resend: ResendConfig = ResendConfig()
 
+    # --- 其他 ---
+    UPLOAD_DIR: Path = Path("uploads")
     BACKEND_CORS_ORIGINS: list[str] = []
+
+    # --- Turnstile ---
+    TURNSTILE_ENABLED: bool = True
+    TURNSTILE_SECRET_KEY: str | None = None
+
+    # --- Rate Limit（fastapi-limiter）---
+    RATE_LIMIT: RateLimitConfig = RateLimitConfig()
+
+    @model_validator(mode="after")
+    def _validate_security_settings(self) -> Self:
+        """測試模式關閉 Turnstile、放寬限流；啟用 Turnstile 時必須有 Secret。"""
+        if self.MODE == "testing":
+            object.__setattr__(self, "TURNSTILE_ENABLED", False)
+            object.__setattr__(
+                self,
+                "RATE_LIMIT",
+                RateLimitConfig(
+                    login_times=10000,
+                    login_seconds=60,
+                    register_times=10000,
+                    register_seconds=60,
+                    resend_verification_times=10000,
+                    resend_verification_seconds=60,
+                ),
+            )
+            return self
+        if self.TURNSTILE_ENABLED and (not self.TURNSTILE_SECRET_KEY or not self.TURNSTILE_SECRET_KEY.strip()):
+            msg = "已啟用 Turnstile（TURNSTILE_ENABLED=true）時必須設定 TURNSTILE_SECRET_KEY"
+            raise ValueError(msg)
+        return self
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -91,4 +153,4 @@ class Settings(BaseSettings):
     )
 
 
-settings = Settings()
+settings = Settings()  # pyright: ignore[reportCallIssue]

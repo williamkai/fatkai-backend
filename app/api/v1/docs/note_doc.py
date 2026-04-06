@@ -1,4 +1,6 @@
 # app/api/v1/docs/note_doc.py
+from typing import Any, cast
+
 from app.api.v1.docs.base_doc import (
     AUTH_ERROR_401,
     PERMISSION_ERROR_403,
@@ -7,7 +9,9 @@ from app.api.v1.docs.base_doc import (
 )
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
 
-BASE_RESPONSES = AUTH_ERROR_401 | PERMISSION_ERROR_403
+BASE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], AUTH_ERROR_401 | PERMISSION_ERROR_403
+)
 
 # =========================================
 #  Search API
@@ -21,7 +25,9 @@ SEARCH_DESC = """
 - **關鍵字** (`keyword`)：將同時比對筆記的「標題」、「內容」與「標籤」。
 - **分頁機制**：預設每頁 20 筆 (`per_page`)。
 """
-SEARCH_RESPONSES = BASE_RESPONSES | VALIDATION_ERROR_422
+SEARCH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
 
 
 # =========================================
@@ -37,7 +43,9 @@ CREATE_DESC = """
 系統會在存檔時，自動使用正則表達式 (Regex) 掃描 `content` 內的圖片網址，並將那些圖片的擁有權正式綁定給這篇筆記。
 這樣當筆記被刪除時，相關的圖片也能被系統追蹤或一併清理。
 """
-CREATE_RESPONSES = BASE_RESPONSES | VALIDATION_ERROR_422
+CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
 
 
 # =========================================
@@ -49,11 +57,12 @@ GET_DESC = """
 透過 `note_id` 獲取完整筆記內容。
 回傳資料中會包含一個 `images` 陣列，列出所有被這篇筆記參照到的實體圖片資源。
 """
-GET_RESPONSES = (
+GET_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
     | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到筆記": "找不到該筆記"})
-    | doc_from_exc(AccessDeniedError, description="權限不足", examples={"無法查看": "無權查看此筆記"})
+    | doc_from_exc(AccessDeniedError, description="權限不足", examples={"無法查看": "無權查看此筆記"}),
 )
 
 
@@ -66,7 +75,7 @@ UPDATE_DESC = """
 更新筆記的標題、內容或標籤。
 若 `content` 被修改，系統會自動重新掃描圖片網址，並將新加入的圖片綁定至此筆記。
 """
-UPDATE_RESPONSES = GET_RESPONSES
+UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], GET_RESPONSES)
 
 
 # =========================================
@@ -78,4 +87,4 @@ DELETE_DESC = """
 徹底刪除筆記。
 觸發資料庫 Cascade Delete 時，與此筆記關聯的 `FileResource` 紀錄也會連帶被刪除 (或可依需求設定為孤兒狀態交由排程清理)。
 """
-DELETE_RESPONSES = GET_RESPONSES
+DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], GET_RESPONSES)

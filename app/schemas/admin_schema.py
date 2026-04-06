@@ -1,15 +1,10 @@
-# app/schemas/admin_schema.py
 from datetime import datetime
 from typing import Literal
 
 from pydantic import Field
 
-from app.core.constants import ModuleAccessStatus
+from app.core.constants import ModuleAccessStatus, ModuleCode
 from app.schemas.base import AutoSchema
-
-# ==========================================
-#  [Section 1] User Management (使用者管理)
-# ==========================================
 
 
 class UserSearchParams(AutoSchema):
@@ -48,9 +43,7 @@ class UserModuleAccessSimple(AutoSchema):
 
     module_code: str = Field(..., description="模組代碼")
     module_name: str = Field(..., description="模組名稱")
-    status: str = Field(
-        ..., description=f"狀態 ({'/'.join(s.value for s in ModuleAccessStatus if s != ModuleAccessStatus.NONE)})"
-    )
+    status: ModuleAccessStatus = Field(..., description=f"狀態 ({', '.join(s.value for s in ModuleAccessStatus)})")
 
 
 class UserReadAdmin(AutoSchema):
@@ -62,7 +55,6 @@ class UserReadAdmin(AutoSchema):
     email: str = Field(..., description="信箱")
     is_active: bool = Field(..., description="啟用狀態")
     created_at: datetime = Field(..., description="註冊時間")
-
     role_id: int = Field(..., description="角色 ID")
     role_name: str = Field(..., description="角色名稱")
 
@@ -70,15 +62,10 @@ class UserReadAdmin(AutoSchema):
     module_access: list[UserModuleAccessSimple] = Field(default=[], description="擁有的模組權限")
 
 
-# ==========================================
-#  [Section 2] System Modules (系統模組管理)
-# ==========================================
-
-
 class SystemModuleCreate(AutoSchema):
     """[建立請求] 新增系統模組"""
 
-    code: str = Field(..., description="系統模組唯一代碼 (建議使用小寫英文及底線)", examples=["diet_log"])
+    code: ModuleCode = Field(..., description="系統模組唯一代碼 (建議使用小寫英文及底線)", examples=["diet_log"])
     name: str = Field(..., description="模組顯示名稱", examples=["飲食紀錄"])
     description: str | None = Field(None, description="功能說明")
 
@@ -101,20 +88,31 @@ class SystemModuleRead(AutoSchema):
     is_active: bool = Field(..., description="全域啟用狀態")
 
 
-# ==========================================
-#  [Section 3] User Module Access (授權管理)
-# ==========================================
-
-
 class ModuleAccessReview(AutoSchema):
     """[審核請求] 管理員批核使用者的模組申請"""
 
-    # 排除 NONE（前端顯示用，不應出現在審核請求中）
-    status: Literal["active", "rejected", "pending"] = Field(
-        ...,
-        description="審核結果 (active: 通過, rejected: 拒絕)",
-    )
+    status: Literal[
+        ModuleAccessStatus.ACTIVE,
+        ModuleAccessStatus.REJECTED,
+        ModuleAccessStatus.PENDING,
+    ] = Field(..., description="審核結果")
     admin_note: str | None = Field(None, description="管理員備註 (例如拒絕原因)")
+
+
+class ModuleAccessInput(AutoSchema):
+    """管理員開通或撤銷使用者的模組"""
+
+    module_code: ModuleCode = Field(..., description="要開通或撤銷的模組代碼 (如: diet)", examples=["diet"])
+
+
+class ModuleAccessSearchParams(AutoSchema):
+    """[搜尋參數封裝] 身體數據紀錄列表搜尋"""
+
+    keyword: str | None = Field(None, description="搜尋使用者 Email 或 Username")
+    module_code: str | None = Field(None, description="過濾模組代碼 (如: diet)")
+    status: str | None = Field(None, description="過濾狀態 (active, pending, rejected, revoked)")
+    page: int = Field(default=1, ge=1, title="頁碼")
+    per_page: int = Field(default=20, ge=1, le=100, title="每頁筆數")
 
 
 class UserModuleAccessRead(AutoSchema):
@@ -123,20 +121,14 @@ class UserModuleAccessRead(AutoSchema):
     id: int = Field(..., description="授權紀錄 ID")
     user_id: int = Field(..., description="申請者 ID")
     module_id: int = Field(..., description="對應的模組 ID")
-    status: str = Field(..., description="授權狀態")
+    status: ModuleAccessStatus = Field(..., description=f"授權狀態 ({', '.join(s.value for s in ModuleAccessStatus)})")
     admin_note: str | None = Field(None, description="管理員審核備註")
     created_at: datetime = Field(..., description="申請時間")
     updated_at: datetime = Field(..., description="最後更新時間")
-
     module_code: str = Field(..., description="模組代碼")
     module_name: str = Field(..., description="模組名稱")
     username: str | None = Field(None, description="申請者帳號")
     email: str = Field(..., description="申請者信箱")
-
-
-# ==========================================
-#  [Section 4] User Role (角色權限管理)
-# ==========================================
 
 
 class UserRoleCreate(AutoSchema):

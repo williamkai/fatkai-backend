@@ -5,8 +5,8 @@ from app.api.dependencies import CurrentUser, NoteServiceDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import note_doc
 from app.core.constants import ModuleCode
+from app.schemas.base import PageResponseSchema, ResponseSchema
 from app.schemas.note_schema import NoteCreate, NoteRead, NoteSearchParams, NoteUpdate
-from app.schemas.response import PageResponseSchema, ResponseSchema
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.NOTE))])
 
@@ -22,9 +22,9 @@ async def search_notes(
     service: NoteServiceDep,
     current_user: CurrentUser,
     params: NoteSearchParams = Depends(),
-):
-    result = await service.search_notes(current_user, params)
-    return ResponseSchema(data=result)
+) -> PageResponseSchema[NoteRead]:
+    result = await service.search_notes(user_id=current_user.user_id, params=params)
+    return PageResponseSchema[NoteRead](data=result)
 
 
 @router.post(
@@ -38,9 +38,9 @@ async def create_note(
     data: NoteCreate,
     service: NoteServiceDep,
     current_user: CurrentUser,
-):
-    new_note = await service.create_note(current_user, data)
-    return ResponseSchema(data=new_note)
+) -> ResponseSchema[NoteRead]:
+    new_note = await service.create_note(user_id=current_user.user_id, obj_in=data)
+    return ResponseSchema[NoteRead](data=new_note)
 
 
 @router.get(
@@ -54,9 +54,9 @@ async def get_note(
     note_id: int,
     service: NoteServiceDep,
     current_user: CurrentUser,
-):
-    note = await service.get_note_by_id(note_id, current_user)
-    return ResponseSchema(data=note)
+) -> ResponseSchema[NoteRead]:
+    note = await service.get_note_by_id(note_id=note_id, current_user=current_user)
+    return ResponseSchema[NoteRead](data=note)
 
 
 @router.patch(
@@ -71,9 +71,9 @@ async def update_note(
     data: NoteUpdate,
     service: NoteServiceDep,
     current_user: CurrentUser,
-):
-    updated_note = await service.update_note(note_id, current_user, data)
-    return ResponseSchema(data=updated_note)
+) -> ResponseSchema[NoteRead]:
+    updated_note = await service.update_note(note_id=note_id, current_user=current_user, obj_in=data)
+    return ResponseSchema[NoteRead](data=updated_note)
 
 
 @router.delete(
@@ -87,6 +87,6 @@ async def delete_note(
     note_id: int,
     service: NoteServiceDep,
     current_user: CurrentUser,
-):
-    result = await service.delete_note(note_id, current_user)
-    return ResponseSchema(data=result)
+) -> ResponseSchema[bool]:
+    result = await service.delete_note(note_id=note_id, current_user=current_user)
+    return ResponseSchema[bool](data=result)

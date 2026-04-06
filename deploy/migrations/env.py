@@ -42,7 +42,7 @@ target_metadata = Base.metadata
 
 # 3. 動態替換資料庫連線 URL
 # 強制使用 .env 裡的設定，覆蓋 alembic.ini 的寫死數值 (避免密碼外洩)
-config.set_main_option("sqlalchemy.url", settings.database.postgres.url)
+config.set_main_option("sqlalchemy.url", settings.DATABASE.postgres.url)
 
 
 def run_migrations_offline() -> None:

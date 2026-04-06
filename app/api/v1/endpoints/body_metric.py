@@ -1,17 +1,17 @@
-# app/api/v1/endpoints/body_metric.py
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import BodyMetricServiceDep, CurrentUser
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import body_metric_doc
 from app.core.constants import ModuleCode
+from app.schemas.base import PageResponseSchema, ResponseSchema
 from app.schemas.body_metric_schema import (
     BodyMetricCreate,
+    BodyMetricLatestParams,
     BodyMetricRead,
     BodyMetricSearchParams,
     BodyMetricUpdate,
 )
-from app.schemas.response import PageResponseSchema, ResponseSchema
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.BODY_METRIC))])
 
@@ -27,9 +27,25 @@ async def search_logs(
     service: BodyMetricServiceDep,
     current_user: CurrentUser,
     params: BodyMetricSearchParams = Depends(),
-):
-    result = await service.search_logs(current_user, params)
-    return ResponseSchema(data=result)
+) -> PageResponseSchema[BodyMetricRead]:
+    result = await service.search_logs(user_id=current_user.user_id, params=params)
+    return PageResponseSchema[BodyMetricRead](data=result)
+
+
+@router.get(
+    "/latest",
+    response_model=ResponseSchema[BodyMetricRead],
+    summary=body_metric_doc.GET_LATEST_SUMMARY,
+    description=body_metric_doc.GET_LATEST_DESC,
+    responses=body_metric_doc.GET_LATEST_RESPONSES,
+)
+async def get_latest_log(
+    service: BodyMetricServiceDep,
+    current_user: CurrentUser,
+    params: BodyMetricLatestParams = Depends(),
+) -> ResponseSchema[BodyMetricRead]:
+    result = await service.get_latest_log(user_id=current_user.user_id, params=params)
+    return ResponseSchema[BodyMetricRead](data=result)
 
 
 @router.post(
@@ -43,9 +59,9 @@ async def create_log(
     data: BodyMetricCreate,
     service: BodyMetricServiceDep,
     current_user: CurrentUser,
-):
-    new_log = await service.create_log(current_user, data)
-    return ResponseSchema(data=new_log)
+) -> ResponseSchema[BodyMetricRead]:
+    new_log = await service.create_log(user_id=current_user.user_id, obj_in=data)
+    return ResponseSchema[BodyMetricRead](data=new_log)
 
 
 @router.patch(
@@ -60,9 +76,9 @@ async def update_log(
     data: BodyMetricUpdate,
     service: BodyMetricServiceDep,
     current_user: CurrentUser,
-):
-    updated_log = await service.update_log(log_id, current_user, data)
-    return ResponseSchema(data=updated_log)
+) -> ResponseSchema[BodyMetricRead]:
+    updated_log = await service.update_log(log_id=log_id, user_id=current_user.user_id, obj_in=data)
+    return ResponseSchema[BodyMetricRead](data=updated_log)
 
 
 @router.delete(
@@ -76,6 +92,6 @@ async def delete_log(
     log_id: int,
     service: BodyMetricServiceDep,
     current_user: CurrentUser,
-):
+) -> ResponseSchema[bool]:
     result = await service.delete_log(log_id, current_user)
-    return ResponseSchema(data=result)
+    return ResponseSchema[bool](data=result)

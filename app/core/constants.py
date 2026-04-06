@@ -1,4 +1,3 @@
-# app/core/constants.py
 """
 全域常數定義 (Enum-based)
 
@@ -8,7 +7,7 @@
 - 新增選項只改這一個檔案，其他地方自動跟上
 """
 
-from enum import StrEnum  # 👈 引入 StrEnum
+from enum import StrEnum
 
 # ──────────────────────────────────────────────
 #  使用者與帳號
@@ -30,6 +29,11 @@ class Gender(StrEnum):
     OTHER = "O"
 
 
+class TokenType(StrEnum):
+    ACCESS = "access"
+    REFRESH = "refresh"
+
+
 # ──────────────────────────────────────────────
 #  模組授權
 # ──────────────────────────────────────────────
@@ -38,23 +42,22 @@ class Gender(StrEnum):
 class ModuleAccessStatus(StrEnum):
     """模組申請與授權狀態 (對應 user_module_access.status)"""
 
-    PENDING = "pending"  # 申請審核中
-    ACTIVE = "active"  # 已授予
-    REJECTED = "rejected"  # 申請被拒絕（從未授予）
-    REVOKED = "revoked"  # 授予後被管理員撤銷（語義與 REJECTED 不同）
-    NONE = "none"  # 前端顯示用：代表尚未申請
+    PENDING = "pending"
+    ACTIVE = "active"
+    REJECTED = "rejected"
+    REVOKED = "revoked"
 
 
 class ModuleCode(StrEnum):
     """系統模組代碼 (對應 system_modules.code，值必須與資料庫完全一致)"""
 
-    DIET_LOG = "DIET_LOG"
     EXERCISE_LIB = "EXERCISE_LIB"
     FOOD_LIB = "FOOD_LIB"
+    BODY_METRIC = "BODY_METRIC"
+    DIET_LOG = "DIET_LOG"
     WORKOUT_LOG = "WORKOUT_LOG"
     FILES = "FILES"
     NOTE = "NOTE"
-    BODY_METRIC = "BODY_METRIC"
 
 
 # ──────────────────────────────────────────────
@@ -103,6 +106,17 @@ class ActivityLevel(StrEnum):
     MODERATE = "moderate"  # 中度，每週 3-5 次
     ACTIVE = "active"  # 高度，每週 6-7 次
     VERY_ACTIVE = "very_active"  # 極度，高強度訓練或體力勞動
+
+    @property
+    def label(self) -> str:
+        """回傳對應的中文標籤"""
+        return {
+            ActivityLevel.SEDENTARY: "久坐",
+            ActivityLevel.LIGHT: "輕度",
+            ActivityLevel.MODERATE: "中度",
+            ActivityLevel.ACTIVE: "高度",
+            ActivityLevel.VERY_ACTIVE: "極度",
+        }.get(self, "")
 
 
 # 對應 Mifflin-St Jeor 公式的 TDEE 乘數

@@ -1,3 +1,4 @@
+import logging
 import sys
 
 import sentry_sdk
@@ -34,22 +35,22 @@ def init_monitoring() -> None:
     )
 
     # --- 2. Sentry 初始化 ---
-    if settings.sentry.dsn and settings.MODE != "testing":
+    if settings.SENTRY.dsn and settings.MODE != "testing":
         logger.info("📡 Initializing Sentry monitoring...")
 
         sample_rate = 1.0 if is_dev else 0.1
 
         sentry_sdk.init(
-            dsn=settings.sentry.dsn,
+            dsn=settings.SENTRY.dsn,
             environment=settings.MODE,
             integrations=[
                 FastApiIntegration(),
                 LoguruIntegration(
-                    level="INFO",  # INFO (含)以上會成為附加在錯誤中的 Breadcrumbs 軌跡
-                    event_level="ERROR",  # ERROR (含)以上才會成為獨立的 Issue 警報（扣除額度）
+                    level=logging.INFO,  # INFO (含)以上會成為附加在錯誤中的 Breadcrumbs 軌跡
+                    event_level=logging.ERROR,  # ERROR (含)以上才會成為獨立的 Issue 警報（扣除額度）
                 ),
             ],
-            send_default_pii=True,
+            send_default_pii=False,
             enable_logs=True,
             traces_sample_rate=sample_rate,
             profile_session_sample_rate=sample_rate,

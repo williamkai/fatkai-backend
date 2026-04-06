@@ -15,6 +15,17 @@ class BodyMetricSearchParams(AutoSchema):
     per_page: int = Field(default=20, ge=1, le=100, title="每頁筆數")
 
 
+class BodyMetricLatestParams(AutoSchema):
+    """[搜尋參數封裝] 取得最新身體數據快照"""
+
+    as_of_date: date | None = Field(
+        default=None,
+        title="基準日期",
+        description="尋找此日期(含)以前的最新紀錄。未填則預設為今日",
+        examples=["2026-04-01"],
+    )
+
+
 class BodyMetricCreate(AutoSchema):
     """
     [新增請求] 建立身體數據紀錄
@@ -48,14 +59,13 @@ class BodyMetricUpdate(AutoSchema):
 class BodyMetricRead(AutoSchema):
     """[回傳格式] 單筆身體數據紀錄詳情"""
 
-    id: int = Field(..., description="紀錄 ID")
-    user_id: int = Field(..., description="使用者 ID")
+    id: int = Field(..., description="紀錄 ID (用於更新/刪除 API)")
     record_date: date = Field(..., description="測量日期")
-
     weight: float = Field(..., description="體重 (kg)")
     height: float | None = Field(None, description="身高 (cm)")
     body_fat: float | None = Field(None, description="體脂率 (%)")
-    activity_level: str | None = Field(None, description="活動量等級")
-
+    activity_level: ActivityLevel | None = Field(
+        None, description=f"活動量等級 ({', '.join(f'{a.value}={a.label}' for a in ActivityLevel)})"
+    )
     bmr: float | None = Field(None, description="基礎代謝率 (kcal)")
     tdee: float | None = Field(None, description="總熱量消耗 (kcal)")

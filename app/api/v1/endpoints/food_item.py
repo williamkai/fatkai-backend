@@ -5,8 +5,8 @@ from app.api.dependencies import CurrentUser, FoodItemServiceDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import food_item_doc
 from app.core.constants import ModuleCode
+from app.schemas.base import PageResponseSchema, ResponseSchema
 from app.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
-from app.schemas.response import PageResponseSchema, ResponseSchema
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.FOOD_LIB))])
 
@@ -20,9 +20,9 @@ router = APIRouter(dependencies=[Depends(require_module(ModuleCode.FOOD_LIB))])
 )
 async def search_foods(  # noqa: PLR0913
     service: FoodItemServiceDep, current_user: CurrentUser, params: FoodSearchParams = Depends()
-):
-    result = await service.search_foods(user=current_user, params=params)
-    return ResponseSchema(data=result)
+) -> PageResponseSchema[FoodRead]:
+    result = await service.search_foods(user_id=current_user.user_id, params=params)
+    return PageResponseSchema[FoodRead](data=result)
 
 
 @router.post(
@@ -36,9 +36,9 @@ async def create_food(
     service: FoodItemServiceDep,
     current_user: CurrentUser,
     data: FoodCreate,
-):
-    new_food = await service.create_food(current_user, data)
-    return ResponseSchema(data=new_food)
+) -> ResponseSchema[FoodRead]:
+    new_food = await service.create_food(user_id=current_user.user_id, obj_in=data)
+    return ResponseSchema[FoodRead](data=new_food)
 
 
 @router.get(
@@ -52,9 +52,9 @@ async def get_food(
     food_id: int,
     service: FoodItemServiceDep,
     current_user: CurrentUser,
-):
-    food = await service.get_food_by_id(food_id, current_user)
-    return ResponseSchema(data=food)
+) -> ResponseSchema[FoodRead]:
+    food = await service.get_food_by_id(food_id, current_user=current_user)
+    return ResponseSchema[FoodRead](data=food)
 
 
 @router.patch(
@@ -69,9 +69,9 @@ async def update_food(
     service: FoodItemServiceDep,
     current_user: CurrentUser,
     data: FoodUpdate,
-):
-    updated_food = await service.update_food(food_id, current_user, data)
-    return ResponseSchema(data=updated_food)
+) -> ResponseSchema[FoodRead]:
+    updated_food = await service.update_food(food_id=food_id, current_user=current_user, obj_in=data)
+    return ResponseSchema[FoodRead](data=updated_food)
 
 
 @router.delete(
@@ -85,6 +85,6 @@ async def delete_food(
     food_id: int,
     service: FoodItemServiceDep,
     current_user: CurrentUser,
-):
-    result = await service.delete_food(food_id, current_user)
-    return ResponseSchema(data=result)
+) -> ResponseSchema[bool]:
+    result = await service.delete_food(food_id=food_id, current_user=current_user)
+    return ResponseSchema[bool](data=result)

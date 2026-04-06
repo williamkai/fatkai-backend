@@ -5,14 +5,15 @@ from pathlib import Path
 
 import anyio
 from fastapi import UploadFile
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.constants import ALLOWED_IMAGE_TYPES, UNBOUND_RESOURCE_ID
 from app.core.exceptions.types import BusinessError, NotFoundError
-from app.models import FileResource, User
-from app.repositories.file_resource_repo import FileResourceRepository
+from app.repositories import FileResourceRepository, UserRepository
+from app.schemas.file_schema import FileUploadResponse
 
-UPLOAD_DIR = Path("uploads")
+UPLOAD_DIR = settings.UPLOAD_DIR
 
 
 def _ensure_upload_dir() -> None:
@@ -21,10 +22,14 @@ def _ensure_upload_dir() -> None:
 
 
 class FileService:
-    def __init__(self, file_repo: FileResourceRepository):
-        self.file_repo = file_repo
+    def __init__(
+        self, session: AsyncSession, file_resource_repo: FileResourceRepository, user_repo: UserRepository
+    ) -> None:
+        self.session = session
+        self.file_resource_repo = file_resource_repo
+        self.user_repo = user_repo
 
-    async def upload_file(self, user: User, file: UploadFile, resource_type: str) -> FileResource:
+    async def upload_file(self, user_id: int, file: UploadFile, resource_type: str) -> FileUploadResponse:
         """處理檔案上傳並寫入資料庫"""
         _ensure_upload_dir()
 
@@ -32,11 +37,12 @@ class FileService:
             allowed = ", ".join(sorted(ALLOWED_IMAGE_TYPES))
             raise BusinessError(message=f"僅支援上傳圖片格式 ({allowed})")
 
+        if not file.filename:
+            raise BusinessError(message="無效的檔案，缺少檔案名稱")
+
         ext = os.path.splitext(file.filename)[1]
         unique_filename = f"{uuid.uuid4().hex}{ext}"
         file_path = UPLOAD_DIR / unique_filename
-
-        # 修正：使用 anyio 做非同步檔案寫入，避免 blocking event loop
 
         content = await file.read()
 
@@ -49,18 +55,35 @@ class FileService:
         file_url = f"{settings.API_V1_STR}/files/public/{unique_filename}"
 
         file_data = {
-            "user_id": user.id,
+            "user_id": user_id,
             "url": file_url,
             "filename": file.filename,
             "file_type": file.content_type,
             "resource_type": resource_type,
             "resource_id": UNBOUND_RESOURCE_ID,
         }
-        return await self.file_repo.create(file_data)
+        file_obj = await self.file_resource_repo.create(file_data)
+        await self.session.commit()
+        return FileUploadResponse.model_validate(file_obj)
 
     def get_local_file_path(self, filename: str) -> Path:
         """取得本地實體檔案路徑 (供下載/讀取 API 使用)"""
-        file_path = UPLOAD_DIR / filename
-        if not file_path.exists():
+        # 防止路徑穿越：禁止任何包含路徑分隔符或 '..' 的輸入
+        # 由於上傳端實際檔名是 uuid + 副檔名，理論上永遠是「單一檔名」而非路徑。
+        normalized = filename.replace("\\", "/")
+        if not normalized or normalized in {".", ".."} or "/" in normalized:
             raise NotFoundError(message="找不到該圖片檔案")
-        return file_path
+
+        candidate_name = normalized.split("/")[-1]
+        candidate_path = UPLOAD_DIR / candidate_name
+
+        # 進一步用 resolve 與 parent 檢查，確保最終落點仍在 upload 目錄內
+        resolved_upload_dir = UPLOAD_DIR.resolve()
+        resolved_candidate = candidate_path.resolve()
+        if resolved_candidate != resolved_upload_dir and resolved_upload_dir not in resolved_candidate.parents:
+            raise NotFoundError(message="找不到該圖片檔案")
+
+        if not candidate_path.exists():
+            raise NotFoundError(message="找不到該圖片檔案")
+
+        return candidate_path

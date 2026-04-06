@@ -1,4 +1,6 @@
 # app/api/v1/docs/user_doc.py
+from typing import Any, cast
+
 from app.api.v1.docs.base_doc import AUTH_ERROR_401, VALIDATION_ERROR_422, doc_from_exc
 from app.core.exceptions.types import ConflictError, NotFoundError
 
@@ -21,7 +23,8 @@ REGISTER_DESC = """
 2. **Email**: 必須唯一且符合格式。
 """
 
-REGISTER_RESPONSES = (
+REGISTER_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     VALIDATION_ERROR_422
     | doc_from_exc(
         ConflictError,
@@ -30,7 +33,7 @@ REGISTER_RESPONSES = (
     )
     | doc_from_exc(
         NotFoundError, description="系統設定錯誤", examples={"缺少預設角色": "系統錯誤：找不到預設角色 'user'"}
-    )
+    ),
 )
 
 # ==========================================
@@ -43,8 +46,10 @@ GET_ME_DESC = """
 """
 
 # 對應 UserService.get_me 的邏輯
-GET_ME_RESPONSES = AUTH_ERROR_401 | doc_from_exc(
-    NotFoundError, description="找不到該使用者的資料", examples={"使用者不存在": "使用者不存在"}
+GET_ME_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    AUTH_ERROR_401
+    | doc_from_exc(NotFoundError, description="找不到該使用者的資料", examples={"使用者不存在": "使用者不存在"}),
 )
 
 UPDATE_ME_SUMMARY = "[個人] 更新我的個人檔案"
@@ -54,7 +59,9 @@ UPDATE_ME_DESC = """
 """
 
 # Update Me 接收 UserProfileUpdate，會有 422 驗證錯誤
-UPDATE_ME_RESPONSES = AUTH_ERROR_401 | VALIDATION_ERROR_422
+UPDATE_ME_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], AUTH_ERROR_401 | VALIDATION_ERROR_422
+)
 
 
 # ==========================================
@@ -67,7 +74,7 @@ MODULES_DESC = """
 """
 
 # 只有基本的權限驗證
-MODULES_RESPONSES = AUTH_ERROR_401
+MODULES_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], AUTH_ERROR_401)
 
 APPLY_SUMMARY = "[個人] 申請開通模組"
 APPLY_DESC = """
@@ -76,8 +83,9 @@ APPLY_DESC = """
 """
 
 # 對應 UserService.apply_module 的邏輯
-APPLY_RESPONSES = (
+APPLY_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
     AUTH_ERROR_401
     | VALIDATION_ERROR_422
-    | doc_from_exc(NotFoundError, description="模組申請失敗", examples={"模組不存在": "該模組不存在或未開放申請"})
+    | doc_from_exc(NotFoundError, description="模組申請失敗", examples={"模組不存在": "該模組不存在或未開放申請"}),
 )

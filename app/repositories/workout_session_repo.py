@@ -1,17 +1,17 @@
 # app/repositories/workout_session_repo.py
 from datetime import date
-from typing import Any
 
 from sqlalchemy import Date, cast, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.types import PaginationResult
 from app.models import WorkoutSession, WorkoutSet
 from app.repositories.base import BaseRepository
 
 
 class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=WorkoutSession, db=db)
 
     async def get_session_with_details(self, session_id: int, user_id: int) -> WorkoutSession | None:
@@ -19,8 +19,8 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         stmt = (
             select(self.model)
             .where(self.model.id == session_id, self.model.user_id == user_id)
-            # 🔥 預先載入 sets，並且再往下一層載入 exercise，避免 N+1 查詢
             .options(selectinload(self.model.sets).joinedload(WorkoutSet.exercise))
+            .execution_options(populate_existing=True)
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -33,28 +33,28 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         start_date: date | None = None,
         end_date: date | None = None,
         keyword: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> PaginationResult[WorkoutSession]:
         """查詢使用者的歷史訓練紀錄"""
 
-        # 1. 基礎查詢
         stmt = (
             select(self.model)
             .where(self.model.user_id == user_id)
             .options(selectinload(self.model.sets).joinedload(WorkoutSet.exercise))
         )
-
-        # 2. 日期過濾
         if start_date:
             stmt = stmt.where(cast(self.model.start_time, Date) >= start_date)
         if end_date:
             stmt = stmt.where(cast(self.model.start_time, Date) <= end_date)
-
-        # 3. 關鍵字模糊搜尋
         if keyword:
             pattern = f"%{keyword}%"
             stmt = stmt.where(or_(self.model.title.ilike(pattern), self.model.note.ilike(pattern)))
 
-        # 4. 排序 (最新的在最上面)
         stmt = stmt.order_by(desc(self.model.start_time))
-
-        return await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
+        raw_pagination = await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
+        return PaginationResult[WorkoutSession](
+            items=raw_pagination["items"],
+            total=raw_pagination["total"],
+            page=raw_pagination["page"],
+            per_page=raw_pagination["per_page"],
+            total_pages=raw_pagination["total_pages"],
+        )

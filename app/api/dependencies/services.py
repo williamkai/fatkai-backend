@@ -3,35 +3,6 @@ from typing import Annotated
 
 from fastapi import Depends
 
-# ==========================================
-#  [1. 引入 Repo (型別與工廠)] - 按領域分組
-# ==========================================
-# --- 系統與會員 (User & Admin) ---
-# --- 飲食紀錄 (Diet & Food) ---
-# --- 健身訓練 (Fitness & Workout) ---
-from app.repositories import (
-    BodyMetricLogRepository,
-    DietLogRepository,
-    EmailVerificationTokenRepository,
-    ExerciseRepository,
-    FileResourceRepository,
-    FoodItemRepository,
-    NoteRepository,
-    SystemModuleRepository,
-    UserModuleAccessRepository,
-    UserProfileRepository,
-    UserRepository,
-    UserRoleRepository,
-    WorkoutSessionRepository,
-    WorkoutSetRepository,
-)
-
-# ==========================================
-#  [2. 引入 Service 類別] - 按領域分組
-# ==========================================
-# --- 系統與會員 (User & Admin) ---
-# --- 飲食紀錄 (Diet & Food) ---
-# --- 健身訓練 (Fitness & Workout) ---
 from app.services import (
     AdminService,
     AuthService,
@@ -47,164 +18,240 @@ from app.services import (
     UserService,
     WorkoutService,
 )
+from app.services.turnstile_service import TurnstileService
 
-from .core import DBSessionDep
+from .core import DBSessionDep, RedisDep
 from .repos import (
-    get_body_metric_repo,
-    get_diet_log_repo,
-    get_email_verification_token_repo,
-    get_exercise_repo,
-    get_file_resource_repo,
-    get_food_item_repo,
-    get_note_repo,
-    get_role_repo,
-    get_system_module_repo,
-    get_user_module_access_repo,
-    get_user_profile_repo,
-    get_user_repo,
-    get_workout_session_repo,
-    get_workout_set_repo,
+    BodyMetricRepoDep,
+    DietLogRepoDep,
+    ExerciseRepoDep,
+    FileResourceRepoDep,
+    FoodItemRepoDep,
+    NoteRepoDep,
+    RoleRepoDep,
+    SystemModuleRepoDep,
+    UserModuleAccessRepoDep,
+    UserProfileRepoDep,
+    UserRepoDep,
+    WorkoutSessionRepoDep,
+    WorkoutSetRepoDep,
 )
 
+__all__ = [
+    # 基礎設施
+    "TokenServiceDep",
+    "EmailSenderDep",
+    "TurnstileServiceDep",
+    # 系統與會員
+    "AuthServiceDep",
+    "UserServiceDep",
+    "AdminServiceDep",
+    "EmailVerificationServiceDep",
+    # 飲食紀錄
+    "FoodItemServiceDep",
+    "DietLogServiceDep",
+    # 健身訓練
+    "ExerciseServiceDep",
+    "WorkoutServiceDep",
+    # 體態紀錄
+    "BodyMetricServiceDep",
+    # 檔案與筆記
+    "FileServiceDep",
+    "NoteServiceDep",
+]
+
 # ==========================================
-#  [3. 定義 Service 工廠 (DI 邏輯)] - 按領域分組
+#  基礎設施 (Infrastructure & Core)
 # ==========================================
 
-
-# -----------------------------------
-#  Domain: User & Admin
-# -----------------------------------
-def get_token_service() -> TokenService:
-    return TokenService()
+TokenServiceDep = Annotated[TokenService, Depends(TokenService)]
+EmailSenderDep = Annotated[ResendEmailSender, Depends(ResendEmailSender)]
+TurnstileServiceDep = Annotated[TurnstileService, Depends(TurnstileService)]
 
 
-def get_email_sender() -> ResendEmailSender:
-    return ResendEmailSender()
+# ==========================================
+#  系統與會員 (User, Auth & Admin)
+# ==========================================
 
 
 def get_auth_service(
-    user_repo: Annotated[UserRepository, Depends(get_user_repo)],
-    token_service: Annotated[TokenService, Depends(get_token_service)],
+    session: DBSessionDep,
+    user_repo: UserRepoDep,
+    token_service: TokenServiceDep,
+    redis: RedisDep,
 ) -> AuthService:
-    return AuthService(user_repo, token_service)
+    return AuthService(session=session, user_repo=user_repo, token_service=token_service, redis=redis)
 
 
-def get_user_service(
-    user_repo: Annotated[UserRepository, Depends(get_user_repo)],
-    role_repo: Annotated[UserRoleRepository, Depends(get_role_repo)],
-    user_profile_repo: Annotated[UserProfileRepository, Depends(get_user_profile_repo)],
-    system_module_repo: Annotated[SystemModuleRepository, Depends(get_system_module_repo)],
-    user_module_access_repo: Annotated[UserModuleAccessRepository, Depends(get_user_module_access_repo)],
+AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+
+
+def get_user_service(  # noqa
+    session: DBSessionDep,
+    user_repo: UserRepoDep,
+    role_repo: RoleRepoDep,
+    user_profile_repo: UserProfileRepoDep,
+    system_module_repo: SystemModuleRepoDep,
+    user_module_access_repo: UserModuleAccessRepoDep,
 ) -> UserService:
-    return UserService(user_repo, role_repo, user_profile_repo, system_module_repo, user_module_access_repo)
-
-
-def get_admin_service(
-    system_module_repo: Annotated[SystemModuleRepository, Depends(get_system_module_repo)],
-    user_module_access_repo: Annotated[UserModuleAccessRepository, Depends(get_user_module_access_repo)],
-    user_repo: Annotated[UserRepository, Depends(get_user_repo)],
-    role_repo: Annotated[UserRoleRepository, Depends(get_role_repo)],
-) -> AdminService:
-    return AdminService(system_module_repo, user_module_access_repo, user_repo, role_repo)
-
-
-def get_email_verification_service(
-    user_repo: Annotated[UserRepository, Depends(get_user_repo)],
-    role_repo: Annotated[UserRoleRepository, Depends(get_role_repo)],
-    token_repo: Annotated[EmailVerificationTokenRepository, Depends(get_email_verification_token_repo)],
-    email_sender: Annotated[ResendEmailSender, Depends(get_email_sender)],
-) -> EmailVerificationService:
-    return EmailVerificationService(
-        user_repo=user_repo, role_repo=role_repo, token_repo=token_repo, email_sender=email_sender
+    return UserService(
+        session=session,
+        user_repo=user_repo,
+        role_repo=role_repo,
+        user_profile_repo=user_profile_repo,
+        system_module_repo=system_module_repo,
+        user_module_access_repo=user_module_access_repo,
     )
 
 
-# -----------------------------------
-#  Domain: Diet & Food
-# -----------------------------------
+UserServiceDep = Annotated[UserService, Depends(get_user_service)]
+
+
+def get_admin_service(
+    session: DBSessionDep,
+    system_module_repo: SystemModuleRepoDep,
+    user_module_access_repo: UserModuleAccessRepoDep,
+    user_repo: UserRepoDep,
+    role_repo: RoleRepoDep,
+) -> AdminService:
+    return AdminService(
+        session=session,
+        system_module_repo=system_module_repo,
+        user_module_access_repo=user_module_access_repo,
+        user_repo=user_repo,
+        role_repo=role_repo,
+    )
+
+
+AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]
+
+
+def get_email_verification_service(
+    session: DBSessionDep,
+    user_repo: UserRepoDep,
+    role_repo: RoleRepoDep,
+    redis: RedisDep,
+    email_sender: EmailSenderDep,
+) -> EmailVerificationService:
+    return EmailVerificationService(
+        session=session,
+        user_repo=user_repo,
+        role_repo=role_repo,
+        redis=redis,
+        email_sender=email_sender,
+    )
+
+
+EmailVerificationServiceDep = Annotated[EmailVerificationService, Depends(get_email_verification_service)]
+
+
+# ==========================================
+#  飲食紀錄 (Diet & Food)
+# ==========================================
+
+
 def get_food_item_service(
-    food_item_repo: Annotated[FoodItemRepository, Depends(get_food_item_repo)],
+    session: DBSessionDep,
+    food_item_repo: FoodItemRepoDep,
+    user_repo: UserRepoDep,
 ) -> FoodItemService:
-    return FoodItemService(food_item_repo)
+    return FoodItemService(session=session, food_item_repo=food_item_repo, user_repo=user_repo)
+
+
+FoodItemServiceDep = Annotated[FoodItemService, Depends(get_food_item_service)]
 
 
 def get_diet_log_service(
-    db: DBSessionDep,
-    diet_log_repo: Annotated[DietLogRepository, Depends(get_diet_log_repo)],
-    food_service: Annotated[FoodItemService, Depends(get_food_item_service)],
+    session: DBSessionDep,
+    diet_log_repo: DietLogRepoDep,
+    food_item_repo: FoodItemRepoDep,
+    user_repo: UserRepoDep,
 ) -> DietLogService:
-    return DietLogService(db, diet_log_repo, food_service)
+    return DietLogService(
+        session=session,
+        diet_log_repo=diet_log_repo,
+        food_item_repo=food_item_repo,
+        user_repo=user_repo,
+    )
 
 
-# -----------------------------------
-#  Domain: Fitness & Workout
-# -----------------------------------
-def get_exercise_service(exercise_repo: Annotated[ExerciseRepository, Depends(get_exercise_repo)]) -> ExerciseService:
-    return ExerciseService(exercise_repo)
+DietLogServiceDep = Annotated[DietLogService, Depends(get_diet_log_service)]
+
+
+# ==========================================
+#  健身訓練 (Exercise & Workout)
+# ==========================================
+
+
+def get_exercise_service(
+    session: DBSessionDep,
+    exercise_repo: ExerciseRepoDep,
+    user_repo: UserRepoDep,
+) -> ExerciseService:
+    return ExerciseService(session=session, exercise_repo=exercise_repo, user_repo=user_repo)
+
+
+ExerciseServiceDep = Annotated[ExerciseService, Depends(get_exercise_service)]
 
 
 def get_workout_service(
-    db: DBSessionDep,
-    workout_session_repo: Annotated[WorkoutSessionRepository, Depends(get_workout_session_repo)],
-    workout_set_repo: Annotated[WorkoutSetRepository, Depends(get_workout_set_repo)],
-    exercise_service: Annotated[ExerciseService, Depends(get_exercise_service)],
+    session: DBSessionDep,
+    workout_session_repo: WorkoutSessionRepoDep,
+    workout_set_repo: WorkoutSetRepoDep,
+    exercise_repo: ExerciseRepoDep,
+    user_repo: UserRepoDep,
 ) -> WorkoutService:
-    return WorkoutService(db, workout_session_repo, workout_set_repo, exercise_service)
+    return WorkoutService(
+        session=session,
+        workout_session_repo=workout_session_repo,
+        workout_set_repo=workout_set_repo,
+        exercise_repo=exercise_repo,
+        user_repo=user_repo,
+    )
 
 
-# -----------------------------------
-#  Domain: Note & file
-# -----------------------------------
+WorkoutServiceDep = Annotated[WorkoutService, Depends(get_workout_service)]
 
 
-def get_file_resource_service(
-    file_resource_repo: Annotated[FileResourceRepository, Depends(get_file_resource_repo)],
-) -> FileService:
-    return FileService(file_resource_repo)
-
-
-def get_note_service(
-    note_repo: Annotated[NoteRepository, Depends(get_note_repo)],
-    file_repo: Annotated[FileResourceRepository, Depends(get_file_resource_repo)],
-) -> NoteService:
-    return NoteService(note_repo, file_repo)
-
-
-# -----------------------------------
-#  Domain: BodyMetric
-# -----------------------------------
+# ==========================================
+#  體態紀錄 (Body Metric)
+# ==========================================
 
 
 def get_body_metric_service(
-    metric_repo: Annotated[BodyMetricLogRepository, Depends(get_body_metric_repo)],
+    session: DBSessionDep,
+    body_metric_repo: BodyMetricRepoDep,
+    user_repo: UserRepoDep,
 ) -> BodyMetricService:
-    return BodyMetricService(metric_repo)
+    return BodyMetricService(session=session, body_metric_repo=body_metric_repo, user_repo=user_repo)
 
 
-# ==========================================
-#  [4. 導出 Router 專用的別名 (Type Aliases)]
-# ==========================================
-
-# --- 系統與會員 ---
-TokenServiceDep = Annotated[TokenService, Depends(get_token_service)]
-AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
-UserServiceDep = Annotated[UserService, Depends(get_user_service)]
-AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]
-EmailVerificationServiceDep = Annotated[EmailVerificationService, Depends(get_email_verification_service)]
-
-# --- 飲食紀錄 ---
-FoodItemServiceDep = Annotated[FoodItemService, Depends(get_food_item_service)]
-DietLogServiceDep = Annotated[DietLogService, Depends(get_diet_log_service)]
-
-# --- 健身訓練 ---
-ExerciseServiceDep = Annotated[ExerciseService, Depends(get_exercise_service)]
-WorkoutServiceDep = Annotated[WorkoutService, Depends(get_workout_service)]
-
-# --- 體態紀錄 ---
 BodyMetricServiceDep = Annotated[BodyMetricService, Depends(get_body_metric_service)]
 
-# --- 檔案處理 ---
-FileServiceDep = Annotated[FileService, Depends(get_file_resource_service)]
 
-# --- 筆記 ---
+# ==========================================
+#  檔案與筆記 (File & Note)
+# ==========================================
+
+
+def get_file_service(
+    session: DBSessionDep,
+    file_resource_repo: FileResourceRepoDep,
+    user_repo: UserRepoDep,
+) -> FileService:
+    return FileService(session=session, file_resource_repo=file_resource_repo, user_repo=user_repo)
+
+
+FileServiceDep = Annotated[FileService, Depends(get_file_service)]
+
+
+def get_note_service(
+    session: DBSessionDep,
+    note_repo: NoteRepoDep,
+    user_repo: UserRepoDep,
+    file_resource_repo: FileResourceRepoDep,
+) -> NoteService:
+    return NoteService(session=session, note_repo=note_repo, user_repo=user_repo, file_resource_repo=file_resource_repo)
+
+
 NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]

@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import Field, computed_field
+from pydantic import Field, computed_field, field_validator
 
 from app.core.constants import SearchScope
 from app.schemas.base import AutoSchema
@@ -28,21 +28,25 @@ class FoodCreate(AutoSchema):
     name: str = Field(..., min_length=1, max_length=100, description="食物名稱", examples=["大燕麥片"])
     brand: str | None = Field(None, max_length=50, description="品牌名稱", examples=["桂格"])
     description: str | None = Field(None, description="食物描述或備註")
-
     serving_amount: float = Field(1.0, gt=0, description="每份數量", examples=[100.0])
     serving_unit: str = Field("g", max_length=20, description="單位", examples=["g"])
     total_servings: float = Field(1.0, gt=0, description="包裝總份數 (參考用)", examples=[1.0])
-
     calories: float = Field(..., ge=0, description="熱量 (kcal)", examples=[378.0])
     protein: float = Field(..., ge=0, description="蛋白質 (g)", examples=[13.0])
     fat: float = Field(..., ge=0, description="脂肪總量 (g)", examples=[8.0])
     carbohydrates: float = Field(..., ge=0, description="碳水總量 (g)", examples=[67.0])
-
     sodium: float | None = Field(None, ge=0, description="鈉 (mg)")
     sugar: float | None = Field(None, ge=0, description="糖 (g)")
     fiber: float | None = Field(None, ge=0, description="膳食纖維 (g)")
     saturated_fat: float | None = Field(None, ge=0, description="飽和脂肪 (g)")
     trans_fat: float | None = Field(None, ge=0, description="反式脂肪 (g)")
+
+    @field_validator("calories", "protein", "fat", "carbohydrates", mode="before")
+    @classmethod
+    def sanitize_null_to_zero(cls, v: Any) -> float:
+        if v is None or v == "":
+            return 0.0
+        return v
 
 
 class FoodUpdate(AutoSchema):
@@ -51,21 +55,25 @@ class FoodUpdate(AutoSchema):
     name: str | None = Field(None, max_length=100, description="食物名稱")
     brand: str | None = Field(None, max_length=50, description="品牌名稱")
     description: str | None = Field(None, description="食物描述或備註")
-
     serving_amount: float | None = Field(None, gt=0, description="每份數量")
     serving_unit: str | None = Field(None, max_length=20, description="單位")
     total_servings: float | None = Field(None, gt=0, description="包裝總份數")
-
     calories: float | None = Field(None, ge=0, description="熱量 (kcal)")
     protein: float | None = Field(None, ge=0, description="蛋白質 (g)")
     fat: float | None = Field(None, ge=0, description="脂肪總量 (g)")
     carbohydrates: float | None = Field(None, ge=0, description="碳水總量 (g)")
-
     sodium: float | None = Field(None, ge=0, description="鈉 (mg)")
     sugar: float | None = Field(None, ge=0, description="糖 (g)")
     fiber: float | None = Field(None, ge=0, description="膳食纖維 (g)")
     saturated_fat: float | None = Field(None, ge=0, description="飽和脂肪 (g)")
     trans_fat: float | None = Field(None, ge=0, description="反式脂肪 (g)")
+
+    @field_validator("calories", "protein", "fat", "carbohydrates", mode="before")
+    @classmethod
+    def sanitize_null_to_zero(cls, v: Any) -> float:
+        if v is None or v == "":
+            return 0.0
+        return v
 
 
 class FoodRead(AutoSchema):
@@ -75,22 +83,18 @@ class FoodRead(AutoSchema):
     name: str = Field(..., description="食物名稱")
     brand: str | None = Field(None, description="品牌名稱")
     description: str | None = Field(None, description="食物描述或備註")
-
     serving_amount: float = Field(..., description="每份數量")
     serving_unit: str = Field(..., description="單位")
     total_servings: float = Field(..., description="本包裝含幾份")
-
     calories: float = Field(..., description="熱量 (kcal)")
     protein: float = Field(..., description="蛋白質 (g)")
     fat: float = Field(..., description="脂肪總量 (g)")
     carbohydrates: float = Field(..., description="碳水總量 (g)")
-
     saturated_fat: float | None = Field(None, description="飽和脂肪 (g)")
     trans_fat: float | None = Field(None, description="反式脂肪 (g)")
     sugar: float | None = Field(None, description="糖 (g)")
     fiber: float | None = Field(None, description="膳食纖維 (g)")
     sodium: float | None = Field(None, description="鈉 (mg)")
-
     is_public: bool = Field(..., description="是否公開至全域食物庫")
     creator_id: int | None = Field(None, description="建立者 ID")
     parent_id: int | None = Field(None, description="來源食物 ID (Fork 而來)")

@@ -6,7 +6,7 @@ from loguru import logger
 
 from app.core.bootstrap import init_system_data
 from app.core.utils.banner import print_banner
-from app.database.session import AsyncSessionLocal, check_db_connection, engine
+from app.database import AsyncSessionLocal, close_databases, init_databases
 
 
 @asynccontextmanager
@@ -14,14 +14,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     print_banner()
     logger.info("🚀 System starting up...")
 
-    await check_db_connection()
-    logger.info("✅ Database connection successful!")
-
-    async with AsyncSessionLocal() as session:
-        await init_system_data(session)
-
     try:
+        await init_databases()
+
+        async with AsyncSessionLocal() as session:
+            await init_system_data(session)
+
         yield
+
     finally:
-        await engine.dispose()
-        logger.info("👋 Database connection closed.")
+        logger.info("🛑 System shutting down...")
+        await close_databases()

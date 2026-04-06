@@ -1,10 +1,7 @@
 from pydantic import EmailStr, Field
 
+from app.core.constants import RoleName
 from app.schemas.base import AutoSchema
-
-# ==========================================
-#  [Request] 認證請求 (Input)
-# ==========================================
 
 
 class LoginRequest(AutoSchema):
@@ -12,8 +9,14 @@ class LoginRequest(AutoSchema):
     [登入請求] 用戶端發送帳號密碼進行驗證
     """
 
-    username: str = Field(..., description="使用者帳號 (Username) 或 Email", examples=["fatkai"], min_length=3)
+    username: str = Field(..., description="使用者帳號 (Username)", examples=["fatkai"], min_length=3)
     password: str = Field(..., description="登入密碼", examples=["password123"], min_length=6)
+    turnstile_token: str = Field(
+        ...,
+        min_length=1,
+        description="Cloudflare Turnstile 一次性 token（由前端 widget 產生）",
+        examples=["0.xxx"],
+    )
 
 
 class RefreshTokenInput(AutoSchema):
@@ -26,33 +29,26 @@ class RefreshTokenInput(AutoSchema):
     )
 
 
-# ==========================================
-#  [Response] 認證回傳 (user資料)
-# ==========================================
-
-
 class UserInfo(AutoSchema):
     """
     這裡定義你「登入成功後」想回傳給前端的欄位
     """
 
-    id: int
-    user_uuid: str
-    username: str
+    username: str | None = None
     nickname: str | None = None
-    role_name: str
+    role_name: RoleName
     active_modules: list[str] = []
-
-
-# ==========================================
-#  [Response] 認證回傳 (Output)
-# ==========================================
 
 
 class Token(AutoSchema):
     """
-    [登入成功回傳] 僅回傳憑證，不夾帶使用者個資
-    前端拿到 Token 後，應自行呼叫 /users/me 取得使用者資料
+    [登入成功回傳] 回傳憑證與使用者基本資料
+    使用者資料包含：
+    - username: 使用者帳號 (第三方登入時可能為 null)
+    - nickname: 顯示暱稱
+    - role_name: 角色名稱 (admin / user)
+    - active_modules: 啟用狀態的模組代碼列表
+    前端拿到 Token 後，可自行呼叫 /users/me 取得使用者詳細資料
     """
 
     access_token: str = Field(
@@ -61,11 +57,6 @@ class Token(AutoSchema):
     refresh_token: str = Field(..., description="長效期換發憑證", examples=["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."])
     token_type: str = Field("bearer", description="憑證類型 (固定為 bearer)", examples=["bearer"])
     user: UserInfo = Field(..., description="登入使用者的基本資料")
-
-
-# ==========================================
-#  Email verification (兩階段註冊)
-# ==========================================
 
 
 class VerifyEmailRequest(AutoSchema):
@@ -82,3 +73,12 @@ class ResendVerificationRequest(AutoSchema):
     """
 
     email: EmailStr = Field(..., description="電子信箱")
+    turnstile_token: str = Field(
+        ...,
+        min_length=1,
+        description="Cloudflare Turnstile 一次性 token",
+        examples=["0.xxx"],
+    )
+
+
+# **⚠️ 警告：Schema 已異動，請確認前端 types 與解析邏輯！**
