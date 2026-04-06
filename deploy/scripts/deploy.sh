@@ -39,6 +39,9 @@ trap 'handle_error' ERR
     # 新增 --env-file .env
     docker compose --env-file .env -f "$COMPOSE_FILE" up -d --remove-orphans
 
+    echo "🔄 重啟 Nginx 以更新 DNS 解析..."
+    docker compose --env-file .env -f "$COMPOSE_FILE" restart nginx
+
     echo "⏳ 等待服務就緒（健康檢查 30 秒緩衝）..."
     sleep 30
 
