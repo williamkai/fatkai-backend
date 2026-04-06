@@ -1,8 +1,14 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
-from app.api.dependencies import EmailVerificationServiceDep
+from app.api.dependencies import (
+    EmailVerificationServiceDep,
+    LoginRateLimitDep,
+    ResendVerificationRateLimitDep,
+    TurnstileServiceDep,
+)
 from app.api.dependencies.services import AuthServiceDep
 from app.api.v1.docs import auth_doc
+from app.core.request_ip import get_client_ip
 from app.schemas.auth_schema import (
     LoginRequest,
     RefreshTokenInput,
@@ -22,7 +28,14 @@ router: APIRouter = APIRouter()
     description=auth_doc.LOGIN_DESC,
     responses=auth_doc.LOGIN_RESPONSES,
 )
-async def login(data: LoginRequest, service: AuthServiceDep) -> ResponseSchema[Token]:
+async def login(
+    request: Request,
+    data: LoginRequest,
+    turnstile: TurnstileServiceDep,
+    service: AuthServiceDep,
+    _: LoginRateLimitDep,
+) -> ResponseSchema[Token]:
+    await turnstile.verify(token=data.turnstile_token, remote_ip=get_client_ip(request))
     token_data = await service.login(data)
     return ResponseSchema[Token](data=token_data)
 
@@ -61,7 +74,12 @@ async def verify_email(
     responses=auth_doc.RESEND_VERIFICATION_RESPONSES,
 )
 async def resend_verification(
-    data: ResendVerificationRequest, service: EmailVerificationServiceDep
+    request: Request,
+    data: ResendVerificationRequest,
+    turnstile: TurnstileServiceDep,
+    service: EmailVerificationServiceDep,
+    _: ResendVerificationRateLimitDep,
 ) -> ResponseSchema[dict[str, str]]:
+    await turnstile.verify(token=data.turnstile_token, remote_ip=get_client_ip(request))
     result = await service.resend_verification(data.email)
     return ResponseSchema[dict[str, str]](data=result)

@@ -22,14 +22,13 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(AppExceptionError)
     async def app_exception_handler(request: Request, exc: AppExceptionError) -> JSONResponse:
-        # 根據狀態碼決定 Log 等級
+        # 根據狀態碼決定 Log 等級（RateLimitError 429 走 WARNING）
         level = "ERROR" if exc.status_code >= 500 else "WARNING"
         logger.log(level, f"[{exc.code}]: {exc.message}")
         return _make_res(exc.status_code, exc.code, exc.message, exc.data)
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-        # 簡化驗證錯誤訊息提取
         error_msg = "; ".join([f"{e['loc'][-1]}: {e['msg']}" for e in exc.errors()])
         logger.warning(f"⚠️ Validation Error: {error_msg}")
         return _make_res(422, "VALIDATION_ERROR", f"參數驗證失敗: {error_msg}", exc.errors())
@@ -38,6 +37,5 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
         logger.exception(f"☠️ Unhandled Exception: {exc}")
         msg = "系統發生未預期錯誤，請聯繫管理員"
-        # 開發模式下才回傳具體 Python 報錯資訊
         data = str(exc) if settings.MODE == "development" else None
         return _make_res(500, "INTERNAL_SERVER_ERROR", msg, data)

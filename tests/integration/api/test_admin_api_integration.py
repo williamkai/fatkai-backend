@@ -161,7 +161,11 @@ async def _prepare_admin_db_and_user_with_module_accesses(
 def _login_as_admin(client: TestClient) -> str:
     login_resp = client.post(
         f"{settings.API_V1_STR}/auth/login",
-        json={"username": settings.PROJECT.init_admin.username, "password": settings.PROJECT.init_admin.password},
+        json={
+            "username": settings.PROJECT.init_admin.username,
+            "password": settings.PROJECT.init_admin.password,
+            "turnstile_token": "dummy",
+        },
     )
     assert login_resp.status_code == 200
     payload = login_resp.json()
@@ -307,7 +311,7 @@ def test_admin_modules_and_module_access_http_flow() -> None:
 def _login_as_user(client: TestClient, *, username: str, password: str) -> str:
     login_resp = client.post(
         f"{settings.API_V1_STR}/auth/login",
-        json={"username": username, "password": password},
+        json={"username": username, "password": password, "turnstile_token": "dummy"},
     )
     assert login_resp.status_code == 200
     payload = login_resp.json()

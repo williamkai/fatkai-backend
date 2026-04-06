@@ -122,7 +122,7 @@ async def _seed_roles_admin_user_and_food_lib_module(
 def _login(client: TestClient, *, username: str, password: str) -> str:
     resp = client.post(
         f"{settings.API_V1_STR}/auth/login",
-        json={"username": username, "password": password},
+        json={"username": username, "password": password, "turnstile_token": "dummy"},
     )
     assert resp.status_code == 200
     body = resp.json()

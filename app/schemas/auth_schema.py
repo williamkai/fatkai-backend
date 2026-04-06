@@ -11,6 +11,12 @@ class LoginRequest(AutoSchema):
 
     username: str = Field(..., description="使用者帳號 (Username)", examples=["fatkai"], min_length=3)
     password: str = Field(..., description="登入密碼", examples=["password123"], min_length=6)
+    turnstile_token: str = Field(
+        ...,
+        min_length=1,
+        description="Cloudflare Turnstile 一次性 token（由前端 widget 產生）",
+        examples=["0.xxx"],
+    )
 
 
 class RefreshTokenInput(AutoSchema):
@@ -67,3 +73,12 @@ class ResendVerificationRequest(AutoSchema):
     """
 
     email: EmailStr = Field(..., description="電子信箱")
+    turnstile_token: str = Field(
+        ...,
+        min_length=1,
+        description="Cloudflare Turnstile 一次性 token",
+        examples=["0.xxx"],
+    )
+
+
+# **⚠️ 警告：Schema 已異動，請確認前端 types 與解析邏輯！**

@@ -46,6 +46,12 @@ class BusinessError(AppExceptionError):
     status_code, code, message = 400, "BIZ_RULE_VIOLATION", "違反業務規則"
 
 
+class TurnstileVerificationError(BusinessError):
+    """Cloudflare Turnstile siteverify 未通過。"""
+
+    code, message = "TURNSTILE_FAILED", "人機驗證失敗，請重新驗證"
+
+
 class ValidationDocError(AppExceptionError):
     """僅用於 Swagger 文件展示"""
 
@@ -53,7 +59,14 @@ class ValidationDocError(AppExceptionError):
 
 
 # ==========================================
-# 4. 系統與伺服器內部錯誤 (500)
+# 4. 限流 (429)
+# ==========================================
+class RateLimitError(AppExceptionError):
+    status_code, code, message = 429, "RATE_LIMIT_EXCEEDED", "請求過於頻繁，請稍後再試"
+
+
+# ==========================================
+# 5. 系統與伺服器內部錯誤 (500)
 # ==========================================
 class DatabaseError(AppExceptionError):
     status_code, code, message = 500, "DB_ERROR", "資料庫操作失敗"

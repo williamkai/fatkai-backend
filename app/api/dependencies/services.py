@@ -18,6 +18,7 @@ from app.services import (
     UserService,
     WorkoutService,
 )
+from app.services.turnstile_service import TurnstileService
 
 from .core import DBSessionDep, RedisDep
 from .repos import (
@@ -40,6 +41,7 @@ __all__ = [
     # 基礎設施
     "TokenServiceDep",
     "EmailSenderDep",
+    "TurnstileServiceDep",
     # 系統與會員
     "AuthServiceDep",
     "UserServiceDep",
@@ -64,6 +66,7 @@ __all__ = [
 
 TokenServiceDep = Annotated[TokenService, Depends(TokenService)]
 EmailSenderDep = Annotated[ResendEmailSender, Depends(ResendEmailSender)]
+TurnstileServiceDep = Annotated[TurnstileService, Depends(TurnstileService)]
 
 
 # ==========================================
@@ -176,7 +179,7 @@ DietLogServiceDep = Annotated[DietLogService, Depends(get_diet_log_service)]
 
 
 # ==========================================
-#  健身訓練 (Fitness & Workout)
+#  健身訓練 (Exercise & Workout)
 # ==========================================
 
 
@@ -211,12 +214,14 @@ WorkoutServiceDep = Annotated[WorkoutService, Depends(get_workout_service)]
 
 
 # ==========================================
-#  體態紀錄 (BodyMetric)
+#  體態紀錄 (Body Metric)
 # ==========================================
 
 
 def get_body_metric_service(
-    session: DBSessionDep, body_metric_repo: BodyMetricRepoDep, user_repo: UserRepoDep
+    session: DBSessionDep,
+    body_metric_repo: BodyMetricRepoDep,
+    user_repo: UserRepoDep,
 ) -> BodyMetricService:
     return BodyMetricService(session=session, body_metric_repo=body_metric_repo, user_repo=user_repo)
 
@@ -229,7 +234,7 @@ BodyMetricServiceDep = Annotated[BodyMetricService, Depends(get_body_metric_serv
 # ==========================================
 
 
-def get_file_resource_service(
+def get_file_service(
     session: DBSessionDep,
     file_resource_repo: FileResourceRepoDep,
     user_repo: UserRepoDep,
@@ -237,16 +242,16 @@ def get_file_resource_service(
     return FileService(session=session, file_resource_repo=file_resource_repo, user_repo=user_repo)
 
 
-FileServiceDep = Annotated[FileService, Depends(get_file_resource_service)]
+FileServiceDep = Annotated[FileService, Depends(get_file_service)]
 
 
 def get_note_service(
     session: DBSessionDep,
     note_repo: NoteRepoDep,
-    file_resource_repo: FileResourceRepoDep,
     user_repo: UserRepoDep,
+    file_resource_repo: FileResourceRepoDep,
 ) -> NoteService:
-    return NoteService(session=session, note_repo=note_repo, file_resource_repo=file_resource_repo, user_repo=user_repo)
+    return NoteService(session=session, note_repo=note_repo, user_repo=user_repo, file_resource_repo=file_resource_repo)
 
 
 NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]

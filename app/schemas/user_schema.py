@@ -13,6 +13,12 @@ class UserCreate(AutoSchema):
     )
     email: EmailStr = Field(..., description="電子信箱", examples=["kai@example.com"])
     password: str = Field(..., min_length=6, description="登入密碼", examples=["password123"])
+    turnstile_token: str = Field(
+        ...,
+        min_length=1,
+        description="Cloudflare Turnstile 一次性 token",
+        examples=["0.xxx"],
+    )
 
 
 class UserProfileUpdate(AutoSchema):
@@ -79,3 +85,6 @@ class AvailableModuleRead(AutoSchema):
 class ModuleApplyResult(AutoSchema):
     status: ModuleAccessStatus = Field(..., description=f"({'/'.join(ModuleAccessStatus)})")
     detail: str = Field(..., description="詳細說明文字")
+
+
+# **⚠️ 警告：Schema 已異動，請確認前端 types 與解析邏輯！**

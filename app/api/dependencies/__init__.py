@@ -2,6 +2,7 @@
 
 from .auth import CurrentSuperUser, CurrentUser, TokenDep
 from .core import DBSessionDep, RedisDep
+from .rate_limit import LoginRateLimitDep, RegisterRateLimitDep, ResendVerificationRateLimitDep
 from .services import (
     AdminServiceDep,
     AuthServiceDep,
@@ -14,6 +15,7 @@ from .services import (
     FoodItemServiceDep,
     NoteServiceDep,
     TokenServiceDep,
+    TurnstileServiceDep,
     UserServiceDep,
     WorkoutServiceDep,
 )
@@ -23,6 +25,7 @@ __all__ = [
     # 基礎
     "TokenServiceDep",
     "EmailSenderDep",
+    "TurnstileServiceDep",
     # Auth
     "CurrentSuperUser",
     "CurrentUser",
@@ -30,6 +33,10 @@ __all__ = [
     # Core
     "DBSessionDep",
     "RedisDep",
+    # Rate Limit
+    "LoginRateLimitDep",
+    "RegisterRateLimitDep",
+    "ResendVerificationRateLimitDep",
     # Services
     "AdminServiceDep",
     "AuthServiceDep",

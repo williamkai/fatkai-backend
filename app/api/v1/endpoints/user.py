@@ -1,8 +1,15 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
-from app.api.dependencies import CurrentUser, EmailVerificationServiceDep, UserServiceDep
+from app.api.dependencies import (
+    CurrentUser,
+    EmailVerificationServiceDep,
+    RegisterRateLimitDep,
+    TurnstileServiceDep,
+    UserServiceDep,
+)
 from app.api.v1.docs import user_doc
 from app.core.constants import ModuleCode
+from app.core.request_ip import get_client_ip
 from app.schemas.base import ResponseSchema
 from app.schemas.user_schema import (
     AvailableModuleRead,
@@ -22,7 +29,14 @@ router: APIRouter = APIRouter()
     description=user_doc.REGISTER_DESC,
     responses=user_doc.REGISTER_RESPONSES,
 )
-async def register(user_in: UserCreate, service: EmailVerificationServiceDep) -> ResponseSchema[dict[str, str]]:
+async def register(
+    request: Request,
+    user_in: UserCreate,
+    turnstile: TurnstileServiceDep,
+    service: EmailVerificationServiceDep,
+    _: RegisterRateLimitDep,
+) -> ResponseSchema[dict[str, str]]:
+    await turnstile.verify(token=user_in.turnstile_token, remote_ip=get_client_ip(request))
     new_user: dict[str, str] = await service.register_user_with_email_verification(user_in)
     return ResponseSchema[dict[str, str]](data=new_user)
 

@@ -1,7 +1,7 @@
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import AnyHttpUrl, BaseModel, EmailStr, Field, PostgresDsn, computed_field
+from pydantic import AnyHttpUrl, BaseModel, EmailStr, Field, PostgresDsn, computed_field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -77,6 +77,17 @@ class ResendConfig(BaseModel):
     from_email: EmailStr | None = None
 
 
+class RateLimitConfig(BaseModel):
+    """fastapi-limiter 用，times = 次數，seconds = 時間窗口（秒）"""
+
+    login_times: int = 10
+    login_seconds: int = 60
+    register_times: int = 5
+    register_seconds: int = 60
+    resend_verification_times: int = 3
+    resend_verification_seconds: int = 60
+
+
 class Settings(BaseSettings):
     # --- 基本設定 ---
     PROJECT_NAME: str = "Fatkai FastAPI"
@@ -102,6 +113,36 @@ class Settings(BaseSettings):
     # --- 其他 ---
     UPLOAD_DIR: Path = Path("uploads")
     BACKEND_CORS_ORIGINS: list[str] = []
+
+    # --- Turnstile ---
+    TURNSTILE_ENABLED: bool = True
+    TURNSTILE_SECRET_KEY: str | None = None
+
+    # --- Rate Limit（fastapi-limiter）---
+    RATE_LIMIT: RateLimitConfig = RateLimitConfig()
+
+    @model_validator(mode="after")
+    def _validate_security_settings(self) -> Self:
+        """測試模式關閉 Turnstile、放寬限流；啟用 Turnstile 時必須有 Secret。"""
+        if self.MODE == "testing":
+            object.__setattr__(self, "TURNSTILE_ENABLED", False)
+            object.__setattr__(
+                self,
+                "RATE_LIMIT",
+                RateLimitConfig(
+                    login_times=10000,
+                    login_seconds=60,
+                    register_times=10000,
+                    register_seconds=60,
+                    resend_verification_times=10000,
+                    resend_verification_seconds=60,
+                ),
+            )
+            return self
+        if self.TURNSTILE_ENABLED and (not self.TURNSTILE_SECRET_KEY or not self.TURNSTILE_SECRET_KEY.strip()):
+            msg = "已啟用 Turnstile（TURNSTILE_ENABLED=true）時必須設定 TURNSTILE_SECRET_KEY"
+            raise ValueError(msg)
+        return self
 
     model_config = SettingsConfigDict(
         env_file=".env",

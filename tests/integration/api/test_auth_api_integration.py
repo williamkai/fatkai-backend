@@ -62,11 +62,12 @@ def test_register_verify_login_refresh_flow_success() -> None:
     try:
         with TestClient(app) as client:
             register_resp = client.post(
-                f"{settings.API_V1_STR}/users/",
+                f"{settings.API_V1_STR}/users/register",
                 json={
                     "username": "api_user_1",
                     "email": "api_verify1@example.com",
                     "password": "password123",
+                    "turnstile_token": "dummy",
                 },
             )
             assert register_resp.status_code == 200
@@ -87,7 +88,7 @@ def test_register_verify_login_refresh_flow_success() -> None:
 
             login_resp = client.post(
                 f"{settings.API_V1_STR}/auth/login",
-                json={"username": "api_user_1", "password": "password123"},
+                json={"username": "api_user_1", "password": "password123", "turnstile_token": "dummy"},
             )
             assert login_resp.status_code == 200
             login_body = login_resp.json()
@@ -121,11 +122,12 @@ def test_resend_revokes_old_token_and_old_verify_fails() -> None:
     try:
         with TestClient(app) as client:
             register_resp = client.post(
-                f"{settings.API_V1_STR}/users/",
+                f"{settings.API_V1_STR}/users/register",
                 json={
                     "username": "api_user_2",
                     "email": "api_verify2@example.com",
                     "password": "password123",
+                    "turnstile_token": "dummy",
                 },
             )
             assert register_resp.status_code == 200
@@ -135,7 +137,7 @@ def test_resend_revokes_old_token_and_old_verify_fails() -> None:
             # 未驗證前 resend 應成功並產生新 token
             resend_resp = client.post(
                 f"{settings.API_V1_STR}/auth/resend-verification",
-                json={"email": "api_verify2@example.com"},
+                json={"email": "api_verify2@example.com", "turnstile_token": "dummy"},
             )
             assert resend_resp.status_code == 200
             resend_body = resend_resp.json()
@@ -168,7 +170,7 @@ def test_resend_revokes_old_token_and_old_verify_fails() -> None:
             # 可登入
             login_resp = client.post(
                 f"{settings.API_V1_STR}/auth/login",
-                json={"username": "api_user_2", "password": "password123"},
+                json={"username": "api_user_2", "password": "password123", "turnstile_token": "dummy"},
             )
             assert login_resp.status_code == 200
             login_body = login_resp.json()
