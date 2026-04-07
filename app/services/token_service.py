@@ -12,7 +12,7 @@ from app.core.exceptions.types import AuthenticationError, TokenExpiredError
 
 
 class TokenService:
-    def create_access_token(self, subject: str, role: str, modules: list[str], uid: int) -> str:
+    def create_access_token(self, subject: str, role: str, modules: list[str] | None, uid: int) -> str:
         return self._create_token(subject=subject, uid=uid, token_type=TokenType.ACCESS, role=role, modules=modules)
 
     def create_refresh_token(self, subject: str, uid: int) -> str:

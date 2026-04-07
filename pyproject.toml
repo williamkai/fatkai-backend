@@ -81,3 +81,6 @@ pythonpath = ["."]
 # 自動處理 async 測試，不需要手動管理 event loop
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
+markers = [
+    "unit: Service 層等純 mock 單元測試（tests/services）",
+]
