@@ -6,7 +6,7 @@ from fastapi.security import HTTPBearer
 from fastapi.security.utils import get_authorization_scheme_param
 
 from app.api.dependencies.services import AuthServiceDep
-from app.core.exceptions.types import AccessDeniedError, AuthenticationError
+from app.core.exceptions.types import AccessDeniedError, AuthenticationError, TokenExpiredError
 from app.services.auth_service import TokenUser
 
 
@@ -27,6 +27,10 @@ class OAuth2DualBearer(HTTPBearer):
         scheme, param = get_authorization_scheme_param(authorization)
         if authorization and scheme.lower() == "bearer":
             return param
+
+        # Web：access Cookie 過期被瀏覽器移除時不會進 JWT 解碼，改以 refresh Cookie 判斷應換證
+        if request.cookies.get("refresh_token"):
+            raise TokenExpiredError(message="憑證已過期")
 
         if self.auto_error:
             raise AuthenticationError(message="未提供認證憑證 (請檢查 Cookie 或 Authorization Header)")

@@ -21,11 +21,14 @@ class LoginRequest(AutoSchema):
 
 class RefreshTokenInput(AutoSchema):
     """
-    [換發憑證請求] 當 Access Token 過期時，使用 Refresh Token 換取新的
+    [換發憑證請求] 當 Access Token 過期時，使用 Refresh Token 換取新的。
+    Web 可送空 JSON `{}` 或省略欄位，改由 HttpOnly Cookie；原生客戶端可於 body 帶 refresh_token。
     """
 
-    refresh_token: str = Field(
-        ..., description="目前持有的有效 Refresh Token (長效期)", examples=["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."]
+    refresh_token: str | None = Field(
+        default=None,
+        description="長效 Refresh Token；省略時由 Cookie（Web）補齊",
+        examples=["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."],
     )
 
 

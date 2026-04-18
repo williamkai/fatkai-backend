@@ -32,7 +32,10 @@ LOGIN_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 ME_SUMMARY = "[權限] 取得當前用戶資訊"
 ME_DESC = """
 ## 功能說明
-解析 Header 中的 Bearer Token，回傳該 Token 所屬的使用者詳細資料。
+解析 Cookie 或 Header 中的 Access Token，回傳該 Token 所屬的使用者詳細資料。
+
+Web 若 access Cookie 已過期被移除、但 refresh Cookie 仍在，依賴層會回傳 `AUTH_TOKEN_EXPIRED`
+（訊息「憑證已過期」）以利前端觸發換證。
 """
 
 # 對應 AuthService.get_current_user 的邏輯：
