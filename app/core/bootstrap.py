@@ -34,6 +34,7 @@ async def init_system_data(session: AsyncSession) -> None:
         async with transactional(session):
             await _init_roles(session)
             await _init_superuser(session)
+            await _init_test_user(session)  # 新增測試使用者初始化
         logger.info("✅ System Bootstrap completed successfully.")
     except Exception as e:
         logger.critical(f"❌ Bootstrap Failed (Rollbacked): {e}")
@@ -68,5 +69,33 @@ async def _init_superuser(session: AsyncSession) -> None:
             "password_hash": hash_password(settings.PROJECT.init_admin.password),
             "is_active": True,
             "role_id": admin_role.id,
+        },
+    )
+
+
+async def _init_test_user(session: AsyncSession) -> None:
+    """初始化測試使用者 ts123"""
+    user_repo = UserRepository(session)
+    role_repo = UserRoleRepository(session)
+
+    test_username = "ts666"
+    test_email = "ts666@example.com"
+
+    # 檢查是否已存在
+    if await user_repo.get_by_username(test_username):
+        return
+
+    user_role = await role_repo.get_by_name(RoleName.USER)
+    if not user_role:
+        raise exc.RoleMissingError(message="無法建立測試使用者：找不到 'user' 角色")
+
+    logger.info(f"   ↳ Buffering Test User: {test_username}")
+    await user_repo.create(
+        {
+            "username": test_username,
+            "email": test_email,
+            "password_hash": hash_password("123123"),
+            "is_active": True,
+            "role_id": user_role.id,
         },
     )

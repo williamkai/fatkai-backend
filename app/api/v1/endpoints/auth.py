@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 
 from app.api.dependencies import (
     EmailVerificationServiceDep,
@@ -8,6 +8,8 @@ from app.api.dependencies import (
 )
 from app.api.dependencies.services import AuthServiceDep
 from app.api.v1.docs import auth_doc
+from app.core.config import settings
+from app.core.exceptions.types import AuthenticationError
 from app.core.request_ip import get_client_ip
 from app.schemas.auth_schema import (
     LoginRequest,
@@ -21,6 +23,27 @@ from app.schemas.base import ResponseSchema
 router: APIRouter = APIRouter()
 
 
+def _set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:
+    """共用邏輯：設定安全 Cookie"""
+    is_prod = settings.MODE == "production"
+    response.set_cookie(
+        key="access_token",
+        value=access_token,
+        httponly=True,
+        secure=is_prod,  # 生產環境強制 HTTPS
+        samesite="lax",  # 防禦 CSRF
+        max_age=settings.JWT.access_token_expire_minutes * 60,
+    )
+    response.set_cookie(
+        key="refresh_token",
+        value=refresh_token,
+        httponly=True,
+        secure=is_prod,
+        samesite="lax",
+        max_age=settings.JWT.refresh_token_expire_days * 24 * 60 * 60,
+    )
+
+
 @router.post(
     "/login",
     response_model=ResponseSchema[Token],
@@ -30,6 +53,7 @@ router: APIRouter = APIRouter()
 )
 async def login(
     request: Request,
+    response: Response,  # 新增 Response 注入
     data: LoginRequest,
     turnstile: TurnstileServiceDep,
     service: AuthServiceDep,
@@ -37,6 +61,11 @@ async def login(
 ) -> ResponseSchema[Token]:
     await turnstile.verify(token=data.turnstile_token, remote_ip=get_client_ip(request))
     token_data = await service.login(data)
+
+    # 寫入 Cookie (給 Web)
+    _set_auth_cookies(response, token_data.access_token, token_data.refresh_token)
+
+    # 同時回傳 JSON (給 Android)
     return ResponseSchema[Token](data=token_data)
 
 
@@ -47,9 +76,37 @@ async def login(
     description=auth_doc.REFRESH_DESC,
     responses=auth_doc.REFRESH_RESPONSES,
 )
-async def refresh_token(data: RefreshTokenInput, service: AuthServiceDep) -> ResponseSchema[Token]:
-    token_data = await service.refresh_token(data)
+async def refresh_token(
+    request: Request,
+    response: Response,
+    service: AuthServiceDep,
+    data: RefreshTokenInput | None = None,  # 設為可選，讓 Web 可以送空 Body
+) -> ResponseSchema[Token]:
+    # 優先從 Body 抓 (Android)，沒有的話再去 Cookie 抓 (Web)
+    token_str = (data.refresh_token if data and data.refresh_token else None) or request.cookies.get("refresh_token")
+
+    if not token_str:
+        raise AuthenticationError(message="缺少 refresh_token")
+
+    # 組裝成 Service 層預期的 Schema
+    input_data = RefreshTokenInput(refresh_token=token_str)
+    token_data = await service.refresh_token(input_data)
+
+    # 更新 Cookie
+    _set_auth_cookies(response, token_data.access_token, token_data.refresh_token)
     return ResponseSchema[Token](data=token_data)
+
+
+@router.post(
+    "/logout",
+    response_model=ResponseSchema[dict[str, str]],
+    summary="使用者登出",
+    description="清除前端的 Access Token 與 Refresh Token Cookie",
+)
+async def logout(response: Response) -> ResponseSchema[dict[str, str]]:
+    response.delete_cookie("access_token", httponly=True, samesite="lax")
+    response.delete_cookie("refresh_token", httponly=True, samesite="lax")
+    return ResponseSchema[dict[str, str]](data={"message": "已成功登出並清除 Cookie"})
 
 
 @router.post(
