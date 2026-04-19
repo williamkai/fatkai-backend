@@ -1,18 +1,24 @@
 # app/repositories/workout_session_repo.py
 from datetime import date
 
-from sqlalchemy import Date, cast, desc, or_, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy.sql import ColumnElement
 
 from app.core.types import PaginationResult
 from app.models import WorkoutSession, WorkoutSet
 from app.repositories.base import BaseRepository
+from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
 
 
 class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=WorkoutSession, db=db)
+
+    def _start_tpe_calendar_date(self) -> ColumnElement:
+        """訓練開始時間在台北時區的曆日（與列表 start_date/end_date 語意一致）。"""
+        return timestamptz_to_tpe_calendar_date(self.model.start_time)
 
     async def get_session_with_details(self, session_id: int, user_id: int) -> WorkoutSession | None:
         """獲取包含組數與動作名稱的完整訓練紀錄"""
@@ -41,10 +47,11 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
             .where(self.model.user_id == user_id)
             .options(selectinload(self.model.sets).joinedload(WorkoutSet.exercise))
         )
+        start_day = self._start_tpe_calendar_date()
         if start_date:
-            stmt = stmt.where(cast(self.model.start_time, Date) >= start_date)
+            stmt = stmt.where(start_day >= start_date)
         if end_date:
-            stmt = stmt.where(cast(self.model.start_time, Date) <= end_date)
+            stmt = stmt.where(start_day <= end_date)
         if keyword:
             pattern = f"%{keyword}%"
             stmt = stmt.where(or_(self.model.title.ilike(pattern), self.model.note.ilike(pattern)))

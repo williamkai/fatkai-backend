@@ -1,17 +1,23 @@
 from datetime import date
 from typing import Any
 
-from sqlalchemy import Date, cast, desc, func, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import ColumnElement
 
 from app.core.types import PaginationResult
 from app.models import DietLog
 from app.repositories.base import BaseRepository
+from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
 
 
 class DietLogRepository(BaseRepository[DietLog]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=DietLog, db=db)
+
+    def _record_tpe_calendar_date(self) -> ColumnElement:
+        """飲食紀錄在台北時區的曆日（與 API target_date 語意一致）。"""
+        return timestamptz_to_tpe_calendar_date(self.model.record_at)
 
     async def search_logs(  # noqa: PLR0913
         self,
@@ -27,10 +33,11 @@ class DietLogRepository(BaseRepository[DietLog]):
         """
         stmt = select(self.model).where(self.model.user_id == user_id)
 
+        record_day = self._record_tpe_calendar_date()
         if start_date:
-            stmt = stmt.where(cast(self.model.record_at, Date) >= start_date)
+            stmt = stmt.where(record_day >= start_date)
         if end_date:
-            stmt = stmt.where(cast(self.model.record_at, Date) <= end_date)
+            stmt = stmt.where(record_day <= end_date)
 
         if meal_type:
             stmt = stmt.where(self.model.meal_type == meal_type)
@@ -54,7 +61,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         per_page: int,
     ) -> PaginationResult[dict[str, Any]]:
         """[資料庫層級加總] 按日分組統計並分頁"""
-        record_date_col = cast(self.model.record_at, Date)
+        record_date_col = self._record_tpe_calendar_date()
         stmt = (
             select(
                 record_date_col.label("target_date"),
@@ -88,7 +95,7 @@ class DietLogRepository(BaseRepository[DietLog]):
             select(self.model)
             .where(
                 self.model.user_id == user_id,
-                cast(self.model.record_at, Date) == target_date,
+                self._record_tpe_calendar_date() == target_date,
             )
             .order_by(self.model.record_at)
         )
