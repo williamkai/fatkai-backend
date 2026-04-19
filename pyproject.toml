@@ -1,6 +1,6 @@
 [project]
 name = "fastapi-clean-async"
-version = "0.1.0"
+version = "0.3.0"
 description = "FastAPI 專案"
 # 🔥 [更新] 鎖定 Python 3.14 或更新版本
 requires-python = ">=3.14"
@@ -81,6 +81,4 @@ pythonpath = ["."]
 # 自動處理 async 測試，不需要手動管理 event loop
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
-markers = [
-    "unit: Service 層等純 mock 單元測試（tests/services）",
-]
+markers = ["unit: Service 層等純 mock 單元測試（tests/services）"]
