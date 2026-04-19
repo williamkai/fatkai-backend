@@ -1,4 +1,4 @@
-.PHONY: help run db-up db-down db-clean mig-gen mig-up mig-down lint format test test-only test-cov clean
+.PHONY: help run db-up db-down db-clean mig-gen mig-up mig-down lint format test test-services test-only test-cov clean
 
 # ===== 0. 全域變數設定 =====
 ENV_FILE := .env
@@ -24,6 +24,7 @@ help:
 	@echo "                   make format         (執行 Ruff 格式化)"
 	@echo "-------------------------------------------------------------------"
 	@echo "🧪 [測試]           make test           (執行所有測試)"
+	@echo "                   make test-services  (僅 Service 層單元測試 tests/services)"
 	@echo "                   make test-only f=X  (執行指定測試檔案)"
 	@echo "                   make test-cov       (執行測試並產出覆蓋率報告)"
 	@echo "-------------------------------------------------------------------"
@@ -77,6 +78,10 @@ format:
 test:
 	@echo "🧪 正在載入 $(TEST_ENV_FILE) 並執行所有測試..."
 	@$(UV_RUN) bash -c 'set -a; source $(TEST_ENV_FILE); set +a; pytest -v'
+
+test-services:
+	@echo "🧪 正在載入 $(TEST_ENV_FILE) 並執行 tests/services 單元測試..."
+	@$(UV_RUN) bash -c 'set -a; source $(TEST_ENV_FILE); set +a; pytest -v tests/services'
 
 test-only:
 	@if [ -z "$(f)" ]; then echo "❌ 請提供檔案路徑，例如: make test-only f=tests/services/test_auth_service.py"; exit 1; fi
