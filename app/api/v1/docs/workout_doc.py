@@ -124,3 +124,44 @@ DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | VALIDATION_ERROR_422
     | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到紀錄": "找不到該訓練紀錄或無權限修改"}),
 )
+
+
+# =========================================
+#  Filter Metadata API (過濾器選項)
+# =========================================
+FILTER_METADATA_SUMMARY = "獲取訓練圖表過濾器選項"
+FILTER_METADATA_DESC = """
+## 功能說明
+獲取使用者在指定日期區間內，實際執行過的訓練元數據（Metadata）。
+回傳內容包含該期間出現過的「訓練標題」、「訓練部位」以及「健身動作」清單。
+
+## 應用場景
+主要用於前端圖表的功能過濾器，確保下拉選單中的選項皆為「該時段內確實存在數據」的內容，提升使用者體驗並避免空查詢。
+"""
+FILTER_METADATA_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
+
+
+# =========================================
+#  Dashboard API (圖表與聚合數據)
+# =========================================
+DASHBOARD_SUMMARY = "獲取訓練儀表板聚合數據"
+DASHBOARD_DESC = """
+## 功能說明
+根據使用者自訂的過濾條件，計算並重組出用於繪製訓練儀表板（圖表與進展列表）的聚合數據。
+
+## 為什麼是 POST？
+因為過濾條件（如 `min_weight_thresholds`）包含複雜的字典結構與陣列，
+透過 Request Body 傳遞比 Query Parameter 更為安全且易於解析。
+
+## 💡 資料結構 (漸進式超負荷追蹤)
+為了讓前端能直接渲染，後端已將散落的訓練組數，重組為完美的 4 層樹狀結構：
+1. **部位 (Part)**：如「胸部」、「腿部」。
+2. **動作 (Exercise)**：如「槓鈴臥推」、「深蹲」。
+3. **單日聚合 (Daily Record)**：包含該動作當日的「最高重量」、「總容量」、「平均重量」與「有效總組數」。
+4. **組數明細 (Sets)**：當日實際執行的每一組細節與 RPE。
+"""
+DASHBOARD_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)

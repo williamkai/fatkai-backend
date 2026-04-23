@@ -2,15 +2,20 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from app.use_cases import GetDailyDashboardUseCase
+from app.use_cases import GetDailyDashboardUseCase, GetWorkoutDashboardUseCase, GetWorkoutFilterMetadataUseCase
 
 from .repos import (
     BodyMetricRepoDep,
     DietLogRepoDep,
     UserRepoDep,
+    WorkoutSessionRepoDep,
 )
 
-__all__ = ["GetDailyDashboardUseCaseDep"]
+__all__ = [
+    "GetDailyDashboardUseCaseDep",
+    "GetWorkoutFilterMetadataUseCaseDep",
+    "GetWorkoutDashboardUseCaseDep",
+]
 
 
 def get_daily_dashboard_use_case(
@@ -26,3 +31,27 @@ def get_daily_dashboard_use_case(
 
 
 GetDailyDashboardUseCaseDep = Annotated[GetDailyDashboardUseCase, Depends(get_daily_dashboard_use_case)]
+
+
+def get_workout_filter_metadata_use_case(
+    workout_session_repo: WorkoutSessionRepoDep,
+) -> GetWorkoutFilterMetadataUseCase:
+    return GetWorkoutFilterMetadataUseCase(
+        workout_session_repo=workout_session_repo,
+    )
+
+
+GetWorkoutFilterMetadataUseCaseDep = Annotated[
+    GetWorkoutFilterMetadataUseCase, Depends(get_workout_filter_metadata_use_case)
+]
+
+
+def get_workout_dashboard_use_case(
+    workout_session_repo: WorkoutSessionRepoDep,
+) -> GetWorkoutDashboardUseCase:
+    return GetWorkoutDashboardUseCase(
+        workout_session_repo=workout_session_repo,
+    )
+
+
+GetWorkoutDashboardUseCaseDep = Annotated[GetWorkoutDashboardUseCase, Depends(get_workout_dashboard_use_case)]
