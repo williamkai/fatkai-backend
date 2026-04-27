@@ -116,6 +116,7 @@ class ExerciseOption(AutoSchema):
     id: int = Field(..., description="動作 ID")
     name: str = Field(..., description="動作名稱")
     part: str | None = Field(default=None, description="訓練部位")
+    exercise_type: str | None = Field(default=None, description="動作類型 (槓鈴/啞鈴/機械...)")
 
 
 class WorkoutFilterMetadataResponse(AutoSchema):
