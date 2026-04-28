@@ -1,4 +1,5 @@
 """OAuth2DualBearer：Cookie 情境下換證訊號（無 access、有 refresh）。"""
+
 from __future__ import annotations
 
 import pytest

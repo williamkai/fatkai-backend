@@ -38,5 +38,15 @@ class UserProfile(Base, TimestampMixin):
     fat_ratio: Mapped[int] = mapped_column(
         Integer, default=30, server_default="30", nullable=False, comment="預設脂肪比例(%)"
     )
+    goal_type: Mapped[str] = mapped_column(
+        String(64),
+        default="maintain",  # Python 層新建物件用
+        server_default="maintain",  # DB 層現有資料 + 未來 INSERT 沒帶值時用
+        nullable=False,
+        comment="飲食目標 (cut/maintain/bulk)",
+    )
 
+    calorie_offset: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False, comment="熱量缺口預設值 (kcal，負=減重/正=增重)"
+    )
     user: Mapped[User] = relationship("User", back_populates="profile")

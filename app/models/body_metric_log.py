@@ -38,5 +38,18 @@ class BodyMetricLog(Base, TimestampMixin):
     )
     bmr: Mapped[float | None] = mapped_column(Float, nullable=True, comment="基礎代謝率快照 (kcal)")
     tdee: Mapped[float | None] = mapped_column(Float, nullable=True, comment="總熱量消耗快照 (kcal)")
+    calorie_offset: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False, comment="熱量缺口快照 (kcal，從 UserProfile 帶入可覆蓋)"
+    )
+    goal_type: Mapped[str] = mapped_column(
+        String(10),
+        default="maintain",
+        server_default="maintain",
+        nullable=False,
+        comment="飲食目標快照 (cut/maintain/bulk)",
+    )
+    target_calories: Mapped[float | None] = mapped_column(
+        Float, nullable=True, comment="目標熱量快照 (kcal) = max(tdee + calorie_offset, bmr)"
+    )
 
     user: Mapped[User] = relationship("User", back_populates="metric_logs")
