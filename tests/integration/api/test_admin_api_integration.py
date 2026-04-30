@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
+from app.core.constants import ModuleCode
 from app.core.factory import create_app
 from app.core.security import hash_password
 from app.database.base import Base
@@ -249,7 +250,7 @@ def test_admin_modules_and_module_access_http_flow() -> None:
             access_token = _login_as_admin(client)
             headers = _auth_headers(access_token)
 
-            module_code = "API_TEST_MODULE"
+            module_code = ModuleCode.EXERCISE_LIB
             module_id = _create_module_from_api(client, headers, code=module_code, name="API 測試模組")
             assert module_id
 
@@ -388,7 +389,7 @@ def test_admin_modules_crud_and_errors_http_flow() -> None:
             access_token = _login_as_admin(client)
             headers = _auth_headers(access_token)
 
-            module_code = f"API_TEST_MODULE_{uuid4().hex[:8]}"
+            module_code = ModuleCode.DIET_LOG
             create_payload = {"code": module_code, "name": "API 測試模組", "description": None}
 
             # create
@@ -470,8 +471,8 @@ def test_admin_modules_access_logs_keyword_and_status_filter_http_flow() -> None
             access_token = _login_as_admin(client)
             headers = _auth_headers(access_token)
 
-            module_code_active = f"API_TEST_MODULE_ACTIVE_{uuid4().hex[:8]}"
-            module_code_revoked = f"API_TEST_MODULE_REVOKED_{uuid4().hex[:8]}"
+            module_code_active = ModuleCode.NOTE
+            module_code_revoked = ModuleCode.FILES
 
             _create_module_from_api(
                 client,
@@ -556,9 +557,9 @@ def test_admin_user_modules_pending_rejected_transition_http_flow() -> None:
     email = f"{pending_username}@example.com"
     password = "password123"
 
-    pending_module_code = f"API_TEST_MODULE_PENDING_{uuid4().hex[:8]}"
-    rejected_module_code = f"API_TEST_MODULE_REJECTED_{uuid4().hex[:8]}"
-    active_module_code = f"API_TEST_MODULE_ACTIVE_{uuid4().hex[:8]}"
+    pending_module_code = ModuleCode.BODY_METRIC
+    rejected_module_code = ModuleCode.WORKOUT_LOG
+    active_module_code = ModuleCode.NOTE
 
     try:
         user_id = asyncio.run(
