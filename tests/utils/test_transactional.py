@@ -1,4 +1,4 @@
-# tests/utility/test_transactional.py
+# tests/utils/test_transactional.py
 from unittest.mock import AsyncMock
 
 import pytest
