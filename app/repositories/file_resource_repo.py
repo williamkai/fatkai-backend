@@ -21,27 +21,32 @@ class FileResourceRepository(BaseRepository[FileResource]):
         result = await self.db.execute(select(self.model).where(self.model.url.in_(urls)))
         return list(result.scalars().all())
 
-    async def get_all_by_user(self, user_id: int) -> list[FileResource]:
-        """取得使用者所有的檔案記錄。"""
-        result = await self.db.execute(
-            select(self.model).where(self.model.user_id == user_id).order_by(self.model.created_at.desc())
-        )
+    async def get_all(self, user_id: int | None = None) -> list[FileResource]:
+        """取得檔案記錄。user_id=None 時回傳全部（admin 用），否則只回傳該使用者的。"""
+        stmt = select(self.model).order_by(self.model.created_at.desc())
+        if user_id is not None:
+            stmt = stmt.where(self.model.user_id == user_id)
+        result = await self.db.execute(stmt)
         return list(result.scalars().all())
 
-    async def get_orphans_by_user(self, user_id: int) -> list[FileResource]:
-        """取得使用者所有未綁定（孤兒）的檔案記錄。"""
-        result = await self.db.execute(
+    async def get_orphans(self, user_id: int | None = None) -> list[FileResource]:
+        """取得孤兒（未綁定）檔案記錄。user_id=None 時回傳全部（admin 用）。"""
+        stmt = (
             select(self.model)
-            .where(self.model.user_id == user_id, self.model.resource_id == UNBOUND_RESOURCE_ID)
+            .where(self.model.resource_id == UNBOUND_RESOURCE_ID)
             .order_by(self.model.created_at.desc())
         )
+        if user_id is not None:
+            stmt = stmt.where(self.model.user_id == user_id)
+        result = await self.db.execute(stmt)
         return list(result.scalars().all())
 
-    async def get_by_id_and_user(self, file_id: int, user_id: int) -> FileResource | None:
-        """依 ID 與使用者 ID 查詢，確保只能操作自己的檔案。"""
-        result = await self.db.execute(
-            select(self.model).where(self.model.id == file_id, self.model.user_id == user_id)
-        )
+    async def get_by_id_and_user(self, file_id: int, user_id: int | None = None) -> FileResource | None:
+        """依 ID 查詢；user_id=None 時不限所有權（admin 用）。"""
+        stmt = select(self.model).where(self.model.id == file_id)
+        if user_id is not None:
+            stmt = stmt.where(self.model.user_id == user_id)
+        result = await self.db.execute(stmt)
         return result.scalars().first()
 
     async def delete_by_ids(self, ids: list[int]) -> int:

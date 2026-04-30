@@ -18,3 +18,10 @@ def require_module(module_code: ModuleCode) -> Callable:
         return current_user
 
     return _check
+
+
+async def require_admin(current_user: CurrentUser) -> CurrentUser:
+    """限制僅限管理員存取。"""
+    if not current_user.is_admin:
+        raise AccessDeniedError(message="此操作僅限管理員")
+    return current_user

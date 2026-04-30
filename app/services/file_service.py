@@ -89,14 +89,14 @@ class FileService:
         self._delete_files_from_disk(records)
         await self.file_resource_repo.delete_by_ids([r.id for r in records])
 
-    async def list_files(self, user_id: int) -> list[FileResourceRead]:
-        """列出使用者所有上傳的檔案，含綁定狀態。"""
-        records = await self.file_resource_repo.get_all_by_user(user_id)
+    async def list_files(self, user_id: int | None = None) -> list[FileResourceRead]:
+        """列出檔案。user_id=None 時列出所有用戶的檔案（admin 用）。"""
+        records = await self.file_resource_repo.get_all(user_id=user_id)
         return [FileResourceRead.model_validate(r) for r in records]
 
-    async def delete_file(self, file_id: int, user_id: int) -> bool:
-        """刪除單一檔案（磁碟 + DB），只能刪除自己的檔案。"""
-        record = await self.file_resource_repo.get_by_id_and_user(file_id, user_id)
+    async def delete_file(self, file_id: int, user_id: int | None = None) -> bool:
+        """刪除單一檔案（磁碟 + DB）。user_id=None 時不限所有權（admin 用）。"""
+        record = await self.file_resource_repo.get_by_id_and_user(file_id, user_id=user_id)
         if not record:
             raise NotFoundError(message="找不到該檔案，或無權限刪除")
         if record.resource_id != UNBOUND_RESOURCE_ID:
@@ -106,9 +106,9 @@ class FileService:
         await self.session.commit()
         return True
 
-    async def purge_orphans(self, user_id: int) -> int:
-        """刪除使用者所有孤兒檔案（未被任何資源綁定），回傳刪除數量。"""
-        orphans = await self.file_resource_repo.get_orphans_by_user(user_id)
+    async def purge_orphans(self, user_id: int | None = None) -> int:
+        """清除孤兒檔案。user_id=None 時清除所有用戶的孤兒（admin 用），回傳刪除數量。"""
+        orphans = await self.file_resource_repo.get_orphans(user_id=user_id)
         if not orphans:
             return 0
         self._delete_files_from_disk(orphans)
