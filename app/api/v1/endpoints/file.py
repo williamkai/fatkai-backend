@@ -7,7 +7,7 @@ from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import file_doc
 from app.core.constants import ModuleCode
 from app.schemas.base import ResponseSchema
-from app.schemas.file_schema import FileUploadInput, FileUploadResponse
+from app.schemas.file_schema import FileResourceRead, FileUploadInput, FileUploadResponse, PurgeOrphansResponse
 
 router = APIRouter()
 
@@ -27,6 +27,52 @@ async def upload_image(
 ) -> ResponseSchema[FileUploadResponse]:
     result = await service.upload_file(user_id=current_user.user_id, file=data.file, resource_type=data.resource_type)
     return ResponseSchema[FileUploadResponse](data=result)
+
+
+@router.get(
+    "/",
+    response_model=ResponseSchema[list[FileResourceRead]],
+    summary=file_doc.LIST_SUMMARY,
+    description=file_doc.LIST_DESC,
+    responses=file_doc.LIST_RESPONSES,
+)
+async def list_files(
+    service: FileServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[list[FileResourceRead]]:
+    files = await service.list_files(user_id=current_user.user_id)
+    return ResponseSchema[list[FileResourceRead]](data=files)
+
+
+@router.delete(
+    "/purge-orphans",
+    response_model=ResponseSchema[PurgeOrphansResponse],
+    summary=file_doc.PURGE_ORPHANS_SUMMARY,
+    description=file_doc.PURGE_ORPHANS_DESC,
+    responses=file_doc.PURGE_ORPHANS_RESPONSES,
+)
+async def purge_orphan_files(
+    service: FileServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[PurgeOrphansResponse]:
+    deleted_count = await service.purge_orphans(user_id=current_user.user_id)
+    return ResponseSchema[PurgeOrphansResponse](data=PurgeOrphansResponse(deleted_count=deleted_count))
+
+
+@router.delete(
+    "/{file_id}",
+    response_model=ResponseSchema[bool],
+    summary=file_doc.DELETE_SUMMARY,
+    description=file_doc.DELETE_DESC,
+    responses=file_doc.DELETE_RESPONSES,
+)
+async def delete_file(
+    file_id: int,
+    service: FileServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[bool]:
+    result = await service.delete_file(file_id=file_id, user_id=current_user.user_id)
+    return ResponseSchema[bool](data=result)
 
 
 @router.get(

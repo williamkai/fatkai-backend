@@ -9,9 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.constants import ALLOWED_IMAGE_TYPES, UNBOUND_RESOURCE_ID, ResourceType
-from app.core.exceptions.types import BusinessError, NotFoundError
+from app.core.exceptions.types import AccessDeniedError, BusinessError, NotFoundError
 from app.repositories import FileResourceRepository, UserRepository
-from app.schemas.file_schema import FileUploadResponse
+from app.schemas.file_schema import FileResourceRead, FileUploadResponse
 
 UPLOAD_DIR = settings.UPLOAD_DIR
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
@@ -68,6 +68,61 @@ class FileService:
         file_obj = await self.file_resource_repo.create(file_data)
         await self.session.commit()
         return FileUploadResponse.model_validate(file_obj)
+
+    async def bind_resources(self, user_id: int, urls: list[str], resource_type: str, resource_id: int) -> None:
+        """將上傳後暫存的圖片綁定到對應的資源。"""
+        if urls:
+            await self.file_resource_repo.bind_resources(
+                user_id=user_id, urls=urls, resource_type=resource_type, resource_id=resource_id
+            )
+
+    async def purge_files_by_urls(self, urls: list[str]) -> None:
+        """
+        刪除指定 URL 的圖片：從磁碟與 DB 一併清除。
+        由 NoteService 等在解除綁定時呼叫，不在此 commit（由呼叫方管理 transaction）。
+        """
+        if not urls:
+            return
+        records = await self.file_resource_repo.get_by_urls(urls)
+        if not records:
+            return
+        self._delete_files_from_disk(records)
+        await self.file_resource_repo.delete_by_ids([r.id for r in records])
+
+    async def list_files(self, user_id: int) -> list[FileResourceRead]:
+        """列出使用者所有上傳的檔案，含綁定狀態。"""
+        records = await self.file_resource_repo.get_all_by_user(user_id)
+        return [FileResourceRead.model_validate(r) for r in records]
+
+    async def delete_file(self, file_id: int, user_id: int) -> bool:
+        """刪除單一檔案（磁碟 + DB），只能刪除自己的檔案。"""
+        record = await self.file_resource_repo.get_by_id_and_user(file_id, user_id)
+        if not record:
+            raise NotFoundError(message="找不到該檔案，或無權限刪除")
+        if record.resource_id != UNBOUND_RESOURCE_ID:
+            raise AccessDeniedError(message="此檔案仍被使用中，請先從內容中移除後再刪除")
+        self._delete_files_from_disk([record])
+        await self.file_resource_repo.delete_by_ids([record.id])
+        await self.session.commit()
+        return True
+
+    async def purge_orphans(self, user_id: int) -> int:
+        """刪除使用者所有孤兒檔案（未被任何資源綁定），回傳刪除數量。"""
+        orphans = await self.file_resource_repo.get_orphans_by_user(user_id)
+        if not orphans:
+            return 0
+        self._delete_files_from_disk(orphans)
+        count = await self.file_resource_repo.delete_by_ids([r.id for r in orphans])
+        await self.session.commit()
+        return count
+
+    def _delete_files_from_disk(self, records: list) -> None:
+        """從磁碟刪除實體檔案，忽略不存在的檔案。"""
+        for record in records:
+            filename = record.url.rsplit("/", 1)[-1]
+            file_path = UPLOAD_DIR / filename
+            if file_path.exists():
+                file_path.unlink(missing_ok=True)
 
     def get_local_file_path(self, filename: str) -> Path:
         """取得本地實體檔案路徑 (供下載/讀取 API 使用)"""

@@ -1,7 +1,7 @@
 # app/repositories/file_resource_repo.py
 from typing import cast
 
-from sqlalchemy import update
+from sqlalchemy import delete, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,6 +13,43 @@ from app.repositories.base import BaseRepository
 class FileResourceRepository(BaseRepository[FileResource]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=FileResource, db=db)
+
+    async def get_by_urls(self, urls: list[str]) -> list[FileResource]:
+        """依 URL 清單查詢檔案記錄。"""
+        if not urls:
+            return []
+        result = await self.db.execute(select(self.model).where(self.model.url.in_(urls)))
+        return list(result.scalars().all())
+
+    async def get_all_by_user(self, user_id: int) -> list[FileResource]:
+        """取得使用者所有的檔案記錄。"""
+        result = await self.db.execute(
+            select(self.model).where(self.model.user_id == user_id).order_by(self.model.created_at.desc())
+        )
+        return list(result.scalars().all())
+
+    async def get_orphans_by_user(self, user_id: int) -> list[FileResource]:
+        """取得使用者所有未綁定（孤兒）的檔案記錄。"""
+        result = await self.db.execute(
+            select(self.model)
+            .where(self.model.user_id == user_id, self.model.resource_id == UNBOUND_RESOURCE_ID)
+            .order_by(self.model.created_at.desc())
+        )
+        return list(result.scalars().all())
+
+    async def get_by_id_and_user(self, file_id: int, user_id: int) -> FileResource | None:
+        """依 ID 與使用者 ID 查詢，確保只能操作自己的檔案。"""
+        result = await self.db.execute(
+            select(self.model).where(self.model.id == file_id, self.model.user_id == user_id)
+        )
+        return result.scalars().first()
+
+    async def delete_by_ids(self, ids: list[int]) -> int:
+        """依 ID 清單刪除檔案記錄，回傳刪除筆數。"""
+        if not ids:
+            return 0
+        result = await self.db.execute(delete(self.model).where(self.model.id.in_(ids)))
+        return cast(CursorResult, result).rowcount
 
     async def bind_resources(self, user_id: int, urls: list[str], resource_type: str, resource_id: int) -> int:
         """

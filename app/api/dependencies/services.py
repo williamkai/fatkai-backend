@@ -249,9 +249,9 @@ def get_note_service(
     session: DBSessionDep,
     note_repo: NoteRepoDep,
     user_repo: UserRepoDep,
-    file_resource_repo: FileResourceRepoDep,
+    file_service: FileServiceDep,
 ) -> NoteService:
-    return NoteService(session=session, note_repo=note_repo, user_repo=user_repo, file_resource_repo=file_resource_repo)
+    return NoteService(session=session, note_repo=note_repo, user_repo=user_repo, file_service=file_service)
 
 
 NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]

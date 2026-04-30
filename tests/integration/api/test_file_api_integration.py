@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import shutil
 
 import pytest
 from fastapi.testclient import TestClient
@@ -22,6 +23,13 @@ _MINIMAL_PNG = (
     b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
     b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
 )
+
+
+def _cleanup_uploads() -> None:
+    """刪除測試產生的上傳目錄，避免殘留檔案。"""
+    upload_dir = settings.UPLOAD_DIR
+    if upload_dir.exists() and upload_dir.name != "uploads":
+        shutil.rmtree(upload_dir, ignore_errors=True)
 
 
 def test_file_upload_requires_module_403() -> None:
@@ -55,6 +63,7 @@ def test_file_upload_requires_module_403() -> None:
             assert resp.status_code == 403
     finally:
         asyncio.run(drop_schema())
+        _cleanup_uploads()
 
 
 def test_file_upload_happy_path() -> None:
@@ -93,3 +102,4 @@ def test_file_upload_happy_path() -> None:
             assert "url" in body["data"]
     finally:
         asyncio.run(drop_schema())
+        _cleanup_uploads()

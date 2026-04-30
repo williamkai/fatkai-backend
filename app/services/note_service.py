@@ -6,9 +6,10 @@ from app.core.config import settings
 from app.core.constants import ResourceType
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
 from app.core.security import TokenUser
-from app.repositories import FileResourceRepository, NoteRepository, UserRepository
+from app.repositories import NoteRepository, UserRepository
 from app.schemas.base import PageData
 from app.schemas.note_schema import NoteCreate, NoteRead, NoteSearchParams, NoteUpdate
+from app.services.file_service import FileService
 
 
 class NoteService:
@@ -16,12 +17,12 @@ class NoteService:
         self,
         session: AsyncSession,
         note_repo: NoteRepository,
-        file_resource_repo: FileResourceRepository,
+        file_service: FileService,
         user_repo: UserRepository,
     ) -> None:
         self.session = session
         self.note_repo = note_repo
-        self.file_resource_repo = file_resource_repo
+        self.file_service = file_service
         self.user_repo = user_repo
 
     def _extract_image_urls(self, content: str) -> list[str]:
@@ -38,7 +39,7 @@ class NoteService:
 
         urls = self._extract_image_urls(note.content)
         if urls:
-            await self.file_resource_repo.bind_resources(
+            await self.file_service.bind_resources(
                 user_id=user_id,
                 urls=urls,
                 resource_type=ResourceType.NOTE.value,
@@ -90,15 +91,11 @@ class NoteService:
 
             removed_urls = old_urls - new_urls
             if removed_urls:
-                await self.file_resource_repo.unbind_resources(
-                    urls=list(removed_urls),
-                    resource_type=ResourceType.NOTE.value,
-                    resource_id=updated_note.id,
-                )
+                await self.file_service.purge_files_by_urls(list(removed_urls))
 
             added_urls = new_urls - old_urls
             if added_urls:
-                await self.file_resource_repo.bind_resources(
+                await self.file_service.bind_resources(
                     user_id=current_user.user_id,
                     urls=list(added_urls),
                     resource_type=ResourceType.NOTE.value,
@@ -117,11 +114,7 @@ class NoteService:
 
         urls = self._extract_image_urls(note.content or "")
         if urls:
-            await self.file_resource_repo.unbind_resources(
-                urls=urls,
-                resource_type=ResourceType.NOTE.value,
-                resource_id=note.id,
-            )
+            await self.file_service.purge_files_by_urls(urls)
 
         await self.note_repo.delete(note.id)
         await self.session.commit()
