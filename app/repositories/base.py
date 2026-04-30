@@ -103,7 +103,7 @@ class BaseRepository[ModelType: Base]:
             stmt = stmt.offset((page - 1) * per_page).limit(per_page)
 
         result = await self.db.execute(stmt)
-        items = result.mappings().all() if as_mapping else result.scalars().all()
+        items = result.mappings().all() if as_mapping else result.scalars().unique().all()
         total_pages = ceil(total / per_page) if per_page > 0 else 0
 
         return {"items": items, "total": total, "page": page, "per_page": per_page, "total_pages": total_pages}

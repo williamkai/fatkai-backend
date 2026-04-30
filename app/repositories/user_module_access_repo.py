@@ -63,5 +63,5 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
         stmt = stmt.order_by(
             desc(self.model.status == ModuleAccessStatus.PENDING),
             desc(self.model.updated_at),
-        ).distinct()
+        )
         return await self._paginate(stmt, page, per_page)

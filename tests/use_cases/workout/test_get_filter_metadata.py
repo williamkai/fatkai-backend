@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.repositories import WorkoutSessionRepository
-from app.schemas.workout_schema import ExerciseOption
 from app.use_cases.workout.get_filter_metadata import GetWorkoutFilterMetadataUseCase
 
 

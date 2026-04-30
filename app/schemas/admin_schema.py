@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from app.core.constants import ModuleAccessStatus, ModuleCode
+from app.core.constants import ModuleAccessStatus
 from app.schemas.base import AutoSchema
 
 
@@ -65,7 +65,7 @@ class UserReadAdmin(AutoSchema):
 class SystemModuleCreate(AutoSchema):
     """[建立請求] 新增系統模組"""
 
-    code: ModuleCode = Field(..., description="系統模組唯一代碼 (建議使用小寫英文及底線)", examples=["diet_log"])
+    code: str = Field(..., description="系統模組唯一代碼 (建議使用大寫英文及底線)", examples=["FOOD_LIB"])
     name: str = Field(..., description="模組顯示名稱", examples=["飲食紀錄"])
     description: str | None = Field(None, description="功能說明")
 
@@ -102,14 +102,14 @@ class ModuleAccessReview(AutoSchema):
 class ModuleAccessInput(AutoSchema):
     """管理員開通或撤銷使用者的模組"""
 
-    module_code: ModuleCode = Field(..., description="要開通或撤銷的模組代碼 (如: diet)", examples=["diet"])
+    module_code: str = Field(..., description="要開通或撤銷的模組代碼 (如: FOOD_LIB)", examples=["FOOD_LIB"])
 
 
 class ModuleAccessSearchParams(AutoSchema):
     """[搜尋參數封裝] 身體數據紀錄列表搜尋"""
 
     keyword: str | None = Field(None, description="搜尋使用者 Email 或 Username")
-    module_code: ModuleCode | None = Field(None, description="過濾模組代碼 (如: DIET_LOG)")
+    module_code: str | None = Field(None, description="過濾模組代碼 (如: DIET_LOG)")
     status: ModuleAccessStatus | None = Field(None, description="過濾狀態 (active, pending, rejected, revoked)")
     page: int = Field(default=1, ge=1, title="頁碼")
     per_page: int = Field(default=20, ge=1, le=100, title="每頁筆數")

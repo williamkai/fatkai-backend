@@ -14,9 +14,6 @@ from app.database.postgres import AsyncSessionLocal, engine
 from app.models import SystemModule, UserModuleAccess
 from app.repositories.user_repo import UserRepository
 from app.repositories.user_role_repo import UserRoleRepository
-from app.services import (
-    TokenService,
-)
 
 
 def _auth_headers(access_token: str) -> dict[str, str]:
@@ -174,9 +171,8 @@ def _login_as_admin(client: TestClient) -> str:
 
 
 def _override_email_sender_if_needed(app) -> None:
-    # 管理端不需要寄信，但為了避免 lifespan 或其他端點意外觸發外部寄信依賴
-    # 仍保持依賴可控。
-    app.dependency_overrides[TokenService] = lambda: None
+    # 管理端流程不觸發寄信，無需 override
+    pass
 
 
 def _create_module_from_api(client: TestClient, auth_headers: dict[str, str], *, code: str, name: str) -> int:
@@ -351,6 +347,8 @@ def test_admin_users_list_and_update_status_http_flow() -> None:
                 params={"page": 1, "per_page": 20},
             )
             assert unauthorized_resp.status_code == 403
+            # Clear user cookies so admin_headers bearer token takes precedence
+            client.cookies.clear()
 
             # list
             list_resp = client.get(
