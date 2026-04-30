@@ -186,3 +186,28 @@ async def test_upload_file_given_ok_will_write_create_commit(
     mock_db.commit.assert_awaited_once()
     assert result.id == 42
     assert result.filename == "orig.jpg"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_upload_file_given_oversized_file_will_raise_business_error(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """upload_file：檔案超過 10MB 限制時應拋 BusinessError，且不寫入檔案或 DB。"""
+    from app.services.file_service import MAX_FILE_SIZE
+
+    monkeypatch.setattr("app.services.file_service.UPLOAD_DIR", tmp_path)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    svc = FileService(mock_db, file_repo, AsyncMock(spec=UserRepository))
+
+    up = AsyncMock(spec=UploadFile)
+    up.content_type = "image/jpeg"
+    up.filename = "big.jpg"
+    up.read = AsyncMock(return_value=b"x" * (MAX_FILE_SIZE + 1))
+
+    with pytest.raises(BusinessError, match="檔案大小超過限制"):
+        await svc.upload_file(1, up, "note")
+
+    file_repo.create.assert_not_called()

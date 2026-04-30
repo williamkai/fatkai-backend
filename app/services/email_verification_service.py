@@ -8,7 +8,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions.types import AuthenticationError, BusinessError, ConflictError, NotFoundError
+from app.core.exceptions.types import AuthenticationError, BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.core.security import hash_password
 from app.repositories import UserRepository, UserRoleRepository
 from app.schemas.user_schema import UserCreate
@@ -114,13 +114,15 @@ class EmailVerificationService:
         if not role:
             raise NotFoundError(message="系統錯誤：找不到預設角色")
 
-        await self.user_repo.create(
+        new_user = await self.user_repo.create(
             {
                 **data,
                 "role_id": role.id,
                 "is_active": True,
             }
         )
+        if not new_user:
+            raise DatabaseError(message="建立帳號失敗")
 
         await self._delete_pending(token, data["email"])
         await self.session.commit()

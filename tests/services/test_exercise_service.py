@@ -317,3 +317,18 @@ async def test_delete_exercise_given_admin_can_delete_others(mock_db: AsyncMock)
 
     assert ok is True
     exercise_repo.delete.assert_awaited_once_with(13)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_exercise_given_repo_returns_none_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """update_exercise：repo.update() 回傳 None（並行軟刪除競態）時應拋 NotFoundError。"""
+    ex = _exercise_row(id=7, creator_id=1)
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_id = AsyncMock(return_value=ex)
+    exercise_repo.update = AsyncMock(return_value=None)  # 模擬競態：更新後查不到
+    svc = _svc(mock_db, exercise_repo)
+
+    data = ExerciseUpdate.model_validate({"name": "新名稱"})
+    with pytest.raises(NotFoundError, match="找不到該動作"):
+        await svc.update_exercise(7, _token(1), data)

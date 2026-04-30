@@ -340,7 +340,7 @@ async def test_delete_note_given_forbidden_will_raise_access_denied(mock_db: Asy
     note_repo.get_by_id = AsyncMock(return_value=note)
     svc = _svc(mock_db, note_repo)
 
-    with pytest.raises(AccessDeniedError, match="無權查看"):
+    with pytest.raises(AccessDeniedError, match="無權刪除"):
         await svc.delete_note(12, _token(1))
 
 
