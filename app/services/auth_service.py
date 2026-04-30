@@ -4,10 +4,12 @@ from __future__ import annotations
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.exceptions.types import AuthenticationError, TokenExpiredError
 from app.core.security import TokenUser, verify_password
+from app.models.user import User
 from app.repositories import UserRepository
-from app.schemas.auth_schema import LoginRequest, RefreshTokenInput, Token, UserInfo
+from app.schemas.auth_schema import LoginRequest, Token, UserInfo
 from app.services.token_service import TokenService
 
 # Redis key
@@ -55,11 +57,16 @@ class AuthService:
             active_modules=payload.get("modules", []),
         )
 
-    async def refresh_token(self, data: RefreshTokenInput) -> Token:
+    async def logout(self, user_uuid: str) -> None:
+        """將 user_uuid 加入 Redis 黑名單，使所有現有 token 立即失效"""
+        ttl = settings.JWT.access_token_expire_minutes * 60
+        await self.redis.setex(f"{_BLACKLIST_PREFIX}{user_uuid}", ttl, "1")
+
+    async def refresh_token(self, refresh_token: str) -> Token:
         """
         換證：從 DB 重查最新權限，清除黑名單，簽發新 token
         """
-        payload = self.token_service.decode_refresh_token(data.refresh_token)
+        payload = self.token_service.decode_refresh_token(refresh_token)
         user_uuid: str = payload["sub"]
 
         user = await self.user_repo.get_by_uuid(record_uuid=user_uuid)
@@ -73,7 +80,7 @@ class AuthService:
 
         return self._build_token(user)
 
-    def _build_token(self, user) -> Token:
+    def _build_token(self, user: User) -> Token:
         """
         統一的 token 簽發邏輯，login 跟 refresh_token 都用這個
         """

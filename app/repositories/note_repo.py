@@ -37,11 +37,4 @@ class NoteRepository(BaseRepository[Note]):
             stmt = stmt.where(self.model.tags.op("@>")(cast([tag], JSONB)))
 
         stmt = stmt.order_by(desc(self.model.updated_at))
-        raw_pagination = await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
-        return PaginationResult[Note](
-            items=raw_pagination["items"],
-            total=raw_pagination["total"],
-            page=raw_pagination["page"],
-            per_page=raw_pagination["per_page"],
-            total_pages=raw_pagination["total_pages"],
-        )
+        return await self._paginate(stmt, page=page, per_page=per_page)

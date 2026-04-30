@@ -36,7 +36,7 @@ class ExerciseService:
         page_exercise_data = await self.exercise_repo.search_exercises(
             user_id=user_id,
             keyword=params.keyword,
-            scope=params.scope.value,
+            scope=params.scope,
             page=params.page,
             per_page=params.per_page,
             sort_by=params.sort_by,
@@ -87,6 +87,8 @@ class ExerciseService:
 
         actual_updates["last_editor_id"] = current_user.user_id
         updated_exercise = await self.exercise_repo.update(exercise_id, actual_updates)
+        if not updated_exercise:
+            raise NotFoundError(message="找不到該動作項目")
         await self.session.commit()
         return ExerciseRead.model_validate(updated_exercise)
 

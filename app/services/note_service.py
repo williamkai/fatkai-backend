@@ -113,7 +113,7 @@ class NoteService:
         if not note:
             raise NotFoundError(message="找不到該筆記")
         if note.user_id != current_user.user_id and not current_user.is_admin:
-            raise AccessDeniedError(message="無權查看此筆記")
+            raise AccessDeniedError(message="無權刪除此筆記")
 
         urls = self._extract_image_urls(note.content or "")
         if urls:

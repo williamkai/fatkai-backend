@@ -7,6 +7,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import exceptions as exc
+from app.core.types import PaginationResult
 from app.database.base import Base, SoftDeleteMixin
 from app.database.postgres import save_to_db
 
@@ -106,3 +107,14 @@ class BaseRepository[ModelType: Base]:
         total_pages = ceil(total / per_page) if per_page > 0 else 0
 
         return {"items": items, "total": total, "page": page, "per_page": per_page, "total_pages": total_pages}
+
+    async def _paginate(self, stmt: Select, page: int = 1, per_page: int = 20) -> PaginationResult[ModelType]:
+        """將 get_with_pagination_query 結果包裝為 PaginationResult，消除各 Repo 的重複樣板。"""
+        raw = await self.get_with_pagination_query(stmt, page, per_page)
+        return PaginationResult[ModelType](
+            items=raw["items"],
+            total=raw["total"],
+            page=raw["page"],
+            per_page=raw["per_page"],
+            total_pages=raw["total_pages"],
+        )

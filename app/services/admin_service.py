@@ -1,6 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import ModuleAccessStatus, RoleName
+from app.core.constants import ModuleAccessStatus, Permission, RoleName
 from app.core.exceptions.types import BusinessError, ConflictError, NotFoundError
 from app.repositories import SystemModuleRepository, UserModuleAccessRepository, UserRepository, UserRoleRepository
 from app.schemas.admin_schema import (
@@ -102,8 +102,8 @@ class AdminService:
         user = await self.user_repo.get_by_id(user_id)
         if not user:
             raise NotFoundError(message="使用者不存在")
-        user_moeule_access = await self.user_module_access_repo.get_records_by_user_id(user_id)
-        return [UserModuleAccessRead.model_validate(module) for module in user_moeule_access]
+        user_module_access = await self.user_module_access_repo.get_records_by_user_id(user_id)
+        return [UserModuleAccessRead.model_validate(module) for module in user_module_access]
 
     async def grant_module_access(self, user_id: int, obj_in: ModuleAccessInput) -> UserModuleAccessRead:
         module = await self.system_module_repo.get_by_code(obj_in.module_code)
@@ -171,7 +171,7 @@ class AdminService:
     # =========================
     async def get_all_roles(self) -> list[UserRoleRead]:
         all_user_role = await self.role_repo.get_all()
-        return [UserRoleRead.model_validate(UserRole) for UserRole in all_user_role]
+        return [UserRoleRead.model_validate(role) for role in all_user_role]
 
     async def create_role(self, obj_in: UserRoleCreate) -> UserRoleRead:
         if await self.role_repo.get_by_name(obj_in.name):
@@ -186,7 +186,7 @@ class AdminService:
             raise NotFoundError(message="角色不存在")
 
         # 使用 Enum 取代魔法字串 "admin" 和 "all"
-        if role.name == RoleName.ADMIN and obj_in.permissions is not None and "all" not in obj_in.permissions:
+        if role.name == RoleName.ADMIN and obj_in.permissions is not None and Permission.ALL not in obj_in.permissions:
             raise BusinessError(message="無法移除超級管理員的權限")
         user_role = await self.role_repo.update(role_id, obj_in.model_dump(exclude_unset=True))
         await self.session.commit()

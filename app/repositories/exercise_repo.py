@@ -3,6 +3,7 @@ from typing import Any, Literal
 from sqlalchemy import Select, and_, asc, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.constants import SearchScope
 from app.core.types import PaginationResult
 from app.models import Exercise, WorkoutSet
 from app.repositories.base import BaseRepository
@@ -43,7 +44,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         self,
         user_id: int,
         keyword: str | None = None,
-        scope: str = "all",
+        scope: SearchScope = SearchScope.ALL,
         page: int = 1,
         per_page: int = 20,
         sort_by: str = "updated_at",
@@ -52,9 +53,9 @@ class ExerciseRepository(BaseRepository[Exercise]):
 
         stmt = select(self.model).where(self.model.deleted_at.is_(None))
 
-        if scope == "mine":
+        if scope == SearchScope.MINE:
             stmt = self._filter_mine_scope(stmt, user_id)
-        elif scope == "smart":
+        elif scope == SearchScope.SMART:
             stmt = self._filter_smart_scope(stmt, user_id)
         else:
             stmt = self._filter_all_scope(stmt, user_id)
@@ -79,14 +80,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
 
         if sort_by != "updated_at":
             stmt = stmt.order_by(desc(self.model.updated_at))
-        raw_pagination = await self.get_with_pagination_query(stmt, page, per_page)
-        return PaginationResult[Exercise](
-            items=raw_pagination["items"],
-            total=raw_pagination["total"],
-            page=raw_pagination["page"],
-            per_page=raw_pagination["per_page"],
-            total_pages=raw_pagination["total_pages"],
-        )
+        return await self._paginate(stmt, page, per_page)
 
     async def is_exercise_exists(self, name: str, part: str | None, user_id: int) -> bool:
         stmt = select(self.model.id).where(

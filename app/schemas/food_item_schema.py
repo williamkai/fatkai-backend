@@ -6,6 +6,17 @@ from app.core.constants import SearchScope
 from app.schemas.base import AutoSchema
 
 
+class _NutrientSanitizeMixin(AutoSchema):
+    """核心營養素欄位的共用驗證邏輯 (null / 空字串 → 0.0)"""
+
+    @field_validator("calories", "protein", "fat", "carbohydrates", mode="before", check_fields=False)
+    @classmethod
+    def sanitize_null_to_zero(cls, v: Any) -> float:
+        if v is None or v == "":
+            return 0.0
+        return v
+
+
 class FoodSearchParams(AutoSchema):
     """[搜尋參數封裝] 食物資料庫搜尋"""
 
@@ -22,7 +33,7 @@ class FoodSearchParams(AutoSchema):
     order: Literal["asc", "desc"] = Field(default="desc", description="排序方向")
 
 
-class FoodCreate(AutoSchema):
+class FoodCreate(_NutrientSanitizeMixin):
     """[建立請求] 新增食物資料"""
 
     name: str = Field(..., min_length=1, max_length=100, description="食物名稱", examples=["大燕麥片"])
@@ -41,15 +52,8 @@ class FoodCreate(AutoSchema):
     saturated_fat: float | None = Field(None, ge=0, description="飽和脂肪 (g)")
     trans_fat: float | None = Field(None, ge=0, description="反式脂肪 (g)")
 
-    @field_validator("calories", "protein", "fat", "carbohydrates", mode="before")
-    @classmethod
-    def sanitize_null_to_zero(cls, v: Any) -> float:
-        if v is None or v == "":
-            return 0.0
-        return v
 
-
-class FoodUpdate(AutoSchema):
+class FoodUpdate(_NutrientSanitizeMixin):
     """[更新請求] 修改食物資料 (全選填)"""
 
     name: str | None = Field(None, max_length=100, description="食物名稱")
@@ -67,13 +71,6 @@ class FoodUpdate(AutoSchema):
     fiber: float | None = Field(None, ge=0, description="膳食纖維 (g)")
     saturated_fat: float | None = Field(None, ge=0, description="飽和脂肪 (g)")
     trans_fat: float | None = Field(None, ge=0, description="反式脂肪 (g)")
-
-    @field_validator("calories", "protein", "fat", "carbohydrates", mode="before")
-    @classmethod
-    def sanitize_null_to_zero(cls, v: Any) -> float:
-        if v is None or v == "":
-            return 0.0
-        return v
 
 
 class FoodRead(AutoSchema):

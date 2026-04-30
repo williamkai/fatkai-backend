@@ -18,7 +18,7 @@ router = APIRouter(dependencies=[Depends(require_module(ModuleCode.FOOD_LIB))])
     description=food_item_doc.SEARCH_DESC,
     responses=food_item_doc.SEARCH_RESPONSES,
 )
-async def search_foods(  # noqa: PLR0913
+async def search_foods(
     service: FoodItemServiceDep, current_user: CurrentUser, params: FoodSearchParams = Depends()
 ) -> PageResponseSchema[FoodRead]:
     result = await service.search_foods(user_id=current_user.user_id, params=params)

@@ -28,7 +28,7 @@ class WorkoutSession(Base, TimestampMixin):
     )
     end_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, comment="結束時間")
 
-    user: Mapped[User] = relationship("User")
+    user: Mapped[User] = relationship("User", lazy="joined")
     sets: Mapped[list[WorkoutSet]] = relationship(
         "WorkoutSet",
         back_populates="session",

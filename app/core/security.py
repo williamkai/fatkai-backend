@@ -1,21 +1,21 @@
-from dataclasses import dataclass, field
-
 import bcrypt
+from pydantic import BaseModel
 
 from app.core.constants import RoleName
 
 
-@dataclass
-class TokenUser:
+class TokenUser(BaseModel):
     """
     從 JWT 解析出來的輕量使用者物件。
     取代 ORM User，避免每次請求都查 DB。
     """
 
+    model_config = {"frozen": True}
+
     user_id: int
     user_uuid: str
     role_name: str
-    active_modules: list[str] = field(default_factory=list)
+    active_modules: list[str] = []
 
     @property
     def is_admin(self) -> bool:

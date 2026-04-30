@@ -8,12 +8,13 @@ from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.constants import ALLOWED_IMAGE_TYPES, UNBOUND_RESOURCE_ID
+from app.core.constants import ALLOWED_IMAGE_TYPES, UNBOUND_RESOURCE_ID, ResourceType
 from app.core.exceptions.types import BusinessError, NotFoundError
 from app.repositories import FileResourceRepository, UserRepository
 from app.schemas.file_schema import FileUploadResponse
 
 UPLOAD_DIR = settings.UPLOAD_DIR
+MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 
 
 def _ensure_upload_dir() -> None:
@@ -29,7 +30,7 @@ class FileService:
         self.file_resource_repo = file_resource_repo
         self.user_repo = user_repo
 
-    async def upload_file(self, user_id: int, file: UploadFile, resource_type: str) -> FileUploadResponse:
+    async def upload_file(self, user_id: int, file: UploadFile, resource_type: ResourceType) -> FileUploadResponse:
         """處理檔案上傳並寫入資料庫"""
         _ensure_upload_dir()
 
@@ -40,11 +41,13 @@ class FileService:
         if not file.filename:
             raise BusinessError(message="無效的檔案，缺少檔案名稱")
 
+        content = await file.read()
+        if len(content) > MAX_FILE_SIZE:
+            raise BusinessError(message=f"檔案大小超過限制（最大 {MAX_FILE_SIZE // 1024 // 1024} MB）")
+
         ext = os.path.splitext(file.filename)[1]
         unique_filename = f"{uuid.uuid4().hex}{ext}"
         file_path = UPLOAD_DIR / unique_filename
-
-        content = await file.read()
 
         async def _write() -> None:
             async with await anyio.open_file(file_path, "wb") as f:

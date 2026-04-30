@@ -42,7 +42,7 @@ class DietLogService:
 
         return food
 
-    def _calculate_nutrients(self, serving_count: float, food: FoodItem) -> dict:
+    def _calculate_nutrients(self, serving_count: float, food: FoodItem) -> dict[str, float]:
         """[內部工具] 根據份數計算總營養素"""
         return {
             "logged_calories": food.calories * serving_count,
@@ -146,9 +146,9 @@ class DietLogService:
                         "logged_sodium": log.logged_sodium * ratio,
                     }
                 )
-        updata = await self.diet_log_repo.update(log_id, update_data)
+        updated = await self.diet_log_repo.update(log_id, update_data)
         await self.session.commit()
-        return DietLogRead.model_validate(updata)
+        return DietLogRead.model_validate(updated)
 
     async def delete_log(self, log_id: int, current_user: TokenUser) -> bool:
         log = await self.diet_log_repo.get_by_id(log_id)

@@ -31,8 +31,6 @@ class UserService:
 
     async def get_me(self, user_id: int) -> UserRead:
         user = await self.user_repo.get_full_by_id(user_id)
-        if not user:
-            raise NotFoundError(message="使用者不存在")
         return UserRead.model_validate(user)
 
     async def update_me(self, user_id: int, obj_in: UserProfileUpdate) -> UserRead:
@@ -71,7 +69,7 @@ class UserService:
                 return ModuleApplyResult(status=ModuleAccessStatus.ACTIVE, detail="您已擁有此權限，無需重複申請")
             if existing.status == ModuleAccessStatus.PENDING:
                 return ModuleApplyResult(status=ModuleAccessStatus.PENDING, detail="申請審核中，請耐心等候")
-            if existing.status == ModuleAccessStatus.REJECTED:
+            if existing.status in {ModuleAccessStatus.REJECTED, ModuleAccessStatus.REVOKED}:
                 await self.user_module_access_repo.update(
                     existing.id,
                     {"status": ModuleAccessStatus.PENDING, "admin_note": None},

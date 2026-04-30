@@ -30,7 +30,7 @@ class GetWorkoutFilterMetadataUseCase:
                 )
 
         return WorkoutFilterMetadataResponse(
-            session_titles=sorted(list(titles)),
-            exercise_parts=sorted(list(parts)),
-            exercises=sorted(list(exercises_map.values()), key=lambda x: x.id),
+            session_titles=sorted(titles),
+            exercise_parts=sorted(parts),
+            exercises=sorted(exercises_map.values(), key=lambda x: x.id),
         )

@@ -6,6 +6,7 @@ from app.api.dependencies import (
     ResendVerificationRateLimitDep,
     TurnstileServiceDep,
 )
+from app.api.dependencies.auth import CurrentUser
 from app.api.dependencies.services import AuthServiceDep
 from app.api.v1.docs import auth_doc
 from app.core.config import settings
@@ -89,8 +90,7 @@ async def refresh_token(
         raise AuthenticationError(message="缺少 refresh_token")
 
     # 組裝成 Service 層預期的 Schema
-    input_data = RefreshTokenInput(refresh_token=token_str)
-    token_data = await service.refresh_token(input_data)
+    token_data = await service.refresh_token(token_str)
 
     # 更新 Cookie
     _set_auth_cookies(response, token_data.access_token, token_data.refresh_token)
@@ -101,9 +101,12 @@ async def refresh_token(
     "/logout",
     response_model=ResponseSchema[dict[str, str]],
     summary="使用者登出",
-    description="清除前端的 Access Token 與 Refresh Token Cookie",
+    description="清除前端的 Access Token 與 Refresh Token Cookie，並將 token 加入黑名單使其立即失效",
 )
-async def logout(response: Response) -> ResponseSchema[dict[str, str]]:
+async def logout(
+    response: Response, service: AuthServiceDep, current_user: CurrentUser
+) -> ResponseSchema[dict[str, str]]:
+    await service.logout(current_user.user_uuid)
     response.delete_cookie("access_token", httponly=True, samesite="lax")
     response.delete_cookie("refresh_token", httponly=True, samesite="lax")
     return ResponseSchema[dict[str, str]](data={"message": "已成功登出並清除 Cookie"})

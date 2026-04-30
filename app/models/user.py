@@ -59,8 +59,8 @@ class User(Base, TimestampMixin):
         return self.profile.nickname if self.profile else None
 
     @property
-    def role_name(self) -> str | RoleName:
-        return self.role.name if self.role else RoleName.USER.value
+    def role_name(self) -> RoleName:
+        return RoleName(self.role.name) if self.role else RoleName.USER
 
     @property
     def is_admin(self) -> bool:

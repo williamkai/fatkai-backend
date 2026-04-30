@@ -81,14 +81,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
             stmt = stmt.where(or_(self.model.title.ilike(pattern), self.model.note.ilike(pattern)))
 
         stmt = stmt.order_by(desc(self.model.start_time))
-        raw_pagination = await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
-        return PaginationResult[WorkoutSession](
-            items=raw_pagination["items"],
-            total=raw_pagination["total"],
-            page=raw_pagination["page"],
-            per_page=raw_pagination["per_page"],
-            total_pages=raw_pagination["total_pages"],
-        )
+        return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def get_dashboard_flat_data(  # noqa: PLR0913
         self,

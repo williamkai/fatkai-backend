@@ -30,14 +30,7 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
             stmt = stmt.where(self.model.record_date <= end_date)
 
         stmt = stmt.order_by(desc(self.model.record_date))
-        raw_pagination = await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
-        return PaginationResult[BodyMetricLog](
-            items=raw_pagination["items"],
-            total=raw_pagination["total"],
-            page=raw_pagination["page"],
-            per_page=raw_pagination["per_page"],
-            total_pages=raw_pagination["total_pages"],
-        )
+        return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def get_latest_log(self, user_id: int, before_date: date | None = None) -> BodyMetricLog | None:
         """

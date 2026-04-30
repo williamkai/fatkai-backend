@@ -1,4 +1,7 @@
 from collections import defaultdict
+from collections.abc import Sequence
+
+from sqlalchemy.engine import Row
 
 from app.repositories import WorkoutSessionRepository
 from app.schemas.workout_schema import (
@@ -10,13 +13,15 @@ from app.schemas.workout_schema import (
     WorkoutSetDetail,
 )
 
+# Row 型別是 SQLAlchemy Row，用 Any 表示避免過度 import
+_GroupedData = defaultdict[str, defaultdict[int, dict]]
+
 
 class GetWorkoutDashboardUseCase:
     def __init__(self, workout_session_repo: WorkoutSessionRepository) -> None:
         self.workout_session_repo = workout_session_repo
 
     async def execute(self, user_id: int, params: WorkoutAggregationParams) -> WorkoutDashboardResponse:
-        # 1. 將 Pydantic Schema 解構，傳入純 Python 參數給 Repository
         rows = await self.workout_session_repo.get_dashboard_flat_data(
             user_id=user_id,
             start_date=params.start_date,
@@ -26,32 +31,42 @@ class GetWorkoutDashboardUseCase:
             exercise_ids=params.exercise_ids,
             min_weight_thresholds=params.min_weight_thresholds,
         )
-
-        # 2. 資料結構設計: dict[part_name][exercise_id] = {"name": str, "dates": dict[record_date][list_of_sets]}
-        grouped_data: defaultdict[str, defaultdict[int, dict]] = defaultdict(
-            lambda: defaultdict(lambda: {"name": "", "dates": defaultdict(list)})
+        grouped = self._group_rows(rows)
+        parts_progress = self._build_parts_progress(grouped)
+        return WorkoutDashboardResponse(
+            start_date=params.start_date,
+            end_date=params.end_date,
+            parts_progress=parts_progress,
         )
 
-        # 3. 遍歷並分配扁平資料
+    # ------------------------------------------------------------------
+    # Private helpers
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _group_rows(rows: Sequence[Row]) -> _GroupedData:
+        """將扁平 DB rows 按 (部位 → 動作 → 日期) 分組"""
+        grouped: _GroupedData = defaultdict(lambda: defaultdict(lambda: {"name": "", "dates": defaultdict(list)}))
         for row in rows:
-            part_name = row.exercise_part or "其他"
+            part = row.exercise_part or "其他"
             ex_id = row.exercise_id
-            rec_date = row.record_date
-
-            grouped_data[part_name][ex_id]["name"] = row.exercise_name
-
-            set_detail = WorkoutSetDetail(
-                set_order=row.set_order,
-                weight=row.weight,
-                reps=row.reps,
-                rpe=row.rpe,
+            grouped[part][ex_id]["name"] = row.exercise_name
+            grouped[part][ex_id]["dates"][row.record_date].append(
+                WorkoutSetDetail(
+                    set_order=row.set_order,
+                    weight=row.weight,
+                    reps=row.reps,
+                    rpe=row.rpe,
+                )
             )
-            grouped_data[part_name][ex_id]["dates"][rec_date].append(set_detail)
+        return grouped
 
-        # 4. 轉換為 Pydantic Schema 並進行統計計算
+    @staticmethod
+    def _build_parts_progress(grouped: _GroupedData) -> list[PartProgressSummary]:
+        """將分組資料轉換為含統計數字的 Pydantic Schema"""
         parts_progress: list[PartProgressSummary] = []
 
-        for part_name, exercises_dict in grouped_data.items():
+        for part_name, exercises_dict in grouped.items():
             exercise_summaries: list[ExerciseProgressSummary] = []
 
             for ex_id, ex_data in exercises_dict.items():
@@ -60,7 +75,7 @@ class GetWorkoutDashboardUseCase:
                 for rec_date, sets in ex_data["dates"].items():
                     max_weight = max(s.weight for s in sets)
                     total_volume = sum(s.weight * s.reps for s in sets)
-                    avg_weight = sum(s.weight for s in sets) / len(sets) if sets else 0.0
+                    avg_weight = sum(s.weight for s in sets) / len(sets)
 
                     daily_records.append(
                         DailyExerciseRecord(
@@ -74,7 +89,6 @@ class GetWorkoutDashboardUseCase:
                     )
 
                 daily_records.sort(key=lambda x: x.record_date)
-
                 exercise_summaries.append(
                     ExerciseProgressSummary(
                         exercise_id=ex_id,
@@ -83,15 +97,6 @@ class GetWorkoutDashboardUseCase:
                     )
                 )
 
-            parts_progress.append(
-                PartProgressSummary(
-                    part_name=part_name,
-                    exercises=exercise_summaries,
-                )
-            )
+            parts_progress.append(PartProgressSummary(part_name=part_name, exercises=exercise_summaries))
 
-        return WorkoutDashboardResponse(
-            start_date=params.start_date,
-            end_date=params.end_date,
-            parts_progress=parts_progress,
-        )
+        return parts_progress

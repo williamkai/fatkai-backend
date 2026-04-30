@@ -43,14 +43,7 @@ class DietLogRepository(BaseRepository[DietLog]):
             stmt = stmt.where(self.model.meal_type == meal_type)
 
         stmt = stmt.order_by(desc(self.model.record_at))
-        raw_pagination = await self.get_with_pagination_query(stmt, page=page, per_page=per_page)
-        return PaginationResult[DietLog](
-            items=raw_pagination["items"],
-            total=raw_pagination["total"],
-            page=raw_pagination["page"],
-            per_page=raw_pagination["per_page"],
-            total_pages=raw_pagination["total_pages"],
-        )
+        return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def get_daily_summaries_paginated(
         self,

@@ -109,8 +109,8 @@ class ModuleAccessSearchParams(AutoSchema):
     """[搜尋參數封裝] 身體數據紀錄列表搜尋"""
 
     keyword: str | None = Field(None, description="搜尋使用者 Email 或 Username")
-    module_code: str | None = Field(None, description="過濾模組代碼 (如: diet)")
-    status: str | None = Field(None, description="過濾狀態 (active, pending, rejected, revoked)")
+    module_code: ModuleCode | None = Field(None, description="過濾模組代碼 (如: DIET_LOG)")
+    status: ModuleAccessStatus | None = Field(None, description="過濾狀態 (active, pending, rejected, revoked)")
     page: int = Field(default=1, ge=1, title="頁碼")
     per_page: int = Field(default=20, ge=1, le=100, title="每頁筆數")
 

@@ -21,6 +21,12 @@ class RoleName(StrEnum):
     USER = "user"
 
 
+class Permission(StrEnum):
+    """角色權限代碼 (對應 user_roles.permissions 陣列元素)"""
+
+    ALL = "all"  # 超級管理員：擁有所有權限
+
+
 class Gender(StrEnum):
     """性別 (對應 user_profiles.gender)"""
 

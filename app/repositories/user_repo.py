@@ -127,19 +127,10 @@ class UserRepository(BaseRepository[User]):
             stmt = stmt.where(self.model.is_active == is_active)
         if role_id is not None:
             stmt = stmt.where(self.model.role_id == role_id)
-        raw_pagination = await self.get_with_pagination_query(stmt, page, per_page)
-        return PaginationResult[User](
-            items=raw_pagination["items"],
-            total=raw_pagination["total"],
-            page=raw_pagination["page"],
-            per_page=raw_pagination["per_page"],
-            total_pages=raw_pagination["total_pages"],
-        )
+        return await self._paginate(stmt, page, per_page)
 
-    async def update_profile(self, user_id: int, profile_data: dict[str, Any]) -> User | None:
+    async def update_profile(self, user_id: int, profile_data: dict[str, Any]) -> User:
         user = await self.get_with_profile_by_id(user_id)
-        if not user:
-            raise NotFoundError(message="使用者不存在")
 
         if not profile_data:
             return user

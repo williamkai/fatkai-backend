@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import exceptions as exc
 from app.core.config import settings
-from app.core.constants import RoleName
+from app.core.constants import Permission, RoleName
 from app.core.security import hash_password
 from app.database.postgres import transactional
 from app.repositories.user_repo import UserRepository
@@ -15,7 +15,7 @@ INITIAL_ROLES: list[dict[str, Any]] = [
     {
         "name": RoleName.ADMIN,
         "display_name": "超級管理員",
-        "permissions": ["all"],
+        "permissions": [Permission.ALL],
         "is_default": False,
     },
     {
@@ -74,7 +74,10 @@ async def _init_superuser(session: AsyncSession) -> None:
 
 
 async def _init_test_user(session: AsyncSession) -> None:
-    """初始化測試使用者 ts123"""
+    """初始化測試使用者（僅限非生產環境）"""
+    if settings.MODE == "production":
+        return
+
     user_repo = UserRepository(session)
     role_repo = UserRoleRepository(session)
 
