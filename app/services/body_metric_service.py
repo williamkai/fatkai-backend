@@ -51,7 +51,7 @@ class BodyMetricService:
         return round(bmr, 2), round(bmr * multiplier, 2)
 
     async def _process_metric_data(self, user: User, data: dict, target_date: date) -> dict:
-        """[內部共用] 處理數據繼承與 BMR/TDEE 計算"""
+        """[內部共用] 處理數據繼承與 BMR/TDEE 計算，並快照使用者的目標設定"""
         if data.get("height") is None or data.get("activity_level") is None:
             latest_log = await self.body_metric_repo.get_latest_log(user.id, before_date=target_date)
             if latest_log:
@@ -59,9 +59,14 @@ class BodyMetricService:
                 data["activity_level"] = data.get("activity_level") or latest_log.activity_level
 
         profile = user.profile
+        # 快照飲食目標設定（不論 BMR 是否可算都要存）
+        data["goal_type"] = profile.goal_type if profile else "maintain"
+        data["calorie_offset"] = profile.calorie_offset if profile else 0
+
         if not profile or not profile.gender or not profile.birthday:
             data["bmr"] = None
             data["tdee"] = None
+            data["target_calories"] = None
             return data
 
         height = data.get("height")
@@ -74,9 +79,11 @@ class BodyMetricService:
             )
             data["bmr"] = bmr
             data["tdee"] = tdee
+            data["target_calories"] = round(max(tdee + data["calorie_offset"], bmr), 2)
         else:
             data["bmr"] = None
             data["tdee"] = None
+            data["target_calories"] = None
 
         return data
 

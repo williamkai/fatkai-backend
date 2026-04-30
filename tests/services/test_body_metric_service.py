@@ -54,9 +54,9 @@ def _fake_user_with_profile(
 ) -> SimpleNamespace:
     """get_with_profile_by_id 回傳用假使用者（含 profile）。"""
     if birthday:
-        profile = SimpleNamespace(gender=gender, birthday=birthday)
+        profile = SimpleNamespace(gender=gender, birthday=birthday, goal_type="maintain", calorie_offset=0)
     else:
-        profile = SimpleNamespace(gender=gender, birthday=None)
+        profile = SimpleNamespace(gender=gender, birthday=None, goal_type="maintain", calorie_offset=0)
     return SimpleNamespace(id=user_id, profile=profile, is_admin=is_admin)
 
 
@@ -125,7 +125,8 @@ async def test_process_metric_data_given_incomplete_profile_will_clear_bmr_tdee(
     """_process_metric_data：profile 缺 gender 或 birthday 時不計算 BMR/TDEE。"""
     repo = AsyncMock(spec=BodyMetricLogRepository)
     svc = BodyMetricService(mock_db, repo, AsyncMock(spec=UserRepository))
-    user = SimpleNamespace(id=1, profile=SimpleNamespace(gender=None, birthday=date(1990, 1, 1)))
+    profile = SimpleNamespace(gender=None, birthday=date(1990, 1, 1), goal_type="maintain", calorie_offset=0)
+    user = SimpleNamespace(id=1, profile=profile)
     data: dict = {"weight": 70.0, "height": 175.0, "activity_level": ActivityLevel.MODERATE.value}
     out = await svc._process_metric_data(cast(User, user), data, date(2026, 4, 1))
     assert out["bmr"] is None

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Date, Float, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.constants import ActivityLevel
+from app.core.constants import ActivityLevel, GoalType
 from app.database.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
@@ -43,10 +43,10 @@ class BodyMetricLog(Base, TimestampMixin):
     )
     goal_type: Mapped[str] = mapped_column(
         String(10),
-        default="maintain",
-        server_default="maintain",
+        default=GoalType.MAINTAIN,
+        server_default=GoalType.MAINTAIN,
         nullable=False,
-        comment="飲食目標快照 (cut/maintain/bulk)",
+        comment=f"飲食目標快照 ({'/'.join(g.value for g in GoalType)})",
     )
     target_calories: Mapped[float | None] = mapped_column(
         Float, nullable=True, comment="目標熱量快照 (kcal) = max(tdee + calorie_offset, bmr)"

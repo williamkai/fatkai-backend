@@ -2,7 +2,7 @@ from datetime import date
 
 from pydantic import Field
 
-from app.core.constants import ActivityLevel
+from app.core.constants import ActivityLevel, GoalType
 from app.schemas.base import AutoSchema
 
 
@@ -69,3 +69,12 @@ class BodyMetricRead(AutoSchema):
     )
     bmr: float | None = Field(None, description="基礎代謝率 (kcal)")
     tdee: float | None = Field(None, description="總熱量消耗 (kcal)")
+    goal_type: GoalType = Field(
+        GoalType.MAINTAIN,
+        description=f"飲食目標快照 ({', '.join(g.value for g in GoalType)})",
+    )
+    calorie_offset: int = Field(0, description="熱量缺口快照 (kcal)")
+    target_calories: float | None = Field(
+        None,
+        description="目標熱量 (kcal) = max(TDEE + calorie_offset, BMR)；TDEE 不可計算時為 None",
+    )

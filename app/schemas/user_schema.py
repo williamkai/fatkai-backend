@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import EmailStr, Field, model_validator
 
-from app.core.constants import Gender, ModuleAccessStatus, RoleName
+from app.core.constants import Gender, GoalType, ModuleAccessStatus, RoleName
 from app.schemas.base import AutoSchema
 
 
@@ -38,6 +38,16 @@ class UserProfileUpdate(AutoSchema):
     carbs_ratio: int | None = Field(None, ge=0, le=100, description="碳水比例(%)", examples=[50])
     protein_ratio: int | None = Field(None, ge=0, le=100, description="蛋白質比例(%)", examples=[20])
     fat_ratio: int | None = Field(None, ge=0, le=100, description="脂肪比例(%)", examples=[30])
+    goal_type: GoalType | None = Field(
+        None,
+        description=f"飲食目標 ({', '.join(f'{g.value}' for g in GoalType)})",
+        examples=[GoalType.MAINTAIN],
+    )
+    calorie_offset: int | None = Field(
+        None,
+        description="熱量缺口 (kcal)，負值=減重 / 0=維持 / 正值=增重",
+        examples=[-200, 0, 300],
+    )
 
     @model_validator(mode="after")
     def validate_macros_sum(self) -> UserProfileUpdate:
@@ -60,6 +70,8 @@ class UserProfileRead(AutoSchema):
     carbs_ratio: int = Field(..., description="碳水比例(%)")
     protein_ratio: int = Field(..., description="蛋白質比例(%)")
     fat_ratio: int = Field(..., description="脂肪比例(%)")
+    goal_type: GoalType = Field(..., description=f"飲食目標 ({', '.join(g.value for g in GoalType)})")
+    calorie_offset: int = Field(..., description="熱量缺口 (kcal)，負值=減重 / 0=維持 / 正值=增重")
 
 
 class UserRead(AutoSchema):

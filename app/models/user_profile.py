@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Date, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.constants import GoalType
 from app.database.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
@@ -40,10 +41,10 @@ class UserProfile(Base, TimestampMixin):
     )
     goal_type: Mapped[str] = mapped_column(
         String(64),
-        default="maintain",  # Python 層新建物件用
-        server_default="maintain",  # DB 層現有資料 + 未來 INSERT 沒帶值時用
+        default=GoalType.MAINTAIN,
+        server_default=GoalType.MAINTAIN,
         nullable=False,
-        comment="飲食目標 (cut/maintain/bulk)",
+        comment=f"飲食目標 ({'/'.join(g.value for g in GoalType)})",
     )
 
     calorie_offset: Mapped[int] = mapped_column(

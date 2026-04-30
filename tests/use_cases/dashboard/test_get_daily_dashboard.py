@@ -80,7 +80,7 @@ async def test_execute_given_metric_without_tdee_will_skip_tdee_comparison() -> 
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_logs_by_date = AsyncMock(return_value=[])
     body_repo = AsyncMock(spec=BodyMetricLogRepository)
-    body_repo.get_latest_log = AsyncMock(return_value=SimpleNamespace(tdee=None))
+    body_repo.get_latest_log = AsyncMock(return_value=SimpleNamespace(tdee=None, target_calories=None))
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_with_profile_by_id = AsyncMock(return_value=SimpleNamespace(profile=None))
 
@@ -123,7 +123,7 @@ async def test_execute_given_logs_and_tdee_will_build_meal_groups_macro_and_comp
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_logs_by_date = AsyncMock(return_value=logs)
     body_repo = AsyncMock(spec=BodyMetricLogRepository)
-    body_repo.get_latest_log = AsyncMock(return_value=SimpleNamespace(tdee=2000.0))
+    body_repo.get_latest_log = AsyncMock(return_value=SimpleNamespace(tdee=2000.0, target_calories=None))
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_with_profile_by_id = AsyncMock(return_value=SimpleNamespace(profile=None))
 
@@ -151,7 +151,7 @@ async def test_execute_given_profile_ratios_will_use_for_tdee_targets() -> None:
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_logs_by_date = AsyncMock(return_value=[_diet_log_raw()])
     body_repo = AsyncMock(spec=BodyMetricLogRepository)
-    body_repo.get_latest_log = AsyncMock(return_value=SimpleNamespace(tdee=2000.0))
+    body_repo.get_latest_log = AsyncMock(return_value=SimpleNamespace(tdee=2000.0, target_calories=None))
     profile = SimpleNamespace(protein_ratio=30, fat_ratio=25, carbs_ratio=45)
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_with_profile_by_id = AsyncMock(return_value=SimpleNamespace(profile=profile))
@@ -176,7 +176,7 @@ async def test_execute_given_calories_over_tdee_will_mark_excess() -> None:
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_logs_by_date = AsyncMock(return_value=[high_cal])
     body_repo = AsyncMock(spec=BodyMetricLogRepository)
-    body_repo.get_latest_log = AsyncMock(return_value=SimpleNamespace(tdee=2000.0))
+    body_repo.get_latest_log = AsyncMock(return_value=SimpleNamespace(tdee=2000.0, target_calories=None))
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_with_profile_by_id = AsyncMock(return_value=SimpleNamespace(profile=None))
 
