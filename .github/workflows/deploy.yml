@@ -2,7 +2,8 @@ name: Deploy fatkai-api to Production
 
 on:
   push:
-    branches: ["main"]
+    tags:
+      - 'v*.*.*'
   workflow_dispatch:
 
 env:
@@ -33,8 +34,9 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
-            type=sha
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v5
@@ -96,3 +98,24 @@ jobs:
               -o "ProxyCommand=cloudflared access ssh --hostname %h --id ${{ secrets.CLOUDFLARE_ACCESS_TOKEN_ID }} --secret ${{ secrets.CLOUDFLARE_ACCESS_TOKEN_SECRET }}" \
               william@${{ secrets.HOST }} \
               "GHCR_PAT='${GHCR_PAT}' GITHUB_ACTOR='${GITHUB_ACTOR}' bash ${{ env.PROJECT_DIR }}/deploy/scripts/deploy.sh"
+
+  # 部署成功後自動將 main 回流至 dev，保持分支同步
+  back-merge-to-dev:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Merge main back to dev
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout dev
+          git merge main --no-ff -m "chore: back-merge main (${{ github.ref_name }}) into dev"
+          git push origin dev
