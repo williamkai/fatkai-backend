@@ -21,7 +21,7 @@ from app.repositories import (
     WorkoutSessionRepository,
     WorkoutSetRepository,
 )
-from app.repositories.base import BaseRepository
+from app.shared.base_repo import BaseRepository
 
 __all__ = [
     "UserRepoDep",

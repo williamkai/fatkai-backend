@@ -14,14 +14,14 @@ from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFound
 from app.core.security import TokenUser
 from app.models import User
 from app.repositories import BodyMetricLogRepository, UserRepository
-from app.schemas.base import PageData
-from app.health.schemas import (
+from app.shared.base_schema import PageData
+from app.features.health.schemas.body_metric_schema import (
     BodyMetricCreate,
     BodyMetricLatestParams,
     BodyMetricSearchParams,
     BodyMetricUpdate,
 )
-from app.health.service import BodyMetricService
+from app.features.health.services.body_metric_service import BodyMetricService
 
 
 def _body_metric_update_weight_only(weight: float) -> BodyMetricUpdate:

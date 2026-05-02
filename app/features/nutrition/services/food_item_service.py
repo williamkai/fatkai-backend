@@ -1,0 +1,109 @@
+# app/services/food_item_service.py
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
+from app.core.security import TokenUser
+from app.features.nutrition.models.food_item import FoodItem
+from app.features.nutrition.repositories.food_item_repo import FoodItemRepository
+from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
+from app.shared.base_schema import PageData
+from app.features.user.repositories.user_repo import UserRepository
+
+
+class FoodItemService:
+    def __init__(
+        self,
+        session: AsyncSession,
+        food_item_repo: FoodItemRepository,
+        user_repo: UserRepository,
+    ) -> None:
+        self.session = session
+        self.food_item_repo = food_item_repo
+        self.user_repo = user_repo
+
+    async def _get_authorized_food(self, food_id: int, current_user: TokenUser) -> FoodItem:
+        """[內部共用] 取得食物 ORM 實例並驗證權限"""
+        food = await self.food_item_repo.get_by_id(record_id=food_id)
+        if not food:
+            raise NotFoundError(message="找不到該食物項目")
+
+        if not food.is_public and food.creator_id != current_user.user_id and not current_user.is_admin:
+            raise AccessDeniedError(message="您無權查看或修改此私人食物")
+
+        return food
+
+    async def search_foods(
+        self,
+        user_id: int,
+        params: FoodSearchParams,
+    ) -> PageData[FoodRead]:
+        page_food_item_data = await self.food_item_repo.search_foods(
+            user_id=user_id,
+            keyword=params.keyword,
+            scope=params.scope,
+            page=params.page,
+            per_page=params.per_page,
+            sort_by=params.sort_by,
+            order=params.order,
+        )
+        return PageData[FoodRead](
+            items=[FoodRead.model_validate(m) for m in page_food_item_data.items],
+            total=page_food_item_data.total,
+            page=page_food_item_data.page,
+            per_page=page_food_item_data.per_page,
+            total_pages=page_food_item_data.total_pages,
+        )
+
+    async def get_food_by_id(self, food_id: int, current_user: TokenUser) -> FoodRead:
+        """獲取單一食物 (含權限檢查)"""
+        food_item = await self._get_authorized_food(food_id, current_user)
+
+        return FoodRead.model_validate(food_item)
+
+    async def create_food(self, user_id: int, obj_in: FoodCreate) -> FoodRead:
+        """建立食物"""
+        if await self.food_item_repo.is_food_exists(obj_in.name, obj_in.brand, user_id):
+            raise ConflictError(message="相同名稱與品牌的食物已存在，請勿重複建立。")
+
+        data = obj_in.model_dump()
+        data["creator_id"] = user_id
+        data["last_editor_id"] = user_id
+        data["is_public"] = True
+        data["parent_id"] = None
+        food_item = await self.food_item_repo.create(data)
+        await self.session.commit()
+        return FoodRead.model_validate(food_item)
+
+    async def update_food(self, food_id: int, current_user: TokenUser, obj_in: FoodUpdate) -> FoodRead:
+        """
+        [公開項目編輯策略 - Wiki 協作模式]
+        公開食物（is_public=True）允許任何登入用戶修改內容，類似 Wiki 協作編輯。
+        修改時記錄 last_editor_id 保留編輯軌跡，但不轉移所有權。
+        刪除權限仍僅限建立者／Admin，防止他人誤刪公共資源。
+        ※ 此為刻意設計，非權限漏洞。
+        """
+        food_item = await self._get_authorized_food(food_id=food_id, current_user=current_user)
+
+        update_data = obj_in.model_dump(exclude_unset=True)
+        actual_updates = {k: v for k, v in update_data.items() if getattr(food_item, k, None) != v}
+
+        if not actual_updates:
+            return FoodRead.model_validate(food_item)
+
+        actual_updates["last_editor_id"] = current_user.user_id
+        updated_food = await self.food_item_repo.update_instance(food_item, actual_updates)
+        await self.session.commit()
+        return FoodRead.model_validate(updated_food)
+
+    async def delete_food(self, food_id: int, current_user: TokenUser) -> bool:
+        food = await self.food_item_repo.get_by_id(food_id)
+        if not food:
+            raise NotFoundError(message="找不到該食物項目")
+
+        if food.creator_id != current_user.user_id and not current_user.is_admin:
+            raise AccessDeniedError(message="您無權刪除此食物")
+
+        await self.food_item_repo.delete(food_id)
+        await self.session.commit()
+        return True

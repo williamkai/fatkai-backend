@@ -6,8 +6,8 @@ from fastapi.security import HTTPBearer
 from fastapi.security.utils import get_authorization_scheme_param
 
 from app.api.dependencies.services import AuthServiceDep
+from app.features.auth.services.auth_service import TokenUser
 from app.core.exceptions.types import AccessDeniedError, AuthenticationError, TokenExpiredError
-from app.auth.service import TokenUser
 
 
 class OAuth2DualBearer(HTTPBearer):

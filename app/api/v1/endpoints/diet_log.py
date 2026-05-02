@@ -5,8 +5,7 @@ from app.api.dependencies import CurrentUser, DietLogServiceDep, GetDailyDashboa
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import diet_log_doc
 from app.core.constants import ModuleCode
-from app.schemas.base import PageResponseSchema, ResponseSchema
-from app.nutrition.schemas.diet_log_schema import (
+from app.features.nutrition.schemas.diet_log_schema import (
     DailyDietDashboard,
     DailySummary,
     DietLogBatchCreate,
@@ -17,6 +16,7 @@ from app.nutrition.schemas.diet_log_schema import (
     DietLogSummaryParams,
     DietLogUpdate,
 )
+from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.DIET_LOG))])
 

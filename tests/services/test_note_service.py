@@ -14,9 +14,9 @@ from app.core.exceptions.types import AccessDeniedError, NotFoundError
 from app.core.security import TokenUser
 from app.core.types import PaginationResult
 from app.repositories import NoteRepository, UserRepository
-from app.notes.schemas import NoteCreate, NoteSearchParams, NoteUpdate
-from app.files.service import FileService
-from app.notes.service import NoteService
+from app.features.note.schemas.note_schema import NoteCreate, NoteSearchParams, NoteUpdate
+from app.features.file.services.file_service import FileService
+from app.features.note.services.note_service import NoteService
 
 
 def _dt() -> datetime:

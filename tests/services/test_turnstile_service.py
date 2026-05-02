@@ -7,13 +7,13 @@ import httpx
 import pytest
 
 from app.core.exceptions.types import ExternalServiceError, TurnstileVerificationError
-from app.auth.turnstile_service import TurnstileService
+from app.features.auth.services.turnstile_service import TurnstileService
 
 
 def _patch_turnstile_on(monkeypatch: pytest.MonkeyPatch) -> None:
     """啟用 Turnstile 並提供測試用 secret（避免觸發未設定錯誤）。"""
-    monkeypatch.setattr("app.auth.turnstile_service.settings.TURNSTILE_ENABLED", True)
-    monkeypatch.setattr("app.auth.turnstile_service.settings.TURNSTILE_SECRET_KEY", "test-secret-key")
+    monkeypatch.setattr("app.features.auth.services.turnstile_service.settings.TURNSTILE_ENABLED", True)
+    monkeypatch.setattr("app.features.auth.services.turnstile_service.settings.TURNSTILE_SECRET_KEY", "test-secret-key")
 
 
 def _mock_async_client(
@@ -29,7 +29,7 @@ def _mock_async_client(
     cm.__aenter__ = AsyncMock(return_value=client_instance)
     cm.__aexit__ = AsyncMock(return_value=None)
 
-    monkeypatch.setattr("app.auth.turnstile_service.httpx.AsyncClient", MagicMock(return_value=cm))
+    monkeypatch.setattr("app.features.auth.services.turnstile_service.httpx.AsyncClient", MagicMock(return_value=cm))
     return client_instance
 
 
@@ -37,7 +37,7 @@ def _mock_async_client(
 @pytest.mark.asyncio
 async def test_verify_given_turnstile_disabled_will_return_none(monkeypatch: pytest.MonkeyPatch) -> None:
     """verify：TURNSTILE_ENABLED=False 時略過驗證並直接回傳 None。"""
-    monkeypatch.setattr("app.auth.turnstile_service.settings.TURNSTILE_ENABLED", False)
+    monkeypatch.setattr("app.features.auth.services.turnstile_service.settings.TURNSTILE_ENABLED", False)
     svc = TurnstileService()
     result = await svc.verify(token="any", remote_ip="127.0.0.1")
     assert result is None
@@ -59,8 +59,8 @@ async def test_verify_given_empty_token_will_raise_turnstile_error(monkeypatch: 
 @pytest.mark.asyncio
 async def test_verify_given_no_secret_will_raise_external_service_error(monkeypatch: pytest.MonkeyPatch) -> None:
     """verify：啟用但未設定 TURNSTILE_SECRET_KEY 時拋 ExternalServiceError。"""
-    monkeypatch.setattr("app.auth.turnstile_service.settings.TURNSTILE_ENABLED", True)
-    monkeypatch.setattr("app.auth.turnstile_service.settings.TURNSTILE_SECRET_KEY", "")
+    monkeypatch.setattr("app.features.auth.services.turnstile_service.settings.TURNSTILE_ENABLED", True)
+    monkeypatch.setattr("app.features.auth.services.turnstile_service.settings.TURNSTILE_SECRET_KEY", "")
     svc = TurnstileService()
 
     with pytest.raises(ExternalServiceError, match="Turnstile 未正確設定"):

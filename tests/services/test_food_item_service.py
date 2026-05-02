@@ -11,8 +11,8 @@ from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFound
 from app.core.security import TokenUser
 from app.core.types import PaginationResult
 from app.repositories import FoodItemRepository, UserRepository
-from app.nutrition.schemas.food_item_schema import FoodCreate, FoodSearchParams, FoodUpdate
-from app.nutrition.services.food_item_service import FoodItemService
+from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodSearchParams, FoodUpdate
+from app.features.nutrition.services.food_item_service import FoodItemService
 
 
 def _food_row(

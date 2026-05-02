@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastapi import Depends
 
+from app.features.auth.services.turnstile_service import TurnstileService
 from app.services import (
     AdminService,
     AuthService,
@@ -18,7 +19,6 @@ from app.services import (
     UserService,
     WorkoutService,
 )
-from app.auth.turnstile_service import TurnstileService
 
 from .core import DBSessionDep, RedisDep
 from .repos import (

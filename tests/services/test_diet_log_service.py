@@ -14,15 +14,15 @@ from app.core.exceptions.types import AccessDeniedError, NotFoundError
 from app.core.security import TokenUser
 from app.models import DietLog, FoodItem
 from app.repositories import DietLogRepository, FoodItemRepository, UserRepository
-from app.schemas.base import PageData
-from app.nutrition.schemas.diet_log_schema import (
+from app.shared.base_schema import PageData
+from app.features.nutrition.schemas.diet_log_schema import (
     DailySummary,
     DietLogCreate,
     DietLogSearchParams,
     DietLogSummaryParams,
     DietLogUpdate,
 )
-from app.nutrition.services.diet_log_service import DietLogService
+from app.features.nutrition.services.diet_log_service import DietLogService
 
 
 def _food_item(**kwargs: object) -> FoodItem:

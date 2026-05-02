@@ -10,9 +10,9 @@ from app.core.constants import RoleName
 from app.core.exceptions.types import AuthenticationError, TokenExpiredError
 from app.core.security import hash_password
 from app.repositories import UserRepository
-from app.auth.schemas import LoginRequest
-from app.auth.service import AuthService
-from app.auth.token_service import TokenService
+from app.features.auth.schemas.auth_schema import LoginRequest
+from app.features.auth.services.auth_service import AuthService
+from app.features.auth.services.token_service import TokenService
 
 # 與 app.services.auth_service._BLACKLIST_PREFIX 一致（測試中斷言 Redis key 用）
 _BLACKLIST_PREFIX = "token_blacklist:"

@@ -1,0 +1,37 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from sqlalchemy import ForeignKey, Integer, String, Text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database.base import Base, SyncUUIDMixin, TimestampMixin
+
+if TYPE_CHECKING:
+    from app.features.file.models.file_resource import FileResource
+    from app.features.user.models.user import User
+
+
+class Note(Base, TimestampMixin, SyncUUIDMixin):
+    __tablename__ = "notes"
+    __table_args__ = ({"comment": "個人筆記表"},)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, comment="主鍵ID")
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+        comment="使用者ID",
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False, comment="標題")
+    content: Mapped[str] = mapped_column(Text, nullable=False, comment="內容")
+    tags: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True, comment="標籤 (JSON 陣列格式)")
+
+    user: Mapped[User] = relationship("User")
+    images: Mapped[list[FileResource]] = relationship(
+        "FileResource",
+        primaryjoin="and_(foreign(FileResource.resource_id)==Note.id, FileResource.resource_type=='note')",
+        viewonly=True,
+        lazy="selectin",
+    )

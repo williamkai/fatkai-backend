@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 
 from app.api.dependencies import AdminServiceDep
 from app.api.v1.docs import admin_doc
-from app.user.admin_schemas import (
+from app.features.user.schemas.admin_schema import (
     ModuleAccessInput,
     ModuleAccessSearchParams,
     SystemModuleCreate,
@@ -10,7 +10,7 @@ from app.user.admin_schemas import (
     SystemModuleUpdate,
     UserModuleAccessRead,
 )
-from app.schemas.base import PageResponseSchema, ResponseSchema
+from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
 router = APIRouter()
 

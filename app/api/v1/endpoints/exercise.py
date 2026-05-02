@@ -5,8 +5,8 @@ from app.api.dependencies import CurrentUser, ExerciseServiceDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import exercise_doc
 from app.core.constants import ModuleCode
-from app.schemas.base import PageResponseSchema, ResponseSchema
-from app.fitness.schemas.exercise_schema import ExerciseCreate, ExerciseRead, ExerciseSearchParams, ExerciseUpdate
+from app.features.fitness.schemas.exercise_schema import ExerciseCreate, ExerciseRead, ExerciseSearchParams, ExerciseUpdate
+from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.EXERCISE_LIB))])
 

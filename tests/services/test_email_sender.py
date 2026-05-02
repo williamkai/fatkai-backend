@@ -6,15 +6,15 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.core.exceptions.types import EmailSendError
-from app.auth.email_sender import ResendEmailSender
+from app.features.auth.services.email_sender import ResendEmailSender
 
 
 def _patch_resend_ok(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """設定 RESEND 金鑰與寄件者，並 mock resend.Emails.send 為成功。"""
-    monkeypatch.setattr("app.auth.email_sender.settings.RESEND.api_key", "re_xxx")
-    monkeypatch.setattr("app.auth.email_sender.settings.RESEND.from_email", "noreply@example.com")
+    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", "re_xxx")
+    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", "noreply@example.com")
     mock_send = MagicMock(return_value={"id": "msg_1"})
-    monkeypatch.setattr("app.auth.email_sender.resend.Emails.send", mock_send)
+    monkeypatch.setattr("app.features.auth.services.email_sender.resend.Emails.send", mock_send)
     return mock_send
 
 
@@ -24,10 +24,10 @@ async def test_send_verification_email_given_no_resend_config_will_return_withou
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """send_verification_email：未設定 api_key 與 from_email 時只記錄 log，不拋錯、不呼叫 Resend。"""
-    monkeypatch.setattr("app.auth.email_sender.settings.RESEND.api_key", None)
-    monkeypatch.setattr("app.auth.email_sender.settings.RESEND.from_email", None)
+    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", None)
+    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", None)
     mock_send = MagicMock()
-    monkeypatch.setattr("app.auth.email_sender.resend.Emails.send", mock_send)
+    monkeypatch.setattr("app.features.auth.services.email_sender.resend.Emails.send", mock_send)
 
     sender = ResendEmailSender()
     await sender.send_verification_email("a@example.com", "http://localhost/verify")
@@ -41,10 +41,10 @@ async def test_send_verification_email_given_missing_api_key_will_skip_send(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """send_verification_email：僅有 from_email 而無 api_key 時不寄信、不呼叫 Resend。"""
-    monkeypatch.setattr("app.auth.email_sender.settings.RESEND.api_key", None)
-    monkeypatch.setattr("app.auth.email_sender.settings.RESEND.from_email", "noreply@example.com")
+    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", None)
+    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", "noreply@example.com")
     mock_send = MagicMock()
-    monkeypatch.setattr("app.auth.email_sender.resend.Emails.send", mock_send)
+    monkeypatch.setattr("app.features.auth.services.email_sender.resend.Emails.send", mock_send)
 
     sender = ResendEmailSender()
     await sender.send_verification_email("b@example.com", "http://x/verify")
@@ -58,10 +58,10 @@ async def test_send_verification_email_given_missing_from_email_will_skip_send(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """send_verification_email：僅有 api_key 而無 from_email 時不寄信、不呼叫 Resend。"""
-    monkeypatch.setattr("app.auth.email_sender.settings.RESEND.api_key", "re_xxx")
-    monkeypatch.setattr("app.auth.email_sender.settings.RESEND.from_email", None)
+    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", "re_xxx")
+    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", None)
     mock_send = MagicMock()
-    monkeypatch.setattr("app.auth.email_sender.resend.Emails.send", mock_send)
+    monkeypatch.setattr("app.features.auth.services.email_sender.resend.Emails.send", mock_send)
 
     sender = ResendEmailSender()
     await sender.send_verification_email("c@example.com", "http://y/verify")
@@ -96,11 +96,11 @@ async def test_send_verification_email_given_resend_raises_will_raise_email_send
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """send_verification_email：Resend 拋例外時應包成 EmailSendError 並保留 cause。"""
-    monkeypatch.setattr("app.auth.email_sender.settings.RESEND.api_key", "re_xxx")
-    monkeypatch.setattr("app.auth.email_sender.settings.RESEND.from_email", "noreply@example.com")
+    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", "re_xxx")
+    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", "noreply@example.com")
     boom = RuntimeError("resend down")
     monkeypatch.setattr(
-        "app.auth.email_sender.resend.Emails.send",
+        "app.features.auth.services.email_sender.resend.Emails.send",
         MagicMock(side_effect=boom),
     )
 

@@ -11,8 +11,8 @@ from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFound
 from app.core.security import TokenUser
 from app.core.types import PaginationResult
 from app.repositories import ExerciseRepository, UserRepository
-from app.fitness.schemas.exercise_schema import ExerciseCreate, ExerciseSearchParams, ExerciseUpdate
-from app.fitness.services.exercise_service import ExerciseService
+from app.features.fitness.schemas.exercise_schema import ExerciseCreate, ExerciseSearchParams, ExerciseUpdate
+from app.features.fitness.services.exercise_service import ExerciseService
 
 
 def _exercise_row(

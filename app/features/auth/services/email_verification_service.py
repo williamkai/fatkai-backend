@@ -1,0 +1,167 @@
+from __future__ import annotations
+
+import json
+import secrets
+from typing import Protocol
+
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.core.exceptions.types import AuthenticationError, BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.core.security import hash_password
+from app.features.user.repositories.user_repo import UserRepository
+from app.features.user.repositories.user_role_repo import UserRoleRepository
+from app.features.user.schemas.user_schema import UserCreate
+
+# Redis key 設計
+# pending_reg:{token}        → 存註冊資料 (email, username, password_hash)
+# pending_reg_email:{email}  → 反查用，值是 token，方便 resend 找到舊 token
+
+_PREFIX = "pending_reg:"
+_EMAIL_PREFIX = "pending_reg_email:"
+_TTL = settings.EMAIL_VERIFICATION_EXPIRE_HOURS * 3600
+
+
+class VerificationEmailSender(Protocol):
+    async def send_verification_email(self, to_email: str, verify_link: str) -> None: ...
+
+
+class EmailVerificationService:
+    def __init__(
+        self,
+        session: AsyncSession,
+        user_repo: UserRepository,
+        role_repo: UserRoleRepository,
+        redis: Redis,
+        email_sender: VerificationEmailSender,
+    ) -> None:
+        self.session = session
+        self.user_repo = user_repo
+        self.role_repo = role_repo
+        self.redis = redis
+        self.email_sender = email_sender
+
+    @staticmethod
+    def _build_verify_link(token: str) -> str:
+        base_url = str(settings.FRONTEND_URL).rstrip("/")
+        return f"{base_url}/verify?token={token}"
+
+    @staticmethod
+    def _generate_token() -> str:
+        return secrets.token_urlsafe(32)
+
+    def _token_key(self, token: str) -> str:
+        return f"{_PREFIX}{token}"
+
+    def _email_key(self, email: str) -> str:
+        return f"{_EMAIL_PREFIX}{email}"
+
+    async def _store_pending(self, token: str, email: str, data: dict) -> None:
+        """同時寫入兩個 key，TTL 一致"""
+        token_key = self._token_key(token)
+        email_key = self._email_key(email)
+        async with self.redis.pipeline(transaction=True) as pipe:
+            await pipe.set(token_key, json.dumps(data), ex=_TTL)
+            await pipe.set(email_key, token, ex=_TTL)
+            await pipe.execute()
+
+    async def _delete_pending(self, token: str, email: str) -> None:
+        """驗證成功或換發 token 時，清除兩個 key"""
+        async with self.redis.pipeline(transaction=True) as pipe:
+            await pipe.delete(self._token_key(token))
+            await pipe.delete(self._email_key(email))
+            await pipe.execute()
+
+    async def register_user_with_email_verification(self, user_in: UserCreate) -> dict[str, str]:
+        """
+        1. 檢查 email/username 是否已在 user 表（已驗證帳號）
+        2. 不寫 DB，把註冊資料暫存到 Redis
+        3. 寄驗證信
+        """
+        if await self.user_repo.get_by_email(user_in.email):
+            raise ConflictError(message="此 Email 已經被註冊")
+
+        if user_in.username and await self.user_repo.get_by_username(user_in.username):
+            raise ConflictError(message="此使用者名稱已經被使用")
+
+        token = self._generate_token()
+        data = {
+            "email": user_in.email,
+            "username": user_in.username,
+            "password_hash": hash_password(user_in.password),
+        }
+        await self._store_pending(token, user_in.email, data)
+        verify_link = self._build_verify_link(token)
+        await self.email_sender.send_verification_email(to_email=user_in.email, verify_link=verify_link)
+
+        return {"message": "帳號已建立，請到信箱進行驗證"}
+
+    async def verify_email(self, token: str) -> dict[str, str]:
+        """
+        1. 用 token 從 Redis 取出暫存資料
+        2. 查預設 role
+        3. 寫入 DB，is_active=True
+        4. 清除 Redis
+        """
+        token_key = self._token_key(token)
+        raw = await self.redis.get(token_key)
+        if not raw:
+            raise AuthenticationError(message="驗證連結無效或已過期")
+
+        data: dict = json.loads(raw)
+
+        role = await self.role_repo.get_default_role()
+        if not role:
+            raise NotFoundError(message="系統錯誤：找不到預設角色")
+
+        new_user = await self.user_repo.create(
+            {
+                **data,
+                "role_id": role.id,
+                "is_active": True,
+            }
+        )
+        if not new_user:
+            raise DatabaseError(message="建立帳號失敗")
+
+        await self._delete_pending(token, data["email"])
+        await self.session.commit()
+        return {"message": "驗證成功，請至登入頁面登入"}
+
+    async def resend_verification(self, email: str) -> dict[str, str]:
+        """
+        1. 用 email 查 Redis 反查 key
+        2. 沒有 → 叫去 /register（可能已過期或根本沒註冊）
+        3. 有 → 刪舊的兩個 key，產新 token，重存，重寄
+        """
+        email_key = self._email_key(email)
+        old_token = await self.redis.get(email_key)
+
+        if not old_token:
+            raise BusinessError(
+                code="RESEND_NOT_FOUND",
+                message="查無待驗證的註冊資料，請重新註冊",
+            )
+
+        # 取出原本的資料
+        old_data_raw = await self.redis.get(self._token_key(old_token))
+        if not old_data_raw:
+            # email key 還在但 token key 已過期，視為過期
+            await self.redis.delete(email_key)
+            raise BusinessError(
+                code="RESEND_NOT_FOUND",
+                message="查無待驗證的註冊資料，請重新註冊",
+            )
+
+        data: dict = json.loads(old_data_raw)
+
+        # 清舊的，存新的
+        await self._delete_pending(old_token, email)
+
+        new_token = self._generate_token()
+        await self._store_pending(new_token, email, data)
+        verify_link = self._build_verify_link(new_token)
+        await self.email_sender.send_verification_email(to_email=email, verify_link=verify_link)
+
+        return {"message": "已重新寄出驗證信"}

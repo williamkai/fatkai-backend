@@ -14,8 +14,8 @@ from redis.asyncio import Redis
 from app.core.exceptions.types import AuthenticationError, BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.core.security import verify_password
 from app.repositories import UserRepository, UserRoleRepository
-from app.user.schemas import UserCreate
-from app.auth.email_verification_service import EmailVerificationService
+from app.features.user.schemas.user_schema import UserCreate
+from app.features.auth.services.email_verification_service import EmailVerificationService
 
 
 class _InMemoryRedis:
@@ -140,8 +140,8 @@ async def test_register_user_given_ok_will_store_redis_and_send_email(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """register_user_with_email_verification：寫入 Redis 雙 key、寄驗證信並回傳提示訊息。"""
-    monkeypatch.setattr("app.auth.email_verification_service.secrets.token_urlsafe", lambda _n: "tok_fixed")
-    monkeypatch.setattr("app.auth.email_verification_service.settings.FRONTEND_URL", "http://app.example/")
+    monkeypatch.setattr("app.features.auth.services.email_verification_service.secrets.token_urlsafe", lambda _n: "tok_fixed")
+    monkeypatch.setattr("app.features.auth.services.email_verification_service.settings.FRONTEND_URL", "http://app.example/")
 
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_by_email = AsyncMock(return_value=None)
@@ -306,10 +306,10 @@ async def test_resend_given_ok_will_rotate_token_and_send_email(
 ) -> None:
     """resend_verification：刪舊寫新 token、重寄驗證信。"""
     monkeypatch.setattr(
-        "app.auth.email_verification_service.secrets.token_urlsafe",
+        "app.features.auth.services.email_verification_service.secrets.token_urlsafe",
         lambda _n: "new_tok",
     )
-    monkeypatch.setattr("app.auth.email_verification_service.settings.FRONTEND_URL", "https://fe.example/")
+    monkeypatch.setattr("app.features.auth.services.email_verification_service.settings.FRONTEND_URL", "https://fe.example/")
 
     redis = _InMemoryRedis()
     redis._data["pending_reg_email:re@example.com"] = "old_tok"

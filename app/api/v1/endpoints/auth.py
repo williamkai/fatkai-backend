@@ -9,17 +9,17 @@ from app.api.dependencies import (
 from app.api.dependencies.auth import CurrentUser
 from app.api.dependencies.services import AuthServiceDep
 from app.api.v1.docs import auth_doc
-from app.core.config import settings
-from app.core.exceptions.types import AuthenticationError
-from app.core.request_ip import get_client_ip
-from app.auth.schemas import (
+from app.features.auth.schemas.auth_schema import (
     LoginRequest,
     RefreshTokenInput,
     ResendVerificationRequest,
     Token,
     VerifyEmailRequest,
 )
-from app.schemas.base import ResponseSchema
+from app.core.config import settings
+from app.core.exceptions.types import AuthenticationError
+from app.core.request_ip import get_client_ip
+from app.shared.base_schema import ResponseSchema
 
 router: APIRouter = APIRouter()
 

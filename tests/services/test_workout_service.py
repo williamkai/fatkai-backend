@@ -10,8 +10,8 @@ import pytest
 from app.core.exceptions.types import NotFoundError
 from app.core.types import PaginationResult
 from app.repositories import ExerciseRepository, UserRepository, WorkoutSessionRepository, WorkoutSetRepository
-from app.fitness.schemas.workout_schema import WorkoutSearchParams, WorkoutSessionCreate, WorkoutSessionUpdate
-from app.fitness.services.workout_service import WorkoutService
+from app.features.fitness.schemas.workout_schema import WorkoutSearchParams, WorkoutSessionCreate, WorkoutSessionUpdate
+from app.features.fitness.services.workout_service import WorkoutService
 
 
 def _exercise_ns(

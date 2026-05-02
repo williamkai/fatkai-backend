@@ -11,8 +11,7 @@ from app.api.dependencies import (
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import workout_doc
 from app.core.constants import ModuleCode
-from app.schemas.base import PageResponseSchema, ResponseSchema
-from app.fitness.schemas.workout_schema import (
+from app.features.fitness.schemas.workout_schema import (
     WorkoutAggregationParams,
     WorkoutDashboardResponse,
     WorkoutFilterMetadataParams,
@@ -22,6 +21,7 @@ from app.fitness.schemas.workout_schema import (
     WorkoutSessionRead,
     WorkoutSessionUpdate,
 )
+from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.WORKOUT_LOG))])
 

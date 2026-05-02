@@ -13,8 +13,8 @@ from app.core.security import hash_password
 from app.database.base import Base
 from app.database.postgres import AsyncSessionLocal, engine
 from app.models import SystemModule, UserModuleAccess
-from app.user.repositories.user_repo import UserRepository
-from app.user.repositories.user_role_repo import UserRoleRepository
+from app.features.user.repositories.user_repo import UserRepository
+from app.features.user.repositories.user_role_repo import UserRoleRepository
 
 
 def _auth_headers(access_token: str) -> dict[str, str]:

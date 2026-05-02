@@ -14,7 +14,7 @@ from app.core.config import settings
 from app.core.constants import UNBOUND_RESOURCE_ID
 from app.core.exceptions.types import BusinessError, NotFoundError
 from app.repositories import FileResourceRepository, UserRepository
-from app.files.service import FileService
+from app.features.file.services.file_service import FileService
 
 
 def _svc(mock_db: AsyncMock) -> FileService:
@@ -28,7 +28,7 @@ def test_get_local_file_given_path_traversal_will_raise_not_found(
 ) -> None:
     """get_local_file_path：含路徑分隔或跳脫（如 ../）時拋 NotFoundError。"""
     svc = _svc(AsyncMock(spec=AsyncSession))
-    monkeypatch.setattr("app.files.service.UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
 
     with pytest.raises(NotFoundError, match="找不到該圖片"):
         svc.get_local_file_path("../etc/passwd")
@@ -41,7 +41,7 @@ def test_get_local_file_given_empty_or_dot_segments_will_raise_not_found(
 ) -> None:
     """get_local_file_path：空字串、`.`、`..` 皆視為無效。"""
     svc = _svc(AsyncMock(spec=AsyncSession))
-    monkeypatch.setattr("app.files.service.UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
 
     for bad in ("", ".", ".."):
         with pytest.raises(NotFoundError, match="找不到該圖片"):
@@ -55,7 +55,7 @@ def test_get_local_file_given_missing_file_will_raise_not_found(
 ) -> None:
     """get_local_file_path：檔案不存在於上傳目錄時拋 NotFoundError。"""
     svc = _svc(AsyncMock(spec=AsyncSession))
-    monkeypatch.setattr("app.files.service.UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
 
     with pytest.raises(NotFoundError, match="找不到該圖片"):
         svc.get_local_file_path("not-exist.png")
@@ -68,7 +68,7 @@ def test_get_local_file_given_ok_will_return_resolved_path(
 ) -> None:
     """get_local_file_path：單一檔名且檔案存在時回傳路徑。"""
     svc = _svc(AsyncMock(spec=AsyncSession))
-    monkeypatch.setattr("app.files.service.UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     target = tmp_path / "abc.png"
     target.write_bytes(b"x")
 
@@ -85,7 +85,7 @@ def test_get_local_file_given_symlink_outside_upload_dir_will_raise_not_found(
 ) -> None:
     """get_local_file_path：檔名對應 symlink 且 resolve 後落於上傳目錄外時拋 NotFoundError。"""
     svc = _svc(AsyncMock(spec=AsyncSession))
-    monkeypatch.setattr("app.files.service.UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     outside = tmp_path.parent / "file_outside_upload.txt"
     outside.write_text("x", encoding="utf-8")
     link = tmp_path / "escape.png"
@@ -103,7 +103,7 @@ async def test_upload_file_given_disallowed_content_type_will_raise_business_err
     tmp_path: Path,
 ) -> None:
     """upload_file：非允許圖片 MIME 時拋 BusinessError。"""
-    monkeypatch.setattr("app.files.service.UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     file_repo = AsyncMock(spec=FileResourceRepository)
     svc = FileService(mock_db, file_repo, AsyncMock(spec=UserRepository))
 
@@ -126,7 +126,7 @@ async def test_upload_file_given_no_filename_will_raise_business_error(
     tmp_path: Path,
 ) -> None:
     """upload_file：缺少檔名時拋 BusinessError。"""
-    monkeypatch.setattr("app.files.service.UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     file_repo = AsyncMock(spec=FileResourceRepository)
     svc = FileService(mock_db, file_repo, AsyncMock(spec=UserRepository))
 
@@ -149,9 +149,9 @@ async def test_upload_file_given_ok_will_write_create_commit(
     tmp_path: Path,
 ) -> None:
     """upload_file：寫入暫存目錄、建立 FileResource、commit 並回傳 FileUploadResponse。"""
-    monkeypatch.setattr("app.files.service.UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
-    monkeypatch.setattr("app.files.service.uuid.uuid4", lambda: fixed_uuid)
+    monkeypatch.setattr("app.features.file.services.file_service.uuid.uuid4", lambda: fixed_uuid)
 
     mock_db.commit = AsyncMock()
     created = SimpleNamespace(
@@ -196,9 +196,9 @@ async def test_upload_file_given_oversized_file_will_raise_business_error(
     tmp_path: Path,
 ) -> None:
     """upload_file：檔案超過 10MB 限制時應拋 BusinessError，且不寫入檔案或 DB。"""
-    from app.files.service import MAX_FILE_SIZE
+    from app.features.file.services.file_service import MAX_FILE_SIZE
 
-    monkeypatch.setattr("app.files.service.UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     file_repo = AsyncMock(spec=FileResourceRepository)
     svc = FileService(mock_db, file_repo, AsyncMock(spec=UserRepository))
 

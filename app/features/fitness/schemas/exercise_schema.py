@@ -1,0 +1,55 @@
+from typing import Literal
+
+from pydantic import Field
+
+from app.core.constants import SearchScope
+from app.shared.base_schema import AutoSchema
+
+
+class ExerciseSearchParams(AutoSchema):
+    """[搜尋參數封裝] 健身動作搜尋"""
+
+    keyword: str | None = Field(default=None, description="關鍵字搜尋 (會同時匹配名稱與部位)")
+    scope: SearchScope = Field(
+        default=SearchScope.ALL,
+        description=f"搜尋範圍策略 ({', '.join(s.value for s in SearchScope)})",
+    )
+    page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
+    per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
+    sort_by: Literal["updated_at", "created_at", "name", "part", "exercise_type"] = Field(
+        default="updated_at", description="排序基準欄位"
+    )
+    order: Literal["asc", "desc"] = Field(default="desc", description="排序方向")
+
+
+class ExerciseCreate(AutoSchema):
+    """[建立請求] 新增健身動作"""
+
+    name: str = Field(..., min_length=1, max_length=100, description="動作名稱 (必填)", examples=["槓鈴臥推"])
+    part: str | None = Field(None, max_length=50, description="訓練部位", examples=["胸"])
+    exercise_type: str | None = Field(
+        None, max_length=50, description="動作類型 (槓鈴/啞鈴/機械...)", examples=["槓鈴"]
+    )
+    description: str | None = Field(None, description="動作說明或備註")
+
+
+class ExerciseUpdate(AutoSchema):
+    """[更新請求] 修改動作資料 (全選填)"""
+
+    name: str | None = Field(None, max_length=100, description="動作名稱")
+    part: str | None = Field(None, max_length=50, description="訓練部位")
+    exercise_type: str | None = Field(None, max_length=50, description="動作類型")
+    description: str | None = Field(None, description="動作說明或備註")
+
+
+class ExerciseRead(AutoSchema):
+    """[回傳格式] 健身動作資料"""
+
+    id: int = Field(..., description="動作 ID")
+    name: str = Field(..., description="動作名稱")
+    part: str | None = Field(None, description="訓練部位")
+    exercise_type: str | None = Field(None, description="動作類型")
+    description: str | None = Field(None, description="動作說明或備註")
+    is_public: bool = Field(..., description="是否公開至全域動作庫")
+    creator_id: int | None = Field(None, description="建立者 ID")
+    parent_id: int | None = Field(None, description="來源動作 ID (若此動作是 Fork 來的)")
