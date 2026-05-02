@@ -1,161 +1,156 @@
-# FastAPI Enterprise Template (Async + Clean Architecture)
+# Fatkai API
 
-這是一個基於 **FastAPI**、**SQLAlchemy 2.0 (Async)** 與 **Service-Repository Pattern** 的現代化後端模板。
-專為追求 **極致開發規範**、**高維護性** 與 **Pythonic** 風格的團隊設計。
+**Fatkai** 是一個個人健康追蹤後端服務，提供飲食紀錄、體態追蹤、健身訓練、筆記管理等功能模組。
 
-## 🚀 核心設計哲學 (Philosophy)
-
-我們嚴格遵守 **「職責分離」** 與 **「依賴注入」**，拒絕義大利麵式代碼：
-
-1.  **嚴格分層 (Strict Layering)**：
-    * 禁止 Router 直接呼叫 Repository。
-    * 依賴流向：`API (Router)` ➔ `Service (Business Logic)` ➔ `Repository (Data Access)` ➔ `Database`。
-2.  **依賴注入 (Dependency Injection)**：
-    * 全面使用 FastAPI `Depends` 進行依賴管理 (`dependencies.py`)，確保單元測試容易撰寫。
-3.  **現代化 Python (Modern Python)**：
-    * 使用 Python 3.12+ 新泛型語法 (`class Name[T]`)。
-    * 全面異步化 (`async/await`)。
-    * 使用 `uv` 進行極速套件管理。
-4.  **統一規範 (Standardization)**：
-    * **Schema**: 所有 Pydantic 模型繼承 `AutoSchema`，自動處理 ORM 轉換與資料清洗。
-    * **Response**: 統一回傳 `ResponseSchema` 格式 (`code`, `message`, `data`)。
-    * **Exception**: 強制使用自定義錯誤類別 (如 `AuthenticationError`)，並符合 B904 規範。
-
-## 🛠️ 技術棧 (Tech Stack)
-
-* **Language**: Python 3.14+
-* **Web Framework**: FastAPI
-* **Database**: PostgreSQL + SQLAlchemy 2.0 (Async)
-* **Migrations**: Alembic
-* **Validation**: Pydantic V2
-* **Package Manager**: uv
-* **Linter**: Ruff
-* **Documentation**: Swagger UI (OpenAPI 3.1) / ReDoc
+基於 **FastAPI + SQLAlchemy 2.0 Async + Feature-Oriented Architecture** 開發，追求清晰的層次分離與高維護性。
 
 ---
 
-## 🏗️ 專案架構 (Architecture)
+## 🛠️ 技術棧
 
-```text
+| 類別 | 技術 |
+|---|---|
+| Language | Python 3.14+ |
+| Web Framework | FastAPI |
+| Database | PostgreSQL + SQLAlchemy 2.0 (Async) |
+| Cache / Queue | Redis |
+| Migrations | Alembic |
+| Validation | Pydantic V2 |
+| Package Manager | uv |
+| Linter | Ruff |
+| Email | Resend |
+| CAPTCHA | Cloudflare Turnstile |
+| Error Monitoring | Sentry |
+
+---
+
+## 🏗️ 專案架構
+
+```
 app/
-├── api/                 # 介面層 (Interface Layer)
-│   ├── v1/endpoints/    # 定義路由 (Router)
-│   └── dependencies.py  # 依賴注入工廠 (DI Container)
-├── services/            # 業務邏輯層 (Service Layer)
-│   └── *_service.py     # 純粹的 Python 邏輯，不含 SQL
-├── repositories/        # 資料存取層 (Repository Layer)
-│   ├── base.py          # 通用 CRUD 泛型倉庫
-│   └── *_repo.py        # 特定 Model 的 SQL 操作
-├── models/              # 資料庫模型 (SQLAlchemy ORM)
-├── schemas/             # 資料傳輸物件 (Pydantic DTO)
-│   ├── base.py          # AutoSchema 基底
-│   └── response.py      # 統一回應格式
-├── core/                # 核心設定 (Config, Security, Exceptions)
-└── main.py              # 程式進入點
+├── api/
+│   ├── v1/endpoints/     # Router（解析輸入、呼叫 service/use_case、包裝回應）
+│   ├── v1/docs/          # API 文件字串（summary、responses），不放在 endpoint inline
+│   └── dependencies/     # DI 注入（core / repos / services / use_cases / auth / permissions）
+├── features/
+│   ├── auth/             # 登入、登出、Token、Email 驗證
+│   ├── user/             # 使用者管理、個人資料、模組授權
+│   ├── nutrition/        # 食物資料庫、飲食紀錄
+│   ├── health/           # 體態紀錄（體重、BMI、TDEE 計算）
+│   ├── fitness/          # 運動項目庫、訓練日誌
+│   ├── note/             # 個人筆記（支援內嵌圖片）
+│   └── file/             # 檔案上傳管理（Infrastructure Feature）
+├── use_cases/            # 跨 feature 協調邏輯
+├── shared/               # 純工具（BaseRepository、AutoSchema、constants、security）
+├── core/                 # Config、Exceptions、Bootstrap
+├── database/             # DB Session、Base ORM、Redis
+└── models/               # __init__.py 匯總所有 ORM models（供 Alembic 偵測）
+```
+
+### 請求流程
+
+```
+HTTP Request
+  → Endpoint（解析輸入、驗證權限）
+    → UseCase（跨 feature 協調）  ← 複雜跨域操作
+    → Service（業務邏輯、commit 邊界）  ← 單一 feature 操作
+      → Repository（SQL 存取，flush only）
+        → Model（ORM）
+  ← ResponseSchema[T]（統一回應格式）
 ```
 
 ---
 
-## ⚡ 快速開始 (Quick Start)
+## ⚡ 快速開始
 
-### 1. 環境準備
-請確保已安裝 [Docker](https://www.docker.com/) 和 [uv](https://github.com/astral-sh/uv)。
+### 前置需求
+
+- [Docker](https://www.docker.com/)
+- [uv](https://github.com/astral-sh/uv)
+
+### 1. 安裝依賴
 
 ```bash
-# 安裝依賴
 uv sync
 ```
 
-### 2. 啟動基礎設施 (DB & Redis)
-```bash
-docker-compose up -d
-```
-
-### 3. 設定環境變數
-建立 `.env` 檔案並設定 `SECRET_KEY`：
+### 2. 設定環境變數
 
 ```bash
 cp .env.example .env
-# 務必修改 .env 中的 SECRET_KEY 與資料庫密碼
+# 修改 .env 中的 SECRET_KEY、資料庫密碼等設定
 ```
 
-### 4. 資料庫初始化
-系統內建 **Bootstrap** 機制，啟動時會自動建立：
-* 預設角色 (`admin`, `user`)
-* 超級管理員 (帳號: `admin` / 密碼: 請見 `.env`)
+### 3. 啟動基礎設施
 
-執行資料庫遷移：
 ```bash
-# 寫入資料庫表結構
-uv run alembic upgrade head
+make db-up        # 啟動 PostgreSQL + Redis
 ```
 
-### 5. 啟動伺服器
+### 4. 執行資料庫遷移
+
 ```bash
-# 開發模式 (Hot Reload enabled)
-uv run python -m app.main
-# 或
-uv run uvicorn app.main:app --reload
+make mig-up       # alembic upgrade head
 ```
 
-* **Swagger UI**: [http://localhost:8000/docs](http://localhost:8000/docs)
-* **ReDoc**: [http://localhost:8000/redoc](http://localhost:8000/redoc)
+### 5. 啟動開發伺服器
+
+```bash
+make run          # uvicorn --reload on :8000
+```
+
+- **Swagger UI**: [http://localhost:8000/docs](http://localhost:8000/docs)
+- **ReDoc**: [http://localhost:8000/redoc](http://localhost:8000/redoc)
 
 ---
 
-## 📝 開發指南 (Development Guide)
-
-假設你要新增一個「文章管理 (Article)」功能，請依序執行：
-
-### Step 1: Model (資料庫層)
-在 `app/models/article.py` 繼承 `Base` 與 `TimestampMixin`。
-> ⚠️ 記得在 `app/models/__init__.py` 匯入，Alembic 才抓得到！
-
-### Step 2: Schema (傳輸層)
-在 `app/schemas/article.py` 定義 Pydantic 模型。
-* **Request**: 繼承 `AutoSchema` (如 `ArticleCreate`)。
-* **Response**: 繼承 `AutoSchema` (如 `ArticleRead`)。
-
-### Step 3: Repository (存取層)
-在 `app/repositories/article_repo.py` 繼承 `BaseRepository[Article]`。
-* 通常只需繼承即可獲得 CRUD 功能。
-* 若有複雜查詢，在此撰寫原生 SQL (`select(...)`)。
-
-### Step 4: Service (業務層)
-在 `app/services/article_service.py` 撰寫邏輯。
-* 透過 `__init__` 注入 `ArticleRepository`。
-* 負責處理權限檢查、資料驗證、呼叫 Repo。
-* 錯誤時使用 `raise types.NotFoundError(...)`。
-
-### Step 5: Dependency & API (介面層)
-1.  **Dependencies**: 在 `app/api/dependencies.py` 新增 `get_article_service`。
-2.  **Endpoint**: 在 `app/api/v1/endpoints/article.py` 使用 `Depends(get_article_service)`。
-3.  **Router**: 在 `app/api/v1/api.py` 註冊路由。
-
----
-
-## 📦 資料庫遷移指令 (Alembic)
-
-* **產生遷移檔 (修改 Model 後執行)**：
-    ```bash
-    uv run alembic revision --autogenerate -m "add article table"
-    ```
-* **執行遷移 (同步到 DB)**：
-    ```bash
-    uv run alembic upgrade head
-    ```
-
-## 🔍 程式碼品質 (Code Quality)
-
-本專案配置了嚴格的 `Ruff` 規則 (`pyproject.toml`)。提交代碼前請執行：
+## 📝 開發指令
 
 ```bash
-# 檢查並自動修復
-uv run ruff check --fix .
-uv run ruff format .
+# 開發伺服器
+make run
+
+# Lint & Format
+make lint         # ruff check --fix
+make format       # ruff format
+
+# 測試
+make test                              # 所有測試
+make test-services                     # 單元測試（tests/services/）
+make test-only f=tests/path/test.py    # 指定測試檔案
+make test-cov                          # 含覆蓋率報告
+
+# 資料庫遷移
+make mig-gen m="add_new_table"   # 產生遷移腳本
+make mig-up                      # 升級至最新
+make mig-down                    # 回退一版
+
+# 基礎設施
+make db-up        # 啟動容器
+make db-down      # 停止容器
+make db-clean     # 停止並刪除所有 Volume ⚠️
 ```
 
 ---
 
-## 🔒 授權 (License)
-This project is licensed under the MIT License.
+## 📦 新增功能模組
+
+1. `app/features/<name>/models/<name>.py` — 繼承 `Base` + `TimestampMixin`，在 `app/models/__init__.py` 匯入
+2. `app/features/<name>/schemas/<name>_schema.py` — Request/Response schemas 繼承 `AutoSchema`
+3. `app/features/<name>/repositories/<name>_repo.py` — 繼承 `BaseRepository[Model]`
+4. `app/features/<name>/services/<name>_service.py` — 注入 repo，寫入後 commit
+5. `app/api/dependencies/repos.py` — 新增 `XxxRepoDep`
+6. `app/api/dependencies/services.py` — 新增 `get_<name>_service` + `<Name>ServiceDep`
+7. `app/api/v1/endpoints/<name>.py` — Router，使用 `Depends`
+8. `app/api/v1/api.py` — 註冊 router
+
+> 若需跨 feature 協調（需要其他 feature 資料）：
+> - 新增 `app/use_cases/<domain>/<name>_use_case.py`
+> - 在 `app/api/dependencies/use_cases.py` 新增對應 Dep
+> - Endpoint 改用 `<Name>UseCaseDep`
+
+---
+
+## 🔒 授權
+
+MIT License
