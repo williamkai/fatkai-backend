@@ -12,7 +12,7 @@ from app.api.v1.docs import auth_doc
 from app.core.config import settings
 from app.core.exceptions.types import AuthenticationError
 from app.core.request_ip import get_client_ip
-from app.schemas.auth_schema import (
+from app.auth.schemas import (
     LoginRequest,
     RefreshTokenInput,
     ResendVerificationRequest,

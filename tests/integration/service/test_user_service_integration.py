@@ -24,7 +24,7 @@ from app.repositories import (
     UserRepository,
     UserRoleRepository,
 )
-from app.services.user_service import UserService
+from app.user.service import UserService
 
 
 async def _create_schema() -> None:

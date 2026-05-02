@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.repositories import WorkoutSessionRepository
-from app.use_cases.workout.get_filter_metadata import GetWorkoutFilterMetadataUseCase
+from app.fitness.use_cases.get_filter_metadata import GetWorkoutFilterMetadataUseCase
 
 
 def _row(
@@ -38,6 +38,7 @@ _DATE = date(2026, 1, 1)
 # =====================================================================
 # execute
 # =====================================================================
+
 
 @pytest.mark.unit
 @pytest.mark.asyncio

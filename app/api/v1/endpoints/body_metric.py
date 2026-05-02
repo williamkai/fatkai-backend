@@ -5,7 +5,7 @@ from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import body_metric_doc
 from app.core.constants import ModuleCode
 from app.schemas.base import PageResponseSchema, ResponseSchema
-from app.schemas.body_metric_schema import (
+from app.health.schemas import (
     BodyMetricCreate,
     BodyMetricLatestParams,
     BodyMetricRead,

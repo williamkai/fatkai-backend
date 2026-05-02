@@ -6,7 +6,7 @@ from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import diet_log_doc
 from app.core.constants import ModuleCode
 from app.schemas.base import PageResponseSchema, ResponseSchema
-from app.schemas.diet_log_schema import (
+from app.nutrition.schemas.diet_log_schema import (
     DailyDietDashboard,
     DailySummary,
     DietLogBatchCreate,

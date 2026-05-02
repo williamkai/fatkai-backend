@@ -12,7 +12,7 @@ from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import workout_doc
 from app.core.constants import ModuleCode
 from app.schemas.base import PageResponseSchema, ResponseSchema
-from app.schemas.workout_schema import (
+from app.fitness.schemas.workout_schema import (
     WorkoutAggregationParams,
     WorkoutDashboardResponse,
     WorkoutFilterMetadataParams,

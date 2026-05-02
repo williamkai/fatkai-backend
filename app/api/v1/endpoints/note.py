@@ -6,7 +6,7 @@ from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import note_doc
 from app.core.constants import ModuleCode
 from app.schemas.base import PageResponseSchema, ResponseSchema
-from app.schemas.note_schema import NoteCreate, NoteRead, NoteSearchParams, NoteUpdate
+from app.notes.schemas import NoteCreate, NoteRead, NoteSearchParams, NoteUpdate
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.NOTE))])
 

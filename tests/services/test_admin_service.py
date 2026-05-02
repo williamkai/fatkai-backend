@@ -10,7 +10,7 @@ import pytest
 from app.core.constants import ModuleAccessStatus, ModuleCode, RoleName
 from app.core.exceptions.types import BusinessError, ConflictError, NotFoundError
 from app.repositories import SystemModuleRepository, UserModuleAccessRepository, UserRepository, UserRoleRepository
-from app.schemas.admin_schema import (
+from app.user.admin_schemas import (
     ModuleAccessInput,
     ModuleAccessSearchParams,
     SystemModuleCreate,
@@ -21,7 +21,7 @@ from app.schemas.admin_schema import (
     UserUpdateAdmin,
 )
 from app.schemas.base import PageData
-from app.services.admin_service import AdminService
+from app.user.admin_service import AdminService
 
 # 固定時間，避免測試依賴「現在」
 _FIXED_DT = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)

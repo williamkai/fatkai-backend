@@ -176,6 +176,6 @@ UNBOUND_RESOURCE_ID: int = 0  # 暫存檔案尚未綁定資源時的佔位值
 class GoalType(StrEnum):
     """飲食目標類型 (對應 user_profiles.goal_type / body_metric_logs.goal_type)"""
 
-    CUT = "cut"          # 減脂：熱量缺口為負
+    CUT = "cut"  # 減脂：熱量缺口為負
     MAINTAIN = "maintain"  # 維持：熱量缺口為 0
-    BULK = "bulk"        # 增肌：熱量缺口為正
+    BULK = "bulk"  # 增肌：熱量缺口為正

@@ -1,4 +1,5 @@
 """Shared helpers for HTTP integration tests."""
+
 from __future__ import annotations
 
 from uuid import uuid4
@@ -12,8 +13,8 @@ from app.core.security import hash_password
 from app.database.base import Base
 from app.database.postgres import AsyncSessionLocal, engine
 from app.models import SystemModule, UserModuleAccess
-from app.repositories.user_repo import UserRepository
-from app.repositories.user_role_repo import UserRoleRepository
+from app.user.repositories.user_repo import UserRepository
+from app.user.repositories.user_role_repo import UserRoleRepository
 
 
 def auth_headers(access_token: str) -> dict[str, str]:

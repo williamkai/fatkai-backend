@@ -15,13 +15,13 @@ from app.core.security import TokenUser
 from app.models import User
 from app.repositories import BodyMetricLogRepository, UserRepository
 from app.schemas.base import PageData
-from app.schemas.body_metric_schema import (
+from app.health.schemas import (
     BodyMetricCreate,
     BodyMetricLatestParams,
     BodyMetricSearchParams,
     BodyMetricUpdate,
 )
-from app.services.body_metric_service import BodyMetricService
+from app.health.service import BodyMetricService
 
 
 def _body_metric_update_weight_only(weight: float) -> BodyMetricUpdate:

@@ -8,8 +8,8 @@ from app.core.config import settings
 from app.core.constants import Permission, RoleName
 from app.core.security import hash_password
 from app.database.postgres import transactional
-from app.repositories.user_repo import UserRepository
-from app.repositories.user_role_repo import UserRoleRepository
+from app.user.repositories.user_repo import UserRepository
+from app.user.repositories.user_role_repo import UserRoleRepository
 
 INITIAL_ROLES: list[dict[str, Any]] = [
     {

@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 from redis.asyncio import Redis
 
-from app.services.token_service import TokenService
+from app.auth.token_service import TokenService
 
 
 @pytest.fixture

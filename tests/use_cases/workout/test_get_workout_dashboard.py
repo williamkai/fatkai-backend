@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.repositories import WorkoutSessionRepository
-from app.schemas.workout_schema import WorkoutAggregationParams
-from app.use_cases.workout.get_workout_dashboard import GetWorkoutDashboardUseCase
+from app.fitness.schemas.workout_schema import WorkoutAggregationParams
+from app.fitness.use_cases.get_workout_dashboard import GetWorkoutDashboardUseCase
 
 
 def _params(start: str = "2026-01-01", end: str = "2026-01-31") -> WorkoutAggregationParams:
@@ -48,6 +48,7 @@ def _svc(rows: list) -> GetWorkoutDashboardUseCase:
 # =====================================================================
 # execute
 # =====================================================================
+
 
 @pytest.mark.unit
 @pytest.mark.asyncio

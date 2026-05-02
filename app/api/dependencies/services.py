@@ -18,7 +18,7 @@ from app.services import (
     UserService,
     WorkoutService,
 )
-from app.services.turnstile_service import TurnstileService
+from app.auth.turnstile_service import TurnstileService
 
 from .core import DBSessionDep, RedisDep
 from .repos import (

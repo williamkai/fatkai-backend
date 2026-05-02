@@ -15,8 +15,8 @@ from app.repositories import (
     UserRepository,
     UserRoleRepository,
 )
-from app.schemas.user_schema import UserProfileUpdate
-from app.services.user_service import UserService
+from app.user.schemas import UserProfileUpdate
+from app.user.service import UserService
 
 
 def _user_read_source() -> SimpleNamespace:
