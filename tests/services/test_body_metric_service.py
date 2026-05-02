@@ -9,10 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.shared.constants import ActivityLevel, RoleName
-from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
-from app.shared.base_schema import PageData
-from app.shared.security import TokenUser
+from app.core.exceptions import AccessDeniedError, ConflictError, NotFoundError
 from app.features.health.repositories import BodyMetricLogRepository
 from app.features.health.schemas.body_metric_schema import (
     BodyMetricCreate,
@@ -20,9 +17,11 @@ from app.features.health.schemas.body_metric_schema import (
     BodyMetricSearchParams,
     BodyMetricUpdate,
 )
-from app.features.health.services.body_metric_service import BodyMetricService
-from app.features.user.repositories import UserRepository
+from app.features.health.services import BodyMetricService
 from app.models import User
+from app.shared.base_schema import PageData
+from app.shared.constants import ActivityLevel, RoleName
+from app.shared.security import TokenUser
 
 
 def _body_metric_update_weight_only(weight: float) -> BodyMetricUpdate:
@@ -53,7 +52,7 @@ def _fake_user_with_profile(
     gender: str = "M",
     birthday: date | None = date(1990, 5, 20),
 ) -> SimpleNamespace:
-    """get_with_profile_by_id 回傳用假使用者（含 profile）。"""
+    """假使用者（含 profile），供需要 User 物件的 service 方法使用。"""
     if birthday:
         profile = SimpleNamespace(gender=gender, birthday=birthday, goal_type="maintain", calorie_offset=0)
     else:
@@ -61,11 +60,16 @@ def _fake_user_with_profile(
     return SimpleNamespace(id=user_id, profile=profile, is_admin=is_admin)
 
 
+def _token_user(user_id: int = 1, is_admin: bool = False) -> TokenUser:
+    role = RoleName.ADMIN if is_admin else RoleName.USER
+    return TokenUser(user_id=user_id, user_uuid="u", role_name=role, active_modules=[])
+
+
 @pytest.mark.unit
 def test_calculate_age_given_birthday_before_today_will_return_years() -> None:
     """_calculate_age：依生日與「今天」日期計算足歲。"""
     mock_db = AsyncMock(spec=AsyncSession)
-    svc = BodyMetricService(mock_db, AsyncMock(spec=BodyMetricLogRepository), AsyncMock(spec=UserRepository))
+    svc = BodyMetricService(mock_db, AsyncMock(spec=BodyMetricLogRepository))
     b = date(1990, 1, 15)
     age = svc._calculate_age(b)
     assert age >= 30
@@ -75,7 +79,7 @@ def test_calculate_age_given_birthday_before_today_will_return_years() -> None:
 def test_calculate_tdee_given_male_inputs_will_return_positive_pair() -> None:
     """_calculate_tdee：男性使用 Mifflin-St Jeor 男性公式，且 TDEE 不小於 BMR。"""
     mock_db = AsyncMock(spec=AsyncSession)
-    svc = BodyMetricService(mock_db, AsyncMock(spec=BodyMetricLogRepository), AsyncMock(spec=UserRepository))
+    svc = BodyMetricService(mock_db, AsyncMock(spec=BodyMetricLogRepository))
     bmr, tdee = svc._calculate_tdee(
         weight=70.0,
         height=175.0,
@@ -91,7 +95,7 @@ def test_calculate_tdee_given_male_inputs_will_return_positive_pair() -> None:
 def test_calculate_tdee_given_female_inputs_will_use_female_formula() -> None:
     """_calculate_tdee：非 \"M\" 性別走女性 BMR 常數（-161）分支。"""
     mock_db = AsyncMock(spec=AsyncSession)
-    svc = BodyMetricService(mock_db, AsyncMock(spec=BodyMetricLogRepository), AsyncMock(spec=UserRepository))
+    svc = BodyMetricService(mock_db, AsyncMock(spec=BodyMetricLogRepository))
     bmr_m, _ = svc._calculate_tdee(70.0, 175.0, 30, "M", ActivityLevel.SEDENTARY.value)
     bmr_f, _ = svc._calculate_tdee(70.0, 175.0, 30, "F", ActivityLevel.SEDENTARY.value)
     assert bmr_f < bmr_m
@@ -101,7 +105,7 @@ def test_calculate_tdee_given_female_inputs_will_use_female_formula() -> None:
 def test_calculate_tdee_given_invalid_activity_level_will_fallback_to_sedentary() -> None:
     """_calculate_tdee：無法解析的 activity_level 時改套用久坐乘數。"""
     mock_db = AsyncMock(spec=AsyncSession)
-    svc = BodyMetricService(mock_db, AsyncMock(spec=BodyMetricLogRepository), AsyncMock(spec=UserRepository))
+    svc = BodyMetricService(mock_db, AsyncMock(spec=BodyMetricLogRepository))
     _, tdee_invalid = svc._calculate_tdee(70.0, 175.0, 30, "M", "not-a-real-level")
     _, tdee_sedentary = svc._calculate_tdee(70.0, 175.0, 30, "M", ActivityLevel.SEDENTARY.value)
     assert tdee_invalid == tdee_sedentary
@@ -112,7 +116,7 @@ def test_calculate_tdee_given_invalid_activity_level_will_fallback_to_sedentary(
 async def test_process_metric_data_given_no_profile_will_clear_bmr_tdee(mock_db: AsyncMock) -> None:
     """_process_metric_data：無 profile 時不計算 BMR/TDEE（設為 None）。"""
     repo = AsyncMock(spec=BodyMetricLogRepository)
-    svc = BodyMetricService(mock_db, repo, AsyncMock(spec=UserRepository))
+    svc = BodyMetricService(mock_db, repo)
     user = SimpleNamespace(id=1, profile=None)
     data: dict = {"weight": 70.0, "height": 175.0, "activity_level": ActivityLevel.MODERATE.value}
     out = await svc._process_metric_data(cast(User, user), data, date(2026, 4, 1))
@@ -125,7 +129,7 @@ async def test_process_metric_data_given_no_profile_will_clear_bmr_tdee(mock_db:
 async def test_process_metric_data_given_incomplete_profile_will_clear_bmr_tdee(mock_db: AsyncMock) -> None:
     """_process_metric_data：profile 缺 gender 或 birthday 時不計算 BMR/TDEE。"""
     repo = AsyncMock(spec=BodyMetricLogRepository)
-    svc = BodyMetricService(mock_db, repo, AsyncMock(spec=UserRepository))
+    svc = BodyMetricService(mock_db, repo)
     profile = SimpleNamespace(gender=None, birthday=date(1990, 1, 1), goal_type="maintain", calorie_offset=0)
     user = SimpleNamespace(id=1, profile=profile)
     data: dict = {"weight": 70.0, "height": 175.0, "activity_level": ActivityLevel.MODERATE.value}
@@ -141,7 +145,7 @@ async def test_process_metric_data_given_height_from_latest_log_will_fill_and_co
     repo.get_latest_log = AsyncMock(
         return_value=SimpleNamespace(height=180.0, activity_level=ActivityLevel.LIGHT.value)
     )
-    svc = BodyMetricService(mock_db, repo, AsyncMock(spec=UserRepository))
+    svc = BodyMetricService(mock_db, repo)
     user = _fake_user_with_profile()
     data: dict = {"weight": 72.0}
     out = await svc._process_metric_data(cast(User, user), data, date(2026, 4, 1))
@@ -157,7 +161,7 @@ async def test_process_metric_data_given_height_but_missing_activity_will_not_co
     """_process_metric_data：僅有 height、繼承後仍缺 activity_level 時不計算 BMR/TDEE。"""
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_latest_log = AsyncMock(return_value=SimpleNamespace(height=175.0, activity_level=None))
-    svc = BodyMetricService(mock_db, repo, AsyncMock(spec=UserRepository))
+    svc = BodyMetricService(mock_db, repo)
     user = _fake_user_with_profile()
     data: dict = {"weight": 70.0}
     out = await svc._process_metric_data(cast(User, user), data, date(2026, 4, 1))
@@ -170,12 +174,10 @@ async def test_process_metric_data_given_height_but_missing_activity_will_not_co
 async def test_create_log_given_duplicate_date_will_raise_conflict(mock_db: AsyncMock) -> None:
     """create_log：該日已有紀錄時拋 ConflictError。"""
     user = _fake_user_with_profile()
-    user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_with_profile_by_id = AsyncMock(return_value=user)
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_date = AsyncMock(return_value=_fake_metric_log())
 
-    svc = BodyMetricService(mock_db, repo, user_repo)
+    svc = BodyMetricService(mock_db, repo)
     body = BodyMetricCreate(
         weight=70.0,
         record_date=date(2026, 4, 1),
@@ -184,7 +186,7 @@ async def test_create_log_given_duplicate_date_will_raise_conflict(mock_db: Asyn
         activity_level=ActivityLevel.MODERATE,
     )
     with pytest.raises(ConflictError, match="該日期已存在"):
-        await svc.create_log(1, body)
+        await svc.create_log(cast(User, user), body)
 
 
 @pytest.mark.unit
@@ -192,14 +194,12 @@ async def test_create_log_given_duplicate_date_will_raise_conflict(mock_db: Asyn
 async def test_create_log_given_new_date_will_commit_and_return_read(mock_db: AsyncMock) -> None:
     """create_log：日期可用時建立紀錄、commit 並回傳 BodyMetricRead。"""
     user = _fake_user_with_profile()
-    user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_with_profile_by_id = AsyncMock(return_value=user)
     created = _fake_metric_log()
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_date = AsyncMock(return_value=None)
     repo.create = AsyncMock(return_value=created)
 
-    svc = BodyMetricService(mock_db, repo, user_repo)
+    svc = BodyMetricService(mock_db, repo)
     body = BodyMetricCreate(
         weight=70.0,
         record_date=date(2026, 4, 2),
@@ -207,7 +207,7 @@ async def test_create_log_given_new_date_will_commit_and_return_read(mock_db: As
         body_fat=None,
         activity_level=ActivityLevel.MODERATE,
     )
-    out = await svc.create_log(1, body)
+    out = await svc.create_log(cast(User, user), body)
 
     mock_db.commit.assert_awaited_once()
     assert out.id == 1
@@ -223,7 +223,7 @@ async def test_search_logs_given_repo_page_will_map_to_body_metric_read(mock_db:
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.search_logs = AsyncMock(return_value=page)
 
-    svc = BodyMetricService(mock_db, repo, AsyncMock(spec=UserRepository))
+    svc = BodyMetricService(mock_db, repo)
     params = BodyMetricSearchParams(page=1, per_page=20, start_date=None, end_date=None)
     result = await svc.search_logs(1, params)
 
@@ -238,7 +238,7 @@ async def test_get_latest_log_given_no_record_will_raise_not_found(mock_db: Asyn
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_latest_log = AsyncMock(return_value=None)
 
-    svc = BodyMetricService(mock_db, repo, AsyncMock(spec=UserRepository))
+    svc = BodyMetricService(mock_db, repo)
     with pytest.raises(NotFoundError, match="找不到任何身體數據紀錄"):
         await svc.get_latest_log(1, BodyMetricLatestParams(as_of_date=None))
 
@@ -251,7 +251,7 @@ async def test_get_latest_log_given_record_will_return_read(mock_db: AsyncMock) 
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_latest_log = AsyncMock(return_value=row)
 
-    svc = BodyMetricService(mock_db, repo, AsyncMock(spec=UserRepository))
+    svc = BodyMetricService(mock_db, repo)
     out = await svc.get_latest_log(1, BodyMetricLatestParams(as_of_date=date(2026, 4, 1)))
     assert out.id == 1
 
@@ -263,9 +263,11 @@ async def test_update_log_given_missing_log_will_raise_not_found(mock_db: AsyncM
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_id = AsyncMock(return_value=None)
 
-    svc = BodyMetricService(mock_db, repo, AsyncMock(spec=UserRepository))
+    svc = BodyMetricService(mock_db, repo)
     with pytest.raises(NotFoundError, match="找不到該紀錄"):
-        await svc.update_log(99, 1, _body_metric_update_weight_only(70.0))
+        await svc.update_log(
+            99, _token_user(), _body_metric_update_weight_only(70.0), cast(User, _fake_user_with_profile())
+        )
 
 
 @pytest.mark.unit
@@ -276,12 +278,15 @@ async def test_update_log_given_other_user_non_admin_will_raise_access_denied(mo
     log.user_id = 2
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_id = AsyncMock(return_value=log)
-    user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_with_profile_by_id = AsyncMock(return_value=_fake_user_with_profile(user_id=1, is_admin=False))
 
-    svc = BodyMetricService(mock_db, repo, user_repo)
+    svc = BodyMetricService(mock_db, repo)
     with pytest.raises(AccessDeniedError, match="無權修改"):
-        await svc.update_log(1, 1, _body_metric_update_weight_only(71.0))
+        await svc.update_log(
+            1,
+            _token_user(user_id=1, is_admin=False),
+            _body_metric_update_weight_only(71.0),
+            cast(User, _fake_user_with_profile(user_id=1)),
+        )
 
 
 @pytest.mark.unit
@@ -292,11 +297,11 @@ async def test_update_log_given_same_values_will_return_without_commit(mock_db: 
     log.user_id = 1
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_id = AsyncMock(return_value=log)
-    user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_with_profile_by_id = AsyncMock(return_value=_fake_user_with_profile(user_id=1))
 
-    svc = BodyMetricService(mock_db, repo, user_repo)
-    out = await svc.update_log(1, 1, _body_metric_update_weight_only(70.0))
+    svc = BodyMetricService(mock_db, repo)
+    out = await svc.update_log(
+        1, _token_user(user_id=1), _body_metric_update_weight_only(70.0), cast(User, _fake_user_with_profile(user_id=1))
+    )
 
     mock_db.commit.assert_not_awaited()
     assert out.weight == 70.0
@@ -312,11 +317,14 @@ async def test_update_log_given_admin_may_edit_others_record(mock_db: AsyncMock)
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_id = AsyncMock(return_value=log)
     repo.update = AsyncMock(return_value=updated)
-    user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_with_profile_by_id = AsyncMock(return_value=_fake_user_with_profile(user_id=1, is_admin=True))
 
-    svc = BodyMetricService(mock_db, repo, user_repo)
-    await svc.update_log(1, 1, _body_metric_update_weight_only(69.0))
+    svc = BodyMetricService(mock_db, repo)
+    await svc.update_log(
+        1,
+        _token_user(user_id=1, is_admin=True),
+        _body_metric_update_weight_only(69.0),
+        cast(User, _fake_user_with_profile(user_id=1, is_admin=True)),
+    )
     mock_db.commit.assert_awaited_once()
 
 
@@ -330,11 +338,11 @@ async def test_update_log_given_weight_change_will_recalculate_and_commit(mock_d
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_id = AsyncMock(return_value=log)
     repo.update = AsyncMock(return_value=updated)
-    user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_with_profile_by_id = AsyncMock(return_value=_fake_user_with_profile(user_id=1))
 
-    svc = BodyMetricService(mock_db, repo, user_repo)
-    out = await svc.update_log(1, 1, _body_metric_update_weight_only(68.0))
+    svc = BodyMetricService(mock_db, repo)
+    out = await svc.update_log(
+        1, _token_user(user_id=1), _body_metric_update_weight_only(68.0), cast(User, _fake_user_with_profile(user_id=1))
+    )
 
     mock_db.commit.assert_awaited_once()
     assert out.weight == 68.0
@@ -347,7 +355,7 @@ async def test_delete_log_given_missing_will_raise_not_found(mock_db: AsyncMock)
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_id = AsyncMock(return_value=None)
 
-    svc = BodyMetricService(mock_db, repo, AsyncMock(spec=UserRepository))
+    svc = BodyMetricService(mock_db, repo)
     user = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.USER, active_modules=[])
     with pytest.raises(NotFoundError, match="找不到該紀錄"):
         await svc.delete_log(99, user)
@@ -362,7 +370,7 @@ async def test_delete_log_given_other_user_non_admin_will_raise_access_denied(mo
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_id = AsyncMock(return_value=log)
 
-    svc = BodyMetricService(mock_db, repo, AsyncMock(spec=UserRepository))
+    svc = BodyMetricService(mock_db, repo)
     user = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.USER, active_modules=[])
     with pytest.raises(AccessDeniedError, match="無權刪除"):
         await svc.delete_log(1, user)
@@ -378,7 +386,7 @@ async def test_delete_log_given_admin_may_delete_others_record(mock_db: AsyncMoc
     repo.get_by_id = AsyncMock(return_value=log)
     repo.delete = AsyncMock(return_value=None)
 
-    svc = BodyMetricService(mock_db, repo, AsyncMock(spec=UserRepository))
+    svc = BodyMetricService(mock_db, repo)
     admin = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.ADMIN, active_modules=[])
     ok = await svc.delete_log(1, admin)
 
@@ -396,7 +404,7 @@ async def test_delete_log_given_owner_will_delete_and_commit(mock_db: AsyncMock)
     repo.get_by_id = AsyncMock(return_value=log)
     repo.delete = AsyncMock(return_value=None)
 
-    svc = BodyMetricService(mock_db, repo, AsyncMock(spec=UserRepository))
+    svc = BodyMetricService(mock_db, repo)
     user = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.USER, active_modules=[])
     ok = await svc.delete_log(1, user)
 

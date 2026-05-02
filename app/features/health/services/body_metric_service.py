@@ -1,12 +1,12 @@
+from __future__ import annotations
+
 from datetime import UTC, date, datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.shared.constants import ACTIVITY_MULTIPLIERS, ActivityLevel
-from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
-from app.shared.base_schema import PageData
-from app.shared.security import TokenUser
-from app.features.health.repositories.body_metric_log_repo import BodyMetricLogRepository
+from app.core.exceptions import AccessDeniedError, ConflictError, NotFoundError
+from app.features.health.repositories import BodyMetricLogRepository
 from app.features.health.schemas.body_metric_schema import (
     BodyMetricCreate,
     BodyMetricLatestParams,
@@ -14,17 +14,18 @@ from app.features.health.schemas.body_metric_schema import (
     BodyMetricSearchParams,
     BodyMetricUpdate,
 )
-from app.features.user.models.user import User
-from app.features.user.repositories.user_repo import UserRepository
+from app.shared.base_schema import PageData
+from app.shared.constants import ACTIVITY_MULTIPLIERS, ActivityLevel
+from app.shared.security import TokenUser
+
+if TYPE_CHECKING:
+    from app.features.user.models import User
 
 
 class BodyMetricService:
-    def __init__(
-        self, session: AsyncSession, body_metric_repo: BodyMetricLogRepository, user_repo: UserRepository
-    ) -> None:
+    def __init__(self, session: AsyncSession, body_metric_repo: BodyMetricLogRepository) -> None:
         self.session = session
         self.body_metric_repo = body_metric_repo
-        self.user_repo = user_repo
 
     def _calculate_age(self, birthday: date) -> int:
         """計算精準年齡"""
@@ -94,9 +95,8 @@ class BodyMetricService:
 
         return data
 
-    async def create_log(self, user_id: int, obj_in: BodyMetricCreate) -> BodyMetricRead:
+    async def create_log(self, user: User, obj_in: BodyMetricCreate) -> BodyMetricRead:
         target_date = obj_in.record_date or datetime.now(UTC).date()
-        user = await self.user_repo.get_with_profile_by_id(user_id=user_id)
 
         if await self.body_metric_repo.get_by_date(user.id, target_date):
             raise ConflictError(message="該日期已存在身體數據紀錄，請使用更新功能。")
@@ -134,13 +134,14 @@ class BodyMetricService:
 
         return BodyMetricRead.model_validate(latest_log)
 
-    async def update_log(self, log_id: int, user_id: int, obj_in: BodyMetricUpdate) -> BodyMetricRead:
+    async def update_log(
+        self, log_id: int, current_user: TokenUser, obj_in: BodyMetricUpdate, user: User
+    ) -> BodyMetricRead:
         log = await self.body_metric_repo.get_by_id(log_id)
         if not log:
             raise NotFoundError(message="找不到該紀錄")
 
-        user = await self.user_repo.get_with_profile_by_id(user_id=user_id)
-        if log.user_id != user.id and not user.is_admin:
+        if log.user_id != current_user.user_id and not current_user.is_admin:
             raise AccessDeniedError(message="無權修改此紀錄")
 
         update_data = obj_in.model_dump(exclude_unset=True)

@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import Depends
 
 from app.use_cases import GetDailyDashboardUseCase, GetWorkoutDashboardUseCase, GetWorkoutFilterMetadataUseCase
+from app.use_cases.health import BodyMetricUseCase
 
 from .repos import (
     BodyMetricRepoDep,
@@ -10,11 +11,13 @@ from .repos import (
     UserRepoDep,
     WorkoutSessionRepoDep,
 )
+from .services import BodyMetricServiceDep
 
 __all__ = [
     "GetDailyDashboardUseCaseDep",
     "GetWorkoutFilterMetadataUseCaseDep",
     "GetWorkoutDashboardUseCaseDep",
+    "BodyMetricUseCaseDep",
 ]
 
 
@@ -55,3 +58,13 @@ def get_workout_dashboard_use_case(
 
 
 GetWorkoutDashboardUseCaseDep = Annotated[GetWorkoutDashboardUseCase, Depends(get_workout_dashboard_use_case)]
+
+
+def get_body_metric_use_case(
+    user_repo: UserRepoDep,
+    body_metric_service: BodyMetricServiceDep,
+) -> BodyMetricUseCase:
+    return BodyMetricUseCase(user_repo=user_repo, body_metric_service=body_metric_service)
+
+
+BodyMetricUseCaseDep = Annotated[BodyMetricUseCase, Depends(get_body_metric_use_case)]
