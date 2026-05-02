@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import EmailStr, Field, model_validator
 
-from app.core.constants import Gender, GoalType, ModuleAccessStatus, RoleName
+from app.shared.constants import Gender, GoalType, ModuleAccessStatus, RoleName
 from app.shared.base_schema import AutoSchema
 
 

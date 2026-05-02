@@ -1,6 +1,6 @@
 from pydantic import EmailStr, Field
 
-from app.core.constants import RoleName
+from app.shared.constants import RoleName
 from app.shared.base_schema import AutoSchema
 
 

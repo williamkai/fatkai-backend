@@ -6,13 +6,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.core.constants import RoleName, SearchScope
+from app.shared.constants import RoleName, SearchScope
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
-from app.core.security import TokenUser
-from app.core.types import PaginationResult
-from app.repositories import ExerciseRepository, UserRepository
+from app.shared.security import TokenUser
+from app.shared.types import PaginationResult
+from app.features.fitness.repositories import ExerciseRepository
 from app.features.fitness.schemas.exercise_schema import ExerciseCreate, ExerciseSearchParams, ExerciseUpdate
 from app.features.fitness.services.exercise_service import ExerciseService
+from app.features.user.repositories import UserRepository
 
 
 def _exercise_row(

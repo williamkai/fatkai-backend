@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # 專案內部模組
-from app.core.constants import RoleName
+from app.shared.constants import RoleName
 from app.database.postgres import AsyncSessionLocal, transactional
 from app.models import (
     BodyMetricLog,

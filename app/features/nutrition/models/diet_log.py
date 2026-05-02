@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.constants import MealType
+from app.shared.constants import MealType
 from app.database.base import Base, SyncUUIDMixin, TimestampMixin
 
 if TYPE_CHECKING:

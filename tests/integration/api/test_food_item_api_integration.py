@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.api.dependencies.services import ResendEmailSender
 from app.core.config import settings
-from app.core.constants import ModuleCode
+from app.shared.constants import ModuleCode
 from app.core.factory import create_app
 
 from .helpers import auth_headers, create_schema, drop_schema, login, seed_user_with_module

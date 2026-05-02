@@ -2,7 +2,7 @@ from typing import Any, Literal
 
 from pydantic import Field, computed_field, field_validator
 
-from app.core.constants import SearchScope
+from app.shared.constants import SearchScope
 from app.shared.base_schema import AutoSchema
 
 

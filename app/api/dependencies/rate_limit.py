@@ -5,7 +5,7 @@ from fastapi import Depends, Request
 
 from app.api.dependencies.core import RedisDep
 from app.core.config import settings
-from app.core.rate_limit import check_rate_limit
+from app.core.setup.rate_limit import check_rate_limit
 
 __all__ = [
     "LoginRateLimitDep",

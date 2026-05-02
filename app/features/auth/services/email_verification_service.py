@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions.types import AuthenticationError, BusinessError, ConflictError, DatabaseError, NotFoundError
-from app.core.security import hash_password
+from app.shared.security import hash_password
 from app.features.user.repositories.user_repo import UserRepository
 from app.features.user.repositories.user_role_repo import UserRoleRepository
 from app.features.user.schemas.user_schema import UserCreate

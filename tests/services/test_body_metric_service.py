@@ -9,12 +9,11 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import ActivityLevel, RoleName
+from app.shared.constants import ActivityLevel, RoleName
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
-from app.core.security import TokenUser
-from app.models import User
-from app.repositories import BodyMetricLogRepository, UserRepository
 from app.shared.base_schema import PageData
+from app.shared.security import TokenUser
+from app.features.health.repositories import BodyMetricLogRepository
 from app.features.health.schemas.body_metric_schema import (
     BodyMetricCreate,
     BodyMetricLatestParams,
@@ -22,6 +21,8 @@ from app.features.health.schemas.body_metric_schema import (
     BodyMetricUpdate,
 )
 from app.features.health.services.body_metric_service import BodyMetricService
+from app.features.user.repositories import UserRepository
+from app.models import User
 
 
 def _body_metric_update_weight_only(weight: float) -> BodyMetricUpdate:

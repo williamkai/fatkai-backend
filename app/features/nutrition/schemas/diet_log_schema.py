@@ -1,8 +1,9 @@
 from datetime import date, datetime
+from uuid import uuid4
 
 from pydantic import Field, computed_field
 
-from app.core.constants import MealType
+from app.shared.constants import MealType
 from app.shared.base_schema import AutoSchema
 
 
@@ -17,6 +18,7 @@ class DietLogCreate(AutoSchema):
         examples=[MealType.LUNCH],
     )
     record_at: datetime | None = Field(None, description="用餐時間 (未填則預設為當前時間)")
+    client_uuid: str = Field(default_factory=lambda: str(uuid4()), description="客戶端唯一識別碼（Android 離線同步用）")
 
 
 class DietLogBatchCreate(AutoSchema):

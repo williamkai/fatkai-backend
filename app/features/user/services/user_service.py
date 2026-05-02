@@ -1,6 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import ModuleAccessStatus, ModuleCode
+from app.shared.constants import ModuleAccessStatus, ModuleCode
 from app.core.exceptions.types import NotFoundError
 from app.features.user.repositories.system_module_repo import SystemModuleRepository
 from app.features.user.repositories.user_module_access_repo import UserModuleAccessRepository

@@ -7,11 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql import ColumnElement
 
-from app.core.types import PaginationResult
+from app.shared.base_repository import BaseRepository
+from app.shared.types import PaginationResult
 from app.features.fitness.models.exercise import Exercise
 from app.features.fitness.models.workout_session import WorkoutSession
 from app.features.fitness.models.workout_set import WorkoutSet
-from app.shared.base_repo import BaseRepository
 from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
 
 

@@ -1,4 +1,3 @@
-from app.features.fitness.use_cases.get_filter_metadata import GetWorkoutFilterMetadataUseCase
-from app.features.fitness.use_cases.get_workout_dashboard import GetWorkoutDashboardUseCase
+from app.features.fitness.use_cases import GetWorkoutDashboardUseCase, GetWorkoutFilterMetadataUseCase
 
 __all__ = ["GetWorkoutFilterMetadataUseCase", "GetWorkoutDashboardUseCase"]

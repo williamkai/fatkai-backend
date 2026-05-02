@@ -5,9 +5,14 @@ from fastapi.responses import FileResponse
 from app.api.dependencies import CurrentUser, FileServiceDep
 from app.api.dependencies.permissions import require_admin, require_module
 from app.api.v1.docs import file_doc
-from app.core.constants import ModuleCode
-from app.features.file.schemas.file_schema import FileResourceRead, FileUploadInput, FileUploadResponse, PurgeOrphansResponse
+from app.shared.constants import ModuleCode
 from app.shared.base_schema import ResponseSchema
+from app.features.file.schemas.file_schema import (
+    FileResourceRead,
+    FileUploadInput,
+    FileUploadResponse,
+    PurgeOrphansResponse,
+)
 
 router = APIRouter()
 

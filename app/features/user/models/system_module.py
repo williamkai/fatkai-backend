@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Boolean, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.constants import ModuleCode
+from app.shared.constants import ModuleCode
 from app.database.base import Base, TimestampMixin
 
 if TYPE_CHECKING:

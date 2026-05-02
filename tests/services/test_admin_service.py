@@ -7,9 +7,15 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.core.constants import ModuleAccessStatus, ModuleCode, RoleName
+from app.shared.constants import ModuleAccessStatus, ModuleCode, RoleName
 from app.core.exceptions.types import BusinessError, ConflictError, NotFoundError
-from app.repositories import SystemModuleRepository, UserModuleAccessRepository, UserRepository, UserRoleRepository
+from app.shared.base_schema import PageData
+from app.features.user.repositories import (
+    SystemModuleRepository,
+    UserModuleAccessRepository,
+    UserRepository,
+    UserRoleRepository,
+)
 from app.features.user.schemas.admin_schema import (
     ModuleAccessInput,
     ModuleAccessSearchParams,
@@ -20,7 +26,6 @@ from app.features.user.schemas.admin_schema import (
     UserSearchParams,
     UserUpdateAdmin,
 )
-from app.shared.base_schema import PageData
 from app.features.user.services.admin_service import AdminService
 
 # 固定時間，避免測試依賴「現在」

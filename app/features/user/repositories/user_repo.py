@@ -8,8 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.core.exceptions import NotFoundError
-from app.core.types import PaginationResult
-from app.shared.base_repo import BaseRepository
+from app.shared.base_repository import BaseRepository
+from app.shared.types import PaginationResult
 from app.features.user.models.user import User
 from app.features.user.models.user_module_access import UserModuleAccess
 from app.features.user.models.user_profile import UserProfile

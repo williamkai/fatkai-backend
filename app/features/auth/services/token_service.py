@@ -5,7 +5,7 @@ from typing import Any
 import jwt
 
 from app.core.config import settings
-from app.core.constants import TokenType
+from app.shared.constants import TokenType
 from app.core.exceptions.types import AuthenticationError, TokenExpiredError
 
 # 定義 Token 類型

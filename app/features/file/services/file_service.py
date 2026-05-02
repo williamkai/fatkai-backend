@@ -8,7 +8,7 @@ from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.constants import ALLOWED_IMAGE_TYPES, UNBOUND_RESOURCE_ID, ResourceType
+from app.shared.constants import ALLOWED_IMAGE_TYPES, UNBOUND_RESOURCE_ID, ResourceType
 from app.core.exceptions.types import AccessDeniedError, BusinessError, NotFoundError
 from app.features.file.repositories.file_resource_repo import FileResourceRepository
 from app.features.file.schemas.file_schema import FileResourceRead, FileUploadResponse

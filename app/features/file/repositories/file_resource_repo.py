@@ -5,9 +5,9 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import UNBOUND_RESOURCE_ID
+from app.shared.constants import UNBOUND_RESOURCE_ID
+from app.shared.base_repository import BaseRepository
 from app.features.file.models.file_resource import FileResource
-from app.shared.base_repo import BaseRepository
 
 
 class FileResourceRepository(BaseRepository[FileResource]):

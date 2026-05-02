@@ -2,6 +2,7 @@ from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions.types import NotFoundError
+from app.shared.base_schema import PageData
 from app.features.fitness.models.exercise import Exercise
 from app.features.fitness.repositories.exercise_repo import ExerciseRepository
 from app.features.fitness.repositories.workout_session_repo import WorkoutSessionRepository
@@ -12,7 +13,6 @@ from app.features.fitness.schemas.workout_schema import (
     WorkoutSessionRead,
     WorkoutSessionUpdate,
 )
-from app.shared.base_schema import PageData
 from app.features.user.repositories.user_repo import UserRepository
 
 

@@ -4,9 +4,9 @@ from datetime import date
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.types import PaginationResult
+from app.shared.base_repository import BaseRepository
+from app.shared.types import PaginationResult
 from app.features.health.models.body_metric_log import BodyMetricLog
-from app.shared.base_repo import BaseRepository
 
 
 class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):

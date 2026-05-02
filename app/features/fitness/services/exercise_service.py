@@ -3,11 +3,16 @@ from datetime import UTC, datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
-from app.core.security import TokenUser
-from app.features.fitness.models.exercise import Exercise
-from app.features.fitness.repositories.exercise_repo import ExerciseRepository
-from app.features.fitness.schemas.exercise_schema import ExerciseCreate, ExerciseRead, ExerciseSearchParams, ExerciseUpdate
 from app.shared.base_schema import PageData
+from app.shared.security import TokenUser
+from app.features.fitness.models import Exercise
+from app.features.fitness.repositories import ExerciseRepository
+from app.features.fitness.schemas.exercise_schema import (
+    ExerciseCreate,
+    ExerciseRead,
+    ExerciseSearchParams,
+    ExerciseUpdate,
+)
 from app.features.user.repositories.user_repo import UserRepository
 
 

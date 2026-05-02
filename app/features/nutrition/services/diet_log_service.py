@@ -4,7 +4,8 @@ from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
-from app.core.security import TokenUser
+from app.shared.base_schema import PageData
+from app.shared.security import TokenUser
 from app.features.nutrition.models.diet_log import DietLog
 from app.features.nutrition.models.food_item import FoodItem
 from app.features.nutrition.repositories.diet_log_repo import DietLogRepository
@@ -17,7 +18,6 @@ from app.features.nutrition.schemas.diet_log_schema import (
     DietLogSummaryParams,
     DietLogUpdate,
 )
-from app.shared.base_schema import PageData
 from app.features.user.repositories.user_repo import UserRepository
 
 

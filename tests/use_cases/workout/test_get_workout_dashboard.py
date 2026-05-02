@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.repositories import WorkoutSessionRepository
+from app.features.fitness.repositories import WorkoutSessionRepository
 from app.features.fitness.schemas.workout_schema import WorkoutAggregationParams
 from app.features.fitness.use_cases.get_workout_dashboard import GetWorkoutDashboardUseCase
 

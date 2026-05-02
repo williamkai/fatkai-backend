@@ -11,10 +11,11 @@ from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.constants import UNBOUND_RESOURCE_ID
+from app.shared.constants import UNBOUND_RESOURCE_ID
 from app.core.exceptions.types import BusinessError, NotFoundError
-from app.repositories import FileResourceRepository, UserRepository
+from app.features.file.repositories import FileResourceRepository
 from app.features.file.services.file_service import FileService
+from app.features.user.repositories import UserRepository
 
 
 def _svc(mock_db: AsyncMock) -> FileService:

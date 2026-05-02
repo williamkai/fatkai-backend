@@ -1,8 +1,9 @@
 from datetime import date
+from uuid import uuid4
 
 from pydantic import Field
 
-from app.core.constants import ActivityLevel, GoalType
+from app.shared.constants import ActivityLevel, GoalType
 from app.shared.base_schema import AutoSchema
 
 
@@ -41,6 +42,7 @@ class BodyMetricCreate(AutoSchema):
         description="活動量等級",
         examples=[ActivityLevel.MODERATE],
     )
+    client_uuid: str = Field(default_factory=lambda: str(uuid4()), description="客戶端唯一識別碼（Android 離線同步用）")
 
 
 class BodyMetricUpdate(AutoSchema):

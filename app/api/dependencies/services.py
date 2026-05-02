@@ -3,22 +3,19 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from app.features.auth.services.turnstile_service import TurnstileService
-from app.services import (
-    AdminService,
+from app.features.auth.services import (
     AuthService,
-    BodyMetricService,
-    DietLogService,
     EmailVerificationService,
-    ExerciseService,
-    FileService,
-    FoodItemService,
-    NoteService,
     ResendEmailSender,
     TokenService,
-    UserService,
-    WorkoutService,
 )
+from app.features.auth.services.turnstile_service import TurnstileService
+from app.features.file.services import FileService
+from app.features.fitness.services import ExerciseService, WorkoutService
+from app.features.health.services import BodyMetricService
+from app.features.note.services import NoteService
+from app.features.nutrition.services import DietLogService, FoodItemService
+from app.features.user.services import AdminService, UserService
 
 from .core import DBSessionDep, RedisDep
 from .repos import (

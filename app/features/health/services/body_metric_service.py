@@ -2,9 +2,10 @@ from datetime import UTC, date, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import ACTIVITY_MULTIPLIERS, ActivityLevel
+from app.shared.constants import ACTIVITY_MULTIPLIERS, ActivityLevel
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
-from app.core.security import TokenUser
+from app.shared.base_schema import PageData
+from app.shared.security import TokenUser
 from app.features.health.repositories.body_metric_log_repo import BodyMetricLogRepository
 from app.features.health.schemas.body_metric_schema import (
     BodyMetricCreate,
@@ -13,7 +14,6 @@ from app.features.health.schemas.body_metric_schema import (
     BodyMetricSearchParams,
     BodyMetricUpdate,
 )
-from app.shared.base_schema import PageData
 from app.features.user.models.user import User
 from app.features.user.repositories.user_repo import UserRepository
 
@@ -74,9 +74,15 @@ class BodyMetricService:
         activity_level = data.get("activity_level")
 
         if height and activity_level:
+            weight = data.get("weight")
+            if weight is None:
+                data["bmr"] = None
+                data["tdee"] = None
+                data["target_calories"] = None
+                return data
             age = self._calculate_age(profile.birthday)
             bmr, tdee = self._calculate_tdee(
-                weight=data["weight"], height=height, age=age, gender=profile.gender, activity_level=activity_level
+                weight=weight, height=height, age=age, gender=profile.gender, activity_level=activity_level
             )
             data["bmr"] = bmr
             data["tdee"] = tdee
@@ -98,6 +104,7 @@ class BodyMetricService:
         data = obj_in.model_dump(exclude_unset=True, mode="json")
         data["user_id"] = user.id
         data["record_date"] = target_date
+        data.setdefault("client_uuid", obj_in.client_uuid)  # default_factory 值不被 exclude_unset 保留
 
         data = await self._process_metric_data(user, data, target_date)
         body_metric_log = await self.body_metric_repo.create(data)

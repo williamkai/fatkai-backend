@@ -8,13 +8,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.core.config import settings
-from app.core.constants import ModuleAccessStatus, ModuleCode
-from app.core.security import hash_password
+from app.shared.constants import ModuleAccessStatus, ModuleCode
+from app.shared.security import hash_password
 from app.database.base import Base
 from app.database.postgres import AsyncSessionLocal, engine
-from app.models import SystemModule, UserModuleAccess
 from app.features.user.repositories.user_repo import UserRepository
 from app.features.user.repositories.user_role_repo import UserRoleRepository
+from app.models import SystemModule, UserModuleAccess
 
 
 def auth_headers(access_token: str) -> dict[str, str]:

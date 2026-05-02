@@ -1,7 +1,7 @@
 from collections.abc import Callable
 
 from app.api.dependencies.auth import CurrentUser
-from app.core.constants import ModuleCode
+from app.shared.constants import ModuleCode
 from app.core.exceptions.types import AccessDeniedError
 
 

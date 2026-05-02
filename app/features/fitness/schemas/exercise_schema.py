@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from app.core.constants import SearchScope
+from app.shared.constants import SearchScope
 from app.shared.base_schema import AutoSchema
 
 

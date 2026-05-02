@@ -20,7 +20,7 @@ from loguru import logger
 from redis.asyncio import Redis
 
 from app.core.exceptions.types import RateLimitError
-from app.core.request_ip import get_client_ip
+from app.core.setup.request_ip import get_client_ip
 
 
 async def check_rate_limit(
@@ -50,7 +50,7 @@ async def check_rate_limit(
     window_start = now - seconds
 
     try:
-        pipe = redis.pipeline()
+        pipe = redis.pipeline(transaction=True)
         # 清除窗口外的舊記錄
         pipe.zremrangebyscore(key, "-inf", window_start)
         # 加入本次請求（score = 時間戳，member = 時間戳字串確保唯一）

@@ -4,7 +4,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.shared.base_repo import BaseRepository
+from app.shared.base_repository import BaseRepository
 from app.features.user.models.user_profile import UserProfile
 
 

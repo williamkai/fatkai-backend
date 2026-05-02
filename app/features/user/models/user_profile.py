@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Date, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.constants import GoalType
+from app.shared.constants import GoalType
 from app.database.base import Base, TimestampMixin
 
 if TYPE_CHECKING:

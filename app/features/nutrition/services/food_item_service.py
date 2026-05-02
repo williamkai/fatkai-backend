@@ -3,11 +3,11 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
-from app.core.security import TokenUser
+from app.shared.base_schema import PageData
+from app.shared.security import TokenUser
 from app.features.nutrition.models.food_item import FoodItem
 from app.features.nutrition.repositories.food_item_repo import FoodItemRepository
 from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
-from app.shared.base_schema import PageData
 from app.features.user.repositories.user_repo import UserRepository
 
 

@@ -4,10 +4,10 @@ from typing import Literal
 from sqlalchemy import Select, and_, asc, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import SearchScope
-from app.core.types import PaginationResult
+from app.shared.constants import SearchScope
+from app.shared.base_repository import BaseRepository
+from app.shared.types import PaginationResult
 from app.features.nutrition.models.food_item import FoodItem
-from app.shared.base_repo import BaseRepository
 
 
 class FoodItemRepository(BaseRepository[FoodItem]):
@@ -106,6 +106,9 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         注意：根據你的業務邏輯，如果使用者改了 Fork 後食物的名字，
         這個查詢依然會因為 original_food_id 找到它，避免重複 Fork。
         這是正確的 Snapshot 行為。
+
+        Note: FoodItem 目前無 SoftDeleteMixin，若未來新增軟刪除需補上
+        `self.model.deleted_at.is_(None)` 過濾條件（參考 ExerciseRepository.get_forked_item）。
         """
         stmt = select(self.model).where(self.model.creator_id == user_id, self.model.parent_id == original_food_id)
         result = await self.db.execute(stmt)

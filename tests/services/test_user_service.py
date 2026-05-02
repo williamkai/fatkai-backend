@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.core.constants import ModuleAccessStatus, ModuleCode, RoleName
+from app.shared.constants import ModuleAccessStatus, ModuleCode, RoleName
 from app.core.exceptions.types import NotFoundError
-from app.repositories import (
+from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
     UserProfileRepository,

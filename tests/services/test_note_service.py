@@ -9,14 +9,15 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.constants import ResourceType, RoleName
+from app.shared.constants import ResourceType, RoleName
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
-from app.core.security import TokenUser
-from app.core.types import PaginationResult
-from app.repositories import NoteRepository, UserRepository
-from app.features.note.schemas.note_schema import NoteCreate, NoteSearchParams, NoteUpdate
+from app.shared.security import TokenUser
+from app.shared.types import PaginationResult
 from app.features.file.services.file_service import FileService
+from app.features.note.repositories import NoteRepository
+from app.features.note.schemas.note_schema import NoteCreate, NoteSearchParams, NoteUpdate
 from app.features.note.services.note_service import NoteService
+from app.features.user.repositories import UserRepository
 
 
 def _dt() -> datetime:

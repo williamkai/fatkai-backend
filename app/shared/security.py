@@ -1,7 +1,7 @@
 import bcrypt
 from pydantic import BaseModel
 
-from app.core.constants import RoleName
+from app.shared.constants import RoleName
 
 
 class TokenUser(BaseModel):

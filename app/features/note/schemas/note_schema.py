@@ -1,4 +1,5 @@
 from datetime import datetime
+from uuid import uuid4
 
 from pydantic import Field
 
@@ -24,6 +25,7 @@ class NoteCreate(AutoSchema):
     title: str = Field(..., max_length=200, description="筆記標題", examples=["FastAPI 學習筆記"])
     content: str = Field(..., description="筆記內容 (支援 Markdown 或 HTML 格式，可包含圖片 URL)")
     tags: list[str] = Field(default=[], description="標籤列表", examples=[["python", "fastapi"]])
+    client_uuid: str = Field(default_factory=lambda: str(uuid4()), description="客戶端唯一識別碼（Android 離線同步用）")
 
 
 class NoteUpdate(AutoSchema):

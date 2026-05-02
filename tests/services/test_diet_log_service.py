@@ -9,12 +9,11 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import MealType, RoleName
+from app.shared.constants import MealType, RoleName
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
-from app.core.security import TokenUser
-from app.models import DietLog, FoodItem
-from app.repositories import DietLogRepository, FoodItemRepository, UserRepository
 from app.shared.base_schema import PageData
+from app.shared.security import TokenUser
+from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
 from app.features.nutrition.schemas.diet_log_schema import (
     DailySummary,
     DietLogCreate,
@@ -23,6 +22,8 @@ from app.features.nutrition.schemas.diet_log_schema import (
     DietLogUpdate,
 )
 from app.features.nutrition.services.diet_log_service import DietLogService
+from app.features.user.repositories import UserRepository
+from app.models import DietLog, FoodItem
 
 
 def _food_item(**kwargs: object) -> FoodItem:

@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from app.core.constants import ModuleAccessStatus, ModuleCode
+from app.shared.constants import ModuleAccessStatus, ModuleCode
 from app.shared.base_schema import AutoSchema
 
 

@@ -3,7 +3,7 @@ from datetime import datetime
 from fastapi import File, Form, UploadFile
 from pydantic import Field, computed_field
 
-from app.core.constants import UNBOUND_RESOURCE_ID, ResourceType
+from app.shared.constants import UNBOUND_RESOURCE_ID, ResourceType
 from app.shared.base_schema import AutoSchema
 
 

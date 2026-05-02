@@ -8,8 +8,8 @@ from app.api.dependencies import (
     UserServiceDep,
 )
 from app.api.v1.docs import user_doc
-from app.core.constants import ModuleCode
-from app.core.request_ip import get_client_ip
+from app.shared.constants import ModuleCode
+from app.core.setup.request_ip import get_client_ip
 from app.shared.base_schema import ResponseSchema
 from app.features.user.schemas.user_schema import (
     AvailableModuleRead,

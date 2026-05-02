@@ -3,13 +3,13 @@ import re
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.constants import ResourceType
+from app.shared.constants import ResourceType
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
-from app.core.security import TokenUser
+from app.shared.base_schema import PageData
+from app.shared.security import TokenUser
 from app.features.file.services.file_service import FileService
 from app.features.note.repositories.note_repo import NoteRepository
 from app.features.note.schemas.note_schema import NoteCreate, NoteRead, NoteSearchParams, NoteUpdate
-from app.shared.base_schema import PageData
 from app.features.user.repositories.user_repo import UserRepository
 
 

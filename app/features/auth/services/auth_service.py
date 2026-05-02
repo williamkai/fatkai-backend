@@ -4,11 +4,11 @@ from __future__ import annotations
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
+from app.core.exceptions.types import AuthenticationError, NotFoundError, TokenExpiredError
+from app.shared.security import TokenUser, verify_password
 from app.features.auth.schemas.auth_schema import LoginRequest, Token, UserInfo
 from app.features.auth.services.token_service import TokenService
-from app.core.config import settings
-from app.core.exceptions.types import AuthenticationError, TokenExpiredError
-from app.core.security import TokenUser, verify_password
 from app.features.user.models.user import User
 from app.features.user.repositories.user_repo import UserRepository
 
@@ -58,21 +58,30 @@ class AuthService:
         )
 
     async def logout(self, user_uuid: str) -> None:
-        """將 user_uuid 加入 Redis 黑名單，使所有現有 token 立即失效"""
-        ttl = settings.JWT.access_token_expire_minutes * 60
+        """將 user_uuid 加入 Redis 黑名單，使所有現有 token 立即失效。
+        TTL 設為 refresh token 有效期，確保黑名單覆蓋整個 token 生命週期。
+        """
+        ttl = settings.JWT.refresh_token_expire_days * 86400
         await self.redis.setex(f"{_BLACKLIST_PREFIX}{user_uuid}", ttl, "1")
 
     async def refresh_token(self, refresh_token: str) -> Token:
         """
-        換證：從 DB 重查最新權限，清除黑名單，簽發新 token
+        換證：從 DB 重查最新權限，清除黑名單，簽發新 token。
+        若使用者已登出（黑名單中），拒絕換證。
         """
         payload = self.token_service.decode_refresh_token(refresh_token)
         user_uuid: str = payload["sub"]
 
-        user = await self.user_repo.get_by_uuid(record_uuid=user_uuid)
+        # 黑名單檢查：已登出的 user 不允許用 refresh token 取得新憑證
+        is_blacklisted = await self.redis.exists(f"{_BLACKLIST_PREFIX}{user_uuid}")
+        if is_blacklisted:
+            raise AuthenticationError(message="已登出，請重新登入")
 
-        if not user:
+        try:
+            user = await self.user_repo.get_by_uuid(record_uuid=user_uuid)
+        except NotFoundError:
             raise AuthenticationError(message="用戶不存在")
+
         if not user.is_active:
             raise AuthenticationError(message="帳號已被停用")
 

@@ -11,13 +11,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.constants import ModuleAccessStatus, ModuleCode
+from app.shared.constants import ModuleAccessStatus, ModuleCode
 from app.core.exceptions import NotFoundError
-from app.core.security import hash_password
+from app.shared.security import hash_password
 from app.database.base import Base
 from app.database.postgres import AsyncSessionLocal, engine
-from app.models import SystemModule
-from app.repositories import (
+from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
     UserProfileRepository,
@@ -25,6 +24,7 @@ from app.repositories import (
     UserRoleRepository,
 )
 from app.features.user.services.user_service import UserService
+from app.models import SystemModule
 
 
 async def _create_schema() -> None:

@@ -6,13 +6,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.core.constants import RoleName, SearchScope
+from app.shared.constants import RoleName, SearchScope
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
-from app.core.security import TokenUser
-from app.core.types import PaginationResult
-from app.repositories import FoodItemRepository, UserRepository
+from app.shared.security import TokenUser
+from app.shared.types import PaginationResult
+from app.features.nutrition.repositories import FoodItemRepository
 from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodSearchParams, FoodUpdate
 from app.features.nutrition.services.food_item_service import FoodItemService
+from app.features.user.repositories import UserRepository
 
 
 def _food_row(

@@ -4,7 +4,8 @@ from fastapi import APIRouter, Depends
 from app.api.dependencies import CurrentUser, DietLogServiceDep, GetDailyDashboardUseCaseDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import diet_log_doc
-from app.core.constants import ModuleCode
+from app.shared.constants import ModuleCode
+from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.features.nutrition.schemas.diet_log_schema import (
     DailyDietDashboard,
     DailySummary,
@@ -16,7 +17,6 @@ from app.features.nutrition.schemas.diet_log_schema import (
     DietLogSummaryParams,
     DietLogUpdate,
 )
-from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.DIET_LOG))])
 

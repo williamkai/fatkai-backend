@@ -7,9 +7,9 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import exceptions as exc
-from app.core.types import PaginationResult
 from app.database.base import Base, SoftDeleteMixin
 from app.database.postgres import save_to_db
+from app.shared.types import PaginationResult
 
 
 class BaseRepository[ModelType: Base]:
@@ -118,3 +118,6 @@ class BaseRepository[ModelType: Base]:
             per_page=raw["per_page"],
             total_pages=raw["total_pages"],
         )
+
+
+__all__ = ["BaseRepository", "save_to_db"]

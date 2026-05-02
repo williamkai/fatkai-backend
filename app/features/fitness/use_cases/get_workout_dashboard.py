@@ -3,7 +3,7 @@ from collections.abc import Sequence
 
 from sqlalchemy.engine import Row
 
-from app.features.fitness.repositories.workout_session_repo import WorkoutSessionRepository
+from app.features.fitness.repositories import WorkoutSessionRepository
 from app.features.fitness.schemas.workout_schema import (
     DailyExerciseRecord,
     ExerciseProgressSummary,
