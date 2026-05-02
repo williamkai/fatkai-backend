@@ -11,15 +11,14 @@ from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.shared.constants import UNBOUND_RESOURCE_ID
-from app.core.exceptions.types import BusinessError, NotFoundError
+from app.core.exceptions import BusinessError, NotFoundError
 from app.features.file.repositories import FileResourceRepository
-from app.features.file.services.file_service import FileService
-from app.features.user.repositories import UserRepository
+from app.features.file.services import FileService
+from app.shared.constants import UNBOUND_RESOURCE_ID, ResourceType
 
 
 def _svc(mock_db: AsyncMock) -> FileService:
-    return FileService(mock_db, AsyncMock(spec=FileResourceRepository), AsyncMock(spec=UserRepository))
+    return FileService(mock_db, AsyncMock(spec=FileResourceRepository))
 
 
 @pytest.mark.unit
@@ -106,7 +105,7 @@ async def test_upload_file_given_disallowed_content_type_will_raise_business_err
     """upload_file：非允許圖片 MIME 時拋 BusinessError。"""
     monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     file_repo = AsyncMock(spec=FileResourceRepository)
-    svc = FileService(mock_db, file_repo, AsyncMock(spec=UserRepository))
+    svc = FileService(mock_db, file_repo)
 
     up = AsyncMock(spec=UploadFile)
     up.content_type = "application/pdf"
@@ -114,7 +113,7 @@ async def test_upload_file_given_disallowed_content_type_will_raise_business_err
     up.read = AsyncMock(return_value=b"x")
 
     with pytest.raises(BusinessError, match="僅支援上傳圖片"):
-        await svc.upload_file(1, up, "note")
+        await svc.upload_file(1, up, ResourceType.NOTE)
 
     file_repo.create.assert_not_called()
 
@@ -129,7 +128,7 @@ async def test_upload_file_given_no_filename_will_raise_business_error(
     """upload_file：缺少檔名時拋 BusinessError。"""
     monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     file_repo = AsyncMock(spec=FileResourceRepository)
-    svc = FileService(mock_db, file_repo, AsyncMock(spec=UserRepository))
+    svc = FileService(mock_db, file_repo)
 
     up = AsyncMock(spec=UploadFile)
     up.content_type = "image/jpeg"
@@ -137,7 +136,7 @@ async def test_upload_file_given_no_filename_will_raise_business_error(
     up.read = AsyncMock(return_value=b"x")
 
     with pytest.raises(BusinessError, match="缺少檔案名稱"):
-        await svc.upload_file(1, up, "note")
+        await svc.upload_file(1, up, ResourceType.NOTE)
 
     file_repo.create.assert_not_called()
 
@@ -162,14 +161,14 @@ async def test_upload_file_given_ok_will_write_create_commit(
     )
     file_repo = AsyncMock(spec=FileResourceRepository)
     file_repo.create = AsyncMock(return_value=created)
-    svc = FileService(mock_db, file_repo, AsyncMock(spec=UserRepository))
+    svc = FileService(mock_db, file_repo)
 
     up = AsyncMock(spec=UploadFile)
     up.content_type = "image/jpeg"
     up.filename = "orig.jpg"
     up.read = AsyncMock(return_value=b"img-bytes")
 
-    result = await svc.upload_file(7, up, "exercise")
+    result = await svc.upload_file(7, up, ResourceType.EXERCISE)
 
     stored = tmp_path / f"{fixed_uuid.hex}.jpg"
     assert stored.exists()
@@ -180,7 +179,7 @@ async def test_upload_file_given_ok_will_write_create_commit(
     assert payload["user_id"] == 7
     assert payload["filename"] == "orig.jpg"
     assert payload["file_type"] == "image/jpeg"
-    assert payload["resource_type"] == "exercise"
+    assert payload["resource_type"] == ResourceType.EXERCISE
     assert payload["resource_id"] == UNBOUND_RESOURCE_ID
     assert payload["url"].endswith(f"/files/public/{fixed_uuid.hex}.jpg")
 
@@ -201,7 +200,7 @@ async def test_upload_file_given_oversized_file_will_raise_business_error(
 
     monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     file_repo = AsyncMock(spec=FileResourceRepository)
-    svc = FileService(mock_db, file_repo, AsyncMock(spec=UserRepository))
+    svc = FileService(mock_db, file_repo)
 
     up = AsyncMock(spec=UploadFile)
     up.content_type = "image/jpeg"
@@ -209,6 +208,6 @@ async def test_upload_file_given_oversized_file_will_raise_business_error(
     up.read = AsyncMock(return_value=b"x" * (MAX_FILE_SIZE + 1))
 
     with pytest.raises(BusinessError, match="檔案大小超過限制"):
-        await svc.upload_file(1, up, "note")
+        await svc.upload_file(1, up, ResourceType.NOTE)
 
     file_repo.create.assert_not_called()

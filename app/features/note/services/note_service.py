@@ -3,14 +3,13 @@ import re
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.shared.constants import ResourceType
-from app.core.exceptions.types import AccessDeniedError, NotFoundError
-from app.shared.base_schema import PageData
-from app.shared.security import TokenUser
-from app.features.file.services.file_service import FileService
-from app.features.note.repositories.note_repo import NoteRepository
+from app.core.exceptions import AccessDeniedError, NotFoundError
+from app.features.file.services import FileService
+from app.features.note.repositories import NoteRepository
 from app.features.note.schemas.note_schema import NoteCreate, NoteRead, NoteSearchParams, NoteUpdate
-from app.features.user.repositories.user_repo import UserRepository
+from app.shared.base_schema import PageData
+from app.shared.constants import ResourceType
+from app.shared.security import TokenUser
 
 
 class NoteService:
@@ -19,12 +18,10 @@ class NoteService:
         session: AsyncSession,
         note_repo: NoteRepository,
         file_service: FileService,
-        user_repo: UserRepository,
     ) -> None:
         self.session = session
         self.note_repo = note_repo
         self.file_service = file_service
-        self.user_repo = user_repo
 
     def _extract_image_urls(self, content: str) -> list[str]:
         """從文字中解析出本站上傳的圖片 URL"""
@@ -91,8 +88,7 @@ class NoteService:
             new_urls = set(self._extract_image_urls(updated_note.content or ""))
 
             removed_urls = old_urls - new_urls
-            if removed_urls:
-                await self.file_service.purge_files_by_urls(list(removed_urls))
+            urls_to_delete = await self.file_service.purge_files_by_urls(list(removed_urls)) if removed_urls else []
 
             added_urls = new_urls - old_urls
             if added_urls:
@@ -102,8 +98,12 @@ class NoteService:
                     resource_type=ResourceType.NOTE.value,
                     resource_id=updated_note.id,
                 )
+        else:
+            urls_to_delete = []
 
         await self.session.commit()
+        if urls_to_delete:
+            await self.file_service.delete_from_disk(urls_to_delete)
         return NoteRead.model_validate(updated_note)
 
     async def delete_note(self, note_id: int, current_user: TokenUser) -> bool:
@@ -114,9 +114,10 @@ class NoteService:
             raise AccessDeniedError(message="無權刪除此筆記")
 
         urls = self._extract_image_urls(note.content or "")
-        if urls:
-            await self.file_service.purge_files_by_urls(urls)
+        urls_to_delete = await self.file_service.purge_files_by_urls(urls) if urls else []
 
         await self.note_repo.delete(note.id)
         await self.session.commit()
+        if urls_to_delete:
+            await self.file_service.delete_from_disk(urls_to_delete)
         return True

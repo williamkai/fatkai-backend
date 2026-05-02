@@ -1,5 +1,6 @@
 # app/services/file_service.py
 import uuid
+from contextlib import suppress
 from pathlib import Path
 
 import anyio
@@ -7,11 +8,10 @@ from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.shared.constants import ALLOWED_IMAGE_TYPES, UNBOUND_RESOURCE_ID, ResourceType
-from app.core.exceptions.types import AccessDeniedError, BusinessError, NotFoundError
-from app.features.file.repositories.file_resource_repo import FileResourceRepository
+from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
+from app.features.file.repositories import FileResourceRepository
 from app.features.file.schemas.file_schema import FileResourceRead, FileUploadResponse
-from app.features.user.repositories.user_repo import UserRepository
+from app.shared.constants import ALLOWED_IMAGE_TYPES, UNBOUND_RESOURCE_ID, ResourceType
 
 UPLOAD_DIR = settings.UPLOAD_DIR
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
@@ -31,12 +31,9 @@ def _ensure_upload_dir() -> None:
 
 
 class FileService:
-    def __init__(
-        self, session: AsyncSession, file_resource_repo: FileResourceRepository, user_repo: UserRepository
-    ) -> None:
+    def __init__(self, session: AsyncSession, file_resource_repo: FileResourceRepository) -> None:
         self.session = session
         self.file_resource_repo = file_resource_repo
-        self.user_repo = user_repo
 
     async def upload_file(self, user_id: int, file: UploadFile, resource_type: ResourceType) -> FileUploadResponse:
         """處理檔案上傳並寫入資料庫"""
@@ -85,18 +82,28 @@ class FileService:
                 user_id=user_id, urls=urls, resource_type=resource_type, resource_id=resource_id
             )
 
-    async def purge_files_by_urls(self, urls: list[str]) -> None:
+    async def purge_files_by_urls(self, urls: list[str]) -> list[str]:
         """
-        刪除指定 URL 的圖片：從磁碟與 DB 一併清除。
-        由 NoteService 等在解除綁定時呼叫，不在此 commit（由呼叫方管理 transaction）。
+        刪除指定 URL 的 DB 記錄，回傳待清除的實體 URL 清單。
+        由呼叫方在 commit 後呼叫 delete_from_disk() 完成磁碟刪除，
+        確保 commit 失敗時不會出現 DB 有記錄、磁碟已刪的 broken URL 狀況。
         """
         if not urls:
-            return
+            return []
         records = await self.file_resource_repo.get_by_urls(urls)
         if not records:
-            return
-        await self._delete_files_from_disk(records)
+            return []
+        disk_urls = [r.url for r in records]  # 在 ORM 物件過期前提取
         await self.file_resource_repo.delete_by_ids([r.id for r in records])
+        return disk_urls
+
+    async def delete_from_disk(self, urls: list[str]) -> None:
+        """在 commit 後呼叫，依 URL 清單刪除實體磁碟檔案（最壞情況為孤兒檔，可由 purge_orphans 清理）。"""
+        for url in urls:
+            filename = url.rsplit("/", 1)[-1]
+            file_path = anyio.Path(UPLOAD_DIR / filename)
+            with suppress(FileNotFoundError):
+                await file_path.unlink()
 
     async def list_files(self, user_id: int | None = None) -> list[FileResourceRead]:
         """列出檔案。user_id=None 時列出所有用戶的檔案（admin 用）。"""
@@ -110,9 +117,10 @@ class FileService:
             raise NotFoundError(message="找不到該檔案，或無權限刪除")
         if record.resource_id != UNBOUND_RESOURCE_ID:
             raise AccessDeniedError(message="此檔案仍被使用中，請先從內容中移除後再刪除")
-        await self._delete_files_from_disk([record])
+        disk_url = record.url
         await self.file_resource_repo.delete_by_ids([record.id])
         await self.session.commit()
+        await self.delete_from_disk([disk_url])  # commit 成功後才刪磁碟
         return True
 
     async def purge_orphans(self, user_id: int | None = None) -> int:
@@ -120,9 +128,10 @@ class FileService:
         orphans = await self.file_resource_repo.get_orphans(user_id=user_id)
         if not orphans:
             return 0
-        await self._delete_files_from_disk(orphans)
+        disk_urls = [r.url for r in orphans]
         count = await self.file_resource_repo.delete_by_ids([r.id for r in orphans])
         await self.session.commit()
+        await self.delete_from_disk(disk_urls)  # commit 成功後才刪磁碟
         return count
 
     async def _delete_files_from_disk(self, records: list) -> None:
@@ -130,10 +139,8 @@ class FileService:
         for record in records:
             filename = record.url.rsplit("/", 1)[-1]
             file_path = anyio.Path(UPLOAD_DIR / filename)
-            try:
+            with suppress(FileNotFoundError):
                 await file_path.unlink()
-            except FileNotFoundError:
-                pass
 
     def get_local_file_path(self, filename: str) -> Path:
         """取得本地實體檔案路徑 (供下載/讀取 API 使用)"""

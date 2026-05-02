@@ -9,15 +9,14 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.shared.constants import ResourceType, RoleName
-from app.core.exceptions.types import AccessDeniedError, NotFoundError
-from app.shared.security import TokenUser
-from app.shared.types import PaginationResult
-from app.features.file.services.file_service import FileService
+from app.core.exceptions import AccessDeniedError, NotFoundError
+from app.features.file.services import FileService
 from app.features.note.repositories import NoteRepository
 from app.features.note.schemas.note_schema import NoteCreate, NoteSearchParams, NoteUpdate
-from app.features.note.services.note_service import NoteService
-from app.features.user.repositories import UserRepository
+from app.features.note.services import NoteService
+from app.shared.constants import ResourceType, RoleName
+from app.shared.security import TokenUser
+from app.shared.types import PaginationResult
 
 
 def _dt() -> datetime:
@@ -61,7 +60,6 @@ def _svc(
         mock_db,
         note_repo,
         file_svc or AsyncMock(spec=FileService),
-        AsyncMock(spec=UserRepository),
     )
 
 
