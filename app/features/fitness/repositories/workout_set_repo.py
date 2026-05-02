@@ -1,8 +1,8 @@
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.shared.base_repository import BaseRepository
 from app.features.fitness.models.workout_set import WorkoutSet
+from app.shared.base_repository import BaseRepository
 
 
 class WorkoutSetRepository(BaseRepository[WorkoutSet]):

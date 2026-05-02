@@ -1,19 +1,16 @@
 from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions.types import NotFoundError
-from app.shared.base_schema import PageData
-from app.features.fitness.models.exercise import Exercise
-from app.features.fitness.repositories.exercise_repo import ExerciseRepository
-from app.features.fitness.repositories.workout_session_repo import WorkoutSessionRepository
-from app.features.fitness.repositories.workout_set_repo import WorkoutSetRepository
+from app.core.exceptions import NotFoundError
+from app.features.fitness.models import Exercise
+from app.features.fitness.repositories import ExerciseRepository, WorkoutSessionRepository, WorkoutSetRepository
 from app.features.fitness.schemas.workout_schema import (
     WorkoutSearchParams,
     WorkoutSessionCreate,
     WorkoutSessionRead,
     WorkoutSessionUpdate,
 )
-from app.features.user.repositories.user_repo import UserRepository
+from app.shared.base_schema import PageData
 
 
 class WorkoutService:
@@ -23,13 +20,11 @@ class WorkoutService:
         workout_session_repo: WorkoutSessionRepository,
         workout_set_repo: WorkoutSetRepository,
         exercise_repo: ExerciseRepository,
-        user_repo: UserRepository,
     ) -> None:
         self.session = session
         self.workout_session_repo = workout_session_repo
         self.workout_set_repo = workout_set_repo
         self.exercise_repo = exercise_repo
-        self.user_repo = user_repo
 
     async def create_session(self, user_id: int, obj_in: WorkoutSessionCreate) -> WorkoutSessionRead:
         """建立訓練場次與組數（含自動 Fork 機制），整個建立流程為一個原子操作"""

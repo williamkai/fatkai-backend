@@ -1,7 +1,7 @@
 from pydantic import EmailStr, Field
 
-from app.shared.constants import RoleName
 from app.shared.base_schema import AutoSchema
+from app.shared.constants import RoleName
 
 
 class LoginRequest(AutoSchema):

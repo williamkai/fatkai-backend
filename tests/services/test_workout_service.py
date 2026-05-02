@@ -7,16 +7,15 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.core.exceptions.types import NotFoundError
-from app.shared.types import PaginationResult
+from app.core.exceptions import NotFoundError
 from app.features.fitness.repositories import (
     ExerciseRepository,
     WorkoutSessionRepository,
     WorkoutSetRepository,
 )
 from app.features.fitness.schemas.workout_schema import WorkoutSearchParams, WorkoutSessionCreate, WorkoutSessionUpdate
-from app.features.fitness.services.workout_service import WorkoutService
-from app.features.user.repositories import UserRepository
+from app.features.fitness.services import WorkoutService
+from app.shared.types import PaginationResult
 
 
 def _exercise_ns(
@@ -78,7 +77,6 @@ def _svc(
         workout_session_repo or AsyncMock(spec=WorkoutSessionRepository),
         workout_set_repo or AsyncMock(spec=WorkoutSetRepository),
         exercise_repo or AsyncMock(spec=ExerciseRepository),
-        AsyncMock(spec=UserRepository),
     )
 
 

@@ -3,8 +3,8 @@ from typing import Literal
 
 from pydantic import EmailStr, Field, model_validator
 
-from app.shared.constants import Gender, GoalType, ModuleAccessStatus, RoleName
 from app.shared.base_schema import AutoSchema
+from app.shared.constants import Gender, GoalType, ModuleAccessStatus, RoleName
 
 
 class UserCreate(AutoSchema):

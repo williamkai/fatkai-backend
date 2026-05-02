@@ -6,13 +6,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.shared.constants import RoleName
-from app.core.exceptions.types import AuthenticationError, NotFoundError, TokenExpiredError
-from app.shared.security import hash_password
+from app.core.exceptions import AuthenticationError, NotFoundError, TokenExpiredError
 from app.features.auth.schemas.auth_schema import LoginRequest
-from app.features.auth.services.auth_service import AuthService
-from app.features.auth.services.token_service import TokenService
+from app.features.auth.services import AuthService, TokenService
 from app.features.user.repositories import UserRepository
+from app.shared.constants import RoleName
+from app.shared.security import hash_password
 
 # 與 app.features.auth.services.auth_service._BLACKLIST_PREFIX 一致（測試中斷言 Redis key 用）
 _BLACKLIST_PREFIX = "token_blacklist:"

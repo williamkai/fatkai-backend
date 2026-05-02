@@ -12,7 +12,6 @@ from app.api.v1.docs import auth_doc
 from app.core.config import settings
 from app.core.exceptions.types import AuthenticationError
 from app.core.setup.request_ip import get_client_ip
-from app.shared.base_schema import ResponseSchema
 from app.features.auth.schemas.auth_schema import (
     LoginRequest,
     RefreshTokenInput,
@@ -20,6 +19,7 @@ from app.features.auth.schemas.auth_schema import (
     Token,
     VerifyEmailRequest,
 )
+from app.shared.base_schema import ResponseSchema
 
 router: APIRouter = APIRouter()
 

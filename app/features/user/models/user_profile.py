@@ -6,11 +6,11 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Date, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.shared.constants import GoalType
 from app.database.base import Base, TimestampMixin
+from app.shared.constants import GoalType
 
 if TYPE_CHECKING:
-    from app.features.user.models.user import User
+    from app.features.user.models import User
 
 
 class UserProfile(Base, TimestampMixin):

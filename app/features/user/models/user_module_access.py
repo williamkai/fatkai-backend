@@ -6,12 +6,11 @@ from typing import TYPE_CHECKING
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.shared.constants import ModuleAccessStatus
 from app.database.base import Base, TimestampMixin
+from app.shared.constants import ModuleAccessStatus
 
 if TYPE_CHECKING:
-    from app.features.user.models.system_module import SystemModule
-    from app.features.user.models.user import User
+    from app.features.user.models import SystemModule, User
 
 
 class UserModuleAccess(Base, TimestampMixin):

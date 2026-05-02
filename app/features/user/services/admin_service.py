@@ -1,12 +1,12 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.shared.constants import ModuleAccessStatus, Permission, RoleName
-from app.core.exceptions.types import BusinessError, ConflictError, NotFoundError
-from app.shared.base_schema import PageData
-from app.features.user.repositories.system_module_repo import SystemModuleRepository
-from app.features.user.repositories.user_module_access_repo import UserModuleAccessRepository
-from app.features.user.repositories.user_repo import UserRepository
-from app.features.user.repositories.user_role_repo import UserRoleRepository
+from app.core.exceptions import BusinessError, ConflictError, NotFoundError
+from app.features.user.repositories import (
+    SystemModuleRepository,
+    UserModuleAccessRepository,
+    UserRepository,
+    UserRoleRepository,
+)
 from app.features.user.schemas.admin_schema import (
     ModuleAccessInput,
     ModuleAccessSearchParams,
@@ -21,6 +21,8 @@ from app.features.user.schemas.admin_schema import (
     UserSearchParams,
     UserUpdateAdmin,
 )
+from app.shared.base_schema import PageData
+from app.shared.constants import ModuleAccessStatus, Permission, RoleName
 
 
 class AdminService:

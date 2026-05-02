@@ -5,11 +5,11 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Boolean, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.shared.constants import ModuleCode
 from app.database.base import Base, TimestampMixin
+from app.shared.constants import ModuleCode
 
 if TYPE_CHECKING:
-    from app.features.user.models.user_module_access import UserModuleAccess
+    from app.features.user.models import UserModuleAccess
 
 
 class SystemModule(Base, TimestampMixin):

@@ -5,7 +5,6 @@ from typing import Annotated, Protocol
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.shared.base_repository import BaseRepository
 from app.database.postgres import get_db
 from app.features.file.repositories import FileResourceRepository
 from app.features.fitness.repositories import (
@@ -23,6 +22,7 @@ from app.features.user.repositories import (
     UserRepository,
     UserRoleRepository,
 )
+from app.shared.base_repository import BaseRepository
 
 __all__ = [
     "UserRepoDep",

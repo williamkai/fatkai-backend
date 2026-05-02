@@ -9,8 +9,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.base import Base, SyncUUIDMixin, TimestampMixin
 
 if TYPE_CHECKING:
-    from app.features.file.models.file_resource import FileResource
-    from app.features.user.models.user import User
+    from app.features.file.models import FileResource
+    from app.features.user.models import User
 
 
 class Note(Base, TimestampMixin, SyncUUIDMixin):

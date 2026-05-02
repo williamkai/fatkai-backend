@@ -6,14 +6,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.shared.constants import RoleName, SearchScope
-from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
-from app.shared.security import TokenUser
-from app.shared.types import PaginationResult
+from app.core.exceptions import AccessDeniedError, ConflictError, NotFoundError
 from app.features.nutrition.repositories import FoodItemRepository
 from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodSearchParams, FoodUpdate
-from app.features.nutrition.services.food_item_service import FoodItemService
-from app.features.user.repositories import UserRepository
+from app.features.nutrition.services import FoodItemService
+from app.shared.constants import RoleName, SearchScope
+from app.shared.security import TokenUser
+from app.shared.types import PaginationResult
 
 
 def _food_row(
@@ -89,7 +88,7 @@ def _minimal_create() -> FoodCreate:
 
 
 def _svc(mock_db: AsyncMock, food_repo: AsyncMock, user_repo: AsyncMock | None = None) -> FoodItemService:
-    return FoodItemService(mock_db, food_repo, user_repo or AsyncMock(spec=UserRepository))
+    return FoodItemService(mock_db, food_repo)
 
 
 @pytest.mark.unit

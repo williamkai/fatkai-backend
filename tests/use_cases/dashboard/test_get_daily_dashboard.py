@@ -7,10 +7,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.features.health.repositories import BodyMetricLogRepository
+from app.features.nutrition.repositories import DietLogRepository
+from app.features.user.repositories import UserRepository
 from app.shared.constants import MealType
-from app.features.health.repositories.body_metric_log_repo import BodyMetricLogRepository
-from app.features.nutrition.repositories.diet_log_repo import DietLogRepository
-from app.features.user.repositories.user_repo import UserRepository
 from app.use_cases.dashboard.get_daily_dashboard import GetDailyDashboardUseCase
 
 

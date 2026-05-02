@@ -3,8 +3,8 @@ from __future__ import annotations
 from sqlalchemy import ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.shared.constants import ResourceType
 from app.database.base import Base, TimestampMixin
+from app.shared.constants import ResourceType
 
 
 class FileResource(Base, TimestampMixin):

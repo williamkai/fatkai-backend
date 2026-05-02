@@ -3,11 +3,10 @@ from typing import Any, Literal
 from sqlalchemy import Select, and_, asc, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.shared.constants import SearchScope
+from app.features.fitness.models import Exercise, WorkoutSet
 from app.shared.base_repository import BaseRepository
+from app.shared.constants import SearchScope
 from app.shared.types import PaginationResult
-from app.features.fitness.models.exercise import Exercise
-from app.features.fitness.models.workout_set import WorkoutSet
 
 
 class ExerciseRepository(BaseRepository[Exercise]):

@@ -6,8 +6,6 @@ from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# 專案內部模組
-from app.shared.constants import RoleName
 from app.database.postgres import AsyncSessionLocal, transactional
 from app.models import (
     BodyMetricLog,
@@ -19,6 +17,9 @@ from app.models import (
     WorkoutSession,
     WorkoutSet,
 )
+
+# 專案內部模組
+from app.shared.constants import RoleName
 
 
 async def get_admin_user_id(session: AsyncSession) -> int:

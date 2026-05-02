@@ -33,7 +33,9 @@ def upgrade() -> None:
     for table in _SYNC_TABLES:
         op.add_column(
             table,
-            sa.Column("client_uuid", sa.String(length=36), nullable=True, comment="客戶端UUID (App離線生成，同步冪等鍵)"),
+            sa.Column(
+                "client_uuid", sa.String(length=36), nullable=True, comment="客戶端UUID (App離線生成，同步冪等鍵)"
+            ),
         )
 
     # Step 2：Backfill 舊有資料（用 PostgreSQL 內建的 gen_random_uuid()）

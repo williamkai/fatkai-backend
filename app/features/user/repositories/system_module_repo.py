@@ -3,9 +3,9 @@ from collections.abc import Sequence
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.shared.constants import ModuleCode
+from app.features.user.models import SystemModule
 from app.shared.base_repository import BaseRepository
-from app.features.user.models.system_module import SystemModule
+from app.shared.constants import ModuleCode
 
 
 class SystemModuleRepository(BaseRepository[SystemModule]):

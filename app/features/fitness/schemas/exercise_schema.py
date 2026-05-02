@@ -2,8 +2,8 @@ from typing import Literal
 
 from pydantic import Field
 
-from app.shared.constants import SearchScope
 from app.shared.base_schema import AutoSchema
+from app.shared.constants import SearchScope
 
 
 class ExerciseSearchParams(AutoSchema):

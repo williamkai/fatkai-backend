@@ -1,12 +1,11 @@
-# app/services/token_service.py
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import jwt
 
 from app.core.config import settings
+from app.core.exceptions import AuthenticationError, TokenExpiredError
 from app.shared.constants import TokenType
-from app.core.exceptions.types import AuthenticationError, TokenExpiredError
 
 # 定義 Token 類型
 

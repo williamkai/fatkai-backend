@@ -1,14 +1,11 @@
-# app/services/food_item_service.py
-
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
+from app.core.exceptions import AccessDeniedError, ConflictError, NotFoundError
+from app.features.nutrition.models import FoodItem
+from app.features.nutrition.repositories import FoodItemRepository
+from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
 from app.shared.base_schema import PageData
 from app.shared.security import TokenUser
-from app.features.nutrition.models.food_item import FoodItem
-from app.features.nutrition.repositories.food_item_repo import FoodItemRepository
-from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
-from app.features.user.repositories.user_repo import UserRepository
 
 
 class FoodItemService:
@@ -16,11 +13,9 @@ class FoodItemService:
         self,
         session: AsyncSession,
         food_item_repo: FoodItemRepository,
-        user_repo: UserRepository,
     ) -> None:
         self.session = session
         self.food_item_repo = food_item_repo
-        self.user_repo = user_repo
 
     async def _get_authorized_food(self, food_id: int, current_user: TokenUser) -> FoodItem:
         """[內部共用] 取得食物 ORM 實例並驗證權限"""

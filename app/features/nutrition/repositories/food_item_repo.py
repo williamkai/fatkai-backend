@@ -1,13 +1,12 @@
-# app/repositories/food_item_repo.py
 from typing import Literal
 
 from sqlalchemy import Select, and_, asc, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.shared.constants import SearchScope
+from app.features.nutrition.models import FoodItem
 from app.shared.base_repository import BaseRepository
+from app.shared.constants import SearchScope
 from app.shared.types import PaginationResult
-from app.features.nutrition.models.food_item import FoodItem
 
 
 class FoodItemRepository(BaseRepository[FoodItem]):

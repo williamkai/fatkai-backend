@@ -6,11 +6,11 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Date, Float, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.shared.constants import ActivityLevel, GoalType
 from app.database.base import Base, SyncUUIDMixin, TimestampMixin
+from app.shared.constants import ActivityLevel, GoalType
 
 if TYPE_CHECKING:
-    from app.features.user.models.user import User
+    from app.features.user.models import User
 
 
 class BodyMetricLog(Base, TimestampMixin, SyncUUIDMixin):

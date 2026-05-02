@@ -4,8 +4,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.features.user.models import UserProfile
 from app.shared.base_repository import BaseRepository
-from app.features.user.models.user_profile import UserProfile
 
 
 class UserProfileRepository(BaseRepository[UserProfile]):

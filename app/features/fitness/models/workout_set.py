@@ -8,8 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.base import Base, SyncUUIDMixin, TimestampMixin
 
 if TYPE_CHECKING:
-    from app.features.fitness.models.exercise import Exercise
-    from app.features.fitness.models.workout_session import WorkoutSession
+    from app.features.fitness.models import Exercise, WorkoutSession
 
 
 class WorkoutSet(Base, TimestampMixin, SyncUUIDMixin):

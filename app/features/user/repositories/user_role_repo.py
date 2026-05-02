@@ -1,8 +1,8 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.features.user.models import UserRole
 from app.shared.base_repository import BaseRepository
-from app.features.user.models.user_role import UserRole
 
 
 class UserRoleRepository(BaseRepository[UserRole]):

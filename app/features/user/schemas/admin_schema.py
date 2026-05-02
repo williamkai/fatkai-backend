@@ -3,8 +3,8 @@ from typing import Literal
 
 from pydantic import Field
 
-from app.shared.constants import ModuleAccessStatus, ModuleCode
 from app.shared.base_schema import AutoSchema
+from app.shared.constants import ModuleAccessStatus, ModuleCode
 
 
 class UserSearchParams(AutoSchema):

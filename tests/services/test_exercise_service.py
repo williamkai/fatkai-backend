@@ -6,14 +6,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.shared.constants import RoleName, SearchScope
-from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
-from app.shared.security import TokenUser
-from app.shared.types import PaginationResult
+from app.core.exceptions import AccessDeniedError, ConflictError, NotFoundError
 from app.features.fitness.repositories import ExerciseRepository
 from app.features.fitness.schemas.exercise_schema import ExerciseCreate, ExerciseSearchParams, ExerciseUpdate
-from app.features.fitness.services.exercise_service import ExerciseService
-from app.features.user.repositories import UserRepository
+from app.features.fitness.services import ExerciseService
+from app.shared.constants import RoleName, SearchScope
+from app.shared.security import TokenUser
+from app.shared.types import PaginationResult
 
 
 def _exercise_row(
@@ -45,8 +44,8 @@ def _token(user_id: int, *, admin: bool = False) -> TokenUser:
     return TokenUser(user_id=user_id, user_uuid="u", role_name=role, active_modules=[])
 
 
-def _svc(mock_db: AsyncMock, exercise_repo: AsyncMock, user_repo: AsyncMock | None = None) -> ExerciseService:
-    return ExerciseService(mock_db, exercise_repo, user_repo or AsyncMock(spec=UserRepository))
+def _svc(mock_db: AsyncMock, exercise_repo: AsyncMock) -> ExerciseService:
+    return ExerciseService(mock_db, exercise_repo)
 
 
 @pytest.mark.unit

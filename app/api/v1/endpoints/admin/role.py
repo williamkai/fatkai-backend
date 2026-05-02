@@ -2,8 +2,8 @@ from fastapi import APIRouter
 
 from app.api.dependencies import AdminServiceDep
 from app.api.v1.docs import admin_doc
-from app.shared.base_schema import ResponseSchema
 from app.features.user.schemas.admin_schema import UserRoleCreate, UserRoleRead, UserRoleUpdate
+from app.shared.base_schema import ResponseSchema
 
 router = APIRouter()
 

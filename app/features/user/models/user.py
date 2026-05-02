@@ -6,14 +6,12 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Boolean, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.shared.constants import ModuleAccessStatus, RoleName
 from app.database.base import Base, TimestampMixin
+from app.shared.constants import ModuleAccessStatus, RoleName
 
 if TYPE_CHECKING:
-    from app.features.health.models.body_metric_log import BodyMetricLog
-    from app.features.user.models.user_module_access import UserModuleAccess
-    from app.features.user.models.user_profile import UserProfile
-    from app.features.user.models.user_role import UserRole
+    from app.features.health.models import BodyMetricLog
+    from app.features.user.models import UserModuleAccess, UserProfile, UserRole
 
 
 class User(Base, TimestampMixin):

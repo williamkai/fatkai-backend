@@ -10,12 +10,11 @@ from sqlalchemy import select
 from app.api.dependencies.services import ResendEmailSender
 from app.core.config import settings
 from app.core.factory import create_app
-from app.shared.security import hash_password
 from app.database.base import Base
 from app.database.postgres import AsyncSessionLocal, engine
-from app.features.user.repositories.user_repo import UserRepository
-from app.features.user.repositories.user_role_repo import UserRoleRepository
+from app.features.user.repositories import UserRepository, UserRoleRepository
 from app.models import SystemModule
+from app.shared.security import hash_password
 
 
 def _auth_headers(access_token: str) -> dict[str, str]:

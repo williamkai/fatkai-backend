@@ -5,9 +5,9 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import ColumnElement
 
+from app.features.nutrition.models import DietLog
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
-from app.features.nutrition.models.diet_log import DietLog
 from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
 
 

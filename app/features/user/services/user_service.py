@@ -1,13 +1,15 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.shared.constants import ModuleAccessStatus, ModuleCode
-from app.core.exceptions.types import NotFoundError
-from app.features.user.repositories.system_module_repo import SystemModuleRepository
-from app.features.user.repositories.user_module_access_repo import UserModuleAccessRepository
-from app.features.user.repositories.user_profile_repo import UserProfileRepository
-from app.features.user.repositories.user_repo import UserRepository
-from app.features.user.repositories.user_role_repo import UserRoleRepository
+from app.core.exceptions import NotFoundError
+from app.features.user.repositories import (
+    SystemModuleRepository,
+    UserModuleAccessRepository,
+    UserProfileRepository,
+    UserRepository,
+    UserRoleRepository,
+)
 from app.features.user.schemas.user_schema import AvailableModuleRead, ModuleApplyResult, UserProfileUpdate, UserRead
+from app.shared.constants import ModuleAccessStatus, ModuleCode
 
 
 class UserService:

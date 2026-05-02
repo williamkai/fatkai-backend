@@ -1,9 +1,8 @@
 from collections import defaultdict
 from datetime import date
 
-from app.shared.constants import MealType
-from app.features.health.repositories.body_metric_log_repo import BodyMetricLogRepository
-from app.features.nutrition.repositories.diet_log_repo import DietLogRepository
+from app.features.health.repositories import BodyMetricLogRepository
+from app.features.nutrition.repositories import DietLogRepository
 from app.features.nutrition.schemas.diet_log_schema import (
     DailyDietDashboard,
     DietLogRead,
@@ -12,7 +11,8 @@ from app.features.nutrition.schemas.diet_log_schema import (
     MealGroupSummary,
     TdeeComparison,
 )
-from app.features.user.repositories.user_repo import UserRepository
+from app.features.user.repositories import UserRepository
+from app.shared.constants import MealType
 
 
 class GetDailyDashboardUseCase:

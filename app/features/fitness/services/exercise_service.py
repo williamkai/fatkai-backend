@@ -3,10 +3,7 @@ from datetime import UTC, datetime
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import DatabaseError
-from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
-from app.shared.base_schema import PageData
-from app.shared.security import TokenUser
+from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError, NotFoundError
 from app.features.fitness.models import Exercise
 from app.features.fitness.repositories import ExerciseRepository
 from app.features.fitness.schemas.exercise_schema import (
@@ -15,7 +12,8 @@ from app.features.fitness.schemas.exercise_schema import (
     ExerciseSearchParams,
     ExerciseUpdate,
 )
-from app.features.user.repositories.user_repo import UserRepository
+from app.shared.base_schema import PageData
+from app.shared.security import TokenUser
 
 
 class ExerciseService:
@@ -23,11 +21,9 @@ class ExerciseService:
         self,
         session: AsyncSession,
         exercise_repo: ExerciseRepository,
-        user_repo: UserRepository,
     ) -> None:
         self.session = session
         self.exercise_repo = exercise_repo
-        self.user_repo = user_repo
 
     async def _get_authorized_exercises(self, exercise_id: int, current_user: TokenUser) -> Exercise:
         """[內部共用] 取得動作 ORM 實例並驗證權限"""

@@ -3,8 +3,8 @@ from uuid import uuid4
 
 from pydantic import Field
 
-from app.shared.constants import ActivityLevel, GoalType
 from app.shared.base_schema import AutoSchema
+from app.shared.constants import ActivityLevel, GoalType
 
 
 class BodyMetricSearchParams(AutoSchema):

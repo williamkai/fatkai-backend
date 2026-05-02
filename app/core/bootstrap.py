@@ -5,11 +5,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import exceptions as exc
 from app.core.config import settings
-from app.shared.constants import Permission, RoleName
-from app.shared.security import hash_password
 from app.database.postgres import transactional
 from app.features.user.repositories.user_repo import UserRepository
 from app.features.user.repositories.user_role_repo import UserRoleRepository
+from app.shared.constants import Permission, RoleName
+from app.shared.security import hash_password
 
 INITIAL_ROLES: list[dict[str, Any]] = [
     {

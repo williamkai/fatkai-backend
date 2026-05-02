@@ -1,8 +1,8 @@
 from collections.abc import Callable
 
 from app.api.dependencies.auth import CurrentUser
-from app.shared.constants import ModuleCode
 from app.core.exceptions.types import AccessDeniedError
+from app.shared.constants import ModuleCode
 
 
 def require_module(module_code: ModuleCode) -> Callable:

@@ -4,9 +4,9 @@ from sqlalchemy import cast, desc, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.features.note.models import Note
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
-from app.features.note.models.note import Note
 
 
 class NoteRepository(BaseRepository[Note]):

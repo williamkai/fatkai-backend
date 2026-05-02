@@ -3,8 +3,8 @@ from uuid import uuid4
 
 from pydantic import Field, computed_field
 
-from app.shared.constants import MealType
 from app.shared.base_schema import AutoSchema
+from app.shared.constants import MealType
 
 
 class DietLogCreate(AutoSchema):

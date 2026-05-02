@@ -2,8 +2,8 @@ from typing import Any, Literal
 
 from pydantic import Field, computed_field, field_validator
 
-from app.shared.constants import SearchScope
 from app.shared.base_schema import AutoSchema
+from app.shared.constants import SearchScope
 
 
 class _NutrientSanitizeMixin(AutoSchema):

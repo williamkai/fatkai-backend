@@ -7,7 +7,7 @@ import resend
 from loguru import logger
 
 from app.core.config import settings
-from app.core.exceptions.types import EmailSendError
+from app.core.exceptions import EmailSendError
 
 
 class ResendEmailSender:

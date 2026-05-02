@@ -1,4 +1,3 @@
-# app/repositories/workout_session_repo.py
 from collections.abc import Sequence
 from datetime import date
 
@@ -7,11 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql import ColumnElement
 
+from app.features.fitness.models import Exercise, WorkoutSession, WorkoutSet
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
-from app.features.fitness.models.exercise import Exercise
-from app.features.fitness.models.workout_session import WorkoutSession
-from app.features.fitness.models.workout_set import WorkoutSet
 from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
 
 

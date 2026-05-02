@@ -4,12 +4,10 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager, joinedload
 
-from app.shared.constants import ModuleAccessStatus
+from app.features.user.models import SystemModule, User, UserModuleAccess
 from app.shared.base_repository import BaseRepository
+from app.shared.constants import ModuleAccessStatus
 from app.shared.types import PaginationResult
-from app.features.user.models.system_module import SystemModule
-from app.features.user.models.user import User
-from app.features.user.models.user_module_access import UserModuleAccess
 
 
 class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):

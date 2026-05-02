@@ -6,12 +6,12 @@ from typing import TYPE_CHECKING
 from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.shared.constants import MealType
 from app.database.base import Base, SyncUUIDMixin, TimestampMixin
+from app.shared.constants import MealType
 
 if TYPE_CHECKING:
-    from app.features.nutrition.models.food_item import FoodItem
-    from app.features.user.models.user import User
+    from app.features.nutrition.models import FoodItem
+    from app.features.user.models import User
 
 
 class DietLog(Base, TimestampMixin, SyncUUIDMixin):
