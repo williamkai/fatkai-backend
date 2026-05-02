@@ -103,9 +103,21 @@ class WorkoutSessionRead(AutoSchema):
     note: str | None = Field(None, description="訓練心得")
     start_time: datetime = Field(..., description="開始時間")
     end_time: datetime | None = Field(None, description="結束時間")
-    total_volume: float | None = Field(None, description="總訓練量 (kg * reps)")
-    duration_minutes: int | None = Field(None, description="訓練時長 (分)")
     sets: list[WorkoutSetRead] = Field(default=[], description="訓練組數清單 (已包含動作名稱等詳細資訊)")
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def total_volume(self) -> float:
+        """總訓練量 (kg × reps)，由已載入的組數即時計算"""
+        return round(sum(s.weight * s.reps for s in self.sets), 2)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def duration_minutes(self) -> int | None:
+        """訓練時長（分鐘），end_time 未設定時回傳 None"""
+        if self.end_time is None:
+            return None
+        return int((self.end_time - self.start_time).total_seconds() / 60)
 
 
 # 算是新功能嗎？ 這邊以下是健身圖表前參數設定
