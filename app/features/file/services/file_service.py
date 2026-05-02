@@ -1,5 +1,4 @@
 # app/services/file_service.py
-import os
 import uuid
 from pathlib import Path
 
@@ -16,6 +15,14 @@ from app.features.user.repositories.user_repo import UserRepository
 
 UPLOAD_DIR = settings.UPLOAD_DIR
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
+
+# 從 content-type 取得副檔名，不信任 client 提供的 filename（防止 .html 等繞過）
+_CONTENT_TYPE_EXT: dict[str, str] = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/gif": ".gif",
+    "image/webp": ".webp",
+}
 
 
 def _ensure_upload_dir() -> None:
@@ -46,7 +53,8 @@ class FileService:
         if len(content) > MAX_FILE_SIZE:
             raise BusinessError(message=f"檔案大小超過限制（最大 {MAX_FILE_SIZE // 1024 // 1024} MB）")
 
-        ext = os.path.splitext(file.filename)[1]
+        # 副檔名由已驗證的 content-type 決定，不信任 client filename（防止副檔名注入）
+        ext = _CONTENT_TYPE_EXT[file.content_type]  # type: ignore[index]  # content_type 已通過白名單檢查
         unique_filename = f"{uuid.uuid4().hex}{ext}"
         file_path = UPLOAD_DIR / unique_filename
 
@@ -87,7 +95,7 @@ class FileService:
         records = await self.file_resource_repo.get_by_urls(urls)
         if not records:
             return
-        self._delete_files_from_disk(records)
+        await self._delete_files_from_disk(records)
         await self.file_resource_repo.delete_by_ids([r.id for r in records])
 
     async def list_files(self, user_id: int | None = None) -> list[FileResourceRead]:
@@ -102,7 +110,7 @@ class FileService:
             raise NotFoundError(message="找不到該檔案，或無權限刪除")
         if record.resource_id != UNBOUND_RESOURCE_ID:
             raise AccessDeniedError(message="此檔案仍被使用中，請先從內容中移除後再刪除")
-        self._delete_files_from_disk([record])
+        await self._delete_files_from_disk([record])
         await self.file_resource_repo.delete_by_ids([record.id])
         await self.session.commit()
         return True
@@ -112,18 +120,20 @@ class FileService:
         orphans = await self.file_resource_repo.get_orphans(user_id=user_id)
         if not orphans:
             return 0
-        self._delete_files_from_disk(orphans)
+        await self._delete_files_from_disk(orphans)
         count = await self.file_resource_repo.delete_by_ids([r.id for r in orphans])
         await self.session.commit()
         return count
 
-    def _delete_files_from_disk(self, records: list) -> None:
-        """從磁碟刪除實體檔案，忽略不存在的檔案。"""
+    async def _delete_files_from_disk(self, records: list) -> None:
+        """從磁碟刪除實體檔案（async I/O，不阻塞 event loop）。"""
         for record in records:
             filename = record.url.rsplit("/", 1)[-1]
-            file_path = UPLOAD_DIR / filename
-            if file_path.exists():
-                file_path.unlink(missing_ok=True)
+            file_path = anyio.Path(UPLOAD_DIR / filename)
+            try:
+                await file_path.unlink()
+            except FileNotFoundError:
+                pass
 
     def get_local_file_path(self, filename: str) -> Path:
         """取得本地實體檔案路徑 (供下載/讀取 API 使用)"""

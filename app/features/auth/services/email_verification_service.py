@@ -115,6 +115,12 @@ class EmailVerificationService:
         if not role:
             raise NotFoundError(message="系統錯誤：找不到預設角色")
 
+        # 冪等保護：並發重試或重複驗證時，若 email 已存在直接視為成功
+        existing = await self.user_repo.get_by_email(data["email"])
+        if existing:
+            await self._delete_pending(token, data["email"])
+            return {"message": "驗證成功，請至登入頁面登入"}
+
         new_user = await self.user_repo.create(
             {
                 **data,

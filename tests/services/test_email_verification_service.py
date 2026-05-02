@@ -225,6 +225,7 @@ async def test_verify_email_given_create_returns_none_will_raise_database_error(
     role_repo.get_default_role = AsyncMock(return_value=SimpleNamespace(id=1))
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.create = AsyncMock(return_value=None)
+    user_repo.get_by_email = AsyncMock(return_value=None)  # email 尚未存在
     svc = _svc(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis, email_sender=AsyncMock())
 
     with pytest.raises(DatabaseError, match="建立帳號失敗"):
@@ -246,6 +247,7 @@ async def test_verify_email_given_ok_will_commit_and_clear_redis(mock_db: AsyncM
     role_repo.get_default_role = AsyncMock(return_value=SimpleNamespace(id=42))
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.create = AsyncMock(return_value=SimpleNamespace(id=99))
+    user_repo.get_by_email = AsyncMock(return_value=None)  # email 尚未存在
     svc = _svc(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis, email_sender=AsyncMock())
 
     result = await svc.verify_email("t3")

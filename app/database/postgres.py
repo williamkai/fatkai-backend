@@ -65,7 +65,7 @@ async def save_to_db(session: AsyncSession, instances: DBInstance) -> None:
         await session.flush()
     except Exception as e:
         logger.error(f"❌ DB Flush Error: {e}")
-        raise DatabaseError(message=f"資料庫操作失敗: {str(e)}") from e
+        raise DatabaseError() from e  # 不把 DB 細節（constraint name、column value）暴露給 caller
 
 
 @asynccontextmanager

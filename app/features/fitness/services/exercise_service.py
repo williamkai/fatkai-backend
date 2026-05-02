@@ -1,7 +1,9 @@
 from datetime import UTC, datetime
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import DatabaseError
 from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
 from app.shared.base_schema import PageData
 from app.shared.security import TokenUser
@@ -116,7 +118,16 @@ class ExerciseService:
         if has_deps:
             await self.exercise_repo.update(exercise_id, {"deleted_at": datetime.now(UTC)})
         else:
-            await self.exercise_repo.delete(exercise_id)
+            try:
+                await self.exercise_repo.delete(exercise_id)
+            except DatabaseError as db_err:
+                # TOCTOU：has_dependencies 與 delete 之間有另一請求建立了關聯
+                # FK violation → 退回 soft-delete，避免 500
+                if isinstance(db_err.__cause__, IntegrityError):
+                    await self.session.rollback()
+                    await self.exercise_repo.update(exercise_id, {"deleted_at": datetime.now(UTC)})
+                else:
+                    raise
 
         await self.session.commit()
         return True
