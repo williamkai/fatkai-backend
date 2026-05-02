@@ -5,21 +5,23 @@ import secrets
 from typing import Protocol
 
 from redis.asyncio import Redis
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions.types import AuthenticationError, BusinessError, ConflictError, DatabaseError, NotFoundError
-from app.shared.security import hash_password
-from app.features.user.repositories.user_repo import UserRepository
-from app.features.user.repositories.user_role_repo import UserRoleRepository
+from app.core.exceptions import AuthenticationError, BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.features.user.repositories import UserRepository, UserRoleRepository
 from app.features.user.schemas.user_schema import UserCreate
+from app.shared.security import hash_password
 
 # Redis key 設計
-# pending_reg:{token}        → 存註冊資料 (email, username, password_hash)
-# pending_reg_email:{email}  → 反查用，值是 token，方便 resend 找到舊 token
+# pending_reg:{token}            → 存註冊資料 (email, username, password_hash)
+# pending_reg_email:{email}      → 反查用，值是 token，方便 resend 找到舊 token
+# pending_reg_username:{username} → 防止兩個 pending 用相同 username，值是 token
 
 _PREFIX = "pending_reg:"
 _EMAIL_PREFIX = "pending_reg_email:"
+_USERNAME_PREFIX = "pending_reg_username:"
 _TTL = settings.EMAIL_VERIFICATION_EXPIRE_HOURS * 3600
 
 
@@ -57,20 +59,27 @@ class EmailVerificationService:
     def _email_key(self, email: str) -> str:
         return f"{_EMAIL_PREFIX}{email}"
 
+    def _username_key(self, username: str) -> str:
+        return f"{_USERNAME_PREFIX}{username}"
+
     async def _store_pending(self, token: str, email: str, data: dict) -> None:
-        """同時寫入兩個 key，TTL 一致"""
+        """同時寫入 token key + email key（+ username key），TTL 一致"""
         token_key = self._token_key(token)
         email_key = self._email_key(email)
         async with self.redis.pipeline(transaction=True) as pipe:
             await pipe.set(token_key, json.dumps(data), ex=_TTL)
             await pipe.set(email_key, token, ex=_TTL)
+            if data.get("username"):
+                await pipe.set(self._username_key(data["username"]), token, ex=_TTL)
             await pipe.execute()
 
-    async def _delete_pending(self, token: str, email: str) -> None:
-        """驗證成功或換發 token 時，清除兩個 key"""
+    async def _delete_pending(self, token: str, email: str, username: str | None = None) -> None:
+        """驗證成功或換發 token 時，清除所有相關 key"""
         async with self.redis.pipeline(transaction=True) as pipe:
             await pipe.delete(self._token_key(token))
             await pipe.delete(self._email_key(email))
+            if username:
+                await pipe.delete(self._username_key(username))
             await pipe.execute()
 
     async def register_user_with_email_verification(self, user_in: UserCreate) -> dict[str, str]:
@@ -84,6 +93,10 @@ class EmailVerificationService:
 
         if user_in.username and await self.user_repo.get_by_username(user_in.username):
             raise ConflictError(message="此使用者名稱已經被使用")
+
+        # 防止兩個不同 email 用相同 username 同時在 pending 狀態（不同 email 無法被 email_key 擋住）
+        if user_in.username and await self.redis.get(self._username_key(user_in.username)):
+            raise ConflictError(message="此使用者名稱已在等待驗證中，請稍後再試或使用其他名稱")
 
         token = self._generate_token()
         data = {
@@ -118,20 +131,28 @@ class EmailVerificationService:
         # 冪等保護：並發重試或重複驗證時，若 email 已存在直接視為成功
         existing = await self.user_repo.get_by_email(data["email"])
         if existing:
-            await self._delete_pending(token, data["email"])
+            await self._delete_pending(token, data["email"], data.get("username"))
             return {"message": "驗證成功，請至登入頁面登入"}
 
-        new_user = await self.user_repo.create(
-            {
-                **data,
-                "role_id": role.id,
-                "is_active": True,
-            }
-        )
+        # Race condition 防護（第二層）：極少數情況下兩個 verify 幾乎同時抵達，DB 仍無記錄
+        if data.get("username") and await self.user_repo.get_by_username(data["username"]):
+            raise ConflictError(message="此使用者名稱已被使用，請重新以其他名稱註冊")
+
+        try:
+            new_user = await self.user_repo.create(
+                {
+                    **data,
+                    "role_id": role.id,
+                    "is_active": True,
+                }
+            )
+        except IntegrityError:
+            # 終極安全網：兩個 verify 同一瞬間都通過 DB 檢查時，由 DB unique constraint 兜底
+            raise ConflictError(message="此使用者名稱或 Email 已被使用，請重新以其他資訊註冊") from None
         if not new_user:
             raise DatabaseError(message="建立帳號失敗")
 
-        await self._delete_pending(token, data["email"])
+        await self._delete_pending(token, data["email"], data.get("username"))
         await self.session.commit()
         return {"message": "驗證成功，請至登入頁面登入"}
 
@@ -162,8 +183,8 @@ class EmailVerificationService:
 
         data: dict = json.loads(old_data_raw)
 
-        # 清舊的，存新的
-        await self._delete_pending(old_token, email)
+        # 清舊的，存新的（username key 一併更新）
+        await self._delete_pending(old_token, email, data.get("username"))
 
         new_token = self._generate_token()
         await self._store_pending(new_token, email, data)

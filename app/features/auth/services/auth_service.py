@@ -5,12 +5,12 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions.types import AuthenticationError, NotFoundError, TokenExpiredError
-from app.shared.security import TokenUser, verify_password
+from app.core.exceptions import AuthenticationError, NotFoundError, TokenExpiredError
 from app.features.auth.schemas.auth_schema import LoginRequest, Token, UserInfo
 from app.features.auth.services.token_service import TokenService
-from app.features.user.models.user import User
-from app.features.user.repositories.user_repo import UserRepository
+from app.features.user.models import User
+from app.features.user.repositories import UserRepository
+from app.shared.security import TokenUser, verify_password
 
 # Redis key
 _BLACKLIST_PREFIX = "token_blacklist:"
@@ -80,7 +80,7 @@ class AuthService:
         try:
             user = await self.user_repo.get_by_uuid(record_uuid=user_uuid)
         except NotFoundError:
-            raise AuthenticationError(message="用戶不存在")
+            raise AuthenticationError(message="用戶不存在") from None
 
         if not user.is_active:
             raise AuthenticationError(message="帳號已被停用")
