@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import DateTime, func
+from sqlalchemy import DateTime, String, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -57,3 +57,19 @@ class Base(DeclarativeBase):
     """
 
     id: Any  # 型別提示：讓 IDE 知道所有 Model 都有 id 欄位，不影響 DB schema
+
+
+class SyncUUIDMixin:
+    """
+    [離線同步 Mixin] 供安卓 App 離線寫入使用。
+    client_uuid 由 App 端在建立資料時生成，用於同步時的冪等識別。
+    Migration 內部已處理 backfill（gen_random_uuid()），部署一次即完成。
+    """
+
+    client_uuid: Mapped[str] = mapped_column(
+        String(36),
+        nullable=False,
+        unique=True,
+        index=True,
+        comment="客戶端UUID (App離線生成，同步冪等鍵)",
+    )

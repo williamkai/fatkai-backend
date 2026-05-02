@@ -1,8 +1,8 @@
 from collections.abc import Callable
 
 from app.api.dependencies.auth import CurrentUser
-from app.core.constants import ModuleCode
 from app.core.exceptions.types import AccessDeniedError
+from app.shared.constants import ModuleCode
 
 
 def require_module(module_code: ModuleCode) -> Callable:
@@ -18,3 +18,10 @@ def require_module(module_code: ModuleCode) -> Callable:
         return current_user
 
     return _check
+
+
+async def require_admin(current_user: CurrentUser) -> CurrentUser:
+    """限制僅限管理員存取。"""
+    if not current_user.is_admin:
+        raise AccessDeniedError(message="此操作僅限管理員")
+    return current_user

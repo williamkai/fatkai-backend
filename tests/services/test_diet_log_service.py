@@ -9,20 +9,20 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import MealType, RoleName
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
-from app.core.security import TokenUser
-from app.models import DietLog, FoodItem
-from app.repositories import DietLogRepository, FoodItemRepository, UserRepository
-from app.schemas.base import PageData
-from app.schemas.diet_log_schema import (
+from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
+from app.features.nutrition.schemas.diet_log_schema import (
     DailySummary,
     DietLogCreate,
     DietLogSearchParams,
     DietLogSummaryParams,
     DietLogUpdate,
 )
-from app.services.diet_log_service import DietLogService
+from app.features.nutrition.services import DietLogService
+from app.models import DietLog, FoodItem
+from app.shared.base_schema import PageData
+from app.shared.constants import MealType, RoleName
+from app.shared.security import TokenUser
 
 
 def _food_item(**kwargs: object) -> FoodItem:
@@ -100,7 +100,6 @@ def _svc(mock_db: AsyncMock, **repos: AsyncMock) -> DietLogService:
         mock_db,
         repos.get("diet_log_repo") or AsyncMock(spec=DietLogRepository),
         repos.get("food_item_repo") or AsyncMock(spec=FoodItemRepository),
-        repos.get("user_repo") or AsyncMock(spec=UserRepository),
     )
 
 

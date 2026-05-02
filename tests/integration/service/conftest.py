@@ -8,8 +8,7 @@ Service 層整合測試（本目錄）
 
 撰寫時可參考：
 - `tests/integration/api/*.py`：建表／清表／種子與 `AsyncSessionLocal` 用法
-（注意專案註解：async fixture 與 loop 的取捨）。
-- `tests/utility/factory.py`：建立模型預設（需隨 domain 擴充）。
+  （注意專案註解：async fixture 與 loop 的取捨）。
 - `.ai/memory/testing_rules.md`：測試分層與 DB 隔離原則。
 
 若規範要求「測試內不 commit、僅 flush」，

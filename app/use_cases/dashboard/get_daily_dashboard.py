@@ -1,11 +1,9 @@
 from collections import defaultdict
 from datetime import date
 
-from app.core.constants import MealType
-from app.repositories.body_metric_log_repo import BodyMetricLogRepository
-from app.repositories.diet_log_repo import DietLogRepository
-from app.repositories.user_repo import UserRepository
-from app.schemas.diet_log_schema import (
+from app.features.health.repositories import BodyMetricLogRepository
+from app.features.nutrition.repositories import DietLogRepository
+from app.features.nutrition.schemas.diet_log_schema import (
     DailyDietDashboard,
     DietLogRead,
     MacroDetail,
@@ -13,6 +11,8 @@ from app.schemas.diet_log_schema import (
     MealGroupSummary,
     TdeeComparison,
 )
+from app.features.user.repositories import UserRepository
+from app.shared.constants import MealType
 
 
 class GetDailyDashboardUseCase:
@@ -103,25 +103,25 @@ class GetDailyDashboardUseCase:
         raw_logs = await self.diet_log_repo.get_logs_by_date(user_id=user_id, target_date=target_date)
         logs = [DietLogRead.model_validate(log) for log in raw_logs]
 
-        # 2. 查最近一筆身體數據（拿 tdee）
+        # 2. 查最近一筆身體數據（拿 target_calories 或 tdee）
         latest_metric = await self.body_metric_repo.get_latest_log(user_id=user_id, before_date=target_date)
 
-        # 3. 查 UserProfile 拿營養素比例
-        user = await self.user_repo.get_with_profile_by_id(user_id=user_id)
-        profile = user.profile
-
-        # 4. 組裝
+        # 3. 組裝
         meal_groups = self._build_meal_groups(logs)
         macro_ratio = self._build_macro_ratio(logs)
 
         tdee_comparison = None
-        if latest_metric and latest_metric.tdee:
+        calorie_target = latest_metric.target_calories or latest_metric.tdee if latest_metric else None
+        if latest_metric and calorie_target:
+            # 只有在需要 TDEE 對比時才查 UserProfile (macro ratio)
+            user = await self.user_repo.get_with_profile_by_id(user_id=user_id)
+            profile = user.profile
             protein_ratio = profile.protein_ratio if profile else 20
             fat_ratio = profile.fat_ratio if profile else 30
             carbs_ratio = profile.carbs_ratio if profile else 50
             tdee_comparison = self._build_tdee_comparison(
                 logs=logs,
-                tdee=latest_metric.tdee,
+                tdee=calorie_target,
                 protein_ratio=protein_ratio,
                 fat_ratio=fat_ratio,
                 carbs_ratio=carbs_ratio,

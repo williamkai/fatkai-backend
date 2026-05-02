@@ -30,3 +30,6 @@ logs/
 筆記.md
 backend-context.json
 *uploads
+
+.continue
+.continue/**

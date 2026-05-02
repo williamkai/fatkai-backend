@@ -1,0 +1,216 @@
+from datetime import date, datetime
+from uuid import uuid4
+
+from pydantic import Field, computed_field
+
+from app.shared.base_schema import AutoSchema
+
+
+class WorkoutSearchParams(AutoSchema):
+    """
+    [搜尋參數封裝] 訓練紀錄列表篩選
+    """
+
+    keyword: str | None = Field(default=None, description="模糊搜尋標題 (title) 或心得 (note)")
+    start_date: date | None = Field(default=None, description="起始日期 (YYYY-MM-DD)")
+    end_date: date | None = Field(default=None, description="結束日期 (YYYY-MM-DD)")
+    page: int = Field(default=1, ge=1, description="當前頁碼")
+    per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數")
+
+
+class WorkoutFilterMetadataParams(AutoSchema):
+    """
+    [搜尋參數封裝] 訓練圖表過濾器選項篩選
+    """
+
+    start_date: date = Field(..., description="起始日期 (YYYY-MM-DD)")
+    end_date: date = Field(..., description="結束日期 (YYYY-MM-DD)")
+
+
+class WorkoutSetBase(AutoSchema):
+    """
+    [基礎模型] 訓練組數共用欄位
+    """
+
+    set_order: int | None = Field(None, description="組數順序 (排序用)", examples=[1])
+    weight: float = Field(default=0.0, ge=0, description="重量 (kg)", examples=[50.5])
+    reps: int = Field(..., gt=0, description="次數 (必須大於 0)", examples=[10])
+    rpe: float | None = Field(None, ge=0, le=10, description="自覺強度 (RPE 1-10)", examples=[8.0])
+    rest_seconds: int | None = Field(None, ge=0, description="休息秒數", examples=[90])
+
+
+class WorkoutSetCreate(WorkoutSetBase):
+    """
+    [建立請求] 單一訓練組數
+    通常不單獨使用，而是夾在 WorkoutSessionCreate 中作為列表傳入
+    """
+
+    exercise_id: int = Field(..., description="動作 ID (可以是公開庫或私有庫的 ID)")
+    client_uuid: str = Field(default_factory=lambda: str(uuid4()), description="客戶端唯一識別碼（Android 離線同步用）")
+
+
+class WorkoutSessionCreate(AutoSchema):
+    """
+    [建立請求] 訓練場次 (Aggregate Root)
+    支援「一次性寫入」：同時建立場次與底下的多筆組數
+    """
+
+    title: str | None = Field(None, max_length=100, description="訓練標題", examples=["胸背超級組日"])
+    note: str | None = Field(None, description="訓練心得/筆記")
+    start_time: datetime = Field(..., description="開始時間")
+    end_time: datetime | None = Field(None, description="結束時間")
+    sets: list[WorkoutSetCreate] = Field(default=[], description="本次訓練的所有組數明細")
+    client_uuid: str = Field(default_factory=lambda: str(uuid4()), description="客戶端唯一識別碼（Android 離線同步用）")
+
+
+class WorkoutSessionUpdate(AutoSchema):
+    """
+    [更新請求] 修改訓練場次
+    注意：對於 sets 的更新通常較為複雜 (新增/刪除/修改)，
+    這裡採用「全量替換」或「差異更新」策略，視後端 Service 實作而定。
+    """
+
+    title: str | None = Field(None, max_length=100, description="訓練標題")
+    note: str | None = Field(None, description="訓練心得")
+    start_time: datetime | None = Field(None, description="開始時間")
+    end_time: datetime | None = Field(None, description="結束時間")
+    sets: list[WorkoutSetCreate] | None = Field(
+        None, description="若提供此陣列，將會刪除舊有組數並完全覆蓋 (請謹慎使用)"
+    )
+
+
+class WorkoutSetRead(WorkoutSetBase):
+    """
+    [回傳格式] 訓練組數詳情
+    包含扁平化的動作名稱，方便前端直接顯示，不用再拿 ID 去查表
+    """
+
+    id: int = Field(..., description="組數 ID")
+    session_id: int = Field(..., description="所屬場次 ID")
+    exercise_id: int = Field(..., description="動作 ID")
+    exercise_name: str | None = Field(None, description="動作名稱")
+    exercise_part: str | None = Field(None, description="訓練部位")
+
+
+class WorkoutSessionRead(AutoSchema):
+    """
+    [回傳格式] 完整訓練場次 (Aggregate Root)
+    """
+
+    id: int = Field(..., description="場次 ID")
+    user_id: int = Field(..., description="建立者 ID")
+    title: str | None = Field(None, description="訓練標題")
+    note: str | None = Field(None, description="訓練心得")
+    start_time: datetime = Field(..., description="開始時間")
+    end_time: datetime | None = Field(None, description="結束時間")
+    sets: list[WorkoutSetRead] = Field(default=[], description="訓練組數清單 (已包含動作名稱等詳細資訊)")
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def total_volume(self) -> float:
+        """總訓練量 (kg × reps)，由已載入的組數即時計算"""
+        return round(sum(s.weight * s.reps for s in self.sets), 2)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def duration_minutes(self) -> int | None:
+        """訓練時長（分鐘），end_time 未設定時回傳 None"""
+        if self.end_time is None:
+            return None
+        return int((self.end_time - self.start_time).total_seconds() / 60)
+
+
+# 算是新功能嗎？ 這邊以下是健身圖表前參數設定
+
+
+class ExerciseOption(AutoSchema):
+    """
+    [選項封裝] 健身動作簡易資訊
+    """
+
+    id: int = Field(..., description="動作 ID")
+    name: str = Field(..., description="動作名稱")
+    part: str | None = Field(default=None, description="訓練部位")
+    exercise_type: str | None = Field(default=None, description="動作類型 (槓鈴/啞鈴/機械...)")
+
+
+class WorkoutFilterMetadataResponse(AutoSchema):
+    """
+    [回應封裝] 訓練紀錄過濾器元數據清單
+    """
+
+    session_titles: list[str] = Field(default_factory=list, description="該期間內出現過的訓練標題清單 (如: 週一推胸日)")
+    exercise_parts: list[str] = Field(default_factory=list, description="該期間內涵蓋的訓練部位清單 (如: 胸部、腿部)")
+    exercises: list[ExerciseOption] = Field(
+        default_factory=list, description="該期間內實際執行過的動作清單 (包含 ID 與名稱)"
+    )
+
+
+# 分隔一下下面是要處理整個圖表資訊的驗證 上面是第一階段給使用者選的
+
+
+class WorkoutAggregationParams(AutoSchema):
+    """[搜尋參數封裝] 訓練儀表板過濾條件"""
+
+    start_date: date = Field(..., description="起始日期 (YYYY-MM-DD)")
+    end_date: date = Field(..., description="結束日期 (YYYY-MM-DD)")
+    session_titles: list[str] | None = Field(default=None, description="依標題過濾")
+    exercise_parts: list[str] | None = Field(default=None, description="依部位過濾")
+    exercise_ids: list[int] | None = Field(default=None, description="依特定動作ID過濾")
+    min_weight_thresholds: dict[int, float] | None = Field(
+        default=None,
+        description="自訂各動作的最小重量閾值。格式: {exercise_id: min_weight}",
+    )
+
+
+class WorkoutSetDetail(AutoSchema):
+    """[第 4 層] 單組訓練明細"""
+
+    set_order: int = Field(..., description="組數排序")
+    weight: float = Field(..., description="重量 (kg)")
+    reps: int = Field(..., description="次數")
+    rpe: float | None = Field(None, description="自覺強度 (RPE)")
+
+    @computed_field
+    def display_text(self) -> str:
+        weight_str = f"{int(self.weight)}" if self.weight.is_integer() else f"{self.weight}"
+        rpe_str = f" @RPE {self.rpe}" if self.rpe else ""
+        return f"{weight_str}kg x {self.reps}{rpe_str}"
+
+
+class DailyExerciseRecord(AutoSchema):
+    """[第 3 層] 單日單一動作的聚合紀錄"""
+
+    record_date: date = Field(..., description="紀錄日期")
+    max_weight: float = Field(..., description="當日最高重量")
+    total_volume: float = Field(..., description="當日總容量 (kg)")
+    avg_weight: float = Field(..., description="當日平均重量 (kg)")
+    total_sets: int = Field(..., description="當日有效組數")
+    sets: list[WorkoutSetDetail] = Field(..., description="當日各組明細")
+
+
+class ExerciseProgressSummary(AutoSchema):
+    """[第 2 層] 單一動作的歷史進展"""
+
+    exercise_id: int = Field(..., description="動作 ID")
+    exercise_name: str = Field(..., description="動作名稱")
+    daily_records: list[DailyExerciseRecord] = Field(..., description="按日期排序的紀錄列表")
+
+
+class PartProgressSummary(AutoSchema):
+    """[第 1 層] 訓練部位分群"""
+
+    part_name: str | None = Field(..., description="部位名稱 (若無則為 null 或 '其他')")
+    exercises: list[ExerciseProgressSummary] = Field(..., description="該部位包含的動作進展")
+
+
+class WorkoutDashboardResponse(AutoSchema):
+    """[回傳格式] 訓練儀表板整合數據"""
+
+    start_date: date = Field(..., description="查詢起始日期")
+    end_date: date = Field(..., description="查詢結束日期")
+
+    # 核心數據：部位 -> 動作 -> 日期 -> 組數 的完美巢狀結構
+    parts_progress: list[PartProgressSummary] = Field(
+        default_factory=list, description="按部位與動作分群的成長曲線數據"
+    )

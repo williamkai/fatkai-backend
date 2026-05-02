@@ -6,6 +6,7 @@ from .types import (
     BusinessError,
     ConflictError,
     DatabaseError,
+    EmailSendError,
     NotFoundError,
     RoleMissingError,
     TokenExpiredError,
@@ -13,3 +14,19 @@ from .types import (
     UserConflictError,
     ValidationDocError,
 )
+
+__all__ = [
+    "AccessDeniedError",
+    "AccountLockedError",
+    "AuthenticationError",
+    "BusinessError",
+    "ConflictError",
+    "DatabaseError",
+    "EmailSendError",
+    "NotFoundError",
+    "RoleMissingError",
+    "TokenExpiredError",
+    "TokenInvalidError",
+    "UserConflictError",
+    "ValidationDocError",
+]

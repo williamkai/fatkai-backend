@@ -10,12 +10,11 @@ from sqlalchemy import select
 from app.api.dependencies.services import ResendEmailSender
 from app.core.config import settings
 from app.core.factory import create_app
-from app.core.security import hash_password
 from app.database.base import Base
 from app.database.postgres import AsyncSessionLocal, engine
+from app.features.user.repositories import UserRepository, UserRoleRepository
 from app.models import SystemModule
-from app.repositories.user_repo import UserRepository
-from app.repositories.user_role_repo import UserRoleRepository
+from app.shared.security import hash_password
 
 
 def _auth_headers(access_token: str) -> dict[str, str]:
@@ -252,6 +251,8 @@ def test_user_apply_food_lib_and_admin_grant_flow_http() -> None:
             )
             admin_headers = _auth_headers(admin_token)
             _grant_food_lib_to_user(client, admin_headers=admin_headers, user_id=user_id)
+            # Clear admin cookies so user_headers bearer token takes precedence
+            client.cookies.clear()
             _assert_food_lib_current_status(client, headers=user_headers, expected_status="active")
 
             # 4) /users/me 的 active_modules 也應反映 active

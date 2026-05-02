@@ -1,0 +1,88 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import NotFoundError
+from app.features.user.repositories import (
+    SystemModuleRepository,
+    UserModuleAccessRepository,
+    UserProfileRepository,
+    UserRepository,
+    UserRoleRepository,
+)
+from app.features.user.schemas.user_schema import AvailableModuleRead, ModuleApplyResult, UserProfileUpdate, UserRead
+from app.shared.constants import ModuleAccessStatus, ModuleCode
+
+
+class UserService:
+    def __init__(  # noqa
+        self,
+        session: AsyncSession,
+        user_repo: UserRepository,
+        role_repo: UserRoleRepository,
+        user_profile_repo: UserProfileRepository,
+        system_module_repo: SystemModuleRepository,
+        user_module_access_repo: UserModuleAccessRepository,
+    ) -> None:
+        self.session = session
+        self.user_repo = user_repo
+        self.role_repo = role_repo
+        self.user_profile_repo = user_profile_repo
+        self.system_module_repo = system_module_repo
+        self.user_module_access_repo = user_module_access_repo
+
+    async def get_me(self, user_id: int) -> UserRead:
+        user = await self.user_repo.get_full_by_id(user_id)
+        return UserRead.model_validate(user)
+
+    async def update_me(self, user_id: int, obj_in: UserProfileUpdate) -> UserRead:
+        update_data = obj_in.model_dump(exclude_unset=True)
+        user = await self.user_repo.update_profile(user_id=user_id, profile_data=update_data)
+        await self.session.commit()
+        return UserRead.model_validate(user)
+
+    async def get_available_modules(self, user_id: int) -> list[AvailableModuleRead]:
+        user = await self.user_repo.get_with_module_access_by_id(user_id)
+        system_modules = await self.system_module_repo.get_all_active()
+
+        access_map: dict[str, ModuleAccessStatus] = {
+            access.module.code: ModuleAccessStatus(access.status)
+            for access in user.module_access
+            if access.module is not None
+        }
+
+        return [
+            AvailableModuleRead(
+                code=m.code,
+                name=m.name,
+                description=m.description,
+                current_status=access_map.get(m.code, "none"),
+            )
+            for m in system_modules
+        ]
+
+    async def apply_module(self, user_id: int, module_code: ModuleCode) -> ModuleApplyResult:
+        module = await self.system_module_repo.get_by_code(module_code)
+        if not module or not module.is_active:
+            raise NotFoundError(message="該模組不存在或未開放申請")
+        existing = await self.user_module_access_repo.get_record(user_id, module.id)
+        if existing:
+            if existing.status == ModuleAccessStatus.ACTIVE:
+                return ModuleApplyResult(status=ModuleAccessStatus.ACTIVE, detail="您已擁有此權限，無需重複申請")
+            if existing.status == ModuleAccessStatus.PENDING:
+                return ModuleApplyResult(status=ModuleAccessStatus.PENDING, detail="申請審核中，請耐心等候")
+            if existing.status in {ModuleAccessStatus.REJECTED, ModuleAccessStatus.REVOKED}:
+                await self.user_module_access_repo.update(
+                    existing.id,
+                    {"status": ModuleAccessStatus.PENDING, "admin_note": None},
+                )
+                await self.session.commit()
+                return ModuleApplyResult(status=ModuleAccessStatus.PENDING, detail="已重新送出申請")
+
+        await self.user_module_access_repo.create(
+            {
+                "user_id": user_id,
+                "module_id": module.id,
+                "status": ModuleAccessStatus.PENDING,
+            }
+        )
+        await self.session.commit()
+        return ModuleApplyResult(status=ModuleAccessStatus.PENDING, detail="申請已送出")

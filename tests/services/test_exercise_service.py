@@ -6,13 +6,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.core.constants import RoleName, SearchScope
-from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
-from app.core.security import TokenUser
-from app.core.types import PaginationResult
-from app.repositories import ExerciseRepository, UserRepository
-from app.schemas.exercise_schema import ExerciseCreate, ExerciseSearchParams, ExerciseUpdate
-from app.services.exercise_service import ExerciseService
+from app.core.exceptions import AccessDeniedError, ConflictError, NotFoundError
+from app.features.fitness.repositories import ExerciseRepository
+from app.features.fitness.schemas.exercise_schema import ExerciseCreate, ExerciseSearchParams, ExerciseUpdate
+from app.features.fitness.services import ExerciseService
+from app.shared.constants import RoleName, SearchScope
+from app.shared.security import TokenUser
+from app.shared.types import PaginationResult
 
 
 def _exercise_row(
@@ -44,8 +44,8 @@ def _token(user_id: int, *, admin: bool = False) -> TokenUser:
     return TokenUser(user_id=user_id, user_uuid="u", role_name=role, active_modules=[])
 
 
-def _svc(mock_db: AsyncMock, exercise_repo: AsyncMock, user_repo: AsyncMock | None = None) -> ExerciseService:
-    return ExerciseService(mock_db, exercise_repo, user_repo or AsyncMock(spec=UserRepository))
+def _svc(mock_db: AsyncMock, exercise_repo: AsyncMock) -> ExerciseService:
+    return ExerciseService(mock_db, exercise_repo)
 
 
 @pytest.mark.unit
@@ -317,3 +317,18 @@ async def test_delete_exercise_given_admin_can_delete_others(mock_db: AsyncMock)
 
     assert ok is True
     exercise_repo.delete.assert_awaited_once_with(13)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_exercise_given_repo_returns_none_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """update_exercise：repo.update() 回傳 None（並行軟刪除競態）時應拋 NotFoundError。"""
+    ex = _exercise_row(id=7, creator_id=1)
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_id = AsyncMock(return_value=ex)
+    exercise_repo.update = AsyncMock(return_value=None)  # 模擬競態：更新後查不到
+    svc = _svc(mock_db, exercise_repo)
+
+    data = ExerciseUpdate.model_validate({"name": "新名稱"})
+    with pytest.raises(NotFoundError, match="找不到該動作"):
+        await svc.update_exercise(7, _token(1), data)

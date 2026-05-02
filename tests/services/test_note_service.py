@@ -9,13 +9,14 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.constants import ResourceType, RoleName
-from app.core.exceptions.types import AccessDeniedError, NotFoundError
-from app.core.security import TokenUser
-from app.core.types import PaginationResult
-from app.repositories import FileResourceRepository, NoteRepository, UserRepository
-from app.schemas.note_schema import NoteCreate, NoteSearchParams, NoteUpdate
-from app.services.note_service import NoteService
+from app.core.exceptions import AccessDeniedError, NotFoundError
+from app.features.file.services import FileService
+from app.features.note.repositories import NoteRepository
+from app.features.note.schemas.note_schema import NoteCreate, NoteSearchParams, NoteUpdate
+from app.features.note.services import NoteService
+from app.shared.constants import ResourceType, RoleName
+from app.shared.security import TokenUser
+from app.shared.types import PaginationResult
 
 
 def _dt() -> datetime:
@@ -53,13 +54,12 @@ def _token(user_id: int, *, admin: bool = False) -> TokenUser:
 def _svc(
     mock_db: AsyncMock,
     note_repo: AsyncMock,
-    file_repo: AsyncMock | None = None,
+    file_svc: AsyncMock | None = None,
 ) -> NoteService:
     return NoteService(
         mock_db,
         note_repo,
-        file_repo or AsyncMock(spec=FileResourceRepository),
-        AsyncMock(spec=UserRepository),
+        file_svc or AsyncMock(spec=FileService),
     )
 
 
@@ -92,8 +92,8 @@ async def test_create_note_given_no_embedded_urls_will_not_bind_files(mock_db: A
     created = _note_row(id=10, content="純文字")
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.create = AsyncMock(return_value=created)
-    file_repo = AsyncMock(spec=FileResourceRepository)
-    svc = _svc(mock_db, note_repo, file_repo)
+    file_svc = AsyncMock(spec=FileService)
+    svc = _svc(mock_db, note_repo, file_svc)
 
     body = NoteCreate(title="T", content="純文字", tags=[])
     result = await svc.create_note(3, body)
@@ -101,7 +101,7 @@ async def test_create_note_given_no_embedded_urls_will_not_bind_files(mock_db: A
     note_repo.create.assert_awaited_once()
     payload = note_repo.create.await_args[0][0]
     assert payload["user_id"] == 3
-    file_repo.bind_resources.assert_not_called()
+    file_svc.bind_resources.assert_not_called()
     mock_db.commit.assert_awaited_once()
     assert result.id == 10
 
@@ -116,13 +116,13 @@ async def test_create_note_given_urls_in_content_will_bind_resources(mock_db: As
     created = _note_row(id=11, content=f"![i]({img_url})")
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.create = AsyncMock(return_value=created)
-    file_repo = AsyncMock(spec=FileResourceRepository)
-    svc = _svc(mock_db, note_repo, file_repo)
+    file_svc = AsyncMock(spec=FileService)
+    svc = _svc(mock_db, note_repo, file_svc)
 
     body = NoteCreate(title="圖", content=created.content, tags=["a"])
     await svc.create_note(4, body)
 
-    file_repo.bind_resources.assert_awaited_once_with(
+    file_svc.bind_resources.assert_awaited_once_with(
         user_id=4,
         urls=[img_url],
         resource_type=ResourceType.NOTE.value,
@@ -258,14 +258,14 @@ async def test_update_note_given_title_only_will_not_touch_file_bindings(mock_db
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=old)
     note_repo.update = AsyncMock(return_value=updated)
-    file_repo = AsyncMock(spec=FileResourceRepository)
-    svc = _svc(mock_db, note_repo, file_repo)
+    file_svc = AsyncMock(spec=FileService)
+    svc = _svc(mock_db, note_repo, file_svc)
 
     obj_in = NoteUpdate.model_validate({"title": "新標"})
     await svc.update_note(8, _token(1), obj_in)
 
-    file_repo.bind_resources.assert_not_called()
-    file_repo.unbind_resources.assert_not_called()
+    file_svc.bind_resources.assert_not_called()
+    file_svc.purge_files_by_urls.assert_not_called()
 
 
 @pytest.mark.unit
@@ -280,17 +280,13 @@ async def test_update_note_given_content_removes_image_will_unbind(mock_db: Asyn
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=old)
     note_repo.update = AsyncMock(return_value=updated)
-    file_repo = AsyncMock(spec=FileResourceRepository)
-    svc = _svc(mock_db, note_repo, file_repo)
+    file_svc = AsyncMock(spec=FileService)
+    svc = _svc(mock_db, note_repo, file_svc)
 
     obj_in = NoteUpdate.model_validate({"content": "無圖"})
     await svc.update_note(9, _token(1), obj_in)
 
-    file_repo.unbind_resources.assert_awaited_once_with(
-        urls=[old_url],
-        resource_type=ResourceType.NOTE.value,
-        resource_id=9,
-    )
+    file_svc.purge_files_by_urls.assert_awaited_once_with([old_url])
 
 
 @pytest.mark.unit
@@ -305,13 +301,13 @@ async def test_update_note_given_content_adds_image_will_bind(mock_db: AsyncMock
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=old)
     note_repo.update = AsyncMock(return_value=updated)
-    file_repo = AsyncMock(spec=FileResourceRepository)
-    svc = _svc(mock_db, note_repo, file_repo)
+    file_svc = AsyncMock(spec=FileService)
+    svc = _svc(mock_db, note_repo, file_svc)
 
     obj_in = NoteUpdate.model_validate({"content": updated.content})
     await svc.update_note(10, _token(1), obj_in)
 
-    file_repo.bind_resources.assert_awaited_once_with(
+    file_svc.bind_resources.assert_awaited_once_with(
         user_id=1,
         urls=[new_url],
         resource_type=ResourceType.NOTE.value,
@@ -340,7 +336,7 @@ async def test_delete_note_given_forbidden_will_raise_access_denied(mock_db: Asy
     note_repo.get_by_id = AsyncMock(return_value=note)
     svc = _svc(mock_db, note_repo)
 
-    with pytest.raises(AccessDeniedError, match="無權查看"):
+    with pytest.raises(AccessDeniedError, match="無權刪除"):
         await svc.delete_note(12, _token(1))
 
 
@@ -355,17 +351,13 @@ async def test_delete_note_given_images_will_unbind_then_delete(mock_db: AsyncMo
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
     note_repo.delete = AsyncMock()
-    file_repo = AsyncMock(spec=FileResourceRepository)
-    svc = _svc(mock_db, note_repo, file_repo)
+    file_svc = AsyncMock(spec=FileService)
+    svc = _svc(mock_db, note_repo, file_svc)
 
     ok = await svc.delete_note(13, _token(1))
 
     assert ok is True
-    file_repo.unbind_resources.assert_awaited_once_with(
-        urls=[u],
-        resource_type=ResourceType.NOTE.value,
-        resource_id=13,
-    )
+    file_svc.purge_files_by_urls.assert_awaited_once_with([u])
     note_repo.delete.assert_awaited_once_with(13)
     mock_db.commit.assert_awaited_once()
 
@@ -379,10 +371,10 @@ async def test_delete_note_given_no_urls_will_delete_without_unbind(mock_db: Asy
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
     note_repo.delete = AsyncMock()
-    file_repo = AsyncMock(spec=FileResourceRepository)
-    svc = _svc(mock_db, note_repo, file_repo)
+    file_svc = AsyncMock(spec=FileService)
+    svc = _svc(mock_db, note_repo, file_svc)
 
     await svc.delete_note(14, _token(1))
 
-    file_repo.unbind_resources.assert_not_called()
+    file_svc.purge_files_by_urls.assert_not_called()
     note_repo.delete.assert_awaited_once_with(14)

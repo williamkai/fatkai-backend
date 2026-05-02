@@ -8,15 +8,12 @@ from fastapi.testclient import TestClient
 
 from app.core.config import settings
 from app.core.factory import create_app
-from app.core.security import hash_password
 from app.database.base import Base
 from app.database.postgres import AsyncSessionLocal, engine
+from app.features.user.repositories import UserRepository, UserRoleRepository
 from app.models import SystemModule, UserModuleAccess
-from app.repositories.user_repo import UserRepository
-from app.repositories.user_role_repo import UserRoleRepository
-from app.services import (
-    TokenService,
-)
+from app.shared.constants import ModuleCode
+from app.shared.security import hash_password
 
 
 def _auth_headers(access_token: str) -> dict[str, str]:
@@ -174,9 +171,8 @@ def _login_as_admin(client: TestClient) -> str:
 
 
 def _override_email_sender_if_needed(app) -> None:
-    # 管理端不需要寄信，但為了避免 lifespan 或其他端點意外觸發外部寄信依賴
-    # 仍保持依賴可控。
-    app.dependency_overrides[TokenService] = lambda: None
+    # 管理端流程不觸發寄信，無需 override
+    pass
 
 
 def _create_module_from_api(client: TestClient, auth_headers: dict[str, str], *, code: str, name: str) -> int:
@@ -253,7 +249,7 @@ def test_admin_modules_and_module_access_http_flow() -> None:
             access_token = _login_as_admin(client)
             headers = _auth_headers(access_token)
 
-            module_code = "API_TEST_MODULE"
+            module_code = ModuleCode.EXERCISE_LIB
             module_id = _create_module_from_api(client, headers, code=module_code, name="API 測試模組")
             assert module_id
 
@@ -351,6 +347,8 @@ def test_admin_users_list_and_update_status_http_flow() -> None:
                 params={"page": 1, "per_page": 20},
             )
             assert unauthorized_resp.status_code == 403
+            # Clear user cookies so admin_headers bearer token takes precedence
+            client.cookies.clear()
 
             # list
             list_resp = client.get(
@@ -390,7 +388,7 @@ def test_admin_modules_crud_and_errors_http_flow() -> None:
             access_token = _login_as_admin(client)
             headers = _auth_headers(access_token)
 
-            module_code = f"API_TEST_MODULE_{uuid4().hex[:8]}"
+            module_code = ModuleCode.DIET_LOG
             create_payload = {"code": module_code, "name": "API 測試模組", "description": None}
 
             # create
@@ -472,8 +470,8 @@ def test_admin_modules_access_logs_keyword_and_status_filter_http_flow() -> None
             access_token = _login_as_admin(client)
             headers = _auth_headers(access_token)
 
-            module_code_active = f"API_TEST_MODULE_ACTIVE_{uuid4().hex[:8]}"
-            module_code_revoked = f"API_TEST_MODULE_REVOKED_{uuid4().hex[:8]}"
+            module_code_active = ModuleCode.NOTE
+            module_code_revoked = ModuleCode.FILES
 
             _create_module_from_api(
                 client,
@@ -558,9 +556,9 @@ def test_admin_user_modules_pending_rejected_transition_http_flow() -> None:
     email = f"{pending_username}@example.com"
     password = "password123"
 
-    pending_module_code = f"API_TEST_MODULE_PENDING_{uuid4().hex[:8]}"
-    rejected_module_code = f"API_TEST_MODULE_REJECTED_{uuid4().hex[:8]}"
-    active_module_code = f"API_TEST_MODULE_ACTIVE_{uuid4().hex[:8]}"
+    pending_module_code = ModuleCode.BODY_METRIC
+    rejected_module_code = ModuleCode.WORKOUT_LOG
+    active_module_code = ModuleCode.NOTE
 
     try:
         user_id = asyncio.run(

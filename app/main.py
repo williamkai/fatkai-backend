@@ -7,5 +7,5 @@ app = create_app()
 
 if __name__ == "__main__":
     uvicorn.run(
-        "app.main:app", host=settings.server.host, port=settings.server.port, reload=(settings.MODE == "development")
+        "app.main:app", host=settings.SERVER.host, port=settings.SERVER.port, reload=(settings.MODE == "development")
     )

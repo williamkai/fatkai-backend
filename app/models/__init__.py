@@ -1,16 +1,9 @@
-from .body_metric_log import BodyMetricLog
-from .diet_log import DietLog
-from .exercise import Exercise
-from .file_resource import FileResource
-from .food_item import FoodItem
-from .note import Note
-from .system_module import SystemModule
-from .user import User
-from .user_module_access import UserModuleAccess
-from .user_profile import UserProfile
-from .user_role import UserRole
-from .workout_session import WorkoutSession
-from .workout_set import WorkoutSet
+from app.features.file.models import FileResource
+from app.features.fitness.models import Exercise, WorkoutSession, WorkoutSet
+from app.features.health.models import BodyMetricLog
+from app.features.note.models import Note
+from app.features.nutrition.models import DietLog, FoodItem
+from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole
 
 __all__ = [
     "User",

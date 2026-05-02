@@ -6,22 +6,23 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.postgres import get_db
-from app.repositories import (
-    BodyMetricLogRepository,
-    DietLogRepository,
+from app.features.file.repositories import FileResourceRepository
+from app.features.fitness.repositories import (
     ExerciseRepository,
-    FileResourceRepository,
-    FoodItemRepository,
-    NoteRepository,
+    WorkoutSessionRepository,
+    WorkoutSetRepository,
+)
+from app.features.health.repositories import BodyMetricLogRepository
+from app.features.note.repositories import NoteRepository
+from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
+from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
     UserProfileRepository,
     UserRepository,
     UserRoleRepository,
-    WorkoutSessionRepository,
-    WorkoutSetRepository,
 )
-from app.repositories.base import BaseRepository
+from app.shared.base_repository import BaseRepository
 
 __all__ = [
     "UserRepoDep",

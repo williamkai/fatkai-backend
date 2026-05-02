@@ -156,7 +156,7 @@ def test_resend_revokes_old_token_and_old_verify_fails() -> None:
             verify_old_body = verify_old_resp.json()
             assert verify_old_body["result"] is False
             assert verify_old_body["code"] == "AUTH_FAILED"
-            assert "已失效" in verify_old_body["message"]
+            assert "驗證連結無效" in verify_old_body["message"]
 
             # 新 token 可驗證成功
             verify_new_resp = client.post(

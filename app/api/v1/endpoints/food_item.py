@@ -4,9 +4,9 @@ from fastapi import APIRouter, Depends
 from app.api.dependencies import CurrentUser, FoodItemServiceDep
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import food_item_doc
-from app.core.constants import ModuleCode
-from app.schemas.base import PageResponseSchema, ResponseSchema
-from app.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
+from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
+from app.shared.base_schema import PageResponseSchema, ResponseSchema
+from app.shared.constants import ModuleCode
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.FOOD_LIB))])
 
@@ -18,7 +18,7 @@ router = APIRouter(dependencies=[Depends(require_module(ModuleCode.FOOD_LIB))])
     description=food_item_doc.SEARCH_DESC,
     responses=food_item_doc.SEARCH_RESPONSES,
 )
-async def search_foods(  # noqa: PLR0913
+async def search_foods(
     service: FoodItemServiceDep, current_user: CurrentUser, params: FoodSearchParams = Depends()
 ) -> PageResponseSchema[FoodRead]:
     result = await service.search_foods(user_id=current_user.user_id, params=params)

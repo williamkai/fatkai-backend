@@ -11,11 +11,11 @@ from unittest.mock import AsyncMock
 import pytest
 from redis.asyncio import Redis
 
-from app.core.exceptions.types import AuthenticationError, BusinessError, ConflictError, DatabaseError, NotFoundError
-from app.core.security import verify_password
-from app.repositories import UserRepository, UserRoleRepository
-from app.schemas.user_schema import UserCreate
-from app.services.email_verification_service import EmailVerificationService
+from app.core.exceptions import AuthenticationError, BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.features.auth.services.email_verification_service import EmailVerificationService
+from app.features.user.repositories import UserRepository, UserRoleRepository
+from app.features.user.schemas.user_schema import UserCreate
+from app.shared.security import verify_password
 
 
 class _InMemoryRedis:
@@ -135,13 +135,38 @@ async def test_register_user_given_username_taken_will_raise_conflict(mock_db: A
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_register_user_given_username_pending_in_redis_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """register_user_with_email_verification：相同 username 已有待驗證紀錄（不同 email）時拋 ConflictError。"""
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_by_email = AsyncMock(return_value=None)
+    user_repo.get_by_username = AsyncMock(return_value=None)  # DB 尚無此 username
+    redis = _InMemoryRedis()
+    redis._data["pending_reg_username:newuser"] = "some_other_token"  # 其他 email 已占用此 username
+    email_sender = AsyncMock()
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    svc = _svc(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis, email_sender=email_sender)
+
+    body = _user_create()
+    with pytest.raises(ConflictError, match="此使用者名稱已在等待驗證中"):
+        await svc.register_user_with_email_verification(body)
+
+    email_sender.send_verification_email.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_register_user_given_ok_will_store_redis_and_send_email(
     mock_db: AsyncMock,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """register_user_with_email_verification：寫入 Redis 雙 key、寄驗證信並回傳提示訊息。"""
-    monkeypatch.setattr("app.services.email_verification_service.secrets.token_urlsafe", lambda _n: "tok_fixed")
-    monkeypatch.setattr("app.services.email_verification_service.settings.FRONTEND_URL", "http://app.example/")
+    monkeypatch.setattr(
+        "app.features.auth.services.email_verification_service.secrets.token_urlsafe",
+        lambda _n: "tok_fixed",
+    )
+    monkeypatch.setattr(
+        "app.features.auth.services.email_verification_service.settings.FRONTEND_URL", "http://app.example/"
+    )
 
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_by_email = AsyncMock(return_value=None)
@@ -156,6 +181,7 @@ async def test_register_user_given_ok_will_store_redis_and_send_email(
 
     assert result == {"message": "帳號已建立，請到信箱進行驗證"}
     assert redis._data.get("pending_reg_email:new@example.com") == "tok_fixed"
+    assert redis._data.get("pending_reg_username:newuser") == "tok_fixed"
     raw = redis._data.get("pending_reg:tok_fixed")
     assert raw is not None
     stored = json.loads(raw)
@@ -220,10 +246,34 @@ async def test_verify_email_given_create_returns_none_will_raise_database_error(
     role_repo.get_default_role = AsyncMock(return_value=SimpleNamespace(id=1))
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.create = AsyncMock(return_value=None)
+    user_repo.get_by_email = AsyncMock(return_value=None)
+    user_repo.get_by_username = AsyncMock(return_value=None)  # username 尚未被使用
     svc = _svc(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis, email_sender=AsyncMock())
 
     with pytest.raises(DatabaseError, match="建立帳號失敗"):
         await svc.verify_email("t2")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_verify_email_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """verify_email：DB unique constraint 衝突（極端同步）時拋 ConflictError 而非 500。"""
+    from sqlalchemy.exc import IntegrityError
+
+    redis = _InMemoryRedis()
+    redis._data["pending_reg:t_race"] = json.dumps(
+        {"email": "race@example.com", "username": "raceuser", "password_hash": "h"},
+    )
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_default_role = AsyncMock(return_value=SimpleNamespace(id=1))
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_by_email = AsyncMock(return_value=None)
+    user_repo.get_by_username = AsyncMock(return_value=None)
+    user_repo.create = AsyncMock(side_effect=IntegrityError("unique violation", {}, Exception()))
+    svc = _svc(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis, email_sender=AsyncMock())
+
+    with pytest.raises(ConflictError, match="此使用者名稱或 Email 已被使用"):
+        await svc.verify_email("t_race")
 
 
 @pytest.mark.unit
@@ -236,11 +286,14 @@ async def test_verify_email_given_ok_will_commit_and_clear_redis(mock_db: AsyncM
         {"email": "ok@example.com", "username": "okuser", "password_hash": "h3"},
     )
     redis._data["pending_reg_email:ok@example.com"] = "t3"
+    redis._data["pending_reg_username:okuser"] = "t3"
 
     role_repo = AsyncMock(spec=UserRoleRepository)
     role_repo.get_default_role = AsyncMock(return_value=SimpleNamespace(id=42))
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.create = AsyncMock(return_value=SimpleNamespace(id=99))
+    user_repo.get_by_email = AsyncMock(return_value=None)
+    user_repo.get_by_username = AsyncMock(return_value=None)  # username 尚未被使用
     svc = _svc(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis, email_sender=AsyncMock())
 
     result = await svc.verify_email("t3")
@@ -254,6 +307,7 @@ async def test_verify_email_given_ok_will_commit_and_clear_redis(mock_db: AsyncM
     assert create_kw["email"] == "ok@example.com"
     assert "pending_reg:t3" not in redis._data
     assert "pending_reg_email:ok@example.com" not in redis._data
+    assert "pending_reg_username:okuser" not in redis._data
 
 
 @pytest.mark.unit
@@ -306,10 +360,12 @@ async def test_resend_given_ok_will_rotate_token_and_send_email(
 ) -> None:
     """resend_verification：刪舊寫新 token、重寄驗證信。"""
     monkeypatch.setattr(
-        "app.services.email_verification_service.secrets.token_urlsafe",
+        "app.features.auth.services.email_verification_service.secrets.token_urlsafe",
         lambda _n: "new_tok",
     )
-    monkeypatch.setattr("app.services.email_verification_service.settings.FRONTEND_URL", "https://fe.example/")
+    monkeypatch.setattr(
+        "app.features.auth.services.email_verification_service.settings.FRONTEND_URL", "https://fe.example/"
+    )
 
     redis = _InMemoryRedis()
     redis._data["pending_reg_email:re@example.com"] = "old_tok"

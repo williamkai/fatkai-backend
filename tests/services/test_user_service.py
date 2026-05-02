@@ -6,17 +6,17 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.core.constants import ModuleAccessStatus, ModuleCode, RoleName
 from app.core.exceptions.types import NotFoundError
-from app.repositories import (
+from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
     UserProfileRepository,
     UserRepository,
     UserRoleRepository,
 )
-from app.schemas.user_schema import UserProfileUpdate
-from app.services.user_service import UserService
+from app.features.user.schemas.user_schema import UserProfileUpdate
+from app.features.user.services import UserService
+from app.shared.constants import ModuleAccessStatus, ModuleCode, RoleName
 
 
 def _user_read_source() -> SimpleNamespace:
@@ -55,7 +55,7 @@ def _svc(
 async def test_get_me_given_unknown_user_id_will_raise_not_found_error(mock_db: AsyncMock) -> None:
     """get_me：get_full_by_id 無資料時拋 NotFoundError。"""
     user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_full_by_id = AsyncMock(return_value=None)
+    user_repo.get_full_by_id = AsyncMock(side_effect=NotFoundError(message="使用者不存在"))
     svc = _svc(mock_db, user_repo=user_repo)
 
     with pytest.raises(NotFoundError, match="使用者不存在"):

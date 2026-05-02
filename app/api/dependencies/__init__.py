@@ -19,7 +19,12 @@ from .services import (
     UserServiceDep,
     WorkoutServiceDep,
 )
-from .use_cases import GetDailyDashboardUseCaseDep
+from .use_cases import (
+    BodyMetricUseCaseDep,
+    GetDailyDashboardUseCaseDep,
+    GetWorkoutDashboardUseCaseDep,
+    GetWorkoutFilterMetadataUseCaseDep,
+)
 
 __all__ = [
     # 基礎
@@ -51,5 +56,8 @@ __all__ = [
     "UserServiceDep",
     "WorkoutServiceDep",
     # UseCase
+    "BodyMetricUseCaseDep",
     "GetDailyDashboardUseCaseDep",
+    "GetWorkoutFilterMetadataUseCaseDep",
+    "GetWorkoutDashboardUseCaseDep",
 ]

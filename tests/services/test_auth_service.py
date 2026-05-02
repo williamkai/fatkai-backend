@@ -6,15 +6,14 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.core.constants import RoleName
-from app.core.exceptions.types import AuthenticationError, TokenExpiredError
-from app.core.security import hash_password
-from app.repositories import UserRepository
-from app.schemas.auth_schema import LoginRequest, RefreshTokenInput
-from app.services.auth_service import AuthService
-from app.services.token_service import TokenService
+from app.core.exceptions import AuthenticationError, NotFoundError, TokenExpiredError
+from app.features.auth.schemas.auth_schema import LoginRequest
+from app.features.auth.services import AuthService, TokenService
+from app.features.user.repositories import UserRepository
+from app.shared.constants import RoleName
+from app.shared.security import hash_password
 
-# 與 app.services.auth_service._BLACKLIST_PREFIX 一致（測試中斷言 Redis key 用）
+# 與 app.features.auth.services.auth_service._BLACKLIST_PREFIX 一致（測試中斷言 Redis key 用）
 _BLACKLIST_PREFIX = "token_blacklist:"
 
 
@@ -228,7 +227,7 @@ async def test_refresh_token_given_invalid_refresh_token_will_raise_authenticati
     svc = AuthService(mock_db, user_repo, TokenService(), mock_redis)
 
     with pytest.raises(AuthenticationError, match="無效的憑證"):
-        await svc.refresh_token(RefreshTokenInput(refresh_token="bad-token"))
+        await svc.refresh_token("bad-token")
 
     user_repo.get_by_uuid.assert_not_awaited()
     mock_redis.delete.assert_not_awaited()
@@ -244,11 +243,12 @@ async def test_refresh_token_given_unknown_user_will_raise_authentication_error(
     user_repo = AsyncMock(spec=UserRepository)
     token_service = TokenService()
     refresh = token_service.create_refresh_token(subject="unknown-uuid", uid=1)
-    user_repo.get_by_uuid = AsyncMock(return_value=None)
+    user_repo.get_by_uuid = AsyncMock(side_effect=NotFoundError(message="使用者不存在"))
+    mock_redis.exists = AsyncMock(return_value=0)  # 未被列入黑名單
 
     svc = AuthService(mock_db, user_repo, token_service, mock_redis)
     with pytest.raises(AuthenticationError, match="用戶不存在"):
-        await svc.refresh_token(RefreshTokenInput(refresh_token=refresh))
+        await svc.refresh_token(refresh)
 
 
 @pytest.mark.unit
@@ -263,11 +263,12 @@ async def test_refresh_token_given_inactive_user_will_raise_authentication_error
     user = _fake_user(is_active=False)
     refresh = token_service.create_refresh_token(subject=user.user_uuid, uid=user.id)
     user_repo.get_by_uuid = AsyncMock(return_value=user)
+    mock_redis.exists = AsyncMock(return_value=0)  # 未被列入黑名單
     mock_redis.delete = AsyncMock(return_value=0)
 
     svc = AuthService(mock_db, user_repo, token_service, mock_redis)
     with pytest.raises(AuthenticationError, match="帳號已被停用"):
-        await svc.refresh_token(RefreshTokenInput(refresh_token=refresh))
+        await svc.refresh_token(refresh)
 
     mock_redis.delete.assert_not_awaited()
 
@@ -284,11 +285,60 @@ async def test_refresh_token_given_valid_user_will_clear_blacklist_and_return_to
     user = _fake_user()
     refresh = token_service.create_refresh_token(subject=user.user_uuid, uid=user.id)
     user_repo.get_by_uuid = AsyncMock(return_value=user)
+    mock_redis.exists = AsyncMock(return_value=0)  # 未被列入黑名單
     mock_redis.delete = AsyncMock(return_value=1)
 
     svc = AuthService(mock_db, user_repo, token_service, mock_redis)
-    result = await svc.refresh_token(RefreshTokenInput(refresh_token=refresh))
+    result = await svc.refresh_token(refresh)
 
     mock_redis.delete.assert_awaited_once_with(f"{_BLACKLIST_PREFIX}{user.user_uuid}")
     assert result.access_token
     assert result.refresh_token
+
+
+# =====================================================================
+# logout
+# =====================================================================
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_logout_will_set_redis_blacklist_with_ttl(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """logout：應呼叫 redis.setex 並以 user_uuid 作為 key，TTL = refresh_token_expire_days * 86400。"""
+    from app.core.config import settings
+
+    user_repo = AsyncMock(spec=UserRepository)
+    mock_redis.setex = AsyncMock(return_value=True)
+
+    svc = AuthService(mock_db, user_repo, TokenService(), mock_redis)
+    await svc.logout("test-uuid-1234")
+
+    expected_ttl = settings.JWT.refresh_token_expire_days * 86400
+    mock_redis.setex.assert_awaited_once_with(
+        f"{_BLACKLIST_PREFIX}test-uuid-1234",
+        expected_ttl,
+        "1",
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_refresh_token_given_blacklisted_user_will_raise_authentication_error(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """refresh_token：已登出的使用者（在黑名單中）嘗試換證時應拋 AuthenticationError，且不查 DB。"""
+    user_repo = AsyncMock(spec=UserRepository)
+    token_service = TokenService()
+    user = _fake_user()
+    refresh = token_service.create_refresh_token(subject=user.user_uuid, uid=user.id)
+    mock_redis.exists = AsyncMock(return_value=1)  # 已被列入黑名單
+
+    svc = AuthService(mock_db, user_repo, token_service, mock_redis)
+    with pytest.raises(AuthenticationError, match="已登出"):
+        await svc.refresh_token(refresh)
+
+    user_repo.get_by_uuid.assert_not_awaited()

@@ -1,0 +1,151 @@
+# tests/use_cases/workout/test_get_workout_dashboard.py
+"""GetWorkoutDashboardUseCase 單元測試（Repository 以 AsyncMock，驗證分組與統計邏輯）。"""
+
+from datetime import date
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from app.features.fitness.repositories import WorkoutSessionRepository
+from app.features.fitness.schemas.workout_schema import WorkoutAggregationParams
+from app.features.fitness.use_cases.get_workout_dashboard import GetWorkoutDashboardUseCase
+
+
+def _params(start: str = "2026-01-01", end: str = "2026-01-31") -> WorkoutAggregationParams:
+    return WorkoutAggregationParams(start_date=date.fromisoformat(start), end_date=date.fromisoformat(end))
+
+
+def _row(
+    *,
+    exercise_id: int = 1,
+    exercise_name: str = "深蹲",
+    exercise_part: str | None = "腿",
+    record_date: date = date(2026, 1, 10),
+    set_order: int = 1,
+    weight: float = 100.0,
+    reps: int = 5,
+    rpe: float | None = None,
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        exercise_id=exercise_id,
+        exercise_name=exercise_name,
+        exercise_part=exercise_part,
+        record_date=record_date,
+        set_order=set_order,
+        weight=weight,
+        reps=reps,
+        rpe=rpe,
+    )
+
+
+def _svc(rows: list) -> GetWorkoutDashboardUseCase:
+    repo = AsyncMock(spec=WorkoutSessionRepository)
+    repo.get_dashboard_flat_data = AsyncMock(return_value=rows)
+    return GetWorkoutDashboardUseCase(repo)
+
+
+# =====================================================================
+# execute
+# =====================================================================
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_empty_rows_will_return_empty_parts() -> None:
+    """execute：無資料時 parts_progress 應為空 list。"""
+    svc = _svc([])
+    result = await svc.execute(user_id=1, params=_params())
+    assert result.parts_progress == []
+    assert result.start_date == date(2026, 1, 1)
+    assert result.end_date == date(2026, 1, 31)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_single_row_will_build_correct_structure() -> None:
+    """execute：單筆資料應正確對應到 part → exercise → daily_record → set。"""
+    svc = _svc([_row(weight=80.0, reps=10)])
+    result = await svc.execute(user_id=1, params=_params())
+
+    assert len(result.parts_progress) == 1
+    part = result.parts_progress[0]
+    assert part.part_name == "腿"
+
+    assert len(part.exercises) == 1
+    ex = part.exercises[0]
+    assert ex.exercise_id == 1
+    assert ex.exercise_name == "深蹲"
+
+    assert len(ex.daily_records) == 1
+    rec = ex.daily_records[0]
+    assert rec.total_sets == 1
+    assert rec.max_weight == 80.0
+    assert rec.total_volume == 800.0  # 80 * 10
+    assert rec.avg_weight == 80.0
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_multiple_sets_on_same_day_will_aggregate_stats() -> None:
+    """execute：同一天同一動作多組，應正確計算最大重量、總訓練量、平均重量。"""
+    rows = [
+        _row(set_order=1, weight=100.0, reps=5),
+        _row(set_order=2, weight=80.0, reps=8),
+        _row(set_order=3, weight=60.0, reps=12),
+    ]
+    svc = _svc(rows)
+    result = await svc.execute(user_id=1, params=_params())
+
+    rec = result.parts_progress[0].exercises[0].daily_records[0]
+    assert rec.total_sets == 3
+    assert rec.max_weight == 100.0
+    assert rec.total_volume == round(100 * 5 + 80 * 8 + 60 * 12, 1)  # 1860.0
+    assert rec.avg_weight == round((100 + 80 + 60) / 3, 1)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_null_part_will_group_as_other() -> None:
+    """execute：exercise_part 為 None 的動作應歸入「其他」分組。"""
+    svc = _svc([_row(exercise_part=None)])
+    result = await svc.execute(user_id=1, params=_params())
+    assert result.parts_progress[0].part_name == "其他"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_multiple_dates_will_sort_daily_records() -> None:
+    """execute：同一動作跨多天，daily_records 應按日期升冪排序。"""
+    rows = [
+        _row(record_date=date(2026, 1, 20), set_order=1, weight=90.0, reps=5),
+        _row(record_date=date(2026, 1, 5), set_order=1, weight=70.0, reps=8),
+    ]
+    svc = _svc(rows)
+    result = await svc.execute(user_id=1, params=_params())
+
+    records = result.parts_progress[0].exercises[0].daily_records
+    assert len(records) == 2
+    assert records[0].record_date == date(2026, 1, 5)
+    assert records[1].record_date == date(2026, 1, 20)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_multiple_parts_and_exercises() -> None:
+    """execute：多個部位、多個動作應正確分組，不互相干擾。"""
+    rows = [
+        _row(exercise_id=1, exercise_name="深蹲", exercise_part="腿", weight=100.0, reps=5),
+        _row(exercise_id=2, exercise_name="臥推", exercise_part="胸", weight=80.0, reps=8),
+        _row(exercise_id=1, exercise_name="深蹲", exercise_part="腿", weight=90.0, reps=6, set_order=2),
+    ]
+    svc = _svc(rows)
+    result = await svc.execute(user_id=1, params=_params())
+
+    parts_map = {p.part_name: p for p in result.parts_progress}
+    assert "腿" in parts_map
+    assert "胸" in parts_map
+
+    leg_rec = parts_map["腿"].exercises[0].daily_records[0]
+    assert leg_rec.total_sets == 2
+    assert leg_rec.max_weight == 100.0

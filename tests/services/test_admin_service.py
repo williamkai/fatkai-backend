@@ -7,10 +7,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.core.constants import ModuleAccessStatus, ModuleCode, RoleName
-from app.core.exceptions.types import BusinessError, ConflictError, NotFoundError
-from app.repositories import SystemModuleRepository, UserModuleAccessRepository, UserRepository, UserRoleRepository
-from app.schemas.admin_schema import (
+from app.core.exceptions import BusinessError, ConflictError, NotFoundError
+from app.features.user.repositories import (
+    SystemModuleRepository,
+    UserModuleAccessRepository,
+    UserRepository,
+    UserRoleRepository,
+)
+from app.features.user.schemas.admin_schema import (
     ModuleAccessInput,
     ModuleAccessSearchParams,
     SystemModuleCreate,
@@ -20,8 +24,9 @@ from app.schemas.admin_schema import (
     UserSearchParams,
     UserUpdateAdmin,
 )
-from app.schemas.base import PageData
-from app.services.admin_service import AdminService
+from app.features.user.services.admin_service import AdminService
+from app.shared.base_schema import PageData
+from app.shared.constants import ModuleAccessStatus, ModuleCode, RoleName
 
 # 固定時間，避免測試依賴「現在」
 _FIXED_DT = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)

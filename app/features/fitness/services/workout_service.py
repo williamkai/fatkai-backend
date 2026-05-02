@@ -1,0 +1,166 @@
+from sqlalchemy import inspect
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import NotFoundError
+from app.features.fitness.models import Exercise
+from app.features.fitness.repositories import ExerciseRepository, WorkoutSessionRepository, WorkoutSetRepository
+from app.features.fitness.schemas.workout_schema import (
+    WorkoutSearchParams,
+    WorkoutSessionCreate,
+    WorkoutSessionRead,
+    WorkoutSessionUpdate,
+)
+from app.shared.base_schema import PageData
+
+
+class WorkoutService:
+    def __init__(  # noqa
+        self,
+        session: AsyncSession,
+        workout_session_repo: WorkoutSessionRepository,
+        workout_set_repo: WorkoutSetRepository,
+        exercise_repo: ExerciseRepository,
+    ) -> None:
+        self.session = session
+        self.workout_session_repo = workout_session_repo
+        self.workout_set_repo = workout_set_repo
+        self.exercise_repo = exercise_repo
+
+    async def create_session(self, user_id: int, obj_in: WorkoutSessionCreate) -> WorkoutSessionRead:
+        """建立訓練場次與組數（含自動 Fork 機制），整個建立流程為一個原子操作"""
+        session_data = obj_in.model_dump(exclude={"sets"})
+        session_data["user_id"] = user_id
+        new_session = await self.workout_session_repo.create(session_data)
+
+        for index, set_in in enumerate(obj_in.sets, 1):
+            forked_exercise = await self._fork_exercise(set_in.exercise_id, user_id)
+
+            set_data = set_in.model_dump()
+            set_data["session_id"] = new_session.id
+            set_data["exercise_id"] = forked_exercise.id
+            set_data["set_order"] = index
+
+            await self.workout_set_repo.create(set_data)
+        await self.session.commit()
+        workout_session_obj = await self.workout_session_repo.get_session_with_details(new_session.id, user_id)
+        if not workout_session_obj:
+            raise NotFoundError(message="找不到該健身紀錄")
+
+        return WorkoutSessionRead.model_validate(workout_session_obj)
+
+    async def get_session(self, session_id: int, user_id: int) -> WorkoutSessionRead:
+        session = await self.workout_session_repo.get_session_with_details(session_id, user_id)
+        if not session:
+            raise NotFoundError(message="找不到該訓練紀錄")
+        return WorkoutSessionRead.model_validate(session)
+
+    async def search_sessions(
+        self,
+        user_id: int,
+        params: WorkoutSearchParams,
+    ) -> PageData[WorkoutSessionRead]:
+        page_workout_session_data = await self.workout_session_repo.search_user_sessions(
+            user_id=user_id,
+            page=params.page,
+            per_page=params.per_page,
+            start_date=params.start_date,
+            end_date=params.end_date,
+            keyword=params.keyword,
+        )
+        return PageData[WorkoutSessionRead](
+            items=[WorkoutSessionRead.model_validate(m) for m in page_workout_session_data.items],
+            total=page_workout_session_data.total,
+            page=page_workout_session_data.page,
+            per_page=page_workout_session_data.per_page,
+            total_pages=page_workout_session_data.total_pages,
+        )
+
+    async def update_session(self, session_id: int, user_id: int, obj_in: WorkoutSessionUpdate) -> WorkoutSessionRead:
+        session = await self.workout_session_repo.get_session_with_details(session_id, user_id)
+        if not session:
+            raise NotFoundError(message="找不到該訓練紀錄")
+        update_data = obj_in.model_dump(exclude_unset=True, exclude={"sets"})
+
+        if update_data:
+            await self.workout_session_repo.update_instance(session, update_data)
+
+        if obj_in.sets is not None:
+            # _fork_exercise 只做 flush，與後續的 delete + create 共同原子提交
+            forked_exercises = []
+            for set_in in obj_in.sets:
+                forked_exercise = await self._fork_exercise(set_in.exercise_id, user_id)
+                forked_exercises.append((set_in, forked_exercise))
+
+            await self.workout_set_repo.delete_by_session_id(session_id)
+
+            for index, (set_in, forked_exercise) in enumerate(forked_exercises, start=1):
+                set_data = set_in.model_dump()
+                set_data["session_id"] = session_id
+                set_data["exercise_id"] = forked_exercise.id
+                set_data["set_order"] = index
+                await self.workout_set_repo.create(set_data)
+        await self.session.commit()
+
+        updated_session = await self.workout_session_repo.get_session_with_details(session_id, user_id)
+        if not updated_session:
+            raise NotFoundError(message="更新後無法獲取紀錄")
+        return WorkoutSessionRead.model_validate(updated_session)
+
+    async def delete_session(self, session_id: int, user_id: int) -> bool:
+        session = await self.workout_session_repo.get_session_with_details(session_id, user_id)
+        if not session:
+            raise NotFoundError(message="找不到該訓練紀錄")
+        await self.workout_session_repo.delete(session.id)
+        await self.session.commit()
+        return True
+
+    async def _fork_exercise(self, exercise_id: int, user_id: int) -> Exercise:
+        """
+        [業務邏輯] 準備將動作加入訓練紀錄前的處理 (Fork 機制)
+        與 Food 模組對齊：不處理原始項目的軟刪除復活（前端不可能傳入已刪除的 ID）。
+        """
+        # 1. 取得原始動作 (只抓存活狀態)
+        original_exercise = await self.exercise_repo.get_by_id(record_id=exercise_id)
+        if not original_exercise:
+            raise NotFoundError(message="找不到該動作項目")
+
+        # 2. 邏輯判斷：如果這已經是「我的」且是「私有的」，直接回傳
+        if not original_exercise.is_public and original_exercise.creator_id == user_id:
+            return original_exercise
+
+        # 3. 邏輯判斷：檢查是否已經 Fork 過這個原始動作 (只抓存活狀態)
+        existing_fork = await self.exercise_repo.get_forked_item(user_id, original_exercise.id)
+        if existing_fork:
+            return existing_fork
+
+        # 4. 資料複製處理 (Data Clone)
+        mapper = inspect(Exercise)
+        exclude_fields = {
+            "id",
+            "creator_id",
+            "last_editor_id",
+            "parent_id",
+            "is_public",
+            "created_at",
+            "updated_at",
+            "deleted_at",
+        }
+
+        exercise_data = {
+            column.key: getattr(original_exercise, column.key)
+            for column in mapper.columns
+            if column.key not in exclude_fields
+        }
+
+        # 5. 覆蓋關鍵業務欄位
+        exercise_data.update(
+            {
+                "creator_id": user_id,
+                "last_editor_id": user_id,
+                "parent_id": original_exercise.id,
+                "is_public": False,
+            }
+        )
+
+        # 6. 呼叫 Repo 建立
+        return await self.exercise_repo.create(exercise_data)

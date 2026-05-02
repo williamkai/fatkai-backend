@@ -2,17 +2,26 @@
 
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import CurrentUser, WorkoutServiceDep
+from app.api.dependencies import (
+    CurrentUser,
+    GetWorkoutDashboardUseCaseDep,
+    GetWorkoutFilterMetadataUseCaseDep,
+    WorkoutServiceDep,
+)
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import workout_doc
-from app.core.constants import ModuleCode
-from app.schemas.base import PageResponseSchema, ResponseSchema
-from app.schemas.workout_schema import (
+from app.features.fitness.schemas.workout_schema import (
+    WorkoutAggregationParams,
+    WorkoutDashboardResponse,
+    WorkoutFilterMetadataParams,
+    WorkoutFilterMetadataResponse,
     WorkoutSearchParams,
     WorkoutSessionCreate,
     WorkoutSessionRead,
     WorkoutSessionUpdate,
 )
+from app.shared.base_schema import PageResponseSchema, ResponseSchema
+from app.shared.constants import ModuleCode
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.WORKOUT_LOG))])
 
@@ -45,6 +54,26 @@ async def create_session(
 ) -> ResponseSchema[WorkoutSessionRead]:
     result = await service.create_session(user_id=current_user.user_id, obj_in=data)
     return ResponseSchema[WorkoutSessionRead](data=result)
+
+
+@router.get(
+    "/filters/metadata",
+    response_model=ResponseSchema[WorkoutFilterMetadataResponse],
+    summary=workout_doc.FILTER_METADATA_SUMMARY,
+    description=workout_doc.FILTER_METADATA_DESC,
+    responses=workout_doc.FILTER_METADATA_RESPONSES,
+)
+async def get_filter_metadata(
+    current_user: CurrentUser,
+    use_case: GetWorkoutFilterMetadataUseCaseDep,
+    params: WorkoutFilterMetadataParams = Depends(),
+) -> ResponseSchema[WorkoutFilterMetadataResponse]:
+    result = await use_case.execute(
+        user_id=current_user.user_id,
+        start_date=params.start_date,
+        end_date=params.end_date,
+    )
+    return ResponseSchema[WorkoutFilterMetadataResponse](data=result)
 
 
 @router.get(
@@ -87,3 +116,23 @@ async def delete_session(
 ) -> ResponseSchema[bool]:
     result = await service.delete_session(session_id=session_id, user_id=current_user.user_id)
     return ResponseSchema[bool](data=result)
+
+
+@router.post(
+    "/dashboard",
+    response_model=ResponseSchema[WorkoutDashboardResponse],
+    summary=workout_doc.DASHBOARD_SUMMARY,
+    description=workout_doc.DASHBOARD_DESC,
+    responses=workout_doc.DASHBOARD_RESPONSES,
+)
+async def get_workout_dashboard(
+    current_user: CurrentUser,
+    use_case: GetWorkoutDashboardUseCaseDep,
+    params: WorkoutAggregationParams,
+) -> ResponseSchema[WorkoutDashboardResponse]:
+    """獲取訓練儀表板聚合數據"""
+    result = await use_case.execute(
+        user_id=current_user.user_id,
+        params=params,
+    )
+    return ResponseSchema[WorkoutDashboardResponse](data=result)

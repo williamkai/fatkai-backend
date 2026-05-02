@@ -113,6 +113,7 @@ class Settings(BaseSettings):
     # --- 其他 ---
     UPLOAD_DIR: Path = Path("uploads")
     BACKEND_CORS_ORIGINS: list[str] = []
+    TRUST_CLOUDFLARE_IP: bool = False  # 僅在確認部署於 Cloudflare Tunnel 後面時設為 True
 
     # --- Turnstile ---
     TURNSTILE_ENABLED: bool = True
@@ -146,7 +147,6 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_file=".env",
-        env_ignore_empty=True,
         extra="ignore",
         env_nested_delimiter="__",
         case_sensitive=False,

@@ -7,9 +7,9 @@ import jwt
 import pytest
 
 from app.core.config import settings
-from app.core.constants import TokenType
-from app.core.exceptions.types import AuthenticationError, TokenExpiredError
-from app.services.token_service import TokenService
+from app.core.exceptions import AuthenticationError, TokenExpiredError
+from app.features.auth.services import TokenService
+from app.shared.constants import TokenType
 
 
 @pytest.mark.unit
