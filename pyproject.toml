@@ -20,6 +20,7 @@ dependencies = [
     "resend>=2.19.0",
     "redis>=7.4.0",
     "httpx>=0.28.1",
+    "authlib>=1.7.2",
 ]
 
 # 開發工具依賴

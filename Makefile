@@ -1,4 +1,4 @@
-.PHONY: help run db-up db-down db-clean mig-gen mig-up mig-down lint format test test-services test-only test-cov clean
+.PHONY: help run db-up db-down db-clean mig-gen mig-up mig-down mig-status lint format test test-services test-only test-cov clean
 
 # ===== 0. 全域變數設定 =====
 ENV_FILE := .env
@@ -19,6 +19,7 @@ help:
 	@echo "🗄️  [資料庫遷移]     make mig-gen m=\"x\"  (自動產生遷移腳本並格式化)"
 	@echo "                   make mig-up         (執行遷移升級至最新版)"
 	@echo "                   make mig-down       (降級回到上一個版本)"
+	@echo "                   make mig-status     (查看遷移狀態)"
 	@echo "-------------------------------------------------------------------"
 	@echo "🔎 [代碼品質]       make lint           (執行 Ruff 檢查與修復)"
 	@echo "                   make format         (執行 Ruff 格式化)"
@@ -65,6 +66,11 @@ mig-up:
 mig-down:
 	$(UV_RUN) alembic -c deploy/alembic.ini downgrade -1
 
+mig-status:
+	@$(UV_RUN) alembic -c deploy/alembic.ini current
+	@echo "------------------------------------------------"
+	@echo "最後產生的遷移檔位於："
+	@ls -t deploy/migrations/versions/*.py | head -1
 # ===== 4. 程式碼品質 (Ruff) =====
 lint:
 	$(UV_RUN) ruff check . --fix
