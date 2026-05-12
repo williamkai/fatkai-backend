@@ -1,4 +1,3 @@
-# app/services/auth_service.py
 from __future__ import annotations
 
 from redis.asyncio import Redis
@@ -34,7 +33,7 @@ class AuthService:
         if not user.is_active:
             raise AuthenticationError(message="帳號已被停用")
 
-        return self._build_token(user)
+        return self.build_token_for_user(user)
 
     async def get_current_user(self, token: str) -> TokenUser:
         """
@@ -87,9 +86,9 @@ class AuthService:
 
         await self.redis.delete(f"{_BLACKLIST_PREFIX}{user_uuid}")
 
-        return self._build_token(user)
+        return self.build_token_for_user(user)
 
-    def _build_token(self, user: User) -> Token:
+    def build_token_for_user(self, user: User) -> Token:
         """
         統一的 token 簽發邏輯，login 跟 refresh_token 都用這個
         """

@@ -21,6 +21,7 @@ from app.features.user.repositories import (
     UserProfileRepository,
     UserRepository,
     UserRoleRepository,
+    UserSocialAccountRepository,
 )
 from app.shared.base_repository import BaseRepository
 
@@ -38,6 +39,7 @@ __all__ = [
     "FileResourceRepoDep",
     "NoteRepoDep",
     "BodyMetricRepoDep",
+    "UserSocialAccountRepoDep",
 ]
 
 
@@ -67,3 +69,4 @@ WorkoutSetRepoDep = Annotated[WorkoutSetRepository, Depends(get_repo(WorkoutSetR
 FileResourceRepoDep = Annotated[FileResourceRepository, Depends(get_repo(FileResourceRepository))]
 NoteRepoDep = Annotated[NoteRepository, Depends(get_repo(NoteRepository))]
 BodyMetricRepoDep = Annotated[BodyMetricLogRepository, Depends(get_repo(BodyMetricLogRepository))]
+UserSocialAccountRepoDep = Annotated[UserSocialAccountRepository, Depends(get_repo(UserSocialAccountRepository))]

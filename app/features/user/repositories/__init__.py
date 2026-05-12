@@ -3,6 +3,7 @@ from .user_module_access_repo import UserModuleAccessRepository
 from .user_profile_repo import UserProfileRepository
 from .user_repo import UserRepository
 from .user_role_repo import UserRoleRepository
+from .user_social_account_repo import UserSocialAccountRepository
 
 __all__ = [
     "SystemModuleRepository",
@@ -10,4 +11,5 @@ __all__ = [
     "UserProfileRepository",
     "UserRepository",
     "UserRoleRepository",
+    "UserSocialAccountRepository",
 ]

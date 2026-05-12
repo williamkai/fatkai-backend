@@ -84,4 +84,27 @@ class ResendVerificationRequest(AutoSchema):
     )
 
 
+class GoogleLoginUrlResponse(AutoSchema):
+    """
+    [Google OAuth] /auth/google/login 回傳的授權 URL 與 state
+    前端收到後：
+    - 把 state 存進 sessionStorage（callback 時帶回來驗證）
+    - window.location.href = authorization_url 跳轉 Google
+    """
+
+    authorization_url: str = Field(..., description="Google 授權頁面 URL，前端直接跳轉")
+    state: str = Field(..., description="CSRF 防護用的隨機字串，前端需存在 sessionStorage")
+
+
+class GoogleCallbackRequest(AutoSchema):
+    """
+    [Google OAuth] /auth/google/callback 前端打過來的 body
+    前端從 Google redirect 的 query string 取出 code 跟 state，
+    打這支 API 換取系統 JWT。
+    """
+
+    code: str = Field(..., description="Google 授權碼（從 redirect query string 取得）")
+    state: str = Field(..., description="CSRF 防護用 state（從 redirect query string 取得，需與 sessionStorage 比對）")
+
+
 # **⚠️ 警告：Schema 已異動，請確認前端 types 與解析邏輯！**

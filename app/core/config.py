@@ -88,6 +88,15 @@ class RateLimitConfig(BaseModel):
     resend_verification_seconds: int = 60
 
 
+class GoogleOAuthConfig(BaseModel):
+    client_id: str | None = None
+    client_secret: str | None = None
+
+
+class OAuthConfig(BaseModel):
+    google: GoogleOAuthConfig
+
+
 class Settings(BaseSettings):
     # --- 基本設定 ---
     PROJECT_NAME: str = "Fatkai FastAPI"
@@ -118,6 +127,9 @@ class Settings(BaseSettings):
     # --- Turnstile ---
     TURNSTILE_ENABLED: bool = True
     TURNSTILE_SECRET_KEY: str | None = None
+
+    # --- OAuth ---
+    OAUTH: OAuthConfig
 
     # --- Rate Limit（fastapi-limiter）---
     RATE_LIMIT: RateLimitConfig = RateLimitConfig()

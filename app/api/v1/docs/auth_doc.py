@@ -126,3 +126,66 @@ RESEND_VERIFICATION_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         examples={"缺少設定": "系統設定錯誤：缺少 FRONTEND_URL"},
     ),
 )
+
+# ==========================================
+# 6. Google OAuth Login（取得授權 URL）
+# ==========================================
+GOOGLE_LOGIN_SUMMARY = "[公開] 取得 Google OAuth 授權網址"
+GOOGLE_LOGIN_DESC = """
+## 功能說明
+回傳 Google 授權頁面 URL 與 CSRF state。
+
+## 前端使用方式
+1. 呼叫此 API 取得 `authorization_url` 與 `state`
+2. 將 `state` 存入 `sessionStorage`
+3. `window.location.href = authorization_url` 跳轉 Google 授權頁
+4. Google 授權完成後會 redirect 到前端 `/auth/callback?code=xxx&state=xxx`
+5. 前端驗證 `state` 一致後，呼叫 `/auth/google/callback` 換取 JWT
+"""
+
+GOOGLE_LOGIN_RESPONSES: dict[int | str, dict] = {
+    503: {
+        "description": "Google OAuth 尚未設定（未填入 client_id）",
+        "content": {
+            "application/json": {"example": {"code": "SYS_EXTERNAL_SERVICE_ERROR", "message": "Google OAuth 尚未設定"}}
+        },
+    }
+}
+
+# ==========================================
+# 7. Google OAuth Callback（換取 JWT）
+# ==========================================
+GOOGLE_CALLBACK_SUMMARY = "[公開] Google OAuth Callback — 換取系統 JWT"
+GOOGLE_CALLBACK_DESC = """
+## 功能說明
+前端從 Google redirect query string 取得 `code` 與 `state` 後，呼叫此 API 換取系統 JWT。
+
+## 前端使用方式
+```
+POST /v1/auth/google/callback
+{
+  "code": "來自 Google redirect 的 code",
+  "state": "來自 Google redirect 的 state（需與 sessionStorage 比對）"
+}
+```
+
+## 回傳
+與一般登入相同，同時設定 httpOnly Cookie（Web）並回傳 JSON（App）。
+"""
+
+GOOGLE_CALLBACK_RESPONSES: dict[int | str, dict] = {
+    401: {
+        "description": "state 無效或已過期（CSRF 防護）",
+        "content": {
+            "application/json": {"example": {"code": "AUTH_FAILED", "message": "OAuth state 無效或已過期，請重新登入"}}
+        },
+    },
+    500: {
+        "description": "Google token exchange 或 userinfo 請求失敗",
+        "content": {
+            "application/json": {
+                "example": {"code": "SYS_EXTERNAL_SERVICE_ERROR", "message": "Google token exchange 失敗"}
+            }
+        },
+    },
+}

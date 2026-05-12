@@ -2,17 +2,21 @@ from fastapi import APIRouter, Request, Response
 
 from app.api.dependencies import (
     EmailVerificationServiceDep,
+    GoogleOAuthServiceDep,
     LoginRateLimitDep,
     ResendVerificationRateLimitDep,
+    SocialLoginUseCaseDep,
     TurnstileServiceDep,
 )
 from app.api.dependencies.auth import CurrentUser
 from app.api.dependencies.services import AuthServiceDep
 from app.api.v1.docs import auth_doc
 from app.core.config import settings
-from app.core.exceptions.types import AuthenticationError
+from app.core.exceptions.types import AuthenticationError, ExternalServiceError
 from app.core.setup.request_ip import get_client_ip
 from app.features.auth.schemas.auth_schema import (
+    GoogleCallbackRequest,
+    GoogleLoginUrlResponse,
     LoginRequest,
     RefreshTokenInput,
     ResendVerificationRequest,
@@ -67,6 +71,49 @@ async def login(
     _set_auth_cookies(response, token_data.access_token, token_data.refresh_token)
 
     # 同時回傳 JSON (給 Android)
+    return ResponseSchema[Token](data=token_data)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 路由 1：GET /auth/google/login
+# 前端點「Google 登入」按鈕時呼叫，取得跳轉 URL
+# ─────────────────────────────────────────────────────────────────────────────
+@router.get(
+    "/google/login",
+    response_model=ResponseSchema[GoogleLoginUrlResponse],
+    summary=auth_doc.GOOGLE_LOGIN_SUMMARY,
+    description=auth_doc.GOOGLE_LOGIN_DESC,
+    responses=auth_doc.GOOGLE_LOGIN_RESPONSES,
+)
+async def google_login(
+    google_service: GoogleOAuthServiceDep,
+) -> ResponseSchema[GoogleLoginUrlResponse]:
+    if not settings.OAUTH.google.client_id:
+        raise ExternalServiceError(message="Google OAuth 尚未設定")
+
+    url, state = await google_service.get_authorization_url()
+
+    return ResponseSchema[GoogleLoginUrlResponse](data=GoogleLoginUrlResponse(authorization_url=url, state=state))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 路由 2：POST /auth/google/callback
+# 前端從 Google redirect query string 拿到 code + state 後打這支
+# ─────────────────────────────────────────────────────────────────────────────
+@router.post(
+    "/google/callback",
+    response_model=ResponseSchema[Token],
+    summary=auth_doc.GOOGLE_CALLBACK_SUMMARY,
+    description=auth_doc.GOOGLE_CALLBACK_DESC,
+    responses=auth_doc.GOOGLE_CALLBACK_RESPONSES,
+)
+async def google_callback(
+    response: Response,
+    data: GoogleCallbackRequest,
+    use_case: SocialLoginUseCaseDep,
+) -> ResponseSchema[Token]:
+    token_data = await use_case.execute(provider="google", code=data.code, state=data.state)
+    _set_auth_cookies(response, token_data.access_token, token_data.refresh_token)
     return ResponseSchema[Token](data=token_data)
 
 

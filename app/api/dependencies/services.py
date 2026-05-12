@@ -6,6 +6,7 @@ from fastapi import Depends
 from app.features.auth.services import (
     AuthService,
     EmailVerificationService,
+    GoogleOAuthService,
     ResendEmailSender,
     TokenService,
 )
@@ -44,6 +45,7 @@ __all__ = [
     "UserServiceDep",
     "AdminServiceDep",
     "EmailVerificationServiceDep",
+    "GoogleOAuthServiceDep",
     # 飲食紀錄
     "FoodItemServiceDep",
     "DietLogServiceDep",
@@ -141,6 +143,12 @@ def get_email_verification_service(
 
 EmailVerificationServiceDep = Annotated[EmailVerificationService, Depends(get_email_verification_service)]
 
+
+def get_google_oauth_service(redis: RedisDep) -> GoogleOAuthService:
+    return GoogleOAuthService(redis=redis)
+
+
+GoogleOAuthServiceDep = Annotated[GoogleOAuthService, Depends(get_google_oauth_service)]
 
 # ==========================================
 #  飲食紀錄 (Diet & Food)
