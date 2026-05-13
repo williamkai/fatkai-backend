@@ -13,6 +13,7 @@ from app.shared.security import TokenUser, verify_password
 
 # Redis key
 _BLACKLIST_PREFIX = "token_blacklist:"
+_PERMISSION_REAUTH_PREFIX = "permission_reauth:"
 
 
 class AuthService:
@@ -48,6 +49,11 @@ class AuthService:
         # 查黑名單（以 JTI 為 key，只鎖特定那張 token）
         is_blacklisted = await self.redis.exists(f"{_BLACKLIST_PREFIX}{jti}")
         if is_blacklisted:
+            raise TokenExpiredError(message="權限已變更，請重新換證")
+
+        # 查權限換證黑名單（模組/角色/狀態變更後需重新換證）
+        needs_reauth = await self.redis.exists(f"{_PERMISSION_REAUTH_PREFIX}{user_uuid}")
+        if needs_reauth:
             raise TokenExpiredError(message="權限已變更，請重新換證")
 
         return TokenUser(
@@ -94,6 +100,8 @@ class AuthService:
         if not user.is_active:
             raise AuthenticationError(message="帳號已被停用")
 
+        # 換證成功，清除權限換證黑名單（新 token 已帶最新權限）
+        await self.redis.delete(f"{_PERMISSION_REAUTH_PREFIX}{user_uuid}")
         return self.build_token_for_user(user)
 
     def build_token_for_user(self, user: User) -> Token:

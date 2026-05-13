@@ -291,13 +291,14 @@ async def test_refresh_token_given_valid_user_will_return_new_tokens(
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
 ) -> None:
-    """refresh_token：refresh JTI 未黑名單時應簽發新 token pair 並回傳，不需清除黑名單。"""
+    """refresh_token：refresh JTI 未黑名單時應簽發新 token pair 並回傳，並清除 permission_reauth key。"""
     user_repo = AsyncMock(spec=UserRepository)
     token_service = TokenService()
     user = _fake_user()
     refresh = token_service.create_refresh_token(subject=user.user_uuid, uid=user.id)
     user_repo.get_by_uuid = AsyncMock(return_value=user)
     mock_redis.exists = AsyncMock(return_value=0)  # refresh JTI 未被列入黑名單
+    mock_redis.delete = AsyncMock(return_value=1)
 
     svc = AuthService(mock_db, user_repo, token_service, mock_redis)
     result = await svc.refresh_token(refresh)
@@ -378,3 +379,59 @@ async def test_refresh_token_given_blacklisted_refresh_jti_will_raise_authentica
         await svc.refresh_token(refresh)
 
     user_repo.get_by_uuid.assert_not_awaited()
+
+
+# =====================================================================
+# permission_reauth 黑名單測試
+# =====================================================================
+
+_PERMISSION_REAUTH_PREFIX = "permission_reauth:"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_current_user_given_permission_reauth_flagged_will_raise_token_expired_error(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """get_current_user：permission_reauth 黑名單命中時應拋 TokenExpiredError（權限已變更）。"""
+    user_repo = AsyncMock(spec=UserRepository)
+    token_service = TokenService()
+    svc = AuthService(mock_db, user_repo, token_service, mock_redis)
+
+    raw = token_service.create_access_token(
+        subject="550e8400-e29b-41d4-a716-446655440000",
+        role="user",
+        modules=[],
+        uid=1,
+    )
+    # JTI 黑名單未命中 (0)，permission_reauth 命中 (1)
+    mock_redis.exists = AsyncMock(side_effect=[0, 1])
+
+    with pytest.raises(TokenExpiredError, match="權限已變更"):
+        await svc.get_current_user(raw)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_refresh_token_given_permission_reauth_flagged_will_clear_flag_and_return_tokens(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """refresh_token：換證成功後應清除 permission_reauth:{user_uuid}，並回傳新 token pair。"""
+    user_repo = AsyncMock(spec=UserRepository)
+    token_service = TokenService()
+    user = _fake_user()
+    refresh = token_service.create_refresh_token(subject=user.user_uuid, uid=user.id)
+    user_repo.get_by_uuid = AsyncMock(return_value=user)
+    mock_redis.exists = AsyncMock(return_value=0)  # refresh JTI 未被登出黑名單
+    mock_redis.delete = AsyncMock(return_value=1)
+
+    svc = AuthService(mock_db, user_repo, token_service, mock_redis)
+    result = await svc.refresh_token(refresh)
+
+    mock_redis.delete.assert_awaited_once_with(
+        f"{_PERMISSION_REAUTH_PREFIX}{user.user_uuid}"
+    )
+    assert result.access_token
+    assert result.refresh_token

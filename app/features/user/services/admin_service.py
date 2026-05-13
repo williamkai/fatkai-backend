@@ -1,3 +1,4 @@
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, ConflictError, NotFoundError
@@ -24,21 +25,30 @@ from app.features.user.schemas.admin_schema import (
 from app.shared.base_schema import PageData
 from app.shared.constants import ModuleAccessStatus, Permission, RoleName
 
+_PERMISSION_REAUTH_PREFIX = "permission_reauth:"
+_PERMISSION_REAUTH_TTL = 60 * 60  # 1 小時，足夠覆蓋所有 access token 有效期
+
 
 class AdminService:
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         session: AsyncSession,
         system_module_repo: SystemModuleRepository,
         user_module_access_repo: UserModuleAccessRepository,
         user_repo: UserRepository,
         role_repo: UserRoleRepository,
+        redis: Redis,
     ) -> None:
         self.session = session
         self.system_module_repo = system_module_repo
         self.user_module_access_repo = user_module_access_repo
         self.user_repo = user_repo
         self.role_repo = role_repo
+        self.redis = redis
+
+    async def _flag_reauth(self, user_uuid: str) -> None:
+        """標記該 user 的 access token 需重新換證（因為權限/角色/狀態已變更）。"""
+        await self.redis.setex(f"{_PERMISSION_REAUTH_PREFIX}{user_uuid}", _PERMISSION_REAUTH_TTL, "1")
 
     # =========================
     # 使用者帳號管理
@@ -66,6 +76,11 @@ class AdminService:
         if not user:
             raise NotFoundError(message="使用者不存在")
         await self.session.commit()
+
+        # 角色或啟用狀態變更時，強制使用者重新換證
+        if "is_active" in update_data or "role_id" in update_data:
+            await self._flag_reauth(user.user_uuid)
+
         return UserReadAdmin.model_validate(user)
 
     # =========================
@@ -134,6 +149,10 @@ class AdminService:
                 {"user_id": user_id, "module_id": module.id, "status": ModuleAccessStatus.ACTIVE}
             )
         await self.session.commit()
+
+        # 模組授權變更，強制使用者重新換證取得新的 active_modules
+        await self._flag_reauth(user.user_uuid)
+
         final_record = await self.user_module_access_repo.get_record(user_id, module.id)
         return UserModuleAccessRead.model_validate(final_record)
 
@@ -141,6 +160,10 @@ class AdminService:
         module = await self.system_module_repo.get_by_code(obj_in.module_code)
         if not module:
             raise NotFoundError(message="模組不存在")
+
+        user = await self.user_repo.get_by_id(user_id)
+        if not user:
+            raise NotFoundError(message="使用者不存在")
 
         existing = await self.user_module_access_repo.get_record(user_id, module.id)
         if not existing or existing.status == ModuleAccessStatus.REVOKED:
@@ -151,6 +174,10 @@ class AdminService:
             {"status": ModuleAccessStatus.REVOKED, "admin_note": "管理員手動撤銷"},
         )
         await self.session.commit()
+
+        # 模組撤銷，強制使用者重新換證（舊 token 仍帶有被撤銷的模組）
+        await self._flag_reauth(user.user_uuid)
+
         final_record = await self.user_module_access_repo.get_record(user_id, module.id)
         return UserModuleAccessRead.model_validate(final_record)
 

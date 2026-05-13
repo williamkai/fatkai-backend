@@ -97,6 +97,7 @@ def _fake_user_role(**overrides: object) -> SimpleNamespace:
 
 def _admin_service(
     mock_db: AsyncMock,
+    mock_redis: AsyncMock | None = None,
     *,
     system_module_repo: SystemModuleRepository | None = None,
     user_module_access_repo: UserModuleAccessRepository | None = None,
@@ -104,12 +105,15 @@ def _admin_service(
     role_repo: UserRoleRepository | None = None,
 ) -> AdminService:
     """組裝 AdminService，未傳入的 repository 以 AsyncMock(spec=...) 補齊。"""
+    redis = mock_redis if mock_redis is not None else AsyncMock()
+    redis.setex = redis.setex if hasattr(redis, "setex") else AsyncMock(return_value=True)
     return AdminService(
         mock_db,
         system_module_repo if system_module_repo is not None else AsyncMock(spec=SystemModuleRepository),
         user_module_access_repo if user_module_access_repo is not None else AsyncMock(spec=UserModuleAccessRepository),
         user_repo if user_repo is not None else AsyncMock(spec=UserRepository),
         role_repo if role_repo is not None else AsyncMock(spec=UserRoleRepository),
+        redis,
     )
 
 
@@ -346,7 +350,7 @@ async def test_grant_module_access_given_existing_active_will_return_without_cre
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
     system_module_repo.get_by_code = AsyncMock(return_value=module)
     user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_by_id = AsyncMock(return_value=object())
+    user_repo.get_by_id = AsyncMock(return_value=_fake_user_read_admin())
     umar = AsyncMock(spec=UserModuleAccessRepository)
     umar.get_record = AsyncMock(return_value=existing)
 
@@ -373,7 +377,7 @@ async def test_grant_module_access_given_pending_will_activate_and_commit(mock_d
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
     system_module_repo.get_by_code = AsyncMock(return_value=module)
     user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_by_id = AsyncMock(return_value=object())
+    user_repo.get_by_id = AsyncMock(return_value=_fake_user_read_admin())
     umar = AsyncMock(spec=UserModuleAccessRepository)
     umar.get_record = AsyncMock(side_effect=[pending, final_row])
     umar.update_instance = AsyncMock(return_value=None)
@@ -400,7 +404,7 @@ async def test_grant_module_access_given_no_record_will_create_and_commit(mock_d
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
     system_module_repo.get_by_code = AsyncMock(return_value=module)
     user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_by_id = AsyncMock(return_value=object())
+    user_repo.get_by_id = AsyncMock(return_value=_fake_user_read_admin())
     umar = AsyncMock(spec=UserModuleAccessRepository)
     umar.get_record = AsyncMock(side_effect=[None, final_row])
     umar.create = AsyncMock(return_value=None)
@@ -437,10 +441,12 @@ async def test_revoke_module_access_given_no_existing_or_revoked_will_raise_not_
     module = _fake_system_module()
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
     system_module_repo.get_by_code = AsyncMock(return_value=module)
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_by_id = AsyncMock(return_value=_fake_user_read_admin())
     umar = AsyncMock(spec=UserModuleAccessRepository)
     umar.get_record = AsyncMock(return_value=None)
 
-    svc = _admin_service(mock_db, system_module_repo=system_module_repo, user_module_access_repo=umar)
+    svc = _admin_service(mock_db, system_module_repo=system_module_repo, user_repo=user_repo, user_module_access_repo=umar)
     with pytest.raises(NotFoundError, match="原本就沒有此模組權限"):
         await svc.revoke_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
@@ -450,18 +456,18 @@ async def test_revoke_module_access_given_no_existing_or_revoked_will_raise_not_
 async def test_revoke_module_access_given_active_will_revoke_and_commit(mock_db: AsyncMock) -> None:
     """revoke_module_access：授權為 ACTIVE 時應更新為 REVOKED、commit 並回傳最終紀錄。"""
     module = _fake_system_module()
+    user = _fake_user_read_admin()
     existing = _fake_module_access_row(status=ModuleAccessStatus.ACTIVE)
     final_row = _fake_module_access_row(status=ModuleAccessStatus.REVOKED, admin_note="管理員手動撤銷")
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
     system_module_repo.get_by_code = AsyncMock(return_value=module)
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_by_id = AsyncMock(return_value=user)
     umar = AsyncMock(spec=UserModuleAccessRepository)
-    umar.get_record = AsyncMock(return_value=final_row)
     umar.update = AsyncMock(return_value=None)
-
-    svc = _admin_service(mock_db, system_module_repo=system_module_repo, user_module_access_repo=umar)
-    # 第一次 get_record 在 update 前用於檢查；服務在 update 後再 get_record 取 final
     umar.get_record = AsyncMock(side_effect=[existing, final_row])
 
+    svc = _admin_service(mock_db, system_module_repo=system_module_repo, user_repo=user_repo, user_module_access_repo=umar)
     out = await svc.revoke_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
     mock_db.commit.assert_awaited_once()
@@ -642,3 +648,113 @@ async def test_delete_role_given_deletable_will_delete_commit(mock_db: AsyncMock
     assert ok is True
     mock_db.commit.assert_awaited_once()
     role_repo.delete.assert_awaited_once_with(3)
+
+
+# =====================================================================
+# permission_reauth 黑名單觸發測試
+# =====================================================================
+
+_PERMISSION_REAUTH_PREFIX = "permission_reauth:"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_user_status_with_is_active_change_will_flag_reauth(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """update_user_status：is_active 變更時應寫入 permission_reauth:{user_uuid}。"""
+    user = _fake_user_read_admin()
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.update = AsyncMock(return_value=user)
+    mock_redis.setex = AsyncMock(return_value=True)
+
+    svc = _admin_service(mock_db, mock_redis, user_repo=user_repo)
+    await svc.update_user_status(1, UserUpdateAdmin(is_active=False))
+
+    mock_redis.setex.assert_awaited_once()
+    key_used = mock_redis.setex.call_args.args[0]
+    assert key_used == f"{_PERMISSION_REAUTH_PREFIX}{user.user_uuid}"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_user_status_without_sensitive_fields_will_not_flag_reauth(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """update_user_status：僅更新非敏感欄位時不應觸發 permission_reauth。"""
+    user = _fake_user_read_admin()
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.update = AsyncMock(return_value=user)
+    mock_redis.setex = AsyncMock(return_value=True)
+
+    svc = _admin_service(mock_db, mock_redis, user_repo=user_repo)
+    # UserUpdateAdmin 目前只有 is_active / role_id，傳空物件（全 unset）
+    await svc.update_user_status(1, UserUpdateAdmin())
+
+    mock_redis.setex.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_grant_module_access_given_new_record_will_flag_reauth(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """grant_module_access：成功授權新模組時應寫入 permission_reauth:{user_uuid}。"""
+    user = _fake_user_read_admin()
+    final_row = _fake_module_access_row()
+    system_module_repo = AsyncMock(spec=SystemModuleRepository)
+    system_module_repo.get_by_code = AsyncMock(return_value=_fake_system_module())
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_by_id = AsyncMock(return_value=user)
+    umar = AsyncMock(spec=UserModuleAccessRepository)
+    umar.get_record = AsyncMock(side_effect=[None, final_row])
+    umar.create = AsyncMock(return_value=None)
+    mock_redis.setex = AsyncMock(return_value=True)
+
+    svc = _admin_service(
+        mock_db, mock_redis,
+        system_module_repo=system_module_repo,
+        user_repo=user_repo,
+        user_module_access_repo=umar,
+    )
+    await svc.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+
+    mock_redis.setex.assert_awaited_once()
+    key_used = mock_redis.setex.call_args.args[0]
+    assert key_used == f"{_PERMISSION_REAUTH_PREFIX}{user.user_uuid}"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_revoke_module_access_given_active_will_flag_reauth(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """revoke_module_access：成功撤銷模組時應寫入 permission_reauth:{user_uuid}。"""
+    user = _fake_user_read_admin()
+    module = _fake_system_module()
+    existing = _fake_module_access_row(status=ModuleAccessStatus.ACTIVE)
+    final_row = _fake_module_access_row(status=ModuleAccessStatus.REVOKED)
+    system_module_repo = AsyncMock(spec=SystemModuleRepository)
+    system_module_repo.get_by_code = AsyncMock(return_value=module)
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_by_id = AsyncMock(return_value=user)
+    umar = AsyncMock(spec=UserModuleAccessRepository)
+    umar.get_record = AsyncMock(side_effect=[existing, final_row])
+    umar.update = AsyncMock(return_value=None)
+    mock_redis.setex = AsyncMock(return_value=True)
+
+    svc = _admin_service(
+        mock_db, mock_redis,
+        system_module_repo=system_module_repo,
+        user_repo=user_repo,
+        user_module_access_repo=umar,
+    )
+    await svc.revoke_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+
+    mock_redis.setex.assert_awaited_once()
+    key_used = mock_redis.setex.call_args.args[0]
+    assert key_used == f"{_PERMISSION_REAUTH_PREFIX}{user.user_uuid}"
