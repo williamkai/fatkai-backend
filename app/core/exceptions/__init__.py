@@ -7,6 +7,7 @@ from .types import (
     ConflictError,
     DatabaseError,
     EmailSendError,
+    ExternalServiceError,
     NotFoundError,
     RoleMissingError,
     TokenExpiredError,
@@ -29,4 +30,5 @@ __all__ = [
     "TokenInvalidError",
     "UserConflictError",
     "ValidationDocError",
+    "ExternalServiceError",
 ]

@@ -132,7 +132,7 @@ async def test_get_authorized_food_given_missing_will_raise_not_found(mock_db: A
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id = AsyncMock(return_value=None)
     svc = _svc(mock_db, food_item_repo=food_repo)
-    user = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.USER, active_modules=[])
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
 
     with pytest.raises(NotFoundError, match="找不到該食物"):
         await svc._get_authorized_food(99, user)
@@ -146,7 +146,7 @@ async def test_get_authorized_food_given_public_food_will_return(mock_db: AsyncM
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_item_repo=food_repo)
-    user = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.USER, active_modules=[])
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
 
     got = await svc._get_authorized_food(1, user)
     assert got.id == 1
@@ -160,7 +160,7 @@ async def test_get_authorized_food_given_private_owner_will_return(mock_db: Asyn
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_item_repo=food_repo)
-    user = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.USER, active_modules=[])
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
 
     got = await svc._get_authorized_food(1, user)
     assert got.creator_id == 1
@@ -174,7 +174,7 @@ async def test_get_authorized_food_given_private_non_owner_admin_will_return(moc
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_item_repo=food_repo)
-    user = TokenUser(user_id=9, user_uuid="u", role_name=RoleName.ADMIN, active_modules=[])
+    user = TokenUser(user_id=9, user_uuid="u", jti="test-jti", role_name=RoleName.ADMIN, active_modules=[])
 
     got = await svc._get_authorized_food(1, user)
     assert got.is_public is False
@@ -188,7 +188,7 @@ async def test_get_authorized_food_given_private_other_user_will_raise_access_de
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_item_repo=food_repo)
-    user = TokenUser(user_id=3, user_uuid="u", role_name=RoleName.USER, active_modules=[])
+    user = TokenUser(user_id=3, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
 
     with pytest.raises(AccessDeniedError, match="無權查看"):
         await svc._get_authorized_food(1, user)
@@ -364,7 +364,7 @@ async def test_update_log_given_missing_will_raise_not_found(mock_db: AsyncMock)
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_by_id = AsyncMock(return_value=None)
     svc = _svc(mock_db, diet_log_repo=diet_repo)
-    user = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.USER, active_modules=[])
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
 
     with pytest.raises(NotFoundError, match="找不到該飲食紀錄"):
         await svc.update_log(99, user, DietLogUpdate.model_validate({"serving_count": 2.0}))
@@ -378,7 +378,7 @@ async def test_update_log_given_other_user_non_admin_will_raise_access_denied(mo
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_by_id = AsyncMock(return_value=log)
     svc = _svc(mock_db, diet_log_repo=diet_repo)
-    user = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.USER, active_modules=[])
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
 
     with pytest.raises(AccessDeniedError, match="無權修改"):
         await svc.update_log(1, user, DietLogUpdate.model_validate({"serving_count": 2.0}))
@@ -398,7 +398,7 @@ async def test_update_log_given_serving_change_with_food_id_will_recalculate(moc
     food_repo.get_by_id = AsyncMock(return_value=food)
 
     svc = _svc(mock_db, diet_log_repo=diet_repo, food_item_repo=food_repo)
-    user = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.USER, active_modules=[])
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
 
     out = await svc.update_log(1, user, DietLogUpdate.model_validate({"serving_count": 2.0}))
 
@@ -433,7 +433,7 @@ async def test_update_log_given_serving_change_without_food_id_will_scale_snapsh
     diet_repo.update = AsyncMock(return_value=updated)
 
     svc = _svc(mock_db, diet_log_repo=diet_repo)
-    user = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.USER, active_modules=[])
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
 
     out = await svc.update_log(1, user, DietLogUpdate.model_validate({"serving_count": 2.0}))
 
@@ -453,7 +453,7 @@ async def test_update_log_given_admin_may_edit_others_record(mock_db: AsyncMock)
     diet_repo.update = AsyncMock(return_value=updated)
 
     svc = _svc(mock_db, diet_log_repo=diet_repo)
-    admin = TokenUser(user_id=9, user_uuid="u", role_name=RoleName.ADMIN, active_modules=[])
+    admin = TokenUser(user_id=9, user_uuid="u", jti="test-jti", role_name=RoleName.ADMIN, active_modules=[])
 
     await svc.update_log(1, admin, DietLogUpdate.model_validate({"serving_count": 1.5}))
     mock_db.commit.assert_awaited_once()
@@ -466,7 +466,7 @@ async def test_delete_log_given_missing_will_raise_not_found(mock_db: AsyncMock)
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_by_id = AsyncMock(return_value=None)
     svc = _svc(mock_db, diet_log_repo=diet_repo)
-    user = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.USER, active_modules=[])
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
 
     with pytest.raises(NotFoundError, match="找不到該飲食紀錄"):
         await svc.delete_log(99, user)
@@ -480,7 +480,7 @@ async def test_delete_log_given_other_user_non_admin_will_raise_access_denied(mo
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_by_id = AsyncMock(return_value=log)
     svc = _svc(mock_db, diet_log_repo=diet_repo)
-    user = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.USER, active_modules=[])
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
 
     with pytest.raises(AccessDeniedError, match="無權刪除"):
         await svc.delete_log(1, user)
@@ -495,7 +495,7 @@ async def test_delete_log_given_owner_will_delete_and_commit(mock_db: AsyncMock)
     diet_repo.get_by_id = AsyncMock(return_value=log)
     diet_repo.delete = AsyncMock(return_value=None)
     svc = _svc(mock_db, diet_log_repo=diet_repo)
-    user = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.USER, active_modules=[])
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
 
     ok = await svc.delete_log(1, user)
 
@@ -512,7 +512,7 @@ async def test_delete_log_given_admin_may_delete_others_record(mock_db: AsyncMoc
     diet_repo.get_by_id = AsyncMock(return_value=log)
     diet_repo.delete = AsyncMock(return_value=None)
     svc = _svc(mock_db, diet_log_repo=diet_repo)
-    admin = TokenUser(user_id=9, user_uuid="u", role_name=RoleName.ADMIN, active_modules=[])
+    admin = TokenUser(user_id=9, user_uuid="u", jti="test-jti", role_name=RoleName.ADMIN, active_modules=[])
 
     ok = await svc.delete_log(1, admin)
 

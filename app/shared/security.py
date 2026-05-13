@@ -14,6 +14,7 @@ class TokenUser(BaseModel):
 
     user_id: int
     user_uuid: str
+    jti: str
     role_name: str
     active_modules: list[str] = []
 

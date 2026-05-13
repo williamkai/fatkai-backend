@@ -6,6 +6,7 @@ from fastapi import Depends
 from app.features.auth.services import (
     AuthService,
     EmailVerificationService,
+    GoogleOAuthService,
     ResendEmailSender,
     TokenService,
 )
@@ -44,6 +45,7 @@ __all__ = [
     "UserServiceDep",
     "AdminServiceDep",
     "EmailVerificationServiceDep",
+    "GoogleOAuthServiceDep",
     # 飲食紀錄
     "FoodItemServiceDep",
     "DietLogServiceDep",
@@ -104,12 +106,13 @@ def get_user_service(  # noqa
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 
 
-def get_admin_service(
+def get_admin_service(  # noqa: PLR0913
     session: DBSessionDep,
     system_module_repo: SystemModuleRepoDep,
     user_module_access_repo: UserModuleAccessRepoDep,
     user_repo: UserRepoDep,
     role_repo: RoleRepoDep,
+    redis: RedisDep,
 ) -> AdminService:
     return AdminService(
         session=session,
@@ -117,16 +120,19 @@ def get_admin_service(
         user_module_access_repo=user_module_access_repo,
         user_repo=user_repo,
         role_repo=role_repo,
+        redis=redis,
     )
 
 
 AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]
 
 
-def get_email_verification_service(
+def get_email_verification_service(  # noqa: PLR0913
     session: DBSessionDep,
     user_repo: UserRepoDep,
     role_repo: RoleRepoDep,
+    system_module_repo: SystemModuleRepoDep,
+    user_module_access_repo: UserModuleAccessRepoDep,
     redis: RedisDep,
     email_sender: EmailSenderDep,
 ) -> EmailVerificationService:
@@ -134,6 +140,8 @@ def get_email_verification_service(
         session=session,
         user_repo=user_repo,
         role_repo=role_repo,
+        system_module_repo=system_module_repo,
+        user_module_access_repo=user_module_access_repo,
         redis=redis,
         email_sender=email_sender,
     )
@@ -141,6 +149,12 @@ def get_email_verification_service(
 
 EmailVerificationServiceDep = Annotated[EmailVerificationService, Depends(get_email_verification_service)]
 
+
+def get_google_oauth_service(redis: RedisDep) -> GoogleOAuthService:
+    return GoogleOAuthService(redis=redis)
+
+
+GoogleOAuthServiceDep = Annotated[GoogleOAuthService, Depends(get_google_oauth_service)]
 
 # ==========================================
 #  飲食紀錄 (Diet & Food)

@@ -1,5 +1,6 @@
 import asyncio
 import random
+import uuid
 from datetime import UTC, date, datetime, timedelta
 
 from loguru import logger
@@ -23,10 +24,16 @@ from app.shared.constants import RoleName
 
 
 async def get_admin_user_id(session: AsyncSession) -> int:
-    """取得系統預設的 Admin 帳號 ID"""
-    stmt = select(User).join(UserRole).where(UserRole.name == RoleName.ADMIN)
+    """取得 Admin 帳號 ID（多位時取 id 最小者，利於開發種子穩定）"""
+    stmt = (
+        select(User)
+        .join(UserRole)
+        .where(UserRole.name == RoleName.ADMIN)
+        .order_by(User.id.asc())
+        .limit(1)
+    )
     result = await session.execute(stmt)
-    admin_user = result.scalar_one_or_none()
+    admin_user = result.scalars().first()
     if not admin_user:
         raise RuntimeError("❌ 找不到 Admin 帳號，請先確認已執行過 app.core.bootstrap 的系統初始化。")
     logger.info(f"✅ 找到 Admin 帳號 (ID: {admin_user.id}, Email: {admin_user.email})")
@@ -144,7 +151,12 @@ async def seed_dummy_data(session: AsyncSession, user_id: int) -> None:  # noqa:
 
         new_metrics.append(
             BodyMetricLog(
-                user_id=user_id, record_date=record_date, weight=weight, body_fat=body_fat, activity_level="moderate"
+                user_id=user_id,
+                record_date=record_date,
+                weight=weight,
+                body_fat=body_fat,
+                activity_level="moderate",
+                client_uuid=str(uuid.uuid4()),
             )
         )
     if new_metrics:
@@ -180,6 +192,7 @@ async def seed_dummy_data(session: AsyncSession, user_id: int) -> None:  # noqa:
                     logged_fat=round(food.fat * serving_count, 1),
                     logged_carbs=round(food.carbohydrates * serving_count, 1),
                     logged_sodium=0.0,
+                    client_uuid=str(uuid.uuid4()),
                 )
             )
     session.add_all(diet_logs)
@@ -202,6 +215,7 @@ async def seed_dummy_data(session: AsyncSession, user_id: int) -> None:  # noqa:
             start_time=start_time,
             end_time=end_time,
             note="開發環境自動產生",
+            client_uuid=str(uuid.uuid4()),
         )
         sessions.append(session_obj)
 
@@ -224,6 +238,7 @@ async def seed_dummy_data(session: AsyncSession, user_id: int) -> None:  # noqa:
                         reps=random.randint(8, 12),  # noqa: S311
                         rpe=8.0,
                         rest_seconds=90,
+                        client_uuid=str(uuid.uuid4()),
                     )
                 )
                 set_order += 1

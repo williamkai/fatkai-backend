@@ -5,7 +5,6 @@ from app.api.dependencies import CurrentUser, DietLogServiceDep, GetDailyDashboa
 from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import diet_log_doc
 from app.features.nutrition.schemas.diet_log_schema import (
-    DailyDietDashboard,
     DailySummary,
     DietLogBatchCreate,
     DietLogCreate,
@@ -15,6 +14,7 @@ from app.features.nutrition.schemas.diet_log_schema import (
     DietLogSummaryParams,
     DietLogUpdate,
 )
+from app.use_cases.dashboard.schemas import DailyDietDashboard
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.shared.constants import ModuleCode
 

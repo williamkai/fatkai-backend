@@ -1,6 +1,6 @@
 [project]
 name = "fastapi-clean-async"
-version = "0.3.0"
+version = "0.5.0"
 description = "FastAPI 專案"
 # 🔥 [更新] 鎖定 Python 3.14 或更新版本
 requires-python = ">=3.14"
@@ -20,6 +20,7 @@ dependencies = [
     "resend>=2.19.0",
     "redis>=7.4.0",
     "httpx>=0.28.1",
+    "authlib>=1.7.2",
 ]
 
 # 開發工具依賴

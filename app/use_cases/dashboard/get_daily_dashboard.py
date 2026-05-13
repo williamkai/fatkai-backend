@@ -3,16 +3,16 @@ from datetime import date
 
 from app.features.health.repositories import BodyMetricLogRepository
 from app.features.nutrition.repositories import DietLogRepository
-from app.features.nutrition.schemas.diet_log_schema import (
+from app.features.nutrition.schemas.diet_log_schema import DietLogRead
+from app.features.user.repositories import UserRepository
+from app.shared.constants import MealType
+from app.use_cases.dashboard.schemas import (
     DailyDietDashboard,
-    DietLogRead,
     MacroDetail,
     MacroRatio,
     MealGroupSummary,
     TdeeComparison,
 )
-from app.features.user.repositories import UserRepository
-from app.shared.constants import MealType
 
 
 class GetDailyDashboardUseCase:

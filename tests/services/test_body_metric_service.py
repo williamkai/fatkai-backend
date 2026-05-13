@@ -62,7 +62,7 @@ def _fake_user_with_profile(
 
 def _token_user(user_id: int = 1, is_admin: bool = False) -> TokenUser:
     role = RoleName.ADMIN if is_admin else RoleName.USER
-    return TokenUser(user_id=user_id, user_uuid="u", role_name=role, active_modules=[])
+    return TokenUser(user_id=user_id, user_uuid="u", jti="test-jti", role_name=role, active_modules=[])
 
 
 @pytest.mark.unit
@@ -356,7 +356,7 @@ async def test_delete_log_given_missing_will_raise_not_found(mock_db: AsyncMock)
     repo.get_by_id = AsyncMock(return_value=None)
 
     svc = BodyMetricService(mock_db, repo)
-    user = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.USER, active_modules=[])
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
     with pytest.raises(NotFoundError, match="找不到該紀錄"):
         await svc.delete_log(99, user)
 
@@ -371,7 +371,7 @@ async def test_delete_log_given_other_user_non_admin_will_raise_access_denied(mo
     repo.get_by_id = AsyncMock(return_value=log)
 
     svc = BodyMetricService(mock_db, repo)
-    user = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.USER, active_modules=[])
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
     with pytest.raises(AccessDeniedError, match="無權刪除"):
         await svc.delete_log(1, user)
 
@@ -387,7 +387,7 @@ async def test_delete_log_given_admin_may_delete_others_record(mock_db: AsyncMoc
     repo.delete = AsyncMock(return_value=None)
 
     svc = BodyMetricService(mock_db, repo)
-    admin = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.ADMIN, active_modules=[])
+    admin = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.ADMIN, active_modules=[])
     ok = await svc.delete_log(1, admin)
 
     assert ok is True
@@ -405,7 +405,7 @@ async def test_delete_log_given_owner_will_delete_and_commit(mock_db: AsyncMock)
     repo.delete = AsyncMock(return_value=None)
 
     svc = BodyMetricService(mock_db, repo)
-    user = TokenUser(user_id=1, user_uuid="u", role_name=RoleName.USER, active_modules=[])
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
     ok = await svc.delete_log(1, user)
 
     assert ok is True

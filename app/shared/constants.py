@@ -8,6 +8,7 @@
 """
 
 from enum import StrEnum
+from typing import TypedDict
 
 # ──────────────────────────────────────────────
 #  使用者與帳號
@@ -64,6 +65,35 @@ class ModuleCode(StrEnum):
     WORKOUT_LOG = "WORKOUT_LOG"
     FILES = "FILES"
     NOTE = "NOTE"
+
+
+class ModuleMeta(TypedDict):
+    """模組中繼資料（供 bootstrap 初始化 system_modules 使用）"""
+
+    name: str
+    description: str
+
+
+MODULE_CATALOG: dict[ModuleCode, ModuleMeta] = {
+    ModuleCode.EXERCISE_LIB: {"name": "運動動作庫", "description": "管理與查詢運動動作資料"},
+    ModuleCode.FOOD_LIB: {"name": "食物資料庫", "description": "管理與查詢食物營養資料"},
+    ModuleCode.BODY_METRIC: {"name": "體態紀錄", "description": "記錄體重、BMI 等體態數據"},
+    ModuleCode.DIET_LOG: {"name": "飲食紀錄", "description": "追蹤每日飲食與熱量攝取"},
+    ModuleCode.WORKOUT_LOG: {"name": "訓練日誌", "description": "記錄健身訓練組數與重量"},
+    ModuleCode.FILES: {"name": "檔案管理", "description": "上傳與管理個人檔案"},
+    ModuleCode.NOTE: {"name": "個人筆記", "description": "建立與管理個人筆記"},
+}
+
+DEFAULT_ACTIVE_MODULES: frozenset[ModuleCode] = frozenset(
+    {
+        ModuleCode.EXERCISE_LIB,
+        ModuleCode.FOOD_LIB,
+        ModuleCode.BODY_METRIC,
+        ModuleCode.DIET_LOG,
+        ModuleCode.WORKOUT_LOG,
+    }
+)
+"""新使用者建立後自動授予 ACTIVE 的模組清單，調整預設開通範圍只需改這裡。"""
 
 
 # ──────────────────────────────────────────────

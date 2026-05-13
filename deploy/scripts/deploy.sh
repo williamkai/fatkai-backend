@@ -32,23 +32,26 @@ trap 'handle_error' ERR
     echo "${GHCR_PAT}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
 
     echo "⬇️ 拉取最新 API 映像..."
-    # 新增 --env-file .env
     docker compose --env-file .env -f "$COMPOSE_FILE" pull backend
 
     echo "🚀 重啟所有服務..."
-    # 新增 --env-file .env
     docker compose --env-file .env -f "$COMPOSE_FILE" up -d --remove-orphans
 
     echo "🔄 重啟 Nginx 以更新 DNS 解析..."
     docker compose --env-file .env -f "$COMPOSE_FILE" restart nginx
 
-    echo "⏳ 等待服務就緒（健康檢查 30 秒緩衝）..."
-    sleep 30
+    echo "⏳ 等待資料庫就緒..."
+    sleep 10
 
     echo "🛠️ 執行 Alembic 資料庫 Migration..."
-    # 新增 --env-file .env
     docker compose --env-file .env -f "$COMPOSE_FILE" exec -T backend \
         alembic -c deploy/alembic.ini upgrade head
+
+    echo "🔄 Migration 完成，重啟 Backend 使 Bootstrap 生效..."
+    docker compose --env-file .env -f "$COMPOSE_FILE" restart backend
+
+    echo "⏳ 等待服務就緒..."
+    sleep 15
 
     echo "🧹 清理過期映像..."
     docker image prune -f

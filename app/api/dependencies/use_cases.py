@@ -2,22 +2,30 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from app.use_cases import GetDailyDashboardUseCase, GetWorkoutDashboardUseCase, GetWorkoutFilterMetadataUseCase
+from app.features.auth.use_cases import SocialLoginUseCase
+from app.features.fitness.use_cases import GetWorkoutDashboardUseCase, GetWorkoutFilterMetadataUseCase
+from app.use_cases import GetDailyDashboardUseCase
 from app.use_cases.health import BodyMetricUseCase
 
+from .core import DBSessionDep
 from .repos import (
     BodyMetricRepoDep,
     DietLogRepoDep,
+    RoleRepoDep,
+    SystemModuleRepoDep,
+    UserModuleAccessRepoDep,
     UserRepoDep,
+    UserSocialAccountRepoDep,
     WorkoutSessionRepoDep,
 )
-from .services import BodyMetricServiceDep
+from .services import AuthServiceDep, BodyMetricServiceDep, GoogleOAuthServiceDep
 
 __all__ = [
     "GetDailyDashboardUseCaseDep",
     "GetWorkoutFilterMetadataUseCaseDep",
     "GetWorkoutDashboardUseCaseDep",
     "BodyMetricUseCaseDep",
+    "SocialLoginUseCaseDep",
 ]
 
 
@@ -68,3 +76,28 @@ def get_body_metric_use_case(
 
 
 BodyMetricUseCaseDep = Annotated[BodyMetricUseCase, Depends(get_body_metric_use_case)]
+
+
+def get_social_login_use_case(  # noqa
+    session: DBSessionDep,
+    user_repo: UserRepoDep,
+    role_repo: RoleRepoDep,
+    social_repo: UserSocialAccountRepoDep,
+    system_module_repo: SystemModuleRepoDep,
+    user_module_access_repo: UserModuleAccessRepoDep,
+    auth_service: AuthServiceDep,
+    google_service: GoogleOAuthServiceDep,
+) -> SocialLoginUseCase:
+    return SocialLoginUseCase(
+        session=session,
+        user_repo=user_repo,
+        role_repo=role_repo,
+        social_repo=social_repo,
+        system_module_repo=system_module_repo,
+        user_module_access_repo=user_module_access_repo,
+        auth_service=auth_service,
+        google_service=google_service,
+    )
+
+
+SocialLoginUseCaseDep = Annotated[SocialLoginUseCase, Depends(get_social_login_use_case)]

@@ -10,8 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions import AuthenticationError, BusinessError, ConflictError, DatabaseError, NotFoundError
-from app.features.user.repositories import UserRepository, UserRoleRepository
+from app.features.user.repositories import (
+    SystemModuleRepository,
+    UserModuleAccessRepository,
+    UserRepository,
+    UserRoleRepository,
+)
 from app.features.user.schemas.user_schema import UserCreate
+from app.shared.constants import DEFAULT_ACTIVE_MODULES, ModuleAccessStatus
 from app.shared.security import hash_password
 
 # Redis key 設計
@@ -30,17 +36,21 @@ class VerificationEmailSender(Protocol):
 
 
 class EmailVerificationService:
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         session: AsyncSession,
         user_repo: UserRepository,
         role_repo: UserRoleRepository,
+        system_module_repo: SystemModuleRepository,
+        user_module_access_repo: UserModuleAccessRepository,
         redis: Redis,
         email_sender: VerificationEmailSender,
     ) -> None:
         self.session = session
         self.user_repo = user_repo
         self.role_repo = role_repo
+        self.system_module_repo = system_module_repo
+        self.user_module_access_repo = user_module_access_repo
         self.redis = redis
         self.email_sender = email_sender
 
@@ -151,6 +161,18 @@ class EmailVerificationService:
             raise ConflictError(message="此使用者名稱或 Email 已被使用，請重新以其他資訊註冊") from None
         if not new_user:
             raise DatabaseError(message="建立帳號失敗")
+
+        for code in DEFAULT_ACTIVE_MODULES:
+            module = await self.system_module_repo.get_by_code(code)
+            if not module or not module.is_active:
+                continue
+            await self.user_module_access_repo.create(
+                {
+                    "user_id": new_user.id,
+                    "module_id": module.id,
+                    "status": ModuleAccessStatus.ACTIVE,
+                }
+            )
 
         await self._delete_pending(token, data["email"], data.get("username"))
         await self.session.commit()

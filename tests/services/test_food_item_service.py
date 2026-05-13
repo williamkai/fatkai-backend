@@ -63,7 +63,7 @@ def _food_row(
 
 def _token(user_id: int, *, admin: bool = False) -> TokenUser:
     role = RoleName.ADMIN if admin else RoleName.USER
-    return TokenUser(user_id=user_id, user_uuid="u", role_name=role, active_modules=[])
+    return TokenUser(user_id=user_id, user_uuid="u", jti="test-jti", role_name=role, active_modules=[])
 
 
 def _minimal_create() -> FoodCreate:
