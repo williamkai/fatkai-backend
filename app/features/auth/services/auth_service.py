@@ -44,7 +44,7 @@ class AuthService:
         payload = self.token_service.decode_access_token(token)
         user_id: int = payload["uid"]
         user_uuid: str = payload["sub"]
-        jti: str = payload["jti"]
+        jti: str = payload.get("jti", "")
 
         # 查黑名單（以 JTI 為 key，只鎖特定那張 token）
         is_blacklisted = await self.redis.exists(f"{_BLACKLIST_PREFIX}{jti}")
