@@ -139,7 +139,7 @@ GOOGLE_LOGIN_DESC = """
 1. 呼叫此 API 取得 `authorization_url` 與 `state`
 2. 將 `state` 存入 `sessionStorage`
 3. `window.location.href = authorization_url` 跳轉 Google 授權頁
-4. Google 授權完成後會 redirect 到前端 `/auth/callback?code=xxx&state=xxx`
+4. Google 授權完成後會 redirect 到前端 ` /auth/google/callback?code=xxx&state=xxx`
 5. 前端驗證 `state` 一致後，呼叫 `/auth/google/callback` 換取 JWT
 """
 

@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import uuid4
 
 import jwt
 
@@ -50,6 +51,7 @@ class TokenService:
             "sub": str(subject),
             "uid": uid,
             "type": token_type.value,
+            "jti": str(uuid4()),
         }
 
         # access token 才放權限資料

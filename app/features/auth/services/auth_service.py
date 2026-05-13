@@ -37,42 +37,52 @@ class AuthService:
 
     async def get_current_user(self, token: str) -> TokenUser:
         """
-        解析 token → 查黑名單 → 回傳輕量 TokenUser
+        解析 token → 查 JTI 黑名單 → 回傳輕量 TokenUser
         完全不查 DB
         """
         payload = self.token_service.decode_access_token(token)
         user_id: int = payload["uid"]
         user_uuid: str = payload["sub"]
+        jti: str = payload["jti"]
 
-        # 查黑名單
-        is_blacklisted = await self.redis.exists(f"{_BLACKLIST_PREFIX}{user_uuid}")
+        # 查黑名單（以 JTI 為 key，只鎖特定那張 token）
+        is_blacklisted = await self.redis.exists(f"{_BLACKLIST_PREFIX}{jti}")
         if is_blacklisted:
             raise TokenExpiredError(message="權限已變更，請重新換證")
 
         return TokenUser(
             user_id=user_id,
             user_uuid=user_uuid,
+            jti=jti,
             role_name=payload.get("role", ""),
             active_modules=payload.get("modules", []),
         )
 
-    async def logout(self, user_uuid: str) -> None:
-        """將 user_uuid 加入 Redis 黑名單，使所有現有 token 立即失效。
-        TTL 設為 refresh token 有效期，確保黑名單覆蓋整個 token 生命週期。
+    async def logout(self, access_jti: str, refresh_jti: str | None = None) -> None:
+        """將 access / refresh token 的 JTI 各自加入 Redis 黑名單。
+
+        TTL 與 token 本身的有效期一致：
+        - access_jti  → access_token_expire_minutes * 60 秒
+        - refresh_jti → refresh_token_expire_days * 86400 秒
         """
-        ttl = settings.JWT.refresh_token_expire_days * 86400
-        await self.redis.setex(f"{_BLACKLIST_PREFIX}{user_uuid}", ttl, "1")
+        access_ttl = settings.JWT.access_token_expire_minutes * 60
+        await self.redis.setex(f"{_BLACKLIST_PREFIX}{access_jti}", access_ttl, "1")
+
+        if refresh_jti:
+            refresh_ttl = settings.JWT.refresh_token_expire_days * 86400
+            await self.redis.setex(f"{_BLACKLIST_PREFIX}{refresh_jti}", refresh_ttl, "1")
 
     async def refresh_token(self, refresh_token: str) -> Token:
         """
-        換證：從 DB 重查最新權限，清除黑名單，簽發新 token。
-        若使用者已登出（黑名單中），拒絕換證。
+        換證：從 DB 重查最新權限，簽發新 token 對（新 JTI，舊黑名單不受影響）。
+        若 refresh token 的 JTI 已在黑名單（即已登出），拒絕換證。
         """
         payload = self.token_service.decode_refresh_token(refresh_token)
         user_uuid: str = payload["sub"]
+        refresh_jti: str = payload["jti"]
 
-        # 黑名單檢查：已登出的 user 不允許用 refresh token 取得新憑證
-        is_blacklisted = await self.redis.exists(f"{_BLACKLIST_PREFIX}{user_uuid}")
+        # 查 refresh token 的 JTI 黑名單
+        is_blacklisted = await self.redis.exists(f"{_BLACKLIST_PREFIX}{refresh_jti}")
         if is_blacklisted:
             raise AuthenticationError(message="已登出，請重新登入")
 
@@ -83,8 +93,6 @@ class AuthService:
 
         if not user.is_active:
             raise AuthenticationError(message="帳號已被停用")
-
-        await self.redis.delete(f"{_BLACKLIST_PREFIX}{user_uuid}")
 
         return self.build_token_for_user(user)
 

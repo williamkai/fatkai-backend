@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Request, Response
+from loguru import logger
 
 from app.api.dependencies import (
     EmailVerificationServiceDep,
@@ -117,6 +118,9 @@ async def google_callback(
     return ResponseSchema[Token](data=token_data)
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+
+
 @router.post(
     "/refresh",
     response_model=ResponseSchema[Token],
@@ -128,7 +132,7 @@ async def refresh_token(
     request: Request,
     response: Response,
     service: AuthServiceDep,
-    data: RefreshTokenInput | None = None,  # 設為可選，讓 Web 可以送空 Body
+    data: RefreshTokenInput | None = None,
 ) -> ResponseSchema[Token]:
     # 優先從 Body 抓 (Android)，沒有的話再去 Cookie 抓 (Web)
     token_str = (data.refresh_token if data and data.refresh_token else None) or request.cookies.get("refresh_token")
@@ -148,12 +152,24 @@ async def refresh_token(
     "/logout",
     response_model=ResponseSchema[dict[str, str]],
     summary="使用者登出",
-    description="清除前端的 Access Token 與 Refresh Token Cookie，並將 token 加入黑名單使其立即失效",
+    description="清除前端的 Access Token 與 Refresh Token Cookie，並將 token 的 JTI 加入黑名單使其立即失效",
 )
 async def logout(
-    response: Response, service: AuthServiceDep, current_user: CurrentUser
+    request: Request,
+    response: Response,
+    service: AuthServiceDep,
+    current_user: CurrentUser,
 ) -> ResponseSchema[dict[str, str]]:
-    await service.logout(current_user.user_uuid)
+    refresh_token_str = request.cookies.get("refresh_token")
+    refresh_jti: str | None = None
+    if refresh_token_str:
+        try:
+            refresh_payload = service.token_service.decode_refresh_token(refresh_token_str)
+            refresh_jti = refresh_payload.get("jti")
+        except Exception as exc:
+            logger.debug(f"logout：refresh token 解碼失敗，略過 refresh JTI 黑名單: {exc}")
+
+    await service.logout(access_jti=current_user.jti, refresh_jti=refresh_jti)
     response.delete_cookie("access_token", httponly=True, samesite="lax")
     response.delete_cookie("refresh_token", httponly=True, samesite="lax")
     return ResponseSchema[dict[str, str]](data={"message": "已成功登出並清除 Cookie"})
