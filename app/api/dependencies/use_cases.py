@@ -3,7 +3,8 @@ from typing import Annotated
 from fastapi import Depends
 
 from app.features.auth.use_cases import SocialLoginUseCase
-from app.use_cases import GetDailyDashboardUseCase, GetWorkoutDashboardUseCase, GetWorkoutFilterMetadataUseCase
+from app.features.fitness.use_cases import GetWorkoutDashboardUseCase, GetWorkoutFilterMetadataUseCase
+from app.use_cases import GetDailyDashboardUseCase
 from app.use_cases.health import BodyMetricUseCase
 
 from .core import DBSessionDep
