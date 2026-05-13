@@ -12,6 +12,8 @@ from .repos import (
     BodyMetricRepoDep,
     DietLogRepoDep,
     RoleRepoDep,
+    SystemModuleRepoDep,
+    UserModuleAccessRepoDep,
     UserRepoDep,
     UserSocialAccountRepoDep,
     WorkoutSessionRepoDep,
@@ -81,6 +83,8 @@ def get_social_login_use_case(  # noqa
     user_repo: UserRepoDep,
     role_repo: RoleRepoDep,
     social_repo: UserSocialAccountRepoDep,
+    system_module_repo: SystemModuleRepoDep,
+    user_module_access_repo: UserModuleAccessRepoDep,
     auth_service: AuthServiceDep,
     google_service: GoogleOAuthServiceDep,
 ) -> SocialLoginUseCase:
@@ -89,6 +93,8 @@ def get_social_login_use_case(  # noqa
         user_repo=user_repo,
         role_repo=role_repo,
         social_repo=social_repo,
+        system_module_repo=system_module_repo,
+        user_module_access_repo=user_module_access_repo,
         auth_service=auth_service,
         google_service=google_service,
     )

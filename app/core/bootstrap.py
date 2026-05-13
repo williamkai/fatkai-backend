@@ -6,9 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import exceptions as exc
 from app.core.config import settings
 from app.database.postgres import transactional
+from app.features.user.repositories.system_module_repo import SystemModuleRepository
 from app.features.user.repositories.user_repo import UserRepository
 from app.features.user.repositories.user_role_repo import UserRoleRepository
-from app.shared.constants import Permission, RoleName
+from app.shared.constants import MODULE_CATALOG, ModuleCode, Permission, RoleName
 from app.shared.security import hash_password
 
 INITIAL_ROLES: list[dict[str, Any]] = [
@@ -33,12 +34,30 @@ async def init_system_data(session: AsyncSession) -> None:
     try:
         async with transactional(session):
             await _init_roles(session)
+            await _init_system_modules(session)
             await _init_superuser(session)
             await _init_test_user(session)  # 新增測試使用者初始化
         logger.info("✅ System Bootstrap completed successfully.")
     except Exception as e:
         logger.critical(f"❌ Bootstrap Failed (Rollbacked): {e}")
         raise exc.DatabaseError(message=f"系統初始化失敗，程序中斷: {str(e)}") from e
+
+
+async def _init_system_modules(session: AsyncSession) -> None:
+    repo = SystemModuleRepository(session)
+    for code in ModuleCode:
+        if await repo.get_by_code(code):
+            continue
+        meta = MODULE_CATALOG.get(code, {"name": code.value, "description": ""})
+        logger.info(f"   ↳ Buffering SystemModule: {code}")
+        await repo.create(
+            {
+                "code": code,
+                "name": meta["name"],
+                "description": meta["description"],
+                "is_active": True,
+            }
+        )
 
 
 async def _init_roles(session: AsyncSession) -> None:

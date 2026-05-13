@@ -43,6 +43,7 @@ class UserRepository(BaseRepository[User]):
                 selectinload(self.model.module_access).joinedload(UserModuleAccess.module),
             )
             .where(self.model.id == user_id)
+            .execution_options(populate_existing=True)
         )
 
         result = await self.db.execute(stmt)

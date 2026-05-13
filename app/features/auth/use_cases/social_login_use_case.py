@@ -23,7 +23,14 @@ from app.core.exceptions import DatabaseError, ExternalServiceError, RoleMissing
 from app.features.auth.schemas.auth_schema import Token
 from app.features.auth.services import AuthService, GoogleOAuthService
 from app.features.user.models import User, UserProfile
-from app.features.user.repositories import UserRepository, UserRoleRepository, UserSocialAccountRepository
+from app.features.user.repositories import (
+    SystemModuleRepository,
+    UserModuleAccessRepository,
+    UserRepository,
+    UserRoleRepository,
+    UserSocialAccountRepository,
+)
+from app.shared.constants import DEFAULT_ACTIVE_MODULES, ModuleAccessStatus
 from app.shared.types import OAuthUserInfo
 
 
@@ -34,6 +41,8 @@ class SocialLoginUseCase:
         user_repo: UserRepository,
         role_repo: UserRoleRepository,
         social_repo: UserSocialAccountRepository,
+        system_module_repo: SystemModuleRepository,
+        user_module_access_repo: UserModuleAccessRepository,
         auth_service: AuthService,
         google_service: GoogleOAuthService,
     ) -> None:
@@ -41,6 +50,8 @@ class SocialLoginUseCase:
         self.user_repo = user_repo
         self.role_repo = role_repo
         self.social_repo = social_repo
+        self.system_module_repo = system_module_repo
+        self.user_module_access_repo = user_module_access_repo
         self.auth_service = auth_service
         self.google_service = google_service
 
@@ -102,6 +113,18 @@ class SocialLoginUseCase:
         )
         if not new_user:
             raise DatabaseError(message="建立帳號失敗")
+
+        for code in DEFAULT_ACTIVE_MODULES:
+            module = await self.system_module_repo.get_by_code(code)
+            if not module or not module.is_active:
+                continue
+            await self.user_module_access_repo.create(
+                {
+                    "user_id": new_user.id,
+                    "module_id": module.id,
+                    "status": ModuleAccessStatus.ACTIVE,
+                }
+            )
 
         # 建立 social_account 綁定
         await self.social_repo.create_social_account(

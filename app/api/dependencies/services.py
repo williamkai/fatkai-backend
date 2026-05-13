@@ -127,10 +127,12 @@ def get_admin_service(  # noqa: PLR0913
 AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]
 
 
-def get_email_verification_service(
+def get_email_verification_service(  # noqa: PLR0913
     session: DBSessionDep,
     user_repo: UserRepoDep,
     role_repo: RoleRepoDep,
+    system_module_repo: SystemModuleRepoDep,
+    user_module_access_repo: UserModuleAccessRepoDep,
     redis: RedisDep,
     email_sender: EmailSenderDep,
 ) -> EmailVerificationService:
@@ -138,6 +140,8 @@ def get_email_verification_service(
         session=session,
         user_repo=user_repo,
         role_repo=role_repo,
+        system_module_repo=system_module_repo,
+        user_module_access_repo=user_module_access_repo,
         redis=redis,
         email_sender=email_sender,
     )
