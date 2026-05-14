@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions import AuthenticationError, BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.features.user.models import UserProfile
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
@@ -159,6 +160,7 @@ class EmailVerificationService:
         except IntegrityError:
             # 終極安全網：兩個 verify 同一瞬間都通過 DB 檢查時，由 DB unique constraint 兜底
             raise ConflictError(message="此使用者名稱或 Email 已被使用，請重新以其他資訊註冊") from None
+
         if not new_user:
             raise DatabaseError(message="建立帳號失敗")
 
@@ -173,6 +175,9 @@ class EmailVerificationService:
                     "status": ModuleAccessStatus.ACTIVE,
                 }
             )
+
+        profile = UserProfile(user_id=new_user.id)
+        self.session.add(profile)
 
         await self._delete_pending(token, data["email"], data.get("username"))
         await self.session.commit()

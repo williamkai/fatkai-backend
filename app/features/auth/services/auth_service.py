@@ -111,6 +111,7 @@ class AuthService:
         user_info = UserInfo(
             username=user.username,
             nickname=user.nickname,
+            gender=user.gender,
             role_name=user.role_name,
             active_modules=user.active_modules,
         )

@@ -39,6 +39,7 @@ class UserInfo(AutoSchema):
 
     username: str | None = None
     nickname: str | None = None
+    gender: str | None = None
     role_name: RoleName
     active_modules: list[str] = []
 
