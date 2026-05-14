@@ -60,6 +60,16 @@ class User(Base, TimestampMixin):
         return self.profile.nickname if self.profile else None
 
     @property
+    def gender(self) -> str | None:
+        """從 profile 關聯取得性別，供 Pydantic schema (UserInfo) 直接序列化使用。"""
+        return self.profile.gender if self.profile else None
+
+    @property
+    def purpose(self) -> str | None:
+        """從 profile 關聯取得申請用途，供 Pydantic schema (UserInfo) 直接序列化使用。"""
+        return self.profile.purpose if self.profile else None
+
+    @property
     def role_name(self) -> RoleName:
         return RoleName(self.role.name) if self.role else RoleName.USER
 
