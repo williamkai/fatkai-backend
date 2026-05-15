@@ -6,6 +6,8 @@ from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import diet_log_doc
 from app.features.nutrition.schemas.diet_log_schema import (
     DailySummary,
+    DietLogAnalyticsParams,
+    DietLogAnalyticsResponse,
     DietLogBatchCreate,
     DietLogCreate,
     DietLogDashboardParams,
@@ -14,9 +16,9 @@ from app.features.nutrition.schemas.diet_log_schema import (
     DietLogSummaryParams,
     DietLogUpdate,
 )
-from app.use_cases.dashboard.schemas import DailyDietDashboard
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.shared.constants import ModuleCode
+from app.use_cases.dashboard.schemas import DailyDietDashboard
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.DIET_LOG))])
 
@@ -83,6 +85,22 @@ async def create_logs_batch(
 ) -> ResponseSchema[list[DietLogRead]]:
     new_logs = await service.create_logs_batch(user_id=current_user.user_id, obj_in=data.items)
     return ResponseSchema[list[DietLogRead]](data=new_logs)
+
+
+@router.get(
+    "/analytics",
+    response_model=ResponseSchema[DietLogAnalyticsResponse],
+    summary=diet_log_doc.ANALYTICS_SUMMARY,
+    description=diet_log_doc.ANALYTICS_DESC,
+    responses=diet_log_doc.ANALYTICS_RESPONSES,
+)
+async def get_diet_log_analytics(
+    service: DietLogServiceDep,
+    current_user: CurrentUser,
+    params: DietLogAnalyticsParams = Depends(),
+) -> ResponseSchema[DietLogAnalyticsResponse]:
+    result = await service.get_diet_log_analytics(user_id=current_user.user_id, params=params)
+    return ResponseSchema[DietLogAnalyticsResponse](data=result)
 
 
 @router.patch(

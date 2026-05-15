@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from uuid import uuid4
 
-from pydantic import Field, computed_field
+from pydantic import Field, computed_field, model_validator
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import MealType
@@ -91,7 +91,10 @@ class DailySummary(AutoSchema):
     total_fat: float = Field(..., description="總脂肪 (g)")
     total_carbohydrates: float = Field(..., description="總碳水 (g)")
     total_sodium: float = Field(..., description="總鈉 (mg)")
-    record_count: int = Field(..., description="紀錄筆數")
+    record_count: int = Field(
+        ...,
+        description="該曆日 diet_logs 列數；批次／多食材會放大，不適合作為紀錄品質指標",
+    )
 
 
 class DietLogUpdate(AutoSchema):
@@ -100,3 +103,101 @@ class DietLogUpdate(AutoSchema):
     serving_count: float | None = Field(None, gt=0, description="新的攝取份數")
     meal_type: MealType | None = Field(None, description="新的餐別")
     record_at: datetime | None = Field(None, description="新的用餐時間")
+
+
+class DietLogAnalyticsParams(AutoSchema):
+    """[查詢參數] 飲食分析區間（曆日，台北語意與紀錄彙總一致）"""
+
+    start_date: date = Field(..., title="起始日期", description="YYYY-MM-DD（含）")
+    end_date: date = Field(..., title="結束日期", description="YYYY-MM-DD（含）")
+
+    @model_validator(mode="after")
+    def validate_date_range(self) -> DietLogAnalyticsParams:
+        if self.end_date < self.start_date:
+            raise ValueError("end_date 不可早於 start_date")
+        # 曆日數（含首尾）
+        span_days = (self.end_date - self.start_date).days + 1
+        if span_days > 365:
+            raise ValueError("查詢區間不可超過 365 個曆日")
+        return self
+
+
+class DietLogAnalyticsDailyRow(AutoSchema):
+    """[分析回傳] 單一曆日營養加總（不含紀錄筆數）。"""
+
+    target_date: date = Field(..., description="紀錄曆日（台北時區）")
+    total_calories: float = Field(..., description="該曆日總熱量 (kcal)")
+    total_protein: float = Field(..., description="該曆日總蛋白質 (g)")
+    total_fat: float = Field(..., description="該曆日總脂肪 (g)")
+    total_carbohydrates: float = Field(..., description="該曆日總碳水 (g)")
+    total_sodium: float = Field(..., description="該曆日總鈉 (mg)")
+
+
+class DietLogAnalyticsRangeMeta(AutoSchema):
+    """[分析回傳] 查詢區間資訊（供前端標題與快取）"""
+
+    start_date: date = Field(..., description="請求的起始曆日")
+    end_date: date = Field(..., description="請求的結束曆日")
+    calendar_day_count: int = Field(..., ge=1, description="區間內曆日天數（含首尾），用於覆蓋率分母")
+    logged_day_count: int = Field(..., ge=0, description="至少有 1 筆飲食紀錄的曆日數")
+    log_coverage_ratio: float | None = Field(
+        None,
+        ge=0,
+        le=1,
+        description="logged_day_count / calendar_day_count；無曆日時為 null",
+    )
+
+
+class DietLogAnalyticsStats(AutoSchema):
+    """
+    [分析回傳] 整段查詢區間的習慣面彙總。
+    平均類分母一律為「查詢區間內、有紀錄的曆日數」；無紀錄日時各平均為 null。
+    """
+
+    avg_calories_per_logged_day: float | None = Field(
+        default=None, description="整段區間：有紀錄日的平均熱量 (kcal/天)"
+    )
+    avg_protein_per_logged_day: float | None = Field(default=None, description="有紀錄日的平均蛋白質 (g/天)")
+    avg_fat_per_logged_day: float | None = Field(default=None, description="有紀錄日的平均脂肪 (g/天)")
+    avg_carbohydrates_per_logged_day: float | None = Field(default=None, description="有紀錄日的平均碳水 (g/天)")
+    avg_sodium_per_logged_day: float | None = Field(default=None, description="有紀錄日的平均鈉 (mg/天)")
+
+
+class DietLogAnalyticsMonthBucket(AutoSchema):
+    """[分析回傳] 依曆月彙總：以覆蓋率與「有紀錄日平均」做跨月比較。"""
+
+    year: int = Field(..., ge=1900, description="曆年")
+    month: int = Field(..., ge=1, le=12, description="曆月")
+    calendar_day_count: int = Field(
+        ..., ge=1, le=31, description="該曆月在查詢區間內的曆日數（含首尾；邊界月可能 < 當月天數）"
+    )
+    logged_day_count: int = Field(..., ge=0, description="該月至少有 1 筆紀錄的曆日數")
+    log_coverage_ratio: float | None = Field(
+        None,
+        ge=0,
+        le=1,
+        description="logged_day_count / calendar_day_count；無曆日時為 null",
+    )
+
+    avg_calories_per_logged_day: float | None = Field(
+        None, description="該月：有紀錄日的平均熱量 (kcal/天)；該月無紀錄日時為 null"
+    )
+    avg_protein_per_logged_day: float | None = Field(None, description="該月：有紀錄日的平均蛋白質 (g/天)")
+    avg_fat_per_logged_day: float | None = Field(None, description="該月：有紀錄日的平均脂肪 (g/天)")
+    avg_carbohydrates_per_logged_day: float | None = Field(None, description="該月：有紀錄日的平均碳水 (g/天)")
+    avg_sodium_per_logged_day: float | None = Field(None, description="該月：有紀錄日的平均鈉 (mg/天)")
+
+
+class DietLogAnalyticsResponse(AutoSchema):
+    """[分析回傳] 飲食分析一覽（單次請求、不分頁）"""
+
+    meta: DietLogAnalyticsRangeMeta
+    daily: list[DietLogAnalyticsDailyRow] = Field(
+        default_factory=list,
+        description="每日一列，僅含「該曆日至少 1 筆紀錄」者；依 target_date 新→舊（與 repo order_by 一致）",
+    )
+    stats: DietLogAnalyticsStats
+    by_month: list[DietLogAnalyticsMonthBucket] = Field(
+        default_factory=list,
+        description="僅包含有紀錄的曆月，依 (year, month) 排序；圖表若要連續月份可前端補 0",
+    )

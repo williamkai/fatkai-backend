@@ -1,4 +1,6 @@
-from datetime import UTC, datetime
+from calendar import monthrange
+from collections import defaultdict
+from datetime import UTC, date, datetime
 
 from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,6 +10,12 @@ from app.features.nutrition.models import DietLog, FoodItem
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
 from app.features.nutrition.schemas.diet_log_schema import (
     DailySummary,
+    DietLogAnalyticsDailyRow,
+    DietLogAnalyticsMonthBucket,
+    DietLogAnalyticsParams,
+    DietLogAnalyticsRangeMeta,
+    DietLogAnalyticsResponse,
+    DietLogAnalyticsStats,
     DietLogCreate,
     DietLogRead,
     DietLogSearchParams,
@@ -65,6 +73,17 @@ class DietLogService:
         nutrients = self._calculate_nutrients(obj_in.serving_count, target_food)
         data.update(nutrients)
         return await self.diet_log_repo.create(data)
+
+    def _calendar_days_in_month_overlap(self, range_start: date, range_end: date, year: int, month: int) -> int:
+        """查詢區間與指定曆月交集的曆日數（含首尾）。"""
+        month_first = date(year, month, 1)
+        dim = monthrange(year, month)[1]
+        month_last = date(year, month, dim)
+        overlap_start = max(range_start, month_first)
+        overlap_end = min(range_end, month_last)
+        if overlap_start > overlap_end:
+            return 0
+        return (overlap_end - overlap_start).days + 1
 
     async def create_log(self, user_id: int, obj_in: DietLogCreate) -> DietLogRead:
         diet_log = await self._prepare_log_data(user_id, obj_in)
@@ -209,3 +228,92 @@ class DietLogService:
 
         # 6. 呼叫 Repo 建立
         return await self.food_item_repo.create(food_data)
+
+    def _build_range_meta(self, start: date, end: date, logged_day_count: int) -> DietLogAnalyticsRangeMeta:
+        """根據查詢區間與實際記錄天數，組出覆蓋率 meta。"""
+        calendar_day_count = (end - start).days + 1
+        log_coverage_ratio = round(logged_day_count / calendar_day_count, 2) if calendar_day_count > 0 else None
+        return DietLogAnalyticsRangeMeta(
+            start_date=start,
+            end_date=end,
+            calendar_day_count=calendar_day_count,
+            logged_day_count=logged_day_count,
+            log_coverage_ratio=log_coverage_ratio,
+        )
+
+    def _build_stats(self, daily: list[DietLogAnalyticsDailyRow]) -> DietLogAnalyticsStats:
+        """計算區間內各營養素每記錄日平均。"""
+        n = len(daily)
+
+        def avg(field: str) -> float:
+            return round(sum(getattr(d, field) for d in daily) / n, 2)
+
+        return DietLogAnalyticsStats(
+            avg_calories_per_logged_day=avg("total_calories"),
+            avg_protein_per_logged_day=avg("total_protein"),
+            avg_fat_per_logged_day=avg("total_fat"),
+            avg_carbohydrates_per_logged_day=avg("total_carbohydrates"),
+            avg_sodium_per_logged_day=avg("total_sodium"),
+        )
+
+    def _build_by_month(
+        self, start: date, end: date, daily: list[DietLogAnalyticsDailyRow]
+    ) -> list[DietLogAnalyticsMonthBucket]:
+        """將每日資料依月份分組，計算各月的覆蓋率與營養素平均。"""
+        by_month_map: dict[tuple[int, int], list[DietLogAnalyticsDailyRow]] = defaultdict(list)
+        for d in daily:
+            by_month_map[(d.target_date.year, d.target_date.month)].append(d)
+
+        buckets: list[DietLogAnalyticsMonthBucket] = []
+        for year, month in sorted(by_month_map.keys()):
+            month_days = by_month_map[(year, month)]
+            cal_days = self._calendar_days_in_month_overlap(start, end, year, month)
+            ld = len(month_days)
+
+            def month_avg(
+                field: str,
+                _days: list[DietLogAnalyticsDailyRow] = month_days,
+                _n: int = ld,
+            ) -> float | None:
+                return round(sum(getattr(x, field) for x in _days) / _n, 2) if _n else None
+
+            buckets.append(
+                DietLogAnalyticsMonthBucket(
+                    year=year,
+                    month=month,
+                    calendar_day_count=cal_days,
+                    logged_day_count=ld,
+                    log_coverage_ratio=round(ld / cal_days, 2) if cal_days > 0 else None,
+                    avg_calories_per_logged_day=month_avg("total_calories"),
+                    avg_protein_per_logged_day=month_avg("total_protein"),
+                    avg_fat_per_logged_day=month_avg("total_fat"),
+                    avg_carbohydrates_per_logged_day=month_avg("total_carbohydrates"),
+                    avg_sodium_per_logged_day=month_avg("total_sodium"),
+                )
+            )
+        return buckets
+
+    async def get_diet_log_analytics(self, user_id: int, params: DietLogAnalyticsParams) -> DietLogAnalyticsResponse:
+        """飲食分析：區間內每日列 + 區間平均 + 依月彙總（不分頁）。"""
+        rows = await self.diet_log_repo.get_daily_summary_rows(
+            user_id=user_id, start_date=params.start_date, end_date=params.end_date
+        )
+        daily = [
+            DietLogAnalyticsDailyRow(
+                target_date=r["target_date"],
+                total_calories=float(r["total_calories"]),
+                total_protein=float(r["total_protein"]),
+                total_fat=float(r["total_fat"]),
+                total_carbohydrates=float(r["total_carbohydrates"]),
+                total_sodium=float(r["total_sodium"]),
+            )
+            for r in rows
+        ]
+        meta = self._build_range_meta(params.start_date, params.end_date, len(daily))
+
+        if not daily:
+            return DietLogAnalyticsResponse(meta=meta, daily=[], stats=DietLogAnalyticsStats(), by_month=[])
+
+        stats = self._build_stats(daily)
+        by_month = self._build_by_month(params.start_date, params.end_date, daily)
+        return DietLogAnalyticsResponse(meta=meta, daily=daily, stats=stats, by_month=by_month)

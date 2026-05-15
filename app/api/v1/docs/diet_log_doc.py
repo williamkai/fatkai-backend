@@ -164,3 +164,44 @@ DASHBOARD_DESC = """
 DASHBOARD_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
 )
+
+
+# =========================================
+# 6. 飲食分析 (Analytics)
+# =========================================
+ANALYTICS_SUMMARY = "取得飲食分析報告"
+ANALYTICS_DESC = """
+## 功能說明
+查詢指定區間內的飲食習慣分析，一次回傳每日明細、整段區間平均與月份彙總，不分頁。
+適合用於長期趨勢圖、月報表或習慣回顧。
+
+## 查詢參數
+- `start_date`（必填）：起始日，格式 `YYYY-MM-DD`（含）
+- `end_date`（必填）：結束日，格式 `YYYY-MM-DD`（含），不可早於 `start_date`
+- 查詢區間上限為 **365 個曆日**，超過將回傳 422
+
+## 回傳結構
+
+### `meta` — 區間覆蓋率摘要
+| 欄位 | 說明 |
+| :--- | :--- |
+| `calendar_day_count` | 查詢區間的總曆日數（含首尾） |
+| `logged_day_count` | 至少有 1 筆紀錄的曆日數 |
+| `log_coverage_ratio` | `logged_day_count / calendar_day_count`；無曆日時為 `null` |
+
+### `daily` — 每日明細
+每個元素代表一個有紀錄的曆日，包含當日 `total_calories`、`total_protein`、`total_fat`、
+`total_carbohydrates`、`total_sodium`。**無紀錄的日期不會出現在陣列中。**
+
+### `stats` — 整段區間平均
+以「有紀錄日」為分母計算的各營養素平均值。
+區間內完全沒有紀錄時，所有欄位均為 `null`。
+
+### `by_month` — 月份彙總
+僅包含有紀錄的曆月，每個元素結構與 `meta` 相同（含月份的覆蓋率），
+並附上該月有紀錄日的各營養素平均值。
+跨月邊界時，`calendar_day_count` 只計算落在查詢區間內的天數。
+"""
+ANALYTICS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)

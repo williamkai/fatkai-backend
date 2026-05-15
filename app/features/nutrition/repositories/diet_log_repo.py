@@ -1,9 +1,10 @@
 from datetime import date
 from typing import Any
 
-from sqlalchemy import desc, func, select
+from sqlalchemy import Numeric, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import ColumnElement
+from sqlalchemy.sql.selectable import Select
 
 from app.features.nutrition.models import DietLog
 from app.shared.base_repository import BaseRepository
@@ -18,6 +19,37 @@ class DietLogRepository(BaseRepository[DietLog]):
     def _record_tpe_calendar_date(self) -> ColumnElement:
         """飲食紀錄在台北時區的曆日（與 API target_date 語意一致）。"""
         return timestamptz_to_tpe_calendar_date(self.model.record_at)
+
+    def _sum_rounded(self, col, decimals: int = 3) -> ColumnElement:
+        return func.round(
+            func.cast(func.coalesce(func.sum(col), 0), Numeric),
+            decimals,
+        )
+
+    def _daily_summary_grouped_select(self, user_id: int, start_date: date, end_date: date) -> Select[Any]:
+        """
+        按台北曆日分組的每日加總（不含分頁）。
+        分頁版與全取版共用此 Select，避免兩份 SQL 日後不同步。
+        """
+        record_date_col = self._record_tpe_calendar_date()
+        return (
+            select(
+                record_date_col.label("target_date"),
+                self._sum_rounded(self.model.logged_calories, 1).label("total_calories"),
+                self._sum_rounded(self.model.logged_protein, 2).label("total_protein"),
+                self._sum_rounded(self.model.logged_fat, 2).label("total_fat"),
+                self._sum_rounded(self.model.logged_carbs, 2).label("total_carbohydrates"),
+                self._sum_rounded(self.model.logged_sodium, 0).label("total_sodium"),
+                func.count(self.model.id).label("record_count"),
+            )
+            .where(
+                self.model.user_id == user_id,
+                record_date_col >= start_date,
+                record_date_col <= end_date,
+            )
+            .group_by(record_date_col)
+            .order_by(desc(record_date_col))
+        )
 
     async def search_logs(  # noqa: PLR0913
         self,
@@ -54,25 +86,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         per_page: int,
     ) -> PaginationResult[dict[str, Any]]:
         """[資料庫層級加總] 按日分組統計並分頁"""
-        record_date_col = self._record_tpe_calendar_date()
-        stmt = (
-            select(
-                record_date_col.label("target_date"),
-                func.coalesce(func.sum(self.model.logged_calories), 0).label("total_calories"),
-                func.coalesce(func.sum(self.model.logged_protein), 0).label("total_protein"),
-                func.coalesce(func.sum(self.model.logged_fat), 0).label("total_fat"),
-                func.coalesce(func.sum(self.model.logged_carbs), 0).label("total_carbohydrates"),
-                func.coalesce(func.sum(self.model.logged_sodium), 0).label("total_sodium"),
-                func.count(self.model.id).label("record_count"),
-            )
-            .where(
-                self.model.user_id == user_id,
-                record_date_col >= start_date,
-                record_date_col <= end_date,
-            )
-            .group_by(record_date_col)
-            .order_by(desc(record_date_col))
-        )
+        stmt = self._daily_summary_grouped_select(user_id, start_date, end_date)
         raw_pagination = await self.get_with_pagination_query(stmt=stmt, page=page, per_page=per_page, as_mapping=True)
         return PaginationResult[dict[str, Any]](
             items=raw_pagination["items"],
@@ -94,3 +108,17 @@ class DietLogRepository(BaseRepository[DietLog]):
         )
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
+
+    async def get_daily_summary_rows(
+        self,
+        user_id: int,
+        start_date: date,
+        end_date: date,
+    ) -> list[dict[str, Any]]:
+        """
+        區間內每日聚合列（不分頁），列數 = 有紀錄的曆日數。
+        區間長度上限應由 Service / API 層保證（例如 ≤ 365 曆日）。
+        """
+        stmt = self._daily_summary_grouped_select(user_id, start_date, end_date)
+        result = await self.db.execute(stmt)
+        return [dict(row) for row in result.mappings().all()]
