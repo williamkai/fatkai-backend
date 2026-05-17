@@ -1,7 +1,9 @@
 # tests/test_exceptions_handler.py
-from fastapi import FastAPI
+from datetime import date
+
+from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 
 from app.core.exceptions.handler import register_exception_handlers
 from app.core.exceptions.types import AccessDeniedError
@@ -10,6 +12,22 @@ from app.shared.base_schema import ResponseSchema
 
 class InputModel(BaseModel):
     x: int
+
+
+class DateRangeQueryParams(BaseModel):
+    """模擬 Depends() 注入的查詢參數 + model_validator（與 DietLogAnalyticsParams 相同路徑）。"""
+
+    start_date: date = Field(...)
+    end_date: date = Field(...)
+
+    @model_validator(mode="after")
+    def validate_date_range(self) -> DateRangeQueryParams:
+        if self.end_date < self.start_date:
+            raise ValueError("end_date 不可早於 start_date")
+        span_days = (self.end_date - self.start_date).days + 1
+        if span_days > 365:
+            raise ValueError("查詢區間不可超過 365 個曆日")
+        return self
 
 
 def make_test_app() -> FastAPI:
@@ -27,6 +45,10 @@ def make_test_app() -> FastAPI:
     @app.post("/validate")
     async def validate(payload: InputModel) -> ResponseSchema[int]:
         return ResponseSchema(data=payload.x)
+
+    @app.get("/date-range")
+    async def date_range(params: DateRangeQueryParams = Depends()) -> ResponseSchema[str]:
+        return ResponseSchema(data=f"{params.start_date}:{params.end_date}")
 
     return app
 
@@ -56,6 +78,24 @@ def test_request_validation_error_returns_contract() -> None:
     assert body["result"] is False
     assert body["code"] == "VALIDATION_ERROR"
     assert "參數驗證失敗" in body["message"]
+    assert isinstance(body["data"], list)
+
+
+def test_pydantic_validation_error_from_depends_returns_contract() -> None:
+    app = make_test_app()
+    client = TestClient(app, raise_server_exceptions=False)
+
+    resp = client.get(
+        "/date-range",
+        params={"start_date": "2025-01-31", "end_date": "2026-05-15"},
+    )
+    assert resp.status_code == 422
+
+    body = resp.json()
+    assert body["result"] is False
+    assert body["code"] == "VALIDATION_ERROR"
+    assert "參數驗證失敗" in body["message"]
+    assert "查詢區間不可超過 365 個曆日" in body["message"]
     assert isinstance(body["data"], list)
 
 
