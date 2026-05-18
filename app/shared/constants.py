@@ -1,10 +1,14 @@
 """
-全域常數定義 (Enum-based)
+Canonical domain 常數（Enum 與跨模組數值）。
 
-原則：
-- 所有在多個地方出現的「有意義字串/數字」都集中在這裡
-- Model、Schema、Service 統一引用，不再有魔法字串
-- 新增選項只改這一個檔案，其他地方自動跟上
+放置原則（新增時依序判斷）：
+1. 會寫入 DB / 對應 Model 欄位 → 放此檔（StrEnum）
+2. 被 ≥2 個 feature 或 use case 共用 → 放此檔
+3. 跨層物理或業務常數（如 ACTIVITY_MULTIPLIERS）→ 放此檔
+4. 僅單一 API 的 Request/Response enum → 放 use_cases/<name>/schemas 或 feature/schemas
+5. 僅單一 use case 內部計算 → 放 use_cases/<name>/constants.py（不對外）
+
+勿將「僅供某 endpoint 顯示」的 DTO enum 放進此檔，避免表現層污染全域命名空間。
 """
 
 from enum import StrEnum
@@ -163,6 +167,12 @@ ACTIVITY_MULTIPLIERS: dict[ActivityLevel, float] = {
     ActivityLevel.ACTIVE: 1.725,
     ActivityLevel.VERY_ACTIVE: 1.9,
 }
+
+KCAL_PER_KG_FAT: float = 7700.0
+"""脂肪質量換算常數 (kcal/kg)，綜合分析理論體重用；僅供參考。"""
+
+GOAL_REACHED_TOLERANCE_KG: float = 0.5
+"""目標體重達標容許誤差 (kg)，cut/bulk/maintain 達標判斷用。"""
 
 
 # ──────────────────────────────────────────────
