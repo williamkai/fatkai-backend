@@ -53,3 +53,35 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
+
+    async def list_logs_in_range_asc(
+        self,
+        user_id: int,
+        start_date: date,
+        end_date: date,
+    ) -> list[BodyMetricLog]:
+        """區間內所有體態紀錄（升序），供綜合分析有效區間與體重摘要。"""
+        stmt = (
+            select(self.model)
+            .where(
+                self.model.user_id == user_id,
+                self.model.record_date >= start_date,
+                self.model.record_date <= end_date,
+            )
+            .order_by(self.model.record_date.asc())
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
+
+    async def list_logs_up_to_asc(self, user_id: int, end_date: date) -> list[BodyMetricLog]:
+        """end_date（含）以前所有體態紀錄（升序），供 LOCF 目標熱量。"""
+        stmt = (
+            select(self.model)
+            .where(
+                self.model.user_id == user_id,
+                self.model.record_date <= end_date,
+            )
+            .order_by(self.model.record_date.asc())
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())

@@ -2,6 +2,7 @@ from collections import defaultdict
 from datetime import date
 
 from app.features.health.repositories import BodyMetricLogRepository
+from app.features.health.utils import calorie_target_from_snapshot
 from app.features.nutrition.repositories import DietLogRepository
 from app.features.nutrition.schemas.diet_log_schema import DietLogRead
 from app.features.user.repositories import UserRepository
@@ -111,7 +112,11 @@ class GetDailyDashboardUseCase:
         macro_ratio = self._build_macro_ratio(logs)
 
         tdee_comparison = None
-        calorie_target = latest_metric.target_calories or latest_metric.tdee if latest_metric else None
+        calorie_target = (
+            calorie_target_from_snapshot(latest_metric.target_calories, latest_metric.tdee)
+            if latest_metric
+            else None
+        )
         if latest_metric and calorie_target:
             # 只有在需要 TDEE 對比時才查 UserProfile (macro ratio)
             user = await self.user_repo.get_with_profile_by_id(user_id=user_id)

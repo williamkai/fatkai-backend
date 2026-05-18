@@ -23,6 +23,7 @@ from .services import (
 from .use_cases import (
     BodyMetricUseCaseDep,
     GetDailyDashboardUseCaseDep,
+    GetEnergyBalanceInsightsUseCaseDep,
     GetWorkoutDashboardUseCaseDep,
     GetWorkoutFilterMetadataUseCaseDep,
     SocialLoginUseCaseDep,
@@ -61,6 +62,7 @@ __all__ = [
     # UseCase
     "BodyMetricUseCaseDep",
     "GetDailyDashboardUseCaseDep",
+    "GetEnergyBalanceInsightsUseCaseDep",
     "GetWorkoutFilterMetadataUseCaseDep",
     "GetWorkoutDashboardUseCaseDep",
     "SocialLoginUseCaseDep",

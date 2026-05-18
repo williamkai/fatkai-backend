@@ -1,5 +1,6 @@
 from app.shared.constants import KCAL_PER_KG_FAT
 
+from .get_energy_balance_insights import GetEnergyBalanceInsightsUseCase
 from .schemas import (
     ConsumedSource,
     EnergyBalanceInsightsParams,
@@ -18,6 +19,7 @@ from .schemas import (
 )
 
 __all__ = [
+    "GetEnergyBalanceInsightsUseCase",
     "ConsumedSource",
     "EnergyBalanceInsightsParams",
     "EnergyBalanceInsightsResponse",
