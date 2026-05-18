@@ -9,12 +9,12 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import AccessDeniedError, NotFoundError
+from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 from app.features.file.services import FileService
 from app.features.note.repositories import NoteRepository
-from app.features.note.schemas.note_schema import NoteCreate, NoteSearchParams, NoteUpdate
+from app.features.note.schemas.note_schema import NoteCreate, NotePublicSearchParams, NoteSearchParams, NoteUpdate
 from app.features.note.services import NoteService
-from app.shared.constants import ResourceType, RoleName
+from app.shared.constants import NoteVisibility, ResourceType, RoleName
 from app.shared.security import TokenUser
 from app.shared.types import PaginationResult
 
@@ -31,6 +31,7 @@ def _note_row(
     title: str = "標題",
     content: str = "內文",
     tags: list[str] | None = None,
+    visibility: str = NoteVisibility.PRIVATE.value,
     images: list | None = None,
 ) -> SimpleNamespace:
     """建立可供 NoteRead.model_validate 使用的假筆記物件。"""
@@ -40,6 +41,7 @@ def _note_row(
         title=title,
         content=content,
         tags=tags if tags is not None else [],
+        visibility=visibility,
         created_at=_dt(),
         updated_at=_dt(),
         images=images if images is not None else [],
@@ -270,6 +272,34 @@ async def test_update_note_given_title_only_will_not_touch_file_bindings(mock_db
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_update_note_given_visibility_public_will_persist(mock_db: AsyncMock) -> None:
+    """update_note：可將 visibility 更新為 public。"""
+    mock_db.commit = AsyncMock()
+    old = _note_row(id=12, user_id=1, visibility=NoteVisibility.PRIVATE.value)
+    updated = _note_row(id=12, user_id=1, visibility=NoteVisibility.PUBLIC.value)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(return_value=old)
+    note_repo.update = AsyncMock(return_value=updated)
+    svc = _svc(mock_db, note_repo)
+
+    obj_in = NoteUpdate.model_validate({"visibility": NoteVisibility.PUBLIC.value})
+    result = await svc.update_note(12, _token(1), obj_in)
+
+    note_repo.update.assert_awaited_once_with(12, {"visibility": NoteVisibility.PUBLIC.value})
+    assert result.visibility == NoteVisibility.PUBLIC.value
+
+
+@pytest.mark.unit
+def test_validate_writable_visibility_given_profile_will_raise_business_error() -> None:
+    """_validate_writable_visibility：profile 不可寫入。"""
+    mock_db = AsyncMock(spec=AsyncSession)
+    svc = _svc(mock_db, AsyncMock(spec=NoteRepository))
+    with pytest.raises(BusinessError, match="visibility 僅支援"):
+        svc._validate_writable_visibility(NoteVisibility.PROFILE.value)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_update_note_given_content_removes_image_will_unbind(mock_db: AsyncMock) -> None:
     """update_note：內文移除圖片 URL 時呼叫 unbind_resources。"""
     mock_db.commit = AsyncMock()
@@ -378,3 +408,88 @@ async def test_delete_note_given_no_urls_will_delete_without_unbind(mock_db: Asy
 
     file_svc.purge_files_by_urls.assert_not_called()
     note_repo.delete.assert_awaited_once_with(14)
+
+
+@pytest.mark.unit
+def test_author_nickname_given_profile_nickname_will_return_nickname() -> None:
+    """_author_nickname：有 profile 暱稱時回傳暱稱。"""
+    note = _note_row()
+    note.user = SimpleNamespace(nickname="公開作者", username="secret_login")
+    assert NoteService._author_nickname(note) == "公開作者"
+
+
+@pytest.mark.unit
+def test_author_nickname_given_no_nickname_will_return_none_not_username() -> None:
+    """_author_nickname：未設定暱稱時回傳 None，不使用 username。"""
+    note = _note_row()
+    note.user = SimpleNamespace(nickname=None, username="secret_login")
+    assert NoteService._author_nickname(note) is None
+
+
+@pytest.mark.unit
+def test_author_nickname_given_no_user_will_return_none() -> None:
+    """_author_nickname：無 user 關聯時回傳 None。"""
+    note = _note_row()
+    assert NoteService._author_nickname(note) is None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_public_note_by_id_given_user_nickname_will_include_author(
+    mock_db: AsyncMock,
+) -> None:
+    """get_public_note_by_id：有暱稱時 NotePublicRead 帶 author_nickname。"""
+    row = _note_row(id=32, visibility=NoteVisibility.PUBLIC.value)
+    row.user = SimpleNamespace(nickname="筆記作者")
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_public_by_id = AsyncMock(return_value=row)
+    svc = _svc(mock_db, note_repo)
+
+    result = await svc.get_public_note_by_id(32)
+
+    assert result.author_nickname == "筆記作者"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_list_public_notes_given_repo_page_will_map_to_page_data(mock_db: AsyncMock) -> None:
+    """list_public_notes：將公開筆記分頁結果轉成 PageData[NotePublicRead]。"""
+    row = _note_row(id=30, visibility=NoteVisibility.PUBLIC.value)
+    page = PaginationResult(items=[row], total=1, page=1, per_page=20, total_pages=1)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.list_public_notes = AsyncMock(return_value=page)
+    svc = _svc(mock_db, note_repo)
+
+    params = NotePublicSearchParams.model_validate({"keyword": "k", "page": 1, "per_page": 20})
+    result = await svc.list_public_notes(params)
+
+    note_repo.list_public_notes.assert_awaited_once_with(keyword="k", page=1, per_page=20)
+    assert result.items[0].id == 30
+    assert result.total == 1
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_public_note_by_id_given_not_public_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """get_public_note_by_id：非公開或不存在時拋 NotFoundError。"""
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_public_by_id = AsyncMock(return_value=None)
+    svc = _svc(mock_db, note_repo)
+
+    with pytest.raises(NotFoundError, match="找不到該筆記"):
+        await svc.get_public_note_by_id(99)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_public_note_by_id_given_public_will_return_read(mock_db: AsyncMock) -> None:
+    """get_public_note_by_id：公開筆記回傳 NotePublicRead。"""
+    row = _note_row(id=31, visibility=NoteVisibility.PUBLIC.value)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_public_by_id = AsyncMock(return_value=row)
+    svc = _svc(mock_db, note_repo)
+
+    result = await svc.get_public_note_by_id(31)
+
+    assert result.id == 31
+    assert result.title == row.title

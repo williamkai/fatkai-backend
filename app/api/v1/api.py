@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     file,
     food_item,
     note,
+    note_public,
     user,
     workout,
 )
@@ -34,6 +35,7 @@ api_router.include_router(exercise.router, prefix="/exercises", tags=["Exercises
 api_router.include_router(workout.router, prefix="/workout-logs", tags=["WorkoutLogs"])
 api_router.include_router(body_metric.router, prefix="/body-metrics", tags=["BodyMetrics"])
 api_router.include_router(note.router, prefix="/notes", tags=["Notes"])
+api_router.include_router(note_public.router, prefix="/notes/public", tags=["Notes (Public)"])
 
 # --- 工具模組 ---
 api_router.include_router(file.router, prefix="/files", tags=["Files"])

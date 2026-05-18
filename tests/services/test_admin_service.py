@@ -446,7 +446,9 @@ async def test_revoke_module_access_given_no_existing_or_revoked_will_raise_not_
     umar = AsyncMock(spec=UserModuleAccessRepository)
     umar.get_record = AsyncMock(return_value=None)
 
-    svc = _admin_service(mock_db, system_module_repo=system_module_repo, user_repo=user_repo, user_module_access_repo=umar)
+    svc = _admin_service(
+        mock_db, system_module_repo=system_module_repo, user_repo=user_repo, user_module_access_repo=umar
+    )
     with pytest.raises(NotFoundError, match="原本就沒有此模組權限"):
         await svc.revoke_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
@@ -467,7 +469,9 @@ async def test_revoke_module_access_given_active_will_revoke_and_commit(mock_db:
     umar.update = AsyncMock(return_value=None)
     umar.get_record = AsyncMock(side_effect=[existing, final_row])
 
-    svc = _admin_service(mock_db, system_module_repo=system_module_repo, user_repo=user_repo, user_module_access_repo=umar)
+    svc = _admin_service(
+        mock_db, system_module_repo=system_module_repo, user_repo=user_repo, user_module_access_repo=umar
+    )
     out = await svc.revoke_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
     mock_db.commit.assert_awaited_once()
@@ -715,7 +719,8 @@ async def test_grant_module_access_given_new_record_will_flag_reauth(
     mock_redis.setex = AsyncMock(return_value=True)
 
     svc = _admin_service(
-        mock_db, mock_redis,
+        mock_db,
+        mock_redis,
         system_module_repo=system_module_repo,
         user_repo=user_repo,
         user_module_access_repo=umar,
@@ -748,7 +753,8 @@ async def test_revoke_module_access_given_active_will_flag_reauth(
     mock_redis.setex = AsyncMock(return_value=True)
 
     svc = _admin_service(
-        mock_db, mock_redis,
+        mock_db,
+        mock_redis,
         system_module_repo=system_module_repo,
         user_repo=user_repo,
         user_module_access_repo=umar,

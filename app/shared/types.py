@@ -14,8 +14,8 @@ class PaginationResult[T]:
 
 @dataclass
 class OAuthUserInfo:
-    provider: str       # "google" / "github" / ...
-    provider_id: str    # 第三方平台的 user ID
+    provider: str  # "google" / "github" / ...
+    provider_id: str  # 第三方平台的 user ID
     email: str
     name: str
     picture: str | None
