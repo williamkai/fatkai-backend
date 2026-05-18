@@ -79,9 +79,7 @@ class NotePublicRead(AutoSchema):
     title: str = Field(..., description="筆記標題")
     content: str = Field(..., description="筆記內容")
     tags: list[str] | None = Field(None, description="標籤列表")
-    author_nickname: str | None = Field(
-        None, description="作者 profile 暱稱；未設定則為 null（公開 API 不回傳帳號）"
-    )
+    author_nickname: str | None = Field(None, description="作者 profile 暱稱；未設定則為 null（公開 API 不回傳帳號）")
     created_at: datetime = Field(..., description="建立時間")
     updated_at: datetime = Field(..., description="最後更新時間")
     images: list[NoteFileRead] = Field(default=[], description="關聯圖片資源")

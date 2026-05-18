@@ -210,6 +210,67 @@ def test_user_endpoints_require_auth_http_flow() -> None:
         asyncio.run(_drop_schema())
 
 
+def test_user_profile_target_weight_kg_patch_and_get_me_http() -> None:
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    username = f"user_target_weight_{uuid4().hex[:8]}"
+    email = f"{username}@example.com"
+    password = "password123"
+
+    try:
+        user_id = asyncio.run(
+            _seed_roles_admin_user_and_food_lib_module(
+                username=username,
+                email=email,
+                password=password,
+            )
+        )
+        assert user_id is not None
+
+        app = create_app()
+        _override_email_sender_if_needed(app)
+
+        with TestClient(app) as client:
+            token = _login(client, username=username, password=password)
+            headers = _auth_headers(token)
+
+            patch_resp = client.patch(
+                f"{settings.API_V1_STR}/users/me",
+                headers=headers,
+                json={"target_weight_kg": 72.5},
+            )
+            assert patch_resp.status_code == 200
+            patch_body = patch_resp.json()
+            assert patch_body["result"] is True
+            assert patch_body["data"]["profile"]["target_weight_kg"] == 72.5
+
+            me_resp = client.get(f"{settings.API_V1_STR}/users/me", headers=headers)
+            assert me_resp.status_code == 200
+            me_body = me_resp.json()
+            assert me_body["data"]["profile"]["target_weight_kg"] == 72.5
+
+            invalid_resp = client.patch(
+                f"{settings.API_V1_STR}/users/me",
+                headers=headers,
+                json={"target_weight_kg": 10},
+            )
+            assert invalid_resp.status_code == 422
+
+            clear_resp = client.patch(
+                f"{settings.API_V1_STR}/users/me",
+                headers=headers,
+                json={"target_weight_kg": None},
+            )
+            assert clear_resp.status_code == 200
+            assert clear_resp.json()["data"]["profile"]["target_weight_kg"] is None
+
+            me_after_clear = client.get(f"{settings.API_V1_STR}/users/me", headers=headers)
+            assert me_after_clear.json()["data"]["profile"]["target_weight_kg"] is None
+    finally:
+        asyncio.run(_drop_schema())
+
+
 def test_user_apply_food_lib_and_admin_grant_flow_http() -> None:
     if settings.MODE != "testing":
         pytest.skip("testing MODE only")

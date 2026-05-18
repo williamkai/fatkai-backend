@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Date, ForeignKey, Integer, String, Text
+from sqlalchemy import Date, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin
@@ -50,4 +50,5 @@ class UserProfile(Base, TimestampMixin):
     calorie_offset: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False, comment="熱量缺口預設值 (kcal，負=減重/正=增重)"
     )
+    target_weight_kg: Mapped[float | None] = mapped_column(Float, nullable=True, comment="目標體重 (kg)")
     user: Mapped[User] = relationship("User", back_populates="profile")
