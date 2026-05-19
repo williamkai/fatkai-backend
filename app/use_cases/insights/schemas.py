@@ -297,6 +297,13 @@ class InsightsDailyPoint(AutoSchema):
     )
 
 
+class InsightsGoalProjectionPoint(AutoSchema):
+    """目標達標圖表用：effective_end 之後的推估體重延伸點。"""
+
+    target_date: date = Field(..., description="曆日")
+    projected_weight_kg: float = Field(..., description="線性外插推估體重 (kg)，已 clamp 至目標方向")
+
+
 class InsightsGoalProgress(AutoSchema):
     """目標體重進度（profile.target_weight_kg 有值且可算體重時才有此區塊）。"""
 
@@ -340,6 +347,10 @@ class InsightsGoalProgress(AutoSchema):
     eta_date_from_energy: date | None = Field(
         None,
         description="effective_end + eta_weeks_from_energy×7 日；無 ETA 時為 null",
+    )
+    projection_extension: list[InsightsGoalProjectionPoint] = Field(
+        default_factory=list,
+        description="effective_end 之後至 ETA（上限 180 日）的推估體重點，供體重圖虛線延伸；已達標時為空",
     )
 
 

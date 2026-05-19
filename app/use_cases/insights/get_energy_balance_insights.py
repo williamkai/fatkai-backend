@@ -54,6 +54,7 @@ from app.use_cases.insights.schemas import (
     InsightsEnergySummary,
     InsightsEnergyTrack,
     InsightsGoalProgress,
+    InsightsGoalProjectionPoint,
     InsightsGoalStatus,
     InsightsMeta,
     InsightsReference,
@@ -66,6 +67,7 @@ from app.use_cases.insights.schemas import (
 )
 
 TDEE_CALIBRATION_DELTA_THRESHOLD = 200
+GOAL_PROJECTION_MAX_CALENDAR_DAYS = 180
 
 
 @dataclass(frozen=True, slots=True)
@@ -758,6 +760,97 @@ def _summarize_reference(
     )
 
 
+def _clamp_projected_toward_target(
+    goal_type: GoalType,
+    target_weight_kg: float,
+    projected_kg: float,
+) -> float:
+    """推估延伸點不得穿越目標體重（cut 不低於目標、bulk 不高於目標）。"""
+    if goal_type == GoalType.CUT:
+        return max(projected_kg, target_weight_kg)
+    if goal_type == GoalType.BULK:
+        return min(projected_kg, target_weight_kg)
+    return projected_kg
+
+
+def _goal_projection_end_date(
+    effective_end: date,
+    eta_date_from_weight: date | None,
+    eta_date_from_energy: date | None,
+) -> date | None:
+    """延伸推估的曆日上限：ETA 與 180 日 cap 中取最早且晚於 effective_end 者。"""
+    cap_end = effective_end + timedelta(days=GOAL_PROJECTION_MAX_CALENDAR_DAYS)
+    candidates: list[date] = [cap_end]
+    if eta_date_from_weight is not None:
+        candidates.append(eta_date_from_weight)
+    if eta_date_from_energy is not None:
+        candidates.append(eta_date_from_energy)
+    end_date = min(candidates)
+    if end_date <= effective_end:
+        return None
+    return end_date
+
+
+def _build_goal_projection_extension(
+    *,
+    goal_type: GoalType,
+    target_weight_kg: float,
+    goal_status: InsightsGoalStatus,
+    rate_energy_kg_per_week: float | None,
+    projected_weight_kg: float,
+    window: _EffectiveWindow,
+    eta_date_from_weight: date | None,
+    eta_date_from_energy: date | None,
+) -> list[InsightsGoalProjectionPoint]:
+    """effective_end 之後依熱量推估週變化率線性延伸，供體重圖虛線接續至達標區間。"""
+    if goal_status == InsightsGoalStatus.REACHED:
+        return []
+    if rate_energy_kg_per_week is None or rate_energy_kg_per_week == 0:
+        return []
+    effective_rate = _effective_rate_toward_goal_kg_per_week(
+        goal_type,
+        projected_weight_kg=projected_weight_kg,
+        target_weight_kg=target_weight_kg,
+        rate_kg_per_week=rate_energy_kg_per_week,
+    )
+    if effective_rate is None:
+        return []
+
+    end_date = _goal_projection_end_date(
+        window.effective_end,
+        eta_date_from_weight,
+        eta_date_from_energy,
+    )
+    if end_date is None:
+        return []
+
+    points: list[InsightsGoalProjectionPoint] = []
+    day = window.effective_end + timedelta(days=1)
+    while day <= end_date:
+        days_offset = (day - window.effective_end).days
+        raw = round(
+            projected_weight_kg + rate_energy_kg_per_week * (days_offset / 7),
+            2,
+        )
+        clamped = round(
+            _clamp_projected_toward_target(goal_type, target_weight_kg, raw),
+            2,
+        )
+        points.append(
+            InsightsGoalProjectionPoint(
+                target_date=day,
+                projected_weight_kg=clamped,
+            )
+        )
+        if goal_type == GoalType.CUT and clamped <= target_weight_kg:
+            break
+        if goal_type == GoalType.BULK and clamped >= target_weight_kg:
+            break
+        day += timedelta(days=1)
+
+    return points
+
+
 def _build_goal_progress(
     *,
     goal_type: GoalType,
@@ -812,6 +905,18 @@ def _build_goal_progress(
         weight.projected_weight_kg,
         target_weight_kg,
     )
+    eta_date_from_weight = _eta_date(window.effective_end, eta_weeks_weight)
+    eta_date_from_energy = _eta_date(window.effective_end, eta_weeks_energy)
+    projection_extension = _build_goal_projection_extension(
+        goal_type=goal_type,
+        target_weight_kg=target_weight_kg,
+        goal_status=goal_status,
+        rate_energy_kg_per_week=rate_energy,
+        projected_weight_kg=weight.projected_weight_kg,
+        window=window,
+        eta_date_from_weight=eta_date_from_weight,
+        eta_date_from_energy=eta_date_from_energy,
+    )
 
     return InsightsGoalProgress(
         goal_status=goal_status,
@@ -825,8 +930,9 @@ def _build_goal_progress(
         rate_from_energy_kg_per_week=rate_energy,
         eta_weeks_from_weight=eta_weeks_weight,
         eta_weeks_from_energy=eta_weeks_energy,
-        eta_date_from_weight=_eta_date(window.effective_end, eta_weeks_weight),
-        eta_date_from_energy=_eta_date(window.effective_end, eta_weeks_energy),
+        eta_date_from_weight=eta_date_from_weight,
+        eta_date_from_energy=eta_date_from_energy,
+        projection_extension=projection_extension,
     )
 
 

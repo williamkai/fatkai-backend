@@ -14,6 +14,8 @@ from app.use_cases.insights.get_energy_balance_insights import (
     GetEnergyBalanceInsightsUseCase,
     _apply_can_compute_energy,
     _build_daily_points,
+    _build_goal_progress,
+    _build_goal_projection_extension,
     _build_locf_series,
     _build_tdee_calibration,
     _calibration_confidence,
@@ -22,6 +24,7 @@ from app.use_cases.insights.get_energy_balance_insights import (
     _summarize_reference,
     _summarize_weight,
     _ConsumedMaps,
+    _EffectiveWindow,
     _eta_weeks,
     _iter_calendar_days,
     _resolve_effective_window,
@@ -36,6 +39,22 @@ from app.use_cases.insights.schemas import (
     InsightsVerdictCode,
     InsightsWeightSummary,
 )
+
+
+def _minimal_window(*, effective_end: date) -> _EffectiveWindow:
+    return _EffectiveWindow(
+        query_start=date(2026, 3, 1),
+        query_end=effective_end,
+        effective_start=date(2026, 3, 1),
+        effective_end=effective_end,
+        effective_calendar_days=(effective_end - date(2026, 3, 1)).days + 1,
+        body_logs_in_query=[],
+        first_body_date=date(2026, 3, 1),
+        last_body_date=effective_end,
+        days_after_last_body=0,
+        can_compare_weight=True,
+        can_compute_energy=True,
+    )
 
 
 def _body_log(
@@ -108,6 +127,76 @@ def test_daily_points_given_missing_diet_will_impute_with_average() -> None:
     assert day2.consumed_source == ConsumedSource.IMPUTED
     assert day2.consumed_kcal == 2000.0
     assert day2.balance_kcal == 0.0
+
+
+@pytest.mark.unit
+def test_goal_projection_extension_given_cut_rate_will_extend_toward_target() -> None:
+    """減脂：延伸點應朝目標體重遞減且終點不低於 target。"""
+    window = _minimal_window(effective_end=date(2026, 3, 10))
+    extension = _build_goal_projection_extension(
+        goal_type=GoalType.CUT,
+        target_weight_kg=72.0,
+        goal_status=InsightsGoalStatus.IN_PROGRESS,
+        rate_energy_kg_per_week=-0.5,
+        projected_weight_kg=73.0,
+        window=window,
+        eta_date_from_weight=date(2026, 4, 1),
+        eta_date_from_energy=date(2026, 4, 15),
+    )
+    assert len(extension) > 0
+    assert extension[0].target_date == date(2026, 3, 11)
+    assert extension[-1].projected_weight_kg >= 72.0
+    assert extension[-1].projected_weight_kg <= extension[0].projected_weight_kg
+
+
+@pytest.mark.unit
+def test_goal_projection_extension_given_reached_will_return_empty() -> None:
+    """已達標不延伸。"""
+    window = _minimal_window(effective_end=date(2026, 3, 10))
+    extension = _build_goal_projection_extension(
+        goal_type=GoalType.CUT,
+        target_weight_kg=72.0,
+        goal_status=InsightsGoalStatus.REACHED,
+        rate_energy_kg_per_week=-0.5,
+        projected_weight_kg=71.5,
+        window=window,
+        eta_date_from_weight=None,
+        eta_date_from_energy=None,
+    )
+    assert extension == []
+
+
+@pytest.mark.unit
+def test_build_goal_progress_given_two_body_logs_will_include_projection_extension() -> None:
+    """goal_progress 含延伸點；execute 路徑整合。"""
+    body = [
+        _body_log(record_date=date(2026, 3, 1), weight=75.0, tdee=2500.0, target=2100.0),
+        _body_log(record_date=date(2026, 3, 20), weight=74.0, tdee=2480.0, target=2080.0),
+    ]
+    window = _resolve_effective_window(date(2026, 3, 1), date(2026, 3, 25), body)
+    effective_days = _iter_calendar_days(window.effective_start, window.effective_end)
+    locf = _build_locf_series(body, effective_days)
+    window = _apply_can_compute_energy(window, effective_days, locf)
+    consumed_maps = _ConsumedMaps(
+        consumed_by_date={day: 2000.0 for day in effective_days},
+        avg_consumed_kcal=2000.0,
+        diet_recorded_days=len(effective_days),
+        diet_imputed_days=0,
+    )
+    daily, _ = _build_daily_points(window, locf, consumed_maps, body)
+    weight = _summarize_weight(window, daily, body)
+    assert weight is not None
+
+    progress = _build_goal_progress(
+        goal_type=GoalType.CUT,
+        target_weight_kg=72.0,
+        weight=weight,
+        window=window,
+    )
+    assert progress.goal_status == InsightsGoalStatus.IN_PROGRESS
+    if progress.rate_from_energy_kg_per_week is not None and progress.rate_from_energy_kg_per_week < 0:
+        assert len(progress.projection_extension) > 0
+        assert progress.projection_extension[-1].projected_weight_kg >= 72.0
 
 
 @pytest.mark.unit
