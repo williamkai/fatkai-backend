@@ -9,26 +9,47 @@ import pytest
 from app.features.health.repositories import BodyMetricLogRepository
 from app.features.nutrition.repositories import DietLogRepository
 from app.features.user.repositories import UserRepository
+from app.shared.constants import GoalType, KCAL_PER_KG_FAT
 from app.use_cases.insights.get_energy_balance_insights import (
     GetEnergyBalanceInsightsUseCase,
     _apply_can_compute_energy,
     _build_daily_points,
     _build_locf_series,
+    _build_tdee_calibration,
+    _calibration_confidence,
+    _summarize_measured_span,
     _ConsumedMaps,
+    _eta_weeks,
     _iter_calendar_days,
     _resolve_effective_window,
     _summarize_energy_track,
+    _summarize_weight,
     _TargetSnapshot,
 )
-from app.use_cases.insights.schemas import ConsumedSource, EnergyBalanceInsightsParams
+from app.use_cases.insights.schemas import (
+    ConsumedSource,
+    EnergyBalanceInsightsParams,
+    InsightsDailyPoint,
+    InsightsGoalStatus,
+    InsightsVerdictCode,
+    InsightsWeightSummary,
+)
 
 
-def _body_log(*, record_date: date, weight: float, tdee: float, target: float | None = None) -> SimpleNamespace:
+def _body_log(
+    *,
+    record_date: date,
+    weight: float,
+    tdee: float,
+    target: float | None = None,
+    bmr: float | None = None,
+) -> SimpleNamespace:
     return SimpleNamespace(
         record_date=record_date,
         weight=weight,
         tdee=tdee,
         target_calories=target if target is not None else tdee,
+        bmr=bmr,
     )
 
 
@@ -43,8 +64,10 @@ def test_locf_given_two_snapshots_will_use_first_until_second() -> None:
     locf = _build_locf_series(logs, days)
 
     assert locf[date(2026, 3, 15)].target_kcal == 2000.0
+    assert locf[date(2026, 3, 15)].formula_tdee_kcal == 2000.0
     assert locf[date(2026, 3, 15)].target_body_record_date == date(2026, 3, 1)
     assert locf[date(2026, 3, 26)].target_kcal == 1900.0
+    assert locf[date(2026, 3, 26)].formula_tdee_kcal == 1900.0
 
 
 @pytest.mark.unit
@@ -64,9 +87,9 @@ def test_daily_points_given_missing_diet_will_impute_with_average() -> None:
     window = _resolve_effective_window(date(2026, 3, 1), date(2026, 3, 3), body)
     effective_days = _iter_calendar_days(window.effective_start, window.effective_end)
     locf = {
-        date(2026, 3, 1): _TargetSnapshot(2000.0, date(2026, 3, 1)),
-        date(2026, 3, 2): _TargetSnapshot(2000.0, date(2026, 3, 1)),
-        date(2026, 3, 3): _TargetSnapshot(2000.0, date(2026, 3, 1)),
+        date(2026, 3, 1): _TargetSnapshot(2000.0, 2000.0, date(2026, 3, 1)),
+        date(2026, 3, 2): _TargetSnapshot(2000.0, 2000.0, date(2026, 3, 1)),
+        date(2026, 3, 3): _TargetSnapshot(2000.0, 2000.0, date(2026, 3, 1)),
     }
     window = _apply_can_compute_energy(window, effective_days, locf)
     consumed_maps = _ConsumedMaps(
@@ -85,10 +108,211 @@ def test_daily_points_given_missing_diet_will_impute_with_average() -> None:
 
 
 @pytest.mark.unit
+def test_calibration_confidence_given_thresholds_will_classify() -> None:
+    """confidence：14 天且 80% 覆蓋率為 high。"""
+    assert _calibration_confidence(14, 17) == "high"
+    assert _calibration_confidence(7, 10) == "medium"
+    assert _calibration_confidence(3, 10) == "low"
+
+
+@pytest.mark.unit
+def test_build_tdee_calibration_given_weight_loss_will_compute_delta() -> None:
+    """TDEE 校正：體重下降時 actual 應高於依目標推算的公式日均。"""
+    body = [
+        _body_log(record_date=date(2026, 3, 1), weight=70.0, tdee=2000.0, target=1800.0),
+        _body_log(record_date=date(2026, 3, 15), weight=69.5, tdee=2000.0, target=1800.0),
+    ]
+    window = _resolve_effective_window(date(2026, 3, 1), date(2026, 3, 15), body)
+    effective_days = _iter_calendar_days(window.effective_start, window.effective_end)
+    locf = _build_locf_series(body, effective_days)
+    window = _apply_can_compute_energy(window, effective_days, locf)
+    consumed_maps = _ConsumedMaps(
+        consumed_by_date={day: 1800.0 for day in effective_days},
+        avg_consumed_kcal=1800.0,
+        diet_recorded_days=len(effective_days),
+        diet_imputed_days=0,
+    )
+    daily, _ = _build_daily_points(window, locf, consumed_maps, body)
+    weight = _summarize_weight(window, daily, body)
+    assert weight is not None
+
+    calibration = _build_tdee_calibration(
+        window=window,
+        weight=weight,
+        daily=daily,
+        locf=locf,
+    )
+    assert calibration is not None
+    span_calendar_days = (weight.last_body_date - weight.first_body_date).days + 1
+    total_target = 1800.0 * span_calendar_days
+    assert calibration.formula_tdee_per_day == pytest.approx(
+        round(total_target / weight.measured_span_days, 2),
+        abs=0.01,
+    )
+    expected_actual = (
+        1800.0 * span_calendar_days - weight.measured_change_kg * KCAL_PER_KG_FAT
+    ) / weight.measured_span_days
+    assert calibration.actual_tdee_per_day == pytest.approx(round(expected_actual, 2), abs=0.01)
+    assert calibration.tdee_delta_per_day is not None
+    assert calibration.calibrated_target_kcal == pytest.approx(
+        calibration.actual_tdee_per_day + 1800.0 - 2000.0,
+        abs=0.01,
+    )
+
+
+@pytest.mark.unit
+def test_summarize_measured_span_given_imputed_will_include_in_consumed_total() -> None:
+    """TDEE 校正攝取加總含 imputed；recorded_days 仍只數實記日。"""
+    weight = InsightsWeightSummary(
+        first_body_date=date(2026, 3, 1),
+        last_body_date=date(2026, 3, 2),
+        start_weight_kg=70.0,
+        last_measured_weight_kg=69.9,
+        measured_change_kg=-0.1,
+        projected_weight_kg=69.9,
+        projected_change_kg=-0.1,
+        measured_span_days=1,
+        full_span_days=1,
+    )
+    daily = [
+        InsightsDailyPoint(
+            target_date=date(2026, 3, 1),
+            consumed_kcal=1800.0,
+            consumed_source=ConsumedSource.RECORDED,
+            target_kcal=2000.0,
+            target_body_record_date=date(2026, 3, 1),
+            is_after_last_body=False,
+            balance_kcal=-200.0,
+            weight_kg=70.0,
+            projected_weight_kg=70.01,
+        ),
+        InsightsDailyPoint(
+            target_date=date(2026, 3, 2),
+            consumed_kcal=2200.0,
+            consumed_source=ConsumedSource.IMPUTED,
+            target_kcal=2000.0,
+            target_body_record_date=date(2026, 3, 1),
+            is_after_last_body=False,
+            balance_kcal=200.0,
+            weight_kg=69.9,
+            projected_weight_kg=69.9,
+        ),
+    ]
+    totals = _summarize_measured_span(daily, weight)
+    assert totals is not None
+    assert totals.total_consumed_kcal == pytest.approx(4000.0)
+    assert totals.recorded_days == 1
+
+
+@pytest.mark.unit
+def test_build_tdee_calibration_given_bmr_snapshot_will_expose_locf_bmr() -> None:
+    """last_body 日 LOCF BMR 暴露於 locf_bmr_kcal。"""
+    body = [
+        _body_log(
+            record_date=date(2026, 3, 1),
+            weight=70.0,
+            tdee=2000.0,
+            target=1800.0,
+            bmr=1650.0,
+        ),
+        _body_log(
+            record_date=date(2026, 3, 8),
+            weight=69.5,
+            tdee=2000.0,
+            target=1800.0,
+            bmr=1680.0,
+        ),
+    ]
+    window = _resolve_effective_window(date(2026, 3, 1), date(2026, 3, 8), body)
+    effective_days = _iter_calendar_days(window.effective_start, window.effective_end)
+    locf = _build_locf_series(body, effective_days)
+    window = _apply_can_compute_energy(window, effective_days, locf)
+    consumed_maps = _ConsumedMaps(
+        consumed_by_date={day: 1800.0 for day in effective_days},
+        avg_consumed_kcal=1800.0,
+        diet_recorded_days=len(effective_days),
+        diet_imputed_days=0,
+    )
+    daily, _ = _build_daily_points(window, locf, consumed_maps, body)
+    weight = _summarize_weight(window, daily, body)
+    assert weight is not None
+
+    calibration = _build_tdee_calibration(
+        window=window,
+        weight=weight,
+        daily=daily,
+        locf=locf,
+    )
+    assert calibration is not None
+    assert calibration.locf_bmr_kcal == pytest.approx(1680.0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("goal_type", "remaining", "rate", "projected", "target", "expected"),
+    [
+        (GoalType.CUT, 0.5, -0.048, 72.5, 72.0, 10.42),
+        (GoalType.CUT, 0.5, 0.1, 72.5, 72.0, None),
+        (GoalType.BULK, 2.0, 0.5, 68.0, 70.0, 4.0),
+        (GoalType.BULK, 2.0, -0.2, 68.0, 70.0, None),
+        (GoalType.MAINTAIN, 0.3, -0.05, 72.3, 72.0, 6.0),
+        (GoalType.MAINTAIN, 0.3, 0.05, 71.7, 72.0, 6.0),
+        (GoalType.MAINTAIN, 0.3, 0.05, 72.3, 72.0, None),
+    ],
+)
+def test_eta_weeks_given_goal_and_rate_will_respect_direction(
+    goal_type: GoalType,
+    remaining: float,
+    rate: float,
+    projected: float,
+    target: float,
+    expected: float | None,
+) -> None:
+    """ETA：減脂負 rate、增肌正 rate 才有值；方向錯誤為 null。"""
+    result = _eta_weeks(
+        goal_type,
+        remaining,
+        rate,
+        InsightsGoalStatus.IN_PROGRESS,
+        projected,
+        target,
+    )
+    if expected is None:
+        assert result is None
+    else:
+        assert result == pytest.approx(expected, abs=0.01)
+
+
+@pytest.mark.unit
+def test_eta_weeks_given_reached_or_zero_rate_will_return_none() -> None:
+    """已達標或速率為 0 時 ETA 為 null。"""
+    assert (
+        _eta_weeks(
+            GoalType.CUT,
+            0.5,
+            -0.05,
+            InsightsGoalStatus.REACHED,
+            72.5,
+            72.0,
+        )
+        is None
+    )
+    assert (
+        _eta_weeks(
+            GoalType.CUT,
+            0.5,
+            0.0,
+            InsightsGoalStatus.IN_PROGRESS,
+            72.5,
+            72.0,
+        )
+        is None
+    )
+
+
+@pytest.mark.unit
 def test_energy_track_recorded_excludes_imputed_days() -> None:
     """recorded 軌僅加總實際飲食日。"""
-    from app.use_cases.insights.schemas import InsightsDailyPoint
-
     daily = [
         InsightsDailyPoint(
             target_date=date(2026, 3, 1),
@@ -142,6 +366,76 @@ async def test_execute_given_no_body_will_return_insufficient_verdict() -> None:
         params=EnergyBalanceInsightsParams(start_date=date(2026, 3, 1), end_date=date(2026, 3, 31)),
     )
 
-    assert result.verdict.code == "INSUFFICIENT_BODY_METRIC"
+    assert result.verdict.code == InsightsVerdictCode.INSUFFICIENT_BODY_METRIC
     assert result.energy is None
     assert result.meta.can_compute_energy is False
+    assert result.tdee_calibration is None
+    assert len(result.daily) == 31
+    assert all(p.consumed_source is None for p in result.daily)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_two_body_logs_will_return_tdee_calibration() -> None:
+    """execute：≥2 筆體態且有飲食時回傳 tdee_calibration。"""
+    body_logs = [
+        _body_log(record_date=date(2026, 3, 1), weight=70.0, tdee=2000.0, target=1800.0),
+        _body_log(record_date=date(2026, 3, 10), weight=69.5, tdee=2000.0, target=1800.0),
+    ]
+    diet_rows = [
+        {"target_date": date(2026, 3, d), "total_calories": 1800.0}
+        for d in range(1, 11)
+    ]
+
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_with_profile_by_id = AsyncMock(
+        return_value=SimpleNamespace(profile=SimpleNamespace(goal_type="cut", target_weight_kg=65.0))
+    )
+    diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_daily_summary_rows = AsyncMock(return_value=diet_rows)
+    body_repo = AsyncMock(spec=BodyMetricLogRepository)
+    body_repo.list_logs_in_range_asc = AsyncMock(return_value=body_logs)
+    body_repo.list_logs_up_to_asc = AsyncMock(return_value=body_logs)
+
+    uc = GetEnergyBalanceInsightsUseCase(user_repo, diet_repo, body_repo)
+    result = await uc.execute(
+        user_id=1,
+        params=EnergyBalanceInsightsParams(start_date=date(2026, 3, 1), end_date=date(2026, 3, 10)),
+    )
+
+    assert result.tdee_calibration is not None
+    assert result.tdee_calibration.actual_tdee_per_day is not None
+    if result.tdee_calibration.confidence != "low":
+        assert all(p.calibrated_target_kcal is not None for p in result.daily)
+
+    assert result.goal_progress is not None
+    assert result.goal_progress.goal_status == InsightsGoalStatus.IN_PROGRESS
+    assert result.goal_progress.eta_weeks_from_weight is not None
+    assert result.goal_progress.eta_weeks_from_weight > 0
+    assert result.goal_progress.eta_date_from_weight is not None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_single_body_will_skip_tdee_calibration() -> None:
+    """execute：僅 1 筆體態時 tdee_calibration 為 null。"""
+    body_logs = [_body_log(record_date=date(2026, 3, 1), weight=70.0, tdee=2000.0)]
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_with_profile_by_id = AsyncMock(
+        return_value=SimpleNamespace(profile=SimpleNamespace(goal_type="maintain", target_weight_kg=None))
+    )
+    diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_daily_summary_rows = AsyncMock(
+        return_value=[{"target_date": date(2026, 3, 1), "total_calories": 2000.0}]
+    )
+    body_repo = AsyncMock(spec=BodyMetricLogRepository)
+    body_repo.list_logs_in_range_asc = AsyncMock(return_value=body_logs)
+    body_repo.list_logs_up_to_asc = AsyncMock(return_value=body_logs)
+
+    uc = GetEnergyBalanceInsightsUseCase(user_repo, diet_repo, body_repo)
+    result = await uc.execute(
+        user_id=1,
+        params=EnergyBalanceInsightsParams(start_date=date(2026, 3, 1), end_date=date(2026, 3, 5)),
+    )
+
+    assert result.tdee_calibration is None

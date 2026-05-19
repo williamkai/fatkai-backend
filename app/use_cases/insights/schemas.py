@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import Field, model_validator
 
@@ -29,12 +30,29 @@ class InsightsGoalStatus(StrEnum):
 
 
 class InsightsVerdictStatus(StrEnum):
-    """區間總評狀態。"""
+    """區間總評狀態（依目標類型與區間平均熱量差判定；資料不足時無法評分）。"""
 
-    ON_TRACK = "on_track"
-    MIXED = "mixed"
-    OFF_TRACK = "off_track"
-    INSUFFICIENT_DATA = "insufficient_data"
+    ON_TRACK = "on_track"  # 符合目標方向（減脂有赤字、增重有盈餘、維持接近平衡）
+    MIXED = "mixed"  # 灰區：未明顯達標也未明顯偏離（如減脂但赤字不足）
+    OFF_TRACK = "off_track"  # 明顯偏離目標（如減脂卻平均熱量盈餘過大）
+    INSUFFICIENT_DATA = "insufficient_data"  # 資料不足無法判定（缺體態或無法計算熱量）
+
+
+class InsightsVerdictCode(StrEnum):
+    """區間總評細因代碼（供前端文案對照；與 status 搭配使用）。"""
+
+    CUT_DEFICIT_OK = "CUT_DEFICIT_OK"  # 減脂：平均熱量差為赤字（低於目標）
+    CUT_SURPLUS = "CUT_SURPLUS"  # 減脂：平均熱量差明顯盈餘（高於目標）
+    CUT_NEAR_MAINTENANCE = "CUT_NEAR_MAINTENANCE"  # 減脂：灰區，赤字不足但未嚴重盈餘
+    BULK_SURPLUS_OK = "BULK_SURPLUS_OK"  # 增重：平均熱量差為盈餘
+    BULK_DEFICIT = "BULK_DEFICIT"  # 增重：平均熱量差明顯赤字
+    BULK_NEAR_MAINTENANCE = "BULK_NEAR_MAINTENANCE"  # 增重：灰區，盈餘不足但未嚴重赤字
+    MAINTAIN_BALANCED = "MAINTAIN_BALANCED"  # 維持：平均熱量差接近平衡
+    MAINTAIN_DRIFT = "MAINTAIN_DRIFT"  # 維持：灰區，熱量差漂移
+    INSUFFICIENT_BODY_METRIC = "INSUFFICIENT_BODY_METRIC"  # 無體態紀錄，無法評分
+    INSUFFICIENT_ENERGY = "INSUFFICIENT_ENERGY"  # 無法計算熱量平衡
+    TDEE_HIGHER_THAN_FORMULA = "TDEE_HIGHER_THAN_FORMULA"  # 覆寫 code：反推 TDEE 高於公式
+    TDEE_LOWER_THAN_FORMULA = "TDEE_LOWER_THAN_FORMULA"  # 覆寫 code：反推 TDEE 低於公式
 
 
 class EnergyBalanceInsightsParams(AutoSchema):
@@ -51,6 +69,45 @@ class EnergyBalanceInsightsParams(AutoSchema):
         if span_days > 365:
             raise ValueError("查詢區間不可超過 365 個曆日")
         return self
+
+
+class InsightsTdeeCalibration(AutoSchema):
+    """個人化 TDEE 校正（需 can_compare_weight；攝取含 imputed，confidence 仍看 recorded 覆蓋）。"""
+
+    formula_tdee_per_day: float = Field(
+        ...,
+        description=(
+            "實測體重區間內 LOCF 目標熱量日均值 (kcal)，非 raw 公式 TDEE；= total_target_kcal / measured_span_days"
+        ),
+    )
+    actual_tdee_per_day: float | None = Field(
+        None,
+        description="由實測體重變化與 adjusted 攝取（recorded + imputed）反推的日均消耗 (kcal)",
+    )
+    tdee_delta_per_day: float | None = Field(
+        None,
+        description="actual - formula_tdee_per_day (kcal/日)；正值表示反推代謝高於目標日均",
+    )
+    calibrated_target_kcal: float | None = Field(
+        None,
+        description=(
+            "建議每日目標 (kcal)= actual_tdee + 保留的 calorie_offset；未套用 BMR 下限，"
+            "請與 locf_bmr_kcal 一併由前端決定顯示"
+        ),
+    )
+    locf_bmr_kcal: float | None = Field(
+        None,
+        description="實測區間迄日（last_body）LOCF 體態快照 BMR (kcal)；供前端 clamp 建議目標下限",
+    )
+    confidence: Literal["high", "medium", "low"] = Field(
+        ...,
+        description="校正可信度：依實測區間 recorded 天數與覆蓋率（high / medium / low）",
+    )
+    calibration_note_code: str = Field(
+        ...,
+        description="機器可讀文案 key，例如 TDEE_HIGHER_THAN_FORMULA、TDEE_CALIBRATION_LOW_CONFIDENCE",
+        examples=["TDEE_HIGHER_THAN_FORMULA", "TDEE_ALIGNED_WITH_FORMULA"],
+    )
 
 
 class InsightsMeta(AutoSchema):
@@ -175,11 +232,7 @@ class InsightsVerdict(AutoSchema):
     """區間總評；文案由前端依 status / code 對應。"""
 
     status: InsightsVerdictStatus = Field(..., description="總評狀態")
-    code: str = Field(
-        ...,
-        description="機器可讀代碼，例如 CUT_DEFICIT_OK、INSUFFICIENT_BODY_METRIC",
-        examples=["CUT_DEFICIT_OK", "INSUFFICIENT_BODY_METRIC"],
-    )
+    code: InsightsVerdictCode = Field(..., description="機器可讀細因代碼，供前端文案對照")
 
 
 class InsightsDailyPoint(AutoSchema):
@@ -212,6 +265,14 @@ class InsightsDailyPoint(AutoSchema):
         None,
         description="累積推估體重軌 (kg)，供圖表虛線；無法推算時為 null",
     )
+    formula_tdee_kcal: float | None = Field(
+        None,
+        description="當日 LOCF 體態快照的公式 TDEE (kcal)，不含 calorie_offset",
+    )
+    calibrated_target_kcal: float | None = Field(
+        None,
+        description="校正後建議每日目標 (kcal)；僅 tdee_calibration.confidence 非 low 時填入",
+    )
 
 
 class InsightsGoalProgress(AutoSchema):
@@ -240,11 +301,15 @@ class InsightsGoalProgress(AutoSchema):
     )
     eta_weeks_from_weight: float | None = Field(
         None,
-        description="remaining / rate_from_weight；已達標或速率無效時為 null",
+        description=(
+            "預估達標週數：remaining / 朝向目標的有效週變化率。"
+            "cut 需 rate<0；bulk 需 rate>0；maintain 依偏高/偏低與 rate 符號。"
+            "已達標、速率為 0 或方向不符時為 null"
+        ),
     )
     eta_weeks_from_energy: float | None = Field(
         None,
-        description="remaining / rate_from_energy；已達標或速率無效時為 null",
+        description=("同上，但使用 rate_from_energy_kg_per_week；已達標、速率為 0 或方向不符時為 null"),
     )
     eta_date_from_weight: date | None = Field(
         None,
@@ -276,6 +341,11 @@ class EnergyBalanceInsightsResponse(AutoSchema):
         None,
         description="目標體重與 ETA；未設定 target_weight_kg 時為 null",
     )
+    tdee_calibration: InsightsTdeeCalibration | None = Field(
+        None,
+        description="個人化 TDEE 校正；無法比較體重或 recorded 資料不足時為 null",
+    )
+
     verdict: InsightsVerdict = Field(..., description="區間總評")
     daily: list[InsightsDailyPoint] = Field(
         default_factory=list,

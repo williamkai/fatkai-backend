@@ -1,4 +1,12 @@
-"""開發環境假資料填充：支援日期區間、一年期飲食／訓練／體態，重複執行會 skip 已有紀錄的日期。"""
+"""開發環境假資料填充：支援日期區間、飲食／訓練／體態，重複執行會 skip 已有紀錄的日期。
+
+能量平衡（--scenario cut，預設）會對齊 insights 公式：
+  balance = consumed - target；projected = start - cum_balance / 7700
+
+建議流程（清空 DB 後）：
+  1. 啟動 API（bootstrap 建立 Admin）
+  2. uv run python scripts/seed_dev_data.py --days 90
+"""
 
 from __future__ import annotations
 
@@ -22,6 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.postgres import AsyncSessionLocal, transactional
+from app.features.user.repositories import UserProfileRepository
 from app.models import (
     BodyMetricLog,
     DietLog,
@@ -32,12 +41,28 @@ from app.models import (
     WorkoutSession,
     WorkoutSet,
 )
-from app.shared.constants import MealType, RoleName
+from app.shared.constants import (
+    ACTIVITY_MULTIPLIERS,
+    KCAL_PER_KG_FAT,
+    ActivityLevel,
+    Gender,
+    GoalType,
+    MealType,
+    RoleName,
+)
 from app.utils.date_utils import TPE_TZ, UTC_TZ, to_tpe_datetime
 
 MAX_SPAN_DAYS = 365
 WORKOUT_WEEKDAYS = {0, 2, 4}  # 週一、週三、週五
 DIET_LOG_COVERAGE = 0.75
+
+# 固定餐次模板（食物名稱須存在於 FOODS_DATA）
+MEAL_TEMPLATE: list[tuple[str, str, float]] = [
+    (MealType.BREAKFAST, "燕麥片", 0.25),
+    (MealType.LUNCH, "水煮雞胸肉", 0.22),
+    (MealType.LUNCH, "白飯", 0.18),
+    (MealType.DINNER, "煎鮭魚", 0.35),
+]
 
 MEAL_HOURS: dict[str, int] = {
     MealType.BREAKFAST: 8,
@@ -136,12 +161,154 @@ WORKOUT_TEMPLATES: list[WorkoutDayTemplate] = [
 ]
 
 
+@dataclass(frozen=True)
+class EnergyBalanceSeedConfig:
+    """能量平衡假資料劇本（與 insights 公式對齊）。"""
+
+    start_weight_kg: float
+    end_weight_kg: float
+    start_body_fat_pct: float
+    end_body_fat_pct: float
+    height_cm: float
+    gender: str
+    birthday: date
+    activity_level: str
+    goal_type: str
+    calorie_offset: int
+    target_weight_kg: float
+    diet_coverage: float = DIET_LOG_COVERAGE
+
+
+CUT_SCENARIO = EnergyBalanceSeedConfig(
+    start_weight_kg=75.0,
+    end_weight_kg=72.5,
+    start_body_fat_pct=20.0,
+    end_body_fat_pct=17.0,
+    height_cm=175.0,
+    gender=Gender.MALE,
+    birthday=date(1995, 6, 15),
+    activity_level=ActivityLevel.MODERATE,
+    goal_type=GoalType.CUT,
+    calorie_offset=-400,
+    target_weight_kg=72.0,
+)
+
+
+@dataclass(frozen=True)
+class DayPlan:
+    """單日體態／熱量計畫。"""
+
+    record_date: date
+    weight_kg: float
+    body_fat_pct: float
+    bmr: float
+    tdee: float
+    target_kcal: float
+    planned_balance_kcal: float
+    planned_consumed_kcal: float
+
+
+def _scenario_config(scenario: str) -> EnergyBalanceSeedConfig:
+    if scenario == "cut":
+        return CUT_SCENARIO
+    msg = f"不支援的 scenario: {scenario}（目前僅 cut）"
+    raise ValueError(msg)
+
+
+def _calculate_age(birthday: date, on_date: date) -> int:
+    return on_date.year - birthday.year - ((on_date.month, on_date.day) < (birthday.month, birthday.day))
+
+
+def compute_bmr_tdee(
+    *,
+    weight_kg: float,
+    height_cm: float,
+    age: int,
+    gender: str,
+    activity_level: str,
+) -> tuple[float, float]:
+    """鏡像 BodyMetricService._calculate_tdee。"""
+    if gender.upper() == Gender.MALE:
+        bmr = (10 * weight_kg) + (6.25 * height_cm) - (5 * age) + 5
+    else:
+        bmr = (10 * weight_kg) + (6.25 * height_cm) - (5 * age) - 161
+
+    try:
+        multiplier = ACTIVITY_MULTIPLIERS[ActivityLevel(activity_level)]
+    except ValueError:
+        multiplier = ACTIVITY_MULTIPLIERS[ActivityLevel.SEDENTARY]
+
+    bmr_rounded = round(bmr, 2)
+    tdee = round(bmr_rounded * multiplier, 2)
+    return bmr_rounded, tdee
+
+
+def compute_target_calories(*, tdee: float, calorie_offset: int, bmr: float) -> float:
+    return round(max(tdee + calorie_offset, bmr), 2)
+
+
+def build_day_plan(start: date, end: date, config: EnergyBalanceSeedConfig) -> list[DayPlan]:
+    """逐曆日產生體重軌跡與對齊 insights 的熱量計畫。"""
+    days = list(iter_dates(start, end))
+    if not days:
+        return []
+
+    span = len(days)
+    weight_delta = config.end_weight_kg - config.start_weight_kg
+    # projected_end = start - cum_balance/7700 → 常數日均 balance
+    daily_balance = round((config.start_weight_kg - config.end_weight_kg) * KCAL_PER_KG_FAT / span, 2)
+
+    plans: list[DayPlan] = []
+    for index, record_date in enumerate(days):
+        progress = index / (span - 1) if span > 1 else 0.0
+        weight = round(config.start_weight_kg + weight_delta * progress, 2)
+        fat_delta = config.end_body_fat_pct - config.start_body_fat_pct
+        body_fat = round(config.start_body_fat_pct + fat_delta * progress, 1)
+
+        age = _calculate_age(config.birthday, record_date)
+        bmr, tdee = compute_bmr_tdee(
+            weight_kg=weight,
+            height_cm=config.height_cm,
+            age=age,
+            gender=config.gender,
+            activity_level=config.activity_level,
+        )
+        target_kcal = compute_target_calories(
+            tdee=tdee,
+            calorie_offset=config.calorie_offset,
+            bmr=bmr,
+        )
+        planned_consumed = round(target_kcal + daily_balance, 2)
+
+        plans.append(
+            DayPlan(
+                record_date=record_date,
+                weight_kg=weight,
+                body_fat_pct=body_fat,
+                bmr=bmr,
+                tdee=tdee,
+                target_kcal=target_kcal,
+                planned_balance_kcal=daily_balance,
+                planned_consumed_kcal=planned_consumed,
+            )
+        )
+
+    return plans
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="開發環境假資料填充 (Seeder)")
     parser.add_argument("--days", type=int, default=365, help="往回幾天（含今天），預設 365")
     parser.add_argument("--start-date", type=str, default=None, help="起始日期 YYYY-MM-DD（需與 --end-date 同時使用）")
     parser.add_argument("--end-date", type=str, default=None, help="結束日期 YYYY-MM-DD（需與 --start-date 同時使用）")
     parser.add_argument("--user-email", type=str, default=None, help="指定使用者 Email；未設則使用 Admin")
+    parser.add_argument(
+        "--scenario",
+        type=str,
+        default="cut",
+        choices=["cut"],
+        help="能量平衡假資料劇本（預設 cut：體重與熱量對齊 insights）",
+    )
     return parser.parse_args()
 
 
@@ -348,6 +515,29 @@ async def _fetch_existing_diet_dates(session: AsyncSession, user_id: int, start:
     return {to_tpe_calendar_day(dt) for dt in rows}
 
 
+async def seed_user_profile_for_insights(
+    session: AsyncSession,
+    user_id: int,
+    config: EnergyBalanceSeedConfig,
+) -> None:
+    """確保 profile 具備 TDEE 與 insights 目標欄位（每次執行皆更新）。"""
+    repo = UserProfileRepository(session)
+    await repo.upsert(
+        user_id,
+        {
+            "gender": config.gender,
+            "birthday": config.birthday,
+            "goal_type": config.goal_type,
+            "calorie_offset": config.calorie_offset,
+            "target_weight_kg": config.target_weight_kg,
+        },
+    )
+    logger.info(
+        f"   ↳ 使用者 profile：goal={config.goal_type}, offset={config.calorie_offset}, "
+        f"target_weight={config.target_weight_kg} kg"
+    )
+
+
 async def _fetch_existing_workout_dates(session: AsyncSession, user_id: int, start: date, end: date) -> set[date]:
     range_start, range_end = utc_range_for_tpe_dates(start, end)
     stmt = select(WorkoutSession.start_time).where(
@@ -359,7 +549,17 @@ async def _fetch_existing_workout_dates(session: AsyncSession, user_id: int, sta
     return {to_tpe_calendar_day(dt) for dt in rows}
 
 
-async def seed_body_metrics(session: AsyncSession, user_id: int, start: date, end: date) -> tuple[int, int]:
+async def seed_body_metrics(
+    session: AsyncSession,
+    user_id: int,
+    day_plans: list[DayPlan],
+    config: EnergyBalanceSeedConfig,
+) -> tuple[int, int]:
+    if not day_plans:
+        return 0, 0
+
+    start = day_plans[0].record_date
+    end = day_plans[-1].record_date
     stmt = select(BodyMetricLog.record_date).where(
         BodyMetricLog.user_id == user_id,
         BodyMetricLog.record_date >= start,
@@ -367,27 +567,27 @@ async def seed_body_metrics(session: AsyncSession, user_id: int, start: date, en
     )
     existing_dates = set((await session.execute(stmt)).scalars().all())
 
-    base_weight = 75.0
-    base_fat = 20.0
     new_metrics: list[BodyMetricLog] = []
     skipped = 0
 
-    for record_date in iter_dates(start, end):
-        if record_date in existing_dates:
+    for plan in day_plans:
+        if plan.record_date in existing_dates:
             skipped += 1
             continue
-
-        day_index = (record_date - start).days
-        weight = round(base_weight - (day_index * 0.03) + random.uniform(-0.4, 0.4), 1)  # noqa: S311
-        body_fat = round(base_fat - (day_index * 0.015) + random.uniform(-0.2, 0.2), 1)  # noqa: S311
 
         new_metrics.append(
             BodyMetricLog(
                 user_id=user_id,
-                record_date=record_date,
-                weight=weight,
-                body_fat=body_fat,
-                activity_level="moderate",
+                record_date=plan.record_date,
+                weight=plan.weight_kg,
+                height=config.height_cm,
+                body_fat=plan.body_fat_pct,
+                activity_level=config.activity_level,
+                bmr=plan.bmr,
+                tdee=plan.tdee,
+                calorie_offset=config.calorie_offset,
+                goal_type=config.goal_type,
+                target_calories=plan.target_kcal,
                 client_uuid=str(uuid.uuid4()),
             )
         )
@@ -424,40 +624,70 @@ def _build_diet_log(
     )
 
 
+def _food_by_name(foods: list[FoodItem]) -> dict[str, FoodItem]:
+    return {food.name: food for food in foods}
+
+
+def _build_coherent_diet_logs_for_day(
+    user_id: int,
+    plan: DayPlan,
+    food_map: dict[str, FoodItem],
+) -> list[DietLog]:
+    """依固定餐次模板拆分當日攝取，最後一筆吃掉四捨五入誤差。"""
+    logs: list[DietLog] = []
+    logged_total = 0.0
+    template = MEAL_TEMPLATE
+
+    for index, (meal_type, food_name, ratio) in enumerate(template):
+        food = food_map.get(food_name)
+        if food is None or food.calories <= 0:
+            msg = f"餐次模板食物不存在或熱量為 0：{food_name}"
+            raise ValueError(msg)
+
+        is_last = index == len(template) - 1
+        if is_last:
+            meal_kcal = round(plan.planned_consumed_kcal - logged_total, 1)
+        else:
+            meal_kcal = round(plan.planned_consumed_kcal * ratio, 1)
+
+        serving_count = round(meal_kcal / food.calories, 2)
+        minute = (plan.record_date.toordinal() + index * 7) % 46
+        record_at = tpe_day_to_utc(plan.record_date, MEAL_HOURS[meal_type], minute)
+        log = _build_diet_log(user_id, food, meal_type, record_at, serving_count)
+        logs.append(log)
+        logged_total = round(logged_total + log.logged_calories, 1)
+
+    return logs
+
+
 async def seed_diet_logs(
     session: AsyncSession,
     user_id: int,
     foods: list[FoodItem],
-    start: date,
-    end: date,
+    day_plans: list[DayPlan],
 ) -> tuple[int, int]:
+    if not day_plans:
+        return 0, 0
+
+    start = day_plans[0].record_date
+    end = day_plans[-1].record_date
     existing_dates = await _fetch_existing_diet_dates(session, user_id, start, end)
+    food_map = _food_by_name(foods)
 
     diet_logs: list[DietLog] = []
     skipped = 0
     no_log_days = 0
 
-    for record_day in iter_dates(start, end):
-        if record_day in existing_dates:
+    for plan in day_plans:
+        if plan.record_date in existing_dates:
             skipped += 1
             continue
 
-        if not _should_seed_diet_for_day(record_day):
+        if not _should_seed_diet_for_day(plan.record_date):
             no_log_days += 1
             continue
 
-        meals: list[str] = [MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER]
-        if record_day.toordinal() % 10 < 3:
-            meals.append(MealType.SNACK)
-
-        daily_foods = random.choices(foods, k=len(meals))  # noqa: S311
-        season_factor = 1.0 + 0.1 * ((record_day.month - 6) / 6)
-
-        for meal_type, food in zip(meals, daily_foods, strict=True):
-            hour = MEAL_HOURS[meal_type]
-            record_at = tpe_day_to_utc(record_day, hour, random.randint(0, 45))  # noqa: S311
-            serving_count = round(random.uniform(0.8, 2.2) * season_factor, 1)  # noqa: S311
-            diet_logs.append(_build_diet_log(user_id, food, meal_type, record_at, serving_count))
+        diet_logs.extend(_build_coherent_diet_logs_for_day(user_id, plan, food_map))
 
     if diet_logs:
         session.add_all(diet_logs)
@@ -551,15 +781,31 @@ async def seed_workout_logs(
     return len(sessions), len(sets), skipped
 
 
-async def seed_dummy_data(session: AsyncSession, user_id: int, start: date, end: date) -> None:
+async def seed_dummy_data(
+    session: AsyncSession,
+    user_id: int,
+    start: date,
+    end: date,
+    scenario: str,
+) -> None:
     span_days = (end - start).days + 1
-    logger.info(f"📅 種子區間：{start.isoformat()} ~ {end.isoformat()}（{span_days} 曆日）")
+    config = _scenario_config(scenario)
+    day_plans = build_day_plan(start, end, config)
 
+    logger.info(f"📅 種子區間：{start.isoformat()} ~ {end.isoformat()}（{span_days} 曆日，scenario={scenario}）")
+    if day_plans:
+        first, last = day_plans[0], day_plans[-1]
+        logger.info(
+            f"   ↳ 能量平衡劇本：體重 {first.weight_kg}→{last.weight_kg} kg，"
+            f"日均 balance≈{first.planned_balance_kcal} kcal"
+        )
+
+    await seed_user_profile_for_insights(session, user_id, config)
     foods = await get_or_create_foods(session, user_id)
     exercises = await get_or_create_exercises(session, user_id)
 
-    await seed_body_metrics(session, user_id, start, end)
-    await seed_diet_logs(session, user_id, foods, start, end)
+    await seed_body_metrics(session, user_id, day_plans, config)
+    await seed_diet_logs(session, user_id, foods, day_plans)
     await seed_workout_logs(session, user_id, exercises, start, end)
 
     logger.info("✅ 假資料處理階段完成 (等待 Commit)")
@@ -572,7 +818,7 @@ async def main() -> None:
     logger.info("🚀 開始執行開發環境資料填充 (Seeder)...")
     async with AsyncSessionLocal() as session, transactional(session):
         user_id = await resolve_user_id(session, args.user_email)
-        await seed_dummy_data(session, user_id, start, end)
+        await seed_dummy_data(session, user_id, start, end, args.scenario)
     logger.info("🎉 Seeder 執行完畢！假資料已成功寫入資料庫。")
 
 

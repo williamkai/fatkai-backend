@@ -19,6 +19,18 @@ ENERGY_BALANCE_DESC = """
 - **有效區間起日** = max(查詢起日, 查詢區間內第一筆體態日)
 - 缺飲食紀錄日得以有效區間內「有紀錄日」平均攝取補值（`imputed`）
 - 目標熱量：`target_calories ?? tdee`（體態快照，不重新計算 TDEE）
+- **圖表標灰**：請依 `daily[].consumed_source`（`imputed` 或 `null` 表示非實際紀錄日）
+- **`daily.formula_tdee_kcal`**：當日 LOCF 快照的公式 TDEE（不含 calorie_offset）
+- **`daily.calibrated_target_kcal`**：校正後建議目標；僅 `tdee_calibration.confidence` 非 low 時填入
+
+## 個人化 TDEE 校正（`tdee_calibration`）
+- 啟用條件：區間內 ≥2 筆體態、實測區間（first→last body）至少有 recorded 飲食、`measured_span_days > 0`
+- 反推攝取：**recorded + imputed**（與 `energy.adjusted` 同假設）；`confidence` 仍依 **recorded** 天數與覆蓋率
+- 使用 adjusted 攝取 + **實測體重變化** 反推 `actual_tdee_per_day`，與 LOCF **目標熱量**日均值比對得 `tdee_delta_per_day`
+- `calibrated_target_kcal` = 反推 TDEE + calorie_offset（未套用 BMR 下限）
+- `locf_bmr_kcal`：last_body 日 LOCF 快照 BMR，供前端 `max(calibrated, bmr)` 與文案
+- `confidence`：high（≥14 天 recorded 且覆蓋率 ≥80%）、medium（≥7 天且 ≥50%）、否則 low
+- 區間總評 `verdict.code` 在可信度高時可附 TDEE 校正 code
 """
 ENERGY_BALANCE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
