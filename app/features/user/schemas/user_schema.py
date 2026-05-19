@@ -48,6 +48,13 @@ class UserProfileUpdate(AutoSchema):
         description="熱量缺口 (kcal)，負值=減重 / 0=維持 / 正值=增重",
         examples=[-200, 0, 300],
     )
+    target_weight_kg: float | None = Field(
+        None,
+        ge=20,
+        le=300,
+        description="目標體重 (kg)",
+        examples=[65.0, 72.5],
+    )
 
     @model_validator(mode="after")
     def validate_macros_sum(self) -> UserProfileUpdate:
@@ -72,6 +79,7 @@ class UserProfileRead(AutoSchema):
     fat_ratio: int = Field(..., description="脂肪比例(%)")
     goal_type: GoalType = Field(..., description=f"飲食目標 ({', '.join(g.value for g in GoalType)})")
     calorie_offset: int = Field(..., description="熱量缺口 (kcal)，負值=減重 / 0=維持 / 正值=增重")
+    target_weight_kg: float | None = Field(None, description="目標體重 (kg)")
 
 
 class UserRead(AutoSchema):

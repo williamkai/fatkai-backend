@@ -4,7 +4,7 @@ from fastapi import Depends
 
 from app.features.auth.use_cases import SocialLoginUseCase
 from app.features.fitness.use_cases import GetWorkoutDashboardUseCase, GetWorkoutFilterMetadataUseCase
-from app.use_cases import GetDailyDashboardUseCase
+from app.use_cases import GetDailyDashboardUseCase, GetEnergyBalanceInsightsUseCase
 from app.use_cases.health import BodyMetricUseCase
 
 from .core import DBSessionDep
@@ -22,6 +22,7 @@ from .services import AuthServiceDep, BodyMetricServiceDep, GoogleOAuthServiceDe
 
 __all__ = [
     "GetDailyDashboardUseCaseDep",
+    "GetEnergyBalanceInsightsUseCaseDep",
     "GetWorkoutFilterMetadataUseCaseDep",
     "GetWorkoutDashboardUseCaseDep",
     "BodyMetricUseCaseDep",
@@ -42,6 +43,23 @@ def get_daily_dashboard_use_case(
 
 
 GetDailyDashboardUseCaseDep = Annotated[GetDailyDashboardUseCase, Depends(get_daily_dashboard_use_case)]
+
+
+def get_energy_balance_insights_use_case(
+    user_repo: UserRepoDep,
+    diet_log_repo: DietLogRepoDep,
+    body_metric_repo: BodyMetricRepoDep,
+) -> GetEnergyBalanceInsightsUseCase:
+    return GetEnergyBalanceInsightsUseCase(
+        user_repo=user_repo,
+        diet_log_repo=diet_log_repo,
+        body_metric_repo=body_metric_repo,
+    )
+
+
+GetEnergyBalanceInsightsUseCaseDep = Annotated[
+    GetEnergyBalanceInsightsUseCase, Depends(get_energy_balance_insights_use_case)
+]
 
 
 def get_workout_filter_metadata_use_case(

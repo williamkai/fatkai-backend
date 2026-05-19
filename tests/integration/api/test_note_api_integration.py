@@ -71,13 +71,19 @@ def test_note_crud_happy_path() -> None:
             resp = client.post(
                 _BASE + "/",
                 headers=hdrs,
-                json={"title": "測試筆記", "content": "這是一篇測試筆記內容", "tags": ["test"]},
+                json={
+                    "title": "測試筆記",
+                    "content": "這是一篇測試筆記內容",
+                    "tags": ["test"],
+                    "visibility": "private",
+                },
             )
             assert resp.status_code == 200
             body = resp.json()
             assert body["result"] is True
             note_id = body["data"]["id"]
             assert body["data"]["title"] == "測試筆記"
+            assert body["data"]["visibility"] == "private"
 
             # List
             resp = client.get(_BASE + "/", headers=hdrs)
@@ -94,11 +100,16 @@ def test_note_crud_happy_path() -> None:
             assert body["data"]["id"] == note_id
 
             # Update
-            resp = client.patch(f"{_BASE}/{note_id}", headers=hdrs, json={"title": "更新筆記標題"})
+            resp = client.patch(
+                f"{_BASE}/{note_id}",
+                headers=hdrs,
+                json={"title": "更新筆記標題", "visibility": "public"},
+            )
             assert resp.status_code == 200
             body = resp.json()
             assert body["result"] is True
             assert body["data"]["title"] == "更新筆記標題"
+            assert body["data"]["visibility"] == "public"
 
             # Delete
             resp = client.delete(f"{_BASE}/{note_id}", headers=hdrs)

@@ -94,6 +94,34 @@ async def test_update_me_given_patch_will_commit_and_return_user_read(mock_db: A
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_update_me_given_target_weight_kg_will_pass_to_update_profile(mock_db: AsyncMock) -> None:
+    """update_me：target_weight_kg 會寫入 profile_data 並 commit。"""
+    mock_db.commit = AsyncMock()
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.update_profile = AsyncMock(return_value=_user_read_source())
+    svc = _svc(mock_db, user_repo=user_repo)
+
+    body = UserProfileUpdate.model_validate({"target_weight_kg": 72.5})
+    await svc.update_me(1, body)
+
+    user_repo.update_profile.assert_awaited_once_with(
+        user_id=1,
+        profile_data={"target_weight_kg": 72.5},
+    )
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+def test_user_profile_update_given_target_weight_below_min_will_raise_validation_error() -> None:
+    """UserProfileUpdate：target_weight_kg 低於 20 時驗證失敗。"""
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        UserProfileUpdate.model_validate({"target_weight_kg": 10})
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_get_available_modules_given_user_and_modules_will_merge_status(mock_db: AsyncMock) -> None:
     """get_available_modules：合併系統模組與使用者申請狀態；未申請者為 none。"""
     mod_diet = SimpleNamespace(code=ModuleCode.DIET_LOG.value, name="飲食", description="d")

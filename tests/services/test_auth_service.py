@@ -160,7 +160,9 @@ async def test_get_current_user_given_blacklisted_jti_will_raise_token_expired_e
     )
     # 從真實 token 解出 jti，確認黑名單 key 是以 jti 為準
     import jwt as _jwt
+
     from app.core.config import settings as _settings
+
     payload = _jwt.decode(raw, _settings.SECRET_KEY, algorithms=[_settings.JWT.algorithm])
     real_jti = payload["jti"]
 
@@ -430,8 +432,6 @@ async def test_refresh_token_given_permission_reauth_flagged_will_clear_flag_and
     svc = AuthService(mock_db, user_repo, token_service, mock_redis)
     result = await svc.refresh_token(refresh)
 
-    mock_redis.delete.assert_awaited_once_with(
-        f"{_PERMISSION_REAUTH_PREFIX}{user.user_uuid}"
-    )
+    mock_redis.delete.assert_awaited_once_with(f"{_PERMISSION_REAUTH_PREFIX}{user.user_uuid}")
     assert result.access_token
     assert result.refresh_token

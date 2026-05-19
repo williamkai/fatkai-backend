@@ -3,13 +3,28 @@ import re
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import AccessDeniedError, NotFoundError
+from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 from app.features.file.services import FileService
+from app.features.note.models import Note
 from app.features.note.repositories import NoteRepository
-from app.features.note.schemas.note_schema import NoteCreate, NoteRead, NoteSearchParams, NoteUpdate
+from app.features.note.schemas.note_schema import (
+    NoteCreate,
+    NotePublicRead,
+    NotePublicSearchParams,
+    NoteRead,
+    NoteSearchParams,
+    NoteUpdate,
+)
 from app.shared.base_schema import PageData
-from app.shared.constants import ResourceType
+from app.shared.constants import NoteVisibility, ResourceType
 from app.shared.security import TokenUser
+
+_WRITABLE_VISIBILITY = frozenset(
+    {
+        NoteVisibility.PRIVATE.value,
+        NoteVisibility.PUBLIC.value,
+    }
+)
 
 
 class NoteService:
@@ -23,6 +38,33 @@ class NoteService:
         self.note_repo = note_repo
         self.file_service = file_service
 
+    @staticmethod
+    def _validate_writable_visibility(value: str) -> None:
+        if value not in _WRITABLE_VISIBILITY:
+            raise BusinessError(message="visibility 僅支援 private 或 public")
+
+    @staticmethod
+    def _author_nickname(note: Note) -> str | None:
+        """公開 API 僅回傳 profile 暱稱；未設定則 None（不暴露 username）。"""
+        user = getattr(note, "user", None)
+        if user is None:
+            return None
+        return user.nickname
+
+    @classmethod
+    def _to_public_read(cls, note: Note) -> NotePublicRead:
+        base = NoteRead.model_validate(note)
+        return NotePublicRead(
+            id=base.id,
+            title=base.title,
+            content=base.content,
+            tags=base.tags,
+            author_nickname=cls._author_nickname(note),
+            created_at=base.created_at,
+            updated_at=base.updated_at,
+            images=base.images,
+        )
+
     def _extract_image_urls(self, content: str) -> list[str]:
         """從文字中解析出本站上傳的圖片 URL"""
         if not content:
@@ -32,6 +74,7 @@ class NoteService:
 
     async def create_note(self, user_id: int, obj_in: NoteCreate) -> NoteRead:
         data = obj_in.model_dump()
+        self._validate_writable_visibility(data["visibility"])
         data["user_id"] = user_id
         note = await self.note_repo.create(data)
 
@@ -78,6 +121,8 @@ class NoteService:
             raise AccessDeniedError(message="無權查看此筆記")
 
         update_data = obj_in.model_dump(exclude_unset=True)
+        if "visibility" in update_data and update_data["visibility"] is not None:
+            self._validate_writable_visibility(update_data["visibility"])
         old_content = old_note.content if "content" in update_data else None
         updated_note = await self.note_repo.update(note_id, update_data)
         if not updated_note:
@@ -121,3 +166,23 @@ class NoteService:
         if urls_to_delete:
             await self.file_service.delete_from_disk(urls_to_delete)
         return True
+
+    async def list_public_notes(self, params: NotePublicSearchParams) -> PageData[NotePublicRead]:
+        page_data = await self.note_repo.list_public_notes(
+            keyword=params.keyword,
+            page=params.page,
+            per_page=params.per_page,
+        )
+        return PageData[NotePublicRead](
+            items=[self._to_public_read(m) for m in page_data.items],
+            total=page_data.total,
+            page=page_data.page,
+            per_page=page_data.per_page,
+            total_pages=page_data.total_pages,
+        )
+
+    async def get_public_note_by_id(self, note_id: int) -> NotePublicRead:
+        note = await self.note_repo.get_public_by_id(note_id)
+        if not note:
+            raise NotFoundError(message="找不到該筆記")
+        return self._to_public_read(note)
