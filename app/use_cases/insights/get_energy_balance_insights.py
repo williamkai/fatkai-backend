@@ -25,11 +25,12 @@ recorded / adjusted（熱量雙軌）
     adjusted：含缺日補值（imputed，用有紀錄日的平均攝取填補）。
 
 balance_kcal
-    當日攝取 − 當日目標（kcal）。正＝吃得比目標多；負＝吃得比目標少。
+    當日攝取 − 當日計畫目標（kcal）。正＝吃得比計畫多；負＝吃得比計畫少。
+    僅供遵從度、verdict 與 energy.total_balance_kcal，不用於體重推估。
 
 projected_weight_kg
-    由起點體重與累積 balance 推算：start - cum_balance / 7700。
-    注意：與一般「赤字必瘦」的直覺可能方向不同，改公式前請對照產品需求。
+    由起點體重與累積「攝取 − formula_tdee」推算：start + cum_vs_maintenance / 7700。
+    赤字（低於維持熱量）→ 體重下降；盈餘 → 上升。
 """
 
 from __future__ import annotations
@@ -398,9 +399,9 @@ def _build_daily_points(
         consumed_maps（飲食）→ consumed_kcal；缺日且可補 → IMPUTED
         body_in_query → 當天 weight_kg、推估起點 start_weight
 
-    公式（與營養直覺可能不同，勿隨意改符號）：
-        balance_kcal = consumed_kcal - target_kcal
-        projected_weight_kg = start_weight - 累積 balance / 7700
+    公式：
+        balance_kcal = consumed_kcal - target_kcal（計畫遵從，不參與體重推估）
+        projected_weight_kg = start_weight + Σ(consumed - formula_tdee) / 7700
 
     輸出：(daily 列表, imputed 天數)。
 
@@ -411,7 +412,7 @@ def _build_daily_points(
     last_body_date = window.last_body_date
 
     points: list[InsightsDailyPoint] = []
-    cum_adjusted_balance = 0.0
+    cum_balance_vs_maintenance = 0.0
     imputed_count = 0
 
     for day in _iter_calendar_days(window.effective_start, window.effective_end):
@@ -432,23 +433,26 @@ def _build_daily_points(
             consumed_kcal = None
             consumed_source = None
 
+        formula_tdee_kcal = snap.formula_tdee_kcal if snap else None
+        bmr_kcal = snap.bmr_kcal if snap else None
+
         balance_kcal: float | None = None
         if consumed_kcal is not None and target_kcal is not None:
             balance_kcal = round(consumed_kcal - target_kcal, 2)
-            cum_adjusted_balance += balance_kcal
+
+        if consumed_kcal is not None and formula_tdee_kcal is not None:
+            cum_balance_vs_maintenance += consumed_kcal - formula_tdee_kcal
 
         weight_kg = body_by_date[day].weight if day in body_by_date else None
         projected_weight_kg: float | None = None
         if start_weight is not None and window.can_compute_energy:
-            # 推估體重虛線：起點為區間內第一筆實測，累積熱量差換算
+            # 推估體重虛線：累積「攝取 − 維持熱量」換算（7700 kcal/kg）
             projected_weight_kg = round(
-                start_weight - cum_adjusted_balance / KCAL_PER_KG_FAT,
+                start_weight + cum_balance_vs_maintenance / KCAL_PER_KG_FAT,
                 2,
             )
 
         is_after_last_body = last_body_date is not None and day > last_body_date
-
-        formula_tdee_kcal = snap.formula_tdee_kcal if snap else None
 
         points.append(
             InsightsDailyPoint(
@@ -462,6 +466,7 @@ def _build_daily_points(
                 weight_kg=weight_kg,
                 projected_weight_kg=projected_weight_kg,
                 formula_tdee_kcal=formula_tdee_kcal,
+                bmr_kcal=bmr_kcal,
                 calibrated_target_kcal=None,
             )
         )
@@ -650,6 +655,8 @@ def _summarize_energy_track(
     total_consumed = 0.0
     total_target = 0.0
     total_balance = 0.0
+    total_maintenance = 0.0
+    total_balance_vs_maintenance = 0.0
     days_included = 0
 
     for point in daily:
@@ -661,6 +668,9 @@ def _summarize_energy_track(
         total_consumed += point.consumed_kcal
         total_target += point.target_kcal
         total_balance += point.balance_kcal
+        if point.formula_tdee_kcal is not None:
+            total_maintenance += point.formula_tdee_kcal
+            total_balance_vs_maintenance += point.consumed_kcal - point.formula_tdee_kcal
 
     if days_included == 0:
         return None
@@ -671,6 +681,9 @@ def _summarize_energy_track(
         total_target_kcal=round(total_target, 2),
         total_balance_kcal=round(total_balance, 2),
         avg_balance_per_day=round(total_balance / days_included, 2),
+        total_maintenance_kcal=round(total_maintenance, 2),
+        total_balance_vs_maintenance_kcal=round(total_balance_vs_maintenance, 2),
+        avg_balance_vs_maintenance_per_day=round(total_balance_vs_maintenance / days_included, 2),
     )
 
 
@@ -720,7 +733,7 @@ def _summarize_reference(
     """理論體重變化（7700 kcal/kg）與推估體重變化對照。
 
     公式：
-        estimated_change_kg = -total_balance_kcal / 7700
+        estimated_change_kg = total_balance_vs_maintenance_kcal / 7700
         delta_kg = projected_change_kg - estimated_change_kg（越接近 0 表示熱量與推估越一致）
 
     影響 API：`reference.recorded`、`reference.adjusted`。
@@ -730,7 +743,7 @@ def _summarize_reference(
     def track_from_energy(track: InsightsEnergyTrack | None) -> InsightsReferenceTrack | None:
         if track is None:
             return None
-        estimated = round(-track.total_balance_kcal / KCAL_PER_KG_FAT, 2)
+        estimated = round(track.total_balance_vs_maintenance_kcal / KCAL_PER_KG_FAT, 2)
         delta: float | None = None
         if projected_change is not None:
             delta = round(projected_change - estimated, 2)

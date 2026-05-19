@@ -21,7 +21,9 @@ ENERGY_BALANCE_DESC = """
 - 目標熱量：`target_calories ?? tdee`（體態快照，不重新計算 TDEE）
 - **圖表標灰**：請依 `daily[].consumed_source`（`imputed` 或 `null` 表示非實際紀錄日）
 - **`daily.formula_tdee_kcal`**：當日 LOCF 快照的公式 TDEE（不含 calorie_offset）
+- **`daily.bmr_kcal`**：當日 LOCF 快照 BMR；前端維持帶為 `bmr_kcal`～`formula_tdee_kcal`
 - **`daily.calibrated_target_kcal`**：校正後建議目標；僅 `tdee_calibration.confidence` 非 low 時填入
+- **`energy.*` 雙軌累積**：`total_target_kcal` / `total_balance_kcal` 為相對**飲食計畫**；`total_maintenance_kcal` / `total_balance_vs_maintenance_kcal` 為相對**維持體重 TDEE**（`formula_tdee`）。`balance_kcal`、`verdict` 仍以計畫目標為準。
 
 ## 個人化 TDEE 校正（`tdee_calibration`）
 - 啟用條件：區間內 ≥2 筆體態、實測區間（first→last body）至少有 recorded 飲食、`measured_span_days > 0`

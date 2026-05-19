@@ -20,6 +20,7 @@ def _body_from_plan(plan) -> SimpleNamespace:
         weight=plan.weight_kg,
         tdee=plan.tdee,
         target_calories=plan.target_kcal,
+        bmr=plan.bmr,
     )
 
 
@@ -66,5 +67,7 @@ async def test_insights_given_seed_day_plan_will_compute_energy_with_small_delta
     assert result.weight is not None
 
     assert result.weight.measured_change_kg == pytest.approx(-2.5, abs=0.01)
-    assert result.weight.projected_change_kg == pytest.approx(-2.5, abs=0.15)
-    assert result.reference.adjusted.delta_kg == pytest.approx(0.0, abs=0.2)
+    estimated = result.reference.adjusted.estimated_change_kg
+    assert estimated < 0
+    assert result.weight.projected_change_kg == pytest.approx(estimated, abs=0.01)
+    assert result.reference.adjusted.delta_kg == pytest.approx(0.0, abs=0.01)

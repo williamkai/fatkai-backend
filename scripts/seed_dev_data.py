@@ -20,9 +20,8 @@ import argparse
 import asyncio
 import random
 import uuid
-from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, timedelta
 from typing import TypedDict
 
 from loguru import logger
@@ -30,29 +29,28 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.postgres import AsyncSessionLocal, transactional
-from app.features.user.repositories import UserProfileRepository
-from app.models import (
-    BodyMetricLog,
-    DietLog,
-    Exercise,
-    FoodItem,
-    User,
-    UserRole,
-    WorkoutSession,
-    WorkoutSet,
+from app.models import BodyMetricLog, DietLog, Exercise, FoodItem, WorkoutSession, WorkoutSet
+from app.shared.constants import KCAL_PER_KG_FAT, ActivityLevel, Gender, GoalType, MealType
+from scripts.seed_lib import (
+    MEAL_HOURS,
+    InsightsProfileSeed,
+    build_diet_log,
+    calculate_age,
+    compute_bmr_tdee,
+    compute_target_calories,
+    fetch_existing_diet_dates,
+    food_by_name,
+    get_or_create_foods,
+    iter_dates,
+    resolve_date_range,
+    resolve_user_id,
+    seed_user_profile,
+    should_seed_diet_for_day,
+    to_tpe_calendar_day,
+    tpe_day_to_utc,
+    utc_range_for_tpe_dates,
 )
-from app.shared.constants import (
-    ACTIVITY_MULTIPLIERS,
-    KCAL_PER_KG_FAT,
-    ActivityLevel,
-    Gender,
-    GoalType,
-    MealType,
-    RoleName,
-)
-from app.utils.date_utils import TPE_TZ, UTC_TZ, to_tpe_datetime
 
-MAX_SPAN_DAYS = 365
 WORKOUT_WEEKDAYS = {0, 2, 4}  # 週一、週三、週五
 DIET_LOG_COVERAGE = 0.75
 
@@ -64,59 +62,12 @@ MEAL_TEMPLATE: list[tuple[str, str, float]] = [
     (MealType.DINNER, "煎鮭魚", 0.35),
 ]
 
-MEAL_HOURS: dict[str, int] = {
-    MealType.BREAKFAST: 8,
-    MealType.LUNCH: 12,
-    MealType.DINNER: 18,
-    MealType.SNACK: 15,
-}
-
-
-class FoodDef(TypedDict, total=False):
-    name: str
-    brand: str | None
-    calories: float
-    protein: float
-    fat: float
-    carbohydrates: float
-    serving_amount: float
-    serving_unit: str
-
 
 class ExerciseDef(TypedDict):
     name: str
     part: str
     exercise_type: str
 
-
-FOODS_DATA: list[FoodDef] = [
-    {"name": "水煮雞胸肉", "brand": "大成", "calories": 104, "protein": 23.0, "fat": 1.5, "carbohydrates": 0.0},
-    {"name": "烤地瓜", "brand": "瓜瓜園", "calories": 114, "protein": 1.2, "fat": 0.2, "carbohydrates": 25.0},
-    {
-        "name": "無糖豆漿",
-        "brand": "義美",
-        "calories": 35,
-        "protein": 3.2,
-        "fat": 1.4,
-        "carbohydrates": 1.1,
-        "serving_unit": "ml",
-    },
-    {"name": "白飯", "brand": "台梗九號", "calories": 130, "protein": 2.5, "fat": 0.3, "carbohydrates": 28.0},
-    {"name": "煎鮭魚", "brand": None, "calories": 206, "protein": 22.0, "fat": 12.0, "carbohydrates": 0.0},
-    {"name": "燕麥片", "brand": "桂格", "calories": 68, "protein": 2.4, "fat": 1.4, "carbohydrates": 12.0},
-    {"name": "香蕉", "brand": None, "calories": 89, "protein": 1.1, "fat": 0.3, "carbohydrates": 23.0},
-    {"name": "希臘優格", "brand": "福樂", "calories": 59, "protein": 10.0, "fat": 0.4, "carbohydrates": 3.6},
-    {
-        "name": "綜合堅果",
-        "brand": "每日坚果",
-        "calories": 607,
-        "protein": 15.0,
-        "fat": 54.0,
-        "carbohydrates": 18.0,
-        "serving_amount": 30.0,
-    },
-    {"name": "蔬菜沙拉", "brand": None, "calories": 25, "protein": 1.5, "fat": 0.2, "carbohydrates": 5.0},
-]
 
 EXERCISES_DATA: list[ExerciseDef] = [
     {"name": "槓鈴臥推", "part": "胸部", "exercise_type": "槓鈴"},
@@ -178,6 +129,17 @@ class EnergyBalanceSeedConfig:
     target_weight_kg: float
     diet_coverage: float = DIET_LOG_COVERAGE
 
+    def to_profile_seed(self) -> InsightsProfileSeed:
+        return InsightsProfileSeed(
+            gender=self.gender,
+            birthday=self.birthday,
+            goal_type=self.goal_type,
+            calorie_offset=self.calorie_offset,
+            target_weight_kg=self.target_weight_kg,
+            height_cm=self.height_cm,
+            activity_level=self.activity_level,
+        )
+
 
 CUT_SCENARIO = EnergyBalanceSeedConfig(
     start_weight_kg=75.0,
@@ -215,38 +177,6 @@ def _scenario_config(scenario: str) -> EnergyBalanceSeedConfig:
     raise ValueError(msg)
 
 
-def _calculate_age(birthday: date, on_date: date) -> int:
-    return on_date.year - birthday.year - ((on_date.month, on_date.day) < (birthday.month, birthday.day))
-
-
-def compute_bmr_tdee(
-    *,
-    weight_kg: float,
-    height_cm: float,
-    age: int,
-    gender: str,
-    activity_level: str,
-) -> tuple[float, float]:
-    """鏡像 BodyMetricService._calculate_tdee。"""
-    if gender.upper() == Gender.MALE:
-        bmr = (10 * weight_kg) + (6.25 * height_cm) - (5 * age) + 5
-    else:
-        bmr = (10 * weight_kg) + (6.25 * height_cm) - (5 * age) - 161
-
-    try:
-        multiplier = ACTIVITY_MULTIPLIERS[ActivityLevel(activity_level)]
-    except ValueError:
-        multiplier = ACTIVITY_MULTIPLIERS[ActivityLevel.SEDENTARY]
-
-    bmr_rounded = round(bmr, 2)
-    tdee = round(bmr_rounded * multiplier, 2)
-    return bmr_rounded, tdee
-
-
-def compute_target_calories(*, tdee: float, calorie_offset: int, bmr: float) -> float:
-    return round(max(tdee + calorie_offset, bmr), 2)
-
-
 def build_day_plan(start: date, end: date, config: EnergyBalanceSeedConfig) -> list[DayPlan]:
     """逐曆日產生體重軌跡與對齊 insights 的熱量計畫。"""
     days = list(iter_dates(start, end))
@@ -255,7 +185,6 @@ def build_day_plan(start: date, end: date, config: EnergyBalanceSeedConfig) -> l
 
     span = len(days)
     weight_delta = config.end_weight_kg - config.start_weight_kg
-    # projected_end = start - cum_balance/7700 → 常數日均 balance
     daily_balance = round((config.start_weight_kg - config.end_weight_kg) * KCAL_PER_KG_FAT / span, 2)
 
     plans: list[DayPlan] = []
@@ -265,7 +194,7 @@ def build_day_plan(start: date, end: date, config: EnergyBalanceSeedConfig) -> l
         fat_delta = config.end_body_fat_pct - config.start_body_fat_pct
         body_fat = round(config.start_body_fat_pct + fat_delta * progress, 1)
 
-        age = _calculate_age(config.birthday, record_date)
+        age = calculate_age(config.birthday, record_date)
         bmr, tdee = compute_bmr_tdee(
             weight_kg=weight,
             height_cm=config.height_cm,
@@ -310,146 +239,6 @@ def parse_args() -> argparse.Namespace:
         help="能量平衡假資料劇本（預設 cut：體重與熱量對齊 insights）",
     )
     return parser.parse_args()
-
-
-def resolve_date_range(args: argparse.Namespace) -> tuple[date, date]:
-    has_start = args.start_date is not None
-    has_end = args.end_date is not None
-    if has_start != has_end:
-        msg = "--start-date 與 --end-date 需同時指定，或皆省略以使用 --days"
-        raise ValueError(msg)
-
-    if has_start and has_end:
-        start = date.fromisoformat(args.start_date)
-        end = date.fromisoformat(args.end_date)
-    else:
-        end = date.today()
-        start = end - timedelta(days=args.days - 1)
-
-    if end < start:
-        raise ValueError("end_date 不可早於 start_date")
-
-    span_days = (end - start).days + 1
-    if span_days > MAX_SPAN_DAYS:
-        raise ValueError(f"查詢區間不可超過 {MAX_SPAN_DAYS} 個曆日（目前 {span_days} 天）")
-
-    return start, end
-
-
-def iter_dates(start: date, end: date) -> Iterator[date]:
-    current = start
-    while current <= end:
-        yield current
-        current += timedelta(days=1)
-
-
-def tpe_day_to_utc(record_day: date, hour: int, minute: int = 0) -> datetime:
-    local_dt = datetime.combine(record_day, time(hour, minute), tzinfo=TPE_TZ)
-    return local_dt.astimezone(UTC_TZ)
-
-
-def utc_range_for_tpe_dates(start: date, end: date) -> tuple[datetime, datetime]:
-    range_start = tpe_day_to_utc(start, 0, 0)
-    range_end = tpe_day_to_utc(end, 23, 59) + timedelta(minutes=1)
-    return range_start, range_end
-
-
-def to_tpe_calendar_day(dt: datetime) -> date:
-    return to_tpe_datetime(dt).date()  # type: ignore
-
-
-def _should_seed_diet_for_day(record_day: date) -> bool:
-    """依曆日決定是否產生飲食（約 75% 覆蓋率，重跑結果一致）。"""
-    bucket = (record_day.toordinal() * 31) % 100
-    return bucket < int(DIET_LOG_COVERAGE * 100)
-
-
-async def resolve_user_id(session: AsyncSession, email: str | None) -> int:
-    if email:
-        stmt = select(User).where(User.email == email).limit(1)
-        result = await session.execute(stmt)
-        user = result.scalars().first()
-        if not user:
-            raise RuntimeError(f"❌ 找不到 Email 為 {email} 的使用者。")
-        logger.info(f"✅ 找到使用者 (ID: {user.id}, Email: {user.email})")
-        return user.id
-
-    stmt = select(User).join(UserRole).where(UserRole.name == RoleName.ADMIN).order_by(User.id.asc()).limit(1)
-    result = await session.execute(stmt)
-    admin_user = result.scalars().first()
-    if not admin_user:
-        raise RuntimeError("❌ 找不到 Admin 帳號，請先確認已執行過 app.core.bootstrap 的系統初始化。")
-    logger.info(f"✅ 找到 Admin 帳號 (ID: {admin_user.id}, Email: {admin_user.email})")
-    return admin_user.id
-
-
-def _brand_condition(brand: str | None):
-    if brand is None:
-        return FoodItem.brand.is_(None)
-    return FoodItem.brand == brand
-
-
-async def _get_or_create_food_branch(session: AsyncSession, user_id: int, food_def: FoodDef) -> FoodItem:
-    name = food_def["name"]  # type: ignore
-    brand = food_def.get("brand")
-
-    branch_stmt = select(FoodItem).where(
-        FoodItem.creator_id == user_id,
-        FoodItem.name == name,
-        _brand_condition(brand),
-        FoodItem.parent_id.isnot(None),
-    )
-    branch = (await session.execute(branch_stmt)).scalars().first()
-    if branch:
-        return branch
-
-    root_stmt = select(FoodItem).where(
-        FoodItem.is_public.is_(True),
-        FoodItem.creator_id.is_(None),
-        FoodItem.name == name,
-        _brand_condition(brand),
-    )
-    root = (await session.execute(root_stmt)).scalars().first()
-    if not root:
-        root = FoodItem(
-            name=name,
-            brand=brand,
-            serving_amount=food_def.get("serving_amount", 100.0),
-            serving_unit=food_def.get("serving_unit", "g"),
-            calories=food_def["calories"],  # type: ignore
-            protein=food_def["protein"],  # type: ignore
-            fat=food_def["fat"],  # type: ignore
-            carbohydrates=food_def["carbohydrates"],  # type: ignore
-            is_public=True,
-            creator_id=None,
-        )
-        session.add(root)
-        await session.flush()
-
-    branch = FoodItem(
-        name=root.name,
-        brand=root.brand,
-        serving_amount=root.serving_amount,
-        serving_unit=root.serving_unit,
-        calories=root.calories,
-        protein=root.protein,
-        fat=root.fat,
-        carbohydrates=root.carbohydrates,
-        is_public=False,
-        creator_id=user_id,
-        parent_id=root.id,
-    )
-    session.add(branch)
-    await session.flush()
-    return branch
-
-
-async def get_or_create_foods(session: AsyncSession, user_id: int) -> list[FoodItem]:
-    branches: list[FoodItem] = []
-    for food_def in FOODS_DATA:
-        branches.append(await _get_or_create_food_branch(session, user_id, food_def))
-    logger.info(f"   ↳ 食物分支就緒：{len(branches)} 筆")
-    return branches
 
 
 async def _get_or_create_exercise_branch(session: AsyncSession, user_id: int, ex_def: ExerciseDef) -> Exercise:
@@ -502,40 +291,6 @@ async def get_or_create_exercises(session: AsyncSession, user_id: int) -> list[E
         branches.append(await _get_or_create_exercise_branch(session, user_id, ex_def))
     logger.info(f"   ↳ 動作分支就緒：{len(branches)} 筆")
     return branches
-
-
-async def _fetch_existing_diet_dates(session: AsyncSession, user_id: int, start: date, end: date) -> set[date]:
-    range_start, range_end = utc_range_for_tpe_dates(start, end)
-    stmt = select(DietLog.record_at).where(
-        DietLog.user_id == user_id,
-        DietLog.record_at >= range_start,
-        DietLog.record_at < range_end,
-    )
-    rows = (await session.execute(stmt)).scalars().all()
-    return {to_tpe_calendar_day(dt) for dt in rows}
-
-
-async def seed_user_profile_for_insights(
-    session: AsyncSession,
-    user_id: int,
-    config: EnergyBalanceSeedConfig,
-) -> None:
-    """確保 profile 具備 TDEE 與 insights 目標欄位（每次執行皆更新）。"""
-    repo = UserProfileRepository(session)
-    await repo.upsert(
-        user_id,
-        {
-            "gender": config.gender,
-            "birthday": config.birthday,
-            "goal_type": config.goal_type,
-            "calorie_offset": config.calorie_offset,
-            "target_weight_kg": config.target_weight_kg,
-        },
-    )
-    logger.info(
-        f"   ↳ 使用者 profile：goal={config.goal_type}, offset={config.calorie_offset}, "
-        f"target_weight={config.target_weight_kg} kg"
-    )
 
 
 async def _fetch_existing_workout_dates(session: AsyncSession, user_id: int, start: date, end: date) -> set[date]:
@@ -599,35 +354,6 @@ async def seed_body_metrics(
     return len(new_metrics), skipped
 
 
-def _build_diet_log(
-    user_id: int,
-    food: FoodItem,
-    meal_type: str,
-    record_at: datetime,
-    serving_count: float,
-) -> DietLog:
-    return DietLog(
-        user_id=user_id,
-        food_item_id=food.id,
-        meal_type=meal_type,
-        record_at=record_at,
-        serving_count=serving_count,
-        snapshot_food_name=food.name,
-        snapshot_brand=food.brand,
-        snapshot_unit=food.serving_unit,
-        logged_calories=round(food.calories * serving_count, 1),
-        logged_protein=round(food.protein * serving_count, 1),
-        logged_fat=round(food.fat * serving_count, 1),
-        logged_carbs=round(food.carbohydrates * serving_count, 1),
-        logged_sodium=0.0,
-        client_uuid=str(uuid.uuid4()),
-    )
-
-
-def _food_by_name(foods: list[FoodItem]) -> dict[str, FoodItem]:
-    return {food.name: food for food in foods}
-
-
 def _build_coherent_diet_logs_for_day(
     user_id: int,
     plan: DayPlan,
@@ -653,7 +379,7 @@ def _build_coherent_diet_logs_for_day(
         serving_count = round(meal_kcal / food.calories, 2)
         minute = (plan.record_date.toordinal() + index * 7) % 46
         record_at = tpe_day_to_utc(plan.record_date, MEAL_HOURS[meal_type], minute)
-        log = _build_diet_log(user_id, food, meal_type, record_at, serving_count)
+        log = build_diet_log(user_id, food, meal_type, record_at, serving_count)
         logs.append(log)
         logged_total = round(logged_total + log.logged_calories, 1)
 
@@ -665,14 +391,15 @@ async def seed_diet_logs(
     user_id: int,
     foods: list[FoodItem],
     day_plans: list[DayPlan],
+    config: EnergyBalanceSeedConfig,
 ) -> tuple[int, int]:
     if not day_plans:
         return 0, 0
 
     start = day_plans[0].record_date
     end = day_plans[-1].record_date
-    existing_dates = await _fetch_existing_diet_dates(session, user_id, start, end)
-    food_map = _food_by_name(foods)
+    existing_dates = await fetch_existing_diet_dates(session, user_id, start, end)
+    food_map = food_by_name(foods)
 
     diet_logs: list[DietLog] = []
     skipped = 0
@@ -683,7 +410,7 @@ async def seed_diet_logs(
             skipped += 1
             continue
 
-        if not _should_seed_diet_for_day(plan.record_date):
+        if not should_seed_diet_for_day(plan.record_date, config.diet_coverage):
             no_log_days += 1
             continue
 
@@ -800,12 +527,12 @@ async def seed_dummy_data(
             f"日均 balance≈{first.planned_balance_kcal} kcal"
         )
 
-    await seed_user_profile_for_insights(session, user_id, config)
+    await seed_user_profile(session, user_id, config.to_profile_seed())
     foods = await get_or_create_foods(session, user_id)
     exercises = await get_or_create_exercises(session, user_id)
 
     await seed_body_metrics(session, user_id, day_plans, config)
-    await seed_diet_logs(session, user_id, foods, day_plans)
+    await seed_diet_logs(session, user_id, foods, day_plans, config)
     await seed_workout_logs(session, user_id, exercises, start, end)
 
     logger.info("✅ 假資料處理階段完成 (等待 Commit)")

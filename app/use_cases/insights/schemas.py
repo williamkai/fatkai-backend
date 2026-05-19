@@ -168,7 +168,7 @@ class InsightsWeightSummary(AutoSchema):
     )
     projected_weight_kg: float = Field(
         ...,
-        description="推估至 effective_end 的體重 (kg)，含最後體態後依熱量差累積換算",
+        description="推估至 effective_end 的體重 (kg)，依累積 (consumed - formula_tdee) / 7700 換算",
     )
     projected_change_kg: float = Field(
         ...,
@@ -183,12 +183,30 @@ class InsightsEnergyTrack(AutoSchema):
 
     days_included: int = Field(..., ge=0, description="納入加總的曆日數")
     total_consumed_kcal: float = Field(..., description="累積攝取 (kcal)")
-    total_target_kcal: float = Field(..., description="累積目標熱量 (kcal)")
+    total_target_kcal: float = Field(
+        ...,
+        description="累積飲食計畫目標熱量 (kcal)，LOCF target_calories ?? tdee",
+    )
     total_balance_kcal: float = Field(
         ...,
-        description="累積熱量差 (kcal)，consumed - target；負值代表赤字",
+        description="相對計畫目標的累積熱量差 (kcal)，consumed - target；負值代表低於計畫",
     )
-    avg_balance_per_day: float = Field(..., description="total_balance / days_included")
+    avg_balance_per_day: float = Field(
+        ...,
+        description="相對計畫目標的日均熱量差 (kcal)，total_balance / days_included",
+    )
+    total_maintenance_kcal: float = Field(
+        ...,
+        description="累積維持體重熱量 (kcal)，Σ daily.formula_tdee_kcal（有值日）",
+    )
+    total_balance_vs_maintenance_kcal: float = Field(
+        ...,
+        description="相對維持熱量的累積熱量差 (kcal)，Σ (consumed - formula_tdee)",
+    )
+    avg_balance_vs_maintenance_per_day: float = Field(
+        ...,
+        description="相對維持熱量的日均熱量差 (kcal)，total_balance_vs_maintenance / days_included",
+    )
 
 
 class InsightsEnergySummary(AutoSchema):
@@ -213,7 +231,7 @@ class InsightsReferenceTrack(AutoSchema):
     )
     estimated_change_kg: float = Field(
         ...,
-        description="-total_balance_kcal / kcal_per_kg，負平衡對應體重減少",
+        description="total_balance_vs_maintenance_kcal / kcal_per_kg；低於維持熱量為負（體重減少）",
     )
     delta_kg: float | None = Field(
         None,
@@ -258,16 +276,20 @@ class InsightsDailyPoint(AutoSchema):
     )
     balance_kcal: float | None = Field(
         None,
-        description="consumed - target (kcal)；無 target 時為 null",
+        description="consumed - target (kcal)，計畫遵從用；不用於體重推估；無 target 時為 null",
     )
     weight_kg: float | None = Field(None, description="當日體態實測體重 (kg)，無紀錄則 null")
     projected_weight_kg: float | None = Field(
         None,
-        description="累積推估體重軌 (kg)，供圖表虛線；無法推算時為 null",
+        description="累積推估體重軌 (kg)：start + Σ(consumed - formula_tdee) / 7700；無法推算時為 null",
     )
     formula_tdee_kcal: float | None = Field(
         None,
         description="當日 LOCF 體態快照的公式 TDEE (kcal)，不含 calorie_offset",
+    )
+    bmr_kcal: float | None = Field(
+        None,
+        description="當日 LOCF 體態快照 BMR (kcal)；圖表維持帶下緣",
     )
     calibrated_target_kcal: float | None = Field(
         None,
