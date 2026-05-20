@@ -2,6 +2,8 @@ from fastapi import APIRouter, Request, Response
 from loguru import logger
 
 from app.api.dependencies import (
+    AuthServiceDep,
+    CurrentUser,
     EmailVerificationServiceDep,
     GoogleOAuthServiceDep,
     LoginRateLimitDep,
@@ -9,8 +11,6 @@ from app.api.dependencies import (
     SocialLoginUseCaseDep,
     TurnstileServiceDep,
 )
-from app.api.dependencies.auth import CurrentUser
-from app.api.dependencies.services import AuthServiceDep
 from app.api.v1.docs import auth_doc
 from app.core.config import settings
 from app.core.exceptions.types import AuthenticationError, ExternalServiceError

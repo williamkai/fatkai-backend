@@ -36,7 +36,7 @@ async def init_system_data(session: AsyncSession) -> None:
             await _init_roles(session)
             await _init_system_modules(session)
             await _init_superuser(session)
-            await _init_test_user(session)  # 新增測試使用者初始化
+            await _init_test_user(session)
         logger.info("✅ System Bootstrap completed successfully.")
     except Exception as e:
         logger.critical(f"❌ Bootstrap Failed (Rollbacked): {e}")
@@ -103,7 +103,6 @@ async def _init_test_user(session: AsyncSession) -> None:
     test_username = "ts666"
     test_email = "ts666@example.com"
 
-    # 檢查是否已存在
     if await user_repo.get_by_username(test_username):
         return
 

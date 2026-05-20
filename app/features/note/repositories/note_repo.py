@@ -1,5 +1,3 @@
-# app/repositories/note_repo.py
-
 from sqlalchemy import cast, desc, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession

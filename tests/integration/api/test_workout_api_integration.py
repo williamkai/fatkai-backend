@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.dependencies.services import ResendEmailSender
+from app.api.dependencies import ResendEmailSender
 from app.core.config import settings
 from app.core.factory import create_app
 from app.shared.constants import ModuleCode

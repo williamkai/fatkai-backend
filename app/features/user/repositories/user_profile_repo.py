@@ -1,4 +1,3 @@
-# app/repositories/user_profile_repo.py
 from typing import Any
 
 from sqlalchemy import select

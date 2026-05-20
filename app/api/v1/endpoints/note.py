@@ -1,8 +1,6 @@
-# app/api/v1/endpoints/note.py
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import CurrentUser, NoteServiceDep
-from app.api.dependencies.permissions import require_module
+from app.api.dependencies import CurrentUser, NoteServiceDep, require_module
 from app.api.v1.docs import note_doc
 from app.features.note.schemas.note_schema import NoteCreate, NoteRead, NoteSearchParams, NoteUpdate
 from app.shared.base_schema import PageResponseSchema, ResponseSchema

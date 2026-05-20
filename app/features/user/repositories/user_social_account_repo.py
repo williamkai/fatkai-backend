@@ -1,7 +1,3 @@
-"""
-app/features/user/repositories/user_social_account_repo.py
-"""
-
 from __future__ import annotations
 
 from sqlalchemy import select

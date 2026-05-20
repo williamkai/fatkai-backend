@@ -1,4 +1,3 @@
-# app/api/dependencies/repos.py
 from collections.abc import Callable
 from typing import Annotated, Protocol
 

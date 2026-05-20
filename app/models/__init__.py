@@ -1,3 +1,12 @@
+"""
+Alembic Migration 的 Model 匯入入口。
+
+Alembic env.py 執行 `import app.models` 時，
+會觸發此處的所有 import，確保 Base.metadata 能掃描到全部 Table。
+
+⚠️  Model 本體定義在各 features/ 下，此處僅做匯聚，請勿在其他地方引用此包。
+"""
+
 from app.features.file.models import FileResource
 from app.features.fitness.models import Exercise, WorkoutSession, WorkoutSet
 from app.features.health.models import BodyMetricLog

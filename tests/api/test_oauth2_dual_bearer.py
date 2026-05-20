@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from starlette.requests import Request
 
-from app.api.dependencies.auth import OAuth2DualBearer
+from app.api.dependencies import OAuth2DualBearer
 from app.core.exceptions.types import AuthenticationError, TokenExpiredError
 
 

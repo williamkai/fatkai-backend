@@ -1,9 +1,7 @@
-# app/api/v1/endpoints/file.py
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 
-from app.api.dependencies import CurrentUser, FileServiceDep
-from app.api.dependencies.permissions import require_admin, require_module
+from app.api.dependencies import CurrentUser, FileServiceDep, require_admin, require_module
 from app.api.v1.docs import file_doc
 from app.features.file.schemas.file_schema import (
     FileResourceRead,

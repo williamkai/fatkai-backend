@@ -1,11 +1,10 @@
-# app/api/dependencies/auth.py
 from typing import Annotated
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPBearer
 from fastapi.security.utils import get_authorization_scheme_param
 
-from app.api.dependencies.services import AuthServiceDep
+from app.api.dependencies.providers.services import AuthServiceDep
 from app.core.exceptions.types import AccessDeniedError, AuthenticationError, TokenExpiredError
 from app.features.auth.services.auth_service import TokenUser
 

@@ -1,4 +1,3 @@
-# app/services/file_service.py
 import uuid
 from contextlib import suppress
 from pathlib import Path

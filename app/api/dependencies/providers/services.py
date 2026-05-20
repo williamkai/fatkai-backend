@@ -1,4 +1,3 @@
-# app/api/dependencies/services.py
 from typing import Annotated
 
 from fastapi import Depends
@@ -40,6 +39,7 @@ __all__ = [
     "TokenServiceDep",
     "EmailSenderDep",
     "TurnstileServiceDep",
+    "ResendEmailSender",
     # 系統與會員
     "AuthServiceDep",
     "UserServiceDep",

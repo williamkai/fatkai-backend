@@ -791,7 +791,7 @@ def _goal_projection_end_date(
     return end_date
 
 
-def _build_goal_projection_extension(
+def _build_goal_projection_extension(  # noqa: PLR0913
     *,
     goal_type: GoalType,
     target_weight_kg: float,

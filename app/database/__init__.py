@@ -1,4 +1,3 @@
-# app/database/__init__.py
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 

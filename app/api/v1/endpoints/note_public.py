@@ -1,4 +1,3 @@
-# app/api/v1/endpoints/note_public.py
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import NoteServiceDep
