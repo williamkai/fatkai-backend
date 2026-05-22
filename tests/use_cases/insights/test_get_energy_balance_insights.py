@@ -621,10 +621,7 @@ async def test_execute_given_two_body_logs_will_return_tdee_calibration() -> Non
         _body_log(record_date=date(2026, 3, 1), weight=70.0, tdee=2000.0, target=1800.0),
         _body_log(record_date=date(2026, 3, 10), weight=69.5, tdee=2000.0, target=1800.0),
     ]
-    diet_rows = [
-        _diet_row(target_date=date(2026, 3, d), total_calories=1800.0)
-        for d in range(1, 11)
-    ]
+    diet_rows = [_diet_row(target_date=date(2026, 3, d), total_calories=1800.0) for d in range(1, 11)]
 
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_with_profile_by_id = AsyncMock(

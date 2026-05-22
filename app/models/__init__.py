@@ -8,6 +8,15 @@ Alembic env.py 執行 `import app.models` 時，
 """
 
 from app.features.file.models import FileResource
+from app.features.finance.models import (
+    FinanceAccount,
+    FinanceBudget,
+    FinanceBudgetItem,
+    FinanceCategory,
+    FinanceCreditCardSettings,
+    FinanceGoal,
+    FinanceTransaction,
+)
 from app.features.fitness.models import Exercise, WorkoutSession, WorkoutSet
 from app.features.health.models import BodyMetricLog
 from app.features.note.models import Note
@@ -20,6 +29,13 @@ __all__ = [
     "UserProfile",
     "UserModuleAccess",
     "SystemModule",
+    "FinanceAccount",
+    "FinanceBudget",
+    "FinanceBudgetItem",
+    "FinanceCategory",
+    "FinanceCreditCardSettings",
+    "FinanceGoal",
+    "FinanceTransaction",
     "FoodItem",
     "DietLog",
     "Exercise",

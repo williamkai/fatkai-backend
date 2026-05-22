@@ -1,0 +1,95 @@
+from decimal import Decimal
+from typing import TYPE_CHECKING
+
+from sqlalchemy import (
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database.base import Base, SoftDeleteMixin, SyncUUIDMixin, TimestampMixin
+from app.shared.constants import FinanceAccountNature, FinanceAccountType
+
+if TYPE_CHECKING:
+    from app.features.finance.models import FinanceCreditCardSettings, FinanceTransaction
+    from app.features.user.models import User
+
+
+class FinanceAccount(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
+    __tablename__ = "finance_accounts"
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_finance_account_user_name"),
+        Index("ix_finance_account_user_type", "user_id", "account_type"),
+        Index("ix_finance_account_user_deleted", "user_id", "deleted_at"),
+        {"comment": "記帳帳戶表"},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, comment="主鍵ID")
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+        comment="使用者ID",
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False, comment="帳戶名稱")
+    account_type: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        index=True,
+        comment=f"帳戶類型 ({'/'.join(t.value for t in FinanceAccountType)})",
+    )
+    account_nature: Mapped[str] = mapped_column(
+        String(20),
+        default=FinanceAccountNature.ASSET.value,
+        server_default=FinanceAccountNature.ASSET.value,
+        nullable=False,
+        comment=f"帳戶性質 ({'/'.join(n.value for n in FinanceAccountNature)})",
+    )
+    currency: Mapped[str] = mapped_column(
+        String(3),
+        default="TWD",
+        server_default="TWD",
+        nullable=False,
+        comment="幣別",
+    )
+    initial_balance: Mapped[Decimal] = mapped_column(
+        Numeric(14, 2),
+        default=Decimal("0.00"),
+        server_default="0",
+        nullable=False,
+        comment="初始餘額",
+    )
+    current_balance: Mapped[Decimal] = mapped_column(
+        Numeric(14, 2),
+        default=Decimal("0.00"),
+        server_default="0",
+        nullable=False,
+        comment="目前餘額快取",
+    )
+
+    note: Mapped[str | None] = mapped_column(Text, nullable=True, comment="備註")
+
+    user: Mapped[User] = relationship("User")
+    credit_card_settings: Mapped[FinanceCreditCardSettings | None] = relationship(
+        "FinanceCreditCardSettings",
+        back_populates="account",
+        cascade="all, delete-orphan",
+        foreign_keys="FinanceCreditCardSettings.account_id",
+        uselist=False,
+        lazy="joined",
+    )
+    transactions: Mapped[list[FinanceTransaction]] = relationship(
+        "FinanceTransaction",
+        back_populates="account",
+        foreign_keys="FinanceTransaction.account_id",
+    )
+    transfer_transactions: Mapped[list[FinanceTransaction]] = relationship(
+        "FinanceTransaction",
+        back_populates="transfer_account",
+        foreign_keys="FinanceTransaction.transfer_account_id",
+    )

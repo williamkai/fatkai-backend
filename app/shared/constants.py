@@ -202,6 +202,70 @@ class NoteVisibility(StrEnum):
 
 
 # ──────────────────────────────────────────────
+#  記帳
+# ──────────────────────────────────────────────
+
+
+class FinanceAccountType(StrEnum):
+    """記帳帳戶類型 (對應 finance_accounts.account_type)"""
+
+    CASH = "cash"  # 現金
+    BANK = "bank"  # 銀行帳戶
+    EWALLET = "ewallet"  # 電子錢包
+    CREDIT_CARD = "credit_card"  # 信用卡
+    LOAN = "loan"  # 貸款
+    INVESTMENT = "investment"  # 投資帳戶
+    SAVINGS = "savings"  # 儲蓄帳戶
+
+
+class FinanceAccountNature(StrEnum):
+    """帳戶資產性質 (對應 finance_accounts.account_nature)"""
+
+    ASSET = "asset"  # 資產
+    LIABILITY = "liability"  # 負債
+
+
+class FinanceCategoryType(StrEnum):
+    """收支分類類型 (對應 finance_categories.category_type)"""
+
+    INCOME = "income"  # 收入
+    EXPENSE = "expense"  # 支出
+
+
+class FinanceTransactionType(StrEnum):
+    """交易類型 (對應 finance_transactions.transaction_type)"""
+
+    INCOME = "income"  # 收入
+    EXPENSE = "expense"  # 支出
+    TRANSFER = "transfer"  # 轉帳
+    ADJUSTMENT = "adjustment"  # 餘額調整
+
+
+class FinanceBudgetPeriodType(StrEnum):
+    """預算期間類型 (對應 finance_budgets.period_type)"""
+
+    MONTHLY = "monthly"  # 每月
+    CUSTOM = "custom"  # 自訂期間
+
+
+class FinanceGoalType(StrEnum):
+    """財務目標類型 (對應 finance_goals.goal_type)"""
+
+    SAVING = "saving"  # 儲蓄目標
+    DEBT_PAYOFF = "debt_payoff"  # 還債目標
+    INVESTMENT = "investment"  # 投資目標
+    CUSTOM = "custom"  # 自訂目標
+
+
+class FinanceGoalStatus(StrEnum):
+    """財務目標狀態 (對應 finance_goals.status)"""
+
+    ACTIVE = "active"  # 進行中
+    COMPLETED = "completed"  # 已完成
+    ARCHIVED = "archived"  # 已封存
+
+
+# ──────────────────────────────────────────────
 #  檔案資源
 # ──────────────────────────────────────────────
 
