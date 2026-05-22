@@ -38,21 +38,18 @@ class FinanceTransaction(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     )
     category_id: Mapped[int | None] = mapped_column(
         ForeignKey("finance_categories.id", ondelete="SET NULL"),
-        index=True,
         nullable=True,
         comment="收支分類ID",
     )
     transaction_type: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        index=True,
         comment=f"交易類型 ({'/'.join(t.value for t in FinanceTransactionType)})",
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, comment="交易金額，永遠存正數")
     transaction_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
-        index=True,
         comment="交易時間",
     )
     merchant: Mapped[str | None] = mapped_column(String(300), nullable=True, comment="商家或交易對象")
@@ -71,7 +68,7 @@ class FinanceTransaction(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
         comment="關聯財務目標ID",
     )
 
-    user: Mapped[User] = relationship("User")
+    user: Mapped[User] = relationship("User", lazy="joined")
     account: Mapped[FinanceAccount] = relationship(
         "FinanceAccount",
         back_populates="transactions",
@@ -89,4 +86,4 @@ class FinanceTransaction(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
         back_populates="transactions",
         lazy="joined",
     )
-    goal: Mapped[FinanceGoal | None] = relationship("FinanceGoal", back_populates="transactions")
+    goal: Mapped[FinanceGoal | None] = relationship("FinanceGoal", back_populates="transactions", lazy="joined")

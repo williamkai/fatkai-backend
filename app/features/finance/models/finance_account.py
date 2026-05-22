@@ -74,7 +74,7 @@ class FinanceAccount(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
 
     note: Mapped[str | None] = mapped_column(Text, nullable=True, comment="備註")
 
-    user: Mapped[User] = relationship("User")
+    user: Mapped[User] = relationship("User", lazy="joined")
     credit_card_settings: Mapped[FinanceCreditCardSettings | None] = relationship(
         "FinanceCreditCardSettings",
         back_populates="account",
@@ -87,9 +87,11 @@ class FinanceAccount(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
         "FinanceTransaction",
         back_populates="account",
         foreign_keys="FinanceTransaction.account_id",
+        lazy="selectin",
     )
     transfer_transactions: Mapped[list[FinanceTransaction]] = relationship(
         "FinanceTransaction",
         back_populates="transfer_account",
         foreign_keys="FinanceTransaction.transfer_account_id",
+        lazy="selectin",
     )

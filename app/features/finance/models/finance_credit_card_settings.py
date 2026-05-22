@@ -39,8 +39,10 @@ class FinanceCreditCardSettings(Base, TimestampMixin):
         "FinanceAccount",
         back_populates="credit_card_settings",
         foreign_keys=[account_id],
+        lazy="joined",
     )
     default_payment_account: Mapped[FinanceAccount | None] = relationship(
         "FinanceAccount",
         foreign_keys=[default_payment_account_id],
+        lazy="joined",
     )

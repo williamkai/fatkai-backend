@@ -50,16 +50,22 @@ class FinanceCategory(Base, TimestampMixin, SyncUUIDMixin):
         comment="是否為系統預設分類",
     )
 
-    user: Mapped[User | None] = relationship("User")
+    user: Mapped[User | None] = relationship("User", lazy="joined")
     parent: Mapped[FinanceCategory | None] = relationship(
         "FinanceCategory",
         remote_side=[id],
         back_populates="children",
+        lazy="joined",
     )
     children: Mapped[list[FinanceCategory]] = relationship(
         "FinanceCategory",
         back_populates="parent",
         cascade="save-update, merge",
+        lazy="selectin",
     )
-    transactions: Mapped[list[FinanceTransaction]] = relationship("FinanceTransaction", back_populates="category")
-    budget_items: Mapped[list[FinanceBudgetItem]] = relationship("FinanceBudgetItem", back_populates="category")
+    transactions: Mapped[list[FinanceTransaction]] = relationship(
+        "FinanceTransaction", back_populates="category", lazy="selectin"
+    )
+    budget_items: Mapped[list[FinanceBudgetItem]] = relationship(
+        "FinanceBudgetItem", back_populates="category", lazy="selectin"
+    )

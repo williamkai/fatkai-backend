@@ -32,5 +32,5 @@ class FinanceBudgetItem(Base, TimestampMixin):
     )
     limit_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, comment="分類預算上限")
 
-    budget: Mapped[FinanceBudget] = relationship("FinanceBudget", back_populates="items")
+    budget: Mapped[FinanceBudget] = relationship("FinanceBudget", back_populates="items", lazy="joined")
     category: Mapped[FinanceCategory] = relationship("FinanceCategory", back_populates="budget_items", lazy="joined")

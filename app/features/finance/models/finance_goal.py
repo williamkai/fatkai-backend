@@ -42,10 +42,11 @@ class FinanceGoal(Base, TimestampMixin, SyncUUIDMixin):
         default=FinanceGoalStatus.ACTIVE.value,
         server_default=FinanceGoalStatus.ACTIVE.value,
         nullable=False,
-        index=True,
         comment=f"目標狀態 ({'/'.join(s.value for s in FinanceGoalStatus)})",
     )
     note: Mapped[str | None] = mapped_column(Text, nullable=True, comment="備註")
 
-    user: Mapped[User] = relationship("User")
-    transactions: Mapped[list[FinanceTransaction]] = relationship("FinanceTransaction", back_populates="goal")
+    user: Mapped[User] = relationship("User", lazy="joined")
+    transactions: Mapped[list[FinanceTransaction]] = relationship(
+        "FinanceTransaction", back_populates="goal", lazy="selectin"
+    )
