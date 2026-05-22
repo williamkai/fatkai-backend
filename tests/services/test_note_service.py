@@ -3,6 +3,7 @@
 
 from datetime import datetime
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import AsyncMock
 
 import pytest
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 from app.features.file.services import FileService
+from app.features.note.models import Note
 from app.features.note.repositories import NoteRepository
 from app.features.note.schemas.note_schema import NoteCreate, NotePublicSearchParams, NoteSearchParams, NoteUpdate
 from app.features.note.services import NoteService
@@ -414,7 +416,7 @@ def test_author_nickname_given_profile_nickname_will_return_nickname() -> None:
     """_author_nickname：有 profile 暱稱時回傳暱稱。"""
     note = _note_row()
     note.user = SimpleNamespace(nickname="公開作者", username="secret_login")
-    assert NoteService._author_nickname(note) == "公開作者"
+    assert NoteService._author_nickname(cast(Note, note)) == "公開作者"
 
 
 @pytest.mark.unit
@@ -422,14 +424,14 @@ def test_author_nickname_given_no_nickname_will_return_none_not_username() -> No
     """_author_nickname：未設定暱稱時回傳 None，不使用 username。"""
     note = _note_row()
     note.user = SimpleNamespace(nickname=None, username="secret_login")
-    assert NoteService._author_nickname(note) is None
+    assert NoteService._author_nickname(cast(Note, note)) is None
 
 
 @pytest.mark.unit
 def test_author_nickname_given_no_user_will_return_none() -> None:
     """_author_nickname：無 user 關聯時回傳 None。"""
     note = _note_row()
-    assert NoteService._author_nickname(note) is None
+    assert NoteService._author_nickname(cast(Note, note)) is None
 
 
 @pytest.mark.unit

@@ -10,6 +10,7 @@ from app.api.v1.endpoints import (
     insights,
     note,
     note_public,
+    options,
     user,
     workout,
 )
@@ -40,4 +41,5 @@ api_router.include_router(note.router, prefix="/notes", tags=["Notes"])
 api_router.include_router(note_public.router, prefix="/notes/public", tags=["Notes (Public)"])
 
 # --- 工具模組 ---
+api_router.include_router(options.router, prefix="/options", tags=["Options"])
 api_router.include_router(file.router, prefix="/files", tags=["Files"])

@@ -4,7 +4,7 @@ from fastapi import Depends
 
 from app.features.auth.use_cases import SocialLoginUseCase
 from app.features.fitness.use_cases import GetWorkoutDashboardUseCase, GetWorkoutFilterMetadataUseCase
-from app.use_cases import GetDailyDashboardUseCase, GetEnergyBalanceInsightsUseCase
+from app.use_cases import GetAppOptionsUseCase, GetDailyDashboardUseCase, GetEnergyBalanceInsightsUseCase
 from app.use_cases.health import BodyMetricUseCase
 
 from .core import DBSessionDep
@@ -21,6 +21,7 @@ from .repos import (
 from .services import AuthServiceDep, BodyMetricServiceDep, GoogleOAuthServiceDep
 
 __all__ = [
+    "GetAppOptionsUseCaseDep",
     "GetDailyDashboardUseCaseDep",
     "GetEnergyBalanceInsightsUseCaseDep",
     "GetWorkoutFilterMetadataUseCaseDep",
@@ -28,6 +29,13 @@ __all__ = [
     "BodyMetricUseCaseDep",
     "SocialLoginUseCaseDep",
 ]
+
+
+def get_app_options_use_case() -> GetAppOptionsUseCase:
+    return GetAppOptionsUseCase()
+
+
+GetAppOptionsUseCaseDep = Annotated[GetAppOptionsUseCase, Depends(get_app_options_use_case)]
 
 
 def get_daily_dashboard_use_case(

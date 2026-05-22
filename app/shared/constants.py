@@ -248,15 +248,6 @@ class FinanceBudgetPeriodType(StrEnum):
     CUSTOM = "custom"  # 自訂期間
 
 
-class FinanceGoalType(StrEnum):
-    """財務目標類型 (對應 finance_goals.goal_type)"""
-
-    SAVING = "saving"  # 儲蓄目標
-    DEBT_PAYOFF = "debt_payoff"  # 還債目標
-    INVESTMENT = "investment"  # 投資目標
-    CUSTOM = "custom"  # 自訂目標
-
-
 class FinanceGoalStatus(StrEnum):
     """財務目標狀態 (對應 finance_goals.status)"""
 

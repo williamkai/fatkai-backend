@@ -2,10 +2,12 @@
 
 from datetime import date
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import AsyncMock
 
 import pytest
 
+from app.features.health.models import BodyMetricLog
 from app.features.health.repositories import BodyMetricLogRepository
 from app.features.nutrition.repositories import DietDailySummaryRow, DietLogRepository
 from app.features.user.repositories import UserRepository
@@ -65,13 +67,16 @@ def _body_log(
     tdee: float,
     target: float | None = None,
     bmr: float | None = None,
-) -> SimpleNamespace:
-    return SimpleNamespace(
-        record_date=record_date,
-        weight=weight,
-        tdee=tdee,
-        target_calories=target if target is not None else tdee,
-        bmr=bmr,
+) -> BodyMetricLog:
+    return cast(
+        BodyMetricLog,
+        SimpleNamespace(
+            record_date=record_date,
+            weight=weight,
+            tdee=tdee,
+            target_calories=target if target is not None else tdee,
+            bmr=bmr,
+        ),
     )
 
 
@@ -350,6 +355,8 @@ def test_build_tdee_calibration_given_weight_loss_will_compute_delta() -> None:
     ) / weight.measured_span_days
     assert calibration.actual_tdee_per_day == pytest.approx(round(expected_actual, 2), abs=0.01)
     assert calibration.tdee_delta_per_day is not None
+    assert calibration.actual_tdee_per_day is not None
+    assert calibration.calibrated_target_kcal is not None
     assert calibration.calibrated_target_kcal == pytest.approx(
         calibration.actual_tdee_per_day + 1800.0 - 2000.0,
         abs=0.01,
@@ -382,6 +389,8 @@ def test_summarize_measured_span_given_imputed_will_include_in_consumed_total() 
             weight_kg=70.0,
             projected_weight_kg=69.97,
             formula_tdee_kcal=2000.0,
+            bmr_kcal=None,
+            calibrated_target_kcal=None,
         ),
         InsightsDailyPoint(
             target_date=date(2026, 3, 2),
@@ -394,6 +403,8 @@ def test_summarize_measured_span_given_imputed_will_include_in_consumed_total() 
             weight_kg=69.9,
             projected_weight_kg=69.95,
             formula_tdee_kcal=2000.0,
+            bmr_kcal=None,
+            calibrated_target_kcal=None,
         ),
     ]
     totals = _summarize_measured_span(daily, weight)
@@ -523,6 +534,8 @@ def test_energy_track_recorded_excludes_imputed_days() -> None:
             weight_kg=70.0,
             projected_weight_kg=69.97,
             formula_tdee_kcal=2000.0,
+            bmr_kcal=None,
+            calibrated_target_kcal=None,
         ),
         InsightsDailyPoint(
             target_date=date(2026, 3, 2),
@@ -535,6 +548,8 @@ def test_energy_track_recorded_excludes_imputed_days() -> None:
             weight_kg=None,
             projected_weight_kg=69.97,
             formula_tdee_kcal=2000.0,
+            bmr_kcal=None,
+            calibrated_target_kcal=None,
         ),
     ]
     recorded = _summarize_energy_track(daily, include_imputed=False)
@@ -561,6 +576,8 @@ def test_energy_track_given_plan_offset_will_expose_maintenance_totals() -> None
             weight_kg=70.0,
             projected_weight_kg=69.97,
             formula_tdee_kcal=2200.0,
+            bmr_kcal=None,
+            calibrated_target_kcal=None,
         ),
         InsightsDailyPoint(
             target_date=date(2026, 3, 2),
@@ -573,6 +590,8 @@ def test_energy_track_given_plan_offset_will_expose_maintenance_totals() -> None
             weight_kg=None,
             projected_weight_kg=69.95,
             formula_tdee_kcal=2200.0,
+            bmr_kcal=None,
+            calibrated_target_kcal=None,
         ),
     ]
     track = _summarize_energy_track(daily, include_imputed=False)

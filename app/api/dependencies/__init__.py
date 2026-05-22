@@ -35,6 +35,7 @@ from .providers.services import (
 )
 from .providers.use_cases import (
     BodyMetricUseCaseDep,
+    GetAppOptionsUseCaseDep,
     GetDailyDashboardUseCaseDep,
     GetEnergyBalanceInsightsUseCaseDep,
     GetWorkoutDashboardUseCaseDep,
@@ -79,6 +80,7 @@ __all__ = [
     "WorkoutServiceDep",
     # UseCase
     "BodyMetricUseCaseDep",
+    "GetAppOptionsUseCaseDep",
     "GetDailyDashboardUseCaseDep",
     "GetEnergyBalanceInsightsUseCaseDep",
     "GetWorkoutFilterMetadataUseCaseDep",
