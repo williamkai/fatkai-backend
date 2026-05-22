@@ -42,7 +42,6 @@ async def upload_image(
 )
 async def list_files(
     service: FileServiceDep,
-    current_user: CurrentUser,
 ) -> ResponseSchema[list[FileResourceRead]]:
     files = await service.list_files(user_id=None)
     return ResponseSchema[list[FileResourceRead]](data=files)
@@ -58,7 +57,6 @@ async def list_files(
 )
 async def purge_orphan_files(
     service: FileServiceDep,
-    current_user: CurrentUser,
 ) -> ResponseSchema[PurgeOrphansResponse]:
     deleted_count = await service.purge_orphans(user_id=None)
     return ResponseSchema[PurgeOrphansResponse](data=PurgeOrphansResponse(deleted_count=deleted_count))
@@ -75,7 +73,6 @@ async def purge_orphan_files(
 async def delete_file(
     file_id: int,
     service: FileServiceDep,
-    current_user: CurrentUser,
 ) -> ResponseSchema[bool]:
     result = await service.delete_file(file_id=file_id, user_id=None)
     return ResponseSchema[bool](data=result)
@@ -88,5 +85,6 @@ async def delete_file(
     responses=file_doc.SERVE_RESPONSES,
 )
 async def serve_file(filename: str, service: FileServiceDep) -> FileResponse:
+    # Public Endpoint, no auth required
     file_path = service.get_local_file_path(filename)
     return FileResponse(path=file_path)

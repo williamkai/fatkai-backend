@@ -118,7 +118,7 @@ class NoteService:
         if not old_note:
             raise NotFoundError(message="找不到該筆記")
         if old_note.user_id != current_user.user_id and not current_user.is_admin:
-            raise AccessDeniedError(message="無權查看此筆記")
+            raise AccessDeniedError(message="無權修改此筆記")
 
         update_data = obj_in.model_dump(exclude_unset=True)
         if "visibility" in update_data and update_data["visibility"] is not None:

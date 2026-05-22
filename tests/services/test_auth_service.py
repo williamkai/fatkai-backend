@@ -31,6 +31,7 @@ def _fake_user(
         user_uuid="550e8400-e29b-41d4-a716-446655440000",
         username="fatkai",
         nickname="測試",
+        gender=None,
         role_name=RoleName.USER,
         active_modules=[],
         password_hash=hash_password(password_plain) if password_plain else None,

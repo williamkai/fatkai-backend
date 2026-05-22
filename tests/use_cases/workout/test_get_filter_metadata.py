@@ -2,12 +2,11 @@
 """GetWorkoutFilterMetadataUseCase 單元測試（Repository 以 AsyncMock）。"""
 
 from datetime import date
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
-from app.features.fitness.repositories import WorkoutSessionRepository
+from app.features.fitness.repositories import WorkoutFilterMetadataRow, WorkoutSessionRepository
 from app.features.fitness.use_cases.get_filter_metadata import GetWorkoutFilterMetadataUseCase
 
 
@@ -17,8 +16,8 @@ def _row(
     exercise_id: int = 1,
     exercise_name: str = "深蹲",
     exercise_part: str | None = "腿",
-) -> SimpleNamespace:
-    return SimpleNamespace(
+) -> WorkoutFilterMetadataRow:
+    return WorkoutFilterMetadataRow(
         title=title,
         exercise_id=exercise_id,
         exercise_name=exercise_name,

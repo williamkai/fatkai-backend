@@ -13,7 +13,12 @@ from redis.asyncio import Redis
 
 from app.core.exceptions import AuthenticationError, BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.auth.services.email_verification_service import EmailVerificationService
-from app.features.user.repositories import UserRepository, UserRoleRepository
+from app.features.user.repositories import (
+    SystemModuleRepository,
+    UserModuleAccessRepository,
+    UserRepository,
+    UserRoleRepository,
+)
 from app.features.user.schemas.user_schema import UserCreate
 from app.shared.security import verify_password
 
@@ -91,9 +96,18 @@ def _svc(
     role_repo: AsyncMock,
     redis: _InMemoryRedis,
     email_sender: AsyncMock,
+    system_module_repo: AsyncMock | None = None,
+    user_module_access_repo: AsyncMock | None = None,
 ) -> EmailVerificationService:
-    # 測試用記憶體 Redis 行為等同 decode_responses=True 之非同步客戶端
-    return EmailVerificationService(mock_db, user_repo, role_repo, cast(Redis, redis), email_sender)
+    return EmailVerificationService(
+        mock_db,
+        user_repo,
+        role_repo,
+        system_module_repo or AsyncMock(spec=SystemModuleRepository),
+        user_module_access_repo or AsyncMock(spec=UserModuleAccessRepository),
+        cast(Redis, redis),
+        email_sender,
+    )
 
 
 @pytest.mark.unit

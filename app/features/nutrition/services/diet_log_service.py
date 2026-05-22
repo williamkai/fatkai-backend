@@ -300,12 +300,12 @@ class DietLogService:
         )
         daily = [
             DietLogAnalyticsDailyRow(
-                target_date=r["target_date"],
-                total_calories=float(r["total_calories"]),
-                total_protein=float(r["total_protein"]),
-                total_fat=float(r["total_fat"]),
-                total_carbohydrates=float(r["total_carbohydrates"]),
-                total_sodium=float(r["total_sodium"]),
+                target_date=r.target_date,
+                total_calories=float(r.total_calories),
+                total_protein=float(r.total_protein),
+                total_fat=float(r.total_fat),
+                total_carbohydrates=float(r.total_carbohydrates),
+                total_sodium=float(r.total_sodium),
             )
             for r in rows
         ]

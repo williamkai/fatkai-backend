@@ -1,9 +1,6 @@
 from collections import defaultdict
-from collections.abc import Sequence
 
-from sqlalchemy.engine import Row
-
-from app.features.fitness.repositories import WorkoutSessionRepository
+from app.features.fitness.repositories import WorkoutDashboardRow, WorkoutSessionRepository
 from app.features.fitness.schemas.workout_schema import (
     DailyExerciseRecord,
     ExerciseProgressSummary,
@@ -13,7 +10,6 @@ from app.features.fitness.schemas.workout_schema import (
     WorkoutSetDetail,
 )
 
-# Row 型別是 SQLAlchemy Row，用 Any 表示避免過度 import
 _GroupedData = defaultdict[str, defaultdict[int, dict]]
 
 
@@ -44,7 +40,7 @@ class GetWorkoutDashboardUseCase:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _group_rows(rows: Sequence[Row]) -> _GroupedData:
+    def _group_rows(rows: list[WorkoutDashboardRow]) -> _GroupedData:
         """將扁平 DB rows 按 (部位 → 動作 → 日期) 分組"""
         grouped: _GroupedData = defaultdict(lambda: defaultdict(lambda: {"name": "", "dates": defaultdict(list)}))
         for row in rows:

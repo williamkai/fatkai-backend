@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from datetime import date
 from enum import StrEnum
-from typing import Literal
 
 from pydantic import Field, model_validator
 
@@ -27,6 +26,24 @@ class InsightsGoalStatus(StrEnum):
 
     IN_PROGRESS = "in_progress"
     REACHED = "reached"
+
+
+class InsightsCalibrationConfidence(StrEnum):
+    """TDEE 校正可信度（依實測區間 recorded 天數與覆蓋率判定）。"""
+
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
+class InsightsTdeeCalibrationCode(StrEnum):
+    """TDEE 校正結論代碼（calibration_note_code 欄位使用）。"""
+
+    LOW_CONFIDENCE = "TDEE_CALIBRATION_LOW_CONFIDENCE"
+    UNAVAILABLE = "TDEE_CALIBRATION_UNAVAILABLE"
+    ALIGNED = "TDEE_ALIGNED_WITH_FORMULA"
+    HIGHER_THAN_FORMULA = "TDEE_HIGHER_THAN_FORMULA"
+    LOWER_THAN_FORMULA = "TDEE_LOWER_THAN_FORMULA"
 
 
 class InsightsVerdictStatus(StrEnum):
@@ -99,13 +116,13 @@ class InsightsTdeeCalibration(AutoSchema):
         None,
         description="實測區間迄日（last_body）LOCF 體態快照 BMR (kcal)；供前端 clamp 建議目標下限",
     )
-    confidence: Literal["high", "medium", "low"] = Field(
+    confidence: InsightsCalibrationConfidence = Field(
         ...,
         description="校正可信度：依實測區間 recorded 天數與覆蓋率（high / medium / low）",
     )
-    calibration_note_code: str = Field(
+    calibration_note_code: InsightsTdeeCalibrationCode = Field(
         ...,
-        description="機器可讀文案 key，例如 TDEE_HIGHER_THAN_FORMULA、TDEE_CALIBRATION_LOW_CONFIDENCE",
+        description="機器可讀文案 key",
         examples=["TDEE_HIGHER_THAN_FORMULA", "TDEE_ALIGNED_WITH_FORMULA"],
     )
 

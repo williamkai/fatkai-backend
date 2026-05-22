@@ -229,11 +229,8 @@ async def test_update_note_given_forbidden_will_raise_access_denied(mock_db: Asy
     svc = _svc(mock_db, note_repo)
 
     obj_in = NoteUpdate.model_validate({"title": "改"})
-    with pytest.raises(AccessDeniedError, match="無權查看"):
+    with pytest.raises(AccessDeniedError, match="無權修改"):
         await svc.update_note(6, _token(1), obj_in)
-
-
-@pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_note_given_repo_returns_none_will_raise_not_found(mock_db: AsyncMock) -> None:
     """update_note：update 回傳 None 時拋 NotFoundError（更新失敗）。"""

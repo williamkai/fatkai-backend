@@ -133,14 +133,6 @@ class FileService:
         await self.delete_from_disk(disk_urls)  # commit 成功後才刪磁碟
         return count
 
-    async def _delete_files_from_disk(self, records: list) -> None:
-        """從磁碟刪除實體檔案（async I/O，不阻塞 event loop）。"""
-        for record in records:
-            filename = record.url.rsplit("/", 1)[-1]
-            file_path = anyio.Path(UPLOAD_DIR / filename)
-            with suppress(FileNotFoundError):
-                await file_path.unlink()
-
     def get_local_file_path(self, filename: str) -> Path:
         """取得本地實體檔案路徑 (供下載/讀取 API 使用)"""
         # 防止路徑穿越：禁止任何包含路徑分隔符或 '..' 的輸入

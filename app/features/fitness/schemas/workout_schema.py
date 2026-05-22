@@ -146,9 +146,6 @@ class WorkoutFilterMetadataResponse(AutoSchema):
     )
 
 
-# 分隔一下下面是要處理整個圖表資訊的驗證 上面是第一階段給使用者選的
-
-
 class WorkoutAggregationParams(AutoSchema):
     """[搜尋參數封裝] 訓練儀表板過濾條件"""
 

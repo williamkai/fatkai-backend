@@ -27,7 +27,6 @@ _PKCE_TTL = 300
 def _redirect_uri() -> str:
     base = str(settings.FRONTEND_URL).rstrip("/")
     uri = f"{base}/auth/google/callback"
-    print(f"[DEBUG] redirect_uri = {uri!r}")
     return uri
 
 

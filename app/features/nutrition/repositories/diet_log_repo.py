@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
@@ -10,6 +11,19 @@ from app.features.nutrition.models import DietLog
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
 from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
+
+
+@dataclass(frozen=True, slots=True)
+class DietDailySummaryRow:
+    """每日飲食聚合列（`get_daily_summary_rows` 的回傳型別）。"""
+
+    target_date: date
+    total_calories: float
+    total_protein: float
+    total_fat: float
+    total_carbohydrates: float
+    total_sodium: float
+    record_count: int
 
 
 class DietLogRepository(BaseRepository[DietLog]):
@@ -114,11 +128,22 @@ class DietLogRepository(BaseRepository[DietLog]):
         user_id: int,
         start_date: date,
         end_date: date,
-    ) -> list[dict[str, Any]]:
+    ) -> list[DietDailySummaryRow]:
         """
         區間內每日聚合列（不分頁），列數 = 有紀錄的曆日數。
         區間長度上限應由 Service / API 層保證（例如 ≤ 365 曆日）。
         """
         stmt = self._daily_summary_grouped_select(user_id, start_date, end_date)
         result = await self.db.execute(stmt)
-        return [dict(row) for row in result.mappings().all()]
+        return [
+            DietDailySummaryRow(
+                target_date=row["target_date"],
+                total_calories=float(row["total_calories"]),
+                total_protein=float(row["total_protein"]),
+                total_fat=float(row["total_fat"]),
+                total_carbohydrates=float(row["total_carbohydrates"]),
+                total_sodium=float(row["total_sodium"]),
+                record_count=int(row["record_count"]),
+            )
+            for row in result.mappings().all()
+        ]

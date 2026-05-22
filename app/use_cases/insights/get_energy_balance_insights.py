@@ -35,21 +35,21 @@ projected_weight_kg
 
 from __future__ import annotations
 
-import asyncio
+import dataclasses
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Any, Literal
 
 from app.features.health.models import BodyMetricLog
 from app.features.health.repositories import BodyMetricLogRepository
 from app.features.health.utils import calorie_target_from_snapshot
-from app.features.nutrition.repositories import DietLogRepository
+from app.features.nutrition.repositories import DietDailySummaryRow, DietLogRepository
 from app.features.user.repositories import UserRepository
 from app.shared.constants import KCAL_PER_KG_FAT, GoalType
 from app.use_cases.insights.schemas import (
     ConsumedSource,
     EnergyBalanceInsightsParams,
     EnergyBalanceInsightsResponse,
+    InsightsCalibrationConfidence,
     InsightsDailyPoint,
     InsightsEnergySummary,
     InsightsEnergyTrack,
@@ -60,6 +60,7 @@ from app.use_cases.insights.schemas import (
     InsightsReference,
     InsightsReferenceTrack,
     InsightsTdeeCalibration,
+    InsightsTdeeCalibrationCode,
     InsightsVerdict,
     InsightsVerdictCode,
     InsightsVerdictStatus,
@@ -156,17 +157,15 @@ class GetEnergyBalanceInsightsUseCase:
         profile = user.profile
         goal_type = GoalType(profile.goal_type) if profile else GoalType.MAINTAIN
 
-        # 步驟 2：並行查兩包體態（互不依賴，用 gather 縮短等待時間）
+        # 步驟 2：查兩包體態（同一 AsyncSession 不可並行 gather）
         #   body_in_query → 步驟 3 window、步驟 6 daily 實測體重、步驟 8 weight 摘要
         #   body_for_locf  → 步驟 5 LOCF，只算每日 target_kcal
-        body_in_query, body_for_locf = await asyncio.gather(
-            self.body_metric_repo.list_logs_in_range_asc(
-                user_id=user_id,
-                start_date=params.start_date,
-                end_date=params.end_date,
-            ),
-            self.body_metric_repo.list_logs_up_to_asc(user_id=user_id, end_date=params.end_date),
+        body_in_query = await self.body_metric_repo.list_logs_in_range_asc(
+            user_id=user_id,
+            start_date=params.start_date,
+            end_date=params.end_date,
         )
+        body_for_locf = await self.body_metric_repo.list_logs_up_to_asc(user_id=user_id, end_date=params.end_date)
 
         # 步驟 3：決定有效分析區間（effective_start 等）→ meta、飲食查詢起日
         window = _resolve_effective_window(params.start_date, params.end_date, body_in_query)
@@ -214,7 +213,7 @@ class GetEnergyBalanceInsightsUseCase:
         )
         if (
             tdee_calibration is not None
-            and tdee_calibration.confidence != "low"
+            and tdee_calibration.confidence != InsightsCalibrationConfidence.LOW
             and tdee_calibration.calibrated_target_kcal is not None
         ):
             daily = _apply_calibrated_target_to_daily(daily, tdee_calibration.calibrated_target_kcal)
@@ -308,19 +307,7 @@ def _apply_can_compute_energy(
     if not effective_days:
         return window
     can_compute = all((snap := locf.get(day)) is not None and snap.target_kcal is not None for day in effective_days)
-    return _EffectiveWindow(
-        query_start=window.query_start,
-        query_end=window.query_end,
-        effective_start=window.effective_start,
-        effective_end=window.effective_end,
-        effective_calendar_days=window.effective_calendar_days,
-        body_logs_in_query=window.body_logs_in_query,
-        first_body_date=window.first_body_date,
-        last_body_date=window.last_body_date,
-        days_after_last_body=window.days_after_last_body,
-        can_compare_weight=window.can_compare_weight,
-        can_compute_energy=can_compute,
-    )
+    return dataclasses.replace(window, can_compute_energy=can_compute)
 
 
 def _build_locf_series(
@@ -361,7 +348,7 @@ def _build_locf_series(
 
 
 def _build_consumed_maps(
-    diet_rows: list[dict[str, Any]],
+    diet_rows: list[DietDailySummaryRow],
     window: _EffectiveWindow,
 ) -> _ConsumedMaps:
     """把飲食 repo 的日加總列轉成「日期 → 總攝取」並算平均。
@@ -373,9 +360,8 @@ def _build_consumed_maps(
     """
     consumed_by_date: dict[date, float] = {}
     for row in diet_rows:
-        target_date = row["target_date"]
-        if window.effective_start <= target_date <= window.effective_end:
-            consumed_by_date[target_date] = float(row["total_calories"])
+        if window.effective_start <= row.target_date <= window.effective_end:
+            consumed_by_date[row.target_date] = row.total_calories
 
     recorded_values = list(consumed_by_date.values())
     avg_consumed = round(sum(recorded_values) / len(recorded_values), 2) if recorded_values else None
@@ -516,31 +502,31 @@ def _summarize_measured_span(
     )
 
 
-def _calibration_confidence(recorded_days: int, measured_span_days: int) -> Literal["high", "medium", "low"]:
+def _calibration_confidence(recorded_days: int, measured_span_days: int) -> InsightsCalibrationConfidence:
     """依 recorded 天數與覆蓋率判定校正可信度。"""
     if measured_span_days <= 0:
-        return "low"
+        return InsightsCalibrationConfidence.LOW
     coverage = recorded_days / measured_span_days
     if recorded_days >= 14 and coverage >= 0.8:
-        return "high"
+        return InsightsCalibrationConfidence.HIGH
     if recorded_days >= 7 and coverage >= 0.5:
-        return "medium"
-    return "low"
+        return InsightsCalibrationConfidence.MEDIUM
+    return InsightsCalibrationConfidence.LOW
 
 
 def _calibration_note_code(
-    confidence: Literal["high", "medium", "low"],
+    confidence: InsightsCalibrationConfidence,
     tdee_delta: float | None,
-) -> str:
-    if confidence == "low":
-        return "TDEE_CALIBRATION_LOW_CONFIDENCE"
+) -> InsightsTdeeCalibrationCode:
+    if confidence == InsightsCalibrationConfidence.LOW:
+        return InsightsTdeeCalibrationCode.LOW_CONFIDENCE
     if tdee_delta is None:
-        return "TDEE_CALIBRATION_UNAVAILABLE"
+        return InsightsTdeeCalibrationCode.UNAVAILABLE
     if tdee_delta > TDEE_CALIBRATION_DELTA_THRESHOLD:
-        return "TDEE_HIGHER_THAN_FORMULA"
+        return InsightsTdeeCalibrationCode.HIGHER_THAN_FORMULA
     if tdee_delta < -TDEE_CALIBRATION_DELTA_THRESHOLD:
-        return "TDEE_LOWER_THAN_FORMULA"
-    return "TDEE_ALIGNED_WITH_FORMULA"
+        return InsightsTdeeCalibrationCode.LOWER_THAN_FORMULA
+    return InsightsTdeeCalibrationCode.ALIGNED
 
 
 def _build_tdee_calibration(
@@ -1058,7 +1044,7 @@ def _apply_tdee_verdict_code(
     """在既有 goal verdict 上疊加 TDEE 校正 code（僅改 code、不動 status）。"""
     if verdict.status == InsightsVerdictStatus.INSUFFICIENT_DATA:
         return verdict
-    if tdee_calibration is None or tdee_calibration.confidence == "low":
+    if tdee_calibration is None or tdee_calibration.confidence == InsightsCalibrationConfidence.LOW:
         return verdict
     delta = tdee_calibration.tdee_delta_per_day
     if delta is None:

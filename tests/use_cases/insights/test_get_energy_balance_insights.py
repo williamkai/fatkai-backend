@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.features.health.repositories import BodyMetricLogRepository
-from app.features.nutrition.repositories import DietLogRepository
+from app.features.nutrition.repositories import DietDailySummaryRow, DietLogRepository
 from app.features.user.repositories import UserRepository
-from app.shared.constants import GoalType, KCAL_PER_KG_FAT
+from app.shared.constants import KCAL_PER_KG_FAT, GoalType
 from app.use_cases.insights.get_energy_balance_insights import (
     GetEnergyBalanceInsightsUseCase,
     _apply_can_compute_energy,
@@ -19,21 +19,22 @@ from app.use_cases.insights.get_energy_balance_insights import (
     _build_locf_series,
     _build_tdee_calibration,
     _calibration_confidence,
-    _summarize_energy,
-    _summarize_measured_span,
-    _summarize_reference,
-    _summarize_weight,
     _ConsumedMaps,
     _EffectiveWindow,
     _eta_weeks,
     _iter_calendar_days,
     _resolve_effective_window,
+    _summarize_energy,
     _summarize_energy_track,
+    _summarize_measured_span,
+    _summarize_reference,
+    _summarize_weight,
     _TargetSnapshot,
 )
 from app.use_cases.insights.schemas import (
     ConsumedSource,
     EnergyBalanceInsightsParams,
+    InsightsCalibrationConfidence,
     InsightsDailyPoint,
     InsightsGoalStatus,
     InsightsVerdictCode,
@@ -71,6 +72,27 @@ def _body_log(
         tdee=tdee,
         target_calories=target if target is not None else tdee,
         bmr=bmr,
+    )
+
+
+def _diet_row(
+    *,
+    target_date: date,
+    total_calories: float,
+    total_protein: float = 0.0,
+    total_fat: float = 0.0,
+    total_carbohydrates: float = 0.0,
+    total_sodium: float = 0.0,
+    record_count: int = 1,
+) -> DietDailySummaryRow:
+    return DietDailySummaryRow(
+        target_date=target_date,
+        total_calories=total_calories,
+        total_protein=total_protein,
+        total_fat=total_fat,
+        total_carbohydrates=total_carbohydrates,
+        total_sodium=total_sodium,
+        record_count=record_count,
     )
 
 
@@ -284,9 +306,9 @@ def test_daily_points_given_body_with_bmr_will_expose_bmr_kcal() -> None:
 @pytest.mark.unit
 def test_calibration_confidence_given_thresholds_will_classify() -> None:
     """confidence：14 天且 80% 覆蓋率為 high。"""
-    assert _calibration_confidence(14, 17) == "high"
-    assert _calibration_confidence(7, 10) == "medium"
-    assert _calibration_confidence(3, 10) == "low"
+    assert _calibration_confidence(14, 17) == InsightsCalibrationConfidence.HIGH
+    assert _calibration_confidence(7, 10) == InsightsCalibrationConfidence.MEDIUM
+    assert _calibration_confidence(3, 10) == InsightsCalibrationConfidence.LOW
 
 
 @pytest.mark.unit
@@ -600,7 +622,7 @@ async def test_execute_given_two_body_logs_will_return_tdee_calibration() -> Non
         _body_log(record_date=date(2026, 3, 10), weight=69.5, tdee=2000.0, target=1800.0),
     ]
     diet_rows = [
-        {"target_date": date(2026, 3, d), "total_calories": 1800.0}
+        _diet_row(target_date=date(2026, 3, d), total_calories=1800.0)
         for d in range(1, 11)
     ]
 
@@ -622,7 +644,7 @@ async def test_execute_given_two_body_logs_will_return_tdee_calibration() -> Non
 
     assert result.tdee_calibration is not None
     assert result.tdee_calibration.actual_tdee_per_day is not None
-    if result.tdee_calibration.confidence != "low":
+    if result.tdee_calibration.confidence != InsightsCalibrationConfidence.LOW:
         assert all(p.calibrated_target_kcal is not None for p in result.daily)
 
     assert result.goal_progress is not None
@@ -643,7 +665,7 @@ async def test_execute_given_single_body_will_skip_tdee_calibration() -> None:
     )
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_daily_summary_rows = AsyncMock(
-        return_value=[{"target_date": date(2026, 3, 1), "total_calories": 2000.0}]
+        return_value=[_diet_row(target_date=date(2026, 3, 1), total_calories=2000.0)]
     )
     body_repo = AsyncMock(spec=BodyMetricLogRepository)
     body_repo.list_logs_in_range_asc = AsyncMock(return_value=body_logs)
