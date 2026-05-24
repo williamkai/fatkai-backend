@@ -69,6 +69,7 @@ class ModuleCode(StrEnum):
     WORKOUT_LOG = "WORKOUT_LOG"
     FILES = "FILES"
     NOTE = "NOTE"
+    FINANCE = "FINANCE"
 
 
 class ModuleMeta(TypedDict):
@@ -86,6 +87,7 @@ MODULE_CATALOG: dict[ModuleCode, ModuleMeta] = {
     ModuleCode.WORKOUT_LOG: {"name": "訓練日誌", "description": "記錄健身訓練組數與重量"},
     ModuleCode.FILES: {"name": "檔案管理", "description": "上傳與管理個人檔案"},
     ModuleCode.NOTE: {"name": "個人筆記", "description": "建立與管理個人筆記"},
+    ModuleCode.FINANCE: {"name": "個人記帳", "description": "記錄收支、管理預算與財務目標"},
 }
 
 DEFAULT_ACTIVE_MODULES: frozenset[ModuleCode] = frozenset(
@@ -244,8 +246,8 @@ class FinanceTransactionType(StrEnum):
 class FinanceBudgetPeriodType(StrEnum):
     """預算期間類型 (對應 finance_budgets.period_type)"""
 
-    MONTHLY = "monthly"  # 每月
-    CUSTOM = "custom"  # 自訂期間
+    MONTHLY = "monthly"  # 每月（billing_start_day 1~31 為每期起算日）
+    YEARLY = "yearly"  # 每年（billing_start_day 1~12 為起算月份）
 
 
 class FinanceGoalStatus(StrEnum):

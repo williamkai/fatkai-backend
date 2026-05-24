@@ -11,6 +11,13 @@ from app.features.auth.services import (
 )
 from app.features.auth.services.turnstile_service import TurnstileService
 from app.features.file.services import FileService
+from app.features.finance.services import (
+    FinanceAccountService,
+    FinanceBudgetService,
+    FinanceCategoryService,
+    FinanceGoalService,
+    FinanceTransactionService,
+)
 from app.features.fitness.services import ExerciseService, WorkoutService
 from app.features.health.services import BodyMetricService
 from app.features.note.services import NoteService
@@ -23,6 +30,11 @@ from .repos import (
     DietLogRepoDep,
     ExerciseRepoDep,
     FileResourceRepoDep,
+    FinanceAccountRepoDep,
+    FinanceBudgetRepoDep,
+    FinanceCategoryRepoDep,
+    FinanceGoalRepoDep,
+    FinanceTransactionRepoDep,
     FoodItemRepoDep,
     NoteRepoDep,
     RoleRepoDep,
@@ -57,6 +69,12 @@ __all__ = [
     # 檔案與筆記
     "FileServiceDep",
     "NoteServiceDep",
+    # 記帳
+    "FinanceAccountServiceDep",
+    "FinanceCategoryServiceDep",
+    "FinanceTransactionServiceDep",
+    "FinanceBudgetServiceDep",
+    "FinanceGoalServiceDep",
 ]
 
 # ==========================================
@@ -257,3 +275,74 @@ def get_note_service(
 
 
 NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]
+
+
+# ==========================================
+#  記帳 (Finance)
+# ==========================================
+
+
+def get_finance_account_service(
+    session: DBSessionDep,
+    account_repo: FinanceAccountRepoDep,
+) -> FinanceAccountService:
+    return FinanceAccountService(session=session, account_repo=account_repo)
+
+
+FinanceAccountServiceDep = Annotated[FinanceAccountService, Depends(get_finance_account_service)]
+
+
+def get_finance_category_service(
+    session: DBSessionDep,
+    category_repo: FinanceCategoryRepoDep,
+) -> FinanceCategoryService:
+    return FinanceCategoryService(session=session, category_repo=category_repo)
+
+
+FinanceCategoryServiceDep = Annotated[FinanceCategoryService, Depends(get_finance_category_service)]
+
+
+def get_finance_transaction_service(
+    session: DBSessionDep,
+    transaction_repo: FinanceTransactionRepoDep,
+    account_repo: FinanceAccountRepoDep,
+    category_repo: FinanceCategoryRepoDep,
+    goal_repo: FinanceGoalRepoDep,
+) -> FinanceTransactionService:
+    return FinanceTransactionService(
+        session=session,
+        transaction_repo=transaction_repo,
+        account_repo=account_repo,
+        category_repo=category_repo,
+        goal_repo=goal_repo,
+    )
+
+
+FinanceTransactionServiceDep = Annotated[FinanceTransactionService, Depends(get_finance_transaction_service)]
+
+
+def get_finance_budget_service(
+    session: DBSessionDep,
+    budget_repo: FinanceBudgetRepoDep,
+    category_repo: FinanceCategoryRepoDep,
+    transaction_repo: FinanceTransactionRepoDep,
+) -> FinanceBudgetService:
+    return FinanceBudgetService(
+        session=session,
+        budget_repo=budget_repo,
+        category_repo=category_repo,
+        transaction_repo=transaction_repo,
+    )
+
+
+FinanceBudgetServiceDep = Annotated[FinanceBudgetService, Depends(get_finance_budget_service)]
+
+
+def get_finance_goal_service(
+    session: DBSessionDep,
+    goal_repo: FinanceGoalRepoDep,
+) -> FinanceGoalService:
+    return FinanceGoalService(session=session, goal_repo=goal_repo)
+
+
+FinanceGoalServiceDep = Annotated[FinanceGoalService, Depends(get_finance_goal_service)]

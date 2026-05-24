@@ -1,0 +1,82 @@
+from collections.abc import Sequence
+
+from sqlalchemy import and_, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.features.finance.models import FinanceCategory
+from app.shared.base_repository import BaseRepository
+
+
+class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
+    def __init__(self, db: AsyncSession) -> None:
+        super().__init__(model=FinanceCategory, db=db)
+
+    async def list_for_user(
+        self,
+        user_id: int,
+        category_type: str | None = None,
+    ) -> Sequence[FinanceCategory]:
+        """列出系統預設分類 + 使用者自訂分類。"""
+        stmt = select(FinanceCategory).where(
+            or_(
+                FinanceCategory.user_id.is_(None),
+                FinanceCategory.user_id == user_id,
+            )
+        )
+        if category_type:
+            stmt = stmt.where(FinanceCategory.category_type == category_type)
+        stmt = stmt.order_by(
+            FinanceCategory.is_system.desc(),
+            FinanceCategory.sort_order,
+            FinanceCategory.id,
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().unique().all()
+
+    async def get_by_user_and_id(self, user_id: int, category_id: int) -> FinanceCategory | None:
+        """取得使用者可存取的分類（含系統分類）。"""
+        stmt = select(FinanceCategory).where(
+            FinanceCategory.id == category_id,
+            or_(
+                FinanceCategory.user_id.is_(None),
+                FinanceCategory.user_id == user_id,
+            ),
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def name_exists(
+        self,
+        user_id: int,
+        name: str,
+        category_type: str,
+        parent_id: int | None,
+        exclude_id: int | None = None,
+    ) -> bool:
+        """檢查同層是否已有相同名稱的自訂分類（系統分類不受此限制）。"""
+        cond = and_(
+            FinanceCategory.user_id == user_id,
+            FinanceCategory.name == name,
+            FinanceCategory.category_type == category_type,
+        )
+        if parent_id is None:
+            cond = and_(cond, FinanceCategory.parent_id.is_(None))
+        else:
+            cond = and_(cond, FinanceCategory.parent_id == parent_id)
+
+        stmt = select(FinanceCategory.id).where(cond)
+        if exclude_id is not None:
+            stmt = stmt.where(FinanceCategory.id != exclude_id)
+        result = await self.db.execute(stmt)
+        return result.scalars().first() is not None
+
+    async def system_category_exists(self, name: str, category_type: str) -> bool:
+        """Bootstrap 用：確認系統分類是否已存在（冪等）。"""
+        stmt = select(FinanceCategory.id).where(
+            FinanceCategory.is_system.is_(True),
+            FinanceCategory.name == name,
+            FinanceCategory.category_type == category_type,
+            FinanceCategory.parent_id.is_(None),
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first() is not None

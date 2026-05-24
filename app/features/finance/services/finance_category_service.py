@@ -1,0 +1,107 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
+from app.features.finance.models import FinanceCategory
+from app.features.finance.repositories import FinanceCategoryRepository
+from app.features.finance.schemas.category_schema import (
+    CategoryCreate,
+    CategoryRead,
+    CategoryUpdate,
+)
+
+
+class FinanceCategoryService:
+    def __init__(
+        self,
+        session: AsyncSession,
+        category_repo: FinanceCategoryRepository,
+    ) -> None:
+        self.session = session
+        self.category_repo = category_repo
+
+    async def create_category(self, user_id: int, obj_in: CategoryCreate) -> CategoryRead:
+        """建立自訂分類（系統分類由 bootstrap 建立，使用者不可直接建立 is_system=True）。"""
+        if obj_in.parent_id is not None:
+            parent = await self.category_repo.get_by_user_and_id(user_id, obj_in.parent_id)
+            if not parent:
+                raise NotFoundError(message="找不到父層分類")
+            if parent.category_type != obj_in.category_type:
+                raise BusinessError(message="子分類的 category_type 必須與父層相同")
+            if parent.parent_id is not None:
+                raise BusinessError(message="僅支援兩層分類結構，不可繼續往下建子分類")
+
+        if await self.category_repo.name_exists(
+            user_id=user_id,
+            name=obj_in.name,
+            category_type=obj_in.category_type,
+            parent_id=obj_in.parent_id,
+        ):
+            raise BusinessError(message=f"同層已存在名稱為「{obj_in.name}」的分類")
+
+        data = obj_in.model_dump()
+        data["user_id"] = user_id
+        data["is_system"] = False
+        category = await self.category_repo.create(data)
+        await self.session.commit()
+        await self.session.refresh(category)
+        return CategoryRead.model_validate(category)
+
+    async def list_categories(
+        self,
+        user_id: int,
+        category_type: str | None = None,
+    ) -> list[CategoryRead]:
+        """列出系統分類 + 使用者自訂分類（可依類型篩選）。"""
+        categories = await self.category_repo.list_for_user(user_id=user_id, category_type=category_type)
+        return [CategoryRead.model_validate(c) for c in categories]
+
+    async def get_category(self, user_id: int, category_id: int) -> CategoryRead:
+        """取得單一分類詳細資訊。"""
+        category = await self._get_accessible_category(user_id, category_id)
+        return CategoryRead.model_validate(category)
+
+    async def update_category(self, user_id: int, category_id: int, obj_in: CategoryUpdate) -> CategoryRead:
+        """修改自訂分類（系統分類不可修改）。"""
+        category = await self._get_accessible_category(user_id, category_id)
+        self._ensure_not_system(category)
+
+        update_data = obj_in.model_dump(exclude_unset=True)
+
+        if (
+            "name" in update_data
+            and update_data["name"] != category.name
+            and await self.category_repo.name_exists(
+                user_id=user_id,
+                name=update_data["name"],
+                category_type=category.category_type,
+                parent_id=category.parent_id,
+                exclude_id=category_id,
+            )
+        ):
+            raise BusinessError(message=f"同層已存在名稱為「{update_data['name']}」的分類")
+
+        await self.category_repo.update(category_id, update_data)
+        await self.session.commit()
+        updated = await self.category_repo.get_by_user_and_id(user_id, category_id)
+        return CategoryRead.model_validate(updated)
+
+    async def delete_category(self, user_id: int, category_id: int) -> bool:
+        """刪除自訂分類（系統分類不可刪除）。"""
+        category = await self._get_accessible_category(user_id, category_id)
+        self._ensure_not_system(category)
+        await self.category_repo.delete(category.id)
+        await self.session.commit()
+        return True
+
+    async def _get_accessible_category(self, user_id: int, category_id: int) -> FinanceCategory:
+        """取得使用者可存取的分類（含系統分類），不存在時拋出 NotFoundError。"""
+        category = await self.category_repo.get_by_user_and_id(user_id=user_id, category_id=category_id)
+        if not category:
+            raise NotFoundError(message="找不到該分類")
+        return category
+
+    @staticmethod
+    def _ensure_not_system(category: FinanceCategory) -> None:
+        """系統分類不允許任何寫入操作。"""
+        if category.is_system:
+            raise AccessDeniedError(message="系統預設分類不可修改或刪除")

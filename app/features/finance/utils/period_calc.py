@@ -1,0 +1,90 @@
+"""預算期間起訖日計算工具。
+
+BudgetService 與 Dashboard use_case 共用此工具函式，
+避免重複撰寫滾動式期間邏輯。
+"""
+
+from calendar import monthrange
+from datetime import date, timedelta
+
+from app.shared.constants import FinanceBudgetPeriodType
+
+
+def get_current_period(period_type: str, billing_start_day: int, today: date | None = None) -> tuple[date, date]:
+    """
+    依據 period_type 與 billing_start_day 計算「目前這期」的起訖日。
+
+    Args:
+        period_type: FinanceBudgetPeriodType 值 ("monthly" / "yearly")
+        billing_start_day:
+            - monthly: 1~31，每月起算日
+            - yearly:  1~12，起算月份
+        today: 基準日期（預設使用 date.today()）
+
+    Returns:
+        (period_start, period_end) 含頭含尾的 date tuple
+    """
+    if today is None:
+        today = date.today()
+
+    if period_type == FinanceBudgetPeriodType.MONTHLY:
+        return _monthly_period(billing_start_day, today)
+    if period_type == FinanceBudgetPeriodType.YEARLY:
+        return _yearly_period(billing_start_day, today)
+
+    # 未知類型退回月週期
+    return _monthly_period(billing_start_day, today)
+
+
+def _safe_date(year: int, month: int, day: int) -> date:
+    """建立日期，若 day 超出該月份最大天數則夾至月底。"""
+    max_day = monthrange(year, month)[1]
+    return date(year, month, min(day, max_day))
+
+
+def _monthly_period(billing_start_day: int, today: date) -> tuple[date, date]:
+    """
+    計算月週期起訖日。
+
+    範例（billing_start_day=5）：
+      - 今天 2026-05-24 → 2026-05-05 ~ 2026-06-04
+      - 今天 2026-05-03 → 2026-04-05 ~ 2026-05-04
+    """
+    day = max(1, min(billing_start_day, 31))
+
+    # 判斷今天是否已過本月起算日
+    if today.day >= day:
+        period_start = _safe_date(today.year, today.month, day)
+    else:
+        # 往前一個月
+        if today.month == 1:
+            prev_year, prev_month = today.year - 1, 12
+        else:
+            prev_year, prev_month = today.year, today.month - 1
+        period_start = _safe_date(prev_year, prev_month, day)
+
+    # 結束日 = 下一個起算日的前一天
+    if period_start.month == 12:
+        next_start = _safe_date(period_start.year + 1, 1, day)
+    else:
+        next_start = _safe_date(period_start.year, period_start.month + 1, day)
+
+    period_end = next_start - timedelta(days=1)
+    return period_start, period_end
+
+
+def _yearly_period(billing_start_month: int, today: date) -> tuple[date, date]:
+    """
+    計算年週期起訖日。billing_start_day 在 yearly 模式下代表起算月份（1~12）。
+
+    範例（billing_start_month=4，即每年 4 月起算）：
+      - 今天 2026-05-24 → 2026-04-01 ~ 2027-03-31
+      - 今天 2026-02-10 → 2025-04-01 ~ 2026-03-31
+    """
+    month = max(1, min(billing_start_month, 12))
+
+    period_start = date(today.year, month, 1) if today.month >= month else date(today.year - 1, month, 1)
+
+    # 結束日 = 下一年同月 1 日的前一天
+    period_end = date(period_start.year + 1, month, 1) - timedelta(days=1)
+    return period_start, period_end

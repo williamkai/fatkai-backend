@@ -1,0 +1,101 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+from uuid import uuid4
+
+from pydantic import Field, field_validator
+
+from app.shared.base_schema import AutoSchema
+from app.shared.constants import FinanceAccountNature, FinanceAccountType
+
+AccountTypeValue = Literal["cash", "bank", "ewallet", "credit_card", "loan", "investment", "savings"]
+AccountNatureValue = Literal["asset", "liability"]
+
+
+class CreditCardSettingsCreate(AutoSchema):
+    """[子組件] 信用卡帳戶專屬設定（建立 / 更新時可選填）"""
+
+    credit_limit: Decimal | None = Field(None, ge=0, description="信用額度")
+    billing_day: int | None = Field(None, ge=1, le=31, description="每月結帳日 (1~31)")
+    payment_due_day: int | None = Field(None, ge=1, le=31, description="每月繳款截止日 (1~31)")
+    default_payment_account_id: int | None = Field(None, description="預設繳款帳戶 ID")
+
+
+class CreditCardSettingsRead(AutoSchema):
+    """[子組件] 信用卡帳戶專屬設定（回傳）"""
+
+    id: int = Field(..., description="設定 ID")
+    credit_limit: Decimal | None = Field(None, description="信用額度")
+    billing_day: int | None = Field(None, description="每月結帳日")
+    payment_due_day: int | None = Field(None, description="每月繳款截止日")
+    default_payment_account_id: int | None = Field(None, description="預設繳款帳戶 ID")
+
+
+class AccountCreate(AutoSchema):
+    """[建立請求] 新增記帳帳戶"""
+
+    name: str = Field(..., min_length=1, max_length=100, description="帳戶名稱", examples=["玉山活儲"])
+    account_type: AccountTypeValue = Field(
+        ...,
+        description=f"帳戶類型 ({', '.join(t.value for t in FinanceAccountType)})",
+        examples=["bank"],
+    )
+    account_nature: AccountNatureValue = Field(
+        default=FinanceAccountNature.ASSET.value,
+        description=f"帳戶性質 ({', '.join(n.value for n in FinanceAccountNature)})",
+        examples=["asset"],
+    )
+    currency: str = Field(default="TWD", max_length=3, description="幣別 (ISO 4217)", examples=["TWD"])
+    initial_balance: Decimal = Field(default=Decimal("0.00"), description="初始餘額（建立時設定，之後以交易維護）")
+    note: str | None = Field(None, max_length=500, description="備註")
+    credit_card_settings: CreditCardSettingsCreate | None = Field(
+        None, description="信用卡設定（account_type=credit_card 時可提供）"
+    )
+    client_uuid: str = Field(
+        default_factory=lambda: str(uuid4()),
+        description="客戶端唯一識別碼（Android 離線同步用；Web 端自動產生）",
+    )
+
+    @field_validator("account_type")
+    @classmethod
+    def validate_account_type(cls, v: str) -> str:
+        valid = {t.value for t in FinanceAccountType}
+        if v not in valid:
+            msg = f"account_type 必須為 {', '.join(sorted(valid))} 之一"
+            raise ValueError(msg)
+        return v
+
+
+class AccountUpdate(AutoSchema):
+    """[更新請求] 修改帳戶資訊 (全選填)"""
+
+    name: str | None = Field(None, min_length=1, max_length=100, description="帳戶名稱")
+    note: str | None = Field(None, max_length=500, description="備註")
+    credit_card_settings: CreditCardSettingsCreate | None = Field(
+        None, description="信用卡設定（傳 null 清除，傳物件則整體覆蓋）"
+    )
+
+
+class AccountRead(AutoSchema):
+    """[回傳格式] 記帳帳戶詳細資訊"""
+
+    id: int = Field(..., description="帳戶 ID")
+    name: str = Field(..., description="帳戶名稱")
+    account_type: str = Field(..., description="帳戶類型")
+    account_nature: str = Field(..., description="帳戶性質")
+    currency: str = Field(..., description="幣別")
+    initial_balance: Decimal = Field(..., description="初始餘額")
+    current_balance: Decimal = Field(..., description="目前餘額（由交易自動維護）")
+    note: str | None = Field(None, description="備註")
+    credit_card_settings: CreditCardSettingsRead | None = Field(None, description="信用卡設定（非信用卡帳戶為 null）")
+    created_at: datetime = Field(..., description="建立時間")
+    updated_at: datetime = Field(..., description="最後更新時間")
+
+
+class AccountBriefRead(AutoSchema):
+    """[子組件] 交易 / 儀表板回傳時的帳戶摘要"""
+
+    id: int = Field(..., description="帳戶 ID")
+    name: str = Field(..., description="帳戶名稱")
+    account_type: str = Field(..., description="帳戶類型")
+    currency: str = Field(..., description="幣別")

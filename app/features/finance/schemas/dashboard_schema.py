@@ -1,0 +1,22 @@
+from decimal import Decimal
+
+from pydantic import Field
+
+from app.features.finance.schemas.account_schema import AccountRead
+from app.features.finance.schemas.budget_schema import BudgetSummaryRead
+from app.features.finance.schemas.goal_schema import GoalRead
+from app.features.finance.schemas.transaction_schema import TransactionRead
+from app.shared.base_schema import AutoSchema
+
+
+class FinanceDashboard(AutoSchema):
+    """[儀表板] 財務整合概覽"""
+
+    net_worth: Decimal = Field(..., description="淨資產 = 資產帳戶總和 - 負債帳戶總和")
+    monthly_income: Decimal = Field(..., description="本月收入合計")
+    monthly_expense: Decimal = Field(..., description="本月支出合計")
+    monthly_balance: Decimal = Field(..., description="本月結餘（收入 - 支出）")
+    accounts: list[AccountRead] = Field(default=[], description="所有帳戶列表")
+    recent_transactions: list[TransactionRead] = Field(default=[], description="最近 5 筆交易")
+    active_budgets: list[BudgetSummaryRead] = Field(default=[], description="啟用中預算的本期摘要")
+    active_goals: list[GoalRead] = Field(default=[], description="進行中的財務目標")

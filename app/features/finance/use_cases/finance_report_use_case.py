@@ -1,0 +1,144 @@
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from app.features.finance.repositories import FinanceCategoryRepository
+from app.features.finance.repositories.finance_transaction_repo import FinanceTransactionRepository
+from app.features.finance.schemas.report_schema import (
+    CategoryBreakdownItem,
+    MonthlyReport,
+    MonthTrendItem,
+    TrendReport,
+)
+from app.shared.constants import FinanceTransactionType
+
+
+class GetFinanceReportUseCase:
+    def __init__(
+        self,
+        transaction_repo: FinanceTransactionRepository,
+        category_repo: FinanceCategoryRepository,
+    ) -> None:
+        self.transaction_repo = transaction_repo
+        self.category_repo = category_repo
+
+    async def get_monthly_report(self, user_id: int, year: int, month: int) -> MonthlyReport:
+        """產生指定月份的收支分類報表。"""
+        start_dt, end_dt = _month_range(year, month)
+
+        income_rows = await self.transaction_repo.sum_by_category_breakdown(
+            user_id=user_id,
+            transaction_type=FinanceTransactionType.INCOME.value,
+            start_dt=start_dt,
+            end_dt=end_dt,
+        )
+        expense_rows = await self.transaction_repo.sum_by_category_breakdown(
+            user_id=user_id,
+            transaction_type=FinanceTransactionType.EXPENSE.value,
+            start_dt=start_dt,
+            end_dt=end_dt,
+        )
+
+        total_income = sum(amt for _, amt in income_rows)
+        total_expense = sum(amt for _, amt in expense_rows)
+
+        income_breakdown = await self._build_breakdown(user_id, income_rows, total_income)
+        expense_breakdown = await self._build_breakdown(user_id, expense_rows, total_expense)
+
+        return MonthlyReport(
+            year=year,
+            month=month,
+            total_income=Decimal(str(round(total_income, 2))),
+            total_expense=Decimal(str(round(total_expense, 2))),
+            balance=Decimal(str(round(total_income - total_expense, 2))),
+            income_breakdown=income_breakdown,
+            expense_breakdown=expense_breakdown,
+        )
+
+    async def get_trend_report(self, user_id: int, months: int = 6) -> TrendReport:
+        """取得最近 N 個月的收支趨勢。"""
+        now = datetime.now(tz=UTC)
+        total_months_offset = (now.year * 12 + now.month - 1) - (months - 1)
+        start_year = total_months_offset // 12
+        start_month = total_months_offset % 12 + 1
+
+        start_dt, _ = _month_range(start_year, start_month)
+        _, end_dt = _month_range(now.year, now.month)
+
+        income_trend = await self.transaction_repo.monthly_trend(
+            user_id=user_id,
+            transaction_type=FinanceTransactionType.INCOME.value,
+            start_dt=start_dt,
+            end_dt=end_dt,
+        )
+        expense_trend = await self.transaction_repo.monthly_trend(
+            user_id=user_id,
+            transaction_type=FinanceTransactionType.EXPENSE.value,
+            start_dt=start_dt,
+            end_dt=end_dt,
+        )
+
+        income_map = {(yr, mo): amt for yr, mo, amt in income_trend}
+        expense_map = {(yr, mo): amt for yr, mo, amt in expense_trend}
+
+        items: list[MonthTrendItem] = []
+        yr = start_year
+        mo = start_month
+        for _ in range(months):
+            inc = income_map.get((yr, mo), 0.0)
+            exp = expense_map.get((yr, mo), 0.0)
+            items.append(
+                MonthTrendItem(
+                    year=yr,
+                    month=mo,
+                    income=Decimal(str(round(inc, 2))),
+                    expense=Decimal(str(round(exp, 2))),
+                    balance=Decimal(str(round(inc - exp, 2))),
+                )
+            )
+            mo += 1
+            if mo > 12:
+                mo = 1
+                yr += 1
+
+        return TrendReport(months=items)
+
+    # ── 內部輔助 ──────────────────────────────────────────────────────────────
+
+    async def _build_breakdown(
+        self,
+        user_id: int,
+        rows: list[tuple[int | None, float]],
+        total: float,
+    ) -> list[CategoryBreakdownItem]:
+        """將 (category_id, amount) 清單轉換為帶有分類詳情的佔比清單。"""
+        if not rows:
+            return []
+
+        category_ids = [r[0] for r in rows if r[0] is not None]
+        category_map = {}
+        for cat_id in category_ids:
+            cat = await self.category_repo.get_by_user_and_id(user_id, cat_id)
+            if cat:
+                category_map[cat_id] = cat
+
+        items = []
+        for category_id, amount in rows:
+            cat = category_map.get(category_id) if category_id else None
+            items.append(
+                CategoryBreakdownItem(
+                    category_id=category_id,
+                    category_name=cat.name if cat else "未分類",
+                    category_icon=cat.icon if cat else None,
+                    category_color=cat.color if cat else None,
+                    amount=Decimal(str(round(amount, 2))),
+                    percentage=round(amount / total * 100, 1) if total > 0 else 0.0,
+                )
+            )
+        return items
+
+
+def _month_range(year: int, month: int) -> tuple[datetime, datetime]:
+    """回傳指定月份的起始與結束 datetime（UTC）。"""
+    start = datetime(year, month, 1, tzinfo=UTC)
+    end = datetime(year + 1, 1, 1, tzinfo=UTC) if month == 12 else datetime(year, month + 1, 1, tzinfo=UTC)
+    return start, end

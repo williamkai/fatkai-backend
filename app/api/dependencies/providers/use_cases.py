@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import Depends
 
 from app.features.auth.use_cases import SocialLoginUseCase
+from app.features.finance.use_cases import GetFinanceDashboardUseCase, GetFinanceReportUseCase
 from app.features.fitness.use_cases import GetWorkoutDashboardUseCase, GetWorkoutFilterMetadataUseCase
 from app.use_cases import GetAppOptionsUseCase, GetDailyDashboardUseCase, GetEnergyBalanceInsightsUseCase
 from app.use_cases.health import BodyMetricUseCase
@@ -11,6 +12,9 @@ from .core import DBSessionDep
 from .repos import (
     BodyMetricRepoDep,
     DietLogRepoDep,
+    FinanceCategoryRepoDep,
+    FinanceGoalRepoDep,
+    FinanceTransactionRepoDep,
     RoleRepoDep,
     SystemModuleRepoDep,
     UserModuleAccessRepoDep,
@@ -18,7 +22,13 @@ from .repos import (
     UserSocialAccountRepoDep,
     WorkoutSessionRepoDep,
 )
-from .services import AuthServiceDep, BodyMetricServiceDep, GoogleOAuthServiceDep
+from .services import (
+    AuthServiceDep,
+    BodyMetricServiceDep,
+    FinanceAccountServiceDep,
+    FinanceBudgetServiceDep,
+    GoogleOAuthServiceDep,
+)
 
 __all__ = [
     "GetAppOptionsUseCaseDep",
@@ -28,6 +38,8 @@ __all__ = [
     "GetWorkoutDashboardUseCaseDep",
     "BodyMetricUseCaseDep",
     "SocialLoginUseCaseDep",
+    "GetFinanceDashboardUseCaseDep",
+    "GetFinanceReportUseCaseDep",
 ]
 
 
@@ -127,3 +139,38 @@ def get_social_login_use_case(  # noqa
 
 
 SocialLoginUseCaseDep = Annotated[SocialLoginUseCase, Depends(get_social_login_use_case)]
+
+
+# ==========================================
+#  記帳 (Finance)
+# ==========================================
+
+
+def get_finance_dashboard_use_case(
+    account_service: FinanceAccountServiceDep,
+    budget_service: FinanceBudgetServiceDep,
+    transaction_repo: FinanceTransactionRepoDep,
+    goal_repo: FinanceGoalRepoDep,
+) -> GetFinanceDashboardUseCase:
+    return GetFinanceDashboardUseCase(
+        account_service=account_service,
+        budget_service=budget_service,
+        transaction_repo=transaction_repo,
+        goal_repo=goal_repo,
+    )
+
+
+GetFinanceDashboardUseCaseDep = Annotated[GetFinanceDashboardUseCase, Depends(get_finance_dashboard_use_case)]
+
+
+def get_finance_report_use_case(
+    transaction_repo: FinanceTransactionRepoDep,
+    category_repo: FinanceCategoryRepoDep,
+) -> GetFinanceReportUseCase:
+    return GetFinanceReportUseCase(
+        transaction_repo=transaction_repo,
+        category_repo=category_repo,
+    )
+
+
+GetFinanceReportUseCaseDep = Annotated[GetFinanceReportUseCase, Depends(get_finance_report_use_case)]
