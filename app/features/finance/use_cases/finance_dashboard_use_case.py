@@ -1,3 +1,8 @@
+"""Dashboard 聚合：需同時讀帳戶、交易加總、預算摘要與目標，故放在 use_case 而非單一 service。
+
+注意：monthly_income/expense 為日曆月（UTC），與 FinanceBudgetService 的滾動期不同。
+"""
+
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -13,6 +18,8 @@ from app.shared.constants import FinanceAccountNature, FinanceTransactionType
 
 
 class GetFinanceDashboardUseCase:
+    """組裝 FinanceDashboard DTO；不寫入 DB。"""
+
     def __init__(
         self,
         account_service: FinanceAccountService,

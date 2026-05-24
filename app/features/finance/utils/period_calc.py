@@ -1,7 +1,7 @@
 """預算期間起訖日計算工具。
 
-BudgetService 與 Dashboard use_case 共用此工具函式，
-避免重複撰寫滾動式期間邏輯。
+FinanceBudgetService._build_summary 依此算出「本期」後，再對 expense 交易加總。
+與 Dashboard 的日曆月統計無關。billing_start_day 在 yearly 模式下代表起算月份（1~12）。
 """
 
 from calendar import monthrange

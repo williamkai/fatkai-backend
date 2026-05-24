@@ -1,3 +1,8 @@
+"""財務目標 API：/v1/finance/goals。
+
+薄封裝 FinanceGoalService。current_amount 由交易 Service 維護，此處僅 CRUD 目標設定。
+"""
+
 from fastapi import APIRouter, Depends, Query
 
 from app.api.dependencies import CurrentUser, require_module

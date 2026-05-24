@@ -1,3 +1,19 @@
+"""記帳（Finance）API 路由彙整。
+
+掛載於 /v1/finance（見 api/v1/api.py）。所有子路由需登入且開通 ModuleCode.FINANCE。
+
+子路由對照：
+  /accounts      → FinanceAccountService（帳戶與信用卡設定）
+  /categories    → FinanceCategoryService（系統預設 + 自訂收支分類）
+  /transactions  → FinanceTransactionService（流水；維護帳戶餘額與目標進度）
+  /budgets       → FinanceBudgetService（預算模板與本期摘要）
+  /goals         → FinanceGoalService（財務目標 CRUD）
+  /dashboard     → GetFinanceDashboardUseCase（首頁聚合）
+  /reports       → GetFinanceReportUseCase（月報、趨勢）
+
+詳見專案根 docs/finance-module.md。
+"""
+
 from fastapi import APIRouter
 
 from .accounts import router as accounts_router

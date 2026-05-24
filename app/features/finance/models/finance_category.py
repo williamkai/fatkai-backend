@@ -1,3 +1,8 @@
+"""收支分類：user_id=NULL 為系統預設（bootstrap），否則為使用者自訂。
+
+支援 parent/children 兩層；category_type 區分 income / expense。
+"""
+
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, UniqueConstraint

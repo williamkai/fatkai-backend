@@ -1,3 +1,8 @@
+"""財務目標：current_amount 為快取進度，由帶 goal_id 的交易累加/回滾。
+
+API 不可直接 PATCH current_amount；達標時 Service 可能將 status 改為 completed。
+"""
+
 from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING

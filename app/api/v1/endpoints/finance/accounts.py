@@ -1,3 +1,9 @@
+"""帳戶 API：/v1/finance/accounts。
+
+薄封裝 FinanceAccountService；建立時設定 initial_balance 與 current_balance，
+可一併寫入信用卡設定（account_type=credit_card 時）。
+"""
+
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser, require_module

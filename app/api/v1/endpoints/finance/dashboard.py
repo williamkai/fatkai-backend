@@ -1,3 +1,9 @@
+"""記帳首頁 API：/v1/finance/dashboard。
+
+薄封裝 GetFinanceDashboardUseCase（跨 Account/Budget/Transaction/Goal 聚合）。
+本月收支為日曆月 UTC，與預算滾動期不同。
+"""
+
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser, require_module

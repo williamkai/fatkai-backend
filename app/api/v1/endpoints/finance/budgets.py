@@ -1,3 +1,9 @@
+"""預算 API：/v1/finance/budgets。
+
+薄封裝 FinanceBudgetService。/{budget_id}/summary 依滾動期加總 expense 交易，
+不會在記帳時阻擋超支。
+"""
+
 from fastapi import APIRouter, Depends, Query
 
 from app.api.dependencies import CurrentUser, require_module

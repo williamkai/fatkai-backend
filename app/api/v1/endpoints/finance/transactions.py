@@ -1,3 +1,10 @@
+"""交易流水 API：/v1/finance/transactions。
+
+薄封裝 FinanceTransactionService。建立/更新/刪除會同步維護
+finance_accounts.current_balance 與可選的 finance_goals.current_amount。
+業務規則詳見 FinanceTransactionService._apply_balance。
+"""
+
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser, require_module

@@ -1,3 +1,9 @@
+"""收支分類 API：/v1/finance/categories。
+
+薄封裝 FinanceCategoryService。列表含 bootstrap 建立的系統分類；
+POST/PATCH/DELETE 僅限使用者自訂分類（is_system=false）。
+"""
+
 from fastapi import APIRouter, Depends, Query
 
 from app.api.dependencies import CurrentUser, require_module

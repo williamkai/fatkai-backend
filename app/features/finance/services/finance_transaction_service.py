@@ -1,3 +1,11 @@
+"""交易業務：記帳流水的建立/更新/刪除，並維護帳戶與目標的快取欄位。
+
+- finance_accounts.current_balance：依 transaction_type 加減或覆寫（adjustment）
+- finance_goals.current_amount：當交易帶 goal_id 時累加 amount
+
+與預算無直接耦合；預算摘要僅事後加總 expense。詳見 docs/finance-module.md。
+"""
+
 from datetime import datetime, time
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +29,8 @@ from app.shared.constants import FinanceGoalStatus, FinanceTransactionType
 
 
 class FinanceTransactionService:
+    """記帳核心 Service；所有寫入路徑在同一 session 內 commit。"""
+
     def __init__(
         self,
         session: AsyncSession,
@@ -171,7 +181,14 @@ class FinanceTransactionService:
                 raise NotFoundError(message="找不到財務目標")
 
     async def _apply_balance(self, user_id: int, tx: FinanceTransaction, multiplier: int) -> None:
-        """依交易類型調整帳戶餘額（multiplier=1 為套用；-1 為回滾）。"""
+        """依交易類型調整帳戶餘額（multiplier=1 為套用；-1 為回滾）。
+
+        類型與帳戶影響（amount 恆為正數）：
+          income     → 主帳戶 +amount * multiplier
+          expense    → 主帳戶 -amount * multiplier
+          transfer   → 主帳戶 -amount；transfer_account +amount（各乘 multiplier）
+          adjustment → multiplier=1 時將主帳戶餘額「設為」amount（非加減）；回滾時不處理
+        """
         tx_type = tx.transaction_type
         amount = float(tx.amount) * multiplier
 

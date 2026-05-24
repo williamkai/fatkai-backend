@@ -1,3 +1,9 @@
+"""交易流水：記帳核心事實表。
+
+amount 恆正；方向由 transaction_type 決定如何更新 Account.current_balance。
+transfer 使用 account_id（來源）與 transfer_account_id（目標）；可選 goal_id 累加目標進度。
+"""
+
 from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING

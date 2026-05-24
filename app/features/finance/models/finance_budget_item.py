@@ -1,3 +1,5 @@
+"""預算明細列：一筆 budget 下對單一 category 的 limit_amount 上限。"""
+
 from decimal import Decimal
 from typing import TYPE_CHECKING
 

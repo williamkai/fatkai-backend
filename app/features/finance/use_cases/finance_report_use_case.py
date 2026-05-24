@@ -1,3 +1,8 @@
+"""報表聚合：依交易 repo 做期間加總與分類 breakdown，再補 category 顯示名稱。
+
+唯讀；不涉及帳戶餘額或預算寫入。
+"""
+
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -13,6 +18,8 @@ from app.shared.constants import FinanceTransactionType
 
 
 class GetFinanceReportUseCase:
+    """月報與趨勢報表；查詢參數見 report_schema.ReportQueryParams / TrendQueryParams。"""
+
     def __init__(
         self,
         transaction_repo: FinanceTransactionRepository,

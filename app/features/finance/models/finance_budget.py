@@ -1,3 +1,9 @@
+"""預算模板：與 FinanceBudgetItem 一對多，每項綁一 category 與 limit_amount。
+
+本期起訖由 period_type + billing_start_day 計算（見 utils.period_calc），
+執行狀況由 Service 事後加總 expense 交易，不寫回此表。
+"""
+
 from decimal import Decimal
 from typing import TYPE_CHECKING
 

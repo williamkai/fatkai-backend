@@ -1,3 +1,8 @@
+"""信用卡帳戶附屬設定（1:1 FinanceAccount）。
+
+結帳日/繳款日等供 UI；目前後端不據此自動拆帳或調整交易。
+"""
+
 from decimal import Decimal
 from typing import TYPE_CHECKING
 

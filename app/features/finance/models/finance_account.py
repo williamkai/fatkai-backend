@@ -1,3 +1,10 @@
+"""帳戶實體：錢包／銀行／信用卡等。
+
+current_balance 為快取，隨交易 CRUD 更新，非從流水重算。
+account_nature 用於 Dashboard 淨資產（asset 加、liability 減）。
+credit_card_settings 為 1:1 選用子表。
+"""
+
 from decimal import Decimal
 from typing import TYPE_CHECKING
 

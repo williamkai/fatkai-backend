@@ -1,3 +1,9 @@
+"""預算模板 CRUD 與本期執行摘要。
+
+預算不參與交易建立流程；超支僅在 summary 以 is_over_budget 呈現。
+期間邊界見 utils.period_calc.get_current_period。
+"""
+
 from datetime import datetime, time
 from decimal import Decimal
 
