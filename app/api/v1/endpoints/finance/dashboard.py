@@ -4,17 +4,15 @@
 本月收支為日曆月 UTC，與預算滾動期不同。
 """
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 
-from app.api.dependencies import CurrentUser, require_module
+from app.api.dependencies import CurrentUser
 from app.api.dependencies.providers.use_cases import GetFinanceDashboardUseCaseDep
 from app.api.v1.docs import finance_doc
 from app.features.finance.schemas.dashboard_schema import FinanceDashboard
 from app.shared.base_schema import ResponseSchema
-from app.shared.constants import ModuleCode
 
 router = APIRouter()
-_finance_module = [Depends(require_module(ModuleCode.FINANCE))]
 
 
 @router.get(
@@ -23,7 +21,6 @@ _finance_module = [Depends(require_module(ModuleCode.FINANCE))]
     summary=finance_doc.DASHBOARD_SUMMARY,
     description=finance_doc.DASHBOARD_DESC,
     responses=finance_doc.REPORT_RESPONSES,
-    dependencies=_finance_module,
 )
 async def get_finance_dashboard(
     use_case: GetFinanceDashboardUseCaseDep,

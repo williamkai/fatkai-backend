@@ -5,15 +5,13 @@
 
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import CurrentUser, require_module
+from app.api.dependencies import CurrentUser
 from app.api.dependencies.providers.use_cases import GetFinanceReportUseCaseDep
 from app.api.v1.docs import finance_doc
 from app.features.finance.schemas.report_schema import MonthlyReport, ReportQueryParams, TrendQueryParams, TrendReport
 from app.shared.base_schema import ResponseSchema
-from app.shared.constants import ModuleCode
 
 router = APIRouter()
-_finance_module = [Depends(require_module(ModuleCode.FINANCE))]
 
 
 @router.get(
@@ -22,7 +20,6 @@ _finance_module = [Depends(require_module(ModuleCode.FINANCE))]
     summary=finance_doc.MONTHLY_REPORT_SUMMARY,
     description=finance_doc.MONTHLY_REPORT_DESC,
     responses=finance_doc.REPORT_RESPONSES,
-    dependencies=_finance_module,
 )
 async def get_monthly_report(
     use_case: GetFinanceReportUseCaseDep,
@@ -43,7 +40,6 @@ async def get_monthly_report(
     summary=finance_doc.TREND_REPORT_SUMMARY,
     description=finance_doc.TREND_REPORT_DESC,
     responses=finance_doc.REPORT_RESPONSES,
-    dependencies=_finance_module,
 )
 async def get_trend_report(
     use_case: GetFinanceReportUseCaseDep,

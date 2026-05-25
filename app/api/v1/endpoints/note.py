@@ -6,8 +6,7 @@ from app.features.note.schemas.note_schema import NoteCreate, NoteRead, NoteSear
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.shared.constants import ModuleCode
 
-router = APIRouter()
-_note_module = [Depends(require_module(ModuleCode.NOTE))]
+router = APIRouter(dependencies=[Depends(require_module(ModuleCode.NOTE))])
 
 
 @router.get(
@@ -16,7 +15,6 @@ _note_module = [Depends(require_module(ModuleCode.NOTE))]
     summary=note_doc.SEARCH_SUMMARY,
     description=note_doc.SEARCH_DESC,
     responses=note_doc.SEARCH_RESPONSES,
-    dependencies=_note_module,
 )
 async def search_notes(
     service: NoteServiceDep,
@@ -33,7 +31,6 @@ async def search_notes(
     summary=note_doc.CREATE_SUMMARY,
     description=note_doc.CREATE_DESC,
     responses=note_doc.CREATE_RESPONSES,
-    dependencies=_note_module,
 )
 async def create_note(
     data: NoteCreate,
@@ -50,7 +47,6 @@ async def create_note(
     summary=note_doc.GET_SUMMARY,
     description=note_doc.GET_DESC,
     responses=note_doc.GET_RESPONSES,
-    dependencies=_note_module,
 )
 async def get_note(
     note_id: int,
@@ -67,7 +63,6 @@ async def get_note(
     summary=note_doc.UPDATE_SUMMARY,
     description=note_doc.UPDATE_DESC,
     responses=note_doc.UPDATE_RESPONSES,
-    dependencies=_note_module,
 )
 async def update_note(
     note_id: int,
@@ -85,7 +80,6 @@ async def update_note(
     summary=note_doc.DELETE_SUMMARY,
     description=note_doc.DELETE_DESC,
     responses=note_doc.DELETE_RESPONSES,
-    dependencies=_note_module,
 )
 async def delete_note(
     note_id: int,

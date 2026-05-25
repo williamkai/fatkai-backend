@@ -15,7 +15,7 @@ from app.api.v1.endpoints import (
     workout,
 )
 from app.api.v1.endpoints.admin import admin_router
-from app.api.v1.endpoints.finance import router as finance_router
+from app.api.v1.endpoints.finance import finance_router
 
 api_router = APIRouter()
 

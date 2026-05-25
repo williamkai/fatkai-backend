@@ -4,17 +4,15 @@
 POST/PATCH/DELETE 僅限使用者自訂分類（is_system=false）。
 """
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 
-from app.api.dependencies import CurrentUser, require_module
+from app.api.dependencies import CurrentUser
 from app.api.dependencies.providers.services import FinanceCategoryServiceDep
 from app.api.v1.docs import finance_doc
 from app.features.finance.schemas.category_schema import CategoryCreate, CategoryRead, CategoryUpdate
 from app.shared.base_schema import ResponseSchema
-from app.shared.constants import ModuleCode
 
 router = APIRouter()
-_finance_module = [Depends(require_module(ModuleCode.FINANCE))]
 
 
 @router.get(
@@ -23,7 +21,6 @@ _finance_module = [Depends(require_module(ModuleCode.FINANCE))]
     summary=finance_doc.CATEGORY_LIST_SUMMARY,
     description=finance_doc.CATEGORY_LIST_DESC,
     responses=finance_doc.CATEGORY_RESPONSES,
-    dependencies=_finance_module,
 )
 async def list_categories(
     service: FinanceCategoryServiceDep,
@@ -40,7 +37,6 @@ async def list_categories(
     summary=finance_doc.CATEGORY_CREATE_SUMMARY,
     description=finance_doc.CATEGORY_CREATE_DESC,
     responses=finance_doc.CATEGORY_RESPONSES,
-    dependencies=_finance_module,
 )
 async def create_category(
     data: CategoryCreate,
@@ -57,7 +53,6 @@ async def create_category(
     summary="取得單一分類",
     description="透過 `category_id` 取得分類詳細資訊（含子分類列表）。",
     responses=finance_doc.CATEGORY_ITEM_RESPONSES,
-    dependencies=_finance_module,
 )
 async def get_category(
     category_id: int,
@@ -74,7 +69,6 @@ async def get_category(
     summary=finance_doc.CATEGORY_UPDATE_SUMMARY,
     description=finance_doc.CATEGORY_UPDATE_DESC,
     responses=finance_doc.CATEGORY_ITEM_RESPONSES,
-    dependencies=_finance_module,
 )
 async def update_category(
     category_id: int,
@@ -92,7 +86,6 @@ async def update_category(
     summary=finance_doc.CATEGORY_DELETE_SUMMARY,
     description=finance_doc.CATEGORY_DELETE_DESC,
     responses=finance_doc.CATEGORY_ITEM_RESPONSES,
-    dependencies=_finance_module,
 )
 async def delete_category(
     category_id: int,

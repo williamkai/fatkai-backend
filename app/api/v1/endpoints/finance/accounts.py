@@ -4,17 +4,15 @@
 可一併寫入信用卡設定（account_type=credit_card 時）。
 """
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 
-from app.api.dependencies import CurrentUser, require_module
+from app.api.dependencies import CurrentUser
 from app.api.dependencies.providers.services import FinanceAccountServiceDep
 from app.api.v1.docs import finance_doc
 from app.features.finance.schemas.account_schema import AccountCreate, AccountRead, AccountUpdate
 from app.shared.base_schema import ResponseSchema
-from app.shared.constants import ModuleCode
 
 router = APIRouter()
-_finance_module = [Depends(require_module(ModuleCode.FINANCE))]
 
 
 @router.get(
@@ -23,7 +21,6 @@ _finance_module = [Depends(require_module(ModuleCode.FINANCE))]
     summary=finance_doc.ACCOUNT_LIST_SUMMARY,
     description=finance_doc.ACCOUNT_LIST_DESC,
     responses=finance_doc.ACCOUNT_RESPONSES,
-    dependencies=_finance_module,
 )
 async def list_accounts(
     service: FinanceAccountServiceDep,
@@ -39,7 +36,6 @@ async def list_accounts(
     summary=finance_doc.ACCOUNT_CREATE_SUMMARY,
     description=finance_doc.ACCOUNT_CREATE_DESC,
     responses=finance_doc.ACCOUNT_RESPONSES,
-    dependencies=_finance_module,
 )
 async def create_account(
     data: AccountCreate,
@@ -56,7 +52,6 @@ async def create_account(
     summary=finance_doc.ACCOUNT_GET_SUMMARY,
     description=finance_doc.ACCOUNT_GET_DESC,
     responses=finance_doc.ACCOUNT_ITEM_RESPONSES,
-    dependencies=_finance_module,
 )
 async def get_account(
     account_id: int,
@@ -73,7 +68,6 @@ async def get_account(
     summary=finance_doc.ACCOUNT_UPDATE_SUMMARY,
     description=finance_doc.ACCOUNT_UPDATE_DESC,
     responses=finance_doc.ACCOUNT_ITEM_RESPONSES,
-    dependencies=_finance_module,
 )
 async def update_account(
     account_id: int,
@@ -91,7 +85,6 @@ async def update_account(
     summary=finance_doc.ACCOUNT_DELETE_SUMMARY,
     description=finance_doc.ACCOUNT_DELETE_DESC,
     responses=finance_doc.ACCOUNT_ITEM_RESPONSES,
-    dependencies=_finance_module,
 )
 async def delete_account(
     account_id: int,

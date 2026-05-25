@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 
-from app.api.dependencies import CurrentUser, FileServiceDep, require_admin, require_module
+from app.api.dependencies import CurrentUser, FileServiceDep, get_current_superuser, require_module
 from app.api.v1.docs import file_doc
 from app.features.file.schemas.file_schema import (
     FileResourceRead,
@@ -12,16 +12,29 @@ from app.features.file.schemas.file_schema import (
 from app.shared.base_schema import ResponseSchema
 from app.shared.constants import ModuleCode
 
-router = APIRouter()
+_public_router = APIRouter()
+_user_router = APIRouter(dependencies=[Depends(require_module(ModuleCode.FILES))])
+_admin_router = APIRouter(dependencies=[Depends(get_current_superuser)])
 
 
-@router.post(
+@_public_router.get(
+    "/public/{filename}",
+    summary=file_doc.SERVE_SUMMARY,
+    description=file_doc.SERVE_DESC,
+    responses=file_doc.SERVE_RESPONSES,
+)
+async def serve_file(filename: str, service: FileServiceDep) -> FileResponse:
+    # Public Endpoint, no auth required
+    file_path = service.get_local_file_path(filename)
+    return FileResponse(path=file_path)
+
+
+@_user_router.post(
     "/upload",
     response_model=ResponseSchema[FileUploadResponse],
     summary=file_doc.UPLOAD_SUMMARY,
     description=file_doc.UPLOAD_DESC,
     responses=file_doc.UPLOAD_RESPONSES,
-    dependencies=[Depends(require_module(ModuleCode.FILES))],
 )
 async def upload_image(
     service: FileServiceDep,
@@ -32,13 +45,12 @@ async def upload_image(
     return ResponseSchema[FileUploadResponse](data=result)
 
 
-@router.get(
+@_admin_router.get(
     "/",
     response_model=ResponseSchema[list[FileResourceRead]],
     summary=file_doc.LIST_SUMMARY,
     description=file_doc.LIST_DESC,
     responses=file_doc.LIST_RESPONSES,
-    dependencies=[Depends(require_admin)],
 )
 async def list_files(
     service: FileServiceDep,
@@ -47,13 +59,12 @@ async def list_files(
     return ResponseSchema[list[FileResourceRead]](data=files)
 
 
-@router.delete(
+@_admin_router.delete(
     "/purge-orphans",
     response_model=ResponseSchema[PurgeOrphansResponse],
     summary=file_doc.PURGE_ORPHANS_SUMMARY,
     description=file_doc.PURGE_ORPHANS_DESC,
     responses=file_doc.PURGE_ORPHANS_RESPONSES,
-    dependencies=[Depends(require_admin)],
 )
 async def purge_orphan_files(
     service: FileServiceDep,
@@ -62,13 +73,12 @@ async def purge_orphan_files(
     return ResponseSchema[PurgeOrphansResponse](data=PurgeOrphansResponse(deleted_count=deleted_count))
 
 
-@router.delete(
+@_admin_router.delete(
     "/{file_id}",
     response_model=ResponseSchema[bool],
     summary=file_doc.DELETE_SUMMARY,
     description=file_doc.DELETE_DESC,
     responses=file_doc.DELETE_RESPONSES,
-    dependencies=[Depends(require_admin)],
 )
 async def delete_file(
     file_id: int,
@@ -78,13 +88,7 @@ async def delete_file(
     return ResponseSchema[bool](data=result)
 
 
-@router.get(
-    "/public/{filename}",
-    summary=file_doc.SERVE_SUMMARY,
-    description=file_doc.SERVE_DESC,
-    responses=file_doc.SERVE_RESPONSES,
-)
-async def serve_file(filename: str, service: FileServiceDep) -> FileResponse:
-    # Public Endpoint, no auth required
-    file_path = service.get_local_file_path(filename)
-    return FileResponse(path=file_path)
+router = APIRouter()
+router.include_router(_public_router)
+router.include_router(_user_router)
+router.include_router(_admin_router)

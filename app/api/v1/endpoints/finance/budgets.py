@@ -4,9 +4,9 @@
 不會在記帳時阻擋超支。
 """
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 
-from app.api.dependencies import CurrentUser, require_module
+from app.api.dependencies import CurrentUser
 from app.api.dependencies.providers.services import FinanceBudgetServiceDep
 from app.api.v1.docs import finance_doc
 from app.features.finance.schemas.budget_schema import (
@@ -16,10 +16,8 @@ from app.features.finance.schemas.budget_schema import (
     BudgetUpdate,
 )
 from app.shared.base_schema import ResponseSchema
-from app.shared.constants import ModuleCode
 
 router = APIRouter()
-_finance_module = [Depends(require_module(ModuleCode.FINANCE))]
 
 
 @router.get(
@@ -28,7 +26,6 @@ _finance_module = [Depends(require_module(ModuleCode.FINANCE))]
     summary=finance_doc.BUDGET_LIST_SUMMARY,
     description=finance_doc.BUDGET_LIST_DESC,
     responses=finance_doc.BUDGET_RESPONSES,
-    dependencies=_finance_module,
 )
 async def list_budgets(
     service: FinanceBudgetServiceDep,
@@ -45,7 +42,6 @@ async def list_budgets(
     summary=finance_doc.BUDGET_CREATE_SUMMARY,
     description=finance_doc.BUDGET_CREATE_DESC,
     responses=finance_doc.BUDGET_RESPONSES,
-    dependencies=_finance_module,
 )
 async def create_budget(
     data: BudgetCreate,
@@ -62,7 +58,6 @@ async def create_budget(
     summary="取得單一預算",
     description="透過 `budget_id` 取得預算詳細資訊（含分類明細）。",
     responses=finance_doc.BUDGET_ITEM_RESPONSES,
-    dependencies=_finance_module,
 )
 async def get_budget(
     budget_id: int,
@@ -79,7 +74,6 @@ async def get_budget(
     summary=finance_doc.BUDGET_SUMMARY_SUMMARY,
     description=finance_doc.BUDGET_SUMMARY_DESC,
     responses=finance_doc.BUDGET_ITEM_RESPONSES,
-    dependencies=_finance_module,
 )
 async def get_budget_summary(
     budget_id: int,
@@ -96,7 +90,6 @@ async def get_budget_summary(
     summary=finance_doc.BUDGET_UPDATE_SUMMARY,
     description=finance_doc.BUDGET_UPDATE_DESC,
     responses=finance_doc.BUDGET_ITEM_RESPONSES,
-    dependencies=_finance_module,
 )
 async def update_budget(
     budget_id: int,
@@ -114,7 +107,6 @@ async def update_budget(
     summary=finance_doc.BUDGET_DELETE_SUMMARY,
     description=finance_doc.BUDGET_DELETE_DESC,
     responses=finance_doc.BUDGET_ITEM_RESPONSES,
-    dependencies=_finance_module,
 )
 async def delete_budget(
     budget_id: int,

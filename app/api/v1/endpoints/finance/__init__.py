@@ -14,21 +14,18 @@
 詳見專案根 docs/finance-module.md。
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from .accounts import router as accounts_router
-from .budgets import router as budgets_router
-from .categories import router as categories_router
-from .dashboard import router as dashboard_router
-from .goals import router as goals_router
-from .reports import router as reports_router
-from .transactions import router as transactions_router
+from app.api.dependencies import require_module
+from app.api.v1.endpoints.finance import accounts, budgets, categories, dashboard, goals, reports, transactions
+from app.shared.constants import ModuleCode
 
-router = APIRouter()
-router.include_router(accounts_router, prefix="/accounts", tags=["Finance - Accounts"])
-router.include_router(categories_router, prefix="/categories", tags=["Finance - Categories"])
-router.include_router(transactions_router, prefix="/transactions", tags=["Finance - Transactions"])
-router.include_router(budgets_router, prefix="/budgets", tags=["Finance - Budgets"])
-router.include_router(goals_router, prefix="/goals", tags=["Finance - Goals"])
-router.include_router(dashboard_router, prefix="/dashboard", tags=["Finance - Dashboard"])
-router.include_router(reports_router, prefix="/reports", tags=["Finance - Reports"])
+finance_router = APIRouter(dependencies=[Depends(require_module(ModuleCode.FINANCE))])
+
+finance_router.include_router(accounts.router, prefix="/accounts", tags=["Finance - Accounts"])
+finance_router.include_router(categories.router, prefix="/categories", tags=["Finance - Categories"])
+finance_router.include_router(transactions.router, prefix="/transactions", tags=["Finance - Transactions"])
+finance_router.include_router(budgets.router, prefix="/budgets", tags=["Finance - Budgets"])
+finance_router.include_router(goals.router, prefix="/goals", tags=["Finance - Goals"])
+finance_router.include_router(dashboard.router, prefix="/dashboard", tags=["Finance - Dashboard"])
+finance_router.include_router(reports.router, prefix="/reports", tags=["Finance - Reports"])

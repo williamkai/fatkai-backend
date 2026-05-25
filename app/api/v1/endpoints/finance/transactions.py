@@ -7,7 +7,7 @@ finance_accounts.current_balance 與可選的 finance_goals.current_amount。
 
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import CurrentUser, require_module
+from app.api.dependencies import CurrentUser
 from app.api.dependencies.providers.services import FinanceTransactionServiceDep
 from app.api.v1.docs import finance_doc
 from app.features.finance.schemas.transaction_schema import (
@@ -17,10 +17,8 @@ from app.features.finance.schemas.transaction_schema import (
     TransactionUpdate,
 )
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
-from app.shared.constants import ModuleCode
 
 router = APIRouter()
-_finance_module = [Depends(require_module(ModuleCode.FINANCE))]
 
 
 @router.get(
@@ -29,7 +27,6 @@ _finance_module = [Depends(require_module(ModuleCode.FINANCE))]
     summary=finance_doc.TX_LIST_SUMMARY,
     description=finance_doc.TX_LIST_DESC,
     responses=finance_doc.TX_RESPONSES,
-    dependencies=_finance_module,
 )
 async def list_transactions(
     service: FinanceTransactionServiceDep,
@@ -46,7 +43,6 @@ async def list_transactions(
     summary=finance_doc.TX_CREATE_SUMMARY,
     description=finance_doc.TX_CREATE_DESC,
     responses=finance_doc.TX_RESPONSES,
-    dependencies=_finance_module,
 )
 async def create_transaction(
     data: TransactionCreate,
@@ -63,7 +59,6 @@ async def create_transaction(
     summary=finance_doc.TX_GET_SUMMARY,
     description=finance_doc.TX_GET_DESC,
     responses=finance_doc.TX_ITEM_RESPONSES,
-    dependencies=_finance_module,
 )
 async def get_transaction(
     tx_id: int,
@@ -80,7 +75,6 @@ async def get_transaction(
     summary=finance_doc.TX_UPDATE_SUMMARY,
     description=finance_doc.TX_UPDATE_DESC,
     responses=finance_doc.TX_ITEM_RESPONSES,
-    dependencies=_finance_module,
 )
 async def update_transaction(
     tx_id: int,
@@ -98,7 +92,6 @@ async def update_transaction(
     summary=finance_doc.TX_DELETE_SUMMARY,
     description=finance_doc.TX_DELETE_DESC,
     responses=finance_doc.TX_ITEM_RESPONSES,
-    dependencies=_finance_module,
 )
 async def delete_transaction(
     tx_id: int,

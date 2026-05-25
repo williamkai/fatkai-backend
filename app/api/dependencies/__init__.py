@@ -12,7 +12,7 @@ FastAPI 依賴注入統一入口。
 """
 
 from .guards.auth import CurrentSuperUser, CurrentUser, OAuth2DualBearer, TokenDep, get_current_superuser
-from .guards.permissions import require_admin, require_module
+from .guards.permissions import require_module
 from .guards.rate_limit import LoginRateLimitDep, RegisterRateLimitDep, ResendVerificationRateLimitDep
 from .providers.core import DBSessionDep, RedisDep
 from .providers.services import (
@@ -65,7 +65,6 @@ __all__ = [
     "ResendVerificationRateLimitDep",
     # Permissions
     "require_module",
-    "require_admin",
     # Services
     "AdminServiceDep",
     "AuthServiceDep",

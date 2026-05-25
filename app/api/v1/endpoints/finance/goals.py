@@ -3,17 +3,15 @@
 薄封裝 FinanceGoalService。current_amount 由交易 Service 維護，此處僅 CRUD 目標設定。
 """
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 
-from app.api.dependencies import CurrentUser, require_module
+from app.api.dependencies import CurrentUser
 from app.api.dependencies.providers.services import FinanceGoalServiceDep
 from app.api.v1.docs import finance_doc
 from app.features.finance.schemas.goal_schema import GoalCreate, GoalRead, GoalUpdate
 from app.shared.base_schema import ResponseSchema
-from app.shared.constants import ModuleCode
 
 router = APIRouter()
-_finance_module = [Depends(require_module(ModuleCode.FINANCE))]
 
 
 @router.get(
@@ -22,7 +20,6 @@ _finance_module = [Depends(require_module(ModuleCode.FINANCE))]
     summary=finance_doc.GOAL_LIST_SUMMARY,
     description=finance_doc.GOAL_LIST_DESC,
     responses=finance_doc.GOAL_RESPONSES,
-    dependencies=_finance_module,
 )
 async def list_goals(
     service: FinanceGoalServiceDep,
@@ -39,7 +36,6 @@ async def list_goals(
     summary=finance_doc.GOAL_CREATE_SUMMARY,
     description=finance_doc.GOAL_CREATE_DESC,
     responses=finance_doc.GOAL_RESPONSES,
-    dependencies=_finance_module,
 )
 async def create_goal(
     data: GoalCreate,
@@ -56,7 +52,6 @@ async def create_goal(
     summary="取得單一財務目標",
     description="透過 `goal_id` 取得財務目標詳細資訊與達成進度。",
     responses=finance_doc.GOAL_ITEM_RESPONSES,
-    dependencies=_finance_module,
 )
 async def get_goal(
     goal_id: int,
@@ -73,7 +68,6 @@ async def get_goal(
     summary=finance_doc.GOAL_UPDATE_SUMMARY,
     description=finance_doc.GOAL_UPDATE_DESC,
     responses=finance_doc.GOAL_ITEM_RESPONSES,
-    dependencies=_finance_module,
 )
 async def update_goal(
     goal_id: int,
@@ -91,7 +85,6 @@ async def update_goal(
     summary=finance_doc.GOAL_DELETE_SUMMARY,
     description=finance_doc.GOAL_DELETE_DESC,
     responses=finance_doc.GOAL_ITEM_RESPONSES,
-    dependencies=_finance_module,
 )
 async def delete_goal(
     goal_id: int,
