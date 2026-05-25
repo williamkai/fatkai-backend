@@ -2,6 +2,7 @@ from collections.abc import Sequence
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.features.finance.models import FinanceCategory
 from app.shared.base_repository import BaseRepository
@@ -17,7 +18,9 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         category_type: str | None = None,
     ) -> Sequence[FinanceCategory]:
         """列出系統預設分類 + 使用者自訂分類。"""
-        stmt = select(FinanceCategory).where(
+        stmt = select(FinanceCategory).options(
+            selectinload(FinanceCategory.children),
+        ).where(
             or_(
                 FinanceCategory.user_id.is_(None),
                 FinanceCategory.user_id == user_id,
@@ -35,7 +38,9 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
 
     async def get_by_user_and_id(self, user_id: int, category_id: int) -> FinanceCategory | None:
         """取得使用者可存取的分類（含系統分類）。"""
-        stmt = select(FinanceCategory).where(
+        stmt = select(FinanceCategory).options(
+            selectinload(FinanceCategory.children),
+        ).where(
             FinanceCategory.id == category_id,
             or_(
                 FinanceCategory.user_id.is_(None),
