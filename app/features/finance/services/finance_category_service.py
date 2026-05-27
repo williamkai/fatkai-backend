@@ -43,9 +43,7 @@ class FinanceCategoryService:
         data["is_system"] = False
         category = await self.category_repo.create(data)
         await self.session.commit()
-        category = await self.category_repo.get_by_user_and_id(
-            user_id=user_id, category_id=category.id
-        )
+        category = await self.category_repo.get_by_user_and_id(user_id=user_id, category_id=category.id)
         return CategoryRead.model_validate(category)
 
     async def list_categories(

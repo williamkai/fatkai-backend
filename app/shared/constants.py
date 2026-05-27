@@ -240,7 +240,8 @@ class FinanceTransactionType(StrEnum):
     INCOME = "income"  # 收入
     EXPENSE = "expense"  # 支出
     TRANSFER = "transfer"  # 轉帳
-    ADJUSTMENT = "adjustment"  # 餘額調整
+    ADJUSTMENT_ADD = "adjustment_add"  # 餘額調整（增加）
+    ADJUSTMENT_SUB = "adjustment_sub"  # 餘額調整（減少）
 
 
 class FinanceBudgetPeriodType(StrEnum):

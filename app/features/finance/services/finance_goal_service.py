@@ -1,9 +1,12 @@
+from decimal import Decimal
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import BusinessError, NotFoundError
 from app.features.finance.models import FinanceGoal
-from app.features.finance.repositories import FinanceGoalRepository
+from app.features.finance.repositories import FinanceAccountRepository, FinanceGoalRepository
 from app.features.finance.schemas.goal_schema import GoalCreate, GoalRead, GoalUpdate
+from app.shared.constants import FinanceGoalStatus
 
 
 class FinanceGoalService:
@@ -11,39 +14,49 @@ class FinanceGoalService:
         self,
         session: AsyncSession,
         goal_repo: FinanceGoalRepository,
+        account_repo: FinanceAccountRepository,
     ) -> None:
         self.session = session
         self.goal_repo = goal_repo
+        self.account_repo = account_repo
 
     async def create_goal(self, user_id: int, obj_in: GoalCreate) -> GoalRead:
         """建立財務目標。"""
+        if obj_in.linked_account_id is not None:
+            acc = await self.account_repo.get_by_user_and_id(user_id, obj_in.linked_account_id)
+            if not acc:
+                raise NotFoundError(message="找不到指定的綁定帳戶")
         data = obj_in.model_dump()
         data["user_id"] = user_id
         data["current_amount"] = 0
         goal = await self.goal_repo.create(data)
         await self.session.commit()
         await self.session.refresh(goal)
-        return GoalRead.model_validate(goal)
+        return await self._to_read(user_id, goal)
 
     async def list_goals(self, user_id: int, status: str | None = None) -> list[GoalRead]:
         """列出使用者的財務目標（可依狀態篩選）。"""
         goals = await self.goal_repo.list_by_user(user_id=user_id, status=status)
-        return [GoalRead.model_validate(g) for g in goals]
+        return [await self._to_read(user_id, g) for g in goals]
 
     async def get_goal(self, user_id: int, goal_id: int) -> GoalRead:
         """取得單一財務目標詳細資訊。"""
         goal = await self._get_authorized_goal(user_id, goal_id)
-        return GoalRead.model_validate(goal)
+        return await self._to_read(user_id, goal)
 
     async def update_goal(self, user_id: int, goal_id: int, obj_in: GoalUpdate) -> GoalRead:
         """修改財務目標資訊（current_amount 不可手動修改，由交易自動維護）。"""
         goal = await self._get_authorized_goal(user_id, goal_id)
+        if obj_in.linked_account_id is not None:
+            acc = await self.account_repo.get_by_user_and_id(user_id, obj_in.linked_account_id)
+            if not acc:
+                raise NotFoundError(message="找不到指定的綁定帳戶")
         update_data = obj_in.model_dump(exclude_unset=True)
         if update_data:
             await self.goal_repo.update(goal.id, update_data)
         await self.session.commit()
         updated = await self.goal_repo.get_by_user_and_id(user_id, goal_id)
-        return GoalRead.model_validate(updated)
+        return await self._to_read(user_id, updated)  # type: ignore[arg-type]
 
     async def delete_goal(self, user_id: int, goal_id: int) -> bool:
         """刪除財務目標（軟刪除；已關聯的交易不受影響，goal_id 欄位保留）。"""
@@ -52,9 +65,41 @@ class FinanceGoalService:
         await self.session.commit()
         return True
 
+    async def update_goal_progress(self, user_id: int, goal_id: int, current_amount: float) -> GoalRead:
+        """手動設定目標進度（僅限無綁定帳戶的虛擬目標，不影響帳戶餘額）。"""
+        goal = await self._get_authorized_goal(user_id, goal_id)
+        if goal.linked_account_id is not None:
+            raise BusinessError(message="已綁定帳戶的目標進度由帳戶餘額自動決定，無需手動更新")
+        update_data: dict = {"current_amount": round(current_amount, 2)}
+        if (
+            current_amount >= float(goal.target_amount)
+            and goal.status == FinanceGoalStatus.ACTIVE.value
+        ):
+            update_data["status"] = FinanceGoalStatus.COMPLETED.value
+        await self.goal_repo.update(goal.id, update_data)
+        await self.session.commit()
+        updated = await self.goal_repo.get_by_user_and_id(user_id, goal_id)
+        return await self._to_read(user_id, updated)  # type: ignore[arg-type]
+
+    # ── 內部輔助 ─────────────────────────────────────────────────────────────
+
     async def _get_authorized_goal(self, user_id: int, goal_id: int) -> FinanceGoal:
         """取得目標並驗證所有權（IDOR 防護）。"""
         goal = await self.goal_repo.get_by_user_and_id(user_id=user_id, goal_id=goal_id)
         if not goal:
             raise NotFoundError(message="找不到該財務目標")
         return goal
+
+    async def _to_read(self, user_id: int, goal: FinanceGoal) -> GoalRead:
+        """將 ORM 轉為 GoalRead，若有綁定帳戶則以帳戶餘額覆蓋 current_amount。"""
+        read = GoalRead.model_validate(goal)
+        if goal.linked_account_id is not None:
+            acc = await self.account_repo.get_by_user_and_id(user_id, goal.linked_account_id)
+            if acc:
+                read = read.model_copy(update={"current_amount": Decimal(str(acc.current_balance))})
+                # 自動完成判斷
+                if read.current_amount >= read.target_amount and goal.status == FinanceGoalStatus.ACTIVE.value:
+                    await self.goal_repo.update(goal.id, {"status": FinanceGoalStatus.COMPLETED.value})
+                    await self.session.commit()
+                    read = read.model_copy(update={"status": FinanceGoalStatus.COMPLETED.value})
+        return read

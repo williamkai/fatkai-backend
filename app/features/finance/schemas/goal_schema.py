@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from pydantic import Field, computed_field, field_validator
 
+from app.features.finance.schemas.account_schema import AccountBriefRead
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceGoalStatus
 
@@ -16,6 +17,10 @@ class GoalCreate(AutoSchema):
 
     name: str = Field(..., min_length=1, max_length=100, description="目標名稱", examples=["出國旅遊基金"])
     target_amount: Decimal = Field(..., gt=0, description="目標金額", examples=["50000.00"])
+    linked_account_id: int | None = Field(
+        None,
+        description="綁定帳戶 ID（選填）。設定後目標進度 = 帳戶餘額，適合有專屬儲蓄/投資帳戶的目標",
+    )
     target_date: date | None = Field(None, description="預計達成日期（選填）")
     note: str | None = Field(None, max_length=500, description="備註")
     client_uuid: str = Field(
@@ -29,6 +34,10 @@ class GoalUpdate(AutoSchema):
 
     name: str | None = Field(None, min_length=1, max_length=100, description="目標名稱")
     target_amount: Decimal | None = Field(None, gt=0, description="目標金額")
+    linked_account_id: int | None = Field(
+        None,
+        description="綁定帳戶 ID（設定為 null 可解除綁定）",
+    )
     target_date: date | None = Field(None, description="預計達成日期")
     note: str | None = Field(None, max_length=500, description="備註")
     status: GoalStatusValue | None = Field(None, description="目標狀態（可手動標記為 completed / cancelled）")
@@ -51,7 +60,12 @@ class GoalRead(AutoSchema):
     id: int = Field(..., description="目標 ID")
     name: str = Field(..., description="目標名稱")
     target_amount: Decimal = Field(..., description="目標金額")
-    current_amount: Decimal = Field(..., description="目前累積金額（由關聯交易自動維護）")
+    current_amount: Decimal = Field(
+        ...,
+        description="目前累積金額（linked_account_id 設定時 = 帳戶餘額；否則由關聯交易累計）",
+    )
+    linked_account_id: int | None = Field(None, description="綁定帳戶 ID")
+    linked_account: AccountBriefRead | None = Field(None, description="綁定帳戶摘要")
     target_date: date | None = Field(None, description="預計達成日期")
     status: str = Field(..., description="目標狀態 (active/completed/cancelled)")
     note: str | None = Field(None, description="備註")

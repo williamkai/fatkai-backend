@@ -58,15 +58,16 @@ class BudgetCreate(AutoSchema):
 
 
 class BudgetUpdate(AutoSchema):
-    """[更新請求] 修改預算基本資訊 (全選填)
+    """[更新請求] 修改預算資訊（全選填）。
 
-    注意：items 分類明細請使用獨立的 items API 管理。
+    傳入 items 時會全量替換分類明細（先刪後建）；不傳代表不異動。
     """
 
     name: str | None = Field(None, min_length=1, max_length=100, description="預算名稱")
     billing_start_day: int | None = Field(None, ge=1, le=31, description="每期起算日")
     total_limit_amount: Decimal | None = Field(None, gt=0, description="總預算上限")
     is_active: bool | None = Field(None, description="是否啟用")
+    items: list[BudgetItemCreate] | None = Field(None, description="分類明細全量替換（None = 不變更）")
 
 
 class BudgetItemRead(AutoSchema):

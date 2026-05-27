@@ -10,7 +10,7 @@ from app.features.finance.schemas.category_schema import CategoryBriefRead
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceTransactionType
 
-TransactionTypeValue = Literal["income", "expense", "transfer", "adjustment"]
+TransactionTypeValue = Literal["income", "expense", "transfer", "adjustment_add", "adjustment_sub"]
 
 
 class TransactionCreate(AutoSchema):
@@ -18,7 +18,7 @@ class TransactionCreate(AutoSchema):
 
     account_id: int = Field(..., description="主要影響帳戶 ID")
     category_id: int | None = Field(
-        None, description="收支分類 ID（income/expense 必填；transfer/adjustment 可為 null）"
+        None, description="收支分類 ID（income/expense 必填；transfer/adjustment_add/adjustment_sub 可為 null）"
     )
     transaction_type: TransactionTypeValue = Field(
         ...,

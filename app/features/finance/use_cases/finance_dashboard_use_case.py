@@ -6,14 +6,13 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from app.features.finance.repositories import FinanceGoalRepository
 from app.features.finance.repositories.finance_transaction_repo import FinanceTransactionRepository
 from app.features.finance.schemas.account_schema import AccountRead
 from app.features.finance.schemas.dashboard_schema import FinanceDashboard
-from app.features.finance.schemas.goal_schema import GoalRead
 from app.features.finance.schemas.transaction_schema import TransactionRead
 from app.features.finance.services.finance_account_service import FinanceAccountService
 from app.features.finance.services.finance_budget_service import FinanceBudgetService
+from app.features.finance.services.finance_goal_service import FinanceGoalService
 from app.shared.constants import FinanceAccountNature, FinanceTransactionType
 
 
@@ -25,12 +24,12 @@ class GetFinanceDashboardUseCase:
         account_service: FinanceAccountService,
         budget_service: FinanceBudgetService,
         transaction_repo: FinanceTransactionRepository,
-        goal_repo: FinanceGoalRepository,
+        goal_service: FinanceGoalService,
     ) -> None:
         self.account_service = account_service
         self.budget_service = budget_service
         self.transaction_repo = transaction_repo
-        self.goal_repo = goal_repo
+        self.goal_service = goal_service
 
     async def execute(self, user_id: int) -> FinanceDashboard:
         """整合帳戶淨資產、本月收支、預算進度與近期交易。"""
@@ -69,8 +68,8 @@ class GetFinanceDashboardUseCase:
 
         active_budgets = await self.budget_service.list_active_summaries(user_id=user_id)
 
-        goals_orm = await self.goal_repo.list_active_by_user(user_id=user_id)
-        active_goals = [GoalRead.model_validate(g) for g in goals_orm]
+        # 透過 goal_service.list_goals() 確保綁定帳戶的目標以帳戶餘額覆蓋 current_amount
+        active_goals = await self.goal_service.list_goals(user_id=user_id, status="active")
 
         monthly_income = Decimal(str(round(monthly_income_raw, 2)))
         monthly_expense = Decimal(str(round(monthly_expense_raw, 2)))

@@ -1,5 +1,6 @@
 """財務目標：current_amount 為快取進度，由帶 goal_id 的交易累加/回滾。
 
+若設定 linked_account_id，進度改由綁定帳戶的 current_balance 決定（轉帳模式）；
 API 不可直接 PATCH current_amount；達標時 Service 可能將 status 改為 completed。
 """
 
@@ -14,7 +15,7 @@ from app.database.base import Base, SyncUUIDMixin, TimestampMixin
 from app.shared.constants import FinanceGoalStatus
 
 if TYPE_CHECKING:
-    from app.features.finance.models import FinanceTransaction
+    from app.features.finance.models import FinanceAccount, FinanceTransaction
     from app.features.user.models import User
 
 
@@ -39,7 +40,13 @@ class FinanceGoal(Base, TimestampMixin, SyncUUIDMixin):
         default=Decimal("0.00"),
         server_default="0",
         nullable=False,
-        comment="目前進度快取（靠關聯交易累計）",
+        comment="目前進度快取（靠關聯交易累計，linked_account_id 設定時由帳戶餘額覆蓋）",
+    )
+    linked_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("finance_accounts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+        comment="綁定帳戶ID（設定後目標進度 = 帳戶餘額，適合專屬儲蓄/投資帳戶）",
     )
     target_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="目標日期")
     status: Mapped[str] = mapped_column(
@@ -52,6 +59,9 @@ class FinanceGoal(Base, TimestampMixin, SyncUUIDMixin):
     note: Mapped[str | None] = mapped_column(Text, nullable=True, comment="備註")
 
     user: Mapped[User] = relationship("User", lazy="joined")
+    linked_account: Mapped[FinanceAccount | None] = relationship(
+        "FinanceAccount", foreign_keys=[linked_account_id], lazy="joined"
+    )
     transactions: Mapped[list[FinanceTransaction]] = relationship(
         "FinanceTransaction", back_populates="goal", lazy="selectin"
     )

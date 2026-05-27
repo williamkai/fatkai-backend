@@ -341,8 +341,9 @@ FinanceBudgetServiceDep = Annotated[FinanceBudgetService, Depends(get_finance_bu
 def get_finance_goal_service(
     session: DBSessionDep,
     goal_repo: FinanceGoalRepoDep,
+    account_repo: FinanceAccountRepoDep,
 ) -> FinanceGoalService:
-    return FinanceGoalService(session=session, goal_repo=goal_repo)
+    return FinanceGoalService(session=session, goal_repo=goal_repo, account_repo=account_repo)
 
 
 FinanceGoalServiceDep = Annotated[FinanceGoalService, Depends(get_finance_goal_service)]

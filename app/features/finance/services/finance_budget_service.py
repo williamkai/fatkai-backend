@@ -22,6 +22,7 @@ from app.features.finance.schemas.budget_schema import (
 )
 from app.features.finance.utils import get_current_period
 from app.shared.constants import FinanceBudgetPeriodType, FinanceTransactionType
+from app.utils.date_utils import TPE_TZ
 
 
 class FinanceBudgetService:
@@ -70,11 +71,21 @@ class FinanceBudgetService:
         return await self._build_summary(user_id, budget)
 
     async def update_budget(self, user_id: int, budget_id: int, obj_in: BudgetUpdate) -> BudgetRead:
-        """修改預算基本資訊。"""
+        """修改預算基本資訊；傳入 items 時全量替換分類明細。"""
         budget = await self._get_authorized_budget(user_id, budget_id)
-        update_data = obj_in.model_dump(exclude_unset=True)
+        update_data = obj_in.model_dump(exclude_unset=True, exclude={"items"})
         if update_data:
             await self.budget_repo.update(budget.id, update_data)
+
+        if obj_in.items is not None:
+            await self.budget_repo.delete_items_by_budget(budget.id)
+            for item_in in obj_in.items:
+                await self.budget_repo.create_item(
+                    budget_id=budget.id,
+                    category_id=item_in.category_id,
+                    limit_amount=float(item_in.limit_amount),
+                )
+
         await self.session.commit()
         updated = await self.budget_repo.get_by_user_and_id(user_id, budget_id)
         return BudgetRead.model_validate(updated)
@@ -110,8 +121,9 @@ class FinanceBudgetService:
         period_type = FinanceBudgetPeriodType(budget.period_type)
         period_start, period_end = get_current_period(period_type, budget.billing_start_day)
 
-        start_dt = datetime.combine(period_start, time.min)
-        end_dt = datetime.combine(period_end, time.max)
+        # 以台北時區曆日邊界計算期間，避免 naive datetime 被 asyncpg 視為 UTC
+        start_dt = datetime.combine(period_start, time.min, tzinfo=TPE_TZ)
+        end_dt = datetime.combine(period_end, time.max, tzinfo=TPE_TZ)
 
         budget_read = BudgetRead.model_validate(budget)
         item_summaries: list[BudgetItemSummaryRead] = []

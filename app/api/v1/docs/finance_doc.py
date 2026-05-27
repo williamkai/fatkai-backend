@@ -61,7 +61,7 @@ ACCOUNT_UPDATE_DESC = """
 
 ## 限制
 - `account_type` / `account_nature` / `currency` / `initial_balance` 建立後不可修改。
-- 如需調整 `current_balance`，請建立一筆 `adjustment` 類型交易。
+- 如需調整 `current_balance`，請建立一筆 `adjustment_add` 或 `adjustment_sub` 類型交易。
 """
 
 ACCOUNT_DELETE_SUMMARY = "刪除帳戶"
@@ -118,7 +118,8 @@ TX_LIST_DESC = """
 - `income`：收入，帳戶餘額增加
 - `expense`：支出，帳戶餘額減少
 - `transfer`：轉帳，來源帳戶減少、目標帳戶增加
-- `adjustment`：餘額調整，直接將帳戶 `current_balance` 設為指定金額
+- `adjustment_add`：餘額調整增加，帳戶 `current_balance` 加上 `amount`
+- `adjustment_sub`：餘額調整減少，帳戶 `current_balance` 減去 `amount`
 """
 
 TX_CREATE_SUMMARY = "新增交易"
@@ -129,7 +130,7 @@ TX_CREATE_DESC = """
 ## 類型說明
 - `income` / `expense`：`category_id` 必填；`amount` 為正數。
 - `transfer`：`transfer_account_id` 必填，不可與 `account_id` 相同。
-- `adjustment`：直接將帳戶 `current_balance` 設為 `amount`；適用於手動校正餘額。
+- `adjustment_add` / `adjustment_sub`：不需 `category_id`；帳戶餘額加上或減去 `amount`，刪除後可完全回滾。
 
 ## 財務目標連結
 可選填 `goal_id` 將此交易與儲蓄目標連結，系統會自動累計目標進度。
@@ -150,7 +151,7 @@ TX_UPDATE_DESC = """
 TX_DELETE_SUMMARY = "刪除交易"
 TX_DELETE_DESC = """
 ## 功能說明
-軟刪除交易並回滾帳戶餘額（`adjustment` 類型不做餘額回滾）。
+軟刪除交易並回滾帳戶餘額（所有類型皆可完整回滾，包含 `adjustment_add` / `adjustment_sub`）。
 若交易關聯了財務目標，目標的 `current_amount` 也會同步扣減。
 """
 
@@ -211,7 +212,7 @@ GOAL_UPDATE_DESC = """
 修改目標名稱、金額、日期或狀態。
 
 `current_amount` 由系統維護，不可透過此 API 修改。
-若需手動調整，請建立一筆關聯此目標的 `adjustment` 交易。
+若需手動調整，請建立一筆關聯此目標的 `adjustment_add` 或 `adjustment_sub` 交易。
 """
 
 GOAL_DELETE_SUMMARY = "刪除財務目標"

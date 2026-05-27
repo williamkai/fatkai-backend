@@ -13,7 +13,6 @@ from .repos import (
     BodyMetricRepoDep,
     DietLogRepoDep,
     FinanceCategoryRepoDep,
-    FinanceGoalRepoDep,
     FinanceTransactionRepoDep,
     RoleRepoDep,
     SystemModuleRepoDep,
@@ -27,6 +26,7 @@ from .services import (
     BodyMetricServiceDep,
     FinanceAccountServiceDep,
     FinanceBudgetServiceDep,
+    FinanceGoalServiceDep,
     GoogleOAuthServiceDep,
 )
 
@@ -150,13 +150,13 @@ def get_finance_dashboard_use_case(
     account_service: FinanceAccountServiceDep,
     budget_service: FinanceBudgetServiceDep,
     transaction_repo: FinanceTransactionRepoDep,
-    goal_repo: FinanceGoalRepoDep,
+    goal_service: FinanceGoalServiceDep,
 ) -> GetFinanceDashboardUseCase:
     return GetFinanceDashboardUseCase(
         account_service=account_service,
         budget_service=budget_service,
         transaction_repo=transaction_repo,
-        goal_repo=goal_repo,
+        goal_service=goal_service,
     )
 
 

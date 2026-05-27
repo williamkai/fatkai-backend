@@ -1,9 +1,12 @@
 """財務目標 API：/v1/finance/goals。
 
-薄封裝 FinanceGoalService。current_amount 由交易 Service 維護，此處僅 CRUD 目標設定。
+薄封裝 FinanceGoalService。
+- 無綁定帳戶的目標：透過 PATCH /{goal_id}/progress 手動更新進度（不影響帳戶餘額）
+- 有綁定帳戶的目標：進度自動 = 帳戶餘額（每次讀取時即時反映）
 """
 
 from fastapi import APIRouter, Query
+from pydantic import BaseModel, Field
 
 from app.api.dependencies import CurrentUser
 from app.api.dependencies.providers.services import FinanceGoalServiceDep
@@ -12,6 +15,10 @@ from app.features.finance.schemas.goal_schema import GoalCreate, GoalRead, GoalU
 from app.shared.base_schema import ResponseSchema
 
 router = APIRouter()
+
+
+class GoalProgressUpdate(BaseModel):
+    current_amount: float = Field(..., ge=0, description="直接設定目前進度金額（僅適用於無綁定帳戶的目標）")
 
 
 @router.get(
@@ -76,6 +83,31 @@ async def update_goal(
     current_user: CurrentUser,
 ) -> ResponseSchema[GoalRead]:
     result = await service.update_goal(user_id=current_user.user_id, goal_id=goal_id, obj_in=data)
+    return ResponseSchema[GoalRead](data=result)
+
+
+@router.patch(
+    "/{goal_id}/progress",
+    response_model=ResponseSchema[GoalRead],
+    summary="手動更新目標進度",
+    description=(
+        "直接設定目標的 `current_amount`，不影響任何帳戶餘額。"
+        "僅適用於**無綁定帳戶**的虛擬儲蓄目標（同帳戶預留款）。"
+        "若目標已綁定帳戶，此端點會回傳錯誤。"
+    ),
+    responses=finance_doc.GOAL_ITEM_RESPONSES,
+)
+async def update_goal_progress(
+    goal_id: int,
+    data: GoalProgressUpdate,
+    service: FinanceGoalServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[GoalRead]:
+    result = await service.update_goal_progress(
+        user_id=current_user.user_id,
+        goal_id=goal_id,
+        current_amount=data.current_amount,
+    )
     return ResponseSchema[GoalRead](data=result)
 
 

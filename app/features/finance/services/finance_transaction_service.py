@@ -1,6 +1,6 @@
 """交易業務：記帳流水的建立/更新/刪除，並維護帳戶與目標的快取欄位。
 
-- finance_accounts.current_balance：依 transaction_type 加減或覆寫（adjustment）
+- finance_accounts.current_balance：依 transaction_type 加減帳戶餘額
 - finance_goals.current_amount：當交易帶 goal_id 時累加 amount
 
 與預算無直接耦合；預算摘要僅事後加總 expense。詳見 docs/finance-module.md。
@@ -26,6 +26,7 @@ from app.features.finance.schemas.transaction_schema import (
 )
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceGoalStatus, FinanceTransactionType
+from app.utils.date_utils import TPE_TZ
 
 
 class FinanceTransactionService:
@@ -64,8 +65,9 @@ class FinanceTransactionService:
 
     async def list_transactions(self, user_id: int, params: TransactionListParams) -> PageData[TransactionRead]:
         """分頁列出使用者交易，支援多條件篩選。"""
-        start_dt = datetime.combine(params.start_date, time.min) if params.start_date else None
-        end_dt = datetime.combine(params.end_date, time.max) if params.end_date else None
+        # 以台北時區曆日邊界篩選，避免 naive datetime 被 asyncpg 視為 UTC
+        start_dt = datetime.combine(params.start_date, time.min, tzinfo=TPE_TZ) if params.start_date else None
+        end_dt = datetime.combine(params.end_date, time.max, tzinfo=TPE_TZ) if params.end_date else None
 
         page_data = await self.transaction_repo.list_by_user(
             user_id=user_id,
@@ -103,23 +105,14 @@ class FinanceTransactionService:
         new_amount = float(update_data.get("amount", tx.amount))
         new_goal_id = update_data.get("goal_id", tx.goal_id)
 
-        tx_type = tx.transaction_type
-
-        # 先回滾舊餘額影響（adjustment 類型直接設定餘額，無法回滾，跳過）
-        if tx_type != FinanceTransactionType.ADJUSTMENT.value:
-            await self._apply_balance(user_id, tx, multiplier=-1)
+        # 先回滾舊餘額影響
+        await self._apply_balance(user_id, tx, multiplier=-1)
 
         await self.transaction_repo.update(tx_id, update_data)
 
         # 套用新餘額影響
-        if tx_type != FinanceTransactionType.ADJUSTMENT.value:
-            tx_after = await self._get_authorized_tx(user_id, tx_id)
-            await self._apply_balance(user_id, tx_after, multiplier=1)
-        else:
-            # adjustment：直接將帳戶餘額設為新金額
-            account = await self.account_repo.get_by_user_and_id(user_id, tx.account_id)
-            if account:
-                await self.account_repo.update_instance(account, {"current_balance": new_amount})
+        tx_after = await self._get_authorized_tx(user_id, tx_id)
+        await self._apply_balance(user_id, tx_after, multiplier=1)
 
         # 同步目標進度
         if old_goal_id != new_goal_id:
@@ -135,11 +128,10 @@ class FinanceTransactionService:
         return TransactionRead.model_validate(updated)
 
     async def delete_transaction(self, user_id: int, tx_id: int) -> bool:
-        """刪除交易並回滾帳戶餘額 / 目標進度（adjustment 類型餘額不做回滾）。"""
+        """刪除交易並回滾帳戶餘額 / 目標進度。"""
         tx = await self._get_authorized_tx(user_id, tx_id)
 
-        if tx.transaction_type != FinanceTransactionType.ADJUSTMENT.value:
-            await self._apply_balance(user_id, tx, multiplier=-1)
+        await self._apply_balance(user_id, tx, multiplier=-1)
 
         if tx.goal_id is not None:
             await self._adjust_goal(user_id, tx.goal_id, -float(tx.amount))
@@ -184,10 +176,11 @@ class FinanceTransactionService:
         """依交易類型調整帳戶餘額（multiplier=1 為套用；-1 為回滾）。
 
         類型與帳戶影響（amount 恆為正數）：
-          income     → 主帳戶 +amount * multiplier
-          expense    → 主帳戶 -amount * multiplier
-          transfer   → 主帳戶 -amount；transfer_account +amount（各乘 multiplier）
-          adjustment → multiplier=1 時將主帳戶餘額「設為」amount（非加減）；回滾時不處理
+          income         → 主帳戶 +amount * multiplier
+          expense        → 主帳戶 -amount * multiplier
+          transfer       → 主帳戶 -amount；transfer_account +amount（各乘 multiplier）
+          adjustment_add → 主帳戶 +amount * multiplier
+          adjustment_sub → 主帳戶 -amount * multiplier
         """
         tx_type = tx.transaction_type
         amount = float(tx.amount) * multiplier
@@ -203,11 +196,11 @@ class FinanceTransactionService:
             if tx.transfer_account_id is not None:
                 await self._delta_balance(user_id, tx.transfer_account_id, amount)
 
-        elif tx_type == FinanceTransactionType.ADJUSTMENT.value and multiplier == 1:
-            # 調整類型：直接設定餘額為指定金額（乘法不適用）
-            account = await self.account_repo.get_by_user_and_id(user_id, tx.account_id)
-            if account:
-                await self.account_repo.update_instance(account, {"current_balance": float(tx.amount)})
+        elif tx_type == FinanceTransactionType.ADJUSTMENT_ADD.value:
+            await self._delta_balance(user_id, tx.account_id, amount)
+
+        elif tx_type == FinanceTransactionType.ADJUSTMENT_SUB.value:
+            await self._delta_balance(user_id, tx.account_id, -amount)
 
     async def _delta_balance(self, user_id: int, account_id: int, delta: float) -> None:
         """以增量方式更新帳戶 current_balance（flush 但不 commit）。"""
