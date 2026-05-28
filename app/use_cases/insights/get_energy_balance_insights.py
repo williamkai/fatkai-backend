@@ -44,7 +44,7 @@ from app.features.health.repositories import BodyMetricLogRepository
 from app.features.health.utils import calorie_target_from_snapshot
 from app.features.nutrition.repositories import DietDailySummaryRow, DietLogRepository
 from app.features.user.repositories import UserRepository
-from app.shared.constants import KCAL_PER_KG_FAT, GoalType
+from app.shared.constants import KCAL_PER_KG_FAT, BodyGoalType
 from app.use_cases.insights.schemas import (
     ConsumedSource,
     EnergyBalanceInsightsParams,
@@ -155,7 +155,7 @@ class GetEnergyBalanceInsightsUseCase:
         # 步驟 1：讀使用者與 profile（goal_type、target_weight_kg 等）
         user = await self.user_repo.get_with_profile_by_id(user_id=user_id)
         profile = user.profile
-        goal_type = GoalType(profile.goal_type) if profile else GoalType.MAINTAIN
+        goal_type = BodyGoalType(profile.goal_type) if profile else BodyGoalType.MAINTAIN
 
         # 步驟 2：查兩包體態（同一 AsyncSession 不可並行 gather）
         #   body_in_query → 步驟 3 window、步驟 6 daily 實測體重、步驟 8 weight 摘要
@@ -583,7 +583,7 @@ def _build_meta(
     params: EnergyBalanceInsightsParams,
     window: _EffectiveWindow,
     consumed_maps: _ConsumedMaps,
-    goal_type: GoalType,
+    goal_type: BodyGoalType,
 ) -> InsightsMeta:
     """組裝區間說明與資料品質旗標。
 
@@ -747,14 +747,14 @@ def _summarize_reference(
 
 
 def _clamp_projected_toward_target(
-    goal_type: GoalType,
+    goal_type: BodyGoalType,
     target_weight_kg: float,
     projected_kg: float,
 ) -> float:
     """推估延伸點不得穿越目標體重（cut 不低於目標、bulk 不高於目標）。"""
-    if goal_type == GoalType.CUT:
+    if goal_type == BodyGoalType.CUT:
         return max(projected_kg, target_weight_kg)
-    if goal_type == GoalType.BULK:
+    if goal_type == BodyGoalType.BULK:
         return min(projected_kg, target_weight_kg)
     return projected_kg
 
@@ -779,7 +779,7 @@ def _goal_projection_end_date(
 
 def _build_goal_projection_extension(  # noqa: PLR0913
     *,
-    goal_type: GoalType,
+    goal_type: BodyGoalType,
     target_weight_kg: float,
     goal_status: InsightsGoalStatus,
     rate_energy_kg_per_week: float | None,
@@ -828,9 +828,9 @@ def _build_goal_projection_extension(  # noqa: PLR0913
                 projected_weight_kg=clamped,
             )
         )
-        if goal_type == GoalType.CUT and clamped <= target_weight_kg:
+        if goal_type == BodyGoalType.CUT and clamped <= target_weight_kg:
             break
-        if goal_type == GoalType.BULK and clamped >= target_weight_kg:
+        if goal_type == BodyGoalType.BULK and clamped >= target_weight_kg:
             break
         day += timedelta(days=1)
 
@@ -839,7 +839,7 @@ def _build_goal_projection_extension(  # noqa: PLR0913
 
 def _build_goal_progress(
     *,
-    goal_type: GoalType,
+    goal_type: BodyGoalType,
     target_weight_kg: float,
     weight: InsightsWeightSummary,
     window: _EffectiveWindow,
@@ -854,10 +854,10 @@ def _build_goal_progress(
     goal_status = _goal_status(goal_type, target_weight_kg, weight.projected_weight_kg)
 
     progress_ratio: float | None = None
-    if goal_type == GoalType.CUT and weight.start_weight_kg > target_weight_kg:
+    if goal_type == BodyGoalType.CUT and weight.start_weight_kg > target_weight_kg:
         denom = weight.start_weight_kg - target_weight_kg
         progress_ratio = round((weight.start_weight_kg - weight.projected_weight_kg) / denom, 4)
-    elif goal_type == GoalType.BULK and weight.start_weight_kg < target_weight_kg:
+    elif goal_type == BodyGoalType.BULK and weight.start_weight_kg < target_weight_kg:
         denom = target_weight_kg - weight.start_weight_kg
         progress_ratio = round((weight.projected_weight_kg - weight.start_weight_kg) / denom, 4)
 
@@ -922,39 +922,39 @@ def _build_goal_progress(
     )
 
 
-def _remaining_kg(goal_type: GoalType, target_weight_kg: float, projected_weight_kg: float) -> float:
+def _remaining_kg(goal_type: BodyGoalType, target_weight_kg: float, projected_weight_kg: float) -> float:
     """離目標體重還差幾 kg（方向依 cut/bulk/maintain 定義）。"""
-    if goal_type == GoalType.CUT:
+    if goal_type == BodyGoalType.CUT:
         return round(projected_weight_kg - target_weight_kg, 2)
-    if goal_type == GoalType.BULK:
+    if goal_type == BodyGoalType.BULK:
         return round(target_weight_kg - projected_weight_kg, 2)
     return round(abs(projected_weight_kg - target_weight_kg), 2)
 
 
-def _goal_status(goal_type: GoalType, target_weight_kg: float, projected_weight_kg: float) -> InsightsGoalStatus:
+def _goal_status(goal_type: BodyGoalType, target_weight_kg: float, projected_weight_kg: float) -> InsightsGoalStatus:
     """是否已達目標體重（依推估終點體重判斷）。"""
-    if goal_type == GoalType.CUT and projected_weight_kg <= target_weight_kg:
+    if goal_type == BodyGoalType.CUT and projected_weight_kg <= target_weight_kg:
         return InsightsGoalStatus.REACHED
-    if goal_type == GoalType.BULK and projected_weight_kg >= target_weight_kg:
+    if goal_type == BodyGoalType.BULK and projected_weight_kg >= target_weight_kg:
         return InsightsGoalStatus.REACHED
-    if goal_type == GoalType.MAINTAIN and abs(projected_weight_kg - target_weight_kg) < 0.1:
+    if goal_type == BodyGoalType.MAINTAIN and abs(projected_weight_kg - target_weight_kg) < 0.1:
         return InsightsGoalStatus.REACHED
     return InsightsGoalStatus.IN_PROGRESS
 
 
 def _effective_rate_toward_goal_kg_per_week(  # noqa: PLR0911
-    goal_type: GoalType,
+    goal_type: BodyGoalType,
     *,
     projected_weight_kg: float,
     target_weight_kg: float,
     rate_kg_per_week: float,
 ) -> float | None:
     """週變化率是否朝向目標；是則回傳正值（kg/週，取絕對量供 ETA 除法）。"""
-    if goal_type == GoalType.CUT:
+    if goal_type == BodyGoalType.CUT:
         if rate_kg_per_week >= 0:
             return None
         return abs(rate_kg_per_week)
-    if goal_type == GoalType.BULK:
+    if goal_type == BodyGoalType.BULK:
         if rate_kg_per_week <= 0:
             return None
         return rate_kg_per_week
@@ -971,7 +971,7 @@ def _effective_rate_toward_goal_kg_per_week(  # noqa: PLR0911
 
 
 def _eta_weeks(  # noqa: PLR0913
-    goal_type: GoalType,
+    goal_type: BodyGoalType,
     remaining_kg: float,
     rate_kg_per_week: float | None,
     goal_status: InsightsGoalStatus,
@@ -1003,22 +1003,22 @@ def _eta_date(effective_end: date, eta_weeks: float | None) -> date | None:
     return effective_end + timedelta(days=int(eta_weeks * 7))
 
 
-def _verdict_for_goal(goal_type: GoalType, avg_balance: float) -> InsightsVerdict:
+def _verdict_for_goal(goal_type: BodyGoalType, avg_balance: float) -> InsightsVerdict:
     """依飲食目標與區間平均熱量差（adjusted 軌）判定 on_track / off_track / mixed。
 
     規則初版：cut 希望平均 balance<0；bulk 希望>0；maintain 希望接近 0。
     前端依 status + code 顯示文案。
     """
-    rules: dict[GoalType, list[tuple[bool, InsightsVerdictStatus, InsightsVerdictCode]]] = {
-        GoalType.CUT: [
+    rules: dict[BodyGoalType, list[tuple[bool, InsightsVerdictStatus, InsightsVerdictCode]]] = {
+        BodyGoalType.CUT: [
             (avg_balance < 0, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.CUT_DEFICIT_OK),
             (avg_balance > 50, InsightsVerdictStatus.OFF_TRACK, InsightsVerdictCode.CUT_SURPLUS),
         ],
-        GoalType.BULK: [
+        BodyGoalType.BULK: [
             (avg_balance > 0, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.BULK_SURPLUS_OK),
             (avg_balance < -50, InsightsVerdictStatus.OFF_TRACK, InsightsVerdictCode.BULK_DEFICIT),
         ],
-        GoalType.MAINTAIN: [
+        BodyGoalType.MAINTAIN: [
             (
                 abs(avg_balance) <= 100,
                 InsightsVerdictStatus.ON_TRACK,
@@ -1026,10 +1026,10 @@ def _verdict_for_goal(goal_type: GoalType, avg_balance: float) -> InsightsVerdic
             ),
         ],
     }
-    default_codes: dict[GoalType, InsightsVerdictCode] = {
-        GoalType.CUT: InsightsVerdictCode.CUT_NEAR_MAINTENANCE,
-        GoalType.BULK: InsightsVerdictCode.BULK_NEAR_MAINTENANCE,
-        GoalType.MAINTAIN: InsightsVerdictCode.MAINTAIN_DRIFT,
+    default_codes: dict[BodyGoalType, InsightsVerdictCode] = {
+        BodyGoalType.CUT: InsightsVerdictCode.CUT_NEAR_MAINTENANCE,
+        BodyGoalType.BULK: InsightsVerdictCode.BULK_NEAR_MAINTENANCE,
+        BodyGoalType.MAINTAIN: InsightsVerdictCode.MAINTAIN_DRIFT,
     }
     for matched, status, code in rules.get(goal_type, []):
         if matched:
@@ -1066,7 +1066,7 @@ def _build_verdict(
     *,
     meta: InsightsMeta,
     energy: InsightsEnergySummary | None,
-    goal_type: GoalType,
+    goal_type: BodyGoalType,
     tdee_calibration: InsightsTdeeCalibration | None = None,
 ) -> InsightsVerdict:
     """組裝區間總評；資料不足時回傳 INSUFFICIENT_* code。

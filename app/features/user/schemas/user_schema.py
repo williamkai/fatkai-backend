@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic import EmailStr, Field, model_validator
 
 from app.shared.base_schema import AutoSchema
-from app.shared.constants import Gender, GoalType, ModuleAccessStatus, RoleName
+from app.shared.constants import BodyGoalType, Gender, ModuleAccessStatus, RoleName
 
 
 class UserCreate(AutoSchema):
@@ -38,10 +38,10 @@ class UserProfileUpdate(AutoSchema):
     carbs_ratio: int | None = Field(None, ge=0, le=100, description="碳水比例(%)", examples=[50])
     protein_ratio: int | None = Field(None, ge=0, le=100, description="蛋白質比例(%)", examples=[20])
     fat_ratio: int | None = Field(None, ge=0, le=100, description="脂肪比例(%)", examples=[30])
-    goal_type: GoalType | None = Field(
+    goal_type: BodyGoalType | None = Field(
         None,
-        description=f"飲食目標 ({', '.join(f'{g.value}' for g in GoalType)})",
-        examples=[GoalType.MAINTAIN],
+        description=f"飲食目標 ({', '.join(f'{g.value}' for g in BodyGoalType)})",
+        examples=[BodyGoalType.MAINTAIN],
     )
     calorie_offset: int | None = Field(
         None,
@@ -77,7 +77,7 @@ class UserProfileRead(AutoSchema):
     carbs_ratio: int = Field(..., description="碳水比例(%)")
     protein_ratio: int = Field(..., description="蛋白質比例(%)")
     fat_ratio: int = Field(..., description="脂肪比例(%)")
-    goal_type: GoalType = Field(..., description=f"飲食目標 ({', '.join(g.value for g in GoalType)})")
+    goal_type: BodyGoalType = Field(..., description=f"飲食目標 ({', '.join(g.value for g in BodyGoalType)})")
     calorie_offset: int = Field(..., description="熱量缺口 (kcal)，負值=減重 / 0=維持 / 正值=增重")
     target_weight_kg: float | None = Field(None, description="目標體重 (kg)")
 

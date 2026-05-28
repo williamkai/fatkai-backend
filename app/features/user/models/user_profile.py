@@ -7,7 +7,7 @@ from sqlalchemy import Date, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin
-from app.shared.constants import GoalType
+from app.shared.constants import BodyGoalType
 
 if TYPE_CHECKING:
     from app.features.user.models import User
@@ -41,10 +41,10 @@ class UserProfile(Base, TimestampMixin):
     )
     goal_type: Mapped[str] = mapped_column(
         String(64),
-        default=GoalType.MAINTAIN,
-        server_default=GoalType.MAINTAIN,
+        default=BodyGoalType.MAINTAIN,
+        server_default=BodyGoalType.MAINTAIN,
         nullable=False,
-        comment=f"飲食目標 ({'/'.join(g.value for g in GoalType)})",
+        comment=f"飲食目標 ({'/'.join(g.value for g in BodyGoalType)})",
     )
 
     calorie_offset: Mapped[int] = mapped_column(

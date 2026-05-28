@@ -11,7 +11,7 @@ from enum import StrEnum
 from pydantic import Field, model_validator
 
 from app.shared.base_schema import AutoSchema
-from app.shared.constants import KCAL_PER_KG_FAT, GoalType
+from app.shared.constants import KCAL_PER_KG_FAT, BodyGoalType
 
 
 class ConsumedSource(StrEnum):
@@ -169,7 +169,7 @@ class InsightsMeta(AutoSchema):
         ...,
         description="是否可比較實測體重變化（至少 2 筆體態紀錄）",
     )
-    goal_type: GoalType = Field(..., description="使用者飲食目標（來自 profile）")
+    goal_type: BodyGoalType = Field(..., description="使用者飲食目標（來自 profile）")
 
 
 class InsightsWeightSummary(AutoSchema):

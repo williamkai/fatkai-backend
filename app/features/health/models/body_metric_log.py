@@ -7,7 +7,7 @@ from sqlalchemy import Date, Float, ForeignKey, Index, Integer, String, UniqueCo
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, SyncUUIDMixin, TimestampMixin
-from app.shared.constants import ActivityLevel, GoalType
+from app.shared.constants import ActivityLevel, BodyGoalType
 
 if TYPE_CHECKING:
     from app.features.user.models import User
@@ -43,10 +43,10 @@ class BodyMetricLog(Base, TimestampMixin, SyncUUIDMixin):
     )
     goal_type: Mapped[str] = mapped_column(
         String(10),
-        default=GoalType.MAINTAIN,
-        server_default=GoalType.MAINTAIN,
+        default=BodyGoalType.MAINTAIN,
+        server_default=BodyGoalType.MAINTAIN,
         nullable=False,
-        comment=f"飲食目標快照 ({'/'.join(g.value for g in GoalType)})",
+        comment=f"飲食目標快照 ({'/'.join(g.value for g in BodyGoalType)})",
     )
     target_calories: Mapped[float | None] = mapped_column(
         Float, nullable=True, comment="目標熱量快照 (kcal) = max(tdee + calorie_offset, bmr)"

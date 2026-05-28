@@ -11,7 +11,7 @@ from app.features.health.models import BodyMetricLog
 from app.features.health.repositories import BodyMetricLogRepository
 from app.features.nutrition.repositories import DietDailySummaryRow, DietLogRepository
 from app.features.user.repositories import UserRepository
-from app.shared.constants import KCAL_PER_KG_FAT, GoalType
+from app.shared.constants import KCAL_PER_KG_FAT, BodyGoalType
 from app.use_cases.insights.get_energy_balance_insights import (
     GetEnergyBalanceInsightsUseCase,
     _apply_can_compute_energy,
@@ -161,7 +161,7 @@ def test_goal_projection_extension_given_cut_rate_will_extend_toward_target() ->
     """減脂：延伸點應朝目標體重遞減且終點不低於 target。"""
     window = _minimal_window(effective_end=date(2026, 3, 10))
     extension = _build_goal_projection_extension(
-        goal_type=GoalType.CUT,
+        goal_type=BodyGoalType.CUT,
         target_weight_kg=72.0,
         goal_status=InsightsGoalStatus.IN_PROGRESS,
         rate_energy_kg_per_week=-0.5,
@@ -181,7 +181,7 @@ def test_goal_projection_extension_given_reached_will_return_empty() -> None:
     """已達標不延伸。"""
     window = _minimal_window(effective_end=date(2026, 3, 10))
     extension = _build_goal_projection_extension(
-        goal_type=GoalType.CUT,
+        goal_type=BodyGoalType.CUT,
         target_weight_kg=72.0,
         goal_status=InsightsGoalStatus.REACHED,
         rate_energy_kg_per_week=-0.5,
@@ -215,7 +215,7 @@ def test_build_goal_progress_given_two_body_logs_will_include_projection_extensi
     assert weight is not None
 
     progress = _build_goal_progress(
-        goal_type=GoalType.CUT,
+        goal_type=BodyGoalType.CUT,
         target_weight_kg=72.0,
         weight=weight,
         window=window,
@@ -460,17 +460,17 @@ def test_build_tdee_calibration_given_bmr_snapshot_will_expose_locf_bmr() -> Non
 @pytest.mark.parametrize(
     ("goal_type", "remaining", "rate", "projected", "target", "expected"),
     [
-        (GoalType.CUT, 0.5, -0.048, 72.5, 72.0, 10.42),
-        (GoalType.CUT, 0.5, 0.1, 72.5, 72.0, None),
-        (GoalType.BULK, 2.0, 0.5, 68.0, 70.0, 4.0),
-        (GoalType.BULK, 2.0, -0.2, 68.0, 70.0, None),
-        (GoalType.MAINTAIN, 0.3, -0.05, 72.3, 72.0, 6.0),
-        (GoalType.MAINTAIN, 0.3, 0.05, 71.7, 72.0, 6.0),
-        (GoalType.MAINTAIN, 0.3, 0.05, 72.3, 72.0, None),
+        (BodyGoalType.CUT, 0.5, -0.048, 72.5, 72.0, 10.42),
+        (BodyGoalType.CUT, 0.5, 0.1, 72.5, 72.0, None),
+        (BodyGoalType.BULK, 2.0, 0.5, 68.0, 70.0, 4.0),
+        (BodyGoalType.BULK, 2.0, -0.2, 68.0, 70.0, None),
+        (BodyGoalType.MAINTAIN, 0.3, -0.05, 72.3, 72.0, 6.0),
+        (BodyGoalType.MAINTAIN, 0.3, 0.05, 71.7, 72.0, 6.0),
+        (BodyGoalType.MAINTAIN, 0.3, 0.05, 72.3, 72.0, None),
     ],
 )
 def test_eta_weeks_given_goal_and_rate_will_respect_direction(
-    goal_type: GoalType,
+    goal_type: BodyGoalType,
     remaining: float,
     rate: float,
     projected: float,
@@ -497,7 +497,7 @@ def test_eta_weeks_given_reached_or_zero_rate_will_return_none() -> None:
     """已達標或速率為 0 時 ETA 為 null。"""
     assert (
         _eta_weeks(
-            GoalType.CUT,
+            BodyGoalType.CUT,
             0.5,
             -0.05,
             InsightsGoalStatus.REACHED,
@@ -508,7 +508,7 @@ def test_eta_weeks_given_reached_or_zero_rate_will_return_none() -> None:
     )
     assert (
         _eta_weeks(
-            GoalType.CUT,
+            BodyGoalType.CUT,
             0.5,
             0.0,
             InsightsGoalStatus.IN_PROGRESS,
