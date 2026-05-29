@@ -36,6 +36,7 @@ async def register(
     service: EmailVerificationServiceDep,
     _: RegisterRateLimitDep,
 ) -> ResponseSchema[dict[str, str]]:
+    # Public Endpoint, no auth required
     await turnstile.verify(token=user_in.turnstile_token, remote_ip=get_client_ip(request))
     new_user: dict[str, str] = await service.register_user_with_email_verification(user_in)
     return ResponseSchema[dict[str, str]](data=new_user)

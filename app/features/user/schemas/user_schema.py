@@ -1,7 +1,8 @@
+import re
 from datetime import date
 from typing import Literal
 
-from pydantic import EmailStr, Field, model_validator
+from pydantic import EmailStr, Field, field_validator, model_validator
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import BodyGoalType, Gender, ModuleAccessStatus, RoleName
@@ -12,13 +13,29 @@ class UserCreate(AutoSchema):
         ..., min_length=3, max_length=50, description="使用者帳號 (必須唯一，建議使用英數組合)", examples=["fatkai"]
     )
     email: EmailStr = Field(..., description="電子信箱", examples=["kai@example.com"])
-    password: str = Field(..., min_length=6, description="登入密碼", examples=["password123"])
+    password: str = Field(
+        ...,
+        min_length=8,
+        description="登入密碼（至少 8 碼，需含大寫字母、小寫字母、數字各至少一個）",
+        examples=["Secret123"],
+    )
     turnstile_token: str = Field(
         ...,
         min_length=1,
         description="Cloudflare Turnstile 一次性 token",
         examples=["0.xxx"],
     )
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, v: str) -> str:
+        if not re.search(r"[A-Z]", v):
+            raise ValueError("密碼必須包含至少一個大寫字母")
+        if not re.search(r"[a-z]", v):
+            raise ValueError("密碼必須包含至少一個小寫字母")
+        if not re.search(r"\d", v):
+            raise ValueError("密碼必須包含至少一個數字")
+        return v
 
 
 class UserProfileUpdate(AutoSchema):

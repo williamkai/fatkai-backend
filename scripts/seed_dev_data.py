@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.postgres import AsyncSessionLocal, transactional
 from app.models import BodyMetricLog, DietLog, Exercise, FoodItem, WorkoutSession, WorkoutSet
-from app.shared.constants import KCAL_PER_KG_FAT, ActivityLevel, Gender, GoalType, MealType
+from app.shared.constants import KCAL_PER_KG_FAT, ActivityLevel, BodyGoalType, Gender, MealType
 from scripts.seed_lib import (
     MEAL_HOURS,
     InsightsProfileSeed,
@@ -150,7 +150,7 @@ CUT_SCENARIO = EnergyBalanceSeedConfig(
     gender=Gender.MALE,
     birthday=date(1995, 6, 15),
     activity_level=ActivityLevel.MODERATE,
-    goal_type=GoalType.CUT,
+    goal_type=BodyGoalType.CUT,
     calorie_offset=-400,
     target_weight_kg=72.0,
 )

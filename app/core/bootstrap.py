@@ -109,7 +109,7 @@ async def _init_superuser(session: AsyncSession) -> None:
     if not admin_role:
         raise exc.RoleMissingError(message="無法建立超級管理員：找不到 'admin' 角色")
 
-    logger.info(f"   ↳ Buffering Superuser: {admin_email}")
+    logger.info("   ↳ Buffering Superuser...")
     await user_repo.create(
         {
             "username": settings.PROJECT.init_admin.username,

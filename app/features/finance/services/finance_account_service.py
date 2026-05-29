@@ -6,6 +6,7 @@ from app.core.exceptions import BusinessError, NotFoundError
 from app.features.finance.models import FinanceAccount
 from app.features.finance.repositories import FinanceAccountRepository
 from app.features.finance.schemas.account_schema import AccountCreate, AccountRead, AccountUpdate
+from app.shared.base_schema import PageData
 
 
 class FinanceAccountService:
@@ -36,10 +37,16 @@ class FinanceAccountService:
         await self.session.refresh(account)
         return AccountRead.model_validate(account)
 
-    async def list_accounts(self, user_id: int) -> list[AccountRead]:
-        """列出使用者的所有帳戶（含信用卡設定）。"""
-        accounts = await self.account_repo.list_by_user(user_id=user_id)
-        return [AccountRead.model_validate(a) for a in accounts]
+    async def list_accounts(self, user_id: int, page: int = 1, per_page: int = 50) -> PageData[AccountRead]:
+        """分頁列出使用者的所有帳戶（含信用卡設定）。"""
+        result = await self.account_repo.paginate_by_user(user_id=user_id, page=page, per_page=per_page)
+        return PageData[AccountRead](
+            items=[AccountRead.model_validate(a) for a in result.items],
+            total=result.total,
+            page=result.page,
+            per_page=result.per_page,
+            total_pages=result.total_pages,
+        )
 
     async def get_account(self, user_id: int, account_id: int) -> AccountRead:
         """取得單一帳戶詳細資訊。"""

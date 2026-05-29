@@ -8,6 +8,7 @@ from app.features.finance.schemas.category_schema import (
     CategoryRead,
     CategoryUpdate,
 )
+from app.shared.base_schema import PageData
 
 
 class FinanceCategoryService:
@@ -50,10 +51,20 @@ class FinanceCategoryService:
         self,
         user_id: int,
         category_type: str | None = None,
-    ) -> list[CategoryRead]:
-        """列出系統分類 + 使用者自訂分類（可依類型篩選）。"""
-        categories = await self.category_repo.list_for_user(user_id=user_id, category_type=category_type)
-        return [CategoryRead.model_validate(c) for c in categories]
+        page: int = 1,
+        per_page: int = 50,
+    ) -> PageData[CategoryRead]:
+        """分頁列出系統分類 + 使用者自訂分類（可依類型篩選）。"""
+        result = await self.category_repo.paginate_for_user(
+            user_id=user_id, category_type=category_type, page=page, per_page=per_page
+        )
+        return PageData[CategoryRead](
+            items=[CategoryRead.model_validate(c) for c in result.items],
+            total=result.total,
+            page=result.page,
+            per_page=result.per_page,
+            total_pages=result.total_pages,
+        )
 
     async def get_category(self, user_id: int, category_id: int) -> CategoryRead:
         """取得單一分類詳細資訊。"""

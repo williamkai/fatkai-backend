@@ -302,12 +302,14 @@ async def test_refresh_token_given_valid_user_will_return_new_tokens(
     user_repo.get_by_uuid = AsyncMock(return_value=user)
     mock_redis.exists = AsyncMock(return_value=0)  # refresh JTI 未被列入黑名單
     mock_redis.delete = AsyncMock(return_value=1)
+    mock_redis.setex = AsyncMock(return_value=True)  # 舊 refresh JTI 加入黑名單
 
     svc = AuthService(mock_db, user_repo, token_service, mock_redis)
     result = await svc.refresh_token(refresh)
 
     assert result.access_token
     assert result.refresh_token
+    mock_redis.setex.assert_awaited_once()  # 確認舊 refresh JTI 已被加入黑名單
 
 
 # =====================================================================
@@ -429,10 +431,12 @@ async def test_refresh_token_given_permission_reauth_flagged_will_clear_flag_and
     user_repo.get_by_uuid = AsyncMock(return_value=user)
     mock_redis.exists = AsyncMock(return_value=0)  # refresh JTI 未被登出黑名單
     mock_redis.delete = AsyncMock(return_value=1)
+    mock_redis.setex = AsyncMock(return_value=True)  # 舊 refresh JTI 加入黑名單
 
     svc = AuthService(mock_db, user_repo, token_service, mock_redis)
     result = await svc.refresh_token(refresh)
 
     mock_redis.delete.assert_awaited_once_with(f"{_PERMISSION_REAUTH_PREFIX}{user.user_uuid}")
+    mock_redis.setex.assert_awaited_once()  # 確認舊 refresh JTI 已被加入黑名單
     assert result.access_token
     assert result.refresh_token

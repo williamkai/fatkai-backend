@@ -6,6 +6,7 @@ from app.core.exceptions import BusinessError, NotFoundError
 from app.features.finance.models import FinanceGoal
 from app.features.finance.repositories import FinanceAccountRepository, FinanceGoalRepository
 from app.features.finance.schemas.goal_schema import GoalCreate, GoalRead, GoalUpdate
+from app.shared.base_schema import PageData
 from app.shared.constants import FinanceGoalStatus
 
 
@@ -34,10 +35,19 @@ class FinanceGoalService:
         await self.session.refresh(goal)
         return await self._to_read(user_id, goal)
 
-    async def list_goals(self, user_id: int, status: str | None = None) -> list[GoalRead]:
-        """列出使用者的財務目標（可依狀態篩選）。"""
-        goals = await self.goal_repo.list_by_user(user_id=user_id, status=status)
-        return [await self._to_read(user_id, g) for g in goals]
+    async def list_goals(
+        self, user_id: int, status: str | None = None, page: int = 1, per_page: int = 50
+    ) -> PageData[GoalRead]:
+        """分頁列出使用者的財務目標（可依狀態篩選）。"""
+        result = await self.goal_repo.paginate_by_user(user_id=user_id, status=status, page=page, per_page=per_page)
+        items = [await self._to_read(user_id, g) for g in result.items]
+        return PageData[GoalRead](
+            items=items,
+            total=result.total,
+            page=result.page,
+            per_page=result.per_page,
+            total_pages=result.total_pages,
+        )
 
     async def get_goal(self, user_id: int, goal_id: int) -> GoalRead:
         """取得單一財務目標詳細資訊。"""
@@ -71,10 +81,7 @@ class FinanceGoalService:
         if goal.linked_account_id is not None:
             raise BusinessError(message="已綁定帳戶的目標進度由帳戶餘額自動決定，無需手動更新")
         update_data: dict = {"current_amount": round(current_amount, 2)}
-        if (
-            current_amount >= float(goal.target_amount)
-            and goal.status == FinanceGoalStatus.ACTIVE.value
-        ):
+        if current_amount >= float(goal.target_amount) and goal.status == FinanceGoalStatus.ACTIVE.value:
             update_data["status"] = FinanceGoalStatus.COMPLETED.value
         await self.goal_repo.update(goal.id, update_data)
         await self.session.commit()

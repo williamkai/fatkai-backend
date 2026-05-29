@@ -21,6 +21,7 @@ from app.features.finance.schemas.budget_schema import (
     BudgetUpdate,
 )
 from app.features.finance.utils import get_current_period
+from app.shared.base_schema import PageData
 from app.shared.constants import FinanceBudgetPeriodType, FinanceTransactionType
 from app.utils.date_utils import TPE_TZ
 
@@ -45,20 +46,33 @@ class FinanceBudgetService:
         budget = await self.budget_repo.create(data)
 
         for item_in in obj_in.items:
+            category = await self.category_repo.get_by_user_and_id(user_id, item_in.category_id)
+            if not category:
+                raise NotFoundError(message=f"找不到分類 ID {item_in.category_id}")
             await self.budget_repo.create_item(
                 budget_id=budget.id,
                 category_id=item_in.category_id,
-                limit_amount=float(item_in.limit_amount),
+                limit_amount=item_in.limit_amount,
             )
 
         await self.session.commit()
         await self.session.refresh(budget)
         return BudgetRead.model_validate(budget)
 
-    async def list_budgets(self, user_id: int, is_active: bool | None = None) -> list[BudgetRead]:
-        """列出預算（可依啟用狀態篩選）。"""
-        budgets = await self.budget_repo.list_by_user(user_id=user_id, is_active=is_active)
-        return [BudgetRead.model_validate(b) for b in budgets]
+    async def list_budgets(
+        self, user_id: int, is_active: bool | None = None, page: int = 1, per_page: int = 50
+    ) -> PageData[BudgetRead]:
+        """分頁列出預算（可依啟用狀態篩選）。"""
+        result = await self.budget_repo.paginate_by_user(
+            user_id=user_id, is_active=is_active, page=page, per_page=per_page
+        )
+        return PageData[BudgetRead](
+            items=[BudgetRead.model_validate(b) for b in result.items],
+            total=result.total,
+            page=result.page,
+            per_page=result.per_page,
+            total_pages=result.total_pages,
+        )
 
     async def get_budget(self, user_id: int, budget_id: int) -> BudgetRead:
         """取得單一預算詳細資訊。"""
@@ -80,10 +94,13 @@ class FinanceBudgetService:
         if obj_in.items is not None:
             await self.budget_repo.delete_items_by_budget(budget.id)
             for item_in in obj_in.items:
+                category = await self.category_repo.get_by_user_and_id(user_id, item_in.category_id)
+                if not category:
+                    raise NotFoundError(message=f"找不到分類 ID {item_in.category_id}")
                 await self.budget_repo.create_item(
                     budget_id=budget.id,
                     category_id=item_in.category_id,
-                    limit_amount=float(item_in.limit_amount),
+                    limit_amount=item_in.limit_amount,
                 )
 
         await self.session.commit()

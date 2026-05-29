@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.finance.models import FinanceBudget, FinanceBudgetItem
 from app.shared.base_repository import BaseRepository
+from app.shared.types import PaginationResult
 
 
 class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
@@ -23,6 +24,21 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
         stmt = stmt.order_by(FinanceBudget.created_at.desc())
         result = await self.db.execute(stmt)
         return result.scalars().unique().all()
+
+    async def paginate_by_user(
+        self,
+        user_id: int,
+        is_active: bool | None = None,
+        page: int = 1,
+        per_page: int = 50,
+    ) -> PaginationResult[FinanceBudget]:
+        """分頁列出使用者的預算，可依啟用狀態篩選。"""
+
+        stmt = select(FinanceBudget).where(FinanceBudget.user_id == user_id)
+        if is_active is not None:
+            stmt = stmt.where(FinanceBudget.is_active == is_active)
+        stmt = stmt.order_by(FinanceBudget.created_at.desc())
+        return await self._paginate(stmt, page=page, per_page=per_page)  # type: ignore[return-value]
 
     async def get_by_user_and_id(self, user_id: int, budget_id: int) -> FinanceBudget | None:
         """取得使用者特定預算（含 items，IDOR 防護）。"""

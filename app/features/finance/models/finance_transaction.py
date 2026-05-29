@@ -44,6 +44,7 @@ class FinanceTransaction(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     )
     category_id: Mapped[int | None] = mapped_column(
         ForeignKey("finance_categories.id", ondelete="SET NULL"),
+        index=True,
         nullable=True,
         comment="收支分類ID",
     )

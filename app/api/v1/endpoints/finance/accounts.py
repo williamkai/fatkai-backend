@@ -4,20 +4,20 @@
 可一併寫入信用卡設定（account_type=credit_card 時）。
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from app.api.dependencies import CurrentUser
 from app.api.dependencies.providers.services import FinanceAccountServiceDep
 from app.api.v1.docs import finance_doc
 from app.features.finance.schemas.account_schema import AccountCreate, AccountRead, AccountUpdate
-from app.shared.base_schema import ResponseSchema
+from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
 router = APIRouter()
 
 
 @router.get(
     "/",
-    response_model=ResponseSchema[list[AccountRead]],
+    response_model=PageResponseSchema[AccountRead],
     summary=finance_doc.ACCOUNT_LIST_SUMMARY,
     description=finance_doc.ACCOUNT_LIST_DESC,
     responses=finance_doc.ACCOUNT_RESPONSES,
@@ -25,9 +25,11 @@ router = APIRouter()
 async def list_accounts(
     service: FinanceAccountServiceDep,
     current_user: CurrentUser,
-) -> ResponseSchema[list[AccountRead]]:
-    result = await service.list_accounts(user_id=current_user.user_id)
-    return ResponseSchema[list[AccountRead]](data=result)
+    page: int = Query(default=1, ge=1, description="當前頁碼"),
+    per_page: int = Query(default=50, ge=1, le=100, description="每頁筆數"),
+) -> PageResponseSchema[AccountRead]:
+    result = await service.list_accounts(user_id=current_user.user_id, page=page, per_page=per_page)
+    return PageResponseSchema[AccountRead](data=result)
 
 
 @router.post(

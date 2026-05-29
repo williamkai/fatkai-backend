@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.features.finance.models import FinanceGoal
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import FinanceGoalStatus
+from app.shared.types import PaginationResult
 
 
 class FinanceGoalRepository(BaseRepository[FinanceGoal]):
@@ -24,6 +25,21 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
         stmt = stmt.order_by(FinanceGoal.created_at.desc())
         result = await self.db.execute(stmt)
         return result.scalars().unique().all()
+
+    async def paginate_by_user(
+        self,
+        user_id: int,
+        status: str | None = None,
+        page: int = 1,
+        per_page: int = 50,
+    ) -> PaginationResult[FinanceGoal]:
+        """分頁列出使用者的財務目標，可依狀態篩選。"""
+
+        stmt = select(FinanceGoal).where(FinanceGoal.user_id == user_id)
+        if status is not None:
+            stmt = stmt.where(FinanceGoal.status == status)
+        stmt = stmt.order_by(FinanceGoal.created_at.desc())
+        return await self._paginate(stmt, page=page, per_page=per_page)  # type: ignore[return-value]
 
     async def get_by_user_and_id(self, user_id: int, goal_id: int) -> FinanceGoal | None:
         """取得使用者特定目標（IDOR 防護）。"""

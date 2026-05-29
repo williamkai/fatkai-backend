@@ -65,6 +65,7 @@ async def login(
     service: AuthServiceDep,
     _: LoginRateLimitDep,
 ) -> ResponseSchema[Token]:
+    # Public Endpoint, no auth required
     await turnstile.verify(token=data.turnstile_token, remote_ip=get_client_ip(request))
     token_data = await service.login(data)
 
@@ -89,6 +90,7 @@ async def login(
 async def google_login(
     google_service: GoogleOAuthServiceDep,
 ) -> ResponseSchema[GoogleLoginUrlResponse]:
+    # Public Endpoint, no auth required
     if not settings.OAUTH.google.client_id:
         raise ExternalServiceError(message="Google OAuth 尚未設定")
 
@@ -113,6 +115,7 @@ async def google_callback(
     data: GoogleCallbackRequest,
     use_case: SocialLoginUseCaseDep,
 ) -> ResponseSchema[Token]:
+    # Public Endpoint, no auth required
     token_data = await use_case.execute(provider="google", code=data.code, state=data.state)
     _set_auth_cookies(response, token_data.access_token, token_data.refresh_token)
     return ResponseSchema[Token](data=token_data)
@@ -134,6 +137,7 @@ async def refresh_token(
     service: AuthServiceDep,
     data: RefreshTokenInput | None = None,
 ) -> ResponseSchema[Token]:
+    # Public Endpoint, no auth required
     # 優先從 Body 抓 (Android)，沒有的話再去 Cookie 抓 (Web)
     token_str = (data.refresh_token if data and data.refresh_token else None) or request.cookies.get("refresh_token")
 
@@ -185,6 +189,7 @@ async def logout(
 async def verify_email(
     data: VerifyEmailRequest, service: EmailVerificationServiceDep
 ) -> ResponseSchema[dict[str, str]]:
+    # Public Endpoint, no auth required
     result = await service.verify_email(data.token)
     return ResponseSchema[dict[str, str]](data=result)
 
@@ -203,6 +208,7 @@ async def resend_verification(
     service: EmailVerificationServiceDep,
     _: ResendVerificationRateLimitDep,
 ) -> ResponseSchema[dict[str, str]]:
+    # Public Endpoint, no auth required
     await turnstile.verify(token=data.turnstile_token, remote_ip=get_client_ip(request))
     result = await service.resend_verification(data.email)
     return ResponseSchema[dict[str, str]](data=result)

@@ -6,6 +6,7 @@ from sqlalchemy.orm import selectinload
 
 from app.features.finance.models import FinanceCategory
 from app.shared.base_repository import BaseRepository
+from app.shared.types import PaginationResult
 
 
 class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
@@ -39,6 +40,36 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         )
         result = await self.db.execute(stmt)
         return result.scalars().unique().all()
+
+    async def paginate_for_user(
+        self,
+        user_id: int,
+        category_type: str | None = None,
+        page: int = 1,
+        per_page: int = 50,
+    ) -> PaginationResult[FinanceCategory]:
+        """分頁列出系統預設分類 + 使用者自訂分類。"""
+
+        stmt = (
+            select(FinanceCategory)
+            .options(
+                selectinload(FinanceCategory.children),
+            )
+            .where(
+                or_(
+                    FinanceCategory.user_id.is_(None),
+                    FinanceCategory.user_id == user_id,
+                )
+            )
+        )
+        if category_type:
+            stmt = stmt.where(FinanceCategory.category_type == category_type)
+        stmt = stmt.order_by(
+            FinanceCategory.is_system.desc(),
+            FinanceCategory.sort_order,
+            FinanceCategory.id,
+        )
+        return await self._paginate(stmt, page=page, per_page=per_page)  # type: ignore[return-value]
 
     async def get_by_user_and_id(self, user_id: int, category_id: int) -> FinanceCategory | None:
         """取得使用者可存取的分類（含系統分類）。"""

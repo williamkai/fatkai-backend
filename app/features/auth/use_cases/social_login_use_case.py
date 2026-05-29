@@ -107,7 +107,7 @@ class SocialLoginUseCase:
                 "email": user_info.email,
                 "username": None,  # 第三方登入不需要 username
                 "password_hash": None,  # 第三方登入沒有密碼
-                "is_active": True,  # 第三方已驗證 email，直接啟用
+                "is_active": user_info.email_verified,  # 僅 provider 已驗證 email 才直接啟用
                 "role_id": role.id,
             }
         )

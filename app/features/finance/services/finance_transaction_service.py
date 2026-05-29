@@ -7,6 +7,7 @@
 """
 
 from datetime import datetime, time
+from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,7 +58,7 @@ class FinanceTransactionService:
         await self._apply_balance(user_id, tx, multiplier=1)
 
         if tx.goal_id is not None:
-            await self._adjust_goal(user_id, tx.goal_id, float(tx.amount))
+            await self._adjust_goal(user_id, tx.goal_id, tx.amount)
 
         await self.session.commit()
         await self.session.refresh(tx)
@@ -100,9 +101,9 @@ class FinanceTransactionService:
         tx = await self._get_authorized_tx(user_id, tx_id)
         update_data = obj_in.model_dump(exclude_unset=True)
 
-        old_amount = float(tx.amount)
+        old_amount = tx.amount
         old_goal_id = tx.goal_id
-        new_amount = float(update_data.get("amount", tx.amount))
+        new_amount = update_data.get("amount", tx.amount)
         new_goal_id = update_data.get("goal_id", tx.goal_id)
 
         # 先回滾舊餘額影響
@@ -134,7 +135,7 @@ class FinanceTransactionService:
         await self._apply_balance(user_id, tx, multiplier=-1)
 
         if tx.goal_id is not None:
-            await self._adjust_goal(user_id, tx.goal_id, -float(tx.amount))
+            await self._adjust_goal(user_id, tx.goal_id, -tx.amount)
 
         await self.transaction_repo.delete(tx.id)
         await self.session.commit()
@@ -183,7 +184,7 @@ class FinanceTransactionService:
           adjustment_sub → 主帳戶 -amount * multiplier
         """
         tx_type = tx.transaction_type
-        amount = float(tx.amount) * multiplier
+        amount = tx.amount * multiplier
 
         if tx_type == FinanceTransactionType.INCOME.value:
             await self._delta_balance(user_id, tx.account_id, amount)
@@ -202,23 +203,23 @@ class FinanceTransactionService:
         elif tx_type == FinanceTransactionType.ADJUSTMENT_SUB.value:
             await self._delta_balance(user_id, tx.account_id, -amount)
 
-    async def _delta_balance(self, user_id: int, account_id: int, delta: float) -> None:
-        """以增量方式更新帳戶 current_balance（flush 但不 commit）。"""
-        account = await self.account_repo.get_by_user_and_id(user_id, account_id)
+    async def _delta_balance(self, user_id: int, account_id: int, delta: Decimal) -> None:
+        """以增量方式更新帳戶 current_balance（SELECT FOR UPDATE 防並發競態，flush 但不 commit）。"""
+        account = await self.account_repo.get_by_user_and_id_for_update(user_id, account_id)
         if account:
-            new_balance = float(account.current_balance) + delta
+            new_balance = account.current_balance + delta
             await self.account_repo.update_instance(account, {"current_balance": new_balance})
 
-    async def _adjust_goal(self, user_id: int, goal_id: int, delta: float) -> None:
+    async def _adjust_goal(self, user_id: int, goal_id: int, delta: Decimal) -> None:
         """調整財務目標的 current_amount；達成時自動更新 status。"""
         goal = await self.goal_repo.get_by_user_and_id(user_id, goal_id)
         if not goal:
             return
 
-        new_amount = max(float(goal.current_amount) + delta, 0.0)
+        new_amount = max(goal.current_amount + delta, Decimal("0"))
         update_data: dict = {"current_amount": new_amount}
 
-        if new_amount >= float(goal.target_amount) and goal.status == FinanceGoalStatus.ACTIVE.value:
+        if new_amount >= goal.target_amount and goal.status == FinanceGoalStatus.ACTIVE.value:
             update_data["status"] = FinanceGoalStatus.COMPLETED.value
 
         await self.goal_repo.update_instance(goal, update_data)

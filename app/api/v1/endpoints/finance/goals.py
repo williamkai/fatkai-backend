@@ -12,7 +12,7 @@ from app.api.dependencies import CurrentUser
 from app.api.dependencies.providers.services import FinanceGoalServiceDep
 from app.api.v1.docs import finance_doc
 from app.features.finance.schemas.goal_schema import GoalCreate, GoalRead, GoalUpdate
-from app.shared.base_schema import ResponseSchema
+from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
 router = APIRouter()
 
@@ -23,7 +23,7 @@ class GoalProgressUpdate(BaseModel):
 
 @router.get(
     "/",
-    response_model=ResponseSchema[list[GoalRead]],
+    response_model=PageResponseSchema[GoalRead],
     summary=finance_doc.GOAL_LIST_SUMMARY,
     description=finance_doc.GOAL_LIST_DESC,
     responses=finance_doc.GOAL_RESPONSES,
@@ -32,9 +32,11 @@ async def list_goals(
     service: FinanceGoalServiceDep,
     current_user: CurrentUser,
     status: str | None = Query(None, description="篩選狀態 (active / completed / archived)"),
-) -> ResponseSchema[list[GoalRead]]:
-    result = await service.list_goals(user_id=current_user.user_id, status=status)
-    return ResponseSchema[list[GoalRead]](data=result)
+    page: int = Query(default=1, ge=1, description="當前頁碼"),
+    per_page: int = Query(default=50, ge=1, le=100, description="每頁筆數"),
+) -> PageResponseSchema[GoalRead]:
+    result = await service.list_goals(user_id=current_user.user_id, status=status, page=page, per_page=per_page)
+    return PageResponseSchema[GoalRead](data=result)
 
 
 @router.post(

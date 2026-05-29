@@ -84,7 +84,7 @@ def _user_create() -> UserCreate:
     return UserCreate(
         username="newuser",
         email="new@example.com",
-        password="password123",
+        password="Password123",
         turnstile_token="0.x",
     )
 
@@ -201,7 +201,7 @@ async def test_register_user_given_ok_will_store_redis_and_send_email(
     stored = json.loads(raw)
     assert stored["email"] == "new@example.com"
     assert stored["username"] == "newuser"
-    assert verify_password("password123", stored["password_hash"]) is True
+    assert verify_password("Password123", stored["password_hash"]) is True
 
     email_sender.send_verification_email.assert_awaited_once_with(
         to_email="new@example.com",

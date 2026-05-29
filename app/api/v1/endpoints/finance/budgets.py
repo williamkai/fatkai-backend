@@ -15,14 +15,14 @@ from app.features.finance.schemas.budget_schema import (
     BudgetSummaryRead,
     BudgetUpdate,
 )
-from app.shared.base_schema import ResponseSchema
+from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
 router = APIRouter()
 
 
 @router.get(
     "/",
-    response_model=ResponseSchema[list[BudgetRead]],
+    response_model=PageResponseSchema[BudgetRead],
     summary=finance_doc.BUDGET_LIST_SUMMARY,
     description=finance_doc.BUDGET_LIST_DESC,
     responses=finance_doc.BUDGET_RESPONSES,
@@ -31,9 +31,11 @@ async def list_budgets(
     service: FinanceBudgetServiceDep,
     current_user: CurrentUser,
     is_active: bool | None = Query(None, description="篩選啟用狀態 (true=啟用中 / false=停用)"),
-) -> ResponseSchema[list[BudgetRead]]:
-    result = await service.list_budgets(user_id=current_user.user_id, is_active=is_active)
-    return ResponseSchema[list[BudgetRead]](data=result)
+    page: int = Query(default=1, ge=1, description="當前頁碼"),
+    per_page: int = Query(default=50, ge=1, le=100, description="每頁筆數"),
+) -> PageResponseSchema[BudgetRead]:
+    result = await service.list_budgets(user_id=current_user.user_id, is_active=is_active, page=page, per_page=per_page)
+    return PageResponseSchema[BudgetRead](data=result)
 
 
 @router.post(

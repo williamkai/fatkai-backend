@@ -6,6 +6,7 @@ from sqlalchemy.orm import noload
 
 from app.features.finance.models import FinanceAccount, FinanceCreditCardSettings
 from app.shared.base_repository import BaseRepository
+from app.shared.types import PaginationResult
 
 
 class FinanceAccountRepository(BaseRepository[FinanceAccount]):
@@ -23,6 +24,22 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
         result = await self.db.execute(stmt)
         return result.scalars().unique().all()
 
+    async def paginate_by_user(
+        self,
+        user_id: int,
+        page: int = 1,
+        per_page: int = 50,
+    ) -> PaginationResult[FinanceAccount]:
+        """分頁列出使用者所有未刪除帳戶（不預載交易清單）。"""
+
+        stmt = (
+            select(FinanceAccount)
+            .where(FinanceAccount.user_id == user_id, FinanceAccount.deleted_at.is_(None))
+            .options(noload(FinanceAccount.transactions), noload(FinanceAccount.transfer_transactions))
+            .order_by(FinanceAccount.created_at)
+        )
+        return await self._paginate(stmt, page=page, per_page=per_page)  # type: ignore[return-value]
+
     async def get_by_user_and_id(self, user_id: int, account_id: int) -> FinanceAccount | None:
         """取得使用者特定帳戶（含 credit_card_settings，排除交易清單）。"""
         stmt = (
@@ -33,6 +50,21 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
                 FinanceAccount.deleted_at.is_(None),
             )
             .options(noload(FinanceAccount.transactions), noload(FinanceAccount.transfer_transactions))
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_by_user_and_id_for_update(self, user_id: int, account_id: int) -> FinanceAccount | None:
+        """取得帳戶並鎖定資料列（SELECT FOR UPDATE），防止並發餘額競態。"""
+        stmt = (
+            select(FinanceAccount)
+            .where(
+                FinanceAccount.id == account_id,
+                FinanceAccount.user_id == user_id,
+                FinanceAccount.deleted_at.is_(None),
+            )
+            .options(noload(FinanceAccount.transactions), noload(FinanceAccount.transfer_transactions))
+            .with_for_update()
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()

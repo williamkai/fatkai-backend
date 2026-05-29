@@ -51,5 +51,5 @@ class DietLog(Base, TimestampMixin, SyncUUIDMixin):
     logged_carbs: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="總碳水 (g)")
     logged_sodium: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="總鈉 (mg)")
 
-    user: Mapped[User] = relationship("User")
-    food_item: Mapped[FoodItem | None] = relationship("FoodItem")
+    user: Mapped[User] = relationship("User", lazy="joined")
+    food_item: Mapped[FoodItem | None] = relationship("FoodItem", lazy="joined")
