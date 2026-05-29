@@ -1,9 +1,7 @@
 from fastapi import APIRouter, Request, Response
-from loguru import logger
 
 from app.api.dependencies import (
     AuthServiceDep,
-    CurrentUser,
     EmailVerificationServiceDep,
     GoogleOAuthServiceDep,
     LoginRateLimitDep,
@@ -48,6 +46,12 @@ def _set_auth_cookies(response: Response, access_token: str, refresh_token: str)
         samesite="lax",
         max_age=settings.JWT.refresh_token_expire_days * 24 * 60 * 60,
     )
+
+
+def _get_bearer_token(request: Request) -> str | None:
+    """從 Authorization Header 取出 Bearer token（Android 用）"""
+    authorization = request.headers.get("Authorization", "")
+    return authorization[7:] if authorization.lower().startswith("bearer ") else None
 
 
 @router.post(
@@ -156,24 +160,17 @@ async def refresh_token(
     "/logout",
     response_model=ResponseSchema[dict[str, str]],
     summary="使用者登出",
-    description="清除前端的 Access Token 與 Refresh Token Cookie，並將 token 的 JTI 加入黑名單使其立即失效",
+    description="清除前端的 Cookie，並將 JTI 加入黑名單使其立即失效。不需要有效 token，過期 token 仍會嘗試加入黑名單。",
 )
 async def logout(
     request: Request,
     response: Response,
     service: AuthServiceDep,
-    current_user: CurrentUser,
 ) -> ResponseSchema[dict[str, str]]:
-    refresh_token_str = request.cookies.get("refresh_token")
-    refresh_jti: str | None = None
-    if refresh_token_str:
-        try:
-            refresh_payload = service.token_service.decode_refresh_token(refresh_token_str)
-            refresh_jti = refresh_payload.get("jti")
-        except Exception as exc:
-            logger.debug(f"logout：refresh token 解碼失敗，略過 refresh JTI 黑名單: {exc}")
-
-    await service.logout(access_jti=current_user.jti, refresh_jti=refresh_jti)
+    # Public Endpoint, no auth required
+    access_token = request.cookies.get("access_token") or _get_bearer_token(request)
+    refresh_token = request.cookies.get("refresh_token")
+    await service.logout(access_token=access_token, refresh_token=refresh_token)
     response.delete_cookie("access_token", httponly=True, samesite="lax")
     response.delete_cookie("refresh_token", httponly=True, samesite="lax")
     return ResponseSchema[dict[str, str]](data={"message": "已成功登出並清除 Cookie"})

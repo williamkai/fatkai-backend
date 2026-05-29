@@ -69,7 +69,8 @@ class GetFinanceDashboardUseCase:
         active_budgets = await self.budget_service.list_active_summaries(user_id=user_id)
 
         # 透過 goal_service.list_goals() 確保綁定帳戶的目標以帳戶餘額覆蓋 current_amount
-        active_goals = await self.goal_service.list_goals(user_id=user_id, status="active")
+        # list_goals() 回傳 PageData[GoalRead]，取 .items 才是 list[GoalRead]
+        active_goals = (await self.goal_service.list_goals(user_id=user_id, status="active")).items
 
         monthly_income = Decimal(str(round(monthly_income_raw, 2)))
         monthly_expense = Decimal(str(round(monthly_expense_raw, 2)))

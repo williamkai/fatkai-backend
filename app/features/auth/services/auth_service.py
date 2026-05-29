@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from loguru import logger
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -66,19 +67,26 @@ class AuthService:
             active_modules=payload.get("modules", []),
         )
 
-    async def logout(self, access_jti: str, refresh_jti: str | None = None) -> None:
-        """將 access / refresh token 的 JTI 各自加入 Redis 黑名單。
+    async def logout(self, access_token: str | None = None, refresh_token: str | None = None) -> None:
+        """解碼 token 取 JTI，各自加入 Redis 黑名單（best-effort，失敗略過）。
 
         TTL 與 token 本身的有效期一致：
-        - access_jti  → access_token_expire_minutes * 60 秒
-        - refresh_jti → refresh_token_expire_days * 86400 秒
+        - access_token  → access_token_expire_minutes * 60 秒
+        - refresh_token → refresh_token_expire_days * 86400 秒
         """
-        access_ttl = settings.JWT.access_token_expire_minutes * 60
-        await self.redis.setex(f"{_BLACKLIST_PREFIX}{access_jti}", access_ttl, "1")
-
-        if refresh_jti:
-            refresh_ttl = settings.JWT.refresh_token_expire_days * 86400
-            await self.redis.setex(f"{_BLACKLIST_PREFIX}{refresh_jti}", refresh_ttl, "1")
+        tasks = [
+            (access_token, self.token_service.decode_access_token, settings.JWT.access_token_expire_minutes * 60),
+            (refresh_token, self.token_service.decode_refresh_token, settings.JWT.refresh_token_expire_days * 86400),
+        ]
+        for raw_token, decode_fn, ttl in tasks:
+            if not raw_token:
+                continue
+            try:
+                jti = decode_fn(raw_token).get("jti")
+                if jti:
+                    await self.redis.setex(f"{_BLACKLIST_PREFIX}{jti}", ttl, "1")
+            except Exception as exc:
+                logger.debug(f"logout：token 解碼失敗，略過黑名單: {exc}")
 
     async def refresh_token(self, refresh_token: str) -> Token:
         """

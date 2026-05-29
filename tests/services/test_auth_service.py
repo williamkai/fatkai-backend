@@ -323,24 +323,33 @@ async def test_logout_will_set_redis_blacklist_with_correct_ttl(
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
 ) -> None:
-    """logout：access JTI TTL = access_token_expire_minutes * 60；
-    refresh JTI TTL = refresh_token_expire_days * 86400。
-    """
+    """logout：傳入 access/refresh token 時，解碼後各自以對應 TTL 寫入 Redis 黑名單。"""
     from app.core.config import settings
 
     user_repo = AsyncMock(spec=UserRepository)
     mock_redis.setex = AsyncMock(return_value=True)
+    token_service = TokenService()
+    user = _fake_user()
+    access_token = token_service.create_access_token(
+        subject=user.user_uuid,
+        role=user.role_name,
+        modules=user.active_modules,
+        uid=user.id,
+    )
+    refresh_token = token_service.create_refresh_token(subject=user.user_uuid, uid=user.id)
+    access_jti = token_service.decode_access_token(access_token)["jti"]
+    refresh_jti = token_service.decode_refresh_token(refresh_token)["jti"]
 
-    svc = AuthService(mock_db, user_repo, TokenService(), mock_redis)
-    await svc.logout(access_jti=_FAKE_ACCESS_JTI, refresh_jti=_FAKE_REFRESH_JTI)
+    svc = AuthService(mock_db, user_repo, token_service, mock_redis)
+    await svc.logout(access_token=access_token, refresh_token=refresh_token)
 
     expected_access_ttl = settings.JWT.access_token_expire_minutes * 60
     expected_refresh_ttl = settings.JWT.refresh_token_expire_days * 86400
 
     calls = mock_redis.setex.await_args_list
     assert len(calls) == 2
-    assert calls[0].args == (f"{_BLACKLIST_PREFIX}{_FAKE_ACCESS_JTI}", expected_access_ttl, "1")
-    assert calls[1].args == (f"{_BLACKLIST_PREFIX}{_FAKE_REFRESH_JTI}", expected_refresh_ttl, "1")
+    assert calls[0].args == (f"{_BLACKLIST_PREFIX}{access_jti}", expected_access_ttl, "1")
+    assert calls[1].args == (f"{_BLACKLIST_PREFIX}{refresh_jti}", expected_refresh_ttl, "1")
 
 
 @pytest.mark.unit
@@ -349,18 +358,27 @@ async def test_logout_without_refresh_jti_only_blacklists_access_token(
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
 ) -> None:
-    """logout：refresh_jti 為 None 時只寫 access JTI 的黑名單（refresh Cookie 不存在的情況）。"""
+    """logout：refresh_token 為 None 時只寫 access JTI 的黑名單（無 refresh Cookie）。"""
     from app.core.config import settings
 
     user_repo = AsyncMock(spec=UserRepository)
     mock_redis.setex = AsyncMock(return_value=True)
+    token_service = TokenService()
+    user = _fake_user()
+    access_token = token_service.create_access_token(
+        subject=user.user_uuid,
+        role=user.role_name,
+        modules=user.active_modules,
+        uid=user.id,
+    )
+    access_jti = token_service.decode_access_token(access_token)["jti"]
 
-    svc = AuthService(mock_db, user_repo, TokenService(), mock_redis)
-    await svc.logout(access_jti=_FAKE_ACCESS_JTI, refresh_jti=None)
+    svc = AuthService(mock_db, user_repo, token_service, mock_redis)
+    await svc.logout(access_token=access_token, refresh_token=None)
 
     expected_access_ttl = settings.JWT.access_token_expire_minutes * 60
     mock_redis.setex.assert_awaited_once_with(
-        f"{_BLACKLIST_PREFIX}{_FAKE_ACCESS_JTI}",
+        f"{_BLACKLIST_PREFIX}{access_jti}",
         expected_access_ttl,
         "1",
     )
