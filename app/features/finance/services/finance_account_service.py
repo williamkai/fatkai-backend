@@ -83,9 +83,12 @@ class FinanceAccountService:
         return AccountRead.model_validate(updated)
 
     async def delete_account(self, user_id: int, account_id: int) -> bool:
-        """刪除帳戶（軟刪除；帳戶下有交易時仍可刪除，交易保留供歷史查詢）。"""
+        """刪除帳戶（軟刪除；帳戶下有交易時仍可刪除，交易保留供歷史查詢）。
+        注意：FinanceAccount.account_id 在 FinanceTransaction 上為 FK RESTRICT，
+        必須軟刪除而非硬刪除，否則有交易的帳戶會觸發 FK 約束錯誤。
+        """
         account = await self._get_authorized_account(user_id, account_id)
-        await self.account_repo.delete(account.id)
+        await self.account_repo.soft_delete(account.id)
         await self.session.commit()
         return True
 

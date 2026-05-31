@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -62,12 +63,6 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
 
     async def delete_items_by_budget(self, budget_id: int) -> None:
         """刪除預算底下的所有分類明細（用於全量更新 items）。"""
-        items = await self._get_items_by_budget(budget_id)
-        for item in items:
-            await self.db.delete(item)
+        stmt = sa_delete(FinanceBudgetItem).where(FinanceBudgetItem.budget_id == budget_id)
+        await self.db.execute(stmt)
         await self._save_to_db()
-
-    async def _get_items_by_budget(self, budget_id: int) -> list[FinanceBudgetItem]:
-        stmt = select(FinanceBudgetItem).where(FinanceBudgetItem.budget_id == budget_id)
-        result = await self.db.execute(stmt)
-        return list(result.scalars().all())

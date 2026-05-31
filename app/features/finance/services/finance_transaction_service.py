@@ -156,7 +156,7 @@ class FinanceTransactionService:
         if tx.goal_id is not None:
             await self._adjust_goal(user_id, tx.goal_id, -tx.amount)
 
-        await self.transaction_repo.delete(tx.id)
+        await self.transaction_repo.soft_delete(tx.id)
         await self.session.commit()
         return True
 
