@@ -104,6 +104,16 @@ class FinanceTransactionService:
         tx = await self._get_authorized_tx(user_id, tx_id)
         update_data = obj_in.model_dump(exclude_unset=True)
 
+        # IDOR 防護：驗證 category_id / goal_id 歸屬（與 _validate_create 對稱）
+        if "category_id" in update_data and update_data["category_id"] is not None:
+            category = await self.category_repo.get_by_user_and_id(user_id, update_data["category_id"])
+            if not category:
+                raise NotFoundError(message="找不到分類")
+        if "goal_id" in update_data and update_data["goal_id"] is not None:
+            goal = await self.goal_repo.get_by_user_and_id(user_id, update_data["goal_id"])
+            if not goal:
+                raise NotFoundError(message="找不到財務目標")
+
         old_amount = tx.amount
         old_goal_id = tx.goal_id
         new_amount = update_data.get("amount", tx.amount)

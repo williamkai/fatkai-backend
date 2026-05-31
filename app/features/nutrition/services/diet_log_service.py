@@ -152,7 +152,7 @@ class DietLogService:
                 food_item = await self._get_authorized_food(log.food_item_id, current_user)
                 nutrients = self._calculate_nutrients(new_count, food_item)
                 update_data.update(nutrients)
-            else:
+            elif log.serving_count:
                 ratio = new_count / log.serving_count
                 update_data.update(
                     {

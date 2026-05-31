@@ -32,6 +32,19 @@ class RefreshTokenInput(AutoSchema):
     )
 
 
+class LogoutInput(AutoSchema):
+    """
+    [登出請求] Android 客戶端需在 body 傳入 refresh_token 以便加入黑名單；
+    Web 客戶端 Cookie 自動處理，可省略 body。
+    """
+
+    refresh_token: str | None = Field(
+        default=None,
+        description="長效 Refresh Token（Android 必填，Web 省略由 Cookie 補齊）",
+        examples=["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."],
+    )
+
+
 class UserInfo(AutoSchema):
     """
     這裡定義你「登入成功後」想回傳給前端的欄位

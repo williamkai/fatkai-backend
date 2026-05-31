@@ -177,8 +177,8 @@ class EmailVerificationService:
         profile = UserProfile(user_id=new_user.id)
         self.session.add(profile)
 
-        await self._delete_pending(token, data["email"], data.get("username"))
         await self.session.commit()
+        await self._delete_pending(token, data["email"], data.get("username"))
         return {"message": "驗證成功，請至登入頁面登入"}
 
     async def resend_verification(self, email: str) -> dict[str, str]:

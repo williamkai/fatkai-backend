@@ -18,6 +18,7 @@ from app.features.auth.schemas.auth_schema import (
     GoogleCallbackRequest,
     GoogleLoginUrlResponse,
     LoginRequest,
+    LogoutInput,
     RefreshTokenInput,
     ResendVerificationRequest,
     Token,
@@ -184,10 +185,12 @@ async def logout(
     request: Request,
     response: Response,
     service: AuthServiceDep,
+    data: LogoutInput | None = None,
 ) -> ResponseSchema[dict[str, str]]:
     # Public Endpoint, no auth required
     access_token = request.cookies.get("access_token") or _get_bearer_token(request)
-    refresh_token = request.cookies.get("refresh_token")
+    # Web 從 Cookie 讀；Android 從 body 讀（Cookie 不存在）
+    refresh_token = request.cookies.get("refresh_token") or (data.refresh_token if data else None)
     await service.logout(access_token=access_token, refresh_token=refresh_token)
     response.delete_cookie("access_token", httponly=True, samesite="lax")
     response.delete_cookie("refresh_token", httponly=True, samesite="lax")
