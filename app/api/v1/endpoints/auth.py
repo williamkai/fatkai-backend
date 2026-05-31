@@ -14,6 +14,7 @@ from app.core.config import settings
 from app.core.exceptions.types import AuthenticationError, ExternalServiceError
 from app.core.setup.request_ip import get_client_ip
 from app.features.auth.schemas.auth_schema import (
+    AndroidGoogleLoginRequest,
     GoogleCallbackRequest,
     GoogleLoginUrlResponse,
     LoginRequest,
@@ -122,6 +123,23 @@ async def google_callback(
     # Public Endpoint, no auth required
     token_data = await use_case.execute(provider="google", code=data.code, state=data.state)
     _set_auth_cookies(response, token_data.access_token, token_data.refresh_token)
+    return ResponseSchema[Token](data=token_data)
+
+
+@router.post(
+    "/google/android",
+    response_model=ResponseSchema[Token],
+    summary=auth_doc.GOOGLE_ANDROID_SUMMARY,
+    description=auth_doc.GOOGLE_ANDROID_DESC,
+    responses=auth_doc.GOOGLE_ANDROID_RESPONSES,
+)
+async def google_android_login(
+    data: AndroidGoogleLoginRequest,
+    use_case: SocialLoginUseCaseDep,
+) -> ResponseSchema[Token]:
+    # Public Endpoint, no auth required
+    token_data = await use_case.execute_with_id_token(data.id_token)
+    # 安卓不使用 Cookie，僅回傳 JSON body
     return ResponseSchema[Token](data=token_data)
 
 

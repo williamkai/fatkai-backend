@@ -139,3 +139,48 @@ class GoogleOAuthService:
             picture=data.get("picture"),
             email_verified=data.get("email_verified", False),
         )
+
+    # ------------------------------------------------------------------
+    # 4. 驗證 Android Google Sign-In 的 id_token
+    # ------------------------------------------------------------------
+    async def verify_android_id_token(self, id_token: str) -> OAuthUserInfo:
+        """
+        驗證 Android Google Sign-In SDK 回傳的 id_token。
+
+        Android 端呼叫 setServerClientId(WEB_CLIENT_ID)，
+        所以 id_token 的 aud = Web Client ID，後端用同一組 client_id 驗證即可。
+        Android OAuth 憑證（套件名稱 + SHA-1）只是 Google 後台白名單，後端不需要知道。
+        """
+        if not settings.OAUTH.google.client_id:
+            raise ExternalServiceError(message="Google OAuth 尚未設定（缺少 client_id）")
+
+        try:
+            async with httpx.AsyncClient() as http:
+                resp = await http.get(
+                    "https://oauth2.googleapis.com/tokeninfo",
+                    params={"id_token": id_token},
+                    timeout=10,
+                )
+        except Exception as e:
+            raise ExternalServiceError(message=f"Google tokeninfo 請求失敗: {e}") from e
+
+        if resp.status_code != 200:
+            raise AuthenticationError(message="無效的 Google id_token")
+
+        data = resp.json()
+
+        # aud 必須是 Web Client ID（Android 端透過 setServerClientId 綁定）
+        if data.get("aud") != settings.OAUTH.google.client_id:
+            raise AuthenticationError(message="id_token 的 audience 不符，請確認 Android 端使用 Web Client ID")
+
+        if data.get("email_verified") not in (True, "true"):
+            raise AuthenticationError(message="Google 帳號的 Email 尚未驗證")
+
+        return OAuthUserInfo(
+            provider="google",
+            provider_id=data["sub"],
+            email=data["email"],
+            name=data.get("name", ""),
+            picture=data.get("picture"),
+            email_verified=True,
+        )

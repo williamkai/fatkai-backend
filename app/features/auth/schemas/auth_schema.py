@@ -108,4 +108,19 @@ class GoogleCallbackRequest(AutoSchema):
     state: str = Field(..., description="CSRF 防護用 state（從 redirect query string 取得，需與 sessionStorage 比對）")
 
 
+class AndroidGoogleLoginRequest(AutoSchema):
+    """
+    [Android Google Sign-In] /auth/google/android 安卓端打過來的 body。
+    安卓使用 Google Sign-In SDK 取得的 id_token（Google 簽發的 JWT），
+    後端驗證後換取系統 JWT。
+    """
+
+    id_token: str = Field(
+        ...,
+        description="Google Sign-In SDK 回傳的 id_token（Google 簽發的 JWT）",
+        examples=["eyJhbGciOiJSUzI1NiIsImtpZCI6Ii4uLiIsInR5cCI6IkpXVCJ9..."],
+        min_length=20,
+    )
+
+
 # **⚠️ 警告：Schema 已異動，請確認前端 types 與解析邏輯！**

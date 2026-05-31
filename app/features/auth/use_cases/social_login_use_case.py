@@ -67,6 +67,16 @@ class SocialLoginUseCase:
         full_user = await self.user_repo.get_full_by_id(user.id)
         return self.auth_service.build_token_for_user(full_user)
 
+    async def execute_with_id_token(self, id_token: str) -> Token:
+        """
+        Android Google Sign-In 流程：
+        接收 Google Sign-In SDK 產生的 id_token，驗證後走 find-or-create user。
+        """
+        user_info = await self.google_service.verify_android_id_token(id_token)
+        user = await self._find_or_create_user(user_info)
+        full_user = await self.user_repo.get_full_by_id(user.id)
+        return self.auth_service.build_token_for_user(full_user)
+
     # ── 私有：找或建立 user ────────────────────────────────────────────────────
     async def _find_or_create_user(self, user_info: OAuthUserInfo) -> User:
         # 1. 查 social_account（最精確，有就直接用）
