@@ -80,13 +80,18 @@ class FinanceGoalService:
         goal = await self._get_authorized_goal(user_id, goal_id)
         if goal.linked_account_id is not None:
             raise BusinessError(message="已綁定帳戶的目標進度由帳戶餘額自動決定，無需手動更新")
-        update_data: dict = {"current_amount": round(current_amount, 2)}
+        update_data: dict[str, Decimal | str] = {"current_amount": Decimal(str(round(current_amount, 2)))}
         if current_amount >= float(goal.target_amount) and goal.status == FinanceGoalStatus.ACTIVE.value:
             update_data["status"] = FinanceGoalStatus.COMPLETED.value
         await self.goal_repo.update(goal.id, update_data)
         await self.session.commit()
         updated = await self.goal_repo.get_by_user_and_id(user_id, goal_id)
         return await self._to_read(user_id, updated)  # type: ignore[arg-type]
+
+    async def list_active_goals(self, user_id: int) -> list[GoalRead]:
+        """Dashboard 用：取得所有進行中目標（無分頁限制，避免截斷）。"""
+        goals = await self.goal_repo.list_active_by_user(user_id)
+        return [await self._to_read(user_id, g) for g in goals]
 
     # ── 內部輔助 ─────────────────────────────────────────────────────────────
 
@@ -98,15 +103,21 @@ class FinanceGoalService:
         return goal
 
     async def _to_read(self, user_id: int, goal: FinanceGoal) -> GoalRead:
-        """將 ORM 轉為 GoalRead，若有綁定帳戶則以帳戶餘額覆蓋 current_amount。"""
+        """將 ORM 轉為 GoalRead，若有綁定帳戶則以帳戶餘額覆蓋 current_amount。
+
+        使用 lazy="joined" 已預載的 linked_account，不再發額外 SELECT。
+        status 雙向同步：ACTIVE→COMPLETED（達標）；COMPLETED→ACTIVE（餘額跌破目標）。
+        DB 寫入由交易寫入路徑（_sync_linked_goal_status）負責，此處僅反映回傳值。
+        """
         read = GoalRead.model_validate(goal)
         if goal.linked_account_id is not None:
-            acc = await self.account_repo.get_by_user_and_id(user_id, goal.linked_account_id)
-            if acc:
-                read = read.model_copy(update={"current_amount": Decimal(str(acc.current_balance))})
-                # 自動完成判斷
-                if read.current_amount >= read.target_amount and goal.status == FinanceGoalStatus.ACTIVE.value:
-                    await self.goal_repo.update(goal.id, {"status": FinanceGoalStatus.COMPLETED.value})
-                    await self.session.commit()
+            acc = goal.linked_account  # lazy="joined" 已隨 goal query 預載
+            if acc and acc.deleted_at is None:
+                current = Decimal(str(acc.current_balance))
+                read = read.model_copy(update={"current_amount": current})
+                if current >= read.target_amount and goal.status == FinanceGoalStatus.ACTIVE.value:
                     read = read.model_copy(update={"status": FinanceGoalStatus.COMPLETED.value})
+                elif current < read.target_amount and goal.status == FinanceGoalStatus.COMPLETED.value:
+                    # 帳戶餘額跌破目標，回傳值顯示恢復進行中（DB 由交易刪除路徑維護）
+                    read = read.model_copy(update={"status": FinanceGoalStatus.ACTIVE.value})
         return read

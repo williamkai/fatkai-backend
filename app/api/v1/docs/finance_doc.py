@@ -175,6 +175,13 @@ BUDGET_CREATE_DESC = """
 - `yearly`：`billing_start_day` 為起算月份（1~12）
 """
 
+BUDGET_SUMMARIES_SUMMARY = "取得所有啟用中預算摘要"
+BUDGET_SUMMARIES_DESC = """
+## 功能說明
+批次取得所有啟用中預算的本期執行摘要，一次請求取代多次個別 `/{id}/summary` 呼叫。
+適合用於預算總覽頁面或 Dashboard。
+"""
+
 BUDGET_SUMMARY_SUMMARY = "取得預算本期摘要"
 BUDGET_SUMMARY_DESC = """
 ## 功能說明

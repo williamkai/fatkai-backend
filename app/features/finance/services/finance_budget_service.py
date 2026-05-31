@@ -45,9 +45,11 @@ class FinanceBudgetService:
         data["user_id"] = user_id
         budget = await self.budget_repo.create(data)
 
+        # 批次驗證分類（一次 IN 查詢取代逐筆 SELECT）
+        category_ids = [item.category_id for item in obj_in.items]
+        category_map = await self.category_repo.get_by_ids_for_user(user_id, category_ids)
         for item_in in obj_in.items:
-            category = await self.category_repo.get_by_user_and_id(user_id, item_in.category_id)
-            if not category:
+            if item_in.category_id not in category_map:
                 raise NotFoundError(message=f"找不到分類 ID {item_in.category_id}")
             await self.budget_repo.create_item(
                 budget_id=budget.id,
@@ -93,9 +95,11 @@ class FinanceBudgetService:
 
         if obj_in.items is not None:
             await self.budget_repo.delete_items_by_budget(budget.id)
+            # 批次驗證分類（一次 IN 查詢取代逐筆 SELECT）
+            category_ids = [item.category_id for item in obj_in.items]
+            category_map = await self.category_repo.get_by_ids_for_user(user_id, category_ids)
             for item_in in obj_in.items:
-                category = await self.category_repo.get_by_user_and_id(user_id, item_in.category_id)
-                if not category:
+                if item_in.category_id not in category_map:
                     raise NotFoundError(message=f"找不到分類 ID {item_in.category_id}")
                 await self.budget_repo.create_item(
                     budget_id=budget.id,
@@ -134,7 +138,7 @@ class FinanceBudgetService:
         return budget
 
     async def _build_summary(self, user_id: int, budget: FinanceBudget) -> BudgetSummaryRead:
-        """計算本期已用 / 剩餘摘要。"""
+        """計算本期已用 / 剩餘摘要（一次 GROUP BY 批次查詢取代 N 次單筆）。"""
         period_type = FinanceBudgetPeriodType(budget.period_type)
         period_start, period_end = get_current_period(period_type, budget.billing_start_day)
 
@@ -143,17 +147,21 @@ class FinanceBudgetService:
         end_dt = datetime.combine(period_end, time.max, tzinfo=TPE_TZ)
 
         budget_read = BudgetRead.model_validate(budget)
-        item_summaries: list[BudgetItemSummaryRead] = []
+        category_ids = [item.category_id for item in budget_read.items]
 
+        # 一次批次查詢取代每個 item 獨立查詢
+        spent_map = await self.transaction_repo.sum_by_categories_grouped(
+            user_id=user_id,
+            category_ids=category_ids,
+            transaction_type=FinanceTransactionType.EXPENSE.value,
+            start_dt=start_dt,
+            end_dt=end_dt,
+        )
+
+        item_summaries: list[BudgetItemSummaryRead] = []
         total_spent = 0.0
         for item in budget_read.items:
-            spent = await self.transaction_repo.sum_by_categories_and_period(
-                user_id=user_id,
-                category_ids=[item.category_id],
-                transaction_type=FinanceTransactionType.EXPENSE.value,
-                start_dt=start_dt,
-                end_dt=end_dt,
-            )
+            spent = spent_map.get(item.category_id, 0.0)
             remaining = float(item.limit_amount) - spent
             total_spent += spent
             item_summaries.append(

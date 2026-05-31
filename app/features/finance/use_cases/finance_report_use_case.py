@@ -3,7 +3,7 @@
 唯讀；不涉及帳戶餘額或預算寫入。
 """
 
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 
 from app.features.finance.repositories import FinanceCategoryRepository
@@ -15,6 +15,7 @@ from app.features.finance.schemas.report_schema import (
     TrendReport,
 )
 from app.shared.constants import FinanceTransactionType
+from app.utils.date_utils import TPE_TZ
 
 
 class GetFinanceReportUseCase:
@@ -63,7 +64,7 @@ class GetFinanceReportUseCase:
 
     async def get_trend_report(self, user_id: int, months: int = 6) -> TrendReport:
         """取得最近 N 個月的收支趨勢。"""
-        now = datetime.now(tz=UTC)
+        now = datetime.now(tz=TPE_TZ)
         total_months_offset = (now.year * 12 + now.month - 1) - (months - 1)
         start_year = total_months_offset // 12
         start_month = total_months_offset % 12 + 1
@@ -117,16 +118,12 @@ class GetFinanceReportUseCase:
         rows: list[tuple[int | None, float]],
         total: float,
     ) -> list[CategoryBreakdownItem]:
-        """將 (category_id, amount) 清單轉換為帶有分類詳情的佔比清單。"""
+        """將 (category_id, amount) 清單轉換為帶有分類詳情的佔比清單（一次批次查詢）。"""
         if not rows:
             return []
 
         category_ids = [r[0] for r in rows if r[0] is not None]
-        category_map = {}
-        for cat_id in category_ids:
-            cat = await self.category_repo.get_by_user_and_id(user_id, cat_id)
-            if cat:
-                category_map[cat_id] = cat
+        category_map = await self.category_repo.get_by_ids_for_user(user_id, category_ids)
 
         items = []
         for category_id, amount in rows:
@@ -145,7 +142,7 @@ class GetFinanceReportUseCase:
 
 
 def _month_range(year: int, month: int) -> tuple[datetime, datetime]:
-    """回傳指定月份的起始與結束 datetime（UTC）。"""
-    start = datetime(year, month, 1, tzinfo=UTC)
-    end = datetime(year + 1, 1, 1, tzinfo=UTC) if month == 12 else datetime(year, month + 1, 1, tzinfo=UTC)
+    """回傳指定月份的起始與結束 datetime（台北時區，與交易顯示及預算摘要一致）。"""
+    start = datetime(year, month, 1, tzinfo=TPE_TZ)
+    end = datetime(year + 1, 1, 1, tzinfo=TPE_TZ) if month == 12 else datetime(year, month + 1, 1, tzinfo=TPE_TZ)
     return start, end

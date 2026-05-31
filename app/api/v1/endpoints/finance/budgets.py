@@ -55,6 +55,21 @@ async def create_budget(
 
 
 @router.get(
+    "/summaries",
+    response_model=ResponseSchema[list[BudgetSummaryRead]],
+    summary=finance_doc.BUDGET_SUMMARIES_SUMMARY,
+    description=finance_doc.BUDGET_SUMMARIES_DESC,
+    responses=finance_doc.BUDGET_RESPONSES,
+)
+async def list_active_summaries(
+    service: FinanceBudgetServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[list[BudgetSummaryRead]]:
+    result = await service.list_active_summaries(user_id=current_user.user_id)
+    return ResponseSchema[list[BudgetSummaryRead]](data=result)
+
+
+@router.get(
     "/{budget_id}",
     response_model=ResponseSchema[BudgetRead],
     summary="取得單一預算",

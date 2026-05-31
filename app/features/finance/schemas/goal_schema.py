@@ -40,7 +40,7 @@ class GoalUpdate(AutoSchema):
     )
     target_date: date | None = Field(None, description="預計達成日期")
     note: str | None = Field(None, max_length=500, description="備註")
-    status: GoalStatusValue | None = Field(None, description="目標狀態（可手動標記為 completed / cancelled）")
+    status: GoalStatusValue | None = Field(None, description="目標狀態（可手動標記為 completed / archived）")
 
     @field_validator("status")
     @classmethod
@@ -67,7 +67,7 @@ class GoalRead(AutoSchema):
     linked_account_id: int | None = Field(None, description="綁定帳戶 ID")
     linked_account: AccountBriefRead | None = Field(None, description="綁定帳戶摘要")
     target_date: date | None = Field(None, description="預計達成日期")
-    status: str = Field(..., description="目標狀態 (active/completed/cancelled)")
+    status: str = Field(..., description="目標狀態 (active/completed/archived)")
     note: str | None = Field(None, description="備註")
     created_at: datetime = Field(..., description="建立時間")
     updated_at: datetime = Field(..., description="最後更新時間")

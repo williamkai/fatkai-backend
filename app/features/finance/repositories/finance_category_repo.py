@@ -89,6 +89,26 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_by_ids_for_user(
+        self, user_id: int, category_ids: list[int]
+    ) -> dict[int, FinanceCategory]:
+        """批次查詢指定分類（含系統分類），回傳 {id: FinanceCategory} map。"""
+        if not category_ids:
+            return {}
+        stmt = (
+            select(FinanceCategory)
+            .options(selectinload(FinanceCategory.children))
+            .where(
+                FinanceCategory.id.in_(category_ids),
+                or_(
+                    FinanceCategory.user_id.is_(None),
+                    FinanceCategory.user_id == user_id,
+                ),
+            )
+        )
+        result = await self.db.execute(stmt)
+        return {cat.id: cat for cat in result.scalars().unique().all()}
+
     async def name_exists(
         self,
         user_id: int,

@@ -164,10 +164,8 @@ class EmailVerificationService:
         if not new_user:
             raise DatabaseError(message="建立帳號失敗")
 
-        for code in DEFAULT_ACTIVE_MODULES:
-            module = await self.system_module_repo.get_by_code(code)
-            if not module or not module.is_active:
-                continue
+        active_modules = await self.system_module_repo.get_active_by_codes(DEFAULT_ACTIVE_MODULES)
+        for module in active_modules:
             await self.user_module_access_repo.create(
                 {
                     "user_id": new_user.id,

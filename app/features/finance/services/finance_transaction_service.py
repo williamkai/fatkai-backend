@@ -56,6 +56,9 @@ class FinanceTransactionService:
         tx = await self.transaction_repo.create(data)
 
         await self._apply_balance(user_id, tx, multiplier=1)
+        await self._sync_linked_goal_status(user_id, tx.account_id)
+        if tx.transfer_account_id is not None:
+            await self._sync_linked_goal_status(user_id, tx.transfer_account_id)
 
         if tx.goal_id is not None:
             await self._adjust_goal(user_id, tx.goal_id, tx.amount)
@@ -114,6 +117,9 @@ class FinanceTransactionService:
         # 套用新餘額影響
         tx_after = await self._get_authorized_tx(user_id, tx_id)
         await self._apply_balance(user_id, tx_after, multiplier=1)
+        await self._sync_linked_goal_status(user_id, tx_after.account_id)
+        if tx_after.transfer_account_id is not None:
+            await self._sync_linked_goal_status(user_id, tx_after.transfer_account_id)
 
         # 同步目標進度
         if old_goal_id != new_goal_id:
@@ -133,6 +139,9 @@ class FinanceTransactionService:
         tx = await self._get_authorized_tx(user_id, tx_id)
 
         await self._apply_balance(user_id, tx, multiplier=-1)
+        await self._sync_linked_goal_status(user_id, tx.account_id)
+        if tx.transfer_account_id is not None:
+            await self._sync_linked_goal_status(user_id, tx.transfer_account_id)
 
         if tx.goal_id is not None:
             await self._adjust_goal(user_id, tx.goal_id, -tx.amount)
@@ -217,12 +226,28 @@ class FinanceTransactionService:
             return
 
         new_amount = max(goal.current_amount + delta, Decimal("0"))
-        update_data: dict = {"current_amount": new_amount}
+        update_data: dict[str, Decimal | str] = {"current_amount": new_amount}
 
         if new_amount >= goal.target_amount and goal.status == FinanceGoalStatus.ACTIVE.value:
             update_data["status"] = FinanceGoalStatus.COMPLETED.value
 
         await self.goal_repo.update_instance(goal, update_data)
+
+    async def _sync_linked_goal_status(self, user_id: int, account_id: int) -> None:
+        """交易寫入後，雙向同步連結此帳戶的目標狀態（ACTIVE↔COMPLETED）。
+
+        帳戶餘額可能上升（create/update）或下降（delete）；
+        一律重新對照 target_amount 決定最終 status，不假設方向。
+        """
+        account = await self.account_repo.get_by_user_and_id(user_id, account_id)
+        if not account:
+            return
+        goals = await self.goal_repo.list_active_or_completed_linked_to_account(user_id, account_id)
+        for goal in goals:
+            if account.current_balance >= goal.target_amount and goal.status == FinanceGoalStatus.ACTIVE.value:
+                await self.goal_repo.update_instance(goal, {"status": FinanceGoalStatus.COMPLETED.value})
+            elif account.current_balance < goal.target_amount and goal.status == FinanceGoalStatus.COMPLETED.value:
+                await self.goal_repo.update_instance(goal, {"status": FinanceGoalStatus.ACTIVE.value})
 
     async def _get_authorized_tx(self, user_id: int, tx_id: int) -> FinanceTransaction:
         """取得交易並驗證所有權（IDOR 防護）。"""

@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.features.finance.schemas.category_schema import CategoryBriefRead
 from app.shared.base_schema import AutoSchema
@@ -55,6 +55,13 @@ class BudgetCreate(AutoSchema):
             msg = f"period_type 必須為 {', '.join(sorted(valid))} 之一"
             raise ValueError(msg)
         return v
+
+    @model_validator(mode="after")
+    def validate_billing_start_day_for_period(self) -> BudgetCreate:
+        """yearly 模式的 billing_start_day 代表起算月份，必須介於 1~12。"""
+        if self.period_type == FinanceBudgetPeriodType.YEARLY.value and self.billing_start_day > 12:
+            raise ValueError("yearly 預算的 billing_start_day 代表起算月份，必須介於 1~12")
+        return self
 
 
 class BudgetUpdate(AutoSchema):

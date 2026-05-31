@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.features.finance.models import FinanceTransaction
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
+from app.utils.date_utils import TPE_TZ
 
 
 class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
@@ -24,24 +25,25 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         per_page: int = 20,
     ) -> PaginationResult[FinanceTransaction]:
         """分頁列出使用者交易，支援多條件篩選。"""
-        stmt = select(FinanceTransaction).where(
+        conditions = [
             FinanceTransaction.user_id == user_id,
             FinanceTransaction.deleted_at.is_(None),
-        )
+        ]
         if account_id is not None:
-            stmt = stmt.where(FinanceTransaction.account_id == account_id)
+            conditions.append(FinanceTransaction.account_id == account_id)
         if category_id is not None:
-            stmt = stmt.where(FinanceTransaction.category_id == category_id)
+            conditions.append(FinanceTransaction.category_id == category_id)
         if transaction_type is not None:
-            stmt = stmt.where(FinanceTransaction.transaction_type == transaction_type)
+            conditions.append(FinanceTransaction.transaction_type == transaction_type)
         if start_dt is not None:
-            stmt = stmt.where(FinanceTransaction.transaction_at >= start_dt)
+            conditions.append(FinanceTransaction.transaction_at >= start_dt)
         if end_dt is not None:
-            stmt = stmt.where(FinanceTransaction.transaction_at <= end_dt)
+            conditions.append(FinanceTransaction.transaction_at <= end_dt)
 
-        stmt = stmt.order_by(
-            desc(FinanceTransaction.transaction_at),
-            desc(FinanceTransaction.id),
+        stmt = (
+            select(FinanceTransaction)
+            .where(*conditions)
+            .order_by(desc(FinanceTransaction.transaction_at), desc(FinanceTransaction.id))
         )
         return await self._paginate(stmt, page=page, per_page=per_page)
 
@@ -86,6 +88,36 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         )
         result = await self.db.execute(stmt)
         return float(result.scalar() or 0)
+
+    async def sum_by_categories_grouped(
+        self,
+        user_id: int,
+        category_ids: list[int],
+        transaction_type: str,
+        start_dt: datetime,
+        end_dt: datetime,
+    ) -> dict[int, float]:
+        """預算摘要批次用：一次 GROUP BY 取得所有分類的支出加總，取代 N 次單筆查詢。"""
+        if not category_ids:
+            return {}
+        conditions = [
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.category_id.in_(category_ids),
+            FinanceTransaction.transaction_type == transaction_type,
+            FinanceTransaction.transaction_at >= start_dt,
+            FinanceTransaction.transaction_at <= end_dt,
+            FinanceTransaction.deleted_at.is_(None),
+        ]
+        stmt = (
+            select(
+                FinanceTransaction.category_id,
+                func.coalesce(func.sum(FinanceTransaction.amount), 0).label("total"),
+            )
+            .where(*conditions)
+            .group_by(FinanceTransaction.category_id)
+        )
+        result = await self.db.execute(stmt)
+        return {row.category_id: float(row.total) for row in result.all()}
 
     async def sum_by_categories_and_period(
         self,
@@ -142,9 +174,11 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         start_dt: datetime,
         end_dt: datetime,
     ) -> list[tuple[int, int, float]]:
-        """報表用：月趨勢，回傳 [(year, month, total_amount)] 清單。"""
-        year_col = func.extract("year", FinanceTransaction.transaction_at).label("yr")
-        month_col = func.extract("month", FinanceTransaction.transaction_at).label("mo")
+        """報表用：月趨勢，回傳 [(year, month, total_amount)] 清單（以台北時區曆月分組）。"""
+        # 先將 UTC timestamptz 轉為台北時區鐘面再 extract year/month，避免 UTC 月份邊界偏移
+        tpe_col = func.timezone(TPE_TZ.key, FinanceTransaction.transaction_at)
+        year_col = func.extract("year", tpe_col).label("yr")
+        month_col = func.extract("month", tpe_col).label("mo")
         stmt = (
             select(year_col, month_col, func.sum(FinanceTransaction.amount).label("total"))
             .where(
