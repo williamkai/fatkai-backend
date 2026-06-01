@@ -40,7 +40,7 @@ class Note(Base, TimestampMixin, SyncUUIDMixin):
         comment="可見性: private | profile | public",
     )
 
-    user: Mapped[User] = relationship("User")
+    user: Mapped[User] = relationship("User", lazy="joined")
     images: Mapped[list[FileResource]] = relationship(
         "FileResource",
         primaryjoin="and_(foreign(FileResource.resource_id)==Note.id, FileResource.resource_type=='note')",

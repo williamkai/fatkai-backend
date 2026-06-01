@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies.auth import get_current_superuser
+from app.api.dependencies import get_current_superuser
 from app.api.v1.endpoints.admin import role, system_module, user
 
 # 建立一個 Admin 專用的總 Router

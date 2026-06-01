@@ -152,7 +152,7 @@ class DietLogService:
                 food_item = await self._get_authorized_food(log.food_item_id, current_user)
                 nutrients = self._calculate_nutrients(new_count, food_item)
                 update_data.update(nutrients)
-            else:
+            elif log.serving_count:
                 ratio = new_count / log.serving_count
                 update_data.update(
                     {
@@ -300,12 +300,12 @@ class DietLogService:
         )
         daily = [
             DietLogAnalyticsDailyRow(
-                target_date=r["target_date"],
-                total_calories=float(r["total_calories"]),
-                total_protein=float(r["total_protein"]),
-                total_fat=float(r["total_fat"]),
-                total_carbohydrates=float(r["total_carbohydrates"]),
-                total_sodium=float(r["total_sodium"]),
+                target_date=r.target_date,
+                total_calories=float(r.total_calories),
+                total_protein=float(r.total_protein),
+                total_fat=float(r.total_fat),
+                total_carbohydrates=float(r.total_carbohydrates),
+                total_sodium=float(r.total_sodium),
             )
             for r in rows
         ]

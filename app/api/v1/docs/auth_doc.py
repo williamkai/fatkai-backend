@@ -189,3 +189,44 @@ GOOGLE_CALLBACK_RESPONSES: dict[int | str, dict] = {
         },
     },
 }
+
+# ==========================================
+# 8. Android Google Sign-In（id_token 換系統 JWT）
+# ==========================================
+GOOGLE_ANDROID_SUMMARY = "[公開] Android Google Sign-In — id_token 換系統 JWT"
+GOOGLE_ANDROID_DESC = """
+## 功能說明
+安卓應用使用 Google Sign-In SDK 取得 `id_token` 後，呼叫此 API 換取系統 JWT。
+
+## 安卓端使用方式
+```
+POST /v1/auth/google/android
+Authorization: Bearer <目前的 access_token>（若已登入可帶，否則省略）
+{
+  "id_token": "Google Sign-In SDK 回傳的 id_token"
+}
+```
+
+## 後端驗證流程
+1. 呼叫 Google tokeninfo endpoint 驗證 id_token 真實性
+2. 確認 `aud` 為已設定的 Android client_id
+3. 確認 `email_verified` 為 true
+4. 執行 find-or-create user（同 Google OAuth 流程）
+5. 回傳系統 JWT（JSON body，不設 Cookie）
+
+## 換證
+使用與 Web 相同的 `POST /auth/refresh`，在 body 帶 `refresh_token` 即可。
+"""
+
+GOOGLE_ANDROID_RESPONSES: dict[int | str, dict] = {
+    401: {
+        "description": "id_token 無效、audience 不符或 Email 未驗證",
+        "content": {"application/json": {"example": {"code": "AUTH_FAILED", "message": "無效的 Google id_token"}}},
+    },
+    503: {
+        "description": "Google OAuth 尚未設定（缺少 client_id）",
+        "content": {
+            "application/json": {"example": {"code": "SYS_EXTERNAL_SERVICE_ERROR", "message": "Google OAuth 尚未設定"}}
+        },
+    },
+}

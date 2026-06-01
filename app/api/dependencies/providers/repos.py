@@ -1,4 +1,3 @@
-# app/api/dependencies/repos.py
 from collections.abc import Callable
 from typing import Annotated, Protocol
 
@@ -7,6 +6,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.postgres import get_db
 from app.features.file.repositories import FileResourceRepository
+from app.features.finance.repositories import (
+    FinanceAccountRepository,
+    FinanceBudgetRepository,
+    FinanceCategoryRepository,
+    FinanceGoalRepository,
+    FinanceTransactionRepository,
+)
 from app.features.fitness.repositories import (
     ExerciseRepository,
     WorkoutSessionRepository,
@@ -40,6 +46,11 @@ __all__ = [
     "NoteRepoDep",
     "BodyMetricRepoDep",
     "UserSocialAccountRepoDep",
+    "FinanceAccountRepoDep",
+    "FinanceCategoryRepoDep",
+    "FinanceTransactionRepoDep",
+    "FinanceBudgetRepoDep",
+    "FinanceGoalRepoDep",
 ]
 
 
@@ -70,3 +81,12 @@ FileResourceRepoDep = Annotated[FileResourceRepository, Depends(get_repo(FileRes
 NoteRepoDep = Annotated[NoteRepository, Depends(get_repo(NoteRepository))]
 BodyMetricRepoDep = Annotated[BodyMetricLogRepository, Depends(get_repo(BodyMetricLogRepository))]
 UserSocialAccountRepoDep = Annotated[UserSocialAccountRepository, Depends(get_repo(UserSocialAccountRepository))]
+
+# ==========================================
+#  記帳 (Finance)
+# ==========================================
+FinanceAccountRepoDep = Annotated[FinanceAccountRepository, Depends(get_repo(FinanceAccountRepository))]
+FinanceCategoryRepoDep = Annotated[FinanceCategoryRepository, Depends(get_repo(FinanceCategoryRepository))]
+FinanceTransactionRepoDep = Annotated[FinanceTransactionRepository, Depends(get_repo(FinanceTransactionRepository))]
+FinanceBudgetRepoDep = Annotated[FinanceBudgetRepository, Depends(get_repo(FinanceBudgetRepository))]
+FinanceGoalRepoDep = Annotated[FinanceGoalRepository, Depends(get_repo(FinanceGoalRepository))]

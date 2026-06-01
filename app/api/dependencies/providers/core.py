@@ -1,4 +1,3 @@
-# app/api/dependencies/core.py
 from typing import Annotated
 
 from fastapi import Depends

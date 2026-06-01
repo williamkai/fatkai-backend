@@ -1,4 +1,4 @@
-from typing import Any, Literal
+from typing import Literal
 
 from sqlalchemy import Select, and_, asc, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -122,7 +122,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    async def get_by_id_include_deleted(self, record_id: Any) -> Exercise | None:
+    async def get_by_id_include_deleted(self, record_id: int) -> Exercise | None:
         """
         [救援用] 取得動作資料 (無視軟刪除狀態)
         用途：當使用者嘗試使用一個「已刪除」的私人動作時，我們需要先撈出來才能復活它。

@@ -32,6 +32,19 @@ class RefreshTokenInput(AutoSchema):
     )
 
 
+class LogoutInput(AutoSchema):
+    """
+    [登出請求] Android 客戶端需在 body 傳入 refresh_token 以便加入黑名單；
+    Web 客戶端 Cookie 自動處理，可省略 body。
+    """
+
+    refresh_token: str | None = Field(
+        default=None,
+        description="長效 Refresh Token（Android 必填，Web 省略由 Cookie 補齊）",
+        examples=["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."],
+    )
+
+
 class UserInfo(AutoSchema):
     """
     這裡定義你「登入成功後」想回傳給前端的欄位
@@ -106,6 +119,21 @@ class GoogleCallbackRequest(AutoSchema):
 
     code: str = Field(..., description="Google 授權碼（從 redirect query string 取得）")
     state: str = Field(..., description="CSRF 防護用 state（從 redirect query string 取得，需與 sessionStorage 比對）")
+
+
+class AndroidGoogleLoginRequest(AutoSchema):
+    """
+    [Android Google Sign-In] /auth/google/android 安卓端打過來的 body。
+    安卓使用 Google Sign-In SDK 取得的 id_token（Google 簽發的 JWT），
+    後端驗證後換取系統 JWT。
+    """
+
+    id_token: str = Field(
+        ...,
+        description="Google Sign-In SDK 回傳的 id_token（Google 簽發的 JWT）",
+        examples=["eyJhbGciOiJSUzI1NiIsImtpZCI6Ii4uLiIsInR5cCI6IkpXVCJ9..."],
+        min_length=20,
+    )
 
 
 # **⚠️ 警告：Schema 已異動，請確認前端 types 與解析邏輯！**

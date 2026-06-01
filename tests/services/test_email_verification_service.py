@@ -13,7 +13,12 @@ from redis.asyncio import Redis
 
 from app.core.exceptions import AuthenticationError, BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.auth.services.email_verification_service import EmailVerificationService
-from app.features.user.repositories import UserRepository, UserRoleRepository
+from app.features.user.repositories import (
+    SystemModuleRepository,
+    UserModuleAccessRepository,
+    UserRepository,
+    UserRoleRepository,
+)
 from app.features.user.schemas.user_schema import UserCreate
 from app.shared.security import verify_password
 
@@ -79,7 +84,7 @@ def _user_create() -> UserCreate:
     return UserCreate(
         username="newuser",
         email="new@example.com",
-        password="password123",
+        password="Password123",
         turnstile_token="0.x",
     )
 
@@ -91,9 +96,18 @@ def _svc(
     role_repo: AsyncMock,
     redis: _InMemoryRedis,
     email_sender: AsyncMock,
+    system_module_repo: AsyncMock | None = None,
+    user_module_access_repo: AsyncMock | None = None,
 ) -> EmailVerificationService:
-    # 測試用記憶體 Redis 行為等同 decode_responses=True 之非同步客戶端
-    return EmailVerificationService(mock_db, user_repo, role_repo, cast(Redis, redis), email_sender)
+    return EmailVerificationService(
+        mock_db,
+        user_repo,
+        role_repo,
+        system_module_repo or AsyncMock(spec=SystemModuleRepository),
+        user_module_access_repo or AsyncMock(spec=UserModuleAccessRepository),
+        cast(Redis, redis),
+        email_sender,
+    )
 
 
 @pytest.mark.unit
@@ -187,7 +201,7 @@ async def test_register_user_given_ok_will_store_redis_and_send_email(
     stored = json.loads(raw)
     assert stored["email"] == "new@example.com"
     assert stored["username"] == "newuser"
-    assert verify_password("password123", stored["password_hash"]) is True
+    assert verify_password("Password123", stored["password_hash"]) is True
 
     email_sender.send_verification_email.assert_awaited_once_with(
         to_email="new@example.com",

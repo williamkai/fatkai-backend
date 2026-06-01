@@ -1,10 +1,11 @@
+import re
 from datetime import date
 from typing import Literal
 
-from pydantic import EmailStr, Field, model_validator
+from pydantic import EmailStr, Field, field_validator, model_validator
 
 from app.shared.base_schema import AutoSchema
-from app.shared.constants import Gender, GoalType, ModuleAccessStatus, RoleName
+from app.shared.constants import BodyGoalType, Gender, ModuleAccessStatus, RoleName
 
 
 class UserCreate(AutoSchema):
@@ -12,13 +13,29 @@ class UserCreate(AutoSchema):
         ..., min_length=3, max_length=50, description="使用者帳號 (必須唯一，建議使用英數組合)", examples=["fatkai"]
     )
     email: EmailStr = Field(..., description="電子信箱", examples=["kai@example.com"])
-    password: str = Field(..., min_length=6, description="登入密碼", examples=["password123"])
+    password: str = Field(
+        ...,
+        min_length=8,
+        description="登入密碼（至少 8 碼，需含大寫字母、小寫字母、數字各至少一個）",
+        examples=["Secret123"],
+    )
     turnstile_token: str = Field(
         ...,
         min_length=1,
         description="Cloudflare Turnstile 一次性 token",
         examples=["0.xxx"],
     )
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, v: str) -> str:
+        if not re.search(r"[A-Z]", v):
+            raise ValueError("密碼必須包含至少一個大寫字母")
+        if not re.search(r"[a-z]", v):
+            raise ValueError("密碼必須包含至少一個小寫字母")
+        if not re.search(r"\d", v):
+            raise ValueError("密碼必須包含至少一個數字")
+        return v
 
 
 class UserProfileUpdate(AutoSchema):
@@ -38,10 +55,10 @@ class UserProfileUpdate(AutoSchema):
     carbs_ratio: int | None = Field(None, ge=0, le=100, description="碳水比例(%)", examples=[50])
     protein_ratio: int | None = Field(None, ge=0, le=100, description="蛋白質比例(%)", examples=[20])
     fat_ratio: int | None = Field(None, ge=0, le=100, description="脂肪比例(%)", examples=[30])
-    goal_type: GoalType | None = Field(
+    goal_type: BodyGoalType | None = Field(
         None,
-        description=f"飲食目標 ({', '.join(f'{g.value}' for g in GoalType)})",
-        examples=[GoalType.MAINTAIN],
+        description=f"飲食目標 ({', '.join(f'{g.value}' for g in BodyGoalType)})",
+        examples=[BodyGoalType.MAINTAIN],
     )
     calorie_offset: int | None = Field(
         None,
@@ -77,7 +94,7 @@ class UserProfileRead(AutoSchema):
     carbs_ratio: int = Field(..., description="碳水比例(%)")
     protein_ratio: int = Field(..., description="蛋白質比例(%)")
     fat_ratio: int = Field(..., description="脂肪比例(%)")
-    goal_type: GoalType = Field(..., description=f"飲食目標 ({', '.join(g.value for g in GoalType)})")
+    goal_type: BodyGoalType = Field(..., description=f"飲食目標 ({', '.join(g.value for g in BodyGoalType)})")
     calorie_offset: int = Field(..., description="熱量缺口 (kcal)，負值=減重 / 0=維持 / 正值=增重")
     target_weight_kg: float | None = Field(None, description="目標體重 (kg)")
 

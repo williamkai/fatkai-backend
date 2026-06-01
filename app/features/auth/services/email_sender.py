@@ -45,7 +45,7 @@ class ResendEmailSender:
         try:
             # 因為 resend 是同步函式，我們用 to_thread 跑在背景，避免卡住 FastAPI
             await asyncio.to_thread(resend.Emails.send, cast(Any, params))
-            logger.info("Resend send_email success to={to}", to=to_email)
+            logger.info("Resend send_email success")
         except Exception as e:
             logger.warning("Resend send_email failed: {err}", err=str(e))
             raise EmailSendError() from e

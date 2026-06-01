@@ -9,16 +9,13 @@ COMPOSE_FILE="deploy/docker/docker-compose-deploy.yml"
 LOGFILE="${PROJECT_DIR}/logs/deploy.log"
 mkdir -p "$(dirname "$LOGFILE")"
 
-# === 新增：日誌輪替 (保留最近 5 次) ===
 for i in {4..1}; do
     [ -f "${LOGFILE}.$i" ] && mv "${LOGFILE}.$i" "${LOGFILE}.$((i+1))"
 done
 [ -f "${LOGFILE}" ] && mv "${LOGFILE}" "${LOGFILE}.1"
-# ==================================
 
 handle_error() {
     echo "❌ 部署失敗，輸出最後日誌..."
-    # 新增 --env-file .env
     docker compose --env-file .env -f "$COMPOSE_FILE" logs --tail=30 backend || true
     exit 1
 }
@@ -39,19 +36,6 @@ trap 'handle_error' ERR
 
     echo "🔄 重啟 Nginx 以更新 DNS 解析..."
     docker compose --env-file .env -f "$COMPOSE_FILE" restart nginx
-
-    echo "⏳ 等待資料庫就緒..."
-    sleep 10
-
-    echo "🛠️ 執行 Alembic 資料庫 Migration..."
-    docker compose --env-file .env -f "$COMPOSE_FILE" exec -T backend \
-        alembic -c deploy/alembic.ini upgrade head
-
-    echo "🔄 Migration 完成，重啟 Backend 使 Bootstrap 生效..."
-    docker compose --env-file .env -f "$COMPOSE_FILE" restart backend
-
-    echo "⏳ 等待服務就緒..."
-    sleep 15
 
     echo "🧹 清理過期映像..."
     docker image prune -f

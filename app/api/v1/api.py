@@ -10,10 +10,12 @@ from app.api.v1.endpoints import (
     insights,
     note,
     note_public,
+    options,
     user,
     workout,
 )
 from app.api.v1.endpoints.admin import admin_router
+from app.api.v1.endpoints.finance import finance_router
 
 api_router = APIRouter()
 
@@ -39,5 +41,9 @@ api_router.include_router(insights.router, prefix="/insights", tags=["Insights"]
 api_router.include_router(note.router, prefix="/notes", tags=["Notes"])
 api_router.include_router(note_public.router, prefix="/notes/public", tags=["Notes (Public)"])
 
+# --- 記帳模組 (Finance) ---
+api_router.include_router(finance_router, prefix="/finance")
+
 # --- 工具模組 ---
+api_router.include_router(options.router, prefix="/options", tags=["Options"])
 api_router.include_router(file.router, prefix="/files", tags=["Files"])

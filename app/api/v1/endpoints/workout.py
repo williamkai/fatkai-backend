@@ -1,5 +1,3 @@
-# app/api/v1/endpoints/workout.py
-
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import (
@@ -7,8 +5,8 @@ from app.api.dependencies import (
     GetWorkoutDashboardUseCaseDep,
     GetWorkoutFilterMetadataUseCaseDep,
     WorkoutServiceDep,
+    require_module,
 )
-from app.api.dependencies.permissions import require_module
 from app.api.v1.docs import workout_doc
 from app.features.fitness.schemas.workout_schema import (
     WorkoutAggregationParams,

@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from math import ceil
 from typing import Any, cast
 
@@ -86,6 +87,23 @@ class BaseRepository[ModelType: Base]:
 
     async def delete(self, record_id: Any) -> bool:
         stmt = delete(self.model).where(self.model.id == record_id)
+        result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]
+        await self._save_to_db()
+        self.db.expire_all()
+        return result.rowcount > 0
+
+    async def soft_delete(self, record_id: Any) -> bool:
+        """軟刪除：將 deleted_at 設為當前時間，僅適用於有 SoftDeleteMixin 的 Model。
+        與 delete() 分開定義，讓 Service 明確選擇刪除語意（Exercise 智慧刪除仍用 delete()）。
+        """
+        if not hasattr(self.model, "deleted_at"):
+            raise exc.DatabaseError(message=f"模型 {self.model.__name__} 不支援軟刪除")
+        stmt = (
+            update(self.model)
+            .where(self.model.id == record_id)
+            .values(deleted_at=datetime.now(UTC))
+            .execution_options(synchronize_session="fetch")
+        )
         result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]
         await self._save_to_db()
         self.db.expire_all()

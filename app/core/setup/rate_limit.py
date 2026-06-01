@@ -1,4 +1,3 @@
-# app/core/rate_limit.py
 """
 Sliding Window 限流核心實作。
 

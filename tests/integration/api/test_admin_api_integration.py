@@ -20,6 +20,11 @@ def _auth_headers(access_token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {access_token}"}
 
 
+def _dispose_engine() -> None:
+    """在切換 asyncio event loop 前同步清除連線池，避免 asyncpg 跨 loop 錯誤。"""
+    engine.sync_engine.dispose()
+
+
 async def _create_schema() -> None:
     await engine.dispose()
     async with engine.begin() as conn:
@@ -187,11 +192,22 @@ def _create_module_from_api(client: TestClient, auth_headers: dict[str, str], *,
     return body["data"]["id"]
 
 
+def _get_existing_module_id_by_code(client: TestClient, auth_headers: dict[str, str], *, code: str) -> int:
+    """取得 bootstrap 已建立的系統模組 ID（不重複建立）。"""
+    resp = client.get(f"{settings.API_V1_STR}/admin/modules/", headers=auth_headers)
+    assert resp.status_code == 200
+    modules = resp.json()["data"]
+    module = next((m for m in modules if m["code"] == code), None)
+    assert module is not None, f"Module {code} 不存在於 bootstrap 清單"
+    return module["id"]
+
+
 def test_admin_roles_http_happy_path() -> None:
     if settings.MODE != "testing":
         pytest.skip("testing MODE only")
 
     try:
+        _dispose_engine()
         asyncio.run(_prepare_admin_db())
         app = create_app()
         _override_email_sender_if_needed(app)
@@ -226,6 +242,7 @@ def test_admin_roles_http_happy_path() -> None:
             assert delete_body["result"] is True
             assert delete_body["data"] is True
     finally:
+        _dispose_engine()
         asyncio.run(_drop_schema())
 
 
@@ -234,6 +251,7 @@ def test_admin_modules_and_module_access_http_flow() -> None:
         pytest.skip("testing MODE only")
 
     try:
+        _dispose_engine()
         user_id = asyncio.run(
             _prepare_admin_db_and_user(
                 username="module_user_api",
@@ -250,7 +268,8 @@ def test_admin_modules_and_module_access_http_flow() -> None:
             headers = _auth_headers(access_token)
 
             module_code = ModuleCode.EXERCISE_LIB
-            module_id = _create_module_from_api(client, headers, code=module_code, name="API 測試模組")
+            # Bootstrap 已建立所有系統模組，直接取得現有模組 ID
+            module_id = _get_existing_module_id_by_code(client, headers, code=module_code)
             assert module_id
 
             # grant
@@ -301,6 +320,7 @@ def test_admin_modules_and_module_access_http_flow() -> None:
             assert len(search_body["data"]["items"]) == 1
             assert search_body["data"]["items"][0]["status"] == "revoked"
     finally:
+        _dispose_engine()
         asyncio.run(_drop_schema())
 
 
@@ -324,6 +344,7 @@ def test_admin_users_list_and_update_status_http_flow() -> None:
     password = "password123"
 
     try:
+        _dispose_engine()
         user_id = asyncio.run(
             _prepare_admin_db_and_user(
                 username=username,
@@ -372,6 +393,7 @@ def test_admin_users_list_and_update_status_http_flow() -> None:
             assert patch_body["result"] is True
             assert patch_body["data"]["is_active"] is False
     finally:
+        _dispose_engine()
         asyncio.run(_drop_schema())
 
 
@@ -380,6 +402,7 @@ def test_admin_modules_crud_and_errors_http_flow() -> None:
         pytest.skip("testing MODE only")
 
     try:
+        _dispose_engine()
         asyncio.run(_prepare_admin_db())
         app = create_app()
         _override_email_sender_if_needed(app)
@@ -391,14 +414,10 @@ def test_admin_modules_crud_and_errors_http_flow() -> None:
             module_code = ModuleCode.DIET_LOG
             create_payload = {"code": module_code, "name": "API 測試模組", "description": None}
 
-            # create
-            create_resp = client.post(f"{settings.API_V1_STR}/admin/modules/", headers=headers, json=create_payload)
-            assert create_resp.status_code == 200
-            create_body = create_resp.json()
-            assert create_body["result"] is True
-            module_id = create_body["data"]["id"]
+            # Bootstrap 已建立所有系統模組；直接取得現有 module_id
+            module_id = _get_existing_module_id_by_code(client, headers, code=module_code)
 
-            # conflict on duplicate code
+            # conflict on duplicate code（建立已存在的模組應回 409）
             conflict_resp = client.post(
                 f"{settings.API_V1_STR}/admin/modules/",
                 headers=headers,
@@ -443,6 +462,7 @@ def test_admin_modules_crud_and_errors_http_flow() -> None:
             delete_404_resp = client.delete(f"{settings.API_V1_STR}/admin/modules/{module_id}", headers=headers)
             assert delete_404_resp.status_code == 404
     finally:
+        _dispose_engine()
         asyncio.run(_drop_schema())
 
 
@@ -455,6 +475,7 @@ def test_admin_modules_access_logs_keyword_and_status_filter_http_flow() -> None
     password = "password123"
 
     try:
+        _dispose_engine()
         user_id = asyncio.run(
             _prepare_admin_db_and_user(
                 username=username,
@@ -472,19 +493,7 @@ def test_admin_modules_access_logs_keyword_and_status_filter_http_flow() -> None
 
             module_code_active = ModuleCode.NOTE
             module_code_revoked = ModuleCode.FILES
-
-            _create_module_from_api(
-                client,
-                headers,
-                code=module_code_active,
-                name="API Active 模組",
-            )
-            _create_module_from_api(
-                client,
-                headers,
-                code=module_code_revoked,
-                name="API Revoked 模組",
-            )
+            # Bootstrap 已建立所有系統模組，無需再呼叫 create
 
             # active record
             grant_active_resp = client.post(
@@ -545,6 +554,7 @@ def test_admin_modules_access_logs_keyword_and_status_filter_http_flow() -> None
             assert revoked_logs_body["data"]["items"][0]["module_code"] == module_code_revoked
             assert revoked_logs_body["data"]["items"][0]["status"] == "revoked"
     finally:
+        _dispose_engine()
         asyncio.run(_drop_schema())
 
 
@@ -561,6 +571,7 @@ def test_admin_user_modules_pending_rejected_transition_http_flow() -> None:
     active_module_code = ModuleCode.NOTE
 
     try:
+        _dispose_engine()
         user_id = asyncio.run(
             _prepare_admin_db_and_user_with_module_accesses(
                 username=pending_username,
@@ -641,4 +652,5 @@ def test_admin_user_modules_pending_rejected_transition_http_flow() -> None:
             statuses_3 = {item["module_code"]: item["status"] for item in list_body_3["data"]}
             assert statuses_3[active_module_code] == "revoked"
     finally:
+        _dispose_engine()
         asyncio.run(_drop_schema())

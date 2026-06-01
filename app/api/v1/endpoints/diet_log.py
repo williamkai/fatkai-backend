@@ -1,8 +1,6 @@
-# app/api/v1/endpoints/diet_log.py
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import CurrentUser, DietLogServiceDep, GetDailyDashboardUseCaseDep
-from app.api.dependencies.permissions import require_module
+from app.api.dependencies import CurrentUser, DietLogServiceDep, GetDailyDashboardUseCaseDep, require_module
 from app.api.v1.docs import diet_log_doc
 from app.features.nutrition.schemas.diet_log_schema import (
     DailySummary,

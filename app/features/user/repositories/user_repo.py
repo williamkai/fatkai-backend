@@ -1,4 +1,3 @@
-# app/repositories/user_repo.py
 from datetime import datetime
 from typing import Any
 

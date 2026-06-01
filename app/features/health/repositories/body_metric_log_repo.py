@@ -1,4 +1,3 @@
-# app/repositories/body_metric_log_repo.py
 from datetime import date
 
 from sqlalchemy import desc, select

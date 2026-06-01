@@ -2,14 +2,16 @@
 
 from datetime import date
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import AsyncMock
 
 import pytest
 
+from app.features.health.models import BodyMetricLog
 from app.features.health.repositories import BodyMetricLogRepository
-from app.features.nutrition.repositories import DietLogRepository
+from app.features.nutrition.repositories import DietDailySummaryRow, DietLogRepository
 from app.features.user.repositories import UserRepository
-from app.shared.constants import GoalType, KCAL_PER_KG_FAT
+from app.shared.constants import KCAL_PER_KG_FAT, BodyGoalType
 from app.use_cases.insights.get_energy_balance_insights import (
     GetEnergyBalanceInsightsUseCase,
     _apply_can_compute_energy,
@@ -19,21 +21,22 @@ from app.use_cases.insights.get_energy_balance_insights import (
     _build_locf_series,
     _build_tdee_calibration,
     _calibration_confidence,
-    _summarize_energy,
-    _summarize_measured_span,
-    _summarize_reference,
-    _summarize_weight,
     _ConsumedMaps,
     _EffectiveWindow,
     _eta_weeks,
     _iter_calendar_days,
     _resolve_effective_window,
+    _summarize_energy,
     _summarize_energy_track,
+    _summarize_measured_span,
+    _summarize_reference,
+    _summarize_weight,
     _TargetSnapshot,
 )
 from app.use_cases.insights.schemas import (
     ConsumedSource,
     EnergyBalanceInsightsParams,
+    InsightsCalibrationConfidence,
     InsightsDailyPoint,
     InsightsGoalStatus,
     InsightsVerdictCode,
@@ -64,13 +67,37 @@ def _body_log(
     tdee: float,
     target: float | None = None,
     bmr: float | None = None,
-) -> SimpleNamespace:
-    return SimpleNamespace(
-        record_date=record_date,
-        weight=weight,
-        tdee=tdee,
-        target_calories=target if target is not None else tdee,
-        bmr=bmr,
+) -> BodyMetricLog:
+    return cast(
+        BodyMetricLog,
+        SimpleNamespace(
+            record_date=record_date,
+            weight=weight,
+            tdee=tdee,
+            target_calories=target if target is not None else tdee,
+            bmr=bmr,
+        ),
+    )
+
+
+def _diet_row(
+    *,
+    target_date: date,
+    total_calories: float,
+    total_protein: float = 0.0,
+    total_fat: float = 0.0,
+    total_carbohydrates: float = 0.0,
+    total_sodium: float = 0.0,
+    record_count: int = 1,
+) -> DietDailySummaryRow:
+    return DietDailySummaryRow(
+        target_date=target_date,
+        total_calories=total_calories,
+        total_protein=total_protein,
+        total_fat=total_fat,
+        total_carbohydrates=total_carbohydrates,
+        total_sodium=total_sodium,
+        record_count=record_count,
     )
 
 
@@ -134,7 +161,7 @@ def test_goal_projection_extension_given_cut_rate_will_extend_toward_target() ->
     """減脂：延伸點應朝目標體重遞減且終點不低於 target。"""
     window = _minimal_window(effective_end=date(2026, 3, 10))
     extension = _build_goal_projection_extension(
-        goal_type=GoalType.CUT,
+        goal_type=BodyGoalType.CUT,
         target_weight_kg=72.0,
         goal_status=InsightsGoalStatus.IN_PROGRESS,
         rate_energy_kg_per_week=-0.5,
@@ -154,7 +181,7 @@ def test_goal_projection_extension_given_reached_will_return_empty() -> None:
     """已達標不延伸。"""
     window = _minimal_window(effective_end=date(2026, 3, 10))
     extension = _build_goal_projection_extension(
-        goal_type=GoalType.CUT,
+        goal_type=BodyGoalType.CUT,
         target_weight_kg=72.0,
         goal_status=InsightsGoalStatus.REACHED,
         rate_energy_kg_per_week=-0.5,
@@ -188,7 +215,7 @@ def test_build_goal_progress_given_two_body_logs_will_include_projection_extensi
     assert weight is not None
 
     progress = _build_goal_progress(
-        goal_type=GoalType.CUT,
+        goal_type=BodyGoalType.CUT,
         target_weight_kg=72.0,
         weight=weight,
         window=window,
@@ -284,9 +311,9 @@ def test_daily_points_given_body_with_bmr_will_expose_bmr_kcal() -> None:
 @pytest.mark.unit
 def test_calibration_confidence_given_thresholds_will_classify() -> None:
     """confidence：14 天且 80% 覆蓋率為 high。"""
-    assert _calibration_confidence(14, 17) == "high"
-    assert _calibration_confidence(7, 10) == "medium"
-    assert _calibration_confidence(3, 10) == "low"
+    assert _calibration_confidence(14, 17) == InsightsCalibrationConfidence.HIGH
+    assert _calibration_confidence(7, 10) == InsightsCalibrationConfidence.MEDIUM
+    assert _calibration_confidence(3, 10) == InsightsCalibrationConfidence.LOW
 
 
 @pytest.mark.unit
@@ -328,6 +355,8 @@ def test_build_tdee_calibration_given_weight_loss_will_compute_delta() -> None:
     ) / weight.measured_span_days
     assert calibration.actual_tdee_per_day == pytest.approx(round(expected_actual, 2), abs=0.01)
     assert calibration.tdee_delta_per_day is not None
+    assert calibration.actual_tdee_per_day is not None
+    assert calibration.calibrated_target_kcal is not None
     assert calibration.calibrated_target_kcal == pytest.approx(
         calibration.actual_tdee_per_day + 1800.0 - 2000.0,
         abs=0.01,
@@ -360,6 +389,8 @@ def test_summarize_measured_span_given_imputed_will_include_in_consumed_total() 
             weight_kg=70.0,
             projected_weight_kg=69.97,
             formula_tdee_kcal=2000.0,
+            bmr_kcal=None,
+            calibrated_target_kcal=None,
         ),
         InsightsDailyPoint(
             target_date=date(2026, 3, 2),
@@ -372,6 +403,8 @@ def test_summarize_measured_span_given_imputed_will_include_in_consumed_total() 
             weight_kg=69.9,
             projected_weight_kg=69.95,
             formula_tdee_kcal=2000.0,
+            bmr_kcal=None,
+            calibrated_target_kcal=None,
         ),
     ]
     totals = _summarize_measured_span(daily, weight)
@@ -427,17 +460,17 @@ def test_build_tdee_calibration_given_bmr_snapshot_will_expose_locf_bmr() -> Non
 @pytest.mark.parametrize(
     ("goal_type", "remaining", "rate", "projected", "target", "expected"),
     [
-        (GoalType.CUT, 0.5, -0.048, 72.5, 72.0, 10.42),
-        (GoalType.CUT, 0.5, 0.1, 72.5, 72.0, None),
-        (GoalType.BULK, 2.0, 0.5, 68.0, 70.0, 4.0),
-        (GoalType.BULK, 2.0, -0.2, 68.0, 70.0, None),
-        (GoalType.MAINTAIN, 0.3, -0.05, 72.3, 72.0, 6.0),
-        (GoalType.MAINTAIN, 0.3, 0.05, 71.7, 72.0, 6.0),
-        (GoalType.MAINTAIN, 0.3, 0.05, 72.3, 72.0, None),
+        (BodyGoalType.CUT, 0.5, -0.048, 72.5, 72.0, 10.42),
+        (BodyGoalType.CUT, 0.5, 0.1, 72.5, 72.0, None),
+        (BodyGoalType.BULK, 2.0, 0.5, 68.0, 70.0, 4.0),
+        (BodyGoalType.BULK, 2.0, -0.2, 68.0, 70.0, None),
+        (BodyGoalType.MAINTAIN, 0.3, -0.05, 72.3, 72.0, 6.0),
+        (BodyGoalType.MAINTAIN, 0.3, 0.05, 71.7, 72.0, 6.0),
+        (BodyGoalType.MAINTAIN, 0.3, 0.05, 72.3, 72.0, None),
     ],
 )
 def test_eta_weeks_given_goal_and_rate_will_respect_direction(
-    goal_type: GoalType,
+    goal_type: BodyGoalType,
     remaining: float,
     rate: float,
     projected: float,
@@ -464,7 +497,7 @@ def test_eta_weeks_given_reached_or_zero_rate_will_return_none() -> None:
     """已達標或速率為 0 時 ETA 為 null。"""
     assert (
         _eta_weeks(
-            GoalType.CUT,
+            BodyGoalType.CUT,
             0.5,
             -0.05,
             InsightsGoalStatus.REACHED,
@@ -475,7 +508,7 @@ def test_eta_weeks_given_reached_or_zero_rate_will_return_none() -> None:
     )
     assert (
         _eta_weeks(
-            GoalType.CUT,
+            BodyGoalType.CUT,
             0.5,
             0.0,
             InsightsGoalStatus.IN_PROGRESS,
@@ -501,6 +534,8 @@ def test_energy_track_recorded_excludes_imputed_days() -> None:
             weight_kg=70.0,
             projected_weight_kg=69.97,
             formula_tdee_kcal=2000.0,
+            bmr_kcal=None,
+            calibrated_target_kcal=None,
         ),
         InsightsDailyPoint(
             target_date=date(2026, 3, 2),
@@ -513,6 +548,8 @@ def test_energy_track_recorded_excludes_imputed_days() -> None:
             weight_kg=None,
             projected_weight_kg=69.97,
             formula_tdee_kcal=2000.0,
+            bmr_kcal=None,
+            calibrated_target_kcal=None,
         ),
     ]
     recorded = _summarize_energy_track(daily, include_imputed=False)
@@ -539,6 +576,8 @@ def test_energy_track_given_plan_offset_will_expose_maintenance_totals() -> None
             weight_kg=70.0,
             projected_weight_kg=69.97,
             formula_tdee_kcal=2200.0,
+            bmr_kcal=None,
+            calibrated_target_kcal=None,
         ),
         InsightsDailyPoint(
             target_date=date(2026, 3, 2),
@@ -551,6 +590,8 @@ def test_energy_track_given_plan_offset_will_expose_maintenance_totals() -> None
             weight_kg=None,
             projected_weight_kg=69.95,
             formula_tdee_kcal=2200.0,
+            bmr_kcal=None,
+            calibrated_target_kcal=None,
         ),
     ]
     track = _summarize_energy_track(daily, include_imputed=False)
@@ -599,10 +640,7 @@ async def test_execute_given_two_body_logs_will_return_tdee_calibration() -> Non
         _body_log(record_date=date(2026, 3, 1), weight=70.0, tdee=2000.0, target=1800.0),
         _body_log(record_date=date(2026, 3, 10), weight=69.5, tdee=2000.0, target=1800.0),
     ]
-    diet_rows = [
-        {"target_date": date(2026, 3, d), "total_calories": 1800.0}
-        for d in range(1, 11)
-    ]
+    diet_rows = [_diet_row(target_date=date(2026, 3, d), total_calories=1800.0) for d in range(1, 11)]
 
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_with_profile_by_id = AsyncMock(
@@ -622,7 +660,7 @@ async def test_execute_given_two_body_logs_will_return_tdee_calibration() -> Non
 
     assert result.tdee_calibration is not None
     assert result.tdee_calibration.actual_tdee_per_day is not None
-    if result.tdee_calibration.confidence != "low":
+    if result.tdee_calibration.confidence != InsightsCalibrationConfidence.LOW:
         assert all(p.calibrated_target_kcal is not None for p in result.daily)
 
     assert result.goal_progress is not None
@@ -643,7 +681,7 @@ async def test_execute_given_single_body_will_skip_tdee_calibration() -> None:
     )
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_daily_summary_rows = AsyncMock(
-        return_value=[{"target_date": date(2026, 3, 1), "total_calories": 2000.0}]
+        return_value=[_diet_row(target_date=date(2026, 3, 1), total_calories=2000.0)]
     )
     body_repo = AsyncMock(spec=BodyMetricLogRepository)
     body_repo.list_logs_in_range_asc = AsyncMock(return_value=body_logs)

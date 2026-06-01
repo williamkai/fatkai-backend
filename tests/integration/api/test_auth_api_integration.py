@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.dependencies.services import ResendEmailSender
+from app.api.dependencies import ResendEmailSender
 from app.core.config import settings
 from app.core.factory import create_app
 from app.database.base import Base
@@ -66,7 +66,7 @@ def test_register_verify_login_refresh_flow_success() -> None:
                 json={
                     "username": "api_user_1",
                     "email": "api_verify1@example.com",
-                    "password": "password123",
+                    "password": "Password123",
                     "turnstile_token": "dummy",
                 },
             )
@@ -88,7 +88,7 @@ def test_register_verify_login_refresh_flow_success() -> None:
 
             login_resp = client.post(
                 f"{settings.API_V1_STR}/auth/login",
-                json={"username": "api_user_1", "password": "password123", "turnstile_token": "dummy"},
+                json={"username": "api_user_1", "password": "Password123", "turnstile_token": "dummy"},
             )
             assert login_resp.status_code == 200
             login_body = login_resp.json()
@@ -126,7 +126,7 @@ def test_resend_revokes_old_token_and_old_verify_fails() -> None:
                 json={
                     "username": "api_user_2",
                     "email": "api_verify2@example.com",
-                    "password": "password123",
+                    "password": "Password123",
                     "turnstile_token": "dummy",
                 },
             )
@@ -170,7 +170,7 @@ def test_resend_revokes_old_token_and_old_verify_fails() -> None:
             # 可登入
             login_resp = client.post(
                 f"{settings.API_V1_STR}/auth/login",
-                json={"username": "api_user_2", "password": "password123", "turnstile_token": "dummy"},
+                json={"username": "api_user_2", "password": "Password123", "turnstile_token": "dummy"},
             )
             assert login_resp.status_code == 200
             login_body = login_resp.json()

@@ -69,6 +69,7 @@ class ModuleCode(StrEnum):
     WORKOUT_LOG = "WORKOUT_LOG"
     FILES = "FILES"
     NOTE = "NOTE"
+    FINANCE = "FINANCE"
 
 
 class ModuleMeta(TypedDict):
@@ -86,6 +87,7 @@ MODULE_CATALOG: dict[ModuleCode, ModuleMeta] = {
     ModuleCode.WORKOUT_LOG: {"name": "訓練日誌", "description": "記錄健身訓練組數與重量"},
     ModuleCode.FILES: {"name": "檔案管理", "description": "上傳與管理個人檔案"},
     ModuleCode.NOTE: {"name": "個人筆記", "description": "建立與管理個人筆記"},
+    ModuleCode.FINANCE: {"name": "個人記帳", "description": "記錄收支、管理預算與財務目標"},
 }
 
 DEFAULT_ACTIVE_MODULES: frozenset[ModuleCode] = frozenset(
@@ -150,14 +152,16 @@ class ActivityLevel(StrEnum):
     @property
     def label(self) -> str:
         """回傳對應的中文標籤"""
-        return {
-            ActivityLevel.SEDENTARY: "久坐",
-            ActivityLevel.LIGHT: "輕度",
-            ActivityLevel.MODERATE: "中度",
-            ActivityLevel.ACTIVE: "高度",
-            ActivityLevel.VERY_ACTIVE: "極度",
-        }.get(self, "")
+        return _ACTIVITY_LEVEL_LABELS[self]
 
+
+_ACTIVITY_LEVEL_LABELS: dict[ActivityLevel, str] = {
+    ActivityLevel.SEDENTARY: "久坐",
+    ActivityLevel.LIGHT: "輕度",
+    ActivityLevel.MODERATE: "中度",
+    ActivityLevel.ACTIVE: "高度",
+    ActivityLevel.VERY_ACTIVE: "極度",
+}
 
 # 對應 Mifflin-St Jeor 公式的 TDEE 乘數
 ACTIVITY_MULTIPLIERS: dict[ActivityLevel, float] = {
@@ -202,6 +206,62 @@ class NoteVisibility(StrEnum):
 
 
 # ──────────────────────────────────────────────
+#  記帳
+# ──────────────────────────────────────────────
+
+
+class FinanceAccountType(StrEnum):
+    """記帳帳戶類型 (對應 finance_accounts.account_type)"""
+
+    CASH = "cash"  # 現金
+    BANK = "bank"  # 銀行帳戶
+    EWALLET = "ewallet"  # 電子錢包
+    CREDIT_CARD = "credit_card"  # 信用卡
+    LOAN = "loan"  # 貸款
+    INVESTMENT = "investment"  # 投資帳戶
+    SAVINGS = "savings"  # 儲蓄帳戶
+
+
+class FinanceAccountNature(StrEnum):
+    """帳戶資產性質 (對應 finance_accounts.account_nature)"""
+
+    ASSET = "asset"  # 資產
+    LIABILITY = "liability"  # 負債
+
+
+class FinanceCategoryType(StrEnum):
+    """收支分類類型 (對應 finance_categories.category_type)"""
+
+    INCOME = "income"  # 收入
+    EXPENSE = "expense"  # 支出
+
+
+class FinanceTransactionType(StrEnum):
+    """交易類型 (對應 finance_transactions.transaction_type)"""
+
+    INCOME = "income"  # 收入
+    EXPENSE = "expense"  # 支出
+    TRANSFER = "transfer"  # 轉帳
+    ADJUSTMENT_ADD = "adjustment_add"  # 餘額調整（增加）
+    ADJUSTMENT_SUB = "adjustment_sub"  # 餘額調整（減少）
+
+
+class FinanceBudgetPeriodType(StrEnum):
+    """預算期間類型 (對應 finance_budgets.period_type)"""
+
+    MONTHLY = "monthly"  # 每月（billing_start_day 1~31 為每期起算日）
+    YEARLY = "yearly"  # 每年（billing_start_day 1~12 為起算月份）
+
+
+class FinanceGoalStatus(StrEnum):
+    """財務目標狀態 (對應 finance_goals.status)"""
+
+    ACTIVE = "active"  # 進行中
+    COMPLETED = "completed"  # 已完成
+    ARCHIVED = "archived"  # 已封存
+
+
+# ──────────────────────────────────────────────
 #  檔案資源
 # ──────────────────────────────────────────────
 
@@ -226,7 +286,7 @@ ALLOWED_IMAGE_TYPES: frozenset[str] = frozenset(
 UNBOUND_RESOURCE_ID: int = 0  # 暫存檔案尚未綁定資源時的佔位值
 
 
-class GoalType(StrEnum):
+class BodyGoalType(StrEnum):
     """飲食目標類型 (對應 user_profiles.goal_type / body_metric_logs.goal_type)"""
 
     CUT = "cut"  # 減脂：熱量缺口為負

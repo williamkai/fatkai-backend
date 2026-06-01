@@ -674,7 +674,7 @@ async def test_update_user_status_with_is_active_change_will_flag_reauth(
     mock_redis.setex = AsyncMock(return_value=True)
 
     svc = _admin_service(mock_db, mock_redis, user_repo=user_repo)
-    await svc.update_user_status(1, UserUpdateAdmin(is_active=False))
+    await svc.update_user_status(1, UserUpdateAdmin(is_active=False, role_id=None))
 
     mock_redis.setex.assert_awaited_once()
     key_used = mock_redis.setex.call_args.args[0]
@@ -695,7 +695,7 @@ async def test_update_user_status_without_sensitive_fields_will_not_flag_reauth(
 
     svc = _admin_service(mock_db, mock_redis, user_repo=user_repo)
     # UserUpdateAdmin 目前只有 is_active / role_id，傳空物件（全 unset）
-    await svc.update_user_status(1, UserUpdateAdmin())
+    await svc.update_user_status(1, UserUpdateAdmin.model_validate({}))
 
     mock_redis.setex.assert_not_awaited()
 

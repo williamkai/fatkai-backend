@@ -1,0 +1,191 @@
+"""預算模板 CRUD 與本期執行摘要。
+
+預算不參與交易建立流程；超支僅在 summary 以 is_over_budget 呈現。
+期間邊界見 utils.period_calc.get_current_period。
+"""
+
+from datetime import datetime, time
+from decimal import Decimal
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import NotFoundError
+from app.features.finance.models import FinanceBudget
+from app.features.finance.repositories import FinanceBudgetRepository, FinanceCategoryRepository
+from app.features.finance.repositories.finance_transaction_repo import FinanceTransactionRepository
+from app.features.finance.schemas.budget_schema import (
+    BudgetCreate,
+    BudgetItemSummaryRead,
+    BudgetRead,
+    BudgetSummaryRead,
+    BudgetUpdate,
+)
+from app.features.finance.utils import get_current_period
+from app.shared.base_schema import PageData
+from app.shared.constants import FinanceBudgetPeriodType, FinanceTransactionType
+from app.utils.date_utils import TPE_TZ
+
+
+class FinanceBudgetService:
+    def __init__(
+        self,
+        session: AsyncSession,
+        budget_repo: FinanceBudgetRepository,
+        category_repo: FinanceCategoryRepository,
+        transaction_repo: FinanceTransactionRepository,
+    ) -> None:
+        self.session = session
+        self.budget_repo = budget_repo
+        self.category_repo = category_repo
+        self.transaction_repo = transaction_repo
+
+    async def create_budget(self, user_id: int, obj_in: BudgetCreate) -> BudgetRead:
+        """建立預算及其分類明細（整個流程為一個原子操作）。"""
+        data = obj_in.model_dump(exclude={"items"})
+        data["user_id"] = user_id
+        budget = await self.budget_repo.create(data)
+
+        # 批次驗證分類（一次 IN 查詢取代逐筆 SELECT）
+        category_ids = [item.category_id for item in obj_in.items]
+        category_map = await self.category_repo.get_by_ids_for_user(user_id, category_ids)
+        for item_in in obj_in.items:
+            if item_in.category_id not in category_map:
+                raise NotFoundError(message=f"找不到分類 ID {item_in.category_id}")
+            await self.budget_repo.create_item(
+                budget_id=budget.id,
+                category_id=item_in.category_id,
+                limit_amount=item_in.limit_amount,
+            )
+
+        await self.session.commit()
+        await self.session.refresh(budget)
+        return BudgetRead.model_validate(budget)
+
+    async def list_budgets(
+        self, user_id: int, is_active: bool | None = None, page: int = 1, per_page: int = 50
+    ) -> PageData[BudgetRead]:
+        """分頁列出預算（可依啟用狀態篩選）。"""
+        result = await self.budget_repo.paginate_by_user(
+            user_id=user_id, is_active=is_active, page=page, per_page=per_page
+        )
+        return PageData[BudgetRead](
+            items=[BudgetRead.model_validate(b) for b in result.items],
+            total=result.total,
+            page=result.page,
+            per_page=result.per_page,
+            total_pages=result.total_pages,
+        )
+
+    async def get_budget(self, user_id: int, budget_id: int) -> BudgetRead:
+        """取得單一預算詳細資訊。"""
+        budget = await self._get_authorized_budget(user_id, budget_id)
+        return BudgetRead.model_validate(budget)
+
+    async def get_budget_summary(self, user_id: int, budget_id: int) -> BudgetSummaryRead:
+        """取得預算本期執行摘要（已使用金額、剩餘額度等）。"""
+        budget = await self._get_authorized_budget(user_id, budget_id)
+        return await self._build_summary(user_id, budget)
+
+    async def update_budget(self, user_id: int, budget_id: int, obj_in: BudgetUpdate) -> BudgetRead:
+        """修改預算基本資訊；傳入 items 時全量替換分類明細。"""
+        budget = await self._get_authorized_budget(user_id, budget_id)
+        update_data = obj_in.model_dump(exclude_unset=True, exclude={"items"})
+        if update_data:
+            await self.budget_repo.update(budget.id, update_data)
+
+        if obj_in.items is not None:
+            await self.budget_repo.delete_items_by_budget(budget.id)
+            # 批次驗證分類（一次 IN 查詢取代逐筆 SELECT）
+            category_ids = [item.category_id for item in obj_in.items]
+            category_map = await self.category_repo.get_by_ids_for_user(user_id, category_ids)
+            for item_in in obj_in.items:
+                if item_in.category_id not in category_map:
+                    raise NotFoundError(message=f"找不到分類 ID {item_in.category_id}")
+                await self.budget_repo.create_item(
+                    budget_id=budget.id,
+                    category_id=item_in.category_id,
+                    limit_amount=item_in.limit_amount,
+                )
+
+        await self.session.commit()
+        updated = await self.budget_repo.get_by_user_and_id(user_id, budget_id)
+        return BudgetRead.model_validate(updated)
+
+    async def delete_budget(self, user_id: int, budget_id: int) -> bool:
+        """刪除預算（分類明細一併刪除）。"""
+        budget = await self._get_authorized_budget(user_id, budget_id)
+        await self.budget_repo.delete_items_by_budget(budget.id)
+        await self.budget_repo.delete(budget.id)
+        await self.session.commit()
+        return True
+
+    async def list_active_summaries(self, user_id: int) -> list[BudgetSummaryRead]:
+        """Dashboard 用：取得所有啟用中預算的本期摘要。"""
+        budgets = await self.budget_repo.list_by_user(user_id=user_id, is_active=True)
+        summaries = []
+        for budget in budgets:
+            summary = await self._build_summary(user_id, budget)
+            summaries.append(summary)
+        return summaries
+
+    # ── 內部輔助 ──────────────────────────────────────────────────────────────
+
+    async def _get_authorized_budget(self, user_id: int, budget_id: int) -> FinanceBudget:
+        """取得預算並驗證所有權（IDOR 防護）。"""
+        budget = await self.budget_repo.get_by_user_and_id(user_id=user_id, budget_id=budget_id)
+        if not budget:
+            raise NotFoundError(message="找不到該預算")
+        return budget
+
+    async def _build_summary(self, user_id: int, budget: FinanceBudget) -> BudgetSummaryRead:
+        """計算本期已用 / 剩餘摘要（一次 GROUP BY 批次查詢取代 N 次單筆）。"""
+        period_type = FinanceBudgetPeriodType(budget.period_type)
+        period_start, period_end = get_current_period(period_type, budget.billing_start_day)
+
+        # 以台北時區曆日邊界計算期間，避免 naive datetime 被 asyncpg 視為 UTC
+        start_dt = datetime.combine(period_start, time.min, tzinfo=TPE_TZ)
+        end_dt = datetime.combine(period_end, time.max, tzinfo=TPE_TZ)
+
+        budget_read = BudgetRead.model_validate(budget)
+        category_ids = [item.category_id for item in budget_read.items]
+
+        # 一次批次查詢取代每個 item 獨立查詢
+        spent_map = await self.transaction_repo.sum_by_categories_grouped(
+            user_id=user_id,
+            category_ids=category_ids,
+            transaction_type=FinanceTransactionType.EXPENSE.value,
+            start_dt=start_dt,
+            end_dt=end_dt,
+        )
+
+        item_summaries: list[BudgetItemSummaryRead] = []
+        total_spent = 0.0
+        for item in budget_read.items:
+            spent = spent_map.get(item.category_id, 0.0)
+            remaining = float(item.limit_amount) - spent
+            total_spent += spent
+            item_summaries.append(
+                BudgetItemSummaryRead(
+                    category_id=item.category_id,
+                    category=item.category,
+                    limit_amount=item.limit_amount,
+                    spent_amount=Decimal(str(round(spent, 2))),
+                    remaining_amount=Decimal(str(round(remaining, 2))),
+                    is_over_budget=remaining < 0,
+                )
+            )
+
+        total_limit = float(budget.total_limit_amount) if budget.total_limit_amount else None
+        total_remaining = round(total_limit - total_spent, 2) if total_limit is not None else None
+        is_over_total = (total_remaining is not None) and (total_remaining < 0)
+
+        return BudgetSummaryRead(
+            budget=budget_read,
+            period_start=period_start,
+            period_end=period_end,
+            total_limit=budget.total_limit_amount,
+            total_spent=Decimal(str(round(total_spent, 2))),
+            total_remaining=Decimal(str(round(total_remaining, 2))) if total_remaining is not None else None,
+            is_over_total=is_over_total,
+            items=item_summaries,
+        )

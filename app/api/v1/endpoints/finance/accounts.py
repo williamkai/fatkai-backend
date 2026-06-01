@@ -1,0 +1,97 @@
+"""帳戶 API：/v1/finance/accounts。
+
+薄封裝 FinanceAccountService；建立時設定 initial_balance 與 current_balance，
+可一併寫入信用卡設定（account_type=credit_card 時）。
+"""
+
+from fastapi import APIRouter, Query
+
+from app.api.dependencies import CurrentUser
+from app.api.dependencies.providers.services import FinanceAccountServiceDep
+from app.api.v1.docs import finance_doc
+from app.features.finance.schemas.account_schema import AccountCreate, AccountRead, AccountUpdate
+from app.shared.base_schema import PageResponseSchema, ResponseSchema
+
+router = APIRouter()
+
+
+@router.get(
+    "/",
+    response_model=PageResponseSchema[AccountRead],
+    summary=finance_doc.ACCOUNT_LIST_SUMMARY,
+    description=finance_doc.ACCOUNT_LIST_DESC,
+    responses=finance_doc.ACCOUNT_RESPONSES,
+)
+async def list_accounts(
+    service: FinanceAccountServiceDep,
+    current_user: CurrentUser,
+    page: int = Query(default=1, ge=1, description="當前頁碼"),
+    per_page: int = Query(default=50, ge=1, le=100, description="每頁筆數"),
+) -> PageResponseSchema[AccountRead]:
+    result = await service.list_accounts(user_id=current_user.user_id, page=page, per_page=per_page)
+    return PageResponseSchema[AccountRead](data=result)
+
+
+@router.post(
+    "/",
+    response_model=ResponseSchema[AccountRead],
+    summary=finance_doc.ACCOUNT_CREATE_SUMMARY,
+    description=finance_doc.ACCOUNT_CREATE_DESC,
+    responses=finance_doc.ACCOUNT_RESPONSES,
+)
+async def create_account(
+    data: AccountCreate,
+    service: FinanceAccountServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[AccountRead]:
+    result = await service.create_account(user_id=current_user.user_id, obj_in=data)
+    return ResponseSchema[AccountRead](data=result)
+
+
+@router.get(
+    "/{account_id}",
+    response_model=ResponseSchema[AccountRead],
+    summary=finance_doc.ACCOUNT_GET_SUMMARY,
+    description=finance_doc.ACCOUNT_GET_DESC,
+    responses=finance_doc.ACCOUNT_ITEM_RESPONSES,
+)
+async def get_account(
+    account_id: int,
+    service: FinanceAccountServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[AccountRead]:
+    result = await service.get_account(user_id=current_user.user_id, account_id=account_id)
+    return ResponseSchema[AccountRead](data=result)
+
+
+@router.patch(
+    "/{account_id}",
+    response_model=ResponseSchema[AccountRead],
+    summary=finance_doc.ACCOUNT_UPDATE_SUMMARY,
+    description=finance_doc.ACCOUNT_UPDATE_DESC,
+    responses=finance_doc.ACCOUNT_ITEM_RESPONSES,
+)
+async def update_account(
+    account_id: int,
+    data: AccountUpdate,
+    service: FinanceAccountServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[AccountRead]:
+    result = await service.update_account(user_id=current_user.user_id, account_id=account_id, obj_in=data)
+    return ResponseSchema[AccountRead](data=result)
+
+
+@router.delete(
+    "/{account_id}",
+    response_model=ResponseSchema[bool],
+    summary=finance_doc.ACCOUNT_DELETE_SUMMARY,
+    description=finance_doc.ACCOUNT_DELETE_DESC,
+    responses=finance_doc.ACCOUNT_ITEM_RESPONSES,
+)
+async def delete_account(
+    account_id: int,
+    service: FinanceAccountServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[bool]:
+    result = await service.delete_account(user_id=current_user.user_id, account_id=account_id)
+    return ResponseSchema[bool](data=result)

@@ -35,21 +35,21 @@ projected_weight_kg
 
 from __future__ import annotations
 
-import asyncio
+import dataclasses
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Any, Literal
 
 from app.features.health.models import BodyMetricLog
 from app.features.health.repositories import BodyMetricLogRepository
 from app.features.health.utils import calorie_target_from_snapshot
-from app.features.nutrition.repositories import DietLogRepository
+from app.features.nutrition.repositories import DietDailySummaryRow, DietLogRepository
 from app.features.user.repositories import UserRepository
-from app.shared.constants import KCAL_PER_KG_FAT, GoalType
+from app.shared.constants import KCAL_PER_KG_FAT, BodyGoalType
 from app.use_cases.insights.schemas import (
     ConsumedSource,
     EnergyBalanceInsightsParams,
     EnergyBalanceInsightsResponse,
+    InsightsCalibrationConfidence,
     InsightsDailyPoint,
     InsightsEnergySummary,
     InsightsEnergyTrack,
@@ -60,6 +60,7 @@ from app.use_cases.insights.schemas import (
     InsightsReference,
     InsightsReferenceTrack,
     InsightsTdeeCalibration,
+    InsightsTdeeCalibrationCode,
     InsightsVerdict,
     InsightsVerdictCode,
     InsightsVerdictStatus,
@@ -154,19 +155,17 @@ class GetEnergyBalanceInsightsUseCase:
         # 步驟 1：讀使用者與 profile（goal_type、target_weight_kg 等）
         user = await self.user_repo.get_with_profile_by_id(user_id=user_id)
         profile = user.profile
-        goal_type = GoalType(profile.goal_type) if profile else GoalType.MAINTAIN
+        goal_type = BodyGoalType(profile.goal_type) if profile else BodyGoalType.MAINTAIN
 
-        # 步驟 2：並行查兩包體態（互不依賴，用 gather 縮短等待時間）
+        # 步驟 2：查兩包體態（同一 AsyncSession 不可並行 gather）
         #   body_in_query → 步驟 3 window、步驟 6 daily 實測體重、步驟 8 weight 摘要
         #   body_for_locf  → 步驟 5 LOCF，只算每日 target_kcal
-        body_in_query, body_for_locf = await asyncio.gather(
-            self.body_metric_repo.list_logs_in_range_asc(
-                user_id=user_id,
-                start_date=params.start_date,
-                end_date=params.end_date,
-            ),
-            self.body_metric_repo.list_logs_up_to_asc(user_id=user_id, end_date=params.end_date),
+        body_in_query = await self.body_metric_repo.list_logs_in_range_asc(
+            user_id=user_id,
+            start_date=params.start_date,
+            end_date=params.end_date,
         )
+        body_for_locf = await self.body_metric_repo.list_logs_up_to_asc(user_id=user_id, end_date=params.end_date)
 
         # 步驟 3：決定有效分析區間（effective_start 等）→ meta、飲食查詢起日
         window = _resolve_effective_window(params.start_date, params.end_date, body_in_query)
@@ -214,7 +213,7 @@ class GetEnergyBalanceInsightsUseCase:
         )
         if (
             tdee_calibration is not None
-            and tdee_calibration.confidence != "low"
+            and tdee_calibration.confidence != InsightsCalibrationConfidence.LOW
             and tdee_calibration.calibrated_target_kcal is not None
         ):
             daily = _apply_calibrated_target_to_daily(daily, tdee_calibration.calibrated_target_kcal)
@@ -308,19 +307,7 @@ def _apply_can_compute_energy(
     if not effective_days:
         return window
     can_compute = all((snap := locf.get(day)) is not None and snap.target_kcal is not None for day in effective_days)
-    return _EffectiveWindow(
-        query_start=window.query_start,
-        query_end=window.query_end,
-        effective_start=window.effective_start,
-        effective_end=window.effective_end,
-        effective_calendar_days=window.effective_calendar_days,
-        body_logs_in_query=window.body_logs_in_query,
-        first_body_date=window.first_body_date,
-        last_body_date=window.last_body_date,
-        days_after_last_body=window.days_after_last_body,
-        can_compare_weight=window.can_compare_weight,
-        can_compute_energy=can_compute,
-    )
+    return dataclasses.replace(window, can_compute_energy=can_compute)
 
 
 def _build_locf_series(
@@ -361,7 +348,7 @@ def _build_locf_series(
 
 
 def _build_consumed_maps(
-    diet_rows: list[dict[str, Any]],
+    diet_rows: list[DietDailySummaryRow],
     window: _EffectiveWindow,
 ) -> _ConsumedMaps:
     """把飲食 repo 的日加總列轉成「日期 → 總攝取」並算平均。
@@ -373,9 +360,8 @@ def _build_consumed_maps(
     """
     consumed_by_date: dict[date, float] = {}
     for row in diet_rows:
-        target_date = row["target_date"]
-        if window.effective_start <= target_date <= window.effective_end:
-            consumed_by_date[target_date] = float(row["total_calories"])
+        if window.effective_start <= row.target_date <= window.effective_end:
+            consumed_by_date[row.target_date] = row.total_calories
 
     recorded_values = list(consumed_by_date.values())
     avg_consumed = round(sum(recorded_values) / len(recorded_values), 2) if recorded_values else None
@@ -516,31 +502,31 @@ def _summarize_measured_span(
     )
 
 
-def _calibration_confidence(recorded_days: int, measured_span_days: int) -> Literal["high", "medium", "low"]:
+def _calibration_confidence(recorded_days: int, measured_span_days: int) -> InsightsCalibrationConfidence:
     """依 recorded 天數與覆蓋率判定校正可信度。"""
     if measured_span_days <= 0:
-        return "low"
+        return InsightsCalibrationConfidence.LOW
     coverage = recorded_days / measured_span_days
     if recorded_days >= 14 and coverage >= 0.8:
-        return "high"
+        return InsightsCalibrationConfidence.HIGH
     if recorded_days >= 7 and coverage >= 0.5:
-        return "medium"
-    return "low"
+        return InsightsCalibrationConfidence.MEDIUM
+    return InsightsCalibrationConfidence.LOW
 
 
 def _calibration_note_code(
-    confidence: Literal["high", "medium", "low"],
+    confidence: InsightsCalibrationConfidence,
     tdee_delta: float | None,
-) -> str:
-    if confidence == "low":
-        return "TDEE_CALIBRATION_LOW_CONFIDENCE"
+) -> InsightsTdeeCalibrationCode:
+    if confidence == InsightsCalibrationConfidence.LOW:
+        return InsightsTdeeCalibrationCode.LOW_CONFIDENCE
     if tdee_delta is None:
-        return "TDEE_CALIBRATION_UNAVAILABLE"
+        return InsightsTdeeCalibrationCode.UNAVAILABLE
     if tdee_delta > TDEE_CALIBRATION_DELTA_THRESHOLD:
-        return "TDEE_HIGHER_THAN_FORMULA"
+        return InsightsTdeeCalibrationCode.HIGHER_THAN_FORMULA
     if tdee_delta < -TDEE_CALIBRATION_DELTA_THRESHOLD:
-        return "TDEE_LOWER_THAN_FORMULA"
-    return "TDEE_ALIGNED_WITH_FORMULA"
+        return InsightsTdeeCalibrationCode.LOWER_THAN_FORMULA
+    return InsightsTdeeCalibrationCode.ALIGNED
 
 
 def _build_tdee_calibration(
@@ -597,7 +583,7 @@ def _build_meta(
     params: EnergyBalanceInsightsParams,
     window: _EffectiveWindow,
     consumed_maps: _ConsumedMaps,
-    goal_type: GoalType,
+    goal_type: BodyGoalType,
 ) -> InsightsMeta:
     """組裝區間說明與資料品質旗標。
 
@@ -761,14 +747,14 @@ def _summarize_reference(
 
 
 def _clamp_projected_toward_target(
-    goal_type: GoalType,
+    goal_type: BodyGoalType,
     target_weight_kg: float,
     projected_kg: float,
 ) -> float:
     """推估延伸點不得穿越目標體重（cut 不低於目標、bulk 不高於目標）。"""
-    if goal_type == GoalType.CUT:
+    if goal_type == BodyGoalType.CUT:
         return max(projected_kg, target_weight_kg)
-    if goal_type == GoalType.BULK:
+    if goal_type == BodyGoalType.BULK:
         return min(projected_kg, target_weight_kg)
     return projected_kg
 
@@ -791,9 +777,9 @@ def _goal_projection_end_date(
     return end_date
 
 
-def _build_goal_projection_extension(
+def _build_goal_projection_extension(  # noqa: PLR0913
     *,
-    goal_type: GoalType,
+    goal_type: BodyGoalType,
     target_weight_kg: float,
     goal_status: InsightsGoalStatus,
     rate_energy_kg_per_week: float | None,
@@ -842,9 +828,9 @@ def _build_goal_projection_extension(
                 projected_weight_kg=clamped,
             )
         )
-        if goal_type == GoalType.CUT and clamped <= target_weight_kg:
+        if goal_type == BodyGoalType.CUT and clamped <= target_weight_kg:
             break
-        if goal_type == GoalType.BULK and clamped >= target_weight_kg:
+        if goal_type == BodyGoalType.BULK and clamped >= target_weight_kg:
             break
         day += timedelta(days=1)
 
@@ -853,7 +839,7 @@ def _build_goal_projection_extension(
 
 def _build_goal_progress(
     *,
-    goal_type: GoalType,
+    goal_type: BodyGoalType,
     target_weight_kg: float,
     weight: InsightsWeightSummary,
     window: _EffectiveWindow,
@@ -868,10 +854,10 @@ def _build_goal_progress(
     goal_status = _goal_status(goal_type, target_weight_kg, weight.projected_weight_kg)
 
     progress_ratio: float | None = None
-    if goal_type == GoalType.CUT and weight.start_weight_kg > target_weight_kg:
+    if goal_type == BodyGoalType.CUT and weight.start_weight_kg > target_weight_kg:
         denom = weight.start_weight_kg - target_weight_kg
         progress_ratio = round((weight.start_weight_kg - weight.projected_weight_kg) / denom, 4)
-    elif goal_type == GoalType.BULK and weight.start_weight_kg < target_weight_kg:
+    elif goal_type == BodyGoalType.BULK and weight.start_weight_kg < target_weight_kg:
         denom = target_weight_kg - weight.start_weight_kg
         progress_ratio = round((weight.projected_weight_kg - weight.start_weight_kg) / denom, 4)
 
@@ -936,39 +922,39 @@ def _build_goal_progress(
     )
 
 
-def _remaining_kg(goal_type: GoalType, target_weight_kg: float, projected_weight_kg: float) -> float:
+def _remaining_kg(goal_type: BodyGoalType, target_weight_kg: float, projected_weight_kg: float) -> float:
     """離目標體重還差幾 kg（方向依 cut/bulk/maintain 定義）。"""
-    if goal_type == GoalType.CUT:
+    if goal_type == BodyGoalType.CUT:
         return round(projected_weight_kg - target_weight_kg, 2)
-    if goal_type == GoalType.BULK:
+    if goal_type == BodyGoalType.BULK:
         return round(target_weight_kg - projected_weight_kg, 2)
     return round(abs(projected_weight_kg - target_weight_kg), 2)
 
 
-def _goal_status(goal_type: GoalType, target_weight_kg: float, projected_weight_kg: float) -> InsightsGoalStatus:
+def _goal_status(goal_type: BodyGoalType, target_weight_kg: float, projected_weight_kg: float) -> InsightsGoalStatus:
     """是否已達目標體重（依推估終點體重判斷）。"""
-    if goal_type == GoalType.CUT and projected_weight_kg <= target_weight_kg:
+    if goal_type == BodyGoalType.CUT and projected_weight_kg <= target_weight_kg:
         return InsightsGoalStatus.REACHED
-    if goal_type == GoalType.BULK and projected_weight_kg >= target_weight_kg:
+    if goal_type == BodyGoalType.BULK and projected_weight_kg >= target_weight_kg:
         return InsightsGoalStatus.REACHED
-    if goal_type == GoalType.MAINTAIN and abs(projected_weight_kg - target_weight_kg) < 0.1:
+    if goal_type == BodyGoalType.MAINTAIN and abs(projected_weight_kg - target_weight_kg) < 0.1:
         return InsightsGoalStatus.REACHED
     return InsightsGoalStatus.IN_PROGRESS
 
 
 def _effective_rate_toward_goal_kg_per_week(  # noqa: PLR0911
-    goal_type: GoalType,
+    goal_type: BodyGoalType,
     *,
     projected_weight_kg: float,
     target_weight_kg: float,
     rate_kg_per_week: float,
 ) -> float | None:
     """週變化率是否朝向目標；是則回傳正值（kg/週，取絕對量供 ETA 除法）。"""
-    if goal_type == GoalType.CUT:
+    if goal_type == BodyGoalType.CUT:
         if rate_kg_per_week >= 0:
             return None
         return abs(rate_kg_per_week)
-    if goal_type == GoalType.BULK:
+    if goal_type == BodyGoalType.BULK:
         if rate_kg_per_week <= 0:
             return None
         return rate_kg_per_week
@@ -985,7 +971,7 @@ def _effective_rate_toward_goal_kg_per_week(  # noqa: PLR0911
 
 
 def _eta_weeks(  # noqa: PLR0913
-    goal_type: GoalType,
+    goal_type: BodyGoalType,
     remaining_kg: float,
     rate_kg_per_week: float | None,
     goal_status: InsightsGoalStatus,
@@ -1017,22 +1003,22 @@ def _eta_date(effective_end: date, eta_weeks: float | None) -> date | None:
     return effective_end + timedelta(days=int(eta_weeks * 7))
 
 
-def _verdict_for_goal(goal_type: GoalType, avg_balance: float) -> InsightsVerdict:
+def _verdict_for_goal(goal_type: BodyGoalType, avg_balance: float) -> InsightsVerdict:
     """依飲食目標與區間平均熱量差（adjusted 軌）判定 on_track / off_track / mixed。
 
     規則初版：cut 希望平均 balance<0；bulk 希望>0；maintain 希望接近 0。
     前端依 status + code 顯示文案。
     """
-    rules: dict[GoalType, list[tuple[bool, InsightsVerdictStatus, InsightsVerdictCode]]] = {
-        GoalType.CUT: [
+    rules: dict[BodyGoalType, list[tuple[bool, InsightsVerdictStatus, InsightsVerdictCode]]] = {
+        BodyGoalType.CUT: [
             (avg_balance < 0, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.CUT_DEFICIT_OK),
             (avg_balance > 50, InsightsVerdictStatus.OFF_TRACK, InsightsVerdictCode.CUT_SURPLUS),
         ],
-        GoalType.BULK: [
+        BodyGoalType.BULK: [
             (avg_balance > 0, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.BULK_SURPLUS_OK),
             (avg_balance < -50, InsightsVerdictStatus.OFF_TRACK, InsightsVerdictCode.BULK_DEFICIT),
         ],
-        GoalType.MAINTAIN: [
+        BodyGoalType.MAINTAIN: [
             (
                 abs(avg_balance) <= 100,
                 InsightsVerdictStatus.ON_TRACK,
@@ -1040,10 +1026,10 @@ def _verdict_for_goal(goal_type: GoalType, avg_balance: float) -> InsightsVerdic
             ),
         ],
     }
-    default_codes: dict[GoalType, InsightsVerdictCode] = {
-        GoalType.CUT: InsightsVerdictCode.CUT_NEAR_MAINTENANCE,
-        GoalType.BULK: InsightsVerdictCode.BULK_NEAR_MAINTENANCE,
-        GoalType.MAINTAIN: InsightsVerdictCode.MAINTAIN_DRIFT,
+    default_codes: dict[BodyGoalType, InsightsVerdictCode] = {
+        BodyGoalType.CUT: InsightsVerdictCode.CUT_NEAR_MAINTENANCE,
+        BodyGoalType.BULK: InsightsVerdictCode.BULK_NEAR_MAINTENANCE,
+        BodyGoalType.MAINTAIN: InsightsVerdictCode.MAINTAIN_DRIFT,
     }
     for matched, status, code in rules.get(goal_type, []):
         if matched:
@@ -1058,7 +1044,7 @@ def _apply_tdee_verdict_code(
     """在既有 goal verdict 上疊加 TDEE 校正 code（僅改 code、不動 status）。"""
     if verdict.status == InsightsVerdictStatus.INSUFFICIENT_DATA:
         return verdict
-    if tdee_calibration is None or tdee_calibration.confidence == "low":
+    if tdee_calibration is None or tdee_calibration.confidence == InsightsCalibrationConfidence.LOW:
         return verdict
     delta = tdee_calibration.tdee_delta_per_day
     if delta is None:
@@ -1080,7 +1066,7 @@ def _build_verdict(
     *,
     meta: InsightsMeta,
     energy: InsightsEnergySummary | None,
-    goal_type: GoalType,
+    goal_type: BodyGoalType,
     tdee_calibration: InsightsTdeeCalibration | None = None,
 ) -> InsightsVerdict:
     """組裝區間總評；資料不足時回傳 INSUFFICIENT_* code。

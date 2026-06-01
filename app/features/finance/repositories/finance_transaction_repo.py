@@ -1,0 +1,195 @@
+from datetime import datetime
+
+from sqlalchemy import asc, desc, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.features.finance.models import FinanceTransaction
+from app.shared.base_repository import BaseRepository
+from app.shared.types import PaginationResult
+from app.utils.date_utils import TPE_TZ
+
+
+class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
+    def __init__(self, db: AsyncSession) -> None:
+        super().__init__(model=FinanceTransaction, db=db)
+
+    async def list_by_user(  # noqa: PLR0913
+        self,
+        user_id: int,
+        account_id: int | None = None,
+        category_id: int | None = None,
+        transaction_type: str | None = None,
+        start_dt: datetime | None = None,
+        end_dt: datetime | None = None,
+        page: int = 1,
+        per_page: int = 20,
+    ) -> PaginationResult[FinanceTransaction]:
+        """分頁列出使用者交易，支援多條件篩選。"""
+        conditions = [
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.deleted_at.is_(None),
+        ]
+        if account_id is not None:
+            conditions.append(FinanceTransaction.account_id == account_id)
+        if category_id is not None:
+            conditions.append(FinanceTransaction.category_id == category_id)
+        if transaction_type is not None:
+            conditions.append(FinanceTransaction.transaction_type == transaction_type)
+        if start_dt is not None:
+            conditions.append(FinanceTransaction.transaction_at >= start_dt)
+        if end_dt is not None:
+            conditions.append(FinanceTransaction.transaction_at <= end_dt)
+
+        stmt = (
+            select(FinanceTransaction)
+            .where(*conditions)
+            .order_by(desc(FinanceTransaction.transaction_at), desc(FinanceTransaction.id))
+        )
+        return await self._paginate(stmt, page=page, per_page=per_page)
+
+    async def get_by_user_and_id(self, user_id: int, tx_id: int) -> FinanceTransaction | None:
+        """取得使用者特定交易（IDOR 防護）。"""
+        stmt = select(FinanceTransaction).where(
+            FinanceTransaction.id == tx_id,
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.deleted_at.is_(None),
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_recent_by_user(self, user_id: int, limit: int = 5) -> list[FinanceTransaction]:
+        """Dashboard 用：取得最近 N 筆交易。"""
+        stmt = (
+            select(FinanceTransaction)
+            .where(
+                FinanceTransaction.user_id == user_id,
+                FinanceTransaction.deleted_at.is_(None),
+            )
+            .order_by(desc(FinanceTransaction.transaction_at), desc(FinanceTransaction.id))
+            .limit(limit)
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().unique().all())
+
+    async def sum_by_type_and_period(
+        self,
+        user_id: int,
+        transaction_type: str,
+        start_dt: datetime,
+        end_dt: datetime,
+    ) -> float:
+        """統計指定期間、指定類型的交易金額總和（Dashboard / 報表用）。"""
+        stmt = select(func.coalesce(func.sum(FinanceTransaction.amount), 0)).where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.transaction_type == transaction_type,
+            FinanceTransaction.transaction_at >= start_dt,
+            FinanceTransaction.transaction_at <= end_dt,
+            FinanceTransaction.deleted_at.is_(None),
+        )
+        result = await self.db.execute(stmt)
+        return float(result.scalar() or 0)
+
+    async def sum_by_categories_grouped(
+        self,
+        user_id: int,
+        category_ids: list[int],
+        transaction_type: str,
+        start_dt: datetime,
+        end_dt: datetime,
+    ) -> dict[int, float]:
+        """預算摘要批次用：一次 GROUP BY 取得所有分類的支出加總，取代 N 次單筆查詢。"""
+        if not category_ids:
+            return {}
+        conditions = [
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.category_id.in_(category_ids),
+            FinanceTransaction.transaction_type == transaction_type,
+            FinanceTransaction.transaction_at >= start_dt,
+            FinanceTransaction.transaction_at <= end_dt,
+            FinanceTransaction.deleted_at.is_(None),
+        ]
+        stmt = (
+            select(
+                FinanceTransaction.category_id,
+                func.coalesce(func.sum(FinanceTransaction.amount), 0).label("total"),
+            )
+            .where(*conditions)
+            .group_by(FinanceTransaction.category_id)
+        )
+        result = await self.db.execute(stmt)
+        return {row.category_id: float(row.total) for row in result.all()}
+
+    async def sum_by_categories_and_period(
+        self,
+        user_id: int,
+        category_ids: list[int],
+        transaction_type: str,
+        start_dt: datetime,
+        end_dt: datetime,
+    ) -> float:
+        """預算摘要用：統計指定分類清單在期間內的支出/收入總額。"""
+        if not category_ids:
+            return 0.0
+        stmt = select(func.coalesce(func.sum(FinanceTransaction.amount), 0)).where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.category_id.in_(category_ids),
+            FinanceTransaction.transaction_type == transaction_type,
+            FinanceTransaction.transaction_at >= start_dt,
+            FinanceTransaction.transaction_at <= end_dt,
+            FinanceTransaction.deleted_at.is_(None),
+        )
+        result = await self.db.execute(stmt)
+        return float(result.scalar() or 0)
+
+    async def sum_by_category_breakdown(
+        self,
+        user_id: int,
+        transaction_type: str,
+        start_dt: datetime,
+        end_dt: datetime,
+    ) -> list[tuple[int | None, float]]:
+        """報表用：各分類金額明細，回傳 [(category_id, total_amount)] 清單。"""
+        stmt = (
+            select(
+                FinanceTransaction.category_id,
+                func.sum(FinanceTransaction.amount).label("total"),
+            )
+            .where(
+                FinanceTransaction.user_id == user_id,
+                FinanceTransaction.transaction_type == transaction_type,
+                FinanceTransaction.transaction_at >= start_dt,
+                FinanceTransaction.transaction_at <= end_dt,
+                FinanceTransaction.deleted_at.is_(None),
+            )
+            .group_by(FinanceTransaction.category_id)
+            .order_by(desc("total"))
+        )
+        result = await self.db.execute(stmt)
+        return [(row.category_id, float(row.total)) for row in result.all()]
+
+    async def monthly_trend(
+        self,
+        user_id: int,
+        transaction_type: str,
+        start_dt: datetime,
+        end_dt: datetime,
+    ) -> list[tuple[int, int, float]]:
+        """報表用：月趨勢，回傳 [(year, month, total_amount)] 清單（以台北時區曆月分組）。"""
+        # 先將 UTC timestamptz 轉為台北時區鐘面再 extract year/month，避免 UTC 月份邊界偏移
+        tpe_col = func.timezone(TPE_TZ.key, FinanceTransaction.transaction_at)
+        year_col = func.extract("year", tpe_col).label("yr")
+        month_col = func.extract("month", tpe_col).label("mo")
+        stmt = (
+            select(year_col, month_col, func.sum(FinanceTransaction.amount).label("total"))
+            .where(
+                FinanceTransaction.user_id == user_id,
+                FinanceTransaction.transaction_type == transaction_type,
+                FinanceTransaction.transaction_at >= start_dt,
+                FinanceTransaction.transaction_at <= end_dt,
+                FinanceTransaction.deleted_at.is_(None),
+            )
+            .group_by("yr", "mo")
+            .order_by(asc("yr"), asc("mo"))
+        )
+        result = await self.db.execute(stmt)
+        return [(int(row.yr), int(row.mo), float(row.total)) for row in result.all()]

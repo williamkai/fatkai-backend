@@ -1,8 +1,6 @@
-# app/api/v1/endpoints/exercise.py
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import CurrentUser, ExerciseServiceDep
-from app.api.dependencies.permissions import require_module
+from app.api.dependencies import CurrentUser, ExerciseServiceDep, require_module
 from app.api.v1.docs import exercise_doc
 from app.features.fitness.schemas.exercise_schema import (
     ExerciseCreate,

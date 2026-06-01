@@ -48,7 +48,7 @@ class User(Base, TimestampMixin):
         "UserModuleAccess", back_populates="user", cascade="all, delete-orphan", lazy="selectin"
     )
     metric_logs: Mapped[list[BodyMetricLog]] = relationship(
-        "BodyMetricLog", back_populates="user", cascade="all, delete-orphan"
+        "BodyMetricLog", back_populates="user", cascade="all, delete-orphan", lazy="selectin"
     )
     social_accounts: Mapped[list[UserSocialAccount]] = relationship(
         "UserSocialAccount", back_populates="user", cascade="all, delete-orphan", lazy="selectin"

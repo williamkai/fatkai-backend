@@ -1,7 +1,7 @@
-from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import Row, and_, desc, or_, select
+from sqlalchemy import and_, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql import ColumnElement
@@ -10,6 +10,26 @@ from app.features.fitness.models import Exercise, WorkoutSession, WorkoutSet
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
 from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
+
+
+@dataclass(frozen=True, slots=True)
+class WorkoutFilterMetadataRow:
+    title: str | None
+    exercise_id: int
+    exercise_name: str
+    exercise_part: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class WorkoutDashboardRow:
+    record_date: date
+    exercise_id: int
+    exercise_name: str
+    exercise_part: str | None
+    set_order: int
+    weight: float
+    reps: int
+    rpe: float | None
 
 
 class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
@@ -31,7 +51,9 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    async def get_filter_metadata(self, user_id: int, start_date: date, end_date: date) -> Sequence[Row]:
+    async def get_filter_metadata(
+        self, user_id: int, start_date: date, end_date: date
+    ) -> list[WorkoutFilterMetadataRow]:
         """取得指定期間內實際存在訓練紀錄的過濾器清單"""
         start_day = self._start_tpe_calendar_date()
 
@@ -52,7 +74,15 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
             .distinct()
         )
         result = await self.db.execute(stmt)
-        return result.fetchall()
+        return [
+            WorkoutFilterMetadataRow(
+                title=row.title,
+                exercise_id=row.exercise_id,
+                exercise_name=row.exercise_name,
+                exercise_part=row.exercise_part,
+            )
+            for row in result.fetchall()
+        ]
 
     async def search_user_sessions(  # noqa: PLR0913
         self,
@@ -91,7 +121,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         exercise_parts: list[str] | None = None,
         exercise_ids: list[int] | None = None,
         min_weight_thresholds: dict[int, float] | None = None,
-    ) -> Sequence[Row]:
+    ) -> list[WorkoutDashboardRow]:
         """獲取儀表板所需的扁平訓練細節資料 (純資料庫操作，無外部 Schema 依賴)"""
 
         start_day = self._start_tpe_calendar_date()
@@ -139,4 +169,16 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         stmt = stmt.order_by("exercise_part", "exercise_id", "record_date", WorkoutSet.set_order)
 
         result = await self.db.execute(stmt)
-        return result.fetchall()
+        return [
+            WorkoutDashboardRow(
+                record_date=row.record_date,
+                exercise_id=row.exercise_id,
+                exercise_name=row.exercise_name,
+                exercise_part=row.exercise_part,
+                set_order=row.set_order,
+                weight=row.weight,
+                reps=row.reps,
+                rpe=row.rpe,
+            )
+            for row in result.fetchall()
+        ]

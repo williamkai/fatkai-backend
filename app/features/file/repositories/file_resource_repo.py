@@ -1,4 +1,3 @@
-# app/repositories/file_resource_repo.py
 from typing import cast
 
 from sqlalchemy import delete, select, update

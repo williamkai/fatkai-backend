@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.api.dependencies.services import ResendEmailSender
+from app.api.dependencies import ResendEmailSender
 from app.core.config import settings
 from app.core.factory import create_app
 from app.database.base import Base
@@ -19,6 +19,11 @@ from app.shared.security import hash_password
 
 def _auth_headers(access_token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {access_token}"}
+
+
+def _dispose_engine() -> None:
+    """在切換 asyncio event loop 前同步清除連線池，避免 asyncpg 跨 loop 錯誤。"""
+    engine.sync_engine.dispose()
 
 
 async def _create_schema() -> None:
@@ -129,6 +134,30 @@ def _login(client: TestClient, *, username: str, password: str) -> str:
     return body["data"]["access_token"]
 
 
+def _login_full(client: TestClient, *, username: str, password: str) -> tuple[str, str]:
+    """回傳 (access_token, refresh_token)，用於需要換證的測試流程。"""
+    resp = client.post(
+        f"{settings.API_V1_STR}/auth/login",
+        json={"username": username, "password": password, "turnstile_token": "dummy"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["result"] is True
+    return body["data"]["access_token"], body["data"]["refresh_token"]
+
+
+def _refresh_access_token(client: TestClient, refresh_token: str) -> str:
+    """呼叫 refresh endpoint 換發新 access token，並清除 permission_reauth 旗標。"""
+    resp = client.post(
+        f"{settings.API_V1_STR}/auth/refresh",
+        json={"refresh_token": refresh_token},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["result"] is True
+    return body["data"]["access_token"]
+
+
 def _override_email_sender_if_needed(app) -> None:
     app.dependency_overrides[ResendEmailSender] = lambda: None
 
@@ -184,6 +213,7 @@ def test_user_endpoints_require_auth_http_flow() -> None:
         pytest.skip("testing MODE only")
 
     try:
+        _dispose_engine()
         user_id = asyncio.run(
             _seed_roles_admin_user_and_food_lib_module(
                 username="user_api_require_auth",
@@ -207,6 +237,7 @@ def test_user_endpoints_require_auth_http_flow() -> None:
             no_auth_apply_resp = client.post(f"{settings.API_V1_STR}/users/modules/FOOD_LIB/apply", json={})
             assert no_auth_apply_resp.status_code == 401
     finally:
+        _dispose_engine()
         asyncio.run(_drop_schema())
 
 
@@ -219,6 +250,7 @@ def test_user_profile_target_weight_kg_patch_and_get_me_http() -> None:
     password = "password123"
 
     try:
+        _dispose_engine()
         user_id = asyncio.run(
             _seed_roles_admin_user_and_food_lib_module(
                 username=username,
@@ -268,6 +300,7 @@ def test_user_profile_target_weight_kg_patch_and_get_me_http() -> None:
             me_after_clear = client.get(f"{settings.API_V1_STR}/users/me", headers=headers)
             assert me_after_clear.json()["data"]["profile"]["target_weight_kg"] is None
     finally:
+        _dispose_engine()
         asyncio.run(_drop_schema())
 
 
@@ -281,6 +314,7 @@ def test_user_apply_food_lib_and_admin_grant_flow_http() -> None:
 
     user_id: int | None = None
     try:
+        _dispose_engine()
         user_id = asyncio.run(
             _seed_roles_admin_user_and_food_lib_module(
                 username=username,
@@ -294,7 +328,7 @@ def test_user_apply_food_lib_and_admin_grant_flow_http() -> None:
         _override_email_sender_if_needed(app)
 
         with TestClient(app) as client:
-            user_token = _login(client, username=username, password=password)
+            user_token, user_refresh_token = _login_full(client, username=username, password=password)
             user_headers = _auth_headers(user_token)
 
             # 1) 未申請前應是 none
@@ -312,11 +346,14 @@ def test_user_apply_food_lib_and_admin_grant_flow_http() -> None:
             )
             admin_headers = _auth_headers(admin_token)
             _grant_food_lib_to_user(client, admin_headers=admin_headers, user_id=user_id)
-            # Clear admin cookies so user_headers bearer token takes precedence
+            # Grant 後 permission_reauth_flagged 被設定，需透過 refresh 換發新 token 才能清除旗標
             client.cookies.clear()
+            user_token = _refresh_access_token(client, user_refresh_token)
+            user_headers = _auth_headers(user_token)
             _assert_food_lib_current_status(client, headers=user_headers, expected_status="active")
 
             # 4) /users/me 的 active_modules 也應反映 active
             _assert_food_lib_in_me_active_modules(client, headers=user_headers)
     finally:
+        _dispose_engine()
         asyncio.run(_drop_schema())

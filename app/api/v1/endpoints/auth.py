@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Request, Response
-from loguru import logger
 
 from app.api.dependencies import (
+    AuthServiceDep,
     EmailVerificationServiceDep,
     GoogleOAuthServiceDep,
     LoginRateLimitDep,
@@ -9,16 +9,16 @@ from app.api.dependencies import (
     SocialLoginUseCaseDep,
     TurnstileServiceDep,
 )
-from app.api.dependencies.auth import CurrentUser
-from app.api.dependencies.services import AuthServiceDep
 from app.api.v1.docs import auth_doc
 from app.core.config import settings
 from app.core.exceptions.types import AuthenticationError, ExternalServiceError
 from app.core.setup.request_ip import get_client_ip
 from app.features.auth.schemas.auth_schema import (
+    AndroidGoogleLoginRequest,
     GoogleCallbackRequest,
     GoogleLoginUrlResponse,
     LoginRequest,
+    LogoutInput,
     RefreshTokenInput,
     ResendVerificationRequest,
     Token,
@@ -50,6 +50,12 @@ def _set_auth_cookies(response: Response, access_token: str, refresh_token: str)
     )
 
 
+def _get_bearer_token(request: Request) -> str | None:
+    """從 Authorization Header 取出 Bearer token（Android 用）"""
+    authorization = request.headers.get("Authorization", "")
+    return authorization[7:] if authorization.lower().startswith("bearer ") else None
+
+
 @router.post(
     "/login",
     response_model=ResponseSchema[Token],
@@ -65,6 +71,7 @@ async def login(
     service: AuthServiceDep,
     _: LoginRateLimitDep,
 ) -> ResponseSchema[Token]:
+    # Public Endpoint, no auth required
     await turnstile.verify(token=data.turnstile_token, remote_ip=get_client_ip(request))
     token_data = await service.login(data)
 
@@ -89,6 +96,7 @@ async def login(
 async def google_login(
     google_service: GoogleOAuthServiceDep,
 ) -> ResponseSchema[GoogleLoginUrlResponse]:
+    # Public Endpoint, no auth required
     if not settings.OAUTH.google.client_id:
         raise ExternalServiceError(message="Google OAuth 尚未設定")
 
@@ -113,8 +121,26 @@ async def google_callback(
     data: GoogleCallbackRequest,
     use_case: SocialLoginUseCaseDep,
 ) -> ResponseSchema[Token]:
+    # Public Endpoint, no auth required
     token_data = await use_case.execute(provider="google", code=data.code, state=data.state)
     _set_auth_cookies(response, token_data.access_token, token_data.refresh_token)
+    return ResponseSchema[Token](data=token_data)
+
+
+@router.post(
+    "/google/android",
+    response_model=ResponseSchema[Token],
+    summary=auth_doc.GOOGLE_ANDROID_SUMMARY,
+    description=auth_doc.GOOGLE_ANDROID_DESC,
+    responses=auth_doc.GOOGLE_ANDROID_RESPONSES,
+)
+async def google_android_login(
+    data: AndroidGoogleLoginRequest,
+    use_case: SocialLoginUseCaseDep,
+) -> ResponseSchema[Token]:
+    # Public Endpoint, no auth required
+    token_data = await use_case.execute_with_id_token(data.id_token)
+    # 安卓不使用 Cookie，僅回傳 JSON body
     return ResponseSchema[Token](data=token_data)
 
 
@@ -134,6 +160,7 @@ async def refresh_token(
     service: AuthServiceDep,
     data: RefreshTokenInput | None = None,
 ) -> ResponseSchema[Token]:
+    # Public Endpoint, no auth required
     # 優先從 Body 抓 (Android)，沒有的話再去 Cookie 抓 (Web)
     token_str = (data.refresh_token if data and data.refresh_token else None) or request.cookies.get("refresh_token")
 
@@ -152,24 +179,19 @@ async def refresh_token(
     "/logout",
     response_model=ResponseSchema[dict[str, str]],
     summary="使用者登出",
-    description="清除前端的 Access Token 與 Refresh Token Cookie，並將 token 的 JTI 加入黑名單使其立即失效",
+    description="清除前端的 Cookie，並將 JTI 加入黑名單使其立即失效。不需要有效 token，過期 token 仍會嘗試加入黑名單。",
 )
 async def logout(
     request: Request,
     response: Response,
     service: AuthServiceDep,
-    current_user: CurrentUser,
+    data: LogoutInput | None = None,
 ) -> ResponseSchema[dict[str, str]]:
-    refresh_token_str = request.cookies.get("refresh_token")
-    refresh_jti: str | None = None
-    if refresh_token_str:
-        try:
-            refresh_payload = service.token_service.decode_refresh_token(refresh_token_str)
-            refresh_jti = refresh_payload.get("jti")
-        except Exception as exc:
-            logger.debug(f"logout：refresh token 解碼失敗，略過 refresh JTI 黑名單: {exc}")
-
-    await service.logout(access_jti=current_user.jti, refresh_jti=refresh_jti)
+    # Public Endpoint, no auth required
+    access_token = request.cookies.get("access_token") or _get_bearer_token(request)
+    # Web 從 Cookie 讀；Android 從 body 讀（Cookie 不存在）
+    refresh_token = request.cookies.get("refresh_token") or (data.refresh_token if data else None)
+    await service.logout(access_token=access_token, refresh_token=refresh_token)
     response.delete_cookie("access_token", httponly=True, samesite="lax")
     response.delete_cookie("refresh_token", httponly=True, samesite="lax")
     return ResponseSchema[dict[str, str]](data={"message": "已成功登出並清除 Cookie"})
@@ -185,6 +207,7 @@ async def logout(
 async def verify_email(
     data: VerifyEmailRequest, service: EmailVerificationServiceDep
 ) -> ResponseSchema[dict[str, str]]:
+    # Public Endpoint, no auth required
     result = await service.verify_email(data.token)
     return ResponseSchema[dict[str, str]](data=result)
 
@@ -203,6 +226,7 @@ async def resend_verification(
     service: EmailVerificationServiceDep,
     _: ResendVerificationRateLimitDep,
 ) -> ResponseSchema[dict[str, str]]:
+    # Public Endpoint, no auth required
     await turnstile.verify(token=data.turnstile_token, remote_ip=get_client_ip(request))
     result = await service.resend_verification(data.email)
     return ResponseSchema[dict[str, str]](data=result)

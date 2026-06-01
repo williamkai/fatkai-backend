@@ -47,7 +47,7 @@ class UserModuleAccess(Base, TimestampMixin):
         comment="授權到期日 (NULL 表示永久有效)",
     )
 
-    user: Mapped[User] = relationship("User", back_populates="module_access")
+    user: Mapped[User] = relationship("User", back_populates="module_access", lazy="joined")
     module: Mapped[SystemModule] = relationship("SystemModule", back_populates="access_records", lazy="joined")
 
     @property

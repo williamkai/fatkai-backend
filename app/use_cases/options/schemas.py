@@ -1,0 +1,8 @@
+from app.features.finance.schemas import FinanceOptionsRead
+from app.shared.base_schema import AutoSchema
+
+
+class AppOptionsRead(AutoSchema):
+    """全站靜態選項彙總（各 feature 的 options 子集）"""
+
+    finance: FinanceOptionsRead

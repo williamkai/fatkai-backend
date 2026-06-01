@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.features.health.repositories import BodyMetricLogRepository
-from app.features.nutrition.repositories import DietLogRepository
+from app.features.nutrition.repositories import DietDailySummaryRow, DietLogRepository
 from app.features.user.repositories import UserRepository
 from app.use_cases.insights.get_energy_balance_insights import GetEnergyBalanceInsightsUseCase
 from app.use_cases.insights.schemas import EnergyBalanceInsightsParams
@@ -33,7 +33,15 @@ async def test_insights_given_seed_day_plan_will_compute_energy_with_small_delta
     body_logs = [_body_from_plan(p) for p in plans]
 
     diet_rows = [
-        {"target_date": p.record_date, "total_calories": p.planned_consumed_kcal}
+        DietDailySummaryRow(
+            target_date=p.record_date,
+            total_calories=p.planned_consumed_kcal,
+            total_protein=0.0,
+            total_fat=0.0,
+            total_carbohydrates=0.0,
+            total_sodium=0.0,
+            record_count=1,
+        )
         for p in plans
         if (p.record_date.toordinal() * 31) % 100 < 75
     ]

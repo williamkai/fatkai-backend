@@ -1,4 +1,3 @@
-# app/core/types.py
 from collections.abc import Sequence
 from dataclasses import dataclass
 

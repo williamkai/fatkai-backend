@@ -2,12 +2,11 @@
 """GetWorkoutDashboardUseCase 單元測試（Repository 以 AsyncMock，驗證分組與統計邏輯）。"""
 
 from datetime import date
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
-from app.features.fitness.repositories import WorkoutSessionRepository
+from app.features.fitness.repositories import WorkoutDashboardRow, WorkoutSessionRepository
 from app.features.fitness.schemas.workout_schema import WorkoutAggregationParams
 from app.features.fitness.use_cases.get_workout_dashboard import GetWorkoutDashboardUseCase
 
@@ -26,8 +25,8 @@ def _row(
     weight: float = 100.0,
     reps: int = 5,
     rpe: float | None = None,
-) -> SimpleNamespace:
-    return SimpleNamespace(
+) -> WorkoutDashboardRow:
+    return WorkoutDashboardRow(
         exercise_id=exercise_id,
         exercise_name=exercise_name,
         exercise_part=exercise_part,
