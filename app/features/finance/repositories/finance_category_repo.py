@@ -89,9 +89,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    async def get_by_ids_for_user(
-        self, user_id: int, category_ids: list[int]
-    ) -> dict[int, FinanceCategory]:
+    async def get_by_ids_for_user(self, user_id: int, category_ids: list[int]) -> dict[int, FinanceCategory]:
         """批次查詢指定分類（含系統分類），回傳 {id: FinanceCategory} map。"""
         if not category_ids:
             return {}

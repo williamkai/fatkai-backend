@@ -221,16 +221,12 @@ Authorization: Bearer <目前的 access_token>（若已登入可帶，否則省�
 GOOGLE_ANDROID_RESPONSES: dict[int | str, dict] = {
     401: {
         "description": "id_token 無效、audience 不符或 Email 未驗證",
-        "content": {
-            "application/json": {"example": {"code": "AUTH_FAILED", "message": "無效的 Google id_token"}}
-        },
+        "content": {"application/json": {"example": {"code": "AUTH_FAILED", "message": "無效的 Google id_token"}}},
     },
     503: {
         "description": "Google OAuth 尚未設定（缺少 client_id）",
         "content": {
-            "application/json": {
-                "example": {"code": "SYS_EXTERNAL_SERVICE_ERROR", "message": "Google OAuth 尚未設定"}
-            }
+            "application/json": {"example": {"code": "SYS_EXTERNAL_SERVICE_ERROR", "message": "Google OAuth 尚未設定"}}
         },
     },
 }

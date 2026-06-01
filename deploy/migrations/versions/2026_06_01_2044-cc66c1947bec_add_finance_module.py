@@ -1,8 +1,8 @@
-"""add_finance
+"""add_finance_module
 
-Revision ID: 117734f08550
+Revision ID: cc66c1947bec
 Revises: f215f73c9dd6
-Create Date: 2026-05-22 17:12:48.842547
+Create Date: 2026-06-01 20:44:10.189944
 
 """
 
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "117734f08550"
+revision: str = "cc66c1947bec"
 down_revision: str | Sequence[str] | None = "f215f73c9dd6"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -89,7 +89,7 @@ def upgrade() -> None:
             sa.String(length=20),
             server_default="monthly",
             nullable=False,
-            comment="預算週期類型 (monthly/custom)",
+            comment="預算週期類型 (monthly/yearly)",
         ),
         sa.Column(
             "billing_start_day",
@@ -165,51 +165,6 @@ def upgrade() -> None:
     op.create_index(op.f("ix_finance_categories_user_id"), "finance_categories", ["user_id"], unique=False)
     op.create_index("ix_finance_category_user_type", "finance_categories", ["user_id", "category_type"], unique=False)
     op.create_table(
-        "finance_goals",
-        sa.Column("id", sa.Integer(), autoincrement=True, nullable=False, comment="主鍵ID"),
-        sa.Column("user_id", sa.Integer(), nullable=False, comment="使用者ID"),
-        sa.Column("name", sa.String(length=100), nullable=False, comment="目標名稱"),
-        sa.Column("target_amount", sa.Numeric(precision=14, scale=2), nullable=False, comment="目標金額"),
-        sa.Column(
-            "current_amount",
-            sa.Numeric(precision=14, scale=2),
-            server_default="0",
-            nullable=False,
-            comment="目前進度快取（靠關聯交易累計）",
-        ),
-        sa.Column("target_date", sa.Date(), nullable=True, comment="目標日期"),
-        sa.Column(
-            "status",
-            sa.String(length=20),
-            server_default="active",
-            nullable=False,
-            comment="目標狀態 (active/completed/archived)",
-        ),
-        sa.Column("note", sa.Text(), nullable=True, comment="備註"),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.text("now()"),
-            nullable=False,
-            comment="建立時間 (UTC)",
-        ),
-        sa.Column(
-            "updated_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.text("now()"),
-            nullable=False,
-            comment="最後更新時間 (UTC)",
-        ),
-        sa.Column("client_uuid", sa.String(length=36), nullable=False, comment="客戶端UUID (App離線生成，同步冪等鍵)"),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-        comment="財務目標表",
-    )
-    op.create_index("ix_finance_goal_user_status", "finance_goals", ["user_id", "status"], unique=False)
-    op.create_index(op.f("ix_finance_goals_client_uuid"), "finance_goals", ["client_uuid"], unique=True)
-    op.create_index(op.f("ix_finance_goals_created_at"), "finance_goals", ["created_at"], unique=False)
-    op.create_index(op.f("ix_finance_goals_user_id"), "finance_goals", ["user_id"], unique=False)
-    op.create_table(
         "finance_budget_items",
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False, comment="主鍵ID"),
         sa.Column("budget_id", sa.Integer(), nullable=False, comment="預算ID"),
@@ -278,6 +233,59 @@ def upgrade() -> None:
         unique=False,
     )
     op.create_table(
+        "finance_goals",
+        sa.Column("id", sa.Integer(), autoincrement=True, nullable=False, comment="主鍵ID"),
+        sa.Column("user_id", sa.Integer(), nullable=False, comment="使用者ID"),
+        sa.Column("name", sa.String(length=100), nullable=False, comment="目標名稱"),
+        sa.Column("target_amount", sa.Numeric(precision=14, scale=2), nullable=False, comment="目標金額"),
+        sa.Column(
+            "current_amount",
+            sa.Numeric(precision=14, scale=2),
+            server_default="0",
+            nullable=False,
+            comment="目前進度快取（靠關聯交易累計，linked_account_id 設定時由帳戶餘額覆蓋）",
+        ),
+        sa.Column(
+            "linked_account_id",
+            sa.Integer(),
+            nullable=True,
+            comment="綁定帳戶ID（設定後目標進度 = 帳戶餘額，適合專屬儲蓄/投資帳戶）",
+        ),
+        sa.Column("target_date", sa.Date(), nullable=True, comment="目標日期"),
+        sa.Column(
+            "status",
+            sa.String(length=20),
+            server_default="active",
+            nullable=False,
+            comment="目標狀態 (active/completed/archived)",
+        ),
+        sa.Column("note", sa.Text(), nullable=True, comment="備註"),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+            comment="建立時間 (UTC)",
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+            comment="最後更新時間 (UTC)",
+        ),
+        sa.Column("client_uuid", sa.String(length=36), nullable=False, comment="客戶端UUID (App離線生成，同步冪等鍵)"),
+        sa.ForeignKeyConstraint(["linked_account_id"], ["finance_accounts.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        comment="財務目標表",
+    )
+    op.create_index("ix_finance_goal_user_status", "finance_goals", ["user_id", "status"], unique=False)
+    op.create_index(op.f("ix_finance_goals_client_uuid"), "finance_goals", ["client_uuid"], unique=True)
+    op.create_index(op.f("ix_finance_goals_created_at"), "finance_goals", ["created_at"], unique=False)
+    op.create_index(op.f("ix_finance_goals_linked_account_id"), "finance_goals", ["linked_account_id"], unique=False)
+    op.create_index(op.f("ix_finance_goals_user_id"), "finance_goals", ["user_id"], unique=False)
+    op.create_table(
         "finance_transactions",
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False, comment="主鍵ID"),
         sa.Column("user_id", sa.Integer(), nullable=False, comment="使用者ID"),
@@ -287,7 +295,7 @@ def upgrade() -> None:
             "transaction_type",
             sa.String(length=20),
             nullable=False,
-            comment="交易類型 (income/expense/transfer/adjustment)",
+            comment="交易類型 (income/expense/transfer/adjustment_add/adjustment_sub)",
         ),
         sa.Column("amount", sa.Numeric(precision=14, scale=2), nullable=False, comment="交易金額，永遠存正數"),
         sa.Column("transaction_at", sa.DateTime(timezone=True), nullable=False, comment="交易時間"),
@@ -331,6 +339,7 @@ def upgrade() -> None:
         "ix_finance_transaction_user_type", "finance_transactions", ["user_id", "transaction_type"], unique=False
     )
     op.create_index(op.f("ix_finance_transactions_account_id"), "finance_transactions", ["account_id"], unique=False)
+    op.create_index(op.f("ix_finance_transactions_category_id"), "finance_transactions", ["category_id"], unique=False)
     op.create_index(op.f("ix_finance_transactions_client_uuid"), "finance_transactions", ["client_uuid"], unique=True)
     op.create_index(op.f("ix_finance_transactions_created_at"), "finance_transactions", ["created_at"], unique=False)
     op.create_index(op.f("ix_finance_transactions_deleted_at"), "finance_transactions", ["deleted_at"], unique=False)
@@ -342,23 +351,46 @@ def upgrade() -> None:
         unique=False,
     )
     op.create_index(op.f("ix_finance_transactions_user_id"), "finance_transactions", ["user_id"], unique=False)
+    op.alter_column(
+        "system_modules",
+        "code",
+        existing_type=sa.VARCHAR(length=50),
+        comment="模組代碼 (EXERCISE_LIB, FOOD_LIB, BODY_METRIC, DIET_LOG, WORKOUT_LOG, FILES, NOTE, FINANCE)",
+        existing_comment="模組代碼 (EXERCISE_LIB, FOOD_LIB, BODY_METRIC, DIET_LOG, WORKOUT_LOG, FILES, NOTE)",
+        existing_nullable=False,
+    )
     # ### end Alembic commands ###
 
 
 def downgrade() -> None:
     """Downgrade schema."""
     # ### commands auto generated by Alembic - please adjust! ###
+    op.alter_column(
+        "system_modules",
+        "code",
+        existing_type=sa.VARCHAR(length=50),
+        comment="模組代碼 (EXERCISE_LIB, FOOD_LIB, BODY_METRIC, DIET_LOG, WORKOUT_LOG, FILES, NOTE)",
+        existing_comment="模組代碼 (EXERCISE_LIB, FOOD_LIB, BODY_METRIC, DIET_LOG, WORKOUT_LOG, FILES, NOTE, FINANCE)",
+        existing_nullable=False,
+    )
     op.drop_index(op.f("ix_finance_transactions_user_id"), table_name="finance_transactions")
     op.drop_index(op.f("ix_finance_transactions_transfer_account_id"), table_name="finance_transactions")
     op.drop_index(op.f("ix_finance_transactions_goal_id"), table_name="finance_transactions")
     op.drop_index(op.f("ix_finance_transactions_deleted_at"), table_name="finance_transactions")
     op.drop_index(op.f("ix_finance_transactions_created_at"), table_name="finance_transactions")
     op.drop_index(op.f("ix_finance_transactions_client_uuid"), table_name="finance_transactions")
+    op.drop_index(op.f("ix_finance_transactions_category_id"), table_name="finance_transactions")
     op.drop_index(op.f("ix_finance_transactions_account_id"), table_name="finance_transactions")
     op.drop_index("ix_finance_transaction_user_type", table_name="finance_transactions")
     op.drop_index("ix_finance_transaction_user_time", table_name="finance_transactions")
     op.drop_index("ix_finance_transaction_user_category", table_name="finance_transactions")
     op.drop_table("finance_transactions")
+    op.drop_index(op.f("ix_finance_goals_user_id"), table_name="finance_goals")
+    op.drop_index(op.f("ix_finance_goals_linked_account_id"), table_name="finance_goals")
+    op.drop_index(op.f("ix_finance_goals_created_at"), table_name="finance_goals")
+    op.drop_index(op.f("ix_finance_goals_client_uuid"), table_name="finance_goals")
+    op.drop_index("ix_finance_goal_user_status", table_name="finance_goals")
+    op.drop_table("finance_goals")
     op.drop_index(
         op.f("ix_finance_credit_card_settings_default_payment_account_id"), table_name="finance_credit_card_settings"
     )
@@ -368,11 +400,6 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_finance_budget_items_category_id"), table_name="finance_budget_items")
     op.drop_index(op.f("ix_finance_budget_items_budget_id"), table_name="finance_budget_items")
     op.drop_table("finance_budget_items")
-    op.drop_index(op.f("ix_finance_goals_user_id"), table_name="finance_goals")
-    op.drop_index(op.f("ix_finance_goals_created_at"), table_name="finance_goals")
-    op.drop_index(op.f("ix_finance_goals_client_uuid"), table_name="finance_goals")
-    op.drop_index("ix_finance_goal_user_status", table_name="finance_goals")
-    op.drop_table("finance_goals")
     op.drop_index("ix_finance_category_user_type", table_name="finance_categories")
     op.drop_index(op.f("ix_finance_categories_user_id"), table_name="finance_categories")
     op.drop_index(op.f("ix_finance_categories_parent_id"), table_name="finance_categories")

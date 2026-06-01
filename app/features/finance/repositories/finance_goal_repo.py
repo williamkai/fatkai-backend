@@ -60,9 +60,7 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
         result = await self.db.execute(stmt)
         return result.scalars().unique().all()
 
-    async def list_active_or_completed_linked_to_account(
-        self, user_id: int, account_id: int
-    ) -> Sequence[FinanceGoal]:
+    async def list_active_or_completed_linked_to_account(self, user_id: int, account_id: int) -> Sequence[FinanceGoal]:
         """取得連結到指定帳戶的所有進行中或已完成目標（雙向 status 同步用）。"""
         stmt = select(FinanceGoal).where(
             FinanceGoal.user_id == user_id,
