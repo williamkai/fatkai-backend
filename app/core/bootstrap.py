@@ -2,19 +2,18 @@ from typing import Any
 from uuid import uuid4
 
 from loguru import logger
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import exceptions as exc
 from app.core.config import settings
 from app.database.postgres import transactional
-from app.features.finance.repositories import FinanceCategoryRepository
-from app.features.user.repositories.system_module_repo import SystemModuleRepository
-from app.features.user.repositories.user_repo import UserRepository
-from app.features.user.repositories.user_role_repo import UserRoleRepository
+from app.models import FinanceCategory, SystemModule, User, UserRole
 from app.shared.constants import MODULE_CATALOG, FinanceCategoryType, ModuleCode, Permission, RoleName
 from app.shared.security import hash_password
 
-# 系統預設分類（冪等：重複啟動不重複建立）
+# 系統預設分類
 _I = FinanceCategoryType.INCOME
 _E = FinanceCategoryType.EXPENSE
 _SYSTEM_CATEGORIES: list[dict[str, Any]] = [
@@ -72,103 +71,101 @@ async def init_system_data(session: AsyncSession) -> None:
         raise exc.DatabaseError(message=f"系統初始化失敗，程序中斷: {str(e)}") from e
 
 
-async def _init_system_modules(session: AsyncSession) -> None:
-    repo = SystemModuleRepository(session)
-    for code in ModuleCode:
-        if await repo.get_by_code(code):
-            continue
-        meta = MODULE_CATALOG.get(code, {"name": code.value, "description": ""})
-        logger.info(f"   ↳ Buffering SystemModule: {code}")
-        await repo.create(
-            {
-                "code": code,
-                "name": meta["name"],
-                "description": meta["description"],
-                "is_active": True,
-            }
-        )
-
-
 async def _init_roles(session: AsyncSession) -> None:
-    repo = UserRoleRepository(session)
-    for role_data in INITIAL_ROLES:
-        if not await repo.get_by_name(role_data["name"]):
-            logger.info(f"   ↳ Buffering '{role_data['name']}' role...")
-            await repo.create(role_data)
+    """初始化系統角色（依賴 name 唯一約束）"""
+    logger.info("   ↳ Synchronizing System Roles...")
+    stmt = insert(UserRole).values(INITIAL_ROLES)
+    stmt = stmt.on_conflict_do_nothing(index_elements=["name"])
+    await session.execute(stmt)
+
+
+async def _init_system_modules(session: AsyncSession) -> None:
+    """初始化系統模組（依賴 code 唯一約束）"""
+    logger.info("   ↳ Synchronizing System Modules...")
+    modules_data = [
+        {
+            "code": code,
+            "name": MODULE_CATALOG.get(code, {}).get("name", code.value),
+            "description": MODULE_CATALOG.get(code, {}).get("description", ""),
+            "is_active": True,
+        }
+        for code in ModuleCode
+    ]
+    stmt = insert(SystemModule).values(modules_data)
+    stmt = stmt.on_conflict_do_nothing(index_elements=["code"])
+    await session.execute(stmt)
 
 
 async def _init_superuser(session: AsyncSession) -> None:
-    user_repo = UserRepository(session)
-    role_repo = UserRoleRepository(session)
+    """初始化超級管理員（依賴 email 唯一約束）"""
+    logger.info("   ↳ Synchronizing Superuser...")
 
-    admin_email = settings.PROJECT.init_admin.email
-    if await user_repo.get_by_email(admin_email):
-        return
+    # 確保先取得角色 ID
+    role_result = await session.execute(select(UserRole.id).where(UserRole.name == RoleName.ADMIN))
+    admin_role_id = role_result.scalar_one_or_none()
 
-    admin_role = await role_repo.get_by_name(RoleName.ADMIN)
-    if not admin_role:
+    if not admin_role_id:
         raise exc.RoleMissingError(message="無法建立超級管理員：找不到 'admin' 角色")
 
-    logger.info("   ↳ Buffering Superuser...")
-    await user_repo.create(
-        {
-            "username": settings.PROJECT.init_admin.username,
-            "email": admin_email,
-            "password_hash": hash_password(settings.PROJECT.init_admin.password),
-            "is_active": True,
-            "role_id": admin_role.id,
-        },
+    stmt = insert(User).values(
+        user_uuid=str(uuid4()),
+        username=settings.PROJECT.init_admin.username,
+        email=settings.PROJECT.init_admin.email,
+        password_hash=hash_password(settings.PROJECT.init_admin.password),
+        is_active=True,
+        role_id=admin_role_id,
     )
-
-
-async def _init_finance_categories(session: AsyncSession) -> None:
-    """初始化系統預設收支分類（冪等）。"""
-    repo = FinanceCategoryRepository(session)
-    for cat in _SYSTEM_CATEGORIES:
-        cat_type = cat["category_type"].value
-        if await repo.system_category_exists(name=cat["name"], category_type=cat_type):
-            continue
-        logger.info(f"   ↳ Buffering Finance Category: [{cat_type}] {cat['name']}")
-        await repo.create(
-            {
-                "user_id": None,
-                "category_type": cat_type,
-                "name": cat["name"],
-                "icon": cat.get("icon"),
-                "color": cat.get("color"),
-                "sort_order": cat.get("sort_order", 0),
-                "is_system": True,
-                "parent_id": None,
-                "client_uuid": str(uuid4()),
-            }
-        )
+    stmt = stmt.on_conflict_do_nothing(index_elements=["email"])
+    await session.execute(stmt)
 
 
 async def _init_test_user(session: AsyncSession) -> None:
-    """初始化測試使用者（僅限非生產環境）"""
+    """初始化測試使用者（僅限非生產環境，依賴 email 唯一約束）"""
     if settings.MODE != "testing":
         return
 
-    user_repo = UserRepository(session)
-    role_repo = UserRoleRepository(session)
-
+    logger.info("   ↳ Synchronizing Test User...")
     test_username = "ts666"
     test_email = "ts666@example.com"
 
-    if await user_repo.get_by_username(test_username):
-        return
+    role_result = await session.execute(select(UserRole.id).where(UserRole.name == RoleName.USER))
+    user_role_id = role_result.scalar_one_or_none()
 
-    user_role = await role_repo.get_by_name(RoleName.USER)
-    if not user_role:
+    if not user_role_id:
         raise exc.RoleMissingError(message="無法建立測試使用者：找不到 'user' 角色")
 
-    logger.info(f"   ↳ Buffering Test User: {test_username}")
-    await user_repo.create(
-        {
-            "username": test_username,
-            "email": test_email,
-            "password_hash": hash_password("123123"),
-            "is_active": True,
-            "role_id": user_role.id,
-        },
+    stmt = insert(User).values(
+        user_uuid=str(uuid4()),
+        username=test_username,
+        email=test_email,
+        password_hash=hash_password("123123"),
+        is_active=True,
+        role_id=user_role_id,
     )
+    stmt = stmt.on_conflict_do_nothing(index_elements=["email"])
+    await session.execute(stmt)
+
+
+async def _init_finance_categories(session: AsyncSession) -> None:
+    """初始化系統預設收支分類（依賴 uq_finance_category_user_parent_name 複合約束）"""
+    logger.info("   ↳ Synchronizing Finance Categories...")
+
+    categories_data = [
+        {
+            "user_id": None,
+            "category_type": cat["category_type"].value,
+            "name": cat["name"],
+            "icon": cat.get("icon"),
+            "color": cat.get("color"),
+            "sort_order": cat.get("sort_order", 0),
+            "is_system": True,
+            "parent_id": None,
+            "client_uuid": str(uuid4()),
+        }
+        for cat in _SYSTEM_CATEGORIES
+    ]
+
+    stmt = insert(FinanceCategory).values(categories_data)
+    # 明確指定 Model 中定義的 UniqueConstraint 名稱
+    stmt = stmt.on_conflict_do_nothing(constraint="uq_finance_category_user_parent_name")
+    await session.execute(stmt)

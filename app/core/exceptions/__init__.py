@@ -17,6 +17,7 @@ from .types import (
 )
 
 __all__ = [
+    "AppExceptionError",
     "AccessDeniedError",
     "AccountLockedError",
     "AuthenticationError",

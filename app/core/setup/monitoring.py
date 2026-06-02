@@ -35,10 +35,10 @@ def init_monitoring() -> None:
     )
 
     # --- 2. Sentry 初始化 ---
-    if settings.SENTRY.dsn and settings.MODE != "testing":
-        logger.info("📡 Initializing Sentry monitoring...")
+    if settings.SENTRY.dsn and settings.MODE == "production":
+        logger.info("📡 Initializing Sentry monitoring for Production...")
 
-        sample_rate = 1.0 if is_dev else 0.1
+        sample_rate = 0.1
 
         sentry_sdk.init(
             dsn=settings.SENTRY.dsn,
