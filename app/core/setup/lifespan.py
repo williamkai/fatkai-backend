@@ -10,7 +10,7 @@ from app.database import AsyncSessionLocal, close_databases, init_databases
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
     print_banner()
     logger.info("🚀 System starting up...")
 
