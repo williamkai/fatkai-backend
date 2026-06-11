@@ -15,7 +15,7 @@ class PostgresConfig(BaseModel):
     host: str
     port: int
     user: str
-    password: str
+    password: SecretStr
     db_name: str
 
     @computed_field
@@ -25,7 +25,7 @@ class PostgresConfig(BaseModel):
             PostgresDsn.build(
                 scheme="postgresql+asyncpg",
                 username=self.user,
-                password=self.password,
+                password=self.password.get_secret_value(),
                 host=self.host,
                 port=self.port,
                 path=self.db_name,
