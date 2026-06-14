@@ -87,6 +87,26 @@ services:
       timeout: 3s
       retries: 5
 
+  # =========================================================
+  # 💾 自動備份服務
+  # =========================================================
+  backup:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.backup
+    container_name: fatkai_api_backup
+    restart: always
+    env_file:
+      - ../../.env
+    volumes:
+      - ../../backup:/backup
+      - /home/william/secrets:/secrets:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - fastapi_net
+
 volumes:
   fatkai_api_pg_data:
   fatkai_api_redis_data:

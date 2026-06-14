@@ -1,6 +1,6 @@
 # Fatkai API
 
-> v0.6.0 · FastAPI + SQLAlchemy 2.0 Async + Feature-Oriented Architecture
+> v0.7.0 · FastAPI + SQLAlchemy 2.0 Async + Feature-Oriented Architecture
 
 **Fatkai** 是一個個人健康與財務管理後端服務，涵蓋飲食紀錄、體態追蹤、健身訓練、個人筆記、財務管理等模組，設計為同時支援 **Web（Cookie）** 與 **Android（JWT Bearer）** 客戶端。
 

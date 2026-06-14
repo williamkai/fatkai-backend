@@ -9,11 +9,27 @@ from sentry_sdk.integrations.loguru import LoguruIntegration
 from app.core.config import settings
 
 
-def init_monitoring() -> None:
+class InterceptHandler(logging.Handler):
     """
-    初始化系統監控與日誌設定
+    將標準庫 logging 的日誌強制轉發至 Loguru 的自訂處理器
     """
-    # --- 1. Loguru 日誌初始化 ---
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            level = logger.level(record.levelname).name
+        except ValueError:
+            level = record.levelno
+
+        frame, depth = sys._getframe(6), 6
+        while frame and frame.f_code.co_filename == logging.__file__:
+            frame = frame.f_back
+            depth += 1
+
+        logger.opt(depth=depth, exception=record.exc_info).log(level, record.getMessage())
+
+
+def _init_loguru(is_dev: bool) -> None:
+    """配置 Loguru 的輸出格式與除錯參數"""
     logger.remove()  # 清除預設 handler
 
     log_format = (
@@ -22,8 +38,6 @@ def init_monitoring() -> None:
         "<cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - "
         "<level>{message}</level>"
     )
-
-    is_dev = settings.MODE == "development"
 
     logger.add(
         sys.stdout,
@@ -34,25 +48,52 @@ def init_monitoring() -> None:
         diagnose=is_dev,
     )
 
-    # --- 2. Sentry 初始化 ---
-    if settings.SENTRY.dsn and settings.MODE != "testing":
-        logger.info("📡 Initializing Sentry monitoring...")
 
-        sample_rate = 1.0 if is_dev else 0.1
+def _intercept_standard_logging() -> None:
+    """接管並重導向 Python 標準庫與 Uvicorn 的日誌"""
+    logging.basicConfig(handlers=[InterceptHandler()], level=0, force=True)
 
-        sentry_sdk.init(
-            dsn=settings.SENTRY.dsn,
-            environment=settings.MODE,
-            integrations=[
-                FastApiIntegration(),
-                LoguruIntegration(
-                    level=logging.INFO,  # INFO (含)以上會成為附加在錯誤中的 Breadcrumbs 軌跡
-                    event_level=logging.ERROR,  # ERROR (含)以上才會成為獨立的 Issue 警報（扣除額度）
-                ),
-            ],
-            send_default_pii=False,
-            enable_logs=True,
-            traces_sample_rate=sample_rate,
-            profile_session_sample_rate=sample_rate,
-            profile_lifecycle="trace",
-        )
+    for logger_name in ("uvicorn", "uvicorn.access", "uvicorn.error"):
+        mod_logger = logging.getLogger(logger_name)
+        mod_logger.handlers = [InterceptHandler()]
+        mod_logger.propagate = False
+
+
+def _init_sentry(environment: str) -> None:
+    """初始化 Sentry APM 效能監控"""
+    logger.info("📡 Initializing Sentry monitoring for Production...")
+    sample_rate = 0.1
+
+    sentry_sdk.init(
+        dsn=settings.SENTRY.dsn,
+        environment=environment,
+        integrations=[
+            FastApiIntegration(),
+            LoguruIntegration(
+                level=logging.INFO,
+                event_level=logging.ERROR,
+            ),
+        ],
+        send_default_pii=False,
+        enable_logs=True,
+        traces_sample_rate=sample_rate,
+        profile_session_sample_rate=sample_rate,
+        profile_lifecycle="trace",
+    )
+
+
+def init_monitoring() -> None:
+    """
+    初始化系統監控與全域日誌設定（門面模式 / 總調度台）
+    """
+    is_dev = settings.MODE == "development"
+
+    # 1. 初始化日誌核心
+    _init_loguru(is_dev)
+
+    # 2. 強制攔截第三方套件日誌
+    _intercept_standard_logging()
+
+    # 3. 生產環境下啟用 Sentry
+    if settings.SENTRY.dsn and settings.MODE == "production":
+        _init_sentry(settings.MODE)

@@ -59,11 +59,13 @@ class TokenService:
             to_encode["role"] = role
             to_encode["modules"] = modules or []
 
-        return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.JWT.algorithm)
+        secret = settings.SECRET_KEY.get_secret_value()
+        return jwt.encode(to_encode, secret, algorithm=settings.JWT.algorithm)
 
     def _decode(self, token: str, expected_type: TokenType) -> dict:
         try:
-            payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT.algorithm])
+            secret = settings.SECRET_KEY.get_secret_value()
+            payload = jwt.decode(token, secret, algorithms=[settings.JWT.algorithm])
 
             if payload.get("type") != expected_type.value:
                 raise AuthenticationError(message="憑證類型錯誤")

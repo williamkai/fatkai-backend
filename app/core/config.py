@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import AnyHttpUrl, BaseModel, EmailStr, Field, PostgresDsn, computed_field, model_validator
+from pydantic import AnyHttpUrl, BaseModel, EmailStr, Field, PostgresDsn, SecretStr, computed_field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,7 +15,7 @@ class PostgresConfig(BaseModel):
     host: str
     port: int
     user: str
-    password: str
+    password: SecretStr
     db_name: str
 
     @computed_field
@@ -25,7 +25,7 @@ class PostgresConfig(BaseModel):
             PostgresDsn.build(
                 scheme="postgresql+asyncpg",
                 username=self.user,
-                password=self.password,
+                password=self.password.get_secret_value(),
                 host=self.host,
                 port=self.port,
                 path=self.db_name,
@@ -105,7 +105,7 @@ class Settings(BaseSettings):
     API_V1_STR: str = "/v1"
 
     # --- 必填（需在 .env 設定）---
-    SECRET_KEY: str = Field(..., min_length=32)
+    SECRET_KEY: SecretStr = Field(..., min_length=32)
     DATABASE: DatabaseConfig
     PROJECT: ProjectConfig
 

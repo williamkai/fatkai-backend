@@ -11,6 +11,8 @@ from app.core.exceptions import AuthenticationError, TokenExpiredError
 from app.features.auth.services import TokenService
 from app.shared.constants import TokenType
 
+_JWT_SECRET = settings.SECRET_KEY.get_secret_value()
+
 
 @pytest.mark.unit
 def test_create_access_token_given_modules_none_will_encode_empty_modules(
@@ -88,7 +90,7 @@ def test_decode_access_token_given_expired_token_will_raise_token_expired_error(
         "role": "user",
         "modules": [],
     }
-    raw = jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT.algorithm)
+    raw = jwt.encode(payload, _JWT_SECRET, algorithm=settings.JWT.algorithm)
     with pytest.raises(TokenExpiredError, match="憑證已過期"):
         svc.decode_access_token(raw)
 
@@ -103,7 +105,7 @@ def test_decode_refresh_token_given_expired_token_will_raise_token_expired_error
         "uid": 1,
         "type": TokenType.REFRESH.value,
     }
-    raw = jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT.algorithm)
+    raw = jwt.encode(payload, _JWT_SECRET, algorithm=settings.JWT.algorithm)
     with pytest.raises(TokenExpiredError, match="憑證已過期，請重新登入"):
         svc.decode_refresh_token(raw)
 
@@ -135,7 +137,7 @@ def test_decode_access_token_given_payload_without_sub_will_raise_authentication
         "role": "user",
         "modules": [],
     }
-    raw = jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT.algorithm)
+    raw = jwt.encode(payload, _JWT_SECRET, algorithm=settings.JWT.algorithm)
     with pytest.raises(AuthenticationError, match="缺少用戶標識"):
         svc.decode_access_token(raw)
 
@@ -149,7 +151,7 @@ def test_decode_refresh_token_given_payload_without_sub_will_raise_authenticatio
         "uid": 1,
         "type": TokenType.REFRESH.value,
     }
-    raw = jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT.algorithm)
+    raw = jwt.encode(payload, _JWT_SECRET, algorithm=settings.JWT.algorithm)
     with pytest.raises(AuthenticationError, match="缺少用戶標識"):
         svc.decode_refresh_token(raw)
 

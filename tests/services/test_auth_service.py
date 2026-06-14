@@ -164,7 +164,7 @@ async def test_get_current_user_given_blacklisted_jti_will_raise_token_expired_e
 
     from app.core.config import settings as _settings
 
-    payload = _jwt.decode(raw, _settings.SECRET_KEY, algorithms=[_settings.JWT.algorithm])
+    payload = _jwt.decode(raw, _settings.SECRET_KEY.get_secret_value(), algorithms=[_settings.JWT.algorithm])
     real_jti = payload["jti"]
 
     mock_redis.exists = AsyncMock(return_value=1)

@@ -64,7 +64,7 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
                 FinanceAccount.deleted_at.is_(None),
             )
             .options(noload(FinanceAccount.transactions), noload(FinanceAccount.transfer_transactions))
-            .with_for_update()
+            .with_for_update(of=FinanceAccount)
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()

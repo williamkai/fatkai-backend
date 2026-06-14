@@ -1,4 +1,3 @@
-# app/core/exceptions/handler.py
 from collections.abc import Sequence
 from typing import Any
 
@@ -28,9 +27,9 @@ def register_exception_handlers(app: FastAPI) -> None:
             return "參數"
         return str(loc[-1])
 
-    def _validation_error_response(errors: Sequence[Any], log_label: str) -> JSONResponse:
+    def _validation_error_response(request: Request, errors: Sequence[Any], log_label: str) -> JSONResponse:
         error_msg = "; ".join([f"{_format_validation_loc(e['loc'])}: {e['msg']}" for e in errors])
-        logger.warning(f"⚠️ {log_label}: {error_msg}")
+        logger.warning(f"⚠️ [{request.method} {request.url.path}] {log_label}: {error_msg}")
         return _make_res(
             422,
             "VALIDATION_ERROR",
@@ -38,24 +37,38 @@ def register_exception_handlers(app: FastAPI) -> None:
             jsonable_encoder(errors),
         )
 
-    @app.exception_handler(AppExceptionError)
-    async def app_exception_handler(request: Request, exc: AppExceptionError) -> JSONResponse:
-        # 根據狀態碼決定 Log 等級（RateLimitError 429 走 WARNING）
-        level = "ERROR" if exc.status_code >= 500 else "WARNING"
-        logger.log(level, f"[{exc.code}]: {exc.message}")
-        return _make_res(exc.status_code, exc.code, exc.message, exc.data)
+    # ==========================================
+    # 1. 定義所有 Handler 邏輯 (不使用裝飾器)
+    # ==========================================
 
-    @app.exception_handler(RequestValidationError)
-    async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-        return _validation_error_response(exc.errors(), "Validation Error")
-
-    @app.exception_handler(ValidationError)
-    async def pydantic_validation_exception_handler(request: Request, exc: ValidationError) -> JSONResponse:
-        return _validation_error_response(exc.errors(), "Pydantic Validation Error")
-
-    @app.exception_handler(Exception)
     async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-        logger.exception(f"☠️ Unhandled Exception: {exc}")
+        logger.exception(f"☠️ Unhandled Exception at [{request.method} {request.url.path}]: {exc}")
         msg = "系統發生未預期錯誤，請聯繫管理員"
         data = str(exc) if settings.MODE == "development" else None
         return _make_res(500, "INTERNAL_SERVER_ERROR", msg, data)
+
+    async def app_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        # 透過 isinstance 讓 Pylance 100% 辨識出子類別屬性，免用 cast
+        if isinstance(exc, AppExceptionError):
+            level = "ERROR" if exc.status_code >= 500 else "WARNING"
+            logger.log(level, f"[{request.method} {request.url.path}] [{exc.code}]: {exc.message}")
+            return _make_res(exc.status_code, exc.code, exc.message, exc.data)
+        return await global_exception_handler(request, exc)
+
+    async def validation_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        if isinstance(exc, RequestValidationError):
+            return _validation_error_response(request, exc.errors(), "Validation Error")
+        return await global_exception_handler(request, exc)
+
+    async def pydantic_validation_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        if isinstance(exc, ValidationError):
+            return _validation_error_response(request, exc.errors(), "Pydantic Validation Error")
+        return await global_exception_handler(request, exc)
+
+    # ==========================================
+    # 2. 顯式註冊 (此時型別完美契合，完全不需要 cast)
+    # ==========================================
+    app.add_exception_handler(AppExceptionError, app_exception_handler)
+    app.add_exception_handler(RequestValidationError, validation_exception_handler)
+    app.add_exception_handler(ValidationError, pydantic_validation_exception_handler)
+    app.add_exception_handler(Exception, global_exception_handler)
