@@ -1,29 +1,32 @@
 FROM debian:bookworm-slim
 
-# 安裝需要的工具
+# 加入 PostgreSQL 官方套件庫（才能安裝 pg18）
+RUN apt-get update && apt-get install -y curl gnupg && \
+    curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+    | gpg --dearmor -o /usr/share/keyrings/postgresql.gpg && \
+    echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] \
+    https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" \
+    > /etc/apt/sources.list.d/pgdg.list
+
+# 安裝 pg18 client + rclone + cron
 RUN apt-get update && apt-get install -y \
-    postgresql-client \
+    postgresql-client-18 \
     rclone \
     cron \
-    curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# 複製備份腳本
 COPY deploy/scripts/backup.sh /app/backup.sh
 RUN chmod +x /app/backup.sh
 
-# 建立備份目錄
 RUN mkdir -p /backup
 
-# 設定 cron 排程
 # UTC 18:00 = 台灣時間 02:00
 RUN echo "0 18 * * * root /app/backup.sh >> /var/log/backup.log 2>&1" \
     > /etc/cron.d/db-backup \
     && chmod 0644 /etc/cron.d/db-backup
 
-# 確保 log 檔存在
 RUN touch /var/log/backup.log
 
 CMD ["cron", "-f"]
