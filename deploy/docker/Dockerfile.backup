@@ -23,10 +23,11 @@ RUN chmod +x /app/backup.sh
 RUN mkdir -p /backup
 
 # UTC 18:00 = 台灣時間 02:00
-RUN echo "0 18 * * * root /app/backup.sh >> /var/log/backup.log 2>&1" \
+RUN echo "0 18 * * * root . /etc/environment; /app/backup.sh >> /var/log/backup.log 2>&1" \
     > /etc/cron.d/db-backup \
     && chmod 0644 /etc/cron.d/db-backup
 
 RUN touch /var/log/backup.log
 
-CMD ["cron", "-f"]
+# 啟動時把環境變數寫入 /etc/environment，讓 cron 可以讀到
+CMD ["/bin/bash", "-c", "printenv | grep -E 'DATABASE__|GDRIVE_' >> /etc/environment && cron -f"]
