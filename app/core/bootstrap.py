@@ -1,5 +1,5 @@
 from typing import Any
-from uuid import uuid4
+from uuid import NAMESPACE_DNS, uuid4, uuid5
 
 from loguru import logger
 from sqlalchemy import select
@@ -53,6 +53,11 @@ INITIAL_ROLES: list[dict[str, Any]] = [
         "is_default": True,
     },
 ]
+
+
+def _system_category_client_uuid(category_type: str, name: str) -> str:
+    """系統分類固定 client_uuid，避免每次 seed 產生新 UUID。"""
+    return str(uuid5(NAMESPACE_DNS, f"finance-system:{category_type}:{name}"))
 
 
 async def init_system_data(session: AsyncSession) -> None:
@@ -147,25 +152,40 @@ async def _init_test_user(session: AsyncSession) -> None:
 
 
 async def _init_finance_categories(session: AsyncSession) -> None:
-    """初始化系統預設收支分類（依賴 uq_finance_category_user_parent_name 複合約束）"""
+    """初始化系統預設收支分類（先查後插；PostgreSQL UNIQUE 對 NULL 不重複判定）。"""
     logger.info("   ↳ Synchronizing Finance Categories...")
 
-    categories_data = [
-        {
-            "user_id": None,
-            "category_type": cat["category_type"].value,
-            "name": cat["name"],
-            "icon": cat.get("icon"),
-            "color": cat.get("color"),
-            "sort_order": cat.get("sort_order", 0),
-            "is_system": True,
-            "parent_id": None,
-            "client_uuid": str(uuid4()),
-        }
-        for cat in _SYSTEM_CATEGORIES
-    ]
+    existing_result = await session.execute(
+        select(FinanceCategory.name, FinanceCategory.category_type).where(
+            FinanceCategory.is_system.is_(True),
+            FinanceCategory.user_id.is_(None),
+            FinanceCategory.parent_id.is_(None),
+        )
+    )
+    existing_keys = {(row.name, row.category_type) for row in existing_result.all()}
+
+    categories_data: list[dict[str, Any]] = []
+    for cat in _SYSTEM_CATEGORIES:
+        category_type = cat["category_type"].value
+        name = cat["name"]
+        if (name, category_type) in existing_keys:
+            continue
+        categories_data.append(
+            {
+                "user_id": None,
+                "category_type": category_type,
+                "name": name,
+                "icon": cat.get("icon"),
+                "color": cat.get("color"),
+                "sort_order": cat.get("sort_order", 0),
+                "is_system": True,
+                "parent_id": None,
+                "client_uuid": _system_category_client_uuid(category_type, name),
+            }
+        )
+
+    if not categories_data:
+        return
 
     stmt = insert(FinanceCategory).values(categories_data)
-    # 明確指定 Model 中定義的 UniqueConstraint 名稱
-    stmt = stmt.on_conflict_do_nothing(constraint="uq_finance_category_user_parent_name")
     await session.execute(stmt)
