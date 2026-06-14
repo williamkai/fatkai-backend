@@ -26,7 +26,6 @@ echo "☁️  上傳到 Google Drive..."
 rclone copy \
   "${BACKUP_DIR}/${FILENAME}" \
   "${RCLONE_DEST}" \
-  --drive-service-account-file=/secrets/gdrive-key.json \
   --verbose
 
 echo "✅ 上傳完成"
