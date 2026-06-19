@@ -4,7 +4,7 @@ from typing import Any
 from sqlalchemy import delete, desc, or_, select
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload, noload, selectinload
 
 from app.core.exceptions import NotFoundError
 from app.features.user.models import User, UserModuleAccess, UserProfile
@@ -12,9 +12,25 @@ from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
 
 
+def _user_scalar_options() -> tuple:
+    return (
+        noload(User.role),
+        noload(User.profile),
+        noload(User.module_access),
+        noload(User.metric_logs),
+        noload(User.social_accounts),
+    )
+
+
 class UserRepository(BaseRepository[User]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=User, db=db)
+
+    async def get_by_id(self, record_id: int) -> User | None:
+        """覆寫：僅需 scalar 欄位時不預載任何 relationship。"""
+        stmt = select(self.model).where(self.model.id == record_id).options(*_user_scalar_options())
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
 
     async def get_by_uuid(self, record_uuid: str) -> User:
         """覆寫 BaseRepository 版本，補上完整的 eager loading 避免 N+1 查詢。"""

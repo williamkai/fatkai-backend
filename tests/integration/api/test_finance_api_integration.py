@@ -1,0 +1,144 @@
+"""Finance API 整合測試：驗證 relationship loader 調整後 API 回應結構不變。"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.dependencies import ResendEmailSender
+from app.core.config import settings
+from app.core.factory import create_app
+from app.shared.constants import ModuleCode
+
+from .helpers import auth_headers, create_schema, drop_schema, login, seed_user_with_module
+
+_BASE = f"{settings.API_V1_STR}/finance"
+_MODULE = ModuleCode.FINANCE
+
+
+def _find_expense_category_id(client: TestClient, hdrs: dict[str, str]) -> int:
+    resp = client.get(f"{_BASE}/categories/", headers=hdrs, params={"category_type": "expense", "per_page": 100})
+    assert resp.status_code == 200
+    items = resp.json()["data"]["items"]
+    match = next((c for c in items if c["name"] == "餐飲"), None)
+    assert match is not None, "bootstrap 應提供「餐飲」系統分類"
+    return int(match["id"])
+
+
+@pytest.mark.integration
+def test_finance_loader_smoke_paths() -> None:  # noqa: PLR0915
+    """交易列表、預算詳情、連結目標、Dashboard 的 nested 欄位仍可正常回傳。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_loader_user",
+                email="finance_loader_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_loader_user", password="password123")
+            hdrs = auth_headers(token)
+
+            category_id = _find_expense_category_id(client, hdrs)
+
+            account_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={
+                    "name": "活儲",
+                    "account_type": "bank",
+                    "initial_balance": "10000.00",
+                },
+            )
+            assert account_resp.status_code == 200
+            account_id = account_resp.json()["data"]["id"]
+
+            tx_at = datetime(2026, 6, 19, 12, 0, 0, tzinfo=UTC).isoformat()
+            create_tx_resp = client.post(
+                f"{_BASE}/transactions/",
+                headers=hdrs,
+                json={
+                    "account_id": account_id,
+                    "category_id": category_id,
+                    "transaction_type": "expense",
+                    "amount": "350.00",
+                    "transaction_at": tx_at,
+                    "merchant": "測試商家",
+                },
+            )
+            assert create_tx_resp.status_code == 200
+            created_tx = create_tx_resp.json()["data"]
+            assert created_tx["account"]["name"] == "活儲"
+            assert created_tx["category"]["name"] == "餐飲"
+
+            list_tx_resp = client.get(f"{_BASE}/transactions/", headers=hdrs)
+            assert list_tx_resp.status_code == 200
+            tx_items = list_tx_resp.json()["data"]["items"]
+            assert len(tx_items) >= 1
+            first_tx = tx_items[0]
+            assert first_tx["account"]["name"] == "活儲"
+            assert first_tx["category"]["name"] == "餐飲"
+
+            budget_resp = client.post(
+                f"{_BASE}/budgets/",
+                headers=hdrs,
+                json={
+                    "name": "六月生活費",
+                    "items": [{"category_id": category_id, "limit_amount": "5000.00"}],
+                },
+            )
+            assert budget_resp.status_code == 200
+            budget_id = budget_resp.json()["data"]["id"]
+
+            budget_detail_resp = client.get(f"{_BASE}/budgets/{budget_id}", headers=hdrs)
+            assert budget_detail_resp.status_code == 200
+            budget_data = budget_detail_resp.json()["data"]
+            assert len(budget_data["items"]) == 1
+            assert budget_data["items"][0]["category"]["name"] == "餐飲"
+
+            goal_resp = client.post(
+                f"{_BASE}/goals/",
+                headers=hdrs,
+                json={
+                    "name": "旅遊基金",
+                    "target_amount": "5000.00",
+                    "linked_account_id": account_id,
+                },
+            )
+            assert goal_resp.status_code == 200
+
+            goals_list_resp = client.get(f"{_BASE}/goals/", headers=hdrs, params={"status": "active"})
+            assert goals_list_resp.status_code == 200
+            goals = goals_list_resp.json()["data"]["items"]
+            linked_goal = next(g for g in goals if g["name"] == "旅遊基金")
+            assert linked_goal["linked_account"] is not None
+            assert linked_goal["linked_account"]["name"] == "活儲"
+            assert float(linked_goal["current_amount"]) == pytest.approx(9650.0)
+
+            dashboard_resp = client.get(f"{_BASE}/dashboard/", headers=hdrs)
+            assert dashboard_resp.status_code == 200
+            dashboard = dashboard_resp.json()["data"]
+            assert isinstance(dashboard["recent_transactions"], list)
+            assert len(dashboard["recent_transactions"]) >= 1
+            assert dashboard["recent_transactions"][0]["account"]["name"] == "活儲"
+            assert isinstance(dashboard["active_budgets"], list)
+            assert len(dashboard["active_budgets"]) >= 1
+            assert dashboard["active_budgets"][0]["budget"]["items"][0]["category"]["name"] == "餐飲"
+            assert isinstance(dashboard["active_goals"], list)
+            assert any(g["name"] == "旅遊基金" for g in dashboard["active_goals"])
+    finally:
+        asyncio.run(drop_schema())

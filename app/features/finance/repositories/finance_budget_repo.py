@@ -3,10 +3,21 @@ from collections.abc import Sequence
 from sqlalchemy import delete as sa_delete
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload, noload, selectinload
 
 from app.features.finance.models import FinanceBudget, FinanceBudgetItem
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
+
+
+def _budget_read_options() -> tuple:
+    return (
+        noload(FinanceBudget.user),
+        selectinload(FinanceBudget.items).options(
+            joinedload(FinanceBudgetItem.category),
+            noload(FinanceBudgetItem.budget),
+        ),
+    )
 
 
 class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
@@ -19,7 +30,7 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
         is_active: bool | None = None,
     ) -> Sequence[FinanceBudget]:
         """列出使用者的預算，可依啟用狀態篩選。"""
-        stmt = select(FinanceBudget).where(FinanceBudget.user_id == user_id)
+        stmt = select(FinanceBudget).where(FinanceBudget.user_id == user_id).options(*_budget_read_options())
         if is_active is not None:
             stmt = stmt.where(FinanceBudget.is_active == is_active)
         stmt = stmt.order_by(FinanceBudget.created_at.desc())
@@ -35,7 +46,7 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
     ) -> PaginationResult[FinanceBudget]:
         """分頁列出使用者的預算，可依啟用狀態篩選。"""
 
-        stmt = select(FinanceBudget).where(FinanceBudget.user_id == user_id)
+        stmt = select(FinanceBudget).where(FinanceBudget.user_id == user_id).options(*_budget_read_options())
         if is_active is not None:
             stmt = stmt.where(FinanceBudget.is_active == is_active)
         stmt = stmt.order_by(FinanceBudget.created_at.desc())
@@ -43,9 +54,13 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
 
     async def get_by_user_and_id(self, user_id: int, budget_id: int) -> FinanceBudget | None:
         """取得使用者特定預算（含 items，IDOR 防護）。"""
-        stmt = select(FinanceBudget).where(
-            FinanceBudget.id == budget_id,
-            FinanceBudget.user_id == user_id,
+        stmt = (
+            select(FinanceBudget)
+            .where(
+                FinanceBudget.id == budget_id,
+                FinanceBudget.user_id == user_id,
+            )
+            .options(*_budget_read_options())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()

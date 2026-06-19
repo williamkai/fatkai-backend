@@ -2,11 +2,22 @@ from datetime import datetime
 
 from sqlalchemy import asc, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload, noload
 
 from app.features.finance.models import FinanceTransaction
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
 from app.utils.date_utils import TPE_TZ
+
+
+def _tx_read_options() -> tuple:
+    return (
+        joinedload(FinanceTransaction.account),
+        joinedload(FinanceTransaction.category),
+        joinedload(FinanceTransaction.transfer_account),
+        noload(FinanceTransaction.user),
+        noload(FinanceTransaction.goal),
+    )
 
 
 class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
@@ -43,16 +54,21 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         stmt = (
             select(FinanceTransaction)
             .where(*conditions)
+            .options(*_tx_read_options())
             .order_by(desc(FinanceTransaction.transaction_at), desc(FinanceTransaction.id))
         )
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def get_by_user_and_id(self, user_id: int, tx_id: int) -> FinanceTransaction | None:
         """取得使用者特定交易（IDOR 防護）。"""
-        stmt = select(FinanceTransaction).where(
-            FinanceTransaction.id == tx_id,
-            FinanceTransaction.user_id == user_id,
-            FinanceTransaction.deleted_at.is_(None),
+        stmt = (
+            select(FinanceTransaction)
+            .where(
+                FinanceTransaction.id == tx_id,
+                FinanceTransaction.user_id == user_id,
+                FinanceTransaction.deleted_at.is_(None),
+            )
+            .options(*_tx_read_options())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -65,6 +81,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
                 FinanceTransaction.user_id == user_id,
                 FinanceTransaction.deleted_at.is_(None),
             )
+            .options(*_tx_read_options())
             .order_by(desc(FinanceTransaction.transaction_at), desc(FinanceTransaction.id))
             .limit(limit)
         )

@@ -3,7 +3,7 @@ from datetime import date
 
 from sqlalchemy import and_, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import noload, selectinload
 from sqlalchemy.sql import ColumnElement
 
 from app.features.fitness.models import Exercise, WorkoutSession, WorkoutSet
@@ -45,7 +45,10 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         stmt = (
             select(self.model)
             .where(self.model.id == session_id, self.model.user_id == user_id)
-            .options(selectinload(self.model.sets).joinedload(WorkoutSet.exercise))
+            .options(
+                noload(self.model.user),
+                selectinload(self.model.sets).joinedload(WorkoutSet.exercise),
+            )
             .execution_options(populate_existing=True)
         )
         result = await self.db.execute(stmt)
@@ -98,7 +101,10 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         stmt = (
             select(self.model)
             .where(self.model.user_id == user_id)
-            .options(selectinload(self.model.sets).joinedload(WorkoutSet.exercise))
+            .options(
+                noload(self.model.user),
+                selectinload(self.model.sets).joinedload(WorkoutSet.exercise),
+            )
         )
         start_day = self._start_tpe_calendar_date()
         if start_date:

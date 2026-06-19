@@ -4,6 +4,7 @@ from typing import Any
 
 from sqlalchemy import Numeric, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import noload
 from sqlalchemy.sql import ColumnElement
 from sqlalchemy.sql.selectable import Select
 
@@ -11,6 +12,13 @@ from app.features.nutrition.models import DietLog
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
 from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
+
+
+def _diet_log_read_options() -> tuple:
+    return (
+        noload(DietLog.user),
+        noload(DietLog.food_item),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +37,22 @@ class DietDailySummaryRow:
 class DietLogRepository(BaseRepository[DietLog]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=DietLog, db=db)
+
+    async def get_by_id(self, record_id: int) -> DietLog | None:
+        """覆寫：DietLogRead 僅用 snapshot 欄位，不預載 user / food_item。"""
+        stmt = select(self.model).where(self.model.id == record_id).options(*_diet_log_read_options())
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_by_id_for_user(self, log_id: int, user_id: int) -> DietLog | None:
+        """取得使用者特定飲食紀錄（IDOR 防護）。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.id == log_id, self.model.user_id == user_id)
+            .options(*_diet_log_read_options())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
 
     def _record_tpe_calendar_date(self) -> ColumnElement:
         """飲食紀錄在台北時區的曆日（與 API target_date 語意一致）。"""
@@ -77,7 +101,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         """
         [搜尋] 支援日期範圍、餐別篩選與分頁
         """
-        stmt = select(self.model).where(self.model.user_id == user_id)
+        stmt = select(self.model).where(self.model.user_id == user_id).options(*_diet_log_read_options())
 
         record_day = self._record_tpe_calendar_date()
         if start_date:
@@ -118,6 +142,7 @@ class DietLogRepository(BaseRepository[DietLog]):
                 self.model.user_id == user_id,
                 self._record_tpe_calendar_date() == target_date,
             )
+            .options(*_diet_log_read_options())
             .order_by(self.model.record_at)
         )
         result = await self.db.execute(stmt)

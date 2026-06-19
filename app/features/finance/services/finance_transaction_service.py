@@ -64,8 +64,8 @@ class FinanceTransactionService:
             await self._adjust_goal(user_id, tx.goal_id, tx.amount)
 
         await self.session.commit()
-        await self.session.refresh(tx)
-        return TransactionRead.model_validate(tx)
+        created = await self._get_authorized_tx(user_id, tx.id)
+        return TransactionRead.model_validate(created)
 
     async def list_transactions(self, user_id: int, params: TransactionListParams) -> PageData[TransactionRead]:
         """分頁列出使用者交易，支援多條件篩選。"""
