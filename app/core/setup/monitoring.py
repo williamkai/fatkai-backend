@@ -7,6 +7,8 @@ from sentry_sdk.integrations.fastapi import FastApiIntegration
 from sentry_sdk.integrations.loguru import LoguruIntegration
 
 from app.core.config import settings
+from app.core.setup.sql_debug import register_sql_debug_listeners
+from app.database.postgres import engine
 
 
 class InterceptHandler(logging.Handler):
@@ -47,6 +49,11 @@ def _init_loguru(is_dev: bool) -> None:
         backtrace=is_dev,
         diagnose=is_dev,
     )
+
+
+def _init_sqlalchemy_engine_logging() -> None:
+    """方案 A：將 sqlalchemy.engine INFO 導入 Loguru，輸出每條 SQL 內容。"""
+    logging.getLogger("sqlalchemy.engine").setLevel(logging.INFO)
 
 
 def _intercept_standard_logging() -> None:
@@ -93,6 +100,12 @@ def init_monitoring() -> None:
 
     # 2. 強制攔截第三方套件日誌
     _intercept_standard_logging()
+
+    # 2.1 本地 SQL 除錯（DEBUG_SQL=true 且 development）
+    if is_dev and settings.DEBUG_SQL:
+        _init_sqlalchemy_engine_logging()
+        register_sql_debug_listeners(engine)
+        logger.info("🔍 DEBUG_SQL enabled: SQLAlchemy engine logging (方案 A)")
 
     # 3. 生產環境下啟用 Sentry
     if settings.SENTRY.dsn and settings.MODE == "production":
