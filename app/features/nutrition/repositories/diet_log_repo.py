@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import Numeric, desc, func, select
@@ -10,6 +11,7 @@ from sqlalchemy.sql.selectable import Select
 
 from app.features.nutrition.models import DietLog
 from app.shared.base_repository import BaseRepository
+from app.shared.numeric import decimal_round, to_decimal
 from app.shared.types import PaginationResult
 from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
 
@@ -26,11 +28,11 @@ class DietDailySummaryRow:
     """每日飲食聚合列（`get_daily_summary_rows` 的回傳型別）。"""
 
     target_date: date
-    total_calories: float
-    total_protein: float
-    total_fat: float
-    total_carbohydrates: float
-    total_sodium: float
+    total_calories: Decimal
+    total_protein: Decimal
+    total_fat: Decimal
+    total_carbohydrates: Decimal
+    total_sodium: Decimal
     record_count: int
 
 
@@ -163,11 +165,11 @@ class DietLogRepository(BaseRepository[DietLog]):
         return [
             DietDailySummaryRow(
                 target_date=row["target_date"],
-                total_calories=float(row["total_calories"]),
-                total_protein=float(row["total_protein"]),
-                total_fat=float(row["total_fat"]),
-                total_carbohydrates=float(row["total_carbohydrates"]),
-                total_sodium=float(row["total_sodium"]),
+                total_calories=decimal_round(to_decimal(row["total_calories"]), 1),
+                total_protein=decimal_round(to_decimal(row["total_protein"]), 2),
+                total_fat=decimal_round(to_decimal(row["total_fat"]), 2),
+                total_carbohydrates=decimal_round(to_decimal(row["total_carbohydrates"]), 2),
+                total_sodium=decimal_round(to_decimal(row["total_sodium"]), 0),
                 record_count=int(row["record_count"]),
             )
             for row in result.mappings().all()

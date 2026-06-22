@@ -1,6 +1,7 @@
 from calendar import monthrange
 from collections import defaultdict
-from datetime import UTC, date, datetime
+from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,7 +24,9 @@ from app.features.nutrition.schemas.diet_log_schema import (
     DietLogUpdate,
 )
 from app.shared.base_schema import PageData
+from app.shared.numeric import decimal_round, round_logged_nutrients, to_decimal
 from app.shared.security import TokenUser
+from app.utils.date_utils import now_utc
 
 
 class DietLogService:
@@ -48,24 +51,27 @@ class DietLogService:
 
         return food
 
-    def _calculate_nutrients(self, serving_count: float, food: FoodItem) -> dict[str, float]:
-        """[內部工具] 根據份數計算總營養素"""
-        return {
-            "logged_calories": food.calories * serving_count,
-            "logged_protein": food.protein * serving_count,
-            "logged_fat": food.fat * serving_count,
-            "logged_carbs": food.carbohydrates * serving_count,
-            "logged_sodium": (food.sodium or 0.0) * serving_count,
+    def _calculate_nutrients(self, serving_count: Decimal, food: FoodItem) -> dict[str, Decimal]:
+        """[內部工具] 根據份數計算總營養素（寫入前依欄位語意 round）"""
+        count = to_decimal(serving_count)
+        raw = {
+            "logged_calories": to_decimal(food.calories) * count,
+            "logged_protein": to_decimal(food.protein) * count,
+            "logged_fat": to_decimal(food.fat) * count,
+            "logged_carbs": to_decimal(food.carbohydrates) * count,
+            "logged_sodium": to_decimal(food.sodium or 0) * count,
         }
+        return round_logged_nutrients(raw)
 
     async def _prepare_log_data(self, user_id: int, obj_in: DietLogCreate) -> DietLog:
         """單筆建立邏輯，只 flush 不 commit，供批量操作共用"""
         target_food = await self._fork_food(food_id=obj_in.food_item_id, user_id=user_id)
 
         data = obj_in.model_dump()
+        data["serving_count"] = decimal_round(to_decimal(obj_in.serving_count), 3)
         data["user_id"] = user_id
         data["food_item_id"] = target_food.id
-        data["record_at"] = obj_in.record_at or datetime.now(UTC)
+        data["record_at"] = obj_in.record_at or now_utc()
         data["snapshot_food_name"] = target_food.name
         data["snapshot_brand"] = target_food.brand
         data["snapshot_unit"] = target_food.serving_unit
@@ -145,7 +151,8 @@ class DietLogService:
         update_data = obj_in.model_dump(exclude_unset=True)
 
         if "serving_count" in update_data and update_data["serving_count"] != log.serving_count:
-            new_count = update_data["serving_count"]
+            new_count = decimal_round(to_decimal(update_data["serving_count"]), 3)
+            update_data["serving_count"] = new_count
             # 避免存取 log.food_item 觸發 async lazy-load（可能造成 MissingGreenlet）。
             # 這裡改用 food_item_id 顯式查詢，缺失時回退到按 ratio 缩放既有快照數值。
             if log.food_item_id is not None:
@@ -153,16 +160,17 @@ class DietLogService:
                 nutrients = self._calculate_nutrients(new_count, food_item)
                 update_data.update(nutrients)
             elif log.serving_count:
-                ratio = new_count / log.serving_count
-                update_data.update(
+                ratio = new_count / to_decimal(log.serving_count)
+                scaled = round_logged_nutrients(
                     {
-                        "logged_calories": log.logged_calories * ratio,
-                        "logged_protein": log.logged_protein * ratio,
-                        "logged_fat": log.logged_fat * ratio,
-                        "logged_carbs": log.logged_carbs * ratio,
-                        "logged_sodium": log.logged_sodium * ratio,
+                        "logged_calories": to_decimal(log.logged_calories) * ratio,
+                        "logged_protein": to_decimal(log.logged_protein) * ratio,
+                        "logged_fat": to_decimal(log.logged_fat) * ratio,
+                        "logged_carbs": to_decimal(log.logged_carbs) * ratio,
+                        "logged_sodium": to_decimal(log.logged_sodium) * ratio,
                     }
                 )
+                update_data.update(scaled)
         updated = await self.diet_log_repo.update(log_id, update_data)
         await self.session.commit()
         return DietLogRead.model_validate(updated)
@@ -301,11 +309,11 @@ class DietLogService:
         daily = [
             DietLogAnalyticsDailyRow(
                 target_date=r.target_date,
-                total_calories=float(r.total_calories),
-                total_protein=float(r.total_protein),
-                total_fat=float(r.total_fat),
-                total_carbohydrates=float(r.total_carbohydrates),
-                total_sodium=float(r.total_sodium),
+                total_calories=r.total_calories,
+                total_protein=r.total_protein,
+                total_fat=r.total_fat,
+                total_carbohydrates=r.total_carbohydrates,
+                total_sodium=r.total_sodium,
             )
             for r in rows
         ]

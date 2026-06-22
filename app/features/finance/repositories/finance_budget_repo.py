@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from decimal import Decimal
 
 from sqlalchemy import delete as sa_delete
 from sqlalchemy import select
@@ -65,7 +66,7 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    async def create_item(self, budget_id: int, category_id: int, limit_amount: float) -> FinanceBudgetItem:
+    async def create_item(self, budget_id: int, category_id: int, limit_amount: Decimal) -> FinanceBudgetItem:
         """新增預算分類明細。"""
         item = FinanceBudgetItem(
             budget_id=budget_id,

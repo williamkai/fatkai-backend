@@ -1,5 +1,3 @@
-from datetime import UTC, datetime
-
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +12,7 @@ from app.features.fitness.schemas.exercise_schema import (
 )
 from app.shared.base_schema import PageData
 from app.shared.security import TokenUser
+from app.utils.date_utils import now_utc
 
 
 class ExerciseService:
@@ -112,7 +111,7 @@ class ExerciseService:
         has_deps = await self.exercise_repo.has_dependencies(exercise_id)
 
         if has_deps:
-            await self.exercise_repo.update(exercise_id, {"deleted_at": datetime.now(UTC)})
+            await self.exercise_repo.update(exercise_id, {"deleted_at": now_utc()})
         else:
             try:
                 await self.exercise_repo.delete(exercise_id)
@@ -121,7 +120,7 @@ class ExerciseService:
                 # FK violation → 退回 soft-delete，避免 500
                 if isinstance(db_err.__cause__, IntegrityError):
                     await self.session.rollback()
-                    await self.exercise_repo.update(exercise_id, {"deleted_at": datetime.now(UTC)})
+                    await self.exercise_repo.update(exercise_id, {"deleted_at": now_utc()})
                 else:
                     raise
 

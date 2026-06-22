@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin
@@ -31,18 +32,30 @@ class FoodItem(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(100), index=True, nullable=False, comment="食物名稱")
     brand: Mapped[str | None] = mapped_column(String(50), index=True, nullable=True, comment="品牌名稱")
     description: Mapped[str | None] = mapped_column(Text, nullable=True, comment="描述與備註")
-    serving_amount: Mapped[float] = mapped_column(Float, default=1.0, nullable=False, comment="每份數量")
+    serving_amount: Mapped[Decimal] = mapped_column(
+        Numeric(8, 3), default=Decimal("1.000"), server_default="1.000", nullable=False, comment="每份數量"
+    )
     serving_unit: Mapped[str] = mapped_column(String(20), default="g", nullable=False, comment="單位 (g, ml...)")
-    total_servings: Mapped[float] = mapped_column(Float, default=1.0, nullable=False, comment="包裝總份數")
-    calories: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="熱量 (kcal)")
-    protein: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="蛋白質 (g)")
-    fat: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="脂肪總量 (g)")
-    saturated_fat: Mapped[float | None] = mapped_column(Float, nullable=True, comment="飽和脂肪 (g)")
-    trans_fat: Mapped[float | None] = mapped_column(Float, nullable=True, comment="反式脂肪 (g)")
-    carbohydrates: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="碳水總量 (g)")
-    sugar: Mapped[float | None] = mapped_column(Float, nullable=True, comment="糖 (g)")
-    fiber: Mapped[float | None] = mapped_column(Float, nullable=True, comment="膳食纖維 (g)")
-    sodium: Mapped[float | None] = mapped_column(Float, nullable=True, comment="鈉 (mg)")
+    total_servings: Mapped[Decimal] = mapped_column(
+        Numeric(8, 3), default=Decimal("1.000"), server_default="1.000", nullable=False, comment="包裝總份數"
+    )
+    calories: Mapped[Decimal] = mapped_column(
+        Numeric(10, 1), default=Decimal("0.0"), server_default="0.0", nullable=False, comment="熱量 (kcal)"
+    )
+    protein: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), default=Decimal("0.00"), server_default="0.00", nullable=False, comment="蛋白質 (g)"
+    )
+    fat: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), default=Decimal("0.00"), server_default="0.00", nullable=False, comment="脂肪總量 (g)"
+    )
+    saturated_fat: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True, comment="飽和脂肪 (g)")
+    trans_fat: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True, comment="反式脂肪 (g)")
+    carbohydrates: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), default=Decimal("0.00"), server_default="0.00", nullable=False, comment="碳水總量 (g)"
+    )
+    sugar: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True, comment="糖 (g)")
+    fiber: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True, comment="膳食纖維 (g)")
+    sodium: Mapped[Decimal | None] = mapped_column(Numeric(10, 0), nullable=True, comment="鈉 (mg)")
     is_public: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, comment="是否公開")
     creator_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"),

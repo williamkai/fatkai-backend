@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 from loguru import logger
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +11,7 @@ from app.features.auth.services.token_service import TokenService
 from app.features.user.models import User
 from app.features.user.repositories import UserRepository
 from app.shared.security import TokenUser, verify_password
+from app.utils.date_utils import now_utc
 
 # Redis key
 _BLACKLIST_PREFIX = "token_blacklist:"
@@ -116,7 +115,7 @@ class AuthService:
 
         # 舊 refresh JTI 加入黑名單，防止同一張 refresh token 被重複使用
         # TTL 用 JWT exp 計算剩餘秒數，避免黑名單存太久浪費 Redis
-        remaining_ttl = max(int(exp - datetime.now(UTC).timestamp()), 0)
+        remaining_ttl = max(int(exp - now_utc().timestamp()), 0)
         if remaining_ttl > 0:
             await self.redis.setex(f"{_BLACKLIST_PREFIX}{refresh_jti}", remaining_ttl, "1")
 

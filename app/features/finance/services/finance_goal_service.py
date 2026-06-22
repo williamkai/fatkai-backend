@@ -8,6 +8,7 @@ from app.features.finance.repositories import FinanceAccountRepository, FinanceG
 from app.features.finance.schemas.goal_schema import GoalCreate, GoalRead, GoalUpdate
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceGoalStatus
+from app.shared.numeric import decimal_round, to_decimal
 
 
 class FinanceGoalService:
@@ -75,13 +76,14 @@ class FinanceGoalService:
         await self.session.commit()
         return True
 
-    async def update_goal_progress(self, user_id: int, goal_id: int, current_amount: float) -> GoalRead:
+    async def update_goal_progress(self, user_id: int, goal_id: int, current_amount: Decimal) -> GoalRead:
         """手動設定目標進度（僅限無綁定帳戶的虛擬目標，不影響帳戶餘額）。"""
         goal = await self._get_authorized_goal(user_id, goal_id)
         if goal.linked_account_id is not None:
             raise BusinessError(message="已綁定帳戶的目標進度由帳戶餘額自動決定，無需手動更新")
-        update_data: dict[str, Decimal | str] = {"current_amount": Decimal(str(round(current_amount, 2)))}
-        if current_amount >= float(goal.target_amount) and goal.status == FinanceGoalStatus.ACTIVE.value:
+        rounded = decimal_round(to_decimal(current_amount), 2)
+        update_data: dict[str, Decimal | str] = {"current_amount": rounded}
+        if rounded >= goal.target_amount and goal.status == FinanceGoalStatus.ACTIVE.value:
             update_data["status"] = FinanceGoalStatus.COMPLETED.value
         await self.goal_repo.update(goal.id, update_data)
         await self.session.commit()

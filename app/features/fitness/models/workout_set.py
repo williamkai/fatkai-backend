@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Float, ForeignKey, Integer
+from sqlalchemy import ForeignKey, Integer, Numeric
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, SyncUUIDMixin, TimestampMixin
@@ -29,9 +30,11 @@ class WorkoutSet(Base, TimestampMixin, SyncUUIDMixin):
         comment="動作ID",
     )
     set_order: Mapped[int] = mapped_column(Integer, default=1, nullable=False, comment="排序順序")
-    weight: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="重量 (kg)")
+    weight: Mapped[Decimal] = mapped_column(
+        Numeric(8, 2), default=Decimal("0.00"), server_default="0.00", nullable=False, comment="重量 (kg)"
+    )
     reps: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="次數")
-    rpe: Mapped[float | None] = mapped_column(Float, nullable=True, comment="自覺強度 (RPE 1-10)")
+    rpe: Mapped[Decimal | None] = mapped_column(Numeric(3, 1), nullable=True, comment="自覺強度 (RPE 1-10)")
     rest_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True, comment="休息秒數")
 
     session: Mapped[WorkoutSession] = relationship("WorkoutSession", back_populates="sets")

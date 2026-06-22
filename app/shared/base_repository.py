@@ -1,5 +1,4 @@
 from collections.abc import Sequence
-from datetime import UTC, datetime
 from math import ceil
 from typing import Any, cast
 
@@ -11,6 +10,7 @@ from app.core import exceptions as exc
 from app.database.base import Base, SoftDeleteMixin
 from app.database.postgres import save_to_db
 from app.shared.types import PaginationResult
+from app.utils.date_utils import now_utc
 
 
 class BaseRepository[ModelType: Base]:
@@ -101,7 +101,7 @@ class BaseRepository[ModelType: Base]:
         stmt = (
             update(self.model)
             .where(self.model.id == record_id)
-            .values(deleted_at=datetime.now(UTC))
+            .values(deleted_at=now_utc())
             .execution_options(synchronize_session="fetch")
         )
         result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]

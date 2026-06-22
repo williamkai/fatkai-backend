@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
-from typing import TYPE_CHECKING
+from datetime import date
+from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,12 +14,12 @@ from app.features.health.schemas.body_metric_schema import (
     BodyMetricSearchParams,
     BodyMetricUpdate,
 )
+from app.features.user.models import User
 from app.shared.base_schema import PageData
 from app.shared.constants import ACTIVITY_MULTIPLIERS, ActivityLevel
+from app.shared.numeric import decimal_round, to_decimal
 from app.shared.security import TokenUser
-
-if TYPE_CHECKING:
-    from app.features.user.models import User
+from app.utils.date_utils import today_tpe
 
 
 class BodyMetricService:
@@ -27,76 +27,8 @@ class BodyMetricService:
         self.session = session
         self.body_metric_repo = body_metric_repo
 
-    def _calculate_age(self, birthday: date) -> int:
-        """計算精準年齡"""
-        today = datetime.now(UTC).date()
-        return today.year - birthday.year - ((today.month, today.day) < (birthday.month, birthday.day))
-
-    def _calculate_tdee(
-        self, weight: float, height: float, age: int, gender: str, activity_level: str
-    ) -> tuple[float, float]:
-        """
-        使用 Mifflin-St Jeor 公式計算 BMR 與 TDEE
-        回傳: (BMR, TDEE)
-        """
-        if gender.upper() == "M":
-            bmr = (10 * weight) + (6.25 * height) - (5 * age) + 5
-        else:
-            bmr = (10 * weight) + (6.25 * height) - (5 * age) - 161
-
-        # 從集中管理的常數取得乘數，fallback 到久坐
-        try:
-            multiplier = ACTIVITY_MULTIPLIERS[ActivityLevel(activity_level)]
-        except ValueError:
-            multiplier = ACTIVITY_MULTIPLIERS[ActivityLevel.SEDENTARY]
-
-        return round(bmr, 2), round(bmr * multiplier, 2)
-
-    async def _process_metric_data(self, user: User, data: dict, target_date: date) -> dict:
-        """[內部共用] 處理數據繼承與 BMR/TDEE 計算，並快照使用者的目標設定"""
-        if data.get("height") is None or data.get("activity_level") is None:
-            latest_log = await self.body_metric_repo.get_latest_log(user.id, before_date=target_date)
-            if latest_log:
-                data["height"] = data.get("height") or latest_log.height
-                data["activity_level"] = data.get("activity_level") or latest_log.activity_level
-
-        profile = user.profile
-        # 快照飲食目標設定（不論 BMR 是否可算都要存）
-        data["goal_type"] = profile.goal_type if profile else "maintain"
-        data["calorie_offset"] = profile.calorie_offset if profile else 0
-
-        if not profile or not profile.gender or not profile.birthday:
-            data["bmr"] = None
-            data["tdee"] = None
-            data["target_calories"] = None
-            return data
-
-        height = data.get("height")
-        activity_level = data.get("activity_level")
-
-        if height and activity_level:
-            weight = data.get("weight")
-            if weight is None:
-                data["bmr"] = None
-                data["tdee"] = None
-                data["target_calories"] = None
-                return data
-            age = self._calculate_age(profile.birthday)
-            bmr, tdee = self._calculate_tdee(
-                weight=weight, height=height, age=age, gender=profile.gender, activity_level=activity_level
-            )
-            data["bmr"] = bmr
-            data["tdee"] = tdee
-            data["target_calories"] = round(max(tdee + data["calorie_offset"], bmr), 2)
-        else:
-            data["bmr"] = None
-            data["tdee"] = None
-            data["target_calories"] = None
-
-        return data
-
     async def create_log(self, user: User, obj_in: BodyMetricCreate) -> BodyMetricRead:
-        target_date = obj_in.record_date or datetime.now(UTC).date()
+        target_date = obj_in.record_date or today_tpe()
 
         if await self.body_metric_repo.get_by_date(user.id, target_date):
             raise ConflictError(message="該日期已存在身體數據紀錄，請使用更新功能。")
@@ -170,3 +102,89 @@ class BodyMetricService:
         await self.body_metric_repo.delete(log_id)
         await self.session.commit()
         return True
+
+    def _calculate_age(self, birthday: date) -> int:
+        """計算精準年齡"""
+        today = today_tpe()
+        return today.year - birthday.year - ((today.month, today.day) < (birthday.month, birthday.day))
+
+    def _calculate_tdee(
+        self, weight: Decimal, height: Decimal, age: int, gender: str, activity_level: str
+    ) -> tuple[Decimal, Decimal]:
+        """
+        使用 Mifflin-St Jeor 公式計算 BMR 與 TDEE
+        回傳: (BMR, TDEE)
+        """
+        w = to_decimal(weight)
+        h = to_decimal(height)
+        age_d = Decimal(age)
+        bmr = (
+            Decimal(10) * w + Decimal("6.25") * h - Decimal(5) * age_d + Decimal(5)
+            if gender.upper() == "M"
+            else Decimal(10) * w + Decimal("6.25") * h - Decimal(5) * age_d - Decimal(161)
+        )
+
+        try:
+            multiplier = ACTIVITY_MULTIPLIERS[ActivityLevel(activity_level)]
+        except ValueError:
+            multiplier = ACTIVITY_MULTIPLIERS[ActivityLevel.SEDENTARY]
+
+        bmr_rounded = decimal_round(bmr, 2)
+        return bmr_rounded, decimal_round(bmr_rounded * Decimal(str(multiplier)), 2)
+
+    def _normalize_metric_fields(self, data: dict) -> None:
+        """寫入前正規化測量值小數位（對齊 body_metric_logs Numeric）。"""
+        if data.get("weight") is not None:
+            data["weight"] = decimal_round(to_decimal(data["weight"]), 2)
+        if data.get("height") is not None:
+            data["height"] = decimal_round(to_decimal(data["height"]), 2)
+        if data.get("body_fat") is not None:
+            data["body_fat"] = decimal_round(to_decimal(data["body_fat"]), 2)
+
+    async def _process_metric_data(self, user: User, data: dict, target_date: date) -> dict:
+        """[內部共用] 處理數據繼承與 BMR/TDEE 計算，並快照使用者的目標設定"""
+        self._normalize_metric_fields(data)
+        if data.get("height") is None or data.get("activity_level") is None:
+            latest_log = await self.body_metric_repo.get_latest_log(user.id, before_date=target_date)
+            if latest_log:
+                data["height"] = data.get("height") or latest_log.height
+                data["activity_level"] = data.get("activity_level") or latest_log.activity_level
+
+        profile = user.profile
+        data["goal_type"] = profile.goal_type if profile else "maintain"
+        data["calorie_offset"] = profile.calorie_offset if profile else 0
+
+        if not profile or not profile.gender or not profile.birthday:
+            data["bmr"] = None
+            data["tdee"] = None
+            data["target_calories"] = None
+            return data
+
+        height = data.get("height")
+        activity_level = data.get("activity_level")
+
+        if height and activity_level:
+            weight = data.get("weight")
+            if weight is None:
+                data["bmr"] = None
+                data["tdee"] = None
+                data["target_calories"] = None
+                return data
+            age = self._calculate_age(profile.birthday)
+            bmr, tdee = self._calculate_tdee(
+                weight=to_decimal(weight),
+                height=to_decimal(height),
+                age=age,
+                gender=profile.gender,
+                activity_level=activity_level,
+            )
+            data["bmr"] = bmr
+            data["tdee"] = tdee
+            offset = Decimal(data["calorie_offset"])
+            data["target_calories"] = decimal_round(max(tdee + offset, bmr), 0)
+        else:
+            data["bmr"] = None
+            data["tdee"] = None
+            data["target_calories"] = None
+
+        return data

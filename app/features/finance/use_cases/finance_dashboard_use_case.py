@@ -14,7 +14,8 @@ from app.features.finance.services.finance_account_service import FinanceAccount
 from app.features.finance.services.finance_budget_service import FinanceBudgetService
 from app.features.finance.services.finance_goal_service import FinanceGoalService
 from app.shared.constants import FinanceAccountNature, FinanceTransactionType
-from app.utils.date_utils import TPE_TZ
+from app.shared.numeric import decimal_round
+from app.utils.date_utils import TPE_TZ, now_tpe
 
 
 class GetFinanceDashboardUseCase:
@@ -35,11 +36,11 @@ class GetFinanceDashboardUseCase:
     async def execute(self, user_id: int) -> FinanceDashboard:
         """整合帳戶淨資產、本月收支、預算進度與近期交易。"""
         # 以台北時區曆月定義「本月」，與預算摘要和交易列表顯示一致
-        now_tpe = datetime.now(tz=TPE_TZ)
-        month_start = datetime(now_tpe.year, now_tpe.month, 1, tzinfo=TPE_TZ)
+        now_tpe_dt = now_tpe()
+        month_start = datetime(now_tpe_dt.year, now_tpe_dt.month, 1, tzinfo=TPE_TZ)
         month_end = datetime(
-            now_tpe.year + (1 if now_tpe.month == 12 else 0),
-            1 if now_tpe.month == 12 else now_tpe.month + 1,
+            now_tpe_dt.year + (1 if now_tpe_dt.month == 12 else 0),
+            1 if now_tpe_dt.month == 12 else now_tpe_dt.month + 1,
             1,
             tzinfo=TPE_TZ,
         )
@@ -48,8 +49,11 @@ class GetFinanceDashboardUseCase:
         accounts = [AccountRead.model_validate(a) for a in accounts_orm]
 
         net_worth = sum(
-            (a.current_balance if a.account_nature == FinanceAccountNature.ASSET.value else -a.current_balance)
-            for a in accounts
+            (
+                a.current_balance if a.account_nature == FinanceAccountNature.ASSET.value else -a.current_balance
+                for a in accounts
+            ),
+            start=Decimal("0"),
         )
 
         monthly_income_raw = await self.transaction_repo.sum_by_type_and_period(
@@ -73,11 +77,11 @@ class GetFinanceDashboardUseCase:
         # 使用無分頁限制的方法，避免超過 50 個 active goal 時靜默漏資料
         active_goals = await self.goal_service.list_active_goals(user_id=user_id)
 
-        monthly_income = Decimal(str(round(monthly_income_raw, 2)))
-        monthly_expense = Decimal(str(round(monthly_expense_raw, 2)))
+        monthly_income = decimal_round(monthly_income_raw, 2)
+        monthly_expense = decimal_round(monthly_expense_raw, 2)
 
         return FinanceDashboard(
-            net_worth=Decimal(str(round(net_worth, 2))),
+            net_worth=decimal_round(net_worth, 2),
             monthly_income=monthly_income,
             monthly_expense=monthly_expense,
             monthly_balance=monthly_income - monthly_expense,

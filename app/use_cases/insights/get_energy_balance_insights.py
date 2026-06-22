@@ -338,11 +338,12 @@ def _build_locf_series(
             idx += 1
         if current is None:
             continue
+        target_kcal = calorie_target_from_snapshot(current.target_calories, current.tdee)
         result[day] = _TargetSnapshot(
-            target_kcal=calorie_target_from_snapshot(current.target_calories, current.tdee),
-            formula_tdee_kcal=current.tdee,
+            target_kcal=float(target_kcal) if target_kcal is not None else None,
+            formula_tdee_kcal=float(current.tdee) if current.tdee is not None else None,
             target_body_record_date=current.record_date,
-            bmr_kcal=current.bmr,
+            bmr_kcal=float(current.bmr) if current.bmr is not None else None,
         )
     return result
 

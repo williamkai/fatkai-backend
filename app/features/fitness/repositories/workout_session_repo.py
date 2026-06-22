@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import and_, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,9 +28,9 @@ class WorkoutDashboardRow:
     exercise_name: str
     exercise_part: str | None
     set_order: int
-    weight: float
+    weight: Decimal
     reps: int
-    rpe: float | None
+    rpe: Decimal | None
 
 
 class WorkoutSessionRepository(BaseRepository[WorkoutSession]):

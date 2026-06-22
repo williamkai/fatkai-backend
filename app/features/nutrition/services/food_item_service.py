@@ -5,6 +5,7 @@ from app.features.nutrition.models import FoodItem
 from app.features.nutrition.repositories import FoodItemRepository
 from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
 from app.shared.base_schema import PageData
+from app.shared.numeric import normalize_food_nutrients
 from app.shared.security import TokenUser
 
 
@@ -62,6 +63,7 @@ class FoodItemService:
             raise ConflictError(message="相同名稱與品牌的食物已存在，請勿重複建立。")
 
         data = obj_in.model_dump()
+        normalize_food_nutrients(data)
         data["creator_id"] = user_id
         data["last_editor_id"] = user_id
         data["is_public"] = True
@@ -81,6 +83,7 @@ class FoodItemService:
         food_item = await self._get_authorized_food(food_id=food_id, current_user=current_user)
 
         update_data = obj_in.model_dump(exclude_unset=True)
+        normalize_food_nutrients(update_data)
         actual_updates = {k: v for k, v in update_data.items() if getattr(food_item, k, None) != v}
 
         if not actual_updates:

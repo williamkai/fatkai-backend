@@ -11,6 +11,7 @@ from app.features.fitness.schemas.workout_schema import (
     WorkoutSessionUpdate,
 )
 from app.shared.base_schema import PageData
+from app.shared.numeric import decimal_round, to_decimal
 
 
 class WorkoutService:
@@ -39,6 +40,7 @@ class WorkoutService:
             set_data["session_id"] = new_session.id
             set_data["exercise_id"] = forked_exercise.id
             set_data["set_order"] = index
+            self._normalize_set_data(set_data)
 
             await self.workout_set_repo.create(set_data)
         await self.session.commit()
@@ -98,6 +100,7 @@ class WorkoutService:
                 set_data["session_id"] = session_id
                 set_data["exercise_id"] = forked_exercise.id
                 set_data["set_order"] = index
+                self._normalize_set_data(set_data)
                 await self.workout_set_repo.create(set_data)
         await self.session.commit()
 
@@ -113,6 +116,13 @@ class WorkoutService:
         await self.workout_session_repo.delete(session.id)
         await self.session.commit()
         return True
+
+    def _normalize_set_data(self, set_data: dict) -> None:
+        """寫入前正規化重量與 RPE 小數位（對齊 workout_sets Numeric）。"""
+        if "weight" in set_data:
+            set_data["weight"] = decimal_round(to_decimal(set_data["weight"]), 2)
+        if set_data.get("rpe") is not None:
+            set_data["rpe"] = decimal_round(to_decimal(set_data["rpe"]), 1)
 
     async def _fork_exercise(self, exercise_id: int, user_id: int) -> Exercise:
         """

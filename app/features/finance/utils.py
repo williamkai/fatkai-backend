@@ -8,6 +8,7 @@ from calendar import monthrange
 from datetime import date, timedelta
 
 from app.shared.constants import FinanceBudgetPeriodType
+from app.utils.date_utils import today_tpe
 
 
 def get_current_period(period_type: str, billing_start_day: int, today: date | None = None) -> tuple[date, date]:
@@ -19,13 +20,13 @@ def get_current_period(period_type: str, billing_start_day: int, today: date | N
         billing_start_day:
             - monthly: 1~31，每月起算日
             - yearly:  1~12，起算月份
-        today: 基準日期（預設使用 date.today()）
+        today: 基準日期（預設使用台北曆日 today_tpe()）
 
     Returns:
         (period_start, period_end) 含頭含尾的 date tuple
     """
     if today is None:
-        today = date.today()
+        today = today_tpe()
 
     if period_type == FinanceBudgetPeriodType.MONTHLY:
         return _monthly_period(billing_start_day, today)

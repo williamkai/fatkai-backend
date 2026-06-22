@@ -50,9 +50,7 @@ def register_sql_debug_listeners(engine: AsyncEngine) -> None:
     _ListenerState.registered = True
 
 
-async def sql_query_count_middleware(
-    request: Request, call_next: Callable[[Request], Awaitable[Response]]
-) -> Response:
+async def sql_query_count_middleware(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
     reset_sql_query_count()
     response = await call_next(request)
     count = get_sql_query_count()

@@ -1,4 +1,5 @@
 from collections import defaultdict
+from decimal import Decimal
 
 from app.features.fitness.repositories import WorkoutDashboardRow, WorkoutSessionRepository
 from app.features.fitness.schemas.workout_schema import (
@@ -9,6 +10,7 @@ from app.features.fitness.schemas.workout_schema import (
     WorkoutDashboardResponse,
     WorkoutSetDetail,
 )
+from app.shared.numeric import decimal_round
 
 _GroupedData = defaultdict[str, defaultdict[int, dict]]
 
@@ -70,15 +72,15 @@ class GetWorkoutDashboardUseCase:
 
                 for rec_date, sets in ex_data["dates"].items():
                     max_weight = max(s.weight for s in sets)
-                    total_volume = sum(s.weight * s.reps for s in sets)
-                    avg_weight = sum(s.weight for s in sets) / len(sets)
+                    total_volume = sum((s.weight * s.reps for s in sets), Decimal("0"))
+                    avg_weight = sum((s.weight for s in sets), Decimal("0")) / Decimal(len(sets))
 
                     daily_records.append(
                         DailyExerciseRecord(
                             record_date=rec_date,
-                            max_weight=round(max_weight, 1),
-                            total_volume=round(total_volume, 1),
-                            avg_weight=round(avg_weight, 1),
+                            max_weight=decimal_round(max_weight, 1),
+                            total_volume=decimal_round(total_volume, 1),
+                            avg_weight=decimal_round(avg_weight, 1),
                             total_sets=len(sets),
                             sets=sets,
                         )

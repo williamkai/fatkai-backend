@@ -8,6 +8,7 @@ from pydantic import Field, computed_field, field_validator
 from app.features.finance.schemas.account_schema import AccountBriefRead
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceGoalStatus
+from app.shared.numeric import decimal_round, to_decimal
 
 GoalStatusValue = Literal["active", "completed", "archived"]
 
@@ -77,5 +78,5 @@ class GoalRead(AutoSchema):
         """達成百分比（0.0 ~ 100.0，超額時上限 100.0）"""
         if self.target_amount <= 0:
             return 0.0
-        pct = float(self.current_amount / self.target_amount) * 100
-        return min(round(pct, 1), 100.0)
+        pct = decimal_round(to_decimal(self.current_amount) / to_decimal(self.target_amount) * Decimal(100), 1)
+        return float(min(pct, Decimal(100)))

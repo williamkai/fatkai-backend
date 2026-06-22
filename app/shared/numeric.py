@@ -1,0 +1,55 @@
+"""數值精度工具：業務數字僅用 to_decimal + decimal_round；領域複合函式與 Decimal 轉換。"""
+
+from decimal import ROUND_HALF_UP, Decimal
+
+# nutrition 欄位精度（對齊 DB Numeric）
+_PLACES_CALORIES = 1
+_PLACES_MACROS = 2
+_PLACES_SODIUM = 0
+_PLACES_SERVING = 3
+
+
+def to_decimal(value: object, default: Decimal | None = None) -> Decimal:
+    """將 SQL 聚合結果或輸入值安全轉為 Decimal。"""
+    if value is None:
+        return default if default is not None else Decimal("0")
+    if isinstance(value, Decimal):
+        return value
+    return Decimal(str(value))
+
+
+def decimal_round(value: Decimal, places: int = 2) -> Decimal:
+    """Decimal 四捨五入至指定小數位（ROUND_HALF_UP）。"""
+    quantize_str = "1" if places == 0 else "0." + "0" * (places - 1) + "1"
+    return value.quantize(Decimal(quantize_str), rounding=ROUND_HALF_UP)
+
+
+def round_logged_nutrients(raw: dict[str, Decimal]) -> dict[str, Decimal]:
+    """依營養素語意 round 後的 logged_* 快照。"""
+    return {
+        "logged_calories": decimal_round(to_decimal(raw["logged_calories"]), _PLACES_CALORIES),
+        "logged_protein": decimal_round(to_decimal(raw["logged_protein"]), _PLACES_MACROS),
+        "logged_fat": decimal_round(to_decimal(raw["logged_fat"]), _PLACES_MACROS),
+        "logged_carbs": decimal_round(to_decimal(raw["logged_carbs"]), _PLACES_MACROS),
+        "logged_sodium": decimal_round(to_decimal(raw["logged_sodium"]), _PLACES_SODIUM),
+    }
+
+
+def normalize_food_nutrients(data: dict[str, object]) -> None:
+    """就地正規化食物營養素欄位（建立 / 更新前呼叫）。"""
+    decimal_fields: dict[str, int] = {
+        "serving_amount": _PLACES_SERVING,
+        "total_servings": _PLACES_SERVING,
+        "calories": _PLACES_CALORIES,
+        "protein": _PLACES_MACROS,
+        "fat": _PLACES_MACROS,
+        "carbohydrates": _PLACES_MACROS,
+        "saturated_fat": _PLACES_MACROS,
+        "trans_fat": _PLACES_MACROS,
+        "sugar": _PLACES_MACROS,
+        "fiber": _PLACES_MACROS,
+        "sodium": _PLACES_SODIUM,
+    }
+    for field, places in decimal_fields.items():
+        if field in data and data[field] is not None:
+            data[field] = decimal_round(to_decimal(data[field]), places)
