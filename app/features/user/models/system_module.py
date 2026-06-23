@@ -31,5 +31,5 @@ class SystemModule(Base, TimestampMixin):
     )
 
     access_records: Mapped[list[UserModuleAccess]] = relationship(
-        "UserModuleAccess", back_populates="module", lazy="selectin"
+        back_populates="module", lazy="selectin"
     )

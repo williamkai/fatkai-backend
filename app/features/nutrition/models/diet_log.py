@@ -64,5 +64,5 @@ class DietLog(Base, TimestampMixin, SyncUUIDMixin):
         Numeric(10, 0), default=Decimal("0"), server_default="0", nullable=False, comment="總鈉 (mg)"
     )
 
-    user: Mapped[User] = relationship("User", lazy="joined")
-    food_item: Mapped[FoodItem | None] = relationship("FoodItem", lazy="joined")
+    user: Mapped[User] = relationship(lazy="joined")
+    food_item: Mapped[FoodItem | None] = relationship(lazy="joined")

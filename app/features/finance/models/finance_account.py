@@ -5,6 +5,8 @@ account_nature 用於 Dashboard 淨資產（asset 加、liability 減）。
 credit_card_settings 為 1:1 選用子表。
 """
 
+from __future__ import annotations
+
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -81,23 +83,19 @@ class FinanceAccount(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
 
     note: Mapped[str | None] = mapped_column(Text, nullable=True, comment="備註")
 
-    user: Mapped[User] = relationship("User", lazy="joined")
+    user: Mapped[User] = relationship(lazy="joined")
     credit_card_settings: Mapped[FinanceCreditCardSettings | None] = relationship(
-        "FinanceCreditCardSettings",
         back_populates="account",
         cascade="all, delete-orphan",
         foreign_keys="FinanceCreditCardSettings.account_id",
-        uselist=False,
         lazy="joined",
     )
     transactions: Mapped[list[FinanceTransaction]] = relationship(
-        "FinanceTransaction",
         back_populates="account",
         foreign_keys="FinanceTransaction.account_id",
         lazy="selectin",
     )
     transfer_transactions: Mapped[list[FinanceTransaction]] = relationship(
-        "FinanceTransaction",
         back_populates="transfer_account",
         foreign_keys="FinanceTransaction.transfer_account_id",
         lazy="selectin",

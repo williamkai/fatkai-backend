@@ -4,6 +4,8 @@
 API 不可直接 PATCH current_amount；達標時 Service 可能將 status 改為 completed。
 """
 
+from __future__ import annotations
+
 from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -58,10 +60,10 @@ class FinanceGoal(Base, TimestampMixin, SyncUUIDMixin):
     )
     note: Mapped[str | None] = mapped_column(Text, nullable=True, comment="備註")
 
-    user: Mapped[User] = relationship("User", lazy="joined")
+    user: Mapped[User] = relationship(lazy="joined")
     linked_account: Mapped[FinanceAccount | None] = relationship(
-        "FinanceAccount", foreign_keys=[linked_account_id], lazy="joined"
+        foreign_keys=[linked_account_id], lazy="joined"
     )
     transactions: Mapped[list[FinanceTransaction]] = relationship(
-        "FinanceTransaction", back_populates="goal", lazy="selectin"
+        back_populates="goal", lazy="selectin"
     )

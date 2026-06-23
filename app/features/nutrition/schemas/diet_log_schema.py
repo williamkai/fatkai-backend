@@ -18,9 +18,7 @@ class DietLogCreate(AutoSchema):
         description=f"餐別 ({', '.join(f'{m.value}={m.label}' for m in MealType)})",
         examples=[MealType.LUNCH],
     )
-    record_at: datetime | None = Field(
-        None, description="用餐時間 (未填則預設為當前 UTC 瞬間；查詢分組依台北曆日)"
-    )
+    record_at: datetime | None = Field(None, description="用餐時間 (未填則預設為當前 UTC 瞬間；查詢分組依台北曆日)")
     client_uuid: str = Field(default_factory=lambda: str(uuid4()), description="客戶端唯一識別碼（Android 離線同步用）")
 
 

@@ -4,6 +4,8 @@ amount 恆正；方向由 transaction_type 決定如何更新 Account.current_ba
 transfer 使用 account_id（來源）與 transfer_account_id（目標）；可選 goal_id 累加目標進度。
 """
 
+from __future__ import annotations
+
 from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -75,22 +77,19 @@ class FinanceTransaction(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
         comment="關聯財務目標ID",
     )
 
-    user: Mapped[User] = relationship("User", lazy="joined")
+    user: Mapped[User] = relationship(lazy="joined")
     account: Mapped[FinanceAccount] = relationship(
-        "FinanceAccount",
         back_populates="transactions",
         foreign_keys=[account_id],
         lazy="joined",
     )
     transfer_account: Mapped[FinanceAccount | None] = relationship(
-        "FinanceAccount",
         back_populates="transfer_transactions",
         foreign_keys=[transfer_account_id],
         lazy="joined",
     )
     category: Mapped[FinanceCategory | None] = relationship(
-        "FinanceCategory",
         back_populates="transactions",
         lazy="joined",
     )
-    goal: Mapped[FinanceGoal | None] = relationship("FinanceGoal", back_populates="transactions", lazy="joined")
+    goal: Mapped[FinanceGoal | None] = relationship(back_populates="transactions", lazy="joined")
