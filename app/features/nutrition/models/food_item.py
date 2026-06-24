@@ -73,9 +73,7 @@ class FoodItem(Base, TimestampMixin):
     creator: Mapped[User | None] = relationship(foreign_keys=[creator_id])
     last_editor: Mapped[User | None] = relationship(foreign_keys=[last_editor_id])
     parent: Mapped[FoodItem | None] = relationship(remote_side=[id], back_populates="derived_items")
-    derived_items: Mapped[list[FoodItem]] = relationship(
-        back_populates="parent", cascade="save-update, merge"
-    )
+    derived_items: Mapped[list[FoodItem]] = relationship(back_populates="parent", cascade="save-update, merge")
     images: Mapped[list[FileResource]] = relationship(
         primaryjoin="and_(foreign(FileResource.resource_id)==FoodItem.id, FileResource.resource_type=='food')",
         viewonly=True,

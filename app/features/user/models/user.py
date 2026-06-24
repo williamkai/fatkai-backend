@@ -41,9 +41,7 @@ class User(Base, TimestampMixin):
     )
 
     role: Mapped[UserRole] = relationship(lazy="joined")
-    profile: Mapped[UserProfile] = relationship(
-        back_populates="user", cascade="all, delete-orphan", lazy="joined"
-    )
+    profile: Mapped[UserProfile] = relationship(back_populates="user", cascade="all, delete-orphan", lazy="joined")
     module_access: Mapped[list[UserModuleAccess]] = relationship(
         back_populates="user", cascade="all, delete-orphan", lazy="selectin"
     )

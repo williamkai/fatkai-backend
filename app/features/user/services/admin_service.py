@@ -46,10 +46,6 @@ class AdminService:
         self.role_repo = role_repo
         self.redis = redis
 
-    async def _flag_reauth(self, user_uuid: str) -> None:
-        """標記該 user 的 access token 需重新換證（因為權限/角色/狀態已變更）。"""
-        await self.redis.setex(f"{_PERMISSION_REAUTH_PREFIX}{user_uuid}", _PERMISSION_REAUTH_TTL, "1")
-
     # =========================
     # 使用者帳號管理
     # =========================
@@ -237,3 +233,8 @@ class AdminService:
         await self.role_repo.delete(role_id)
         await self.session.commit()
         return True
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _flag_reauth(self, user_uuid: str) -> None:
+        """標記該 user 的 access token 需重新換證（因為權限/角色/狀態已變更）。"""
+        await self.redis.setex(f"{_PERMISSION_REAUTH_PREFIX}{user_uuid}", _PERMISSION_REAUTH_TTL, "1")

@@ -54,9 +54,7 @@ class Exercise(Base, TimestampMixin, SoftDeleteMixin):
         comment="最後編輯者ID",
     )
 
-    parent: Mapped[Exercise | None] = relationship(
-        remote_side=[id], back_populates="children", lazy="joined"
-    )
+    parent: Mapped[Exercise | None] = relationship(remote_side=[id], back_populates="children", lazy="joined")
     children: Mapped[list[Exercise]] = relationship(
         back_populates="parent", cascade="save-update, merge", lazy="selectin"
     )

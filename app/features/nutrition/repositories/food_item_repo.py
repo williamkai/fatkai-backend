@@ -13,46 +13,6 @@ class FoodItemRepository(BaseRepository[FoodItem]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=FoodItem, db=db)
 
-    def _get_forked_parent_ids(self, user_id: int) -> Select:
-        """
-        取得「我已經 Fork 過」的來源食物 ID 列表 (Subquery)
-        對應舊版: _get_forked_public_ids
-        """
-        return select(self.model.parent_id).where(self.model.creator_id == user_id, self.model.parent_id.is_not(None))
-
-    def _filter_smart_scope(self, stmt: Select, user_id: int) -> Select:
-        """
-        Smart Scope (智慧顯示):
-        1. 我的私人食物 (is_public=False)
-        2. 公開食物 (is_public=True)，但排除掉「我已經 Fork 過」的來源
-        """
-        forked_subquery = self._get_forked_parent_ids(user_id)
-        my_private = and_(self.model.creator_id == user_id, self.model.is_public.is_(False))
-        valid_public = and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
-
-        return stmt.where(or_(my_private, valid_public))
-
-    def _filter_mine_scope(self, stmt: Select, user_id: int) -> Select:
-        """
-        Mine Scope (只看我的):
-        嚴格限制 creator_id 為我。
-        並且：如果我自己 Fork 了自己的公開食物，只顯示 Fork 後的私人版，隱藏原本的公開版。
-        """
-        forked_subquery = self._get_forked_parent_ids(user_id)
-        base_condition = self.model.creator_id == user_id
-        smart_filter = or_(
-            self.model.is_public.is_(False), and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
-        )
-
-        return stmt.where(and_(base_condition, smart_filter))
-
-    def _filter_all_scope(self, stmt: Select, user_id: int) -> Select:
-        """
-        All Scope (全部):
-        顯示所有公開 + 所有我的。不過濾重複 (Fork 關係)。
-        """
-        return stmt.where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))
-
     async def search_foods(  # noqa: PLR0913
         self,
         user_id: int,
@@ -112,3 +72,44 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         stmt = select(self.model).where(self.model.creator_id == user_id, self.model.parent_id == original_food_id)
         result = await self.db.execute(stmt)
         return result.scalars().first()
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    def _get_forked_parent_ids(self, user_id: int) -> Select:
+        """
+        取得「我已經 Fork 過」的來源食物 ID 列表 (Subquery)
+        對應舊版: _get_forked_public_ids
+        """
+        return select(self.model.parent_id).where(self.model.creator_id == user_id, self.model.parent_id.is_not(None))
+
+    def _filter_smart_scope(self, stmt: Select, user_id: int) -> Select:
+        """
+        Smart Scope (智慧顯示):
+        1. 我的私人食物 (is_public=False)
+        2. 公開食物 (is_public=True)，但排除掉「我已經 Fork 過」的來源
+        """
+        forked_subquery = self._get_forked_parent_ids(user_id)
+        my_private = and_(self.model.creator_id == user_id, self.model.is_public.is_(False))
+        valid_public = and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
+
+        return stmt.where(or_(my_private, valid_public))
+
+    def _filter_mine_scope(self, stmt: Select, user_id: int) -> Select:
+        """
+        Mine Scope (只看我的):
+        嚴格限制 creator_id 為我。
+        並且：如果我自己 Fork 了自己的公開食物，只顯示 Fork 後的私人版，隱藏原本的公開版。
+        """
+        forked_subquery = self._get_forked_parent_ids(user_id)
+        base_condition = self.model.creator_id == user_id
+        smart_filter = or_(
+            self.model.is_public.is_(False), and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
+        )
+
+        return stmt.where(and_(base_condition, smart_filter))
+
+    def _filter_all_scope(self, stmt: Select, user_id: int) -> Select:
+        """
+        All Scope (全部):
+        顯示所有公開 + 所有我的。不過濾重複 (Fork 關係)。
+        """
+        return stmt.where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))

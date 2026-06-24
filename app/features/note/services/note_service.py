@@ -38,40 +38,6 @@ class NoteService:
         self.note_repo = note_repo
         self.file_service = file_service
 
-    @staticmethod
-    def _validate_writable_visibility(value: str) -> None:
-        if value not in _WRITABLE_VISIBILITY:
-            raise BusinessError(message="visibility 僅支援 private 或 public")
-
-    @staticmethod
-    def _author_nickname(note: Note) -> str | None:
-        """公開 API 僅回傳 profile 暱稱；未設定則 None（不暴露 username）。"""
-        user = getattr(note, "user", None)
-        if user is None:
-            return None
-        return user.nickname
-
-    @classmethod
-    def _to_public_read(cls, note: Note) -> NotePublicRead:
-        base = NoteRead.model_validate(note)
-        return NotePublicRead(
-            id=base.id,
-            title=base.title,
-            content=base.content,
-            tags=base.tags,
-            author_nickname=cls._author_nickname(note),
-            created_at=base.created_at,
-            updated_at=base.updated_at,
-            images=base.images,
-        )
-
-    def _extract_image_urls(self, content: str) -> list[str]:
-        """從文字中解析出本站上傳的圖片 URL"""
-        if not content:
-            return []
-        pattern = rf"({settings.API_V1_STR}/files/public/[\w.-]+)"
-        return list(set(re.findall(pattern, content)))
-
     async def create_note(self, user_id: int, obj_in: NoteCreate) -> NoteRead:
         data = obj_in.model_dump()
         self._validate_writable_visibility(data["visibility"])
@@ -186,3 +152,38 @@ class NoteService:
         if not note:
             raise NotFoundError(message="找不到該筆記")
         return self._to_public_read(note)
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _validate_writable_visibility(value: str) -> None:
+        if value not in _WRITABLE_VISIBILITY:
+            raise BusinessError(message="visibility 僅支援 private 或 public")
+
+    @staticmethod
+    def _author_nickname(note: Note) -> str | None:
+        """公開 API 僅回傳 profile 暱稱；未設定則 None（不暴露 username）。"""
+        user = getattr(note, "user", None)
+        if user is None:
+            return None
+        return user.nickname
+
+    @classmethod
+    def _to_public_read(cls, note: Note) -> NotePublicRead:
+        base = NoteRead.model_validate(note)
+        return NotePublicRead(
+            id=base.id,
+            title=base.title,
+            content=base.content,
+            tags=base.tags,
+            author_nickname=cls._author_nickname(note),
+            created_at=base.created_at,
+            updated_at=base.updated_at,
+            images=base.images,
+        )
+
+    def _extract_image_urls(self, content: str) -> list[str]:
+        """從文字中解析出本站上傳的圖片 URL"""
+        if not content:
+            return []
+        pattern = rf"({settings.API_V1_STR}/files/public/[\w.-]+)"
+        return list(set(re.findall(pattern, content)))

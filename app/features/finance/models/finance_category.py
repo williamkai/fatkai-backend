@@ -68,9 +68,5 @@ class FinanceCategory(Base, TimestampMixin, SyncUUIDMixin):
         cascade="save-update, merge",
         lazy="selectin",
     )
-    transactions: Mapped[list[FinanceTransaction]] = relationship(
-        back_populates="category", lazy="selectin"
-    )
-    budget_items: Mapped[list[FinanceBudgetItem]] = relationship(
-        back_populates="category", lazy="selectin"
-    )
+    transactions: Mapped[list[FinanceTransaction]] = relationship(back_populates="category", lazy="selectin")
+    budget_items: Mapped[list[FinanceBudgetItem]] = relationship(back_populates="category", lazy="selectin")

@@ -56,41 +56,6 @@ class DietLogRepository(BaseRepository[DietLog]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    def _record_tpe_calendar_date(self) -> ColumnElement:
-        """飲食紀錄在台北時區的曆日（與 API target_date 語意一致）。"""
-        return timestamptz_to_tpe_calendar_date(self.model.record_at)
-
-    def _sum_rounded(self, col, decimals: int = 3) -> ColumnElement:
-        return func.round(
-            func.cast(func.coalesce(func.sum(col), 0), Numeric),
-            decimals,
-        )
-
-    def _daily_summary_grouped_select(self, user_id: int, start_date: date, end_date: date) -> Select[Any]:
-        """
-        按台北曆日分組的每日加總（不含分頁）。
-        分頁版與全取版共用此 Select，避免兩份 SQL 日後不同步。
-        """
-        record_date_col = self._record_tpe_calendar_date()
-        return (
-            select(
-                record_date_col.label("target_date"),
-                self._sum_rounded(self.model.logged_calories, 1).label("total_calories"),
-                self._sum_rounded(self.model.logged_protein, 2).label("total_protein"),
-                self._sum_rounded(self.model.logged_fat, 2).label("total_fat"),
-                self._sum_rounded(self.model.logged_carbs, 2).label("total_carbohydrates"),
-                self._sum_rounded(self.model.logged_sodium, 0).label("total_sodium"),
-                func.count(self.model.id).label("record_count"),
-            )
-            .where(
-                self.model.user_id == user_id,
-                record_date_col >= start_date,
-                record_date_col <= end_date,
-            )
-            .group_by(record_date_col)
-            .order_by(desc(record_date_col))
-        )
-
     async def search_logs(  # noqa: PLR0913
         self,
         user_id: int,
@@ -174,3 +139,39 @@ class DietLogRepository(BaseRepository[DietLog]):
             )
             for row in result.mappings().all()
         ]
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    def _record_tpe_calendar_date(self) -> ColumnElement:
+        """飲食紀錄在台北時區的曆日（與 API target_date 語意一致）。"""
+        return timestamptz_to_tpe_calendar_date(self.model.record_at)
+
+    def _sum_rounded(self, col, decimals: int = 3) -> ColumnElement:
+        return func.round(
+            func.cast(func.coalesce(func.sum(col), 0), Numeric),
+            decimals,
+        )
+
+    def _daily_summary_grouped_select(self, user_id: int, start_date: date, end_date: date) -> Select[Any]:
+        """
+        按台北曆日分組的每日加總（不含分頁）。
+        分頁版與全取版共用此 Select，避免兩份 SQL 日後不同步。
+        """
+        record_date_col = self._record_tpe_calendar_date()
+        return (
+            select(
+                record_date_col.label("target_date"),
+                self._sum_rounded(self.model.logged_calories, 1).label("total_calories"),
+                self._sum_rounded(self.model.logged_protein, 2).label("total_protein"),
+                self._sum_rounded(self.model.logged_fat, 2).label("total_fat"),
+                self._sum_rounded(self.model.logged_carbs, 2).label("total_carbohydrates"),
+                self._sum_rounded(self.model.logged_sodium, 0).label("total_sodium"),
+                func.count(self.model.id).label("record_count"),
+            )
+            .where(
+                self.model.user_id == user_id,
+                record_date_col >= start_date,
+                record_date_col <= end_date,
+            )
+            .group_by(record_date_col)
+            .order_by(desc(record_date_col))
+        )

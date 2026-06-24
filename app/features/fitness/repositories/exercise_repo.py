@@ -34,33 +34,6 @@ class ExerciseRepository(BaseRepository[Exercise]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    def _get_forked_parent_ids(self, user_id: int) -> Select:
-        """取得「我已經 Fork 過」的來源動作 ID 列表"""
-        return select(self.model.parent_id).where(
-            self.model.creator_id == user_id, self.model.parent_id.is_not(None), self.model.deleted_at.is_(None)
-        )
-
-    def _filter_smart_scope(self, stmt: Select, user_id: int) -> Select:
-        """Smart Scope: 我的私人 + (公開 - 我Fork過的)"""
-        forked_subquery = self._get_forked_parent_ids(user_id)
-
-        my_private = and_(self.model.creator_id == user_id, self.model.is_public.is_(False))
-        valid_public = and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
-        return stmt.where(or_(my_private, valid_public))
-
-    def _filter_mine_scope(self, stmt: Select, user_id: int) -> Select:
-        """Mine Scope: 僅限我的，但若公開版被我Fork，隱藏公開版"""
-        forked_subquery = self._get_forked_parent_ids(user_id)
-        base_condition = self.model.creator_id == user_id
-        smart_filter = or_(
-            self.model.is_public.is_(False), and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
-        )
-        return stmt.where(and_(base_condition, smart_filter))
-
-    def _filter_all_scope(self, stmt: Select, user_id: int) -> Select:
-        """All Scope: 全部公開 + 全部我的"""
-        return stmt.where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))
-
     async def search_exercises(  # noqa: PLR0913
         self,
         user_id: int,
@@ -160,3 +133,31 @@ class ExerciseRepository(BaseRepository[Exercise]):
         stmt = select(self.model).where(self.model.id == record_id).options(*_exercise_read_options())
         result = await self.db.execute(stmt)
         return result.scalars().first()
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    def _get_forked_parent_ids(self, user_id: int) -> Select:
+        """取得「我已經 Fork 過」的來源動作 ID 列表"""
+        return select(self.model.parent_id).where(
+            self.model.creator_id == user_id, self.model.parent_id.is_not(None), self.model.deleted_at.is_(None)
+        )
+
+    def _filter_smart_scope(self, stmt: Select, user_id: int) -> Select:
+        """Smart Scope: 我的私人 + (公開 - 我Fork過的)"""
+        forked_subquery = self._get_forked_parent_ids(user_id)
+
+        my_private = and_(self.model.creator_id == user_id, self.model.is_public.is_(False))
+        valid_public = and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
+        return stmt.where(or_(my_private, valid_public))
+
+    def _filter_mine_scope(self, stmt: Select, user_id: int) -> Select:
+        """Mine Scope: 僅限我的，但若公開版被我Fork，隱藏公開版"""
+        forked_subquery = self._get_forked_parent_ids(user_id)
+        base_condition = self.model.creator_id == user_id
+        smart_filter = or_(
+            self.model.is_public.is_(False), and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
+        )
+        return stmt.where(and_(base_condition, smart_filter))
+
+    def _filter_all_scope(self, stmt: Select, user_id: int) -> Select:
+        """All Scope: 全部公開 + 全部我的"""
+        return stmt.where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))

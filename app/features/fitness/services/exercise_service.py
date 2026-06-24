@@ -24,17 +24,6 @@ class ExerciseService:
         self.session = session
         self.exercise_repo = exercise_repo
 
-    async def _get_authorized_exercises(self, exercise_id: int, current_user: TokenUser) -> Exercise:
-        """[內部共用] 取得動作 ORM 實例並驗證權限"""
-        exercise = await self.exercise_repo.get_by_id(record_id=exercise_id)
-        if not exercise:
-            raise NotFoundError(message="找不到該動作項目")
-
-        if not exercise.is_public and exercise.creator_id != current_user.user_id and not current_user.is_admin:
-            raise AccessDeniedError(message="您無權查看或修改此私人動作")
-
-        return exercise
-
     async def search_exercises(self, user_id: int, params: ExerciseSearchParams) -> PageData[ExerciseRead]:
         page_exercise_data = await self.exercise_repo.search_exercises(
             user_id=user_id,
@@ -126,3 +115,15 @@ class ExerciseService:
 
         await self.session.commit()
         return True
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _get_authorized_exercises(self, exercise_id: int, current_user: TokenUser) -> Exercise:
+        """[內部共用] 取得動作 ORM 實例並驗證權限"""
+        exercise = await self.exercise_repo.get_by_id(record_id=exercise_id)
+        if not exercise:
+            raise NotFoundError(message="找不到該動作項目")
+
+        if not exercise.is_public and exercise.creator_id != current_user.user_id and not current_user.is_admin:
+            raise AccessDeniedError(message="您無權查看或修改此私人動作")
+
+        return exercise

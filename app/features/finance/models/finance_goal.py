@@ -61,9 +61,5 @@ class FinanceGoal(Base, TimestampMixin, SyncUUIDMixin):
     note: Mapped[str | None] = mapped_column(Text, nullable=True, comment="備註")
 
     user: Mapped[User] = relationship(lazy="joined")
-    linked_account: Mapped[FinanceAccount | None] = relationship(
-        foreign_keys=[linked_account_id], lazy="joined"
-    )
-    transactions: Mapped[list[FinanceTransaction]] = relationship(
-        back_populates="goal", lazy="selectin"
-    )
+    linked_account: Mapped[FinanceAccount | None] = relationship(foreign_keys=[linked_account_id], lazy="joined")
+    transactions: Mapped[list[FinanceTransaction]] = relationship(back_populates="goal", lazy="selectin")

@@ -18,17 +18,6 @@ class FoodItemService:
         self.session = session
         self.food_item_repo = food_item_repo
 
-    async def _get_authorized_food(self, food_id: int, current_user: TokenUser) -> FoodItem:
-        """[內部共用] 取得食物 ORM 實例並驗證權限"""
-        food = await self.food_item_repo.get_by_id(record_id=food_id)
-        if not food:
-            raise NotFoundError(message="找不到該食物項目")
-
-        if not food.is_public and food.creator_id != current_user.user_id and not current_user.is_admin:
-            raise AccessDeniedError(message="您無權查看或修改此私人食物")
-
-        return food
-
     async def search_foods(
         self,
         user_id: int,
@@ -105,3 +94,15 @@ class FoodItemService:
         await self.food_item_repo.delete(food_id)
         await self.session.commit()
         return True
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _get_authorized_food(self, food_id: int, current_user: TokenUser) -> FoodItem:
+        """[內部共用] 取得食物 ORM 實例並驗證權限"""
+        food = await self.food_item_repo.get_by_id(record_id=food_id)
+        if not food:
+            raise NotFoundError(message="找不到該食物項目")
+
+        if not food.is_public and food.creator_id != current_user.user_id and not current_user.is_admin:
+            raise AccessDeniedError(message="您無權查看或修改此私人食物")
+
+        return food

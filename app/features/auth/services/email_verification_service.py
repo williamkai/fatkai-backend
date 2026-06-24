@@ -55,44 +55,6 @@ class EmailVerificationService:
         self.redis = redis
         self.email_sender = email_sender
 
-    @staticmethod
-    def _build_verify_link(token: str) -> str:
-        base_url = str(settings.FRONTEND_URL).rstrip("/")
-        return f"{base_url}/verify?token={token}"
-
-    @staticmethod
-    def _generate_token() -> str:
-        return secrets.token_urlsafe(32)
-
-    def _token_key(self, token: str) -> str:
-        return f"{_PREFIX}{token}"
-
-    def _email_key(self, email: str) -> str:
-        return f"{_EMAIL_PREFIX}{email}"
-
-    def _username_key(self, username: str) -> str:
-        return f"{_USERNAME_PREFIX}{username}"
-
-    async def _store_pending(self, token: str, email: str, data: dict) -> None:
-        """同時寫入 token key + email key（+ username key），TTL 一致"""
-        token_key = self._token_key(token)
-        email_key = self._email_key(email)
-        async with self.redis.pipeline(transaction=True) as pipe:
-            await pipe.set(token_key, json.dumps(data), ex=_TTL)
-            await pipe.set(email_key, token, ex=_TTL)
-            if data.get("username"):
-                await pipe.set(self._username_key(data["username"]), token, ex=_TTL)
-            await pipe.execute()
-
-    async def _delete_pending(self, token: str, email: str, username: str | None = None) -> None:
-        """驗證成功或換發 token 時，清除所有相關 key"""
-        async with self.redis.pipeline(transaction=True) as pipe:
-            await pipe.delete(self._token_key(token))
-            await pipe.delete(self._email_key(email))
-            if username:
-                await pipe.delete(self._username_key(username))
-            await pipe.execute()
-
     async def register_user_with_email_verification(self, user_in: UserCreate) -> dict[str, str]:
         """
         1. 檢查 email/username 是否已在 user 表（已驗證帳號）
@@ -217,3 +179,42 @@ class EmailVerificationService:
         await self.email_sender.send_verification_email(to_email=email, verify_link=verify_link)
 
         return {"message": "已重新寄出驗證信"}
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _build_verify_link(token: str) -> str:
+        base_url = str(settings.FRONTEND_URL).rstrip("/")
+        return f"{base_url}/verify?token={token}"
+
+    @staticmethod
+    def _generate_token() -> str:
+        return secrets.token_urlsafe(32)
+
+    def _token_key(self, token: str) -> str:
+        return f"{_PREFIX}{token}"
+
+    def _email_key(self, email: str) -> str:
+        return f"{_EMAIL_PREFIX}{email}"
+
+    def _username_key(self, username: str) -> str:
+        return f"{_USERNAME_PREFIX}{username}"
+
+    async def _store_pending(self, token: str, email: str, data: dict) -> None:
+        """同時寫入 token key + email key（+ username key），TTL 一致"""
+        token_key = self._token_key(token)
+        email_key = self._email_key(email)
+        async with self.redis.pipeline(transaction=True) as pipe:
+            await pipe.set(token_key, json.dumps(data), ex=_TTL)
+            await pipe.set(email_key, token, ex=_TTL)
+            if data.get("username"):
+                await pipe.set(self._username_key(data["username"]), token, ex=_TTL)
+            await pipe.execute()
+
+    async def _delete_pending(self, token: str, email: str, username: str | None = None) -> None:
+        """驗證成功或換發 token 時，清除所有相關 key"""
+        async with self.redis.pipeline(transaction=True) as pipe:
+            await pipe.delete(self._token_key(token))
+            await pipe.delete(self._email_key(email))
+            if username:
+                await pipe.delete(self._username_key(username))
+            await pipe.execute()

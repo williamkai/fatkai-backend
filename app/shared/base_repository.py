@@ -18,17 +18,6 @@ class BaseRepository[ModelType: Base]:
         self.model = model
         self.db = db
 
-    async def _save_to_db(self, instances: Any = None) -> None:
-        """統一 flush 入口，commit 決策交由 get_db() 管理。"""
-        await save_to_db(self.db, instances=instances)
-
-    def _filter_not_deleted(self, stmt: Select) -> Select:
-        """過濾已軟刪除的資料"""
-        if hasattr(self.model, "deleted_at"):
-            model = cast(type[SoftDeleteMixin], self.model)
-            return stmt.where(model.deleted_at.is_(None))
-        return stmt
-
     async def refresh(self, instance: ModelType) -> None:
         """重新從資料庫載入物件狀態，避免 Service 層直接存取 self.db。"""
         await self.db.refresh(instance)
@@ -125,6 +114,18 @@ class BaseRepository[ModelType: Base]:
         total_pages = ceil(total / per_page) if per_page > 0 else 0
 
         return {"items": items, "total": total, "page": page, "per_page": per_page, "total_pages": total_pages}
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _save_to_db(self, instances: Any = None) -> None:
+        """統一 flush 入口，commit 決策交由 get_db() 管理。"""
+        await save_to_db(self.db, instances=instances)
+
+    def _filter_not_deleted(self, stmt: Select) -> Select:
+        """過濾已軟刪除的資料"""
+        if hasattr(self.model, "deleted_at"):
+            model = cast(type[SoftDeleteMixin], self.model)
+            return stmt.where(model.deleted_at.is_(None))
+        return stmt
 
     async def _paginate(self, stmt: Select, page: int = 1, per_page: int = 20) -> PaginationResult[ModelType]:
         """將 get_with_pagination_query 結果包裝為 PaginationResult，消除各 Repo 的重複樣板。"""

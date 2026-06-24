@@ -36,7 +36,11 @@ help:
 
 # ===== 1. 本地開發 =====
 run:
-	$(UV_RUN) uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+	$(UV_RUN) uvicorn app.main:app --reload \
+		--reload-dir app \
+		--reload-exclude '.venv' \
+		--reload-exclude '.git' \
+		--host 0.0.0.0 --port 8000
 
 run-workers:
 	@echo "🚀 啟動 4 個 Workers 進行併發測試..."

@@ -92,13 +92,6 @@ class FinanceAccountService:
         await self.session.commit()
         return True
 
-    async def _get_authorized_account(self, user_id: int, account_id: int) -> FinanceAccount:
-        """取得帳戶並驗證所有權（IDOR 防護）。"""
-        account = await self.account_repo.get_by_user_and_id(user_id=user_id, account_id=account_id)
-        if not account:
-            raise NotFoundError(message="找不到該帳戶")
-        return account
-
     async def get_all_accounts_map(self, user_id: int) -> dict[int, FinanceAccount]:
         """Dashboard 用：取得使用者所有帳戶，以 id 為鍵的 dict。"""
         accounts = await self.account_repo.list_by_user(user_id=user_id)
@@ -107,3 +100,11 @@ class FinanceAccountService:
     async def get_accounts_sequence(self, user_id: int) -> Sequence[FinanceAccount]:
         """Dashboard 用：直接回傳 ORM 序列。"""
         return await self.account_repo.list_by_user(user_id=user_id)
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _get_authorized_account(self, user_id: int, account_id: int) -> FinanceAccount:
+        """取得帳戶並驗證所有權（IDOR 防護）。"""
+        account = await self.account_repo.get_by_user_and_id(user_id=user_id, account_id=account_id)
+        if not account:
+            raise NotFoundError(message="找不到該帳戶")
+        return account
