@@ -1,5 +1,4 @@
 from datetime import date, datetime
-from decimal import Decimal
 from typing import Literal
 from uuid import uuid4
 
@@ -9,6 +8,7 @@ from app.features.finance.schemas.account_schema import AccountBriefRead
 from app.features.finance.schemas.category_schema import CategoryBriefRead
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceTransactionType
+from app.shared.numeric import ApiDecimal
 
 TransactionTypeValue = Literal["income", "expense", "transfer", "adjustment_add", "adjustment_sub"]
 
@@ -25,7 +25,7 @@ class TransactionCreate(AutoSchema):
         description=f"交易類型 ({', '.join(t.value for t in FinanceTransactionType)})",
         examples=["expense"],
     )
-    amount: Decimal = Field(..., gt=0, description="交易金額（必須大於 0）", examples=[["350.00"]])
+    amount: ApiDecimal = Field(..., gt=0, description="交易金額（必須大於 0）", examples=[350.00])
     transaction_at: datetime = Field(..., description="交易時間")
     merchant: str | None = Field(None, max_length=300, description="商家或交易對象", examples=["全家便利商店"])
     description: str | None = Field(None, max_length=1000, description="交易描述")
@@ -56,7 +56,7 @@ class TransactionUpdate(AutoSchema):
     如需更換帳戶或類型，請刪除後重新建立。
     """
 
-    amount: Decimal | None = Field(None, gt=0, description="交易金額")
+    amount: ApiDecimal | None = Field(None, gt=0, description="交易金額")
     transaction_at: datetime | None = Field(None, description="交易時間")
     merchant: str | None = Field(None, max_length=300, description="商家或交易對象")
     description: str | None = Field(None, max_length=1000, description="交易描述")
@@ -86,7 +86,7 @@ class TransactionRead(AutoSchema):
     category_id: int | None = Field(None, description="分類 ID")
     category: CategoryBriefRead | None = Field(None, description="分類摘要")
     transaction_type: str = Field(..., description="交易類型")
-    amount: Decimal = Field(..., description="交易金額")
+    amount: ApiDecimal = Field(..., description="交易金額")
     transaction_at: datetime = Field(..., description="交易時間")
     merchant: str | None = Field(None, description="商家或交易對象")
     description: str | None = Field(None, description="交易描述")

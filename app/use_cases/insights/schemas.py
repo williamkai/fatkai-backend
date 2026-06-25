@@ -12,6 +12,7 @@ from pydantic import Field, model_validator
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import KCAL_PER_KG_FAT, BodyGoalType
+from app.shared.numeric import ApiDecimal
 
 
 class ConsumedSource(StrEnum):
@@ -91,28 +92,28 @@ class EnergyBalanceInsightsParams(AutoSchema):
 class InsightsTdeeCalibration(AutoSchema):
     """個人化 TDEE 校正（需 can_compare_weight；攝取含 imputed，confidence 仍看 recorded 覆蓋）。"""
 
-    formula_tdee_per_day: float = Field(
+    formula_tdee_per_day: ApiDecimal = Field(
         ...,
         description=(
             "實測體重區間內 LOCF 目標熱量日均值 (kcal)，非 raw 公式 TDEE；= total_target_kcal / measured_span_days"
         ),
     )
-    actual_tdee_per_day: float | None = Field(
+    actual_tdee_per_day: ApiDecimal | None = Field(
         None,
         description="由實測體重變化與 adjusted 攝取（recorded + imputed）反推的日均消耗 (kcal)",
     )
-    tdee_delta_per_day: float | None = Field(
+    tdee_delta_per_day: ApiDecimal | None = Field(
         None,
         description="actual - formula_tdee_per_day (kcal/日)；正值表示反推代謝高於目標日均",
     )
-    calibrated_target_kcal: float | None = Field(
+    calibrated_target_kcal: ApiDecimal | None = Field(
         None,
         description=(
             "建議每日目標 (kcal)= actual_tdee + 保留的 calorie_offset；未套用 BMR 下限，"
             "請與 locf_bmr_kcal 一併由前端決定顯示"
         ),
     )
-    locf_bmr_kcal: float | None = Field(
+    locf_bmr_kcal: ApiDecimal | None = Field(
         None,
         description="實測區間迄日（last_body）LOCF 體態快照 BMR (kcal)；供前端 clamp 建議目標下限",
     )
@@ -157,7 +158,7 @@ class InsightsMeta(AutoSchema):
         ge=0,
         description="effective_end 晚於 last_body 的天數（推估區間曆日數，無 last_body 時為 0）",
     )
-    avg_consumed_kcal: float | None = Field(
+    avg_consumed_kcal: ApiDecimal | None = Field(
         None,
         description="有效區間內「有飲食紀錄日」的平均攝取 (kcal)，用於缺日補值；無紀錄日時為 null",
     )
@@ -177,17 +178,17 @@ class InsightsWeightSummary(AutoSchema):
 
     first_body_date: date = Field(..., description="有效區間內第一筆體態紀錄日")
     last_body_date: date = Field(..., description="有效區間內最後一筆體態紀錄日")
-    start_weight_kg: float = Field(..., description="first_body 當日體重 (kg)")
-    last_measured_weight_kg: float = Field(..., description="last_body 當日體重 (kg)")
-    measured_change_kg: float = Field(
+    start_weight_kg: ApiDecimal = Field(..., description="first_body 當日體重 (kg)")
+    last_measured_weight_kg: ApiDecimal = Field(..., description="last_body 當日體重 (kg)")
+    measured_change_kg: ApiDecimal = Field(
         ...,
         description="last_measured - start_weight，僅實測體態點之間",
     )
-    projected_weight_kg: float = Field(
+    projected_weight_kg: ApiDecimal = Field(
         ...,
         description="推估至 effective_end 的體重 (kg)，依累積 (consumed - formula_tdee) / 7700 換算",
     )
-    projected_change_kg: float = Field(
+    projected_change_kg: ApiDecimal = Field(
         ...,
         description="projected_weight_kg - start_weight_kg",
     )
@@ -199,28 +200,28 @@ class InsightsEnergyTrack(AutoSchema):
     """單一累積軌道：僅實記飲食日 (recorded) 或含缺日補值 (adjusted)。"""
 
     days_included: int = Field(..., ge=0, description="納入加總的曆日數")
-    total_consumed_kcal: float = Field(..., description="累積攝取 (kcal)")
-    total_target_kcal: float = Field(
+    total_consumed_kcal: ApiDecimal = Field(..., description="累積攝取 (kcal)")
+    total_target_kcal: ApiDecimal = Field(
         ...,
         description="累積飲食計畫目標熱量 (kcal)，LOCF target_calories ?? tdee",
     )
-    total_balance_kcal: float = Field(
+    total_balance_kcal: ApiDecimal = Field(
         ...,
         description="相對計畫目標的累積熱量差 (kcal)，consumed - target；負值代表低於計畫",
     )
-    avg_balance_per_day: float = Field(
+    avg_balance_per_day: ApiDecimal = Field(
         ...,
         description="相對計畫目標的日均熱量差 (kcal)，total_balance / days_included",
     )
-    total_maintenance_kcal: float = Field(
+    total_maintenance_kcal: ApiDecimal = Field(
         ...,
         description="累積維持體重熱量 (kcal)，Σ daily.formula_tdee_kcal（有值日）",
     )
-    total_balance_vs_maintenance_kcal: float = Field(
+    total_balance_vs_maintenance_kcal: ApiDecimal = Field(
         ...,
         description="相對維持熱量的累積熱量差 (kcal)，Σ (consumed - formula_tdee)",
     )
-    avg_balance_vs_maintenance_per_day: float = Field(
+    avg_balance_vs_maintenance_per_day: ApiDecimal = Field(
         ...,
         description="相對維持熱量的日均熱量差 (kcal)，total_balance_vs_maintenance / days_included",
     )
@@ -246,11 +247,11 @@ class InsightsReferenceTrack(AutoSchema):
         default=KCAL_PER_KG_FAT,
         description="換算常數 (kcal/kg)，預設 7700，供 UI 顯示公式",
     )
-    estimated_change_kg: float = Field(
+    estimated_change_kg: ApiDecimal = Field(
         ...,
         description="total_balance_vs_maintenance_kcal / kcal_per_kg；低於維持熱量為負（體重減少）",
     )
-    delta_kg: float | None = Field(
+    delta_kg: ApiDecimal | None = Field(
         None,
         description="projected_change_kg - estimated_change_kg；資料不足時為 null",
     )
@@ -274,12 +275,12 @@ class InsightsDailyPoint(AutoSchema):
     """有效區間內單一曆日（圖表與明細表）。"""
 
     target_date: date = Field(..., description="曆日（與飲食分析 target_date 一致）")
-    consumed_kcal: float | None = Field(None, description="當日攝取 (kcal)，實記或平均補值")
+    consumed_kcal: ApiDecimal | None = Field(None, description="當日攝取 (kcal)，實記或平均補值")
     consumed_source: ConsumedSource | None = Field(
         None,
         description="攝取來源；無法計算當日平衡時可為 null",
     )
-    target_kcal: float | None = Field(
+    target_kcal: ApiDecimal | None = Field(
         None,
         description="當日目標熱量 (kcal)，體態 LOCF：target_calories ?? tdee",
     )
@@ -291,24 +292,24 @@ class InsightsDailyPoint(AutoSchema):
         ...,
         description="是否落在 last_body_record_date 之後（推估延續區間）",
     )
-    balance_kcal: float | None = Field(
+    balance_kcal: ApiDecimal | None = Field(
         None,
         description="consumed - target (kcal)，計畫遵從用；不用於體重推估；無 target 時為 null",
     )
-    weight_kg: float | None = Field(None, description="當日體態實測體重 (kg)，無紀錄則 null")
-    projected_weight_kg: float | None = Field(
+    weight_kg: ApiDecimal | None = Field(None, description="當日體態實測體重 (kg)，無紀錄則 null")
+    projected_weight_kg: ApiDecimal | None = Field(
         None,
         description="累積推估體重軌 (kg)：start + Σ(consumed - formula_tdee) / 7700；無法推算時為 null",
     )
-    formula_tdee_kcal: float | None = Field(
+    formula_tdee_kcal: ApiDecimal | None = Field(
         None,
         description="當日 LOCF 體態快照的公式 TDEE (kcal)，不含 calorie_offset",
     )
-    bmr_kcal: float | None = Field(
+    bmr_kcal: ApiDecimal | None = Field(
         None,
         description="當日 LOCF 體態快照 BMR (kcal)；圖表維持帶下緣",
     )
-    calibrated_target_kcal: float | None = Field(
+    calibrated_target_kcal: ApiDecimal | None = Field(
         None,
         description="校正後建議每日目標 (kcal)；僅 tdee_calibration.confidence 非 low 時填入",
     )
@@ -318,18 +319,18 @@ class InsightsGoalProjectionPoint(AutoSchema):
     """目標達標圖表用：effective_end 之後的推估體重延伸點。"""
 
     target_date: date = Field(..., description="曆日")
-    projected_weight_kg: float = Field(..., description="線性外插推估體重 (kg)，已 clamp 至目標方向")
+    projected_weight_kg: ApiDecimal = Field(..., description="線性外插推估體重 (kg)，已 clamp 至目標方向")
 
 
 class InsightsGoalProgress(AutoSchema):
     """目標體重進度（profile.target_weight_kg 有值且可算體重時才有此區塊）。"""
 
     goal_status: InsightsGoalStatus = Field(..., description="進行中或已達標")
-    target_weight_kg: float = Field(..., description="profile 目標體重 (kg)")
-    start_weight_kg: float = Field(..., description="有效區間第一筆體態體重 (kg)")
-    last_measured_weight_kg: float = Field(..., description="最後一筆體態實測體重 (kg)")
-    projected_weight_kg: float = Field(..., description="推估至 effective_end 的體重 (kg)")
-    remaining_kg: float = Field(
+    target_weight_kg: ApiDecimal = Field(..., description="profile 目標體重 (kg)")
+    start_weight_kg: ApiDecimal = Field(..., description="有效區間第一筆體態體重 (kg)")
+    last_measured_weight_kg: ApiDecimal = Field(..., description="最後一筆體態實測體重 (kg)")
+    projected_weight_kg: ApiDecimal = Field(..., description="推估至 effective_end 的體重 (kg)")
+    remaining_kg: ApiDecimal = Field(
         ...,
         description="離目標差距 (kg)；方向依 goal_type 定義",
     )

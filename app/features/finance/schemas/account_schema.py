@@ -7,6 +7,7 @@ from pydantic import Field, field_validator
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
+from app.shared.numeric import ApiDecimal
 
 AccountTypeValue = Literal["cash", "bank", "ewallet", "credit_card", "loan", "investment", "savings"]
 AccountNatureValue = Literal["asset", "liability"]
@@ -15,7 +16,7 @@ AccountNatureValue = Literal["asset", "liability"]
 class CreditCardSettingsCreate(AutoSchema):
     """[子組件] 信用卡帳戶專屬設定（建立 / 更新時可選填）"""
 
-    credit_limit: Decimal | None = Field(None, ge=0, description="信用額度")
+    credit_limit: ApiDecimal | None = Field(None, ge=0, description="信用額度")
     billing_day: int | None = Field(None, ge=1, le=31, description="每月結帳日 (1~31)")
     payment_due_day: int | None = Field(None, ge=1, le=31, description="每月繳款截止日 (1~31)")
     default_payment_account_id: int | None = Field(None, description="預設繳款帳戶 ID")
@@ -25,7 +26,7 @@ class CreditCardSettingsRead(AutoSchema):
     """[子組件] 信用卡帳戶專屬設定（回傳）"""
 
     id: int = Field(..., description="設定 ID")
-    credit_limit: Decimal | None = Field(None, description="信用額度")
+    credit_limit: ApiDecimal | None = Field(None, description="信用額度")
     billing_day: int | None = Field(None, description="每月結帳日")
     payment_due_day: int | None = Field(None, description="每月繳款截止日")
     default_payment_account_id: int | None = Field(None, description="預設繳款帳戶 ID")
@@ -46,7 +47,7 @@ class AccountCreate(AutoSchema):
         examples=["asset"],
     )
     currency: str = Field(default="TWD", max_length=3, description="幣別 (ISO 4217)", examples=["TWD"])
-    initial_balance: Decimal = Field(default=Decimal("0.00"), description="初始餘額（建立時設定，之後以交易維護）")
+    initial_balance: ApiDecimal = Field(default=Decimal("0.00"), description="初始餘額（建立時設定，之後以交易維護）")
     note: str | None = Field(None, max_length=500, description="備註")
     credit_card_settings: CreditCardSettingsCreate | None = Field(
         None, description="信用卡設定（account_type=credit_card 時可提供）"
@@ -84,8 +85,8 @@ class AccountRead(AutoSchema):
     account_type: str = Field(..., description="帳戶類型")
     account_nature: str = Field(..., description="帳戶性質")
     currency: str = Field(..., description="幣別")
-    initial_balance: Decimal = Field(..., description="初始餘額")
-    current_balance: Decimal = Field(..., description="目前餘額（由交易自動維護）")
+    initial_balance: ApiDecimal = Field(..., description="初始餘額")
+    current_balance: ApiDecimal = Field(..., description="目前餘額（由交易自動維護）")
     note: str | None = Field(None, description="備註")
     credit_card_settings: CreditCardSettingsRead | None = Field(None, description="信用卡設定（非信用卡帳戶為 null）")
     created_at: datetime = Field(..., description="建立時間")

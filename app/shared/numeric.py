@@ -1,6 +1,20 @@
 """數值精度工具：業務數字僅用 to_decimal + decimal_round；領域複合函式與 Decimal 轉換。"""
 
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Annotated
+
+from pydantic import PlainSerializer
+
+
+def _decimal_to_api_number(value: Decimal) -> float:
+    """JSON / OpenAPI 序列化：Decimal → float（傳輸層 number 契約）。"""
+    return float(value)
+
+
+ApiDecimal = Annotated[
+    Decimal,
+    PlainSerializer(_decimal_to_api_number, return_type=float, when_used="json"),
+]
 
 # nutrition 欄位精度（對齊 DB Numeric）
 _PLACES_CALORIES = 1

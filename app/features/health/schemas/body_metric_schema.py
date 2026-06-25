@@ -1,11 +1,11 @@
 from datetime import date
-from decimal import Decimal
 from uuid import uuid4
 
 from pydantic import Field
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import ActivityLevel, BodyGoalType
+from app.shared.numeric import ApiDecimal
 
 
 class BodyMetricSearchParams(AutoSchema):
@@ -35,9 +35,9 @@ class BodyMetricCreate(AutoSchema):
     """
 
     record_date: date | None = Field(None, description="測量日期 (未填則預設為台北曆日今日)")
-    weight: Decimal = Field(..., gt=0, description="體重 (kg)", examples=[Decimal("70.50")])
-    height: Decimal | None = Field(None, gt=0, description="身高 (cm)", examples=[Decimal("175.00")])
-    body_fat: Decimal | None = Field(None, ge=0, le=100, description="體脂率 (%)", examples=[Decimal("15.50")])
+    weight: ApiDecimal = Field(..., gt=0, description="體重 (kg)", examples=[70.50])
+    height: ApiDecimal | None = Field(None, gt=0, description="身高 (cm)", examples=[175.00])
+    body_fat: ApiDecimal | None = Field(None, ge=0, le=100, description="體脂率 (%)", examples=[15.50])
     activity_level: ActivityLevel | None = Field(
         None,
         description="活動量等級",
@@ -53,9 +53,9 @@ class BodyMetricUpdate(AutoSchema):
     """
 
     record_date: date | None = Field(None, description="修改測量日期")
-    weight: Decimal | None = Field(None, gt=0, description="體重 (kg)")
-    height: Decimal | None = Field(None, gt=0, description="身高 (cm)")
-    body_fat: Decimal | None = Field(None, ge=0, le=100, description="體脂率 (%)")
+    weight: ApiDecimal | None = Field(None, gt=0, description="體重 (kg)")
+    height: ApiDecimal | None = Field(None, gt=0, description="身高 (cm)")
+    body_fat: ApiDecimal | None = Field(None, ge=0, le=100, description="體脂率 (%)")
     activity_level: ActivityLevel | None = Field(None, description="活動量等級")
 
 
@@ -64,20 +64,20 @@ class BodyMetricRead(AutoSchema):
 
     id: int = Field(..., description="紀錄 ID (用於更新/刪除 API)")
     record_date: date = Field(..., description="測量日期")
-    weight: Decimal = Field(..., description="體重 (kg)")
-    height: Decimal | None = Field(None, description="身高 (cm)")
-    body_fat: Decimal | None = Field(None, description="體脂率 (%)")
+    weight: ApiDecimal = Field(..., description="體重 (kg)")
+    height: ApiDecimal | None = Field(None, description="身高 (cm)")
+    body_fat: ApiDecimal | None = Field(None, description="體脂率 (%)")
     activity_level: ActivityLevel | None = Field(
         None, description=f"活動量等級 ({', '.join(f'{a.value}={a.label}' for a in ActivityLevel)})"
     )
-    bmr: Decimal | None = Field(None, description="基礎代謝率 (kcal)")
-    tdee: Decimal | None = Field(None, description="總熱量消耗 (kcal)")
+    bmr: ApiDecimal | None = Field(None, description="基礎代謝率 (kcal)")
+    tdee: ApiDecimal | None = Field(None, description="總熱量消耗 (kcal)")
     goal_type: BodyGoalType = Field(
         BodyGoalType.MAINTAIN,
         description=f"飲食目標快照 ({', '.join(g.value for g in BodyGoalType)})",
     )
     calorie_offset: int = Field(0, description="熱量缺口快照 (kcal)")
-    target_calories: Decimal | None = Field(
+    target_calories: ApiDecimal | None = Field(
         None,
         description="目標熱量 (kcal) = max(TDEE + calorie_offset, BMR)；TDEE 不可計算時為 None",
     )

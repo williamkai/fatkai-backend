@@ -1,18 +1,18 @@
 from datetime import date, datetime
-from decimal import Decimal
 from uuid import uuid4
 
 from pydantic import Field, computed_field, model_validator
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import MealType
+from app.shared.numeric import ApiDecimal
 
 
 class DietLogCreate(AutoSchema):
     """[新增請求] 建立飲食紀錄"""
 
     food_item_id: int = Field(..., description="食物資料庫 ID", examples=[10])
-    serving_count: Decimal = Field(..., gt=0, description="攝取份數 (必須大於 0)", examples=[Decimal("1.000")])
+    serving_count: ApiDecimal = Field(..., gt=0, description="攝取份數 (必須大於 0)", examples=[1.000])
     meal_type: MealType = Field(
         ...,
         description=f"餐別 ({', '.join(f'{m.value}={m.label}' for m in MealType)})",
@@ -62,15 +62,15 @@ class DietLogRead(AutoSchema):
     food_item_id: int | None = Field(None, description="原始食物 ID (若原始食物被刪除則為 null)")
     record_at: datetime = Field(..., description="紀錄時間點 (DB 存 UTC timestamptz；分組依台北曆日)")
     meal_type: MealType = Field(..., description=f"餐別 ({', '.join(f'{m.value}={m.label}' for m in MealType)})")
-    serving_count: Decimal = Field(..., description="攝取份數")
+    serving_count: ApiDecimal = Field(..., description="攝取份數")
     snapshot_food_name: str = Field(..., description="食物名稱 (快照)")
     snapshot_brand: str | None = Field(None, description="品牌 (快照)")
     snapshot_unit: str | None = Field(None, description="單位 (快照)")
-    logged_calories: Decimal = Field(..., description="總熱量 (kcal)")
-    logged_protein: Decimal = Field(..., description="總蛋白質 (g)")
-    logged_fat: Decimal = Field(..., description="總脂肪 (g)")
-    logged_carbs: Decimal = Field(..., description="總碳水 (g)")
-    logged_sodium: Decimal = Field(..., description="總鈉 (mg)")
+    logged_calories: ApiDecimal = Field(..., description="總熱量 (kcal)")
+    logged_protein: ApiDecimal = Field(..., description="總蛋白質 (g)")
+    logged_fat: ApiDecimal = Field(..., description="總脂肪 (g)")
+    logged_carbs: ApiDecimal = Field(..., description="總碳水 (g)")
+    logged_sodium: ApiDecimal = Field(..., description="總鈉 (mg)")
 
     @computed_field
     def meal_type_label(self) -> str:
@@ -87,11 +87,11 @@ class DailySummary(AutoSchema):
     """[統計格式] 區間營養攝取總結"""
 
     target_date: date = Field(..., description="紀錄日期")
-    total_calories: Decimal = Field(..., description="總熱量 (kcal)")
-    total_protein: Decimal = Field(..., description="總蛋白質 (g)")
-    total_fat: Decimal = Field(..., description="總脂肪 (g)")
-    total_carbohydrates: Decimal = Field(..., description="總碳水 (g)")
-    total_sodium: Decimal = Field(..., description="總鈉 (mg)")
+    total_calories: ApiDecimal = Field(..., description="總熱量 (kcal)")
+    total_protein: ApiDecimal = Field(..., description="總蛋白質 (g)")
+    total_fat: ApiDecimal = Field(..., description="總脂肪 (g)")
+    total_carbohydrates: ApiDecimal = Field(..., description="總碳水 (g)")
+    total_sodium: ApiDecimal = Field(..., description="總鈉 (mg)")
     record_count: int = Field(
         ...,
         description="該曆日 diet_logs 列數；批次／多食材會放大，不適合作為紀錄品質指標",
@@ -101,7 +101,7 @@ class DailySummary(AutoSchema):
 class DietLogUpdate(AutoSchema):
     """[更新請求] 修改飲食紀錄"""
 
-    serving_count: Decimal | None = Field(None, gt=0, description="新的攝取份數")
+    serving_count: ApiDecimal | None = Field(None, gt=0, description="新的攝取份數")
     meal_type: MealType | None = Field(None, description="新的餐別")
     record_at: datetime | None = Field(None, description="新的用餐時間")
 
@@ -127,11 +127,11 @@ class DietLogAnalyticsDailyRow(AutoSchema):
     """[分析回傳] 單一曆日營養加總（不含紀錄筆數）。"""
 
     target_date: date = Field(..., description="紀錄曆日（台北時區）")
-    total_calories: Decimal = Field(..., description="該曆日總熱量 (kcal)")
-    total_protein: Decimal = Field(..., description="該曆日總蛋白質 (g)")
-    total_fat: Decimal = Field(..., description="該曆日總脂肪 (g)")
-    total_carbohydrates: Decimal = Field(..., description="該曆日總碳水 (g)")
-    total_sodium: Decimal = Field(..., description="該曆日總鈉 (mg)")
+    total_calories: ApiDecimal = Field(..., description="該曆日總熱量 (kcal)")
+    total_protein: ApiDecimal = Field(..., description="該曆日總蛋白質 (g)")
+    total_fat: ApiDecimal = Field(..., description="該曆日總脂肪 (g)")
+    total_carbohydrates: ApiDecimal = Field(..., description="該曆日總碳水 (g)")
+    total_sodium: ApiDecimal = Field(..., description="該曆日總鈉 (mg)")
 
 
 class DietLogAnalyticsRangeMeta(AutoSchema):

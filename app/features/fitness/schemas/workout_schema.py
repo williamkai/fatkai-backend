@@ -5,7 +5,7 @@ from uuid import uuid4
 from pydantic import Field, computed_field
 
 from app.shared.base_schema import AutoSchema
-from app.shared.numeric import decimal_round, to_decimal
+from app.shared.numeric import ApiDecimal, decimal_round, to_decimal
 
 
 class WorkoutSearchParams(AutoSchema):
@@ -35,9 +35,9 @@ class WorkoutSetBase(AutoSchema):
     """
 
     set_order: int | None = Field(None, description="組數順序 (排序用)", examples=[1])
-    weight: Decimal = Field(default=Decimal("0.00"), ge=0, description="重量 (kg)", examples=[Decimal("50.50")])
+    weight: ApiDecimal = Field(default=Decimal("0.00"), ge=0, description="重量 (kg)", examples=[50.50])
     reps: int = Field(..., gt=0, description="次數 (必須大於 0)", examples=[10])
-    rpe: Decimal | None = Field(None, ge=0, le=10, description="自覺強度 (RPE 1-10)", examples=[Decimal("8.0")])
+    rpe: ApiDecimal | None = Field(None, ge=0, le=10, description="自覺強度 (RPE 1-10)", examples=[8.0])
     rest_seconds: int | None = Field(None, ge=0, description="休息秒數", examples=[90])
 
 
@@ -167,9 +167,9 @@ class WorkoutSetDetail(AutoSchema):
     """[第 4 層] 單組訓練明細"""
 
     set_order: int = Field(..., description="組數排序")
-    weight: Decimal = Field(..., description="重量 (kg)")
+    weight: ApiDecimal = Field(..., description="重量 (kg)")
     reps: int = Field(..., description="次數")
-    rpe: Decimal | None = Field(None, description="自覺強度 (RPE)")
+    rpe: ApiDecimal | None = Field(None, description="自覺強度 (RPE)")
 
     @computed_field
     def display_text(self) -> str:
@@ -183,9 +183,9 @@ class DailyExerciseRecord(AutoSchema):
     """[第 3 層] 單日單一動作的聚合紀錄"""
 
     record_date: date = Field(..., description="紀錄日期")
-    max_weight: Decimal = Field(..., description="當日最高重量")
-    total_volume: Decimal = Field(..., description="當日總容量 (kg)")
-    avg_weight: Decimal = Field(..., description="當日平均重量 (kg)")
+    max_weight: ApiDecimal = Field(..., description="當日最高重量")
+    total_volume: ApiDecimal = Field(..., description="當日總容量 (kg)")
+    avg_weight: ApiDecimal = Field(..., description="當日平均重量 (kg)")
     total_sets: int = Field(..., description="當日有效組數")
     sets: list[WorkoutSetDetail] = Field(..., description="當日各組明細")
 

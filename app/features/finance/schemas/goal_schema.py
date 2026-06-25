@@ -8,7 +8,7 @@ from pydantic import Field, computed_field, field_validator
 from app.features.finance.schemas.account_schema import AccountBriefRead
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceGoalStatus
-from app.shared.numeric import decimal_round, to_decimal
+from app.shared.numeric import ApiDecimal, decimal_round, to_decimal
 
 GoalStatusValue = Literal["active", "completed", "archived"]
 
@@ -17,7 +17,7 @@ class GoalCreate(AutoSchema):
     """[建立請求] 新增財務目標"""
 
     name: str = Field(..., min_length=1, max_length=100, description="目標名稱", examples=["出國旅遊基金"])
-    target_amount: Decimal = Field(..., gt=0, description="目標金額", examples=["50000.00"])
+    target_amount: ApiDecimal = Field(..., gt=0, description="目標金額", examples=[50000.00])
     linked_account_id: int | None = Field(
         None,
         description="綁定帳戶 ID（選填）。設定後目標進度 = 帳戶餘額，適合有專屬儲蓄/投資帳戶的目標",
@@ -34,7 +34,7 @@ class GoalUpdate(AutoSchema):
     """[更新請求] 修改財務目標 (全選填)"""
 
     name: str | None = Field(None, min_length=1, max_length=100, description="目標名稱")
-    target_amount: Decimal | None = Field(None, gt=0, description="目標金額")
+    target_amount: ApiDecimal | None = Field(None, gt=0, description="目標金額")
     linked_account_id: int | None = Field(
         None,
         description="綁定帳戶 ID（設定為 null 可解除綁定）",
@@ -60,8 +60,8 @@ class GoalRead(AutoSchema):
 
     id: int = Field(..., description="目標 ID")
     name: str = Field(..., description="目標名稱")
-    target_amount: Decimal = Field(..., description="目標金額")
-    current_amount: Decimal = Field(
+    target_amount: ApiDecimal = Field(..., description="目標金額")
+    current_amount: ApiDecimal = Field(
         ...,
         description="目前累積金額（linked_account_id 設定時 = 帳戶餘額；否則由關聯交易累計）",
     )
