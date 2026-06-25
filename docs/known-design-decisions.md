@@ -50,27 +50,27 @@ Unit test 全是 `AsyncMock`，`gather` 在測試中完全不會報錯，只有�
 
 ---
 
-## 3. `User.metric_logs` 和 `User.social_accounts lazy="selectin"` — 已知低優先缺陷
+## 3. User relationship — `lazy="raise"` + Repo explicit loaders
 
-**位置：** `app/features/user/models/user.py`、`app/features/user/repositories/user_repo.py`
+**位置：** `app/features/user/models/`、`app/features/user/repositories/`
 
-**問題描述：**
-- `User.metric_logs` 和 `User.social_accounts` 設定 `lazy="selectin"`
-- `UserRead` schema **不包含**這兩個欄位，資料完全沒被使用
-- `UserRepository` 的各查詢方法沒有 `noload()`，所以每次載入 User 都會多跑兩條 SELECT
-- 影響場景：login、refresh_token、get_me、admin 使用者列表
+**背景（重構觸發）：**
+原先 relationship 多半未顯式設定 `lazy`，或在 `User` 上設 `lazy="joined"` / `lazy="selectin"`。整理筆記與 code review 時發現：查其他 feature（如健身 `WorkoutSession`）也會被動載入 User → profile、role、module_access 等用不到的關聯。載入邊界綁在 Model 而非查詢情境，屬架構層技術債。
 
-**為什麼暫不修復：**
-- `metric_logs` 資料量小（每天最多一筆）、`social_accounts` 通常零到數筆
-- 效能衝擊極小，不會造成任何功能問題
-- 目前無 user delete endpoint，ORM cascade 從未觸發（DB 層 `ondelete="CASCADE"` 覆蓋）
+**決策：**
+- Model 一律 `lazy="raise"`，禁止隱式 JOIN / selectin / 懶載入。
+- 每次查詢由 Repo 用 `.options(*_xxx_opts())` 明確宣告 graph。
+- loader 放置與命名規則見 `.cursor/rules/sqlalchemy-loaders.mdc`。
 
-**若未來需要修復（有效能壓力時）：**
-在 `UserRepository` 各方法的 `.options()` 加上：
-```python
-noload(User.metric_logs), noload(User.social_accounts)
-```
-參考 `FinanceAccountRepository` 的做法。
+**現行做法：**
+- 同模組共用 loader：[`_loaders.py`](app/features/user/repositories/_loaders.py) 的 `user_scalar_opts()`（完全不載入任何 User relationship）。
+- `UserRepository` class 底部私有 loader：
+  - `_full_opts()`：joinedload role + profile，selectinload module_access（含 module），noload metric_logs / social_accounts
+  - `_profile_only_opts()`、`_module_access_opts()`：按方法契約裁切
+- `get_by_id` / `get_by_email` 用 `user_scalar_opts()`；登入路徑 `get_by_username` 用 `_full_opts()`。
+- 跨 feature 範例：`WorkoutSessionRepository._session_detail_opts()` 使用 `noload(WorkoutSession.user)`，避免查訓練細節時載入 User graph。
+
+**若未來需要關聯資料：** 在對應 repo 方法新增或調整 loader，勿恢復 model 層 joined/selectin。
 
 ---
 
@@ -115,4 +115,4 @@ noload(User.metric_logs), noload(User.social_accounts)
 
 ---
 
-*最後更新：2026-05-31，Code Review 完成後整理*
+*最後更新：2026-06-25，relationship loader 重構後整理*
