@@ -10,12 +10,9 @@ from app.features.auth.schemas.auth_schema import LoginRequest, Token, UserInfo
 from app.features.auth.services.token_service import TokenService
 from app.features.user.models import User
 from app.features.user.repositories import UserRepository
+from app.shared.constants import PERMISSION_REAUTH_PREFIX, TOKEN_BLACKLIST_PREFIX
 from app.shared.security import TokenUser, verify_password
 from app.utils.date_utils import now_utc
-
-# Redis key
-_BLACKLIST_PREFIX = "token_blacklist:"
-_PERMISSION_REAUTH_PREFIX = "permission_reauth:"
 
 
 class AuthService:
@@ -49,12 +46,12 @@ class AuthService:
         jti: str = payload.get("jti", "")
 
         # 查黑名單（以 JTI 為 key，只鎖特定那張 token）
-        is_blacklisted = await self.redis.exists(f"{_BLACKLIST_PREFIX}{jti}")
+        is_blacklisted = await self.redis.exists(f"{TOKEN_BLACKLIST_PREFIX}{jti}")
         if is_blacklisted:
             raise TokenExpiredError(message="權限已變更，請重新換證")
 
         # 查權限換證黑名單（模組/角色/狀態變更後需重新換證）
-        needs_reauth = await self.redis.exists(f"{_PERMISSION_REAUTH_PREFIX}{user_uuid}")
+        needs_reauth = await self.redis.exists(f"{PERMISSION_REAUTH_PREFIX}{user_uuid}")
         if needs_reauth:
             raise TokenExpiredError(message="權限已變更，請重新換證")
 
@@ -83,7 +80,7 @@ class AuthService:
             try:
                 jti = decode_fn(raw_token).get("jti")
                 if jti:
-                    await self.redis.setex(f"{_BLACKLIST_PREFIX}{jti}", ttl, "1")
+                    await self.redis.setex(f"{TOKEN_BLACKLIST_PREFIX}{jti}", ttl, "1")
             except Exception as exc:
                 logger.debug(f"logout：token 解碼失敗，略過黑名單: {exc}")
 
@@ -98,7 +95,7 @@ class AuthService:
         exp: int = payload["exp"]
 
         # 查 refresh token 的 JTI 黑名單
-        is_blacklisted = await self.redis.exists(f"{_BLACKLIST_PREFIX}{refresh_jti}")
+        is_blacklisted = await self.redis.exists(f"{TOKEN_BLACKLIST_PREFIX}{refresh_jti}")
         if is_blacklisted:
             raise AuthenticationError(message="已登出，請重新登入")
 
@@ -111,13 +108,13 @@ class AuthService:
             raise AuthenticationError(message="帳號已被停用")
 
         # 換證成功，清除權限換證黑名單（新 token 已帶最新權限）
-        await self.redis.delete(f"{_PERMISSION_REAUTH_PREFIX}{user_uuid}")
+        await self.redis.delete(f"{PERMISSION_REAUTH_PREFIX}{user_uuid}")
 
         # 舊 refresh JTI 加入黑名單，防止同一張 refresh token 被重複使用
         # TTL 用 JWT exp 計算剩餘秒數，避免黑名單存太久浪費 Redis
         remaining_ttl = max(int(exp - now_utc().timestamp()), 0)
         if remaining_ttl > 0:
-            await self.redis.setex(f"{_BLACKLIST_PREFIX}{refresh_jti}", remaining_ttl, "1")
+            await self.redis.setex(f"{TOKEN_BLACKLIST_PREFIX}{refresh_jti}", remaining_ttl, "1")
 
         return self.build_token_for_user(user)
 

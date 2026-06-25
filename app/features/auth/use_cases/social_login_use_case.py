@@ -85,10 +85,10 @@ class SocialLoginUseCase:
             provider_id=user_info.provider_id,
         )
         if social:
-            user = await self.user_repo.get_by_id(social.user_id)
-            if user is None:
+            # get_by_provider 已 joinedload user，直接取用不需再查一次 DB
+            if social.user is None:
                 raise DatabaseError(message="OAuth 綁定記錄指向不存在的使用者")
-            return user
+            return social.user
 
         # 2. 查 email（沒有 social_account，但 email 已有本地帳號）
         existing_user = await self.user_repo.get_by_email(user_info.email)
@@ -124,10 +124,8 @@ class SocialLoginUseCase:
         if not new_user:
             raise DatabaseError(message="建立帳號失敗")
 
-        for code in DEFAULT_ACTIVE_MODULES:
-            module = await self.system_module_repo.get_by_code(code)
-            if not module or not module.is_active:
-                continue
+        modules = await self.system_module_repo.get_active_by_codes(DEFAULT_ACTIVE_MODULES)
+        for module in modules:
             await self.user_module_access_repo.create(
                 {
                     "user_id": new_user.id,

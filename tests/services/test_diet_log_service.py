@@ -225,6 +225,22 @@ async def test_fork_food_given_private_own_will_return_same_instance(mock_db: As
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_fork_food_given_private_other_user_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    """_fork_food：他人私人食物時拋 AccessDeniedError（IDOR 防護）。"""
+    others_private = _food_item(id=5, is_public=False, creator_id=99)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_id = AsyncMock(return_value=others_private)
+    svc = _svc(mock_db, food_item_repo=food_repo)
+
+    with pytest.raises(AccessDeniedError, match="您無權使用此私人食物"):
+        await svc._fork_food(food_id=5, user_id=1)
+
+    food_repo.get_forked_item.assert_not_awaited()
+    food_repo.create.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_fork_food_given_existing_fork_will_return_fork(mock_db: AsyncMock) -> None:
     """_fork_food：已 Fork 過則回傳既有私有複本，不重複建立。"""
     public_src = _food_item(id=10, is_public=True, creator_id=999)

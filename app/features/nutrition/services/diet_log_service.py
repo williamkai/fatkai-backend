@@ -193,9 +193,10 @@ class DietLogService:
         original_food = await self.food_item_repo.get_by_id(record_id=food_id)
         if not original_food:
             raise NotFoundError(message="找不到該食物項目")
-        # 2. 邏輯判斷：如果這已經是「我的」且是「私有的」，直接回傳
-        # (代表這已經是之前 Fork 出來或者是你自己建的私有食物)
-        if not original_food.is_public and original_food.creator_id == user_id:
+        # 2. 私人食物：非建立者拒絕（IDOR 防護）；本人的直接回傳（已 Fork 或自建）
+        if not original_food.is_public:
+            if original_food.creator_id != user_id:
+                raise AccessDeniedError(message="您無權使用此私人食物")
             return original_food
 
         # 3. 邏輯判斷：檢查是否已經 Fork 過這個原始食物

@@ -3,7 +3,7 @@
 - finance_accounts.current_balance：依 transaction_type 加減帳戶餘額
 - finance_goals.current_amount：當交易帶 goal_id 時累加 amount
 
-與預算無直接耦合；預算摘要僅事後加總 expense。詳見 docs/finance-module.md。
+與預算無直接耦合；預算摘要僅事後加總 expense。詳見 app/features/finance/。
 """
 
 from datetime import datetime, time

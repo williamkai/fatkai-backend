@@ -11,7 +11,7 @@
   /dashboard     → GetFinanceDashboardUseCase（首頁聚合）
   /reports       → GetFinanceReportUseCase（月報、趨勢）
 
-詳見專案根 docs/finance-module.md。
+詳見 app/features/finance/ 與 app/api/v1/docs/finance_doc.py。
 """
 
 from fastapi import APIRouter, Depends

@@ -1,7 +1,7 @@
 from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import AccessDeniedError, NotFoundError
 from app.features.fitness.models import Exercise
 from app.features.fitness.repositories import ExerciseRepository, WorkoutSessionRepository, WorkoutSetRepository
 from app.features.fitness.schemas.workout_schema import (
@@ -137,6 +137,10 @@ class WorkoutService:
         # 2. 邏輯判斷：如果這已經是「我的」且是「私有的」，直接回傳
         if not original_exercise.is_public and original_exercise.creator_id == user_id:
             return original_exercise
+
+        # 3. 私有動作但不是我的 → 拒絕存取（IDOR 防護）
+        if not original_exercise.is_public and original_exercise.creator_id != user_id:
+            raise AccessDeniedError(message="您無權使用此私人動作")
 
         # 3. 邏輯判斷：檢查是否已經 Fork 過這個原始動作 (只抓存活狀態)
         existing_fork = await self.exercise_repo.get_forked_item(user_id, original_exercise.id)
