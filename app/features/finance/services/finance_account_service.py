@@ -34,7 +34,9 @@ class FinanceAccountService:
             await self.account_repo.upsert_credit_card_settings(account.id, cc_data)
 
         await self.session.commit()
-        await self.session.refresh(account)
+        account = await self.account_repo.get_by_user_and_id(user_id, account.id)
+        if not account:
+            raise NotFoundError(message="找不到該帳戶")
         return AccountRead.model_validate(account)
 
     async def list_accounts(self, user_id: int, page: int = 1, per_page: int = 50) -> PageData[AccountRead]:

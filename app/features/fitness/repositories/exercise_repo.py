@@ -2,22 +2,12 @@ from typing import Literal
 
 from sqlalchemy import Select, and_, asc, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import noload
 
 from app.features.fitness.models import Exercise, WorkoutSet
+from app.features.fitness.repositories._loaders import exercise_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import SearchScope
 from app.shared.types import PaginationResult
-
-
-def _exercise_read_options() -> tuple:
-    return (
-        noload(Exercise.parent),
-        noload(Exercise.creator),
-        noload(Exercise.last_editor),
-        noload(Exercise.children),
-        noload(Exercise.images),
-    )
 
 
 class ExerciseRepository(BaseRepository[Exercise]):
@@ -29,7 +19,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         stmt = (
             select(self.model)
             .where(self.model.id == record_id, self.model.deleted_at.is_(None))
-            .options(*_exercise_read_options())
+            .options(*exercise_scalar_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -74,7 +64,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
 
         if sort_by != "updated_at":
             stmt = stmt.order_by(desc(self.model.updated_at))
-        stmt = stmt.options(*_exercise_read_options())
+        stmt = stmt.options(*exercise_scalar_opts())
         return await self._paginate(stmt, page, per_page)
 
     async def is_exercise_exists(self, name: str, part: str | None, user_id: int) -> bool:
@@ -95,7 +85,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
                 self.model.parent_id == original_exercise_id,
                 self.model.deleted_at.is_(None),
             )
-            .options(*_exercise_read_options())
+            .options(*exercise_scalar_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -120,7 +110,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
                 self.model.creator_id == user_id,
                 self.model.parent_id == original_exercise_id,
             )
-            .options(*_exercise_read_options())
+            .options(*exercise_scalar_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -130,7 +120,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         [救援用] 取得動作資料 (無視軟刪除狀態)
         用途：當使用者嘗試使用一個「已刪除」的私人動作時，我們需要先撈出來才能復活它。
         """
-        stmt = select(self.model).where(self.model.id == record_id).options(*_exercise_read_options())
+        stmt = select(self.model).where(self.model.id == record_id).options(*exercise_scalar_opts())
         result = await self.db.execute(stmt)
         return result.scalars().first()
 

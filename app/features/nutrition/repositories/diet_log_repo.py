@@ -16,13 +16,6 @@ from app.shared.types import PaginationResult
 from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
 
 
-def _diet_log_read_options() -> tuple:
-    return (
-        noload(DietLog.user),
-        noload(DietLog.food_item),
-    )
-
-
 @dataclass(frozen=True, slots=True)
 class DietDailySummaryRow:
     """每日飲食聚合列（`get_daily_summary_rows` 的回傳型別）。"""
@@ -42,16 +35,14 @@ class DietLogRepository(BaseRepository[DietLog]):
 
     async def get_by_id(self, record_id: int) -> DietLog | None:
         """覆寫：DietLogRead 僅用 snapshot 欄位，不預載 user / food_item。"""
-        stmt = select(self.model).where(self.model.id == record_id).options(*_diet_log_read_options())
+        stmt = select(self.model).where(self.model.id == record_id).options(*self._read_opts())
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
     async def get_by_id_for_user(self, log_id: int, user_id: int) -> DietLog | None:
         """取得使用者特定飲食紀錄（IDOR 防護）。"""
         stmt = (
-            select(self.model)
-            .where(self.model.id == log_id, self.model.user_id == user_id)
-            .options(*_diet_log_read_options())
+            select(self.model).where(self.model.id == log_id, self.model.user_id == user_id).options(*self._read_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -68,7 +59,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         """
         [搜尋] 支援日期範圍、餐別篩選與分頁
         """
-        stmt = select(self.model).where(self.model.user_id == user_id).options(*_diet_log_read_options())
+        stmt = select(self.model).where(self.model.user_id == user_id).options(*self._read_opts())
 
         record_day = self._record_tpe_calendar_date()
         if start_date:
@@ -109,7 +100,7 @@ class DietLogRepository(BaseRepository[DietLog]):
                 self.model.user_id == user_id,
                 self._record_tpe_calendar_date() == target_date,
             )
-            .options(*_diet_log_read_options())
+            .options(*self._read_opts())
             .order_by(self.model.record_at)
         )
         result = await self.db.execute(stmt)
@@ -174,4 +165,12 @@ class DietLogRepository(BaseRepository[DietLog]):
             )
             .group_by(record_date_col)
             .order_by(desc(record_date_col))
+        )
+
+    @staticmethod
+    def _read_opts() -> tuple:
+        """DietLogRead 僅用 snapshot 欄位，不預載 user / food_item。"""
+        return (
+            noload(DietLog.user),
+            noload(DietLog.food_item),
         )

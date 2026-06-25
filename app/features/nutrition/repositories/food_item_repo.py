@@ -2,6 +2,7 @@ from typing import Literal
 
 from sqlalchemy import Select, and_, asc, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import noload
 
 from app.features.nutrition.models import FoodItem
 from app.shared.base_repository import BaseRepository
@@ -12,6 +13,12 @@ from app.shared.types import PaginationResult
 class FoodItemRepository(BaseRepository[FoodItem]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=FoodItem, db=db)
+
+    async def get_by_id(self, record_id: int) -> FoodItem | None:
+        """覆寫：FoodRead 僅用 scalar 欄位，不預載任何 relationship。"""
+        stmt = select(self.model).where(self.model.id == record_id).options(*self._scalar_opts())
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
 
     async def search_foods(  # noqa: PLR0913
         self,
@@ -47,6 +54,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         if sort_by != "updated_at":
             stmt = stmt.order_by(desc(self.model.updated_at))
 
+        stmt = stmt.options(*self._scalar_opts())
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def is_food_exists(self, name: str, brand: str | None, user_id: int) -> bool:
@@ -69,7 +77,11 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         Note: FoodItem 目前無 SoftDeleteMixin，若未來新增軟刪除需補上
         `self.model.deleted_at.is_(None)` 過濾條件（參考 ExerciseRepository.get_forked_item）。
         """
-        stmt = select(self.model).where(self.model.creator_id == user_id, self.model.parent_id == original_food_id)
+        stmt = (
+            select(self.model)
+            .where(self.model.creator_id == user_id, self.model.parent_id == original_food_id)
+            .options(*self._scalar_opts())
+        )
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -113,3 +125,14 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         顯示所有公開 + 所有我的。不過濾重複 (Fork 關係)。
         """
         return stmt.where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))
+
+    @staticmethod
+    def _scalar_opts() -> tuple:
+        """FoodRead 僅用 scalar 欄位，不預載 creator / images 等 relationship。"""
+        return (
+            noload(FoodItem.creator),
+            noload(FoodItem.last_editor),
+            noload(FoodItem.parent),
+            noload(FoodItem.derived_items),
+            noload(FoodItem.images),
+        )

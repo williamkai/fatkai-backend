@@ -59,7 +59,9 @@ class FinanceBudgetService:
             )
 
         await self.session.commit()
-        await self.session.refresh(budget)
+        budget = await self.budget_repo.get_by_user_and_id(user_id, budget.id)
+        if not budget:
+            raise NotFoundError(message="找不到該預算")
         return BudgetRead.model_validate(budget)
 
     async def list_budgets(

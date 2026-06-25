@@ -2,6 +2,7 @@ from datetime import date
 
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import noload
 
 from app.features.health.models import BodyMetricLog
 from app.shared.base_repository import BaseRepository
@@ -12,6 +13,12 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=BodyMetricLog, db=db)
 
+    async def get_by_id(self, record_id: int) -> BodyMetricLog | None:
+        """覆寫：BodyMetricRead 僅用 scalar 欄位，不預載 user。"""
+        stmt = select(self.model).where(self.model.id == record_id).options(*self._read_opts())
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def search_logs(
         self,
         user_id: int,
@@ -21,7 +28,7 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
         end_date: date | None = None,
     ) -> PaginationResult[BodyMetricLog]:
         """[搜尋] 支援日期範圍與分頁，依時間倒序"""
-        stmt = select(self.model).where(self.model.user_id == user_id)
+        stmt = select(self.model).where(self.model.user_id == user_id).options(*self._read_opts())
 
         if start_date:
             stmt = stmt.where(self.model.record_date >= start_date)
@@ -35,7 +42,7 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
         """
         [輔助查詢] 取得最新的一筆紀錄，用於自動繼承身高與活動量
         """
-        stmt = select(self.model).where(self.model.user_id == user_id)
+        stmt = select(self.model).where(self.model.user_id == user_id).options(*self._read_opts())
 
         if before_date:
             stmt = stmt.where(self.model.record_date <= before_date)
@@ -46,9 +53,13 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
 
     async def get_by_date(self, user_id: int, target_date: date) -> BodyMetricLog | None:
         """檢查特定日期是否已經有紀錄"""
-        stmt = select(self.model).where(
-            self.model.user_id == user_id,
-            self.model.record_date == target_date,
+        stmt = (
+            select(self.model)
+            .where(
+                self.model.user_id == user_id,
+                self.model.record_date == target_date,
+            )
+            .options(*self._read_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -67,6 +78,7 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
                 self.model.record_date >= start_date,
                 self.model.record_date <= end_date,
             )
+            .options(*self._read_opts())
             .order_by(self.model.record_date.asc())
         )
         result = await self.db.execute(stmt)
@@ -80,7 +92,13 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
                 self.model.user_id == user_id,
                 self.model.record_date <= end_date,
             )
+            .options(*self._read_opts())
             .order_by(self.model.record_date.asc())
         )
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
+
+    @staticmethod
+    def _read_opts() -> tuple:
+        """BodyMetricRead 僅用 scalar，不預載 user。"""
+        return (noload(BodyMetricLog.user),)

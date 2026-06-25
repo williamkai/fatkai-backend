@@ -54,14 +54,12 @@ class Exercise(Base, TimestampMixin, SoftDeleteMixin):
         comment="最後編輯者ID",
     )
 
-    parent: Mapped[Exercise | None] = relationship(remote_side=[id], back_populates="children", lazy="joined")
-    children: Mapped[list[Exercise]] = relationship(
-        back_populates="parent", cascade="save-update, merge", lazy="selectin"
-    )
-    creator: Mapped[User | None] = relationship(foreign_keys=[creator_id], lazy="joined")
-    last_editor: Mapped[User | None] = relationship(foreign_keys=[last_editor_id], lazy="joined")
+    parent: Mapped[Exercise | None] = relationship(remote_side=[id], back_populates="children", lazy="raise")
+    children: Mapped[list[Exercise]] = relationship(back_populates="parent", cascade="save-update, merge", lazy="raise")
+    creator: Mapped[User | None] = relationship(foreign_keys=[creator_id], lazy="raise")
+    last_editor: Mapped[User | None] = relationship(foreign_keys=[last_editor_id], lazy="raise")
     images: Mapped[list[FileResource]] = relationship(
         primaryjoin="and_(foreign(FileResource.resource_id)==Exercise.id, FileResource.resource_type=='exercise')",
         viewonly=True,
-        lazy="selectin",
+        lazy="raise",
     )

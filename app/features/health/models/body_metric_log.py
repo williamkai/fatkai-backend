@@ -53,4 +53,4 @@ class BodyMetricLog(Base, TimestampMixin, SyncUUIDMixin):
         Numeric(8, 0), nullable=True, comment="目標熱量快照 (kcal) = max(tdee + calorie_offset, bmr)"
     )
 
-    user: Mapped[User] = relationship(back_populates="metric_logs")
+    user: Mapped[User] = relationship(back_populates="metric_logs", lazy="raise")

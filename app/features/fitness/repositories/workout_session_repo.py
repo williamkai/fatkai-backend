@@ -4,10 +4,11 @@ from decimal import Decimal
 
 from sqlalchemy import and_, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import noload, selectinload
+from sqlalchemy.orm import joinedload, noload, selectinload
 from sqlalchemy.sql import ColumnElement
 
 from app.features.fitness.models import Exercise, WorkoutSession, WorkoutSet
+from app.features.fitness.repositories._loaders import exercise_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
 from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
@@ -42,10 +43,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         stmt = (
             select(self.model)
             .where(self.model.id == session_id, self.model.user_id == user_id)
-            .options(
-                noload(self.model.user),
-                selectinload(self.model.sets).joinedload(WorkoutSet.exercise),
-            )
+            .options(*self._session_detail_opts())
             .execution_options(populate_existing=True)
         )
         result = await self.db.execute(stmt)
@@ -95,14 +93,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
     ) -> PaginationResult[WorkoutSession]:
         """查詢使用者的歷史訓練紀錄"""
 
-        stmt = (
-            select(self.model)
-            .where(self.model.user_id == user_id)
-            .options(
-                noload(self.model.user),
-                selectinload(self.model.sets).joinedload(WorkoutSet.exercise),
-            )
-        )
+        stmt = select(self.model).where(self.model.user_id == user_id).options(*self._session_detail_opts())
         start_day = self._start_tpe_calendar_date()
         if start_date:
             stmt = stmt.where(start_day >= start_date)
@@ -187,6 +178,16 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         ]
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _session_detail_opts() -> tuple:
+        return (
+            noload(WorkoutSession.user),
+            selectinload(WorkoutSession.sets).options(
+                noload(WorkoutSet.session),
+                joinedload(WorkoutSet.exercise).options(*exercise_scalar_opts()),
+            ),
+        )
+
     def _start_tpe_calendar_date(self) -> ColumnElement:
         """訓練開始時間在台北時區的曆日（與列表 start_date/end_date 語意一致）。"""
         return timestamptz_to_tpe_calendar_date(self.model.start_time)

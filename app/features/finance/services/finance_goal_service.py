@@ -33,8 +33,10 @@ class FinanceGoalService:
         data["current_amount"] = 0
         goal = await self.goal_repo.create(data)
         await self.session.commit()
-        await self.session.refresh(goal)
-        return await self._to_read(user_id, goal)
+        created = await self.goal_repo.get_by_user_and_id(user_id, goal.id)
+        if not created:
+            raise NotFoundError(message="找不到該財務目標")
+        return await self._to_read(user_id, created)
 
     async def list_goals(
         self, user_id: int, status: str | None = None, page: int = 1, per_page: int = 50
@@ -107,13 +109,13 @@ class FinanceGoalService:
     async def _to_read(self, user_id: int, goal: FinanceGoal) -> GoalRead:
         """將 ORM 轉為 GoalRead，若有綁定帳戶則以帳戶餘額覆蓋 current_amount。
 
-        使用 lazy="joined" 已預載的 linked_account，不再發額外 SELECT。
+        使用 repo `_read_opts` 預載的 linked_account，不再發額外 SELECT。
         status 雙向同步：ACTIVE→COMPLETED（達標）；COMPLETED→ACTIVE（餘額跌破目標）。
         DB 寫入由交易寫入路徑（_sync_linked_goal_status）負責，此處僅反映回傳值。
         """
         read = GoalRead.model_validate(goal)
         if goal.linked_account_id is not None:
-            acc = goal.linked_account  # lazy="joined" 已隨 goal query 預載
+            acc = goal.linked_account  # 由 _read_opts 預載 linked_account
             if acc and acc.deleted_at is None:
                 current = Decimal(str(acc.current_balance))
                 read = read.model_copy(update={"current_amount": current})

@@ -53,7 +53,10 @@ class NoteService:
                 resource_id=note.id,
             )
         await self.session.commit()
-        return NoteRead.model_validate(note)
+        fresh = await self.note_repo.get_by_id(note.id)
+        if not fresh:
+            raise NotFoundError(message="找不到該筆記")
+        return NoteRead.model_validate(fresh)
 
     async def get_note_by_id(self, note_id: int, current_user: TokenUser) -> NoteRead:
         note = await self.note_repo.get_by_id(note_id)
@@ -115,7 +118,10 @@ class NoteService:
         await self.session.commit()
         if urls_to_delete:
             await self.file_service.delete_from_disk(urls_to_delete)
-        return NoteRead.model_validate(updated_note)
+        fresh = await self.note_repo.get_by_id(updated_note.id)
+        if not fresh:
+            raise NotFoundError(message="更新失敗，該筆記可能已被刪除")
+        return NoteRead.model_validate(fresh)
 
     async def delete_note(self, note_id: int, current_user: TokenUser) -> bool:
         note = await self.note_repo.get_by_id(note_id)

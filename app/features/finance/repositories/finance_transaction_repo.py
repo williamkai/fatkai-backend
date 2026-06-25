@@ -6,20 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload
 
 from app.features.finance.models import FinanceTransaction
+from app.features.finance.repositories._loaders import account_scalar_opts, category_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.numeric import to_decimal
 from app.shared.types import PaginationResult
 from app.utils.date_utils import TPE_TZ
-
-
-def _tx_read_options() -> tuple:
-    return (
-        joinedload(FinanceTransaction.account),
-        joinedload(FinanceTransaction.category),
-        joinedload(FinanceTransaction.transfer_account),
-        noload(FinanceTransaction.user),
-        noload(FinanceTransaction.goal),
-    )
 
 
 class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
@@ -56,7 +47,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         stmt = (
             select(FinanceTransaction)
             .where(*conditions)
-            .options(*_tx_read_options())
+            .options(*self._read_opts())
             .order_by(desc(FinanceTransaction.transaction_at), desc(FinanceTransaction.id))
         )
         return await self._paginate(stmt, page=page, per_page=per_page)
@@ -70,7 +61,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
                 FinanceTransaction.user_id == user_id,
                 FinanceTransaction.deleted_at.is_(None),
             )
-            .options(*_tx_read_options())
+            .options(*self._read_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -83,7 +74,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
                 FinanceTransaction.user_id == user_id,
                 FinanceTransaction.deleted_at.is_(None),
             )
-            .options(*_tx_read_options())
+            .options(*self._read_opts())
             .order_by(desc(FinanceTransaction.transaction_at), desc(FinanceTransaction.id))
             .limit(limit)
         )
@@ -212,3 +203,14 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         )
         result = await self.db.execute(stmt)
         return [(int(row.yr), int(row.mo), to_decimal(row.total)) for row in result.all()]
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _read_opts() -> tuple:
+        return (
+            joinedload(FinanceTransaction.account).options(*account_scalar_opts()),
+            joinedload(FinanceTransaction.category).options(*category_scalar_opts()),
+            joinedload(FinanceTransaction.transfer_account).options(*account_scalar_opts()),
+            noload(FinanceTransaction.user),
+            noload(FinanceTransaction.goal),
+        )

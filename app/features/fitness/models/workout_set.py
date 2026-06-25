@@ -37,8 +37,8 @@ class WorkoutSet(Base, TimestampMixin, SyncUUIDMixin):
     rpe: Mapped[Decimal | None] = mapped_column(Numeric(3, 1), nullable=True, comment="自覺強度 (RPE 1-10)")
     rest_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True, comment="休息秒數")
 
-    session: Mapped[WorkoutSession] = relationship(back_populates="sets")
-    exercise: Mapped[Exercise] = relationship(lazy="joined")
+    session: Mapped[WorkoutSession] = relationship(back_populates="sets", lazy="raise")
+    exercise: Mapped[Exercise] = relationship(lazy="raise")
 
     @property
     def exercise_name(self) -> str:

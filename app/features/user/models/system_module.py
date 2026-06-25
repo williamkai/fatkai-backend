@@ -30,4 +30,4 @@ class SystemModule(Base, TimestampMixin):
         Boolean, default=True, nullable=False, comment="全域啟用狀態 (False則所有人不可用)"
     )
 
-    access_records: Mapped[list[UserModuleAccess]] = relationship(back_populates="module", lazy="selectin")
+    access_records: Mapped[list[UserModuleAccess]] = relationship(back_populates="module", lazy="raise")

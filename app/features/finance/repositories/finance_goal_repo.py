@@ -4,32 +4,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload
 
-from app.features.finance.models import FinanceAccount, FinanceGoal
+from app.features.finance.models import FinanceGoal
+from app.features.finance.repositories._loaders import account_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import FinanceGoalStatus
 from app.shared.types import PaginationResult
-
-
-def _goal_read_options() -> tuple:
-    linked_account_load = joinedload(FinanceGoal.linked_account).options(
-        noload(FinanceAccount.user),
-        noload(FinanceAccount.transactions),
-        noload(FinanceAccount.transfer_transactions),
-        noload(FinanceAccount.credit_card_settings),
-    )
-    return (
-        linked_account_load,
-        noload(FinanceGoal.user),
-        noload(FinanceGoal.transactions),
-    )
-
-
-def _goal_scalar_options() -> tuple:
-    return (
-        noload(FinanceGoal.user),
-        noload(FinanceGoal.linked_account),
-        noload(FinanceGoal.transactions),
-    )
 
 
 class FinanceGoalRepository(BaseRepository[FinanceGoal]):
@@ -42,7 +21,7 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
         status: str | None = None,
     ) -> Sequence[FinanceGoal]:
         """列出使用者的財務目標，可依狀態篩選。"""
-        stmt = select(FinanceGoal).where(FinanceGoal.user_id == user_id).options(*_goal_read_options())
+        stmt = select(FinanceGoal).where(FinanceGoal.user_id == user_id).options(*self._read_opts())
         if status is not None:
             stmt = stmt.where(FinanceGoal.status == status)
         stmt = stmt.order_by(FinanceGoal.created_at.desc())
@@ -58,7 +37,7 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
     ) -> PaginationResult[FinanceGoal]:
         """分頁列出使用者的財務目標，可依狀態篩選。"""
 
-        stmt = select(FinanceGoal).where(FinanceGoal.user_id == user_id).options(*_goal_read_options())
+        stmt = select(FinanceGoal).where(FinanceGoal.user_id == user_id).options(*self._read_opts())
         if status is not None:
             stmt = stmt.where(FinanceGoal.status == status)
         stmt = stmt.order_by(FinanceGoal.created_at.desc())
@@ -72,7 +51,7 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
                 FinanceGoal.id == goal_id,
                 FinanceGoal.user_id == user_id,
             )
-            .options(*_goal_read_options())
+            .options(*self._read_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -86,7 +65,7 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
                 FinanceGoal.linked_account_id == account_id,
                 FinanceGoal.status == FinanceGoalStatus.ACTIVE,
             )
-            .options(*_goal_scalar_options())
+            .options(*self._scalar_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().unique().all()
@@ -100,7 +79,7 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
                 FinanceGoal.linked_account_id == account_id,
                 FinanceGoal.status.in_([FinanceGoalStatus.ACTIVE, FinanceGoalStatus.COMPLETED]),
             )
-            .options(*_goal_scalar_options())
+            .options(*self._scalar_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().unique().all()
@@ -113,8 +92,25 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
                 FinanceGoal.user_id == user_id,
                 FinanceGoal.status == FinanceGoalStatus.ACTIVE,
             )
-            .options(*_goal_read_options())
+            .options(*self._read_opts())
             .order_by(FinanceGoal.target_date.asc().nulls_last(), FinanceGoal.created_at.desc())
         )
         result = await self.db.execute(stmt)
         return result.scalars().unique().all()
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _read_opts() -> tuple:
+        return (
+            joinedload(FinanceGoal.linked_account).options(*account_scalar_opts()),
+            noload(FinanceGoal.user),
+            noload(FinanceGoal.transactions),
+        )
+
+    @staticmethod
+    def _scalar_opts() -> tuple:
+        return (
+            noload(FinanceGoal.user),
+            noload(FinanceGoal.linked_account),
+            noload(FinanceGoal.transactions),
+        )

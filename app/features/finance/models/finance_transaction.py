@@ -77,19 +77,19 @@ class FinanceTransaction(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
         comment="關聯財務目標ID",
     )
 
-    user: Mapped[User] = relationship(lazy="joined")
+    user: Mapped[User] = relationship(lazy="raise")
     account: Mapped[FinanceAccount] = relationship(
         back_populates="transactions",
         foreign_keys=[account_id],
-        lazy="joined",
+        lazy="raise",
     )
     transfer_account: Mapped[FinanceAccount | None] = relationship(
         back_populates="transfer_transactions",
         foreign_keys=[transfer_account_id],
-        lazy="joined",
+        lazy="raise",
     )
     category: Mapped[FinanceCategory | None] = relationship(
         back_populates="transactions",
-        lazy="joined",
+        lazy="raise",
     )
-    goal: Mapped[FinanceGoal | None] = relationship(back_populates="transactions", lazy="joined")
+    goal: Mapped[FinanceGoal | None] = relationship(back_populates="transactions", lazy="raise")

@@ -5,37 +5,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload
 
 from app.features.finance.models import FinanceAccount, FinanceCreditCardSettings
+from app.features.finance.repositories._loaders import account_scalar_opts, cc_settings_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
-
-
-def _account_read_options() -> tuple:
-    cc_settings_load = joinedload(FinanceAccount.credit_card_settings).options(
-        noload(FinanceCreditCardSettings.account),
-        noload(FinanceCreditCardSettings.default_payment_account),
-    )
-    return (
-        noload(FinanceAccount.user),
-        noload(FinanceAccount.transactions),
-        noload(FinanceAccount.transfer_transactions),
-        cc_settings_load,
-    )
-
-
-def _account_scalar_options() -> tuple:
-    return (
-        noload(FinanceAccount.user),
-        noload(FinanceAccount.transactions),
-        noload(FinanceAccount.transfer_transactions),
-        noload(FinanceAccount.credit_card_settings),
-    )
-
-
-def _cc_settings_read_options() -> tuple:
-    return (
-        noload(FinanceCreditCardSettings.account),
-        noload(FinanceCreditCardSettings.default_payment_account),
-    )
 
 
 class FinanceAccountRepository(BaseRepository[FinanceAccount]):
@@ -47,7 +19,7 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
         stmt = (
             select(FinanceAccount)
             .where(FinanceAccount.user_id == user_id, FinanceAccount.deleted_at.is_(None))
-            .options(*_account_read_options())
+            .options(*self._read_opts())
             .order_by(FinanceAccount.created_at)
         )
         result = await self.db.execute(stmt)
@@ -64,7 +36,7 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
         stmt = (
             select(FinanceAccount)
             .where(FinanceAccount.user_id == user_id, FinanceAccount.deleted_at.is_(None))
-            .options(*_account_read_options())
+            .options(*self._read_opts())
             .order_by(FinanceAccount.created_at)
         )
         return await self._paginate(stmt, page=page, per_page=per_page)  # type: ignore[return-value]
@@ -78,7 +50,7 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
                 FinanceAccount.user_id == user_id,
                 FinanceAccount.deleted_at.is_(None),
             )
-            .options(*_account_read_options())
+            .options(*self._read_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -92,7 +64,7 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
                 FinanceAccount.user_id == user_id,
                 FinanceAccount.deleted_at.is_(None),
             )
-            .options(*_account_scalar_options())
+            .options(*self._scalar_opts())
             .with_for_update(of=FinanceAccount)
         )
         result = await self.db.execute(stmt)
@@ -114,7 +86,7 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
         stmt = (
             select(FinanceCreditCardSettings)
             .where(FinanceCreditCardSettings.account_id == account_id)
-            .options(*_cc_settings_read_options())
+            .options(*cc_settings_scalar_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -134,3 +106,17 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
         await self._save_to_db(instances=obj)
         await self.db.refresh(obj)
         return obj
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _read_opts() -> tuple:
+        return (
+            noload(FinanceAccount.user),
+            noload(FinanceAccount.transactions),
+            noload(FinanceAccount.transfer_transactions),
+            joinedload(FinanceAccount.credit_card_settings).options(*cc_settings_scalar_opts()),
+        )
+
+    @staticmethod
+    def _scalar_opts() -> tuple:
+        return account_scalar_opts()

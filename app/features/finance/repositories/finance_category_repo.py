@@ -5,18 +5,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload, selectinload
 
 from app.features.finance.models import FinanceCategory
+from app.features.finance.repositories._loaders import category_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
-
-
-def _category_read_options() -> tuple:
-    return (
-        joinedload(FinanceCategory.parent),
-        selectinload(FinanceCategory.children),
-        noload(FinanceCategory.user),
-        noload(FinanceCategory.transactions),
-        noload(FinanceCategory.budget_items),
-    )
 
 
 class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
@@ -31,7 +22,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         """列出系統預設分類 + 使用者自訂分類。"""
         stmt = (
             select(FinanceCategory)
-            .options(*_category_read_options())
+            .options(*self._read_opts())
             .where(
                 or_(
                     FinanceCategory.user_id.is_(None),
@@ -60,7 +51,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
 
         stmt = (
             select(FinanceCategory)
-            .options(*_category_read_options())
+            .options(*self._read_opts())
             .where(
                 or_(
                     FinanceCategory.user_id.is_(None),
@@ -81,7 +72,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         """取得使用者可存取的分類（含系統分類）。"""
         stmt = (
             select(FinanceCategory)
-            .options(*_category_read_options())
+            .options(*self._read_opts())
             .where(
                 FinanceCategory.id == category_id,
                 or_(
@@ -99,7 +90,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
             return {}
         stmt = (
             select(FinanceCategory)
-            .options(*_category_read_options())
+            .options(*self._read_opts())
             .where(
                 FinanceCategory.id.in_(category_ids),
                 or_(
@@ -146,3 +137,14 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         )
         result = await self.db.execute(stmt)
         return result.scalars().first() is not None
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _read_opts() -> tuple:
+        return (
+            joinedload(FinanceCategory.parent).options(*category_scalar_opts()),
+            selectinload(FinanceCategory.children).options(*category_scalar_opts()),
+            noload(FinanceCategory.user),
+            noload(FinanceCategory.transactions),
+            noload(FinanceCategory.budget_items),
+        )

@@ -30,21 +30,23 @@ Unit test 全是 `AsyncMock`，`gather` 在測試中完全不會報錯，只有�
 
 ---
 
-## 2. `FinanceAccount.transactions lazy="selectin"` 不是真實問題
+## 2. Finance relationship — `lazy="raise"` + Repo explicit loaders
 
-**位置：** `app/features/finance/models/finance_account.py`、`app/features/finance/repositories/finance_account_repo.py`
+**位置：** `app/features/finance/models/`、`app/features/finance/repositories/`
 
-**看起來像問題的原因：**
-`FinanceAccount` model 上 `transactions` 設定 `lazy="selectin"`，若每次查 FinanceAccount 都自動帶出所有 transaction，將造成嚴重效能問題。
+**現行做法：**
+- Model 一律 `lazy="raise"`，禁止隱式 JOIN / selectin。
+- 同模組共用 loader 放 [`_loaders.py`](app/features/finance/repositories/_loaders.py)：`account_scalar_opts()`、`category_scalar_opts()`、`cc_settings_scalar_opts()`。
+- 各 repo class 底部 `_read_opts()` / `_scalar_opts()` 組合巢狀 joinedload / selectinload：
+  - `FinanceAccountRepository._read_opts()`：joinedload `credit_card_settings`，noload `transactions`
+  - `FinanceTransactionRepository._read_opts()`：joinedload `account` / `category` / `transfer_account`（巢狀 scalar opts）
+  - `FinanceCategoryRepository._read_opts()`：parent + children 樹（巢狀 `category_scalar_opts`）
+  - `FinanceBudgetRepository._read_opts()`：selectinload `items` + joinedload `category`
+  - `FinanceGoalRepository._read_opts()`：joinedload `linked_account`（巢狀 `account_scalar_opts`）
+- 寫入路徑（`get_by_user_and_id_for_update`、goal 交易同步）使用 `_scalar_opts()`，不預載關聯。
+- create 後序列化需 re-fetch（`get_by_user_and_id`），不可依賴 `session.refresh()` 帶出 relationship。
 
-**為什麼不是問題：**
-`FinanceAccountRepository` 的**每一個**查詢方法都明確加了：
-```python
-.options(noload(FinanceAccount.transactions), noload(FinanceAccount.transfer_transactions))
-```
-model 上的 `lazy="selectin"` 永遠被 Repo 層 `noload()` override，實際上從不觸發。
-
-**結論：** 不需修改，model 上的 lazy 設定是死碼，由 Repo 層完全控制。
+**若未來需要關聯資料：** 在對應 repo 方法新增專用 loader，勿恢復 model 層 joined/selectin。
 
 ---
 
@@ -72,19 +74,16 @@ noload(User.metric_logs), noload(User.social_accounts)
 
 ---
 
-## 4. `DietLog.user lazy="joined"` — 已知可接受的取捨
+## 4. `DietLog` / `FoodItem` relationship — `lazy="raise"` + Repo explicit loaders
 
-**位置：** `app/features/nutrition/models/diet_log.py`
+**位置：** `app/features/nutrition/models/`、`app/features/nutrition/repositories/`
 
-**問題描述：**
-`DietLog.user` 設定 `lazy="joined"`，`search_logs` / `get_logs_by_date` 每次查詢都會 JOIN users 表，
-但 `DietLogRead` schema 不含 user 資訊，JOIN 結果完全沒被使用。
+**現行做法：**
+- Model 一律 `lazy="raise"`，禁止隱式 JOIN / selectin。
+- `DietLogRepository._read_opts()`：`noload(user)` + `noload(food_item)`（`DietLogRead` 僅用 snapshot scalar）。
+- `FoodItemRepository._scalar_opts()`：noload 所有 relationship（`FoodRead` 僅用 scalar；列表查詢避免多查 `file_resources` / `users`）。
 
-**為什麼不修復：**
-- users 表小（一個 user 一筆），且 `users.id` 是 PK（有索引）
-- PostgreSQL JOIN 小表成本幾乎為零
-- 若未來 admin 功能需要 `log.user` 資料，此設定反而直接可用
-- 修復需在所有 DietLog 查詢加 `noload(DietLog.user)`，改動多但收益幾乎為零
+**若未來需要關聯資料：** 在對應 repo 方法新增專用 loader（如 `_with_user_opts`、`_detail_opts` 含 `selectinload(images)`），勿恢復 model 層 joined/selectin。
 
 ---
 

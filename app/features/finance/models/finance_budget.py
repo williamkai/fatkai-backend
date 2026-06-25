@@ -59,9 +59,9 @@ class FinanceBudget(Base, TimestampMixin, SyncUUIDMixin):
         comment="是否啟用",
     )
 
-    user: Mapped[User] = relationship(lazy="joined")
+    user: Mapped[User] = relationship(lazy="raise")
     items: Mapped[list[FinanceBudgetItem]] = relationship(
         back_populates="budget",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="raise",
     )
