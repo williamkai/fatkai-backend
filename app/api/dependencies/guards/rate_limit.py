@@ -13,6 +13,9 @@ __all__ = [
 ]
 
 
+_RATE_LIMIT = settings.RATE_LIMIT
+
+
 def _make_rate_limiter(times: int, seconds: int):
     """Rate limit 依賴工廠，回傳可直接用於 Depends 的 async 函式。"""
 
@@ -22,19 +25,22 @@ def _make_rate_limiter(times: int, seconds: int):
     return _check
 
 
-rl = settings.RATE_LIMIT
-
 LoginRateLimitDep = Annotated[
     None,
-    Depends(_make_rate_limiter(times=rl.login_times, seconds=rl.login_seconds)),
+    Depends(_make_rate_limiter(times=_RATE_LIMIT.login_times, seconds=_RATE_LIMIT.login_seconds)),
 ]
 
 RegisterRateLimitDep = Annotated[
     None,
-    Depends(_make_rate_limiter(times=rl.register_times, seconds=rl.register_seconds)),
+    Depends(_make_rate_limiter(times=_RATE_LIMIT.register_times, seconds=_RATE_LIMIT.register_seconds)),
 ]
 
 ResendVerificationRateLimitDep = Annotated[
     None,
-    Depends(_make_rate_limiter(times=rl.resend_verification_times, seconds=rl.resend_verification_seconds)),
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.resend_verification_times,
+            seconds=_RATE_LIMIT.resend_verification_seconds,
+        )
+    ),
 ]
