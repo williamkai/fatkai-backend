@@ -100,7 +100,7 @@ class _EffectiveWindow:
     last_body_date: date | None  # 區間內最後一筆體態日
     days_after_last_body: int  # 最後體態日之後到 effective_end 的天數（推估延續區）
     can_compare_weight: bool  # 區間內 ≥2 筆體態才可算實測體重變化
-    can_compute_energy: bool  # 有效區間每天都要有 LOCF 目標熱量
+    can_compute_energy: bool  # 有效區間每天都要有非 null 的 LOCF target_kcal
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,12 +115,12 @@ class _TargetSnapshot:
 
 @dataclass(frozen=True, slots=True)
 class _ConsumedMaps:
-    """飲食攝取彙總（內部用，缺日補值前）。"""
+    """飲食攝取彙總（內部用）。"""
 
     consumed_by_date: dict[date, Decimal]  # 有飲食紀錄日的總攝取 kcal
     avg_consumed_kcal: Decimal | None  # 有紀錄日的平均攝取（供 imputed 補值）
     diet_recorded_days: int  # 有飲食紀錄的曆日數
-    diet_imputed_days: int  # 以平均補值的曆日數（在 _build_daily_points 填入）
+    diet_imputed_days: int  # 以平均補值的曆日數（由 execute 從 daily 計數後填入）
 
 
 class GetEnergyBalanceInsightsUseCase:
@@ -185,13 +185,9 @@ class GetEnergyBalanceInsightsUseCase:
 
         consumed_maps = _build_consumed_maps(diet_rows, window)
         # 步驟 6：組逐日資料（圖表主體 daily[]）
-        daily, diet_imputed_days = _build_daily_points(window, locf, consumed_maps, body_in_query)
-        consumed_maps = _ConsumedMaps(
-            consumed_by_date=consumed_maps.consumed_by_date,
-            avg_consumed_kcal=consumed_maps.avg_consumed_kcal,
-            diet_recorded_days=consumed_maps.diet_recorded_days,
-            diet_imputed_days=diet_imputed_days,
-        )
+        daily = _build_daily_points(window, locf, consumed_maps, body_in_query)
+        diet_imputed_days = sum(1 for p in daily if p.consumed_source == ConsumedSource.IMPUTED)
+        consumed_maps = dataclasses.replace(consumed_maps, diet_imputed_days=diet_imputed_days)
 
         # 步驟 7～11：摘要區塊
         energy = _summarize_energy(daily) if window.can_compute_energy else None
@@ -300,14 +296,21 @@ def _apply_can_compute_energy(
     effective_days: list[date],
     locf: dict[date, _TargetSnapshot],
 ) -> _EffectiveWindow:
-    """檢查有效區間「每一天」是否都有 LOCF 目標熱量。
+    """檢查有效區間「每一天」是否都有非 null 的 LOCF target_kcal。
 
-    用途：決定能否計算熱量平衡；缺一個曆日則 can_compute_energy=False。
+    用途：決定能否計算熱量平衡；任一曆日無法取得目標熱量則 can_compute_energy=False。
+
+    常見失敗原因：
+        1. 區間內無體態（effective_start 早於任何 LOCF 快照）
+        2. 體態快照缺 target_calories 與 tdee（LOCF 有 entry 但 target_kcal 為 None）
+        3. 防禦性：body_for_locf 與 body_in_query 不一致導致 LOCF 缺口（理論上罕見）
 
     影響 API：`meta.can_compute_energy`；為 False 時 `energy`、`reference` 為 null。
     """
     if not effective_days:
         return window
+    if window.first_body_date is None:
+        return dataclasses.replace(window, can_compute_energy=False)
     can_compute = all((snap := locf.get(day)) is not None and snap.target_kcal is not None for day in effective_days)
     return dataclasses.replace(window, can_compute_energy=can_compute)
 
@@ -357,7 +360,7 @@ def _build_consumed_maps(
     """把飲食 repo 的日加總列轉成「日期 → 總攝取」並算平均。
 
     輸入：get_daily_summary_rows 回傳列（含 target_date、total_calories）。
-    輸出：`_ConsumedMaps`（imputed 天數稍後在 _build_daily_points 計數）。
+    輸出：`_ConsumedMaps`（diet_imputed_days 初值為 0，由 execute 從 daily 計數後更新）。
 
     影響 API：`meta.diet_recorded_days`、`meta.avg_consumed_kcal`、`meta.diet_coverage_ratio`。
     """
@@ -384,7 +387,7 @@ def _build_daily_points(
     locf: dict[date, _TargetSnapshot],
     consumed_maps: _ConsumedMaps,
     body_logs_in_query: list[BodyMetricLog],
-) -> tuple[list[InsightsDailyPoint], int]:
+) -> list[InsightsDailyPoint]:
     """組有效區間內「每一天」的綜合資料列（圖表核心）。
 
     合併來源：
@@ -396,7 +399,7 @@ def _build_daily_points(
         balance_kcal = consumed_kcal - target_kcal（計畫遵從，不參與體重推估）
         projected_weight_kg = start_weight + Σ(consumed - formula_tdee) / 7700
 
-    輸出：(daily 列表, imputed 天數)。
+    輸出：daily 列表（imputed 天數由呼叫端從 consumed_source 反推）。
 
     影響 API：`daily[]` 全部欄位；並驅動 energy、weight、reference。
     """
@@ -406,7 +409,6 @@ def _build_daily_points(
 
     points: list[InsightsDailyPoint] = []
     cum_balance_vs_maintenance = Decimal("0")
-    imputed_count = 0
 
     for day in _iter_calendar_days(window.effective_start, window.effective_end):
         snap = locf.get(day)
@@ -421,7 +423,6 @@ def _build_daily_points(
         elif consumed_maps.avg_consumed_kcal is not None and target_kcal is not None:
             consumed_kcal = consumed_maps.avg_consumed_kcal
             consumed_source = ConsumedSource.IMPUTED
-            imputed_count += 1
         else:
             consumed_kcal = None
             consumed_source = None
@@ -464,7 +465,7 @@ def _build_daily_points(
             )
         )
 
-    return points, imputed_count
+    return points
 
 
 def _summarize_measured_span(
@@ -853,6 +854,8 @@ def _build_goal_projection_extension(  # noqa: PLR0913
             break
         if goal_type == BodyGoalType.BULK and clamped >= target_weight_kg:
             break
+        if goal_type == BodyGoalType.MAINTAIN and clamped == target_weight_kg:
+            break
         day += timedelta(days=1)
 
     return points
@@ -980,7 +983,7 @@ def _goal_status(
     return InsightsGoalStatus.IN_PROGRESS
 
 
-def _effective_rate_toward_goal_kg_per_week(  # noqa: PLR0911
+def _effective_rate_toward_goal_kg_per_week(
     goal_type: BodyGoalType,
     *,
     projected_weight_kg: Decimal | float,
@@ -990,24 +993,20 @@ def _effective_rate_toward_goal_kg_per_week(  # noqa: PLR0911
     """週變化率是否朝向目標；是則回傳正值（kg/週，取絕對量供 ETA 除法）。"""
     projected = to_decimal(projected_weight_kg)
     target = to_decimal(target_weight_kg)
+
     if goal_type == BodyGoalType.CUT:
-        if rate_kg_per_week >= 0:
-            return None
-        return abs(rate_kg_per_week)
-    if goal_type == BodyGoalType.BULK:
-        if rate_kg_per_week <= 0:
-            return None
-        return rate_kg_per_week
-    # MAINTAIN：依推估偏高/偏低決定需變瘦或變重
-    if projected > target:
-        if rate_kg_per_week >= 0:
-            return None
-        return abs(rate_kg_per_week)
-    if projected < target:
-        if rate_kg_per_week <= 0:
-            return None
-        return rate_kg_per_week
-    return None
+        need_loss = True
+    elif goal_type == BodyGoalType.BULK:
+        need_loss = False
+    elif projected > target:
+        need_loss = True
+    elif projected < target:
+        need_loss = False
+    else:
+        return None  # MAINTAIN 且已於目標體重
+
+    going_toward = rate_kg_per_week < 0 if need_loss else rate_kg_per_week > 0
+    return abs(rate_kg_per_week) if going_toward else None
 
 
 def _eta_weeks(  # noqa: PLR0913
