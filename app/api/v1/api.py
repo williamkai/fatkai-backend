@@ -1,49 +1,46 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import (
-    auth,
-    body_metric,
-    diet_log,
-    exercise,
-    file,
-    food_item,
-    insights,
-    note,
-    note_public,
-    options,
-    user,
-    workout,
-)
-from app.api.v1.endpoints.admin import admin_router
-from app.api.v1.endpoints.finance import finance_router
+from app.api.v1.endpoints import admin, auth, file, finance, fitness, health, insights, note, nutrition, options, user
 
 api_router = APIRouter()
 
 
-# --- 路由註冊區 ---
-# 格式: api_router.include_router(模組.router, prefix="網址前綴", tags=["Swagger分類"])
-# 💡 [Template Note]: Tags 會影響 Swagger UI 的分組顯示
-# 未來範例:
-# api_router.include_router(user.router, prefix="/users", tags=["Users"])
+# ─────────────────────────────────────────────────────────────────────────────
+# API v1 路由彙總
+# 掛載契約（新增路由時擇一）：
+#   子目錄 domain → <domain>.register_routes(api_router)（prefix/tags 在 domain __init__.py）
+#   根目錄單檔   → api_router.include_router(<mod>.router, prefix="...", tags=[...])
+# Tags 影響 Swagger UI 分組；domain 內子 router 的 tags 在各自 __init__.py 設定
+# ─────────────────────────────────────────────────────────────────────────────
 
-# --- 核心模組 ---
+# ── 平台 ── /auth、/users、/admin
+
 api_router.include_router(auth.router, prefix="/auth", tags=["Auth"])
 api_router.include_router(user.router, prefix="/users", tags=["Users"])
-api_router.include_router(admin_router, prefix="/admin")
+admin.register_routes(api_router)
 
-# --- 業務模組 (健康/生活) ---
-api_router.include_router(food_item.router, prefix="/food-items", tags=["FoodItems"])
-api_router.include_router(diet_log.router, prefix="/diet-logs", tags=["DietLogs"])
-api_router.include_router(exercise.router, prefix="/exercises", tags=["Exercises"])
-api_router.include_router(workout.router, prefix="/workout-logs", tags=["WorkoutLogs"])
-api_router.include_router(body_metric.router, prefix="/body-metrics", tags=["BodyMetrics"])
+# ── 營養 Nutrition ── /food-items、/diet-logs
+
+nutrition.register_routes(api_router)
+
+# ── 健身 Fitness ── /exercises、/workout-logs
+
+fitness.register_routes(api_router)
+
+# ── 健康 Health ── /body-metrics；insights 為跨飲食＋體重聚合
+
+health.register_routes(api_router)
 api_router.include_router(insights.router, prefix="/insights", tags=["Insights"])
-api_router.include_router(note.router, prefix="/notes", tags=["Notes"])
-api_router.include_router(note_public.router, prefix="/notes/public", tags=["Notes (Public)"])
 
-# --- 記帳模組 (Finance) ---
-api_router.include_router(finance_router, prefix="/finance")
+# ── 筆記 Note ── /notes、/notes/public
 
-# --- 工具模組 ---
+note.register_routes(api_router)
+
+# ── 記帳 Finance ── /finance/*
+
+finance.register_routes(api_router)
+
+# ── 基礎設施 ── /options、/files
+
 api_router.include_router(options.router, prefix="/options", tags=["Options"])
 api_router.include_router(file.router, prefix="/files", tags=["Files"])

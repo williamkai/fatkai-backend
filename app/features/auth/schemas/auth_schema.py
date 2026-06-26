@@ -134,6 +134,3 @@ class AndroidGoogleLoginRequest(AutoSchema):
         examples=["eyJhbGciOiJSUzI1NiIsImtpZCI6Ii4uLiIsInR5cCI6IkpXVCJ9..."],
         min_length=20,
     )
-
-
-# **⚠️ 警告：Schema 已異動，請確認前端 types 與解析邏輯！**

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser, FoodItemServiceDep, require_module
-from app.api.v1.docs import food_item_doc
+from app.api.v1.docs.nutrition import food_item as food_item_doc
 from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.shared.constants import ModuleCode

@@ -1,0 +1,37 @@
+from typing import Any, cast
+
+from app.api.v1.docs.admin._shared import BASE_RESPONSES
+from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
+from app.core.exceptions.types import NotFoundError
+
+# =========================================
+# 使用者帳號管理 (User Management)
+# =========================================
+GET_USERS_SUMMARY = "[Admin] 取得使用者列表"
+GET_USERS_DESC = """
+## 功能說明
+取得系統內所有註冊使用者的列表。支援分頁查詢。
+
+## 參數說明
+- **page**: 頁碼 (預設 1)。
+- **size**: 每頁筆數 (預設 20, 最大 100)。
+"""
+GET_USERS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
+
+UPDATE_STATUS_SUMMARY = "[Admin] 修改使用者狀態"
+UPDATE_STATUS_DESC = """
+## 功能說明
+針對特定使用者進行狀態變更。
+
+## 可修改欄位
+- **is_active**: `true` (啟用) / `false` (停用/黑名單)。
+- **role_id**: 變更使用者角色權限 (例如升級為管理員)。
+"""
+UPDATE_STATUS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到使用者": "使用者不存在"}),
+)

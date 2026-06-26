@@ -12,9 +12,17 @@ from app.features.file.schemas.file_schema import (
 from app.shared.base_schema import ResponseSchema
 from app.shared.constants import ModuleCode
 
+# ─────────────────────────────────────────────────────────────────────────────
+# 檔案 Router 分層
+# _public_router（Public）/ _user_router（登入+FILES）/ _admin_router（SuperUser）；掛載於 /v1/files
+# ─────────────────────────────────────────────────────────────────────────────
 _public_router = APIRouter()
 _user_router = APIRouter(dependencies=[Depends(require_module(ModuleCode.FILES))])
 _admin_router = APIRouter(dependencies=[Depends(get_current_superuser)])
+
+# --- Public ---
+
+# Public；回傳本機儲存靜態檔
 
 
 @_public_router.get(
@@ -24,9 +32,11 @@ _admin_router = APIRouter(dependencies=[Depends(get_current_superuser)])
     responses=file_doc.SERVE_RESPONSES,
 )
 async def serve_file(filename: str, service: FileServiceDep) -> FileResponse:
-    # Public Endpoint, no auth required
     file_path = service.get_local_file_path(filename)
     return FileResponse(path=file_path)
+
+
+# --- 使用者（FILES 模組）---
 
 
 @_user_router.post(
@@ -43,6 +53,9 @@ async def upload_image(
 ) -> ResponseSchema[FileUploadResponse]:
     result = await service.upload_file(user_id=current_user.user_id, file=data.file, resource_type=data.resource_type)
     return ResponseSchema[FileUploadResponse](data=result)
+
+
+# --- 管理員（SuperUser）---
 
 
 @_admin_router.get(

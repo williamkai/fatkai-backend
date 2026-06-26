@@ -8,6 +8,8 @@ from app.use_cases.options.schemas import AppOptionsRead
 
 router = APIRouter()
 
+# --- 全域選項 ---
+
 
 @router.get(
     "/",
@@ -22,6 +24,9 @@ async def get_all_options(
 ) -> ResponseSchema[AppOptionsRead]:
     result = use_case.execute()
     return ResponseSchema[AppOptionsRead](data=result)
+
+
+# --- 記帳選項 ---
 
 
 @router.get(

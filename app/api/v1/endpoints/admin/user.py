@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import AdminServiceDep
-from app.api.v1.docs import admin_doc
+from app.api.v1.docs.admin import user as admin_doc
 from app.features.user.schemas.admin_schema import UserReadAdmin, UserSearchParams, UserUpdateAdmin
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
@@ -9,7 +9,7 @@ router = APIRouter()
 
 
 @router.get(
-    "/",  # 注意：因為在主路由會 prefix /users，所以這裡變成 /
+    "/",
     response_model=PageResponseSchema[UserReadAdmin],
     summary=admin_doc.GET_USERS_SUMMARY,
     description=admin_doc.GET_USERS_DESC,

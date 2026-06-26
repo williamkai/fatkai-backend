@@ -1,14 +1,8 @@
-"""預算 API：/v1/finance/budgets。
-
-薄封裝 FinanceBudgetService。/{budget_id}/summary 依滾動期加總 expense 交易，
-不會在記帳時阻擋超支。
-"""
-
 from fastapi import APIRouter, Query
 
 from app.api.dependencies import CurrentUser
 from app.api.dependencies.providers.services import FinanceBudgetServiceDep
-from app.api.v1.docs import finance_doc
+from app.api.v1.docs.finance import budgets as finance_doc
 from app.features.finance.schemas.budget_schema import (
     BudgetCreate,
     BudgetRead,
@@ -72,8 +66,8 @@ async def list_active_summaries(
 @router.get(
     "/{budget_id}",
     response_model=ResponseSchema[BudgetRead],
-    summary="取得單一預算",
-    description="透過 `budget_id` 取得預算詳細資訊（含分類明細）。",
+    summary=finance_doc.BUDGET_GET_SUMMARY,
+    description=finance_doc.BUDGET_GET_DESC,
     responses=finance_doc.BUDGET_ITEM_RESPONSES,
 )
 async def get_budget(

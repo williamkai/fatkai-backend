@@ -140,5 +140,25 @@ def test_finance_loader_smoke_paths() -> None:  # noqa: PLR0915
             assert dashboard["active_budgets"][0]["budget"]["items"][0]["category"]["name"] == "餐飲"
             assert isinstance(dashboard["active_goals"], list)
             assert any(g["name"] == "旅遊基金" for g in dashboard["active_goals"])
+
+            virtual_goal_resp = client.post(
+                f"{_BASE}/goals/",
+                headers=hdrs,
+                json={
+                    "name": "虛擬儲蓄",
+                    "target_amount": "3000.00",
+                },
+            )
+            assert virtual_goal_resp.status_code == 200
+            virtual_goal_id = virtual_goal_resp.json()["data"]["id"]
+
+            progress_resp = client.patch(
+                f"{_BASE}/goals/{virtual_goal_id}/progress",
+                headers=hdrs,
+                json={"current_amount": "1200.50"},
+            )
+            assert progress_resp.status_code == 200
+            progress_data = progress_resp.json()["data"]
+            assert float(progress_data["current_amount"]) == pytest.approx(1200.50)
     finally:
         asyncio.run(drop_schema())

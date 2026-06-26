@@ -1,18 +1,8 @@
-# app/api/v1/docs/diet_log_doc.py
 from typing import Any, cast
 
-from app.api.v1.docs.base_doc import (
-    AUTH_ERROR_401,
-    PERMISSION_ERROR_403,
-    VALIDATION_ERROR_422,
-    doc_from_exc,
-)
+from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
+from app.api.v1.docs.nutrition._shared import BASE_RESPONSES
 from app.core.exceptions.types import AccessDeniedError, NotFoundError
-
-# 共用基底
-BASE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
-    dict[int | str, dict[str, Any]], AUTH_ERROR_401 | PERMISSION_ERROR_403
-)
 
 # =========================================
 # 1. 查詢與列表 (Search)

@@ -1,4 +1,3 @@
-# app/api/v1/docs/note_public_doc.py
 from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc

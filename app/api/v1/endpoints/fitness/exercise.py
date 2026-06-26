@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser, ExerciseServiceDep, require_module
-from app.api.v1.docs import exercise_doc
+from app.api.v1.docs.fitness import exercise as exercise_doc
 from app.features.fitness.schemas.exercise_schema import (
     ExerciseCreate,
     ExerciseRead,

@@ -1,9 +1,11 @@
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import NoteServiceDep
-from app.api.v1.docs import note_public_doc
+from app.api.v1.docs.note import note_public as note_public_doc
 from app.features.note.schemas.note_schema import NotePublicRead, NotePublicSearchParams
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
+
+# 全檔 Public；掛載於 /v1/notes/public
 
 router = APIRouter()
 
@@ -19,7 +21,6 @@ async def list_public_notes(
     service: NoteServiceDep,
     params: NotePublicSearchParams = Depends(),
 ) -> PageResponseSchema[NotePublicRead]:
-    # Public Endpoint, no auth required
     result = await service.list_public_notes(params=params)
     return PageResponseSchema[NotePublicRead](data=result)
 
@@ -35,6 +36,5 @@ async def get_public_note(
     note_id: int,
     service: NoteServiceDep,
 ) -> ResponseSchema[NotePublicRead]:
-    # Public Endpoint, no auth required
     note = await service.get_public_note_by_id(note_id=note_id)
     return ResponseSchema[NotePublicRead](data=note)

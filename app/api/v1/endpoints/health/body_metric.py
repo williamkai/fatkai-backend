@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import BodyMetricUseCaseDep, CurrentUser, require_module
-from app.api.v1.docs import body_metric_doc
+from app.api.v1.docs.health import body_metric as body_metric_doc
 from app.features.health.schemas.body_metric_schema import (
     BodyMetricCreate,
     BodyMetricLatestParams,

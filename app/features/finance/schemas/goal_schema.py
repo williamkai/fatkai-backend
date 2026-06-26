@@ -55,6 +55,16 @@ class GoalUpdate(AutoSchema):
         return v
 
 
+class GoalProgressUpdate(AutoSchema):
+    """[更新請求] 手動設定無綁帳戶目標的進度金額"""
+
+    current_amount: ApiDecimal = Field(
+        ...,
+        ge=0,
+        description="直接設定目前進度金額（僅適用於無綁定帳戶的目標）",
+    )
+
+
 class GoalRead(AutoSchema):
     """[回傳格式] 財務目標詳細資訊"""
 
