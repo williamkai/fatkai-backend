@@ -162,3 +162,121 @@ def test_finance_loader_smoke_paths() -> None:  # noqa: PLR0915
             assert float(progress_data["current_amount"]) == pytest.approx(1200.50)
     finally:
         asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_archive_account_given_same_name_will_allow_recreate() -> None:
+    """封存帳戶後可建立同名新帳戶。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    account_name = "封存測試信用卡"
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_archive_user",
+                email="finance_archive_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_archive_user", password="password123")
+            hdrs = auth_headers(token)
+
+            create_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={
+                    "name": account_name,
+                    "account_type": "credit_card",
+                    "initial_balance": "1000.00",
+                },
+            )
+            assert create_resp.status_code == 200
+            account_id = create_resp.json()["data"]["id"]
+            assert create_resp.json()["data"]["account_nature"] == "liability"
+
+            delete_resp = client.delete(f"{_BASE}/accounts/{account_id}", headers=hdrs)
+            assert delete_resp.status_code == 200
+
+            recreate_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={
+                    "name": account_name,
+                    "account_type": "credit_card",
+                    "initial_balance": "2000.00",
+                },
+            )
+            assert recreate_resp.status_code == 200
+            assert recreate_resp.json()["data"]["id"] != account_id
+            assert float(recreate_resp.json()["data"]["current_balance"]) == pytest.approx(2000.0)
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_credit_card_expense_given_liability_will_increase_balance() -> None:
+    """信用卡刷卡後欠款應增加。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_cc_user",
+                email="finance_cc_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_cc_user", password="password123")
+            hdrs = auth_headers(token)
+            category_id = _find_expense_category_id(client, hdrs)
+
+            cc_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={
+                    "name": "測試信用卡",
+                    "account_type": "credit_card",
+                    "initial_balance": "3000.00",
+                },
+            )
+            assert cc_resp.status_code == 200
+            cc_id = cc_resp.json()["data"]["id"]
+
+            tx_at = datetime(2026, 6, 20, 12, 0, 0, tzinfo=UTC).isoformat()
+            tx_resp = client.post(
+                f"{_BASE}/transactions/",
+                headers=hdrs,
+                json={
+                    "account_id": cc_id,
+                    "category_id": category_id,
+                    "transaction_type": "expense",
+                    "amount": "500.00",
+                    "transaction_at": tx_at,
+                },
+            )
+            assert tx_resp.status_code == 200
+
+            get_resp = client.get(f"{_BASE}/accounts/{cc_id}", headers=hdrs)
+            assert get_resp.status_code == 200
+            assert float(get_resp.json()["data"]["current_balance"]) == pytest.approx(3500.0)
+    finally:
+        asyncio.run(drop_schema())

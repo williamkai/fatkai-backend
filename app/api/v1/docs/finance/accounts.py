@@ -6,14 +6,16 @@ from app.api.v1.docs.finance._shared import BASE_RESPONSES, NOT_FOUND_RESPONSES
 ACCOUNT_LIST_SUMMARY = "列出所有帳戶"
 ACCOUNT_LIST_DESC = """
 ## 功能說明
-取得目前使用者的所有記帳帳戶列表，包含餘額與信用卡設定。
+取得目前使用者的所有記帳帳戶列表（不含已封存帳戶），包含餘額與信用卡設定。
 
 ## 帳戶類型 (`account_type`)
 `cash` / `bank` / `ewallet` / `credit_card` / `loan` / `investment` / `savings`
 
 ## 帳戶性質 (`account_nature`)
-- `asset`：資產帳戶（如現金、銀行存款）
-- `liability`：負債帳戶（如信用卡、貸款）
+- `asset`：資產帳戶（如現金、銀行存款）；`current_balance` = 擁有多少錢
+- `liability`：負債帳戶（如信用卡、貸款）；`current_balance` = **欠款金額（正數）**
+
+`credit_card` / `loan` 建立時後端會強制 `account_nature=liability`。
 """
 
 ACCOUNT_CREATE_SUMMARY = "新增帳戶"
@@ -21,12 +23,19 @@ ACCOUNT_CREATE_DESC = """
 ## 功能說明
 建立新的記帳帳戶。
 
-## 初始餘額
-建立時可設定 `initial_balance`，系統會同步將 `current_balance` 設為相同值。
-之後 `current_balance` 由交易自動維護，勿直接修改。
+## 初始餘額 (`initial_balance`)
+建立時可設定，系統會同步將 `current_balance` 設為相同值，之後由交易自動維護。
+
+- **資產帳戶**：期初餘額（擁有多少錢）
+- **負債帳戶**（信用卡／貸款）：**期初欠款**（欠多少錢，正數）
+
+## 負債帳戶與交易
+- 刷卡消費（`expense` 記在信用卡）→ 欠款 **增加**
+- 繳卡（`transfer`：銀行 → 信用卡）→ 信用卡欠款 **減少**
 
 ## 信用卡設定
-`account_type=credit_card` 時可傳入 `credit_card_settings`，設定信用額度、結帳日、繳款截止日等。
+`account_type=credit_card` 時可傳入 `credit_card_settings`。
+`credit_limit` 為信用上限，僅供 UI 計算可用額度（`credit_limit − current_balance`），後端不參與餘額計算。
 """
 
 ACCOUNT_GET_SUMMARY = "取得單一帳戶"
@@ -42,10 +51,14 @@ ACCOUNT_UPDATE_DESC = """
 - 如需調整 `current_balance`，請建立一筆 `adjustment_add` 或 `adjustment_sub` 類型交易。
 """
 
-ACCOUNT_DELETE_SUMMARY = "刪除帳戶"
+ACCOUNT_DELETE_SUMMARY = "封存帳戶"
 ACCOUNT_DELETE_DESC = """
 ## 功能說明
-軟刪除帳戶。帳戶下的歷史交易不受影響，仍可查詢。
+封存帳戶（設 `deleted_at`，自列表隱藏）。
+
+- 帳戶下的歷史交易**保留**，報表與交易列表仍可查詢
+- 有交易紀錄的帳戶無法硬刪（FK RESTRICT），故採封存
+- 封存後可建立**同名**新帳戶（新 id、新餘額起算）
 """
 
 ACCOUNT_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)

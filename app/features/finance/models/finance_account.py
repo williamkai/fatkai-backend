@@ -17,7 +17,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
-    UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -32,7 +32,13 @@ if TYPE_CHECKING:
 class FinanceAccount(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "finance_accounts"
     __table_args__ = (
-        UniqueConstraint("user_id", "name", name="uq_finance_account_user_name"),
+        Index(
+            "uq_finance_account_user_name_active",
+            "user_id",
+            "name",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
         Index("ix_finance_account_user_type", "user_id", "account_type"),
         Index("ix_finance_account_user_deleted", "user_id", "deleted_at"),
         {"comment": "記帳帳戶表"},

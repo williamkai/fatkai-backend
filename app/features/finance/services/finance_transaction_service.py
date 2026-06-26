@@ -26,7 +26,7 @@ from app.features.finance.schemas.transaction_schema import (
     TransactionUpdate,
 )
 from app.shared.base_schema import PageData
-from app.shared.constants import FinanceGoalStatus, FinanceTransactionType
+from app.shared.constants import FinanceAccountNature, FinanceGoalStatus, FinanceTransactionType
 from app.utils.date_utils import TPE_TZ
 
 
@@ -195,7 +195,7 @@ class FinanceTransactionService:
     async def _apply_balance(self, user_id: int, tx: FinanceTransaction, multiplier: int) -> None:
         """依交易類型調整帳戶餘額（multiplier=1 為套用；-1 為回滾）。
 
-        類型與帳戶影響（amount 恆為正數）：
+        類型與資產帳戶影響（amount 恆為正數；負債帳戶於 _delta_balance 反轉符號）：
           income         → 主帳戶 +amount * multiplier
           expense        → 主帳戶 -amount * multiplier
           transfer       → 主帳戶 -amount；transfer_account +amount（各乘 multiplier）
@@ -223,10 +223,15 @@ class FinanceTransactionService:
             await self._delta_balance(user_id, tx.account_id, -amount)
 
     async def _delta_balance(self, user_id: int, account_id: int, delta: Decimal) -> None:
-        """以增量方式更新帳戶 current_balance（SELECT FOR UPDATE 防並發競態，flush 但不 commit）。"""
+        """以增量方式更新帳戶 current_balance（SELECT FOR UPDATE 防並發競態，flush 但不 commit）。
+
+        資產帳戶：delta 直接加總（餘額 = 擁有多少錢）。
+        負債帳戶：反轉 delta（餘額 = 欠款正數；expense 的 -delta → 欠款增加）。
+        """
         account = await self.account_repo.get_by_user_and_id_for_update(user_id, account_id)
         if account:
-            new_balance = account.current_balance + delta
+            effective_delta = delta if account.account_nature == FinanceAccountNature.ASSET.value else -delta
+            new_balance = account.current_balance + effective_delta
             await self.account_repo.update_instance(account, {"current_balance": new_balance})
 
     async def _adjust_goal(self, user_id: int, goal_id: int, delta: Decimal) -> None:

@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, NotFoundError
@@ -7,6 +8,9 @@ from app.features.finance.models import FinanceAccount
 from app.features.finance.repositories import FinanceAccountRepository
 from app.features.finance.schemas.account_schema import AccountCreate, AccountRead, AccountUpdate
 from app.shared.base_schema import PageData
+from app.shared.constants import FinanceAccountNature, FinanceAccountType
+
+_LIABILITY_ACCOUNT_TYPES = frozenset({FinanceAccountType.CREDIT_CARD.value, FinanceAccountType.LOAN.value})
 
 
 class FinanceAccountService:
@@ -25,9 +29,13 @@ class FinanceAccountService:
 
         data = obj_in.model_dump(exclude={"credit_card_settings"})
         data["user_id"] = user_id
+        data["account_nature"] = self._resolve_account_nature(data["account_type"])
         data["current_balance"] = data["initial_balance"]
 
-        account = await self.account_repo.create(data)
+        try:
+            account = await self.account_repo.create(data)
+        except IntegrityError as exc:
+            raise BusinessError(message=f"已有名稱為「{obj_in.name}」的帳戶") from exc
 
         if obj_in.credit_card_settings:
             cc_data = obj_in.credit_card_settings.model_dump()
@@ -85,9 +93,9 @@ class FinanceAccountService:
         return AccountRead.model_validate(updated)
 
     async def delete_account(self, user_id: int, account_id: int) -> bool:
-        """刪除帳戶（軟刪除；帳戶下有交易時仍可刪除，交易保留供歷史查詢）。
+        """封存帳戶（軟刪除；帳戶下有交易時仍可封存，交易保留供歷史查詢）。
         注意：FinanceAccount.account_id 在 FinanceTransaction 上為 FK RESTRICT，
-        必須軟刪除而非硬刪除，否則有交易的帳戶會觸發 FK 約束錯誤。
+        必須封存而非硬刪除，否則有交易的帳戶會觸發 FK 約束錯誤。
         """
         account = await self._get_authorized_account(user_id, account_id)
         await self.account_repo.soft_delete(account.id)
@@ -110,3 +118,10 @@ class FinanceAccountService:
         if not account:
             raise NotFoundError(message="找不到該帳戶")
         return account
+
+    @staticmethod
+    def _resolve_account_nature(account_type: str) -> str:
+        """依帳戶類型決定 account_nature（credit_card / loan 為負債，其餘為資產）。"""
+        if account_type in _LIABILITY_ACCOUNT_TYPES:
+            return FinanceAccountNature.LIABILITY.value
+        return FinanceAccountNature.ASSET.value
