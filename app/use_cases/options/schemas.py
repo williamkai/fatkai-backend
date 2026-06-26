@@ -1,4 +1,4 @@
-from app.features.finance.schemas import FinanceOptionsRead
+from app.features.finance.schemas.options_schema import FinanceOptionsRead
 from app.shared.base_schema import AutoSchema
 
 

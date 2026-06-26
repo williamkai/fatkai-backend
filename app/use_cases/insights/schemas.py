@@ -1,6 +1,9 @@
-"""綜合分析（熱量平衡 / 體重推估）— 跨模組聚合 DTO。
+"""
+綜合分析（熱量平衡 / 體重推估）— 跨模組聚合 DTO。
 
-⚠️ Schema 異動時請同步前端 analytics types 與 OpenAPI 文件。
+檔案結構：
+- 上半：API-only StrEnum（不進 DB，僅綜合分析 endpoint）
+- 下半：AutoSchema DTO（查詢參數與回應結構）
 """
 
 from __future__ import annotations
@@ -13,6 +16,10 @@ from pydantic import Field, model_validator
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import KCAL_PER_KG_FAT, BodyGoalType
 from app.shared.numeric import ApiDecimal
+
+# ──────────────────────────────────────────────
+#  API Enum（不進 DB，僅綜合分析 endpoint）
+# ──────────────────────────────────────────────
 
 
 class ConsumedSource(StrEnum):
@@ -71,6 +78,11 @@ class InsightsVerdictCode(StrEnum):
     INSUFFICIENT_ENERGY = "INSUFFICIENT_ENERGY"  # 無法計算熱量平衡
     TDEE_HIGHER_THAN_FORMULA = "TDEE_HIGHER_THAN_FORMULA"  # 覆寫 code：反推 TDEE 高於公式
     TDEE_LOWER_THAN_FORMULA = "TDEE_LOWER_THAN_FORMULA"  # 覆寫 code：反推 TDEE 低於公式
+
+
+# ──────────────────────────────────────────────
+#  Schemas
+# ──────────────────────────────────────────────
 
 
 class EnergyBalanceInsightsParams(AutoSchema):

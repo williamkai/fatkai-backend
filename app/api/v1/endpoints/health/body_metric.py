@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import BodyMetricUseCaseDep, CurrentUser, require_module
+from app.api.dependencies import BodyMetricServiceDep, BodyMetricUseCaseDep, CurrentUser, require_module
 from app.api.v1.docs.health import body_metric as body_metric_doc
 from app.features.health.schemas.body_metric_schema import (
     BodyMetricCreate,
@@ -23,11 +23,11 @@ router = APIRouter(dependencies=[Depends(require_module(ModuleCode.BODY_METRIC))
     responses=body_metric_doc.SEARCH_RESPONSES,
 )
 async def search_logs(
-    use_case: BodyMetricUseCaseDep,
+    service: BodyMetricServiceDep,
     current_user: CurrentUser,
     params: BodyMetricSearchParams = Depends(),
 ) -> PageResponseSchema[BodyMetricRead]:
-    result = await use_case.search_logs(user_id=current_user.user_id, params=params)
+    result = await service.search_logs(user_id=current_user.user_id, params=params)
     return PageResponseSchema[BodyMetricRead](data=result)
 
 
@@ -39,11 +39,11 @@ async def search_logs(
     responses=body_metric_doc.GET_LATEST_RESPONSES,
 )
 async def get_latest_log(
-    use_case: BodyMetricUseCaseDep,
+    service: BodyMetricServiceDep,
     current_user: CurrentUser,
     params: BodyMetricLatestParams = Depends(),
 ) -> ResponseSchema[BodyMetricRead]:
-    result = await use_case.get_latest_log(user_id=current_user.user_id, params=params)
+    result = await service.get_latest_log(user_id=current_user.user_id, params=params)
     return ResponseSchema[BodyMetricRead](data=result)
 
 
@@ -89,8 +89,8 @@ async def update_log(
 )
 async def delete_log(
     log_id: int,
-    use_case: BodyMetricUseCaseDep,
+    service: BodyMetricServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[bool]:
-    result = await use_case.delete_log(log_id, current_user)
+    result = await service.delete_log(log_id=log_id, current_user=current_user)
     return ResponseSchema[bool](data=result)
