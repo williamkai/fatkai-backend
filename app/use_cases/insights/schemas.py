@@ -186,7 +186,7 @@ class InsightsMeta(AutoSchema):
 
 
 class InsightsWeightSummary(AutoSchema):
-    """體重：實測段落變化 + 推估至 effective_end 的目前體重。"""
+    """體重：實測段落變化 + 錨定推估至 effective_end 的體重。"""
 
     first_body_date: date = Field(..., description="有效區間內第一筆體態紀錄日")
     last_body_date: date = Field(..., description="有效區間內最後一筆體態紀錄日")
@@ -198,11 +198,13 @@ class InsightsWeightSummary(AutoSchema):
     )
     projected_weight_kg: ApiDecimal = Field(
         ...,
-        description="推估至 effective_end 的體重 (kg)，依累積 (consumed - formula_tdee) / 7700 換算",
+        description=(
+            "錨定推估至 effective_end 的體重 (kg)：last_measured + 延伸區熱量差 / 7700；無延伸區等同 last_measured"
+        ),
     )
     projected_change_kg: ApiDecimal = Field(
         ...,
-        description="projected_weight_kg - start_weight_kg",
+        description="projected_weight_kg - start_weight_kg（實測變化 + 延伸區熱量推估）",
     )
     measured_span_days: int = Field(..., ge=0, description="first_body 至 last_body 間隔曆日數")
     full_span_days: int = Field(..., ge=0, description="first_body 至 effective_end 間隔曆日數")
@@ -265,7 +267,7 @@ class InsightsReferenceTrack(AutoSchema):
     )
     delta_kg: ApiDecimal | None = Field(
         None,
-        description="projected_change_kg - estimated_change_kg；資料不足時為 null",
+        description="projected_change_kg - estimated_change_kg；實測+延伸推估 vs 全區間熱量理論差距",
     )
 
 
@@ -311,7 +313,7 @@ class InsightsDailyPoint(AutoSchema):
     weight_kg: ApiDecimal | None = Field(None, description="當日體態實測體重 (kg)，無紀錄則 null")
     projected_weight_kg: ApiDecimal | None = Field(
         None,
-        description="累積推估體重軌 (kg)：start + Σ(consumed - formula_tdee) / 7700；無法推算時為 null",
+        description="圖表推估軌 (kg)：last_body 前為 start+全區間熱量差/7700；之後為 last_measured+延伸區/7700",
     )
     formula_tdee_kcal: ApiDecimal | None = Field(
         None,
@@ -341,7 +343,7 @@ class InsightsGoalProgress(AutoSchema):
     target_weight_kg: ApiDecimal = Field(..., description="profile 目標體重 (kg)")
     start_weight_kg: ApiDecimal = Field(..., description="有效區間第一筆體態體重 (kg)")
     last_measured_weight_kg: ApiDecimal = Field(..., description="最後一筆體態實測體重 (kg)")
-    projected_weight_kg: ApiDecimal = Field(..., description="推估至 effective_end 的體重 (kg)")
+    projected_weight_kg: ApiDecimal = Field(..., description="錨定推估至 effective_end 的體重 (kg)")
     remaining_kg: ApiDecimal = Field(
         ...,
         description="離目標差距 (kg)；方向依 goal_type 定義",

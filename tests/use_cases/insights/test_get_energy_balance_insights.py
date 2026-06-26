@@ -28,6 +28,7 @@ from app.use_cases.insights.get_energy_balance_insights import (
     _eta_weeks,
     _iter_calendar_days,
     _resolve_effective_window,
+    _sum_balance_after_last_body,
     _summarize_energy,
     _summarize_energy_track,
     _summarize_measured_span,
@@ -319,7 +320,7 @@ def test_build_goal_progress_given_two_body_logs_will_include_projection_extensi
 
 @pytest.mark.unit
 def test_daily_points_given_deficit_vs_maintenance_will_project_weight_loss() -> None:
-    """攝取低於維持熱量：推估體重應下降，且與 reference 理論值一致。"""
+    """攝取低於維持熱量：無延伸區時推估變化等同實測；delta 反映實測 vs 熱量理論差距。"""
     body = [
         _body_log(record_date=date(2026, 3, 1), weight=70.0, tdee=2200.0, target=1800.0),
         _body_log(record_date=date(2026, 3, 3), weight=69.9, tdee=2200.0, target=1800.0),
@@ -350,14 +351,23 @@ def test_daily_points_given_deficit_vs_maintenance_will_project_weight_loss() ->
     # 每日 1800 - 2200 = -400，三日累積 -1200 kcal
     _approx(energy.adjusted.total_balance_vs_maintenance_kcal, -1200.0)
     _approx(reference.adjusted.estimated_change_kg, -1200.0 / KCAL_PER_KG_FAT, abs=0.01)
-    _approx(weight.projected_change_kg, reference.adjusted.estimated_change_kg, abs=0.01)
+    _approx(weight.projected_weight_kg, weight.last_measured_weight_kg, abs=0.01)
+    _approx(weight.projected_change_kg, weight.measured_change_kg, abs=0.01)
     assert weight.projected_change_kg < 0
-    _approx(daily[-1].projected_weight_kg, weight.projected_weight_kg, abs=0.01)
+    assert reference.adjusted.delta_kg is not None
+    _approx(
+        reference.adjusted.delta_kg,
+        float(weight.projected_change_kg) - float(reference.adjusted.estimated_change_kg),
+        abs=0.01,
+    )
+    # 圖表最後一日仍為能量理論軌，與摘要錨定推估可不同
+    assert daily[-1].projected_weight_kg is not None
+    assert float(daily[-1].projected_weight_kg) != float(weight.projected_weight_kg)
 
 
 @pytest.mark.unit
 def test_daily_points_given_surplus_vs_maintenance_will_project_weight_gain() -> None:
-    """攝取高於維持熱量：推估體重應上升。"""
+    """攝取高於維持熱量：無延伸區時推估變化等同實測。"""
     body = [
         _body_log(record_date=date(2026, 3, 1), weight=70.0, tdee=2200.0, target=2400.0),
         _body_log(record_date=date(2026, 3, 2), weight=70.1, tdee=2200.0, target=2400.0),
@@ -375,8 +385,49 @@ def test_daily_points_given_surplus_vs_maintenance_will_project_weight_gain() ->
     daily = _build_daily_points(window, locf, consumed_maps, body)
     weight = _summarize_weight(window, daily, body)
     assert weight is not None
-    _approx(weight.projected_change_kg, 400.0 / KCAL_PER_KG_FAT, abs=0.01)
+    _approx(weight.projected_change_kg, weight.measured_change_kg, abs=0.01)
     assert weight.projected_change_kg > 0
+
+
+@pytest.mark.unit
+def test_summarize_weight_given_days_after_last_body_will_anchor_projection() -> None:
+    """最後實測後有延伸區：摘要推估從 last_measured 累積延伸熱量差，而非全區間能量模型。"""
+    body = [
+        _body_log(record_date=date(2026, 3, 1), weight=81.2, tdee=2200.0, target=1800.0),
+        _body_log(record_date=date(2026, 3, 20), weight=76.0, tdee=2200.0, target=1800.0),
+    ]
+    window = _resolve_effective_window(date(2026, 3, 1), date(2026, 3, 22), body)
+    effective_days = _iter_calendar_days(window.effective_start, window.effective_end)
+    locf = _build_locf_series(body, effective_days)
+    window = _apply_can_compute_energy(window, effective_days, locf)
+    consumed_maps = _ConsumedMaps(
+        consumed_by_date={day: _d(1800) for day in effective_days},
+        avg_consumed_kcal=_d(1800),
+        diet_recorded_days=len(effective_days),
+        diet_imputed_days=0,
+    )
+    daily = _build_daily_points(window, locf, consumed_maps, body)
+    weight = _summarize_weight(window, daily, body)
+    assert weight is not None
+    assert window.days_after_last_body == 2
+
+    extension_balance = _sum_balance_after_last_body(daily, weight.last_body_date)
+    _approx(extension_balance, -800.0)
+    expected_projected = 76.0 + (-800.0 / KCAL_PER_KG_FAT)
+    _approx(weight.projected_weight_kg, expected_projected, abs=0.01)
+    assert float(weight.projected_weight_kg) < 76.0
+
+    energy = _summarize_energy(daily)
+    assert energy.adjusted is not None
+    reference = _summarize_reference(energy, weight)
+    assert reference.adjusted is not None
+    assert reference.adjusted.delta_kg is not None
+    assert abs(float(reference.adjusted.delta_kg)) > 0.01
+
+    extension_days = [p for p in daily if p.is_after_last_body]
+    assert len(extension_days) == 2
+    assert all(p.projected_weight_kg is not None for p in extension_days)
+    _approx(extension_days[-1].projected_weight_kg, weight.projected_weight_kg, abs=0.01)
 
 
 @pytest.mark.unit

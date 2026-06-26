@@ -28,9 +28,13 @@ balance_kcal
     當日攝取 − 當日計畫目標（kcal）。正＝吃得比計畫多；負＝吃得比計畫少。
     僅供遵從度、verdict 與 energy.total_balance_kcal，不用於體重推估。
 
-projected_weight_kg
-    由起點體重與累積「攝取 − formula_tdee」推算：start + cum_vs_maintenance / 7700。
-    赤字（低於維持熱量）→ 體重下降；盈餘 → 上升。
+projected_weight_kg（摘要）
+    錨定推估：last_measured + 延伸區 Σ(consumed - formula_tdee) / 7700；
+    無延伸區（effective_end = last_body）時等同 last_measured_weight_kg。
+
+projected_weight_kg（daily 圖表）
+    last_body 以前：start + 全區間累積 / 7700（能量理論軌，與實測對照）。
+    last_body 之後：last_measured + 延伸區累積 / 7700（與摘要一致）。
 """
 
 from __future__ import annotations
@@ -382,6 +386,32 @@ def _build_consumed_maps(
     )
 
 
+def _sum_balance_after_last_body(
+    daily: list[InsightsDailyPoint],
+    last_body_date: date,
+) -> Decimal:
+    """僅加總 day > last_body_date 的 (consumed - formula_tdee)。"""
+    total = Decimal("0")
+    for point in daily:
+        if point.target_date <= last_body_date:
+            continue
+        if point.consumed_kcal is None or point.formula_tdee_kcal is None:
+            continue
+        total += point.consumed_kcal - point.formula_tdee_kcal
+    return total
+
+
+def _projected_weight_from_balance(
+    anchor_weight: Decimal,
+    balance_kcal: Decimal,
+) -> Decimal:
+    """錨定體重 + 熱量差換算體重變化（7700 kcal/kg）。"""
+    return decimal_round(
+        anchor_weight + balance_kcal / Decimal(str(KCAL_PER_KG_FAT)),
+        2,
+    )
+
+
 def _build_daily_points(
     window: _EffectiveWindow,
     locf: dict[date, _TargetSnapshot],
@@ -397,7 +427,8 @@ def _build_daily_points(
 
     公式：
         balance_kcal = consumed_kcal - target_kcal（計畫遵從，不參與體重推估）
-        projected_weight_kg = start_weight + Σ(consumed - formula_tdee) / 7700
+        day <= last_body：projected = start + Σ(consumed - formula_tdee) / 7700
+        day > last_body：projected = last_measured + Σ延伸區(consumed - formula_tdee) / 7700
 
     輸出：daily 列表（imputed 天數由呼叫端從 consumed_source 反推）。
 
@@ -405,10 +436,12 @@ def _build_daily_points(
     """
     body_by_date = {log.record_date: log for log in body_logs_in_query}
     start_weight: Decimal | None = to_decimal(body_logs_in_query[0].weight) if body_logs_in_query else None
+    last_measured_weight: Decimal | None = to_decimal(body_logs_in_query[-1].weight) if body_logs_in_query else None
     last_body_date = window.last_body_date
 
     points: list[InsightsDailyPoint] = []
     cum_balance_vs_maintenance = Decimal("0")
+    cum_balance_after_last_body = Decimal("0")
 
     for day in _iter_calendar_days(window.effective_start, window.effective_end):
         snap = locf.get(day)
@@ -434,17 +467,26 @@ def _build_daily_points(
         if consumed_kcal is not None and target_kcal is not None:
             balance_kcal = decimal_round(consumed_kcal - target_kcal, 2)
 
+        day_balance_vs_maintenance: Decimal | None = None
         if consumed_kcal is not None and formula_tdee_kcal is not None:
-            cum_balance_vs_maintenance += consumed_kcal - formula_tdee_kcal
+            day_balance_vs_maintenance = consumed_kcal - formula_tdee_kcal
+            cum_balance_vs_maintenance += day_balance_vs_maintenance
+            if last_body_date is not None and day > last_body_date:
+                cum_balance_after_last_body += day_balance_vs_maintenance
 
         weight_kg = body_by_date[day].weight if day in body_by_date else None
         projected_weight_kg: Decimal | None = None
-        if start_weight is not None and window.can_compute_energy:
-            # 推估體重虛線：累積「攝取 − 維持熱量」換算（7700 kcal/kg）
-            projected_weight_kg = decimal_round(
-                start_weight + cum_balance_vs_maintenance / Decimal(str(KCAL_PER_KG_FAT)),
-                2,
-            )
+        if window.can_compute_energy:
+            if last_body_date is not None and day > last_body_date and last_measured_weight is not None:
+                projected_weight_kg = _projected_weight_from_balance(
+                    last_measured_weight,
+                    cum_balance_after_last_body,
+                )
+            elif start_weight is not None:
+                projected_weight_kg = _projected_weight_from_balance(
+                    start_weight,
+                    cum_balance_vs_maintenance,
+                )
 
         is_after_last_body = last_body_date is not None and day > last_body_date
 
@@ -693,12 +735,12 @@ def _summarize_weight(
     daily: list[InsightsDailyPoint],
     body_logs_in_query: list[BodyMetricLog],
 ) -> InsightsWeightSummary | None:
-    """體重摘要：實測變化 vs 推估終點。
+    """體重摘要：實測變化 vs 錨定推估終點。
 
     需 can_compare_weight（區間內 ≥2 筆體態），否則回傳 None。
 
     實測：區間內第一筆～最後一筆體重。
-    推估：daily 最後一天的 projected_weight_kg。
+    推估：無延伸區 = last_measured；有延伸區 = last_measured + 延伸熱量差 / 7700。
 
     影響 API：`weight` 區塊；並供 reference、goal_progress 使用。
     """
@@ -707,9 +749,12 @@ def _summarize_weight(
 
     first = body_logs_in_query[0]
     last = body_logs_in_query[-1]
-    projected_weight = daily[-1].projected_weight_kg if daily else None
-    if projected_weight is None:
-        projected_weight = last.weight
+    last_measured = to_decimal(last.weight)
+    if window.days_after_last_body > 0:
+        extension_balance = _sum_balance_after_last_body(daily, last.record_date)
+        projected_weight = _projected_weight_from_balance(last_measured, extension_balance)
+    else:
+        projected_weight = last_measured
 
     measured_span_days = (last.record_date - first.record_date).days
     full_span_days = (window.effective_end - first.record_date).days
@@ -734,11 +779,11 @@ def _summarize_reference(
     energy: InsightsEnergySummary,
     weight: InsightsWeightSummary | None,
 ) -> InsightsReference:
-    """理論體重變化（7700 kcal/kg）與推估體重變化對照。
+    """理論體重變化（7700 kcal/kg）與錨定推估體重變化對照。
 
     公式：
-        estimated_change_kg = total_balance_vs_maintenance_kcal / 7700
-        delta_kg = projected_change_kg - estimated_change_kg（越接近 0 表示熱量與推估越一致）
+        estimated_change_kg = total_balance_vs_maintenance_kcal / 7700（全區間能量理論）
+        delta_kg = projected_change_kg - estimated_change_kg（實測+延伸 vs 純熱量理論差距）
 
     影響 API：`reference.recorded`、`reference.adjusted`。
     """
