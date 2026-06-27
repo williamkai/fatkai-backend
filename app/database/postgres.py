@@ -8,6 +8,7 @@ from sqlalchemy.orm import DeclarativeBase
 
 from app.core.config import settings
 from app.core.exceptions import DatabaseError
+from app.core.setup.sql_debug import bind_sql_count_to_session
 
 type DBInstance = DeclarativeBase | list[DeclarativeBase]
 
@@ -38,6 +39,7 @@ async def get_db() -> AsyncGenerator[AsyncSession]:
     - 安全機制：若 Service 忘記 commit 或發生未預期錯誤，此處會進行最終的 commit 或 rollback。
     """
     async with AsyncSessionLocal() as session:
+        bind_sql_count_to_session(session)
         try:
             yield session
             if session.in_transaction():
