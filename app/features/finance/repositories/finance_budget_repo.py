@@ -1,10 +1,13 @@
 from collections.abc import Sequence
+from decimal import Decimal
 
 from sqlalchemy import delete as sa_delete
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload, noload, selectinload
 
 from app.features.finance.models import FinanceBudget, FinanceBudgetItem
+from app.features.finance.repositories._loaders import category_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
 
@@ -19,7 +22,7 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
         is_active: bool | None = None,
     ) -> Sequence[FinanceBudget]:
         """列出使用者的預算，可依啟用狀態篩選。"""
-        stmt = select(FinanceBudget).where(FinanceBudget.user_id == user_id)
+        stmt = select(FinanceBudget).where(FinanceBudget.user_id == user_id).options(*self._read_opts())
         if is_active is not None:
             stmt = stmt.where(FinanceBudget.is_active == is_active)
         stmt = stmt.order_by(FinanceBudget.created_at.desc())
@@ -35,7 +38,7 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
     ) -> PaginationResult[FinanceBudget]:
         """分頁列出使用者的預算，可依啟用狀態篩選。"""
 
-        stmt = select(FinanceBudget).where(FinanceBudget.user_id == user_id)
+        stmt = select(FinanceBudget).where(FinanceBudget.user_id == user_id).options(*self._read_opts())
         if is_active is not None:
             stmt = stmt.where(FinanceBudget.is_active == is_active)
         stmt = stmt.order_by(FinanceBudget.created_at.desc())
@@ -43,14 +46,18 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
 
     async def get_by_user_and_id(self, user_id: int, budget_id: int) -> FinanceBudget | None:
         """取得使用者特定預算（含 items，IDOR 防護）。"""
-        stmt = select(FinanceBudget).where(
-            FinanceBudget.id == budget_id,
-            FinanceBudget.user_id == user_id,
+        stmt = (
+            select(FinanceBudget)
+            .where(
+                FinanceBudget.id == budget_id,
+                FinanceBudget.user_id == user_id,
+            )
+            .options(*self._read_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    async def create_item(self, budget_id: int, category_id: int, limit_amount: float) -> FinanceBudgetItem:
+    async def create_item(self, budget_id: int, category_id: int, limit_amount: Decimal) -> FinanceBudgetItem:
         """新增預算分類明細。"""
         item = FinanceBudgetItem(
             budget_id=budget_id,
@@ -66,3 +73,14 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
         stmt = sa_delete(FinanceBudgetItem).where(FinanceBudgetItem.budget_id == budget_id)
         await self.db.execute(stmt)
         await self._save_to_db()
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _read_opts() -> tuple:
+        return (
+            noload(FinanceBudget.user),
+            selectinload(FinanceBudget.items).options(
+                noload(FinanceBudgetItem.budget),
+                joinedload(FinanceBudgetItem.category).options(*category_scalar_opts()),
+            ),
+        )

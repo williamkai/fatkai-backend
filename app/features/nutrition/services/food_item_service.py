@@ -5,6 +5,7 @@ from app.features.nutrition.models import FoodItem
 from app.features.nutrition.repositories import FoodItemRepository
 from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
 from app.shared.base_schema import PageData
+from app.shared.numeric import normalize_food_nutrients
 from app.shared.security import TokenUser
 
 
@@ -16,17 +17,6 @@ class FoodItemService:
     ) -> None:
         self.session = session
         self.food_item_repo = food_item_repo
-
-    async def _get_authorized_food(self, food_id: int, current_user: TokenUser) -> FoodItem:
-        """[內部共用] 取得食物 ORM 實例並驗證權限"""
-        food = await self.food_item_repo.get_by_id(record_id=food_id)
-        if not food:
-            raise NotFoundError(message="找不到該食物項目")
-
-        if not food.is_public and food.creator_id != current_user.user_id and not current_user.is_admin:
-            raise AccessDeniedError(message="您無權查看或修改此私人食物")
-
-        return food
 
     async def search_foods(
         self,
@@ -62,6 +52,7 @@ class FoodItemService:
             raise ConflictError(message="相同名稱與品牌的食物已存在，請勿重複建立。")
 
         data = obj_in.model_dump()
+        normalize_food_nutrients(data)
         data["creator_id"] = user_id
         data["last_editor_id"] = user_id
         data["is_public"] = True
@@ -81,6 +72,7 @@ class FoodItemService:
         food_item = await self._get_authorized_food(food_id=food_id, current_user=current_user)
 
         update_data = obj_in.model_dump(exclude_unset=True)
+        normalize_food_nutrients(update_data)
         actual_updates = {k: v for k, v in update_data.items() if getattr(food_item, k, None) != v}
 
         if not actual_updates:
@@ -102,3 +94,15 @@ class FoodItemService:
         await self.food_item_repo.delete(food_id)
         await self.session.commit()
         return True
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _get_authorized_food(self, food_id: int, current_user: TokenUser) -> FoodItem:
+        """[內部共用] 取得食物 ORM 實例並驗證權限"""
+        food = await self.food_item_repo.get_by_id(record_id=food_id)
+        if not food:
+            raise NotFoundError(message="找不到該食物項目")
+
+        if not food.is_public and food.creator_id != current_user.user_id and not current_user.is_admin:
+            raise AccessDeniedError(message="您無權查看或修改此私人食物")
+
+        return food

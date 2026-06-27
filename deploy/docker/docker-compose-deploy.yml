@@ -101,7 +101,7 @@ services:
     volumes:
       - ../../backup:/backup
       - /home/william/secrets:/secrets:ro
-      - /home/william/secrets/rclone.conf:/root/.config/rclone/rclone.conf:ro
+      - /home/william/secrets/rclone.conf:/root/.config/rclone/rclone.conf
     depends_on:
       db:
         condition: service_healthy

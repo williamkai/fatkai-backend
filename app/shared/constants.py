@@ -46,6 +46,15 @@ class TokenType(StrEnum):
 
 
 # ──────────────────────────────────────────────
+#  Redis Key Prefix（跨 feature 共用）
+# ──────────────────────────────────────────────
+
+# 被 auth_service（讀/寫）和 admin_service（寫）共用，集中定義避免不一致
+TOKEN_BLACKLIST_PREFIX = "token_blacklist:"  # noqa: S105 (Redis key prefix，非密碼)
+PERMISSION_REAUTH_PREFIX = "permission_reauth:"
+
+
+# ──────────────────────────────────────────────
 #  模組授權
 # ──────────────────────────────────────────────
 

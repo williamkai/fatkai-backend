@@ -1,8 +1,10 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import DateTime, String, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app.utils.date_utils import now_utc
 
 
 class SoftDeleteMixin:
@@ -20,7 +22,7 @@ class SoftDeleteMixin:
 
     def soft_delete(self) -> None:
         """執行軟刪除"""
-        self.deleted_at = datetime.now(UTC)
+        self.deleted_at = now_utc()
 
     @property
     def is_deleted(self) -> bool:

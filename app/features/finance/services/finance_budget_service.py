@@ -23,6 +23,7 @@ from app.features.finance.schemas.budget_schema import (
 from app.features.finance.utils import get_current_period
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceBudgetPeriodType, FinanceTransactionType
+from app.shared.numeric import decimal_round
 from app.utils.date_utils import TPE_TZ
 
 
@@ -58,7 +59,9 @@ class FinanceBudgetService:
             )
 
         await self.session.commit()
-        await self.session.refresh(budget)
+        budget = await self.budget_repo.get_by_user_and_id(user_id, budget.id)
+        if not budget:
+            raise NotFoundError(message="找不到該預算")
         return BudgetRead.model_validate(budget)
 
     async def list_budgets(
@@ -159,24 +162,24 @@ class FinanceBudgetService:
         )
 
         item_summaries: list[BudgetItemSummaryRead] = []
-        total_spent = 0.0
+        total_spent = Decimal("0")
         for item in budget_read.items:
-            spent = spent_map.get(item.category_id, 0.0)
-            remaining = float(item.limit_amount) - spent
+            spent = spent_map.get(item.category_id, Decimal("0"))
+            remaining = item.limit_amount - spent
             total_spent += spent
             item_summaries.append(
                 BudgetItemSummaryRead(
                     category_id=item.category_id,
                     category=item.category,
                     limit_amount=item.limit_amount,
-                    spent_amount=Decimal(str(round(spent, 2))),
-                    remaining_amount=Decimal(str(round(remaining, 2))),
+                    spent_amount=decimal_round(spent, 2),
+                    remaining_amount=decimal_round(remaining, 2),
                     is_over_budget=remaining < 0,
                 )
             )
 
-        total_limit = float(budget.total_limit_amount) if budget.total_limit_amount else None
-        total_remaining = round(total_limit - total_spent, 2) if total_limit is not None else None
+        total_limit = budget.total_limit_amount
+        total_remaining = decimal_round(total_limit - total_spent, 2) if total_limit is not None else None
         is_over_total = (total_remaining is not None) and (total_remaining < 0)
 
         return BudgetSummaryRead(
@@ -184,8 +187,8 @@ class FinanceBudgetService:
             period_start=period_start,
             period_end=period_end,
             total_limit=budget.total_limit_amount,
-            total_spent=Decimal(str(round(total_spent, 2))),
-            total_remaining=Decimal(str(round(total_remaining, 2))) if total_remaining is not None else None,
+            total_spent=decimal_round(total_spent, 2),
+            total_remaining=total_remaining,
             is_over_total=is_over_total,
             items=item_summaries,
         )

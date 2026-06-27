@@ -2,6 +2,7 @@
 """GetDailyDashboardUseCase 單元測試（Repository 以 AsyncMock，驗證彙總與 TDEE 邏輯）。"""
 
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -161,11 +162,11 @@ async def test_execute_given_profile_ratios_will_use_for_tdee_targets() -> None:
 
     assert result.tdee_comparison is not None
     # 蛋白 30%：2000*0.3/4 = 150g
-    assert result.tdee_comparison.protein.target == 150.0
-    # 脂肪 25%：round((2000*0.25/9), 2) 與服務內 _build_macro_detail 一致
-    assert result.tdee_comparison.fat.target == pytest.approx(55.56, abs=0.01)
+    assert result.tdee_comparison.protein.target == Decimal("150")
+    # 脂肪 25%：decimal_round((2000*0.25/9), 2) 與 _build_macro_detail 一致
+    assert result.tdee_comparison.fat.target == Decimal("55.56")
     # 碳水 45%：2000*0.45/4 = 225g
-    assert result.tdee_comparison.carbs.target == 225.0
+    assert result.tdee_comparison.carbs.target == Decimal("225")
 
 
 @pytest.mark.unit

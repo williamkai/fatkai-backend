@@ -3,6 +3,8 @@
 支援 parent/children 兩層；category_type 區分 income / expense。
 """
 
+from __future__ import annotations
+
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, UniqueConstraint
@@ -55,22 +57,16 @@ class FinanceCategory(Base, TimestampMixin, SyncUUIDMixin):
         comment="是否為系統預設分類",
     )
 
-    user: Mapped[User | None] = relationship("User", lazy="joined")
+    user: Mapped[User | None] = relationship(lazy="raise")
     parent: Mapped[FinanceCategory | None] = relationship(
-        "FinanceCategory",
         remote_side=[id],
         back_populates="children",
-        lazy="joined",
+        lazy="raise",
     )
     children: Mapped[list[FinanceCategory]] = relationship(
-        "FinanceCategory",
         back_populates="parent",
         cascade="save-update, merge",
-        lazy="selectin",
+        lazy="raise",
     )
-    transactions: Mapped[list[FinanceTransaction]] = relationship(
-        "FinanceTransaction", back_populates="category", lazy="selectin"
-    )
-    budget_items: Mapped[list[FinanceBudgetItem]] = relationship(
-        "FinanceBudgetItem", back_populates="category", lazy="selectin"
-    )
+    transactions: Mapped[list[FinanceTransaction]] = relationship(back_populates="category", lazy="raise")
+    budget_items: Mapped[list[FinanceBudgetItem]] = relationship(back_populates="category", lazy="raise")

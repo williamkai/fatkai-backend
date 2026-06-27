@@ -28,9 +28,13 @@ balance_kcal
     當日攝取 − 當日計畫目標（kcal）。正＝吃得比計畫多；負＝吃得比計畫少。
     僅供遵從度、verdict 與 energy.total_balance_kcal，不用於體重推估。
 
-projected_weight_kg
-    由起點體重與累積「攝取 − formula_tdee」推算：start + cum_vs_maintenance / 7700。
-    赤字（低於維持熱量）→ 體重下降；盈餘 → 上升。
+projected_weight_kg（摘要）
+    錨定推估：last_measured + 延伸區 Σ(consumed - formula_tdee) / 7700；
+    無延伸區（effective_end = last_body）時等同 last_measured_weight_kg。
+
+projected_weight_kg（daily 圖表）
+    last_body 以前：start + 全區間累積 / 7700（能量理論軌，與實測對照）。
+    last_body 之後：last_measured + 延伸區累積 / 7700（與摘要一致）。
 """
 
 from __future__ import annotations
@@ -38,6 +42,7 @@ from __future__ import annotations
 import dataclasses
 from dataclasses import dataclass
 from datetime import date, timedelta
+from decimal import Decimal
 
 from app.features.health.models import BodyMetricLog
 from app.features.health.repositories import BodyMetricLogRepository
@@ -45,6 +50,7 @@ from app.features.health.utils import calorie_target_from_snapshot
 from app.features.nutrition.repositories import DietDailySummaryRow, DietLogRepository
 from app.features.user.repositories import UserRepository
 from app.shared.constants import KCAL_PER_KG_FAT, BodyGoalType
+from app.shared.numeric import decimal_round, to_decimal
 from app.use_cases.insights.schemas import (
     ConsumedSource,
     EnergyBalanceInsightsParams,
@@ -98,27 +104,27 @@ class _EffectiveWindow:
     last_body_date: date | None  # 區間內最後一筆體態日
     days_after_last_body: int  # 最後體態日之後到 effective_end 的天數（推估延續區）
     can_compare_weight: bool  # 區間內 ≥2 筆體態才可算實測體重變化
-    can_compute_energy: bool  # 有效區間每天都要有 LOCF 目標熱量
+    can_compute_energy: bool  # 有效區間每天都要有非 null 的 LOCF target_kcal
 
 
 @dataclass(frozen=True, slots=True)
 class _TargetSnapshot:
     """單一曆日的目標熱量快照（LOCF 結果，內部用）。"""
 
-    target_kcal: float | None  # 當日目標攝取；來自體態 target_calories ?? tdee
-    formula_tdee_kcal: float | None  # 當日 LOCF 快照 raw tdee（不含 offset）
+    target_kcal: Decimal | None  # 當日目標攝取；來自體態 target_calories ?? tdee
+    formula_tdee_kcal: Decimal | None  # 當日 LOCF 快照 raw tdee（不含 offset）
     target_body_record_date: date | None  # 目標熱量沿用哪一天的體態紀錄
-    bmr_kcal: float | None = None  # 當日 LOCF 快照 BMR (kcal)
+    bmr_kcal: Decimal | None = None  # 當日 LOCF 快照 BMR (kcal)
 
 
 @dataclass(frozen=True, slots=True)
 class _ConsumedMaps:
-    """飲食攝取彙總（內部用，缺日補值前）。"""
+    """飲食攝取彙總（內部用）。"""
 
-    consumed_by_date: dict[date, float]  # 有飲食紀錄日的總攝取 kcal
-    avg_consumed_kcal: float | None  # 有紀錄日的平均攝取（供 imputed 補值）
+    consumed_by_date: dict[date, Decimal]  # 有飲食紀錄日的總攝取 kcal
+    avg_consumed_kcal: Decimal | None  # 有紀錄日的平均攝取（供 imputed 補值）
     diet_recorded_days: int  # 有飲食紀錄的曆日數
-    diet_imputed_days: int  # 以平均補值的曆日數（在 _build_daily_points 填入）
+    diet_imputed_days: int  # 以平均補值的曆日數（由 execute 從 daily 計數後填入）
 
 
 class GetEnergyBalanceInsightsUseCase:
@@ -183,13 +189,9 @@ class GetEnergyBalanceInsightsUseCase:
 
         consumed_maps = _build_consumed_maps(diet_rows, window)
         # 步驟 6：組逐日資料（圖表主體 daily[]）
-        daily, diet_imputed_days = _build_daily_points(window, locf, consumed_maps, body_in_query)
-        consumed_maps = _ConsumedMaps(
-            consumed_by_date=consumed_maps.consumed_by_date,
-            avg_consumed_kcal=consumed_maps.avg_consumed_kcal,
-            diet_recorded_days=consumed_maps.diet_recorded_days,
-            diet_imputed_days=diet_imputed_days,
-        )
+        daily = _build_daily_points(window, locf, consumed_maps, body_in_query)
+        diet_imputed_days = sum(1 for p in daily if p.consumed_source == ConsumedSource.IMPUTED)
+        consumed_maps = dataclasses.replace(consumed_maps, diet_imputed_days=diet_imputed_days)
 
         # 步驟 7～11：摘要區塊
         energy = _summarize_energy(daily) if window.can_compute_energy else None
@@ -198,7 +200,7 @@ class GetEnergyBalanceInsightsUseCase:
         goal_progress = (
             _build_goal_progress(
                 goal_type=goal_type,
-                target_weight_kg=profile.target_weight_kg,
+                target_weight_kg=to_decimal(profile.target_weight_kg),
                 weight=weight,
                 window=window,
             )
@@ -298,14 +300,21 @@ def _apply_can_compute_energy(
     effective_days: list[date],
     locf: dict[date, _TargetSnapshot],
 ) -> _EffectiveWindow:
-    """檢查有效區間「每一天」是否都有 LOCF 目標熱量。
+    """檢查有效區間「每一天」是否都有非 null 的 LOCF target_kcal。
 
-    用途：決定能否計算熱量平衡；缺一個曆日則 can_compute_energy=False。
+    用途：決定能否計算熱量平衡；任一曆日無法取得目標熱量則 can_compute_energy=False。
+
+    常見失敗原因：
+        1. 區間內無體態（effective_start 早於任何 LOCF 快照）
+        2. 體態快照缺 target_calories 與 tdee（LOCF 有 entry 但 target_kcal 為 None）
+        3. 防禦性：body_for_locf 與 body_in_query 不一致導致 LOCF 缺口（理論上罕見）
 
     影響 API：`meta.can_compute_energy`；為 False 時 `energy`、`reference` 為 null。
     """
     if not effective_days:
         return window
+    if window.first_body_date is None:
+        return dataclasses.replace(window, can_compute_energy=False)
     can_compute = all((snap := locf.get(day)) is not None and snap.target_kcal is not None for day in effective_days)
     return dataclasses.replace(window, can_compute_energy=can_compute)
 
@@ -338,11 +347,12 @@ def _build_locf_series(
             idx += 1
         if current is None:
             continue
+        target_kcal = calorie_target_from_snapshot(current.target_calories, current.tdee)
         result[day] = _TargetSnapshot(
-            target_kcal=calorie_target_from_snapshot(current.target_calories, current.tdee),
-            formula_tdee_kcal=current.tdee,
+            target_kcal=decimal_round(to_decimal(target_kcal), 1) if target_kcal is not None else None,
+            formula_tdee_kcal=decimal_round(to_decimal(current.tdee), 2) if current.tdee is not None else None,
             target_body_record_date=current.record_date,
-            bmr_kcal=current.bmr,
+            bmr_kcal=decimal_round(to_decimal(current.bmr), 2) if current.bmr is not None else None,
         )
     return result
 
@@ -354,17 +364,19 @@ def _build_consumed_maps(
     """把飲食 repo 的日加總列轉成「日期 → 總攝取」並算平均。
 
     輸入：get_daily_summary_rows 回傳列（含 target_date、total_calories）。
-    輸出：`_ConsumedMaps`（imputed 天數稍後在 _build_daily_points 計數）。
+    輸出：`_ConsumedMaps`（diet_imputed_days 初值為 0，由 execute 從 daily 計數後更新）。
 
     影響 API：`meta.diet_recorded_days`、`meta.avg_consumed_kcal`、`meta.diet_coverage_ratio`。
     """
-    consumed_by_date: dict[date, float] = {}
+    consumed_by_date: dict[date, Decimal] = {}
     for row in diet_rows:
         if window.effective_start <= row.target_date <= window.effective_end:
             consumed_by_date[row.target_date] = row.total_calories
 
     recorded_values = list(consumed_by_date.values())
-    avg_consumed = round(sum(recorded_values) / len(recorded_values), 2) if recorded_values else None
+    avg_consumed = (
+        decimal_round(sum(recorded_values, Decimal("0")) / len(recorded_values), 2) if recorded_values else None
+    )
 
     return _ConsumedMaps(
         consumed_by_date=consumed_by_date,
@@ -374,12 +386,38 @@ def _build_consumed_maps(
     )
 
 
+def _sum_balance_after_last_body(
+    daily: list[InsightsDailyPoint],
+    last_body_date: date,
+) -> Decimal:
+    """僅加總 day > last_body_date 的 (consumed - formula_tdee)。"""
+    total = Decimal("0")
+    for point in daily:
+        if point.target_date <= last_body_date:
+            continue
+        if point.consumed_kcal is None or point.formula_tdee_kcal is None:
+            continue
+        total += point.consumed_kcal - point.formula_tdee_kcal
+    return total
+
+
+def _projected_weight_from_balance(
+    anchor_weight: Decimal,
+    balance_kcal: Decimal,
+) -> Decimal:
+    """錨定體重 + 熱量差換算體重變化（7700 kcal/kg）。"""
+    return decimal_round(
+        anchor_weight + balance_kcal / Decimal(str(KCAL_PER_KG_FAT)),
+        2,
+    )
+
+
 def _build_daily_points(
     window: _EffectiveWindow,
     locf: dict[date, _TargetSnapshot],
     consumed_maps: _ConsumedMaps,
     body_logs_in_query: list[BodyMetricLog],
-) -> tuple[list[InsightsDailyPoint], int]:
+) -> list[InsightsDailyPoint]:
     """組有效區間內「每一天」的綜合資料列（圖表核心）。
 
     合併來源：
@@ -389,26 +427,28 @@ def _build_daily_points(
 
     公式：
         balance_kcal = consumed_kcal - target_kcal（計畫遵從，不參與體重推估）
-        projected_weight_kg = start_weight + Σ(consumed - formula_tdee) / 7700
+        day <= last_body：projected = start + Σ(consumed - formula_tdee) / 7700
+        day > last_body：projected = last_measured + Σ延伸區(consumed - formula_tdee) / 7700
 
-    輸出：(daily 列表, imputed 天數)。
+    輸出：daily 列表（imputed 天數由呼叫端從 consumed_source 反推）。
 
     影響 API：`daily[]` 全部欄位；並驅動 energy、weight、reference。
     """
     body_by_date = {log.record_date: log for log in body_logs_in_query}
-    start_weight: float | None = body_logs_in_query[0].weight if body_logs_in_query else None
+    start_weight: Decimal | None = to_decimal(body_logs_in_query[0].weight) if body_logs_in_query else None
+    last_measured_weight: Decimal | None = to_decimal(body_logs_in_query[-1].weight) if body_logs_in_query else None
     last_body_date = window.last_body_date
 
     points: list[InsightsDailyPoint] = []
-    cum_balance_vs_maintenance = 0.0
-    imputed_count = 0
+    cum_balance_vs_maintenance = Decimal("0")
+    cum_balance_after_last_body = Decimal("0")
 
     for day in _iter_calendar_days(window.effective_start, window.effective_end):
         snap = locf.get(day)
         target_kcal = snap.target_kcal if snap else None
         target_body_date = snap.target_body_record_date if snap else None
 
-        consumed_kcal: float | None
+        consumed_kcal: Decimal | None
         consumed_source: ConsumedSource | None
         if day in consumed_maps.consumed_by_date:
             consumed_kcal = consumed_maps.consumed_by_date[day]
@@ -416,7 +456,6 @@ def _build_daily_points(
         elif consumed_maps.avg_consumed_kcal is not None and target_kcal is not None:
             consumed_kcal = consumed_maps.avg_consumed_kcal
             consumed_source = ConsumedSource.IMPUTED
-            imputed_count += 1
         else:
             consumed_kcal = None
             consumed_source = None
@@ -424,21 +463,30 @@ def _build_daily_points(
         formula_tdee_kcal = snap.formula_tdee_kcal if snap else None
         bmr_kcal = snap.bmr_kcal if snap else None
 
-        balance_kcal: float | None = None
+        balance_kcal: Decimal | None = None
         if consumed_kcal is not None and target_kcal is not None:
-            balance_kcal = round(consumed_kcal - target_kcal, 2)
+            balance_kcal = decimal_round(consumed_kcal - target_kcal, 2)
 
+        day_balance_vs_maintenance: Decimal | None = None
         if consumed_kcal is not None and formula_tdee_kcal is not None:
-            cum_balance_vs_maintenance += consumed_kcal - formula_tdee_kcal
+            day_balance_vs_maintenance = consumed_kcal - formula_tdee_kcal
+            cum_balance_vs_maintenance += day_balance_vs_maintenance
+            if last_body_date is not None and day > last_body_date:
+                cum_balance_after_last_body += day_balance_vs_maintenance
 
         weight_kg = body_by_date[day].weight if day in body_by_date else None
-        projected_weight_kg: float | None = None
-        if start_weight is not None and window.can_compute_energy:
-            # 推估體重虛線：累積「攝取 − 維持熱量」換算（7700 kcal/kg）
-            projected_weight_kg = round(
-                start_weight + cum_balance_vs_maintenance / KCAL_PER_KG_FAT,
-                2,
-            )
+        projected_weight_kg: Decimal | None = None
+        if window.can_compute_energy:
+            if last_body_date is not None and day > last_body_date and last_measured_weight is not None:
+                projected_weight_kg = _projected_weight_from_balance(
+                    last_measured_weight,
+                    cum_balance_after_last_body,
+                )
+            elif start_weight is not None:
+                projected_weight_kg = _projected_weight_from_balance(
+                    start_weight,
+                    cum_balance_vs_maintenance,
+                )
 
         is_after_last_body = last_body_date is not None and day > last_body_date
 
@@ -459,7 +507,7 @@ def _build_daily_points(
             )
         )
 
-    return points, imputed_count
+    return points
 
 
 def _summarize_measured_span(
@@ -467,23 +515,23 @@ def _summarize_measured_span(
     weight: InsightsWeightSummary,
 ) -> _MeasuredSpanTotals | None:
     """加總實測體重區間內的攝取（recorded + imputed）、LOCF 目標與 calorie_offset。"""
-    total_consumed = 0.0
-    total_target = 0.0
+    total_consumed = Decimal("0")
+    total_target = Decimal("0")
     recorded_days = 0
-    offset_values: list[float] = []
+    offset_values: list[Decimal] = []
 
     for point in daily:
         if point.target_date < weight.first_body_date or point.target_date > weight.last_body_date:
             continue
         if point.target_kcal is not None:
-            total_target += point.target_kcal
+            total_target += to_decimal(point.target_kcal)
         if point.target_kcal is not None and point.formula_tdee_kcal is not None:
-            offset_values.append(point.target_kcal - point.formula_tdee_kcal)
+            offset_values.append(to_decimal(point.target_kcal) - to_decimal(point.formula_tdee_kcal))
         if point.consumed_kcal is not None and point.consumed_source in (
             ConsumedSource.RECORDED,
             ConsumedSource.IMPUTED,
         ):
-            total_consumed += point.consumed_kcal
+            total_consumed += to_decimal(point.consumed_kcal)
         if point.consumed_source == ConsumedSource.RECORDED and point.consumed_kcal is not None:
             recorded_days += 1
 
@@ -492,11 +540,11 @@ def _summarize_measured_span(
 
     offset_per_day: float | None = None
     if offset_values:
-        offset_per_day = round(sum(offset_values) / len(offset_values), 2)
+        offset_per_day = float(decimal_round(sum(offset_values, Decimal("0")) / len(offset_values), 2))
 
     return _MeasuredSpanTotals(
-        total_consumed_kcal=total_consumed,
-        total_target_kcal=total_target,
+        total_consumed_kcal=float(total_consumed),
+        total_target_kcal=float(total_target),
         recorded_days=recorded_days,
         offset_per_day=offset_per_day,
     )
@@ -545,17 +593,23 @@ def _build_tdee_calibration(
         return None
 
     measured_span_days = weight.measured_span_days
-    formula_tdee_per_day = round(span_totals.total_target_kcal / measured_span_days, 2)
-    actual_expenditure = span_totals.total_consumed_kcal - (weight.measured_change_kg * KCAL_PER_KG_FAT)
-    actual_tdee_per_day = round(actual_expenditure / measured_span_days, 2)
-    tdee_delta = round(actual_tdee_per_day - formula_tdee_per_day, 2)
+    span_days_dec = Decimal(measured_span_days)
+    formula_tdee_per_day = decimal_round(to_decimal(span_totals.total_target_kcal) / span_days_dec, 2)
+    actual_expenditure = to_decimal(span_totals.total_consumed_kcal) - (
+        to_decimal(weight.measured_change_kg) * Decimal(str(KCAL_PER_KG_FAT))
+    )
+    actual_tdee_per_day = decimal_round(actual_expenditure / span_days_dec, 2)
+    tdee_delta = decimal_round(actual_tdee_per_day - formula_tdee_per_day, 2)
 
     confidence = _calibration_confidence(span_totals.recorded_days, measured_span_days)
-    calibrated_target_kcal: float | None = None
+    calibrated_target_kcal: Decimal | None = None
     if span_totals.offset_per_day is not None:
-        calibrated_target_kcal = round(actual_tdee_per_day + span_totals.offset_per_day, 2)
+        calibrated_target_kcal = decimal_round(
+            actual_tdee_per_day + to_decimal(span_totals.offset_per_day),
+            2,
+        )
 
-    locf_bmr_kcal: float | None = None
+    locf_bmr_kcal: Decimal | None = None
     last_snap = locf.get(weight.last_body_date)
     if last_snap is not None:
         locf_bmr_kcal = last_snap.bmr_kcal
@@ -567,13 +621,13 @@ def _build_tdee_calibration(
         calibrated_target_kcal=calibrated_target_kcal,
         locf_bmr_kcal=locf_bmr_kcal,
         confidence=confidence,
-        calibration_note_code=_calibration_note_code(confidence, tdee_delta),
+        calibration_note_code=_calibration_note_code(confidence, float(tdee_delta)),
     )
 
 
 def _apply_calibrated_target_to_daily(
     daily: list[InsightsDailyPoint],
-    calibrated_target_kcal: float,
+    calibrated_target_kcal: Decimal,
 ) -> list[InsightsDailyPoint]:
     """將校正後建議目標寫入逐日資料（供圖表參考線）。"""
     return [point.model_copy(update={"calibrated_target_kcal": calibrated_target_kcal}) for point in daily]
@@ -640,11 +694,11 @@ def _summarize_energy_track(
 
     影響 API：`energy.*` 各累計欄位；`verdict` 使用 adjusted.avg_balance_per_day。
     """
-    total_consumed = 0.0
-    total_target = 0.0
-    total_balance = 0.0
-    total_maintenance = 0.0
-    total_balance_vs_maintenance = 0.0
+    total_consumed = Decimal("0")
+    total_target = Decimal("0")
+    total_balance = Decimal("0")
+    total_maintenance = Decimal("0")
+    total_balance_vs_maintenance = Decimal("0")
     days_included = 0
 
     for point in daily:
@@ -663,15 +717,16 @@ def _summarize_energy_track(
     if days_included == 0:
         return None
 
+    days_dec = Decimal(days_included)
     return InsightsEnergyTrack(
         days_included=days_included,
-        total_consumed_kcal=round(total_consumed, 2),
-        total_target_kcal=round(total_target, 2),
-        total_balance_kcal=round(total_balance, 2),
-        avg_balance_per_day=round(total_balance / days_included, 2),
-        total_maintenance_kcal=round(total_maintenance, 2),
-        total_balance_vs_maintenance_kcal=round(total_balance_vs_maintenance, 2),
-        avg_balance_vs_maintenance_per_day=round(total_balance_vs_maintenance / days_included, 2),
+        total_consumed_kcal=decimal_round(total_consumed, 2),
+        total_target_kcal=decimal_round(total_target, 2),
+        total_balance_kcal=decimal_round(total_balance, 2),
+        avg_balance_per_day=decimal_round(total_balance / days_dec, 2),
+        total_maintenance_kcal=decimal_round(total_maintenance, 2),
+        total_balance_vs_maintenance_kcal=decimal_round(total_balance_vs_maintenance, 2),
+        avg_balance_vs_maintenance_per_day=decimal_round(total_balance_vs_maintenance / days_dec, 2),
     )
 
 
@@ -680,12 +735,12 @@ def _summarize_weight(
     daily: list[InsightsDailyPoint],
     body_logs_in_query: list[BodyMetricLog],
 ) -> InsightsWeightSummary | None:
-    """體重摘要：實測變化 vs 推估終點。
+    """體重摘要：實測變化 vs 錨定推估終點。
 
     需 can_compare_weight（區間內 ≥2 筆體態），否則回傳 None。
 
     實測：區間內第一筆～最後一筆體重。
-    推估：daily 最後一天的 projected_weight_kg。
+    推估：無延伸區 = last_measured；有延伸區 = last_measured + 延伸熱量差 / 7700。
 
     影響 API：`weight` 區塊；並供 reference、goal_progress 使用。
     """
@@ -694,9 +749,12 @@ def _summarize_weight(
 
     first = body_logs_in_query[0]
     last = body_logs_in_query[-1]
-    projected_weight = daily[-1].projected_weight_kg if daily else None
-    if projected_weight is None:
-        projected_weight = last.weight
+    last_measured = to_decimal(last.weight)
+    if window.days_after_last_body > 0:
+        extension_balance = _sum_balance_after_last_body(daily, last.record_date)
+        projected_weight = _projected_weight_from_balance(last_measured, extension_balance)
+    else:
+        projected_weight = last_measured
 
     measured_span_days = (last.record_date - first.record_date).days
     full_span_days = (window.effective_end - first.record_date).days
@@ -704,11 +762,14 @@ def _summarize_weight(
     return InsightsWeightSummary(
         first_body_date=first.record_date,
         last_body_date=last.record_date,
-        start_weight_kg=first.weight,
-        last_measured_weight_kg=last.weight,
-        measured_change_kg=round(last.weight - first.weight, 2),
-        projected_weight_kg=projected_weight,
-        projected_change_kg=round(projected_weight - first.weight, 2),
+        start_weight_kg=to_decimal(first.weight),
+        last_measured_weight_kg=to_decimal(last.weight),
+        measured_change_kg=decimal_round(to_decimal(last.weight) - to_decimal(first.weight), 2),
+        projected_weight_kg=to_decimal(projected_weight),
+        projected_change_kg=decimal_round(
+            to_decimal(projected_weight) - to_decimal(first.weight),
+            2,
+        ),
         measured_span_days=measured_span_days,
         full_span_days=full_span_days,
     )
@@ -718,11 +779,11 @@ def _summarize_reference(
     energy: InsightsEnergySummary,
     weight: InsightsWeightSummary | None,
 ) -> InsightsReference:
-    """理論體重變化（7700 kcal/kg）與推估體重變化對照。
+    """理論體重變化（7700 kcal/kg）與錨定推估體重變化對照。
 
     公式：
-        estimated_change_kg = total_balance_vs_maintenance_kcal / 7700
-        delta_kg = projected_change_kg - estimated_change_kg（越接近 0 表示熱量與推估越一致）
+        estimated_change_kg = total_balance_vs_maintenance_kcal / 7700（全區間能量理論）
+        delta_kg = projected_change_kg - estimated_change_kg（實測+延伸 vs 純熱量理論差距）
 
     影響 API：`reference.recorded`、`reference.adjusted`。
     """
@@ -731,10 +792,13 @@ def _summarize_reference(
     def track_from_energy(track: InsightsEnergyTrack | None) -> InsightsReferenceTrack | None:
         if track is None:
             return None
-        estimated = round(track.total_balance_vs_maintenance_kcal / KCAL_PER_KG_FAT, 2)
-        delta: float | None = None
+        estimated = decimal_round(
+            track.total_balance_vs_maintenance_kcal / Decimal(str(KCAL_PER_KG_FAT)),
+            2,
+        )
+        delta: Decimal | None = None
         if projected_change is not None:
-            delta = round(projected_change - estimated, 2)
+            delta = decimal_round(to_decimal(projected_change) - estimated, 2)
         return InsightsReferenceTrack(
             estimated_change_kg=estimated,
             delta_kg=delta,
@@ -748,9 +812,9 @@ def _summarize_reference(
 
 def _clamp_projected_toward_target(
     goal_type: BodyGoalType,
-    target_weight_kg: float,
-    projected_kg: float,
-) -> float:
+    target_weight_kg: Decimal,
+    projected_kg: Decimal,
+) -> Decimal:
     """推估延伸點不得穿越目標體重（cut 不低於目標、bulk 不高於目標）。"""
     if goal_type == BodyGoalType.CUT:
         return max(projected_kg, target_weight_kg)
@@ -780,15 +844,17 @@ def _goal_projection_end_date(
 def _build_goal_projection_extension(  # noqa: PLR0913
     *,
     goal_type: BodyGoalType,
-    target_weight_kg: float,
+    target_weight_kg: Decimal | float,
     goal_status: InsightsGoalStatus,
     rate_energy_kg_per_week: float | None,
-    projected_weight_kg: float,
+    projected_weight_kg: Decimal | float,
     window: _EffectiveWindow,
     eta_date_from_weight: date | None,
     eta_date_from_energy: date | None,
 ) -> list[InsightsGoalProjectionPoint]:
     """effective_end 之後依熱量推估週變化率線性延伸，供體重圖虛線接續至達標區間。"""
+    target_weight_kg = to_decimal(target_weight_kg)
+    projected_weight_kg = to_decimal(projected_weight_kg)
     if goal_status == InsightsGoalStatus.REACHED:
         return []
     if rate_energy_kg_per_week is None or rate_energy_kg_per_week == 0:
@@ -812,13 +878,14 @@ def _build_goal_projection_extension(  # noqa: PLR0913
 
     points: list[InsightsGoalProjectionPoint] = []
     day = window.effective_end + timedelta(days=1)
+    rate_dec = to_decimal(rate_energy_kg_per_week)
     while day <= end_date:
         days_offset = (day - window.effective_end).days
-        raw = round(
-            projected_weight_kg + rate_energy_kg_per_week * (days_offset / 7),
+        raw = decimal_round(
+            projected_weight_kg + rate_dec * Decimal(days_offset) / Decimal(7),
             2,
         )
-        clamped = round(
+        clamped = decimal_round(
             _clamp_projected_toward_target(goal_type, target_weight_kg, raw),
             2,
         )
@@ -832,6 +899,8 @@ def _build_goal_projection_extension(  # noqa: PLR0913
             break
         if goal_type == BodyGoalType.BULK and clamped >= target_weight_kg:
             break
+        if goal_type == BodyGoalType.MAINTAIN and clamped == target_weight_kg:
+            break
         day += timedelta(days=1)
 
     return points
@@ -840,7 +909,7 @@ def _build_goal_projection_extension(  # noqa: PLR0913
 def _build_goal_progress(
     *,
     goal_type: BodyGoalType,
-    target_weight_kg: float,
+    target_weight_kg: Decimal | float,
     weight: InsightsWeightSummary,
     window: _EffectiveWindow,
 ) -> InsightsGoalProgress:
@@ -850,29 +919,34 @@ def _build_goal_progress(
 
     影響 API：`goal_progress` 區塊。
     """
+    target_weight_kg = to_decimal(target_weight_kg)
     remaining = _remaining_kg(goal_type, target_weight_kg, weight.projected_weight_kg)
     goal_status = _goal_status(goal_type, target_weight_kg, weight.projected_weight_kg)
 
     progress_ratio: float | None = None
     if goal_type == BodyGoalType.CUT and weight.start_weight_kg > target_weight_kg:
         denom = weight.start_weight_kg - target_weight_kg
-        progress_ratio = round((weight.start_weight_kg - weight.projected_weight_kg) / denom, 4)
+        progress_ratio = float(decimal_round((weight.start_weight_kg - weight.projected_weight_kg) / denom, 4))
     elif goal_type == BodyGoalType.BULK and weight.start_weight_kg < target_weight_kg:
         denom = target_weight_kg - weight.start_weight_kg
-        progress_ratio = round((weight.projected_weight_kg - weight.start_weight_kg) / denom, 4)
+        progress_ratio = float(decimal_round((weight.projected_weight_kg - weight.start_weight_kg) / denom, 4))
 
     rate_weight: float | None = None
     if weight.measured_span_days > 0:
-        rate_weight = round(
-            weight.measured_change_kg / (weight.measured_span_days / 7),
-            4,
+        rate_weight = float(
+            decimal_round(
+                weight.measured_change_kg / (Decimal(weight.measured_span_days) / Decimal(7)),
+                4,
+            )
         )
 
     rate_energy: float | None = None
     if weight.full_span_days > 0:
-        rate_energy = round(
-            weight.projected_change_kg / (weight.full_span_days / 7),
-            4,
+        rate_energy = float(
+            decimal_round(
+                weight.projected_change_kg / (Decimal(weight.full_span_days) / Decimal(7)),
+                4,
+            )
         )
 
     eta_weeks_weight = _eta_weeks(
@@ -922,68 +996,79 @@ def _build_goal_progress(
     )
 
 
-def _remaining_kg(goal_type: BodyGoalType, target_weight_kg: float, projected_weight_kg: float) -> float:
+def _remaining_kg(
+    goal_type: BodyGoalType,
+    target_weight_kg: Decimal | float,
+    projected_weight_kg: Decimal | float,
+) -> Decimal:
     """離目標體重還差幾 kg（方向依 cut/bulk/maintain 定義）。"""
+    target = to_decimal(target_weight_kg)
+    projected = to_decimal(projected_weight_kg)
     if goal_type == BodyGoalType.CUT:
-        return round(projected_weight_kg - target_weight_kg, 2)
+        return decimal_round(projected - target, 2)
     if goal_type == BodyGoalType.BULK:
-        return round(target_weight_kg - projected_weight_kg, 2)
-    return round(abs(projected_weight_kg - target_weight_kg), 2)
+        return decimal_round(target - projected, 2)
+    return decimal_round(abs(projected - target), 2)
 
 
-def _goal_status(goal_type: BodyGoalType, target_weight_kg: float, projected_weight_kg: float) -> InsightsGoalStatus:
+def _goal_status(
+    goal_type: BodyGoalType,
+    target_weight_kg: Decimal | float,
+    projected_weight_kg: Decimal | float,
+) -> InsightsGoalStatus:
     """是否已達目標體重（依推估終點體重判斷）。"""
-    if goal_type == BodyGoalType.CUT and projected_weight_kg <= target_weight_kg:
+    target = to_decimal(target_weight_kg)
+    projected = to_decimal(projected_weight_kg)
+    if goal_type == BodyGoalType.CUT and projected <= target:
         return InsightsGoalStatus.REACHED
-    if goal_type == BodyGoalType.BULK and projected_weight_kg >= target_weight_kg:
+    if goal_type == BodyGoalType.BULK and projected >= target:
         return InsightsGoalStatus.REACHED
-    if goal_type == BodyGoalType.MAINTAIN and abs(projected_weight_kg - target_weight_kg) < 0.1:
+    if goal_type == BodyGoalType.MAINTAIN and abs(projected - target) < Decimal("0.1"):
         return InsightsGoalStatus.REACHED
     return InsightsGoalStatus.IN_PROGRESS
 
 
-def _effective_rate_toward_goal_kg_per_week(  # noqa: PLR0911
+def _effective_rate_toward_goal_kg_per_week(
     goal_type: BodyGoalType,
     *,
-    projected_weight_kg: float,
-    target_weight_kg: float,
+    projected_weight_kg: Decimal | float,
+    target_weight_kg: Decimal | float,
     rate_kg_per_week: float,
 ) -> float | None:
     """週變化率是否朝向目標；是則回傳正值（kg/週，取絕對量供 ETA 除法）。"""
+    projected = to_decimal(projected_weight_kg)
+    target = to_decimal(target_weight_kg)
+
     if goal_type == BodyGoalType.CUT:
-        if rate_kg_per_week >= 0:
-            return None
-        return abs(rate_kg_per_week)
-    if goal_type == BodyGoalType.BULK:
-        if rate_kg_per_week <= 0:
-            return None
-        return rate_kg_per_week
-    # MAINTAIN：依推估偏高/偏低決定需變瘦或變重
-    if projected_weight_kg > target_weight_kg:
-        if rate_kg_per_week >= 0:
-            return None
-        return abs(rate_kg_per_week)
-    if projected_weight_kg < target_weight_kg:
-        if rate_kg_per_week <= 0:
-            return None
-        return rate_kg_per_week
-    return None
+        need_loss = True
+    elif goal_type == BodyGoalType.BULK:
+        need_loss = False
+    elif projected > target:
+        need_loss = True
+    elif projected < target:
+        need_loss = False
+    else:
+        return None  # MAINTAIN 且已於目標體重
+
+    going_toward = rate_kg_per_week < 0 if need_loss else rate_kg_per_week > 0
+    return abs(rate_kg_per_week) if going_toward else None
 
 
 def _eta_weeks(  # noqa: PLR0913
     goal_type: BodyGoalType,
-    remaining_kg: float,
+    remaining_kg: Decimal | float,
     rate_kg_per_week: float | None,
     goal_status: InsightsGoalStatus,
-    projected_weight_kg: float,
-    target_weight_kg: float,
+    projected_weight_kg: Decimal | float,
+    target_weight_kg: Decimal | float,
 ) -> float | None:
     """預估還需幾週達標：remaining / 朝向目標的有效週變化率；已達標或方向錯誤則 None。"""
+    remaining = to_decimal(remaining_kg)
     if goal_status == InsightsGoalStatus.REACHED:
         return None
     if rate_kg_per_week is None or rate_kg_per_week == 0:
         return None
-    if remaining_kg <= 0:
+    if remaining <= 0:
         return None
     effective_rate = _effective_rate_toward_goal_kg_per_week(
         goal_type,
@@ -993,7 +1078,7 @@ def _eta_weeks(  # noqa: PLR0913
     )
     if effective_rate is None:
         return None
-    return round(remaining_kg / effective_rate, 2)
+    return float(decimal_round(remaining / to_decimal(effective_rate), 2))
 
 
 def _eta_date(effective_end: date, eta_weeks: float | None) -> date | None:
@@ -1003,7 +1088,7 @@ def _eta_date(effective_end: date, eta_weeks: float | None) -> date | None:
     return effective_end + timedelta(days=int(eta_weeks * 7))
 
 
-def _verdict_for_goal(goal_type: BodyGoalType, avg_balance: float) -> InsightsVerdict:
+def _verdict_for_goal(goal_type: BodyGoalType, avg_balance: Decimal) -> InsightsVerdict:
     """依飲食目標與區間平均熱量差（adjusted 軌）判定 on_track / off_track / mixed。
 
     規則初版：cut 希望平均 balance<0；bulk 希望>0；maintain 希望接近 0。
@@ -1012,15 +1097,15 @@ def _verdict_for_goal(goal_type: BodyGoalType, avg_balance: float) -> InsightsVe
     rules: dict[BodyGoalType, list[tuple[bool, InsightsVerdictStatus, InsightsVerdictCode]]] = {
         BodyGoalType.CUT: [
             (avg_balance < 0, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.CUT_DEFICIT_OK),
-            (avg_balance > 50, InsightsVerdictStatus.OFF_TRACK, InsightsVerdictCode.CUT_SURPLUS),
+            (avg_balance > Decimal(50), InsightsVerdictStatus.OFF_TRACK, InsightsVerdictCode.CUT_SURPLUS),
         ],
         BodyGoalType.BULK: [
             (avg_balance > 0, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.BULK_SURPLUS_OK),
-            (avg_balance < -50, InsightsVerdictStatus.OFF_TRACK, InsightsVerdictCode.BULK_DEFICIT),
+            (avg_balance < Decimal(-50), InsightsVerdictStatus.OFF_TRACK, InsightsVerdictCode.BULK_DEFICIT),
         ],
         BodyGoalType.MAINTAIN: [
             (
-                abs(avg_balance) <= 100,
+                abs(avg_balance) <= Decimal(100),
                 InsightsVerdictStatus.ON_TRACK,
                 InsightsVerdictCode.MAINTAIN_BALANCED,
             ),
@@ -1049,12 +1134,12 @@ def _apply_tdee_verdict_code(
     delta = tdee_calibration.tdee_delta_per_day
     if delta is None:
         return verdict
-    if delta > TDEE_CALIBRATION_DELTA_THRESHOLD:
+    if delta > Decimal(TDEE_CALIBRATION_DELTA_THRESHOLD):
         return InsightsVerdict(
             status=verdict.status,
             code=InsightsVerdictCode.TDEE_HIGHER_THAN_FORMULA,
         )
-    if delta < -TDEE_CALIBRATION_DELTA_THRESHOLD:
+    if delta < Decimal(-TDEE_CALIBRATION_DELTA_THRESHOLD):
         return InsightsVerdict(
             status=verdict.status,
             code=InsightsVerdictCode.TDEE_LOWER_THAN_FORMULA,

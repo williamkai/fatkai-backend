@@ -103,6 +103,8 @@ class Settings(BaseSettings):
     VERSION: str = "0.1.0"
     MODE: Literal["development", "testing", "production"] = "development"
     API_V1_STR: str = "/v1"
+    # 本地手動打 API 時觀測 SQL（方案 A 內容 + 方案 B 計數）；僅 development 生效
+    DEBUG_SQL: bool = False
 
     # --- 必填（需在 .env 設定）---
     SECRET_KEY: SecretStr = Field(..., min_length=32)

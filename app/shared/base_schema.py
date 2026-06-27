@@ -1,4 +1,17 @@
-from pydantic import BaseModel, ConfigDict, Field
+from decimal import Decimal
+
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
+
+
+def _decimal_to_json_number(value: object) -> object:
+    """JSON 序列化時將 Decimal 轉為 float，維持 API 數字契約。"""
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, dict):
+        return {k: _decimal_to_json_number(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_decimal_to_json_number(v) for v in value]
+    return value
 
 
 class AutoSchema(BaseModel):
@@ -8,6 +21,7 @@ class AutoSchema(BaseModel):
     1. 統一開啟 from_attributes (ORM Mode): 讓 Pydantic 能直接讀取 SQLAlchemy 物件
     2. 統一開啟 populate_by_name: 允許用 field name 或 alias 賦值
     3. 統一開啟 str_strip_whitespace: 自動去除字串前後空白 (Input Cleaning)
+    4. JSON 輸出時 Decimal 序列化為 float（前端仍收到 number）
     """
 
     model_config = ConfigDict(
@@ -15,6 +29,12 @@ class AutoSchema(BaseModel):
         populate_by_name=True,
         str_strip_whitespace=True,
     )
+
+    @model_serializer(mode="wrap")
+    def _serialize_decimals_as_float(self, handler, info):
+        if info.mode == "json":
+            return _decimal_to_json_number(self.model_dump(mode="python"))
+        return handler(self)
 
 
 class ResponseSchema[T](BaseModel):

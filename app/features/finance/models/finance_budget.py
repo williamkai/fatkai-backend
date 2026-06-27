@@ -4,6 +4,8 @@
 執行狀況由 Service 事後加總 expense 交易，不寫回此表。
 """
 
+from __future__ import annotations
+
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -57,10 +59,9 @@ class FinanceBudget(Base, TimestampMixin, SyncUUIDMixin):
         comment="是否啟用",
     )
 
-    user: Mapped[User] = relationship("User", lazy="joined")
+    user: Mapped[User] = relationship(lazy="raise")
     items: Mapped[list[FinanceBudgetItem]] = relationship(
-        "FinanceBudgetItem",
         back_populates="budget",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="raise",
     )

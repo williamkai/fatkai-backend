@@ -1,0 +1,44 @@
+from typing import Any, cast
+
+from app.api.v1.docs.base_doc import VALIDATION_ERROR_422
+from app.api.v1.docs.finance._shared import BASE_RESPONSES, NOT_FOUND_RESPONSES
+
+BUDGET_LIST_SUMMARY = "列出預算"
+BUDGET_LIST_DESC = "列出使用者的所有預算，可依 `is_active` 篩選啟用狀態。"
+
+BUDGET_CREATE_SUMMARY = "新增預算"
+BUDGET_CREATE_DESC = """
+## 功能說明
+建立新預算，同時設定各分類的預算上限 (`items`)。
+
+## 週期類型
+- `monthly`：`billing_start_day` 為每月起算日（1~31）
+- `yearly`：`billing_start_day` 為起算月份（1~12）
+"""
+
+BUDGET_SUMMARIES_SUMMARY = "取得所有啟用中預算摘要"
+BUDGET_SUMMARIES_DESC = """
+## 功能說明
+批次取得所有啟用中預算的本期執行摘要，一次請求取代多次個別 `/{id}/summary` 呼叫。
+適合用於預算總覽頁面或 Dashboard。
+"""
+
+BUDGET_SUMMARY_SUMMARY = "取得預算本期摘要"
+BUDGET_SUMMARY_DESC = """
+## 功能說明
+計算指定預算在**本期**的已用金額與剩餘額度。
+
+本期範圍由 `period_type` + `billing_start_day` 動態計算，每次呼叫均為即時計算。
+"""
+
+BUDGET_GET_SUMMARY = "取得單一預算"
+BUDGET_GET_DESC = "透過 `budget_id` 取得預算詳細資訊（含分類明細）。"
+
+BUDGET_UPDATE_SUMMARY = "修改預算"
+BUDGET_UPDATE_DESC = "修改預算名稱、起算日、總上限或啟用狀態。分類明細 (`items`) 請個別管理。"
+
+BUDGET_DELETE_SUMMARY = "刪除預算"
+BUDGET_DELETE_DESC = "刪除預算及其所有分類明細。已發生的交易不受影響。"
+
+BUDGET_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
+BUDGET_ITEM_RESPONSES = NOT_FOUND_RESPONSES

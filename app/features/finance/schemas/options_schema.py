@@ -1,12 +1,4 @@
 from app.shared.base_schema import AutoSchema
-from app.shared.constants import (
-    FinanceAccountNature,
-    FinanceAccountType,
-    FinanceBudgetPeriodType,
-    FinanceCategoryType,
-    FinanceGoalStatus,
-    FinanceTransactionType,
-)
 
 
 class FinanceOptionsRead(AutoSchema):
@@ -18,15 +10,3 @@ class FinanceOptionsRead(AutoSchema):
     transaction_types: list[str]
     budget_period_types: list[str]
     goal_statuses: list[str]
-
-
-def build_finance_options() -> FinanceOptionsRead:
-    """從常數組裝記帳選項列表（無 DB）"""
-    return FinanceOptionsRead(
-        account_types=[t.value for t in FinanceAccountType],
-        account_natures=[n.value for n in FinanceAccountNature],
-        category_types=[t.value for t in FinanceCategoryType],
-        transaction_types=[t.value for t in FinanceTransactionType],
-        budget_period_types=[t.value for t in FinanceBudgetPeriodType],
-        goal_statuses=[s.value for s in FinanceGoalStatus],
-    )

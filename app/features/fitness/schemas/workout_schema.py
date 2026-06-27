@@ -1,9 +1,11 @@
 from datetime import date, datetime
+from decimal import Decimal
 from uuid import uuid4
 
 from pydantic import Field, computed_field
 
 from app.shared.base_schema import AutoSchema
+from app.shared.numeric import ApiDecimal, decimal_round, to_decimal
 
 
 class WorkoutSearchParams(AutoSchema):
@@ -33,9 +35,9 @@ class WorkoutSetBase(AutoSchema):
     """
 
     set_order: int | None = Field(None, description="組數順序 (排序用)", examples=[1])
-    weight: float = Field(default=0.0, ge=0, description="重量 (kg)", examples=[50.5])
+    weight: ApiDecimal = Field(default=Decimal("0.00"), ge=0, description="重量 (kg)", examples=[50.50])
     reps: int = Field(..., gt=0, description="次數 (必須大於 0)", examples=[10])
-    rpe: float | None = Field(None, ge=0, le=10, description="自覺強度 (RPE 1-10)", examples=[8.0])
+    rpe: ApiDecimal | None = Field(None, ge=0, le=10, description="自覺強度 (RPE 1-10)", examples=[8.0])
     rest_seconds: int | None = Field(None, ge=0, description="休息秒數", examples=[90])
 
 
@@ -107,9 +109,10 @@ class WorkoutSessionRead(AutoSchema):
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def total_volume(self) -> float:
+    def total_volume(self) -> Decimal:
         """總訓練量 (kg × reps)，由已載入的組數即時計算"""
-        return round(sum(s.weight * s.reps for s in self.sets), 2)
+        total = sum((s.weight * s.reps for s in self.sets), Decimal("0"))
+        return decimal_round(total, 2)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -164,13 +167,14 @@ class WorkoutSetDetail(AutoSchema):
     """[第 4 層] 單組訓練明細"""
 
     set_order: int = Field(..., description="組數排序")
-    weight: float = Field(..., description="重量 (kg)")
+    weight: ApiDecimal = Field(..., description="重量 (kg)")
     reps: int = Field(..., description="次數")
-    rpe: float | None = Field(None, description="自覺強度 (RPE)")
+    rpe: ApiDecimal | None = Field(None, description="自覺強度 (RPE)")
 
     @computed_field
     def display_text(self) -> str:
-        weight_str = f"{int(self.weight)}" if self.weight.is_integer() else f"{self.weight}"
+        rounded_weight = decimal_round(to_decimal(self.weight), 2)
+        weight_str = format(rounded_weight, "f").rstrip("0").rstrip(".")
         rpe_str = f" @RPE {self.rpe}" if self.rpe else ""
         return f"{weight_str}kg x {self.reps}{rpe_str}"
 
@@ -179,9 +183,9 @@ class DailyExerciseRecord(AutoSchema):
     """[第 3 層] 單日單一動作的聚合紀錄"""
 
     record_date: date = Field(..., description="紀錄日期")
-    max_weight: float = Field(..., description="當日最高重量")
-    total_volume: float = Field(..., description="當日總容量 (kg)")
-    avg_weight: float = Field(..., description="當日平均重量 (kg)")
+    max_weight: ApiDecimal = Field(..., description="當日最高重量")
+    total_volume: ApiDecimal = Field(..., description="當日總容量 (kg)")
+    avg_weight: ApiDecimal = Field(..., description="當日平均重量 (kg)")
     total_sets: int = Field(..., description="當日有效組數")
     sets: list[WorkoutSetDetail] = Field(..., description="當日各組明細")
 

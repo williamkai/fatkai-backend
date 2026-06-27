@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload
 
 from app.features.user.models.user_social_account import UserSocialAccount
 from app.shared.base_repository import BaseRepository
@@ -16,10 +17,14 @@ class UserSocialAccountRepository(BaseRepository[UserSocialAccount]):
         provider: str,
         provider_id: str,
     ) -> UserSocialAccount | None:
-        """查詢特定供應商的綁定記錄（用 provider_id 找有沒有綁定過）"""
-        stmt = select(self.model).where(
-            self.model.provider == provider,
-            self.model.provider_id == provider_id,
+        """查詢特定供應商的綁定記錄，同時 JOIN 載入 user（避免後續額外查詢）"""
+        stmt = (
+            select(self.model)
+            .where(
+                self.model.provider == provider,
+                self.model.provider_id == provider_id,
+            )
+            .options(joinedload(self.model.user))
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()

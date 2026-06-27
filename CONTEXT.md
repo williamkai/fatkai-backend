@@ -78,6 +78,12 @@ _Avoid_: Post（文章）、Article（文章）、Journal（日誌）
 
 **Account（帳戶）**：
 使用者的真實資金帳戶，例如現金、銀行帳戶、信用卡、電子錢包、貸款、投資帳戶。每位使用者可擁有多個 Account。帳戶依性質分為 Asset（資產）或 Liability（負債）。
+
+- **資產帳戶**（cash / bank / ewallet / savings / investment）：`current_balance` = 擁有多少錢；收入與轉入增加、支出與轉出減少。
+- **負債帳戶**（credit_card / loan）：`current_balance` = **欠款金額（正數）**；建立時 `initial_balance` = 期初欠款；刷卡消費（expense）增加欠款；自銀行轉帳繳卡（transfer 至信用卡）減少欠款。
+- **信用額度**（`credit_card_settings.credit_limit`）：僅供 UI 參考；可用額度 = `credit_limit − current_balance`（後端不強制驗證）。
+- **封存**：帳戶設 `deleted_at` 後自列表隱藏，歷史 Transaction 保留；可建立同名新帳戶（新 id）。
+
 _Avoid_: Wallet（錢包）、Fund（資金）
 
 **Transaction（交易）**：

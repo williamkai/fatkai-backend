@@ -1,13 +1,8 @@
-"""記帳報表 API：/v1/finance/reports。
-
-薄封裝 GetFinanceReportUseCase：/monthly 分類占比、/trend 多月收支趨勢。
-"""
-
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser
 from app.api.dependencies.providers.use_cases import GetFinanceReportUseCaseDep
-from app.api.v1.docs import finance_doc
+from app.api.v1.docs.finance import reports as finance_doc
 from app.features.finance.schemas.report_schema import MonthlyReport, ReportQueryParams, TrendQueryParams, TrendReport
 from app.shared.base_schema import ResponseSchema
 

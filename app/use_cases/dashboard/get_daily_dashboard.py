@@ -1,5 +1,6 @@
 from collections import defaultdict
 from datetime import date
+from decimal import Decimal
 
 from app.features.health.repositories import BodyMetricLogRepository
 from app.features.health.utils import calorie_target_from_snapshot
@@ -7,6 +8,7 @@ from app.features.nutrition.repositories import DietLogRepository
 from app.features.nutrition.schemas.diet_log_schema import DietLogRead
 from app.features.user.repositories import UserRepository
 from app.shared.constants import MealType
+from app.shared.numeric import decimal_round, to_decimal
 from app.use_cases.dashboard.schemas import (
     DailyDietDashboard,
     MacroDetail,
@@ -40,7 +42,6 @@ class GetDailyDashboardUseCase:
             calorie_target_from_snapshot(latest_metric.target_calories, latest_metric.tdee) if latest_metric else None
         )
         if latest_metric and calorie_target:
-            # 只有在需要 TDEE 對比時才查 UserProfile (macro ratio)
             user = await self.user_repo.get_with_profile_by_id(user_id=user_id)
             profile = user.profile
             protein_ratio = profile.protein_ratio if profile else 20
@@ -64,57 +65,62 @@ class GetDailyDashboardUseCase:
 
 def _build_macro_ratio(logs: list[DietLogRead]) -> MacroRatio:
     """計算三大營養素熱量比例"""
-    protein_cal = sum(log.logged_protein for log in logs) * 4
-    fat_cal = sum(log.logged_fat for log in logs) * 9
-    carbs_cal = sum(log.logged_carbs for log in logs) * 4
+    protein_cal = sum((to_decimal(log.logged_protein) for log in logs), Decimal("0")) * 4
+    fat_cal = sum((to_decimal(log.logged_fat) for log in logs), Decimal("0")) * 9
+    carbs_cal = sum((to_decimal(log.logged_carbs) for log in logs), Decimal("0")) * 4
     total = protein_cal + fat_cal + carbs_cal
 
     if total == 0:
         return MacroRatio(
-            protein_calories=0,
-            fat_calories=0,
-            carbs_calories=0,
-            protein_ratio=0,
-            fat_ratio=0,
-            carbs_ratio=0,
+            protein_calories=Decimal("0"),
+            fat_calories=Decimal("0"),
+            carbs_calories=Decimal("0"),
+            protein_ratio=0.0,
+            fat_ratio=0.0,
+            carbs_ratio=0.0,
         )
 
+    hundred = Decimal(100)
     return MacroRatio(
-        protein_calories=round(protein_cal, 2),
-        fat_calories=round(fat_cal, 2),
-        carbs_calories=round(carbs_cal, 2),
-        protein_ratio=round(protein_cal / total * 100, 1),
-        fat_ratio=round(fat_cal / total * 100, 1),
-        carbs_ratio=round(carbs_cal / total * 100, 1),
+        protein_calories=decimal_round(protein_cal, 2),
+        fat_calories=decimal_round(fat_cal, 2),
+        carbs_calories=decimal_round(carbs_cal, 2),
+        protein_ratio=float(decimal_round(protein_cal / total * hundred, 1)),
+        fat_ratio=float(decimal_round(fat_cal / total * hundred, 1)),
+        carbs_ratio=float(decimal_round(carbs_cal / total * hundred, 1)),
     )
 
 
-def _build_macro_detail(consumed: float, target: float) -> MacroDetail:
-    remaining = round(target - consumed, 2)
+def _build_macro_detail(consumed: Decimal, target: Decimal) -> MacroDetail:
+    c = to_decimal(consumed)
+    t = to_decimal(target)
+    remaining = decimal_round(t - c, 2)
     return MacroDetail(
-        target=round(target, 2),
-        consumed=round(consumed, 2),
+        target=decimal_round(t, 2),
+        consumed=decimal_round(c, 2),
         remaining=remaining,
         is_excess=remaining < 0,
     )
 
 
 def _build_tdee_comparison(
-    logs: list[DietLogRead], tdee: float, protein_ratio: int, fat_ratio: int, carbs_ratio: int
+    logs: list[DietLogRead], tdee: Decimal, protein_ratio: int, fat_ratio: int, carbs_ratio: int
 ) -> TdeeComparison:
     """計算 TDEE 對比數據"""
-    total_calories = sum(log.logged_calories for log in logs)
-    total_protein = sum(log.logged_protein for log in logs)
-    total_fat = sum(log.logged_fat for log in logs)
-    total_carbs = sum(log.logged_carbs for log in logs)
+    tdee_val = to_decimal(tdee)
+    total_calories = sum((to_decimal(log.logged_calories) for log in logs), Decimal("0"))
+    total_protein = sum((to_decimal(log.logged_protein) for log in logs), Decimal("0"))
+    total_fat = sum((to_decimal(log.logged_fat) for log in logs), Decimal("0"))
+    total_carbs = sum((to_decimal(log.logged_carbs) for log in logs), Decimal("0"))
 
-    protein_target = (tdee * protein_ratio / 100) / 4
-    fat_target = (tdee * fat_ratio / 100) / 9
-    carbs_target = (tdee * carbs_ratio / 100) / 4
+    hundred = Decimal(100)
+    protein_target = decimal_round(tdee_val * Decimal(protein_ratio) / hundred / 4, 2)
+    fat_target = decimal_round(tdee_val * Decimal(fat_ratio) / hundred / 9, 2)
+    carbs_target = decimal_round(tdee_val * Decimal(carbs_ratio) / hundred / 4, 2)
 
     return TdeeComparison(
         has_tdee=True,
-        calories=_build_macro_detail(total_calories, tdee),
+        calories=_build_macro_detail(total_calories, tdee_val),
         protein=_build_macro_detail(total_protein, protein_target),
         fat=_build_macro_detail(total_fat, fat_target),
         carbs=_build_macro_detail(total_carbs, carbs_target),
@@ -130,7 +136,10 @@ def _build_meal_groups(logs: list[DietLogRead]) -> list[MealGroupSummary]:
     return [
         MealGroupSummary(
             meal_type=meal_type,
-            total_calories=round(sum(log.logged_calories for log in meal_logs), 2),
+            total_calories=decimal_round(
+                sum((to_decimal(log.logged_calories) for log in meal_logs), Decimal("0")),
+                2,
+            ),
             logs=meal_logs,
         )
         for meal_type, meal_logs in grouped.items()

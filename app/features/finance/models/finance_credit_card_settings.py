@@ -3,6 +3,8 @@
 結帳日/繳款日等供 UI；目前後端不據此自動拆帳或調整交易。
 """
 
+from __future__ import annotations
+
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -41,13 +43,11 @@ class FinanceCreditCardSettings(Base, TimestampMixin):
     )
 
     account: Mapped[FinanceAccount] = relationship(
-        "FinanceAccount",
         back_populates="credit_card_settings",
         foreign_keys=[account_id],
-        lazy="joined",
+        lazy="raise",
     )
     default_payment_account: Mapped[FinanceAccount | None] = relationship(
-        "FinanceAccount",
         foreign_keys=[default_payment_account_id],
-        lazy="joined",
+        lazy="raise",
     )

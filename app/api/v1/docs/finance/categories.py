@@ -1,0 +1,35 @@
+from typing import Any, cast
+
+from app.api.v1.docs.base_doc import VALIDATION_ERROR_422
+from app.api.v1.docs.finance._shared import BASE_RESPONSES, WRITE_RESPONSES
+
+CATEGORY_LIST_SUMMARY = "列出收支分類"
+CATEGORY_LIST_DESC = """
+## 功能說明
+取得系統預設分類與使用者自訂分類的完整清單。可透過 `category_type` 篩選 `income` 或 `expense`。
+
+## 階層結構
+分類最多兩層：頂層分類（`parent_id=null`）與子分類（`parent_id` 指向頂層）。
+"""
+
+CATEGORY_CREATE_SUMMARY = "新增自訂分類"
+CATEGORY_CREATE_DESC = """
+## 功能說明
+建立自訂收支分類。系統預設分類由系統初始化，使用者無法建立 `is_system=true` 的分類。
+
+## 階層規則
+- 最多兩層：若提供 `parent_id`，則建立子分類。
+- 子分類的 `category_type` 必須與父層相同。
+"""
+
+CATEGORY_GET_SUMMARY = "取得單一分類"
+CATEGORY_GET_DESC = "透過 `category_id` 取得分類詳細資訊（含子分類列表）。"
+
+CATEGORY_UPDATE_SUMMARY = "修改自訂分類"
+CATEGORY_UPDATE_DESC = "僅可修改使用者自訂分類的名稱、圖示、顏色與排序。系統分類不可修改。"
+
+CATEGORY_DELETE_SUMMARY = "刪除自訂分類"
+CATEGORY_DELETE_DESC = "刪除使用者自訂分類。系統分類不可刪除。"
+
+CATEGORY_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
+CATEGORY_ITEM_RESPONSES = WRITE_RESPONSES

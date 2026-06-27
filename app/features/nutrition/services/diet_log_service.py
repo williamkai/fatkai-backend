@@ -1,6 +1,7 @@
 from calendar import monthrange
 from collections import defaultdict
-from datetime import UTC, date, datetime
+from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,7 +24,9 @@ from app.features.nutrition.schemas.diet_log_schema import (
     DietLogUpdate,
 )
 from app.shared.base_schema import PageData
+from app.shared.numeric import decimal_round, round_logged_nutrients, to_decimal
 from app.shared.security import TokenUser
+from app.utils.date_utils import now_utc
 
 
 class DietLogService:
@@ -36,54 +39,6 @@ class DietLogService:
         self.session = session
         self.diet_log_repo = diet_log_repo
         self.food_item_repo = food_item_repo
-
-    async def _get_authorized_food(self, food_id: int, current_user: TokenUser) -> FoodItem:
-        """[內部共用] 取得食物 ORM 實例並驗證權限"""
-        food = await self.food_item_repo.get_by_id(record_id=food_id)
-        if not food:
-            raise NotFoundError(message="找不到該食物項目")
-
-        if not food.is_public and food.creator_id != current_user.user_id and not current_user.is_admin:
-            raise AccessDeniedError(message="您無權查看或修改此私人食物")
-
-        return food
-
-    def _calculate_nutrients(self, serving_count: float, food: FoodItem) -> dict[str, float]:
-        """[內部工具] 根據份數計算總營養素"""
-        return {
-            "logged_calories": food.calories * serving_count,
-            "logged_protein": food.protein * serving_count,
-            "logged_fat": food.fat * serving_count,
-            "logged_carbs": food.carbohydrates * serving_count,
-            "logged_sodium": (food.sodium or 0.0) * serving_count,
-        }
-
-    async def _prepare_log_data(self, user_id: int, obj_in: DietLogCreate) -> DietLog:
-        """單筆建立邏輯，只 flush 不 commit，供批量操作共用"""
-        target_food = await self._fork_food(food_id=obj_in.food_item_id, user_id=user_id)
-
-        data = obj_in.model_dump()
-        data["user_id"] = user_id
-        data["food_item_id"] = target_food.id
-        data["record_at"] = obj_in.record_at or datetime.now(UTC)
-        data["snapshot_food_name"] = target_food.name
-        data["snapshot_brand"] = target_food.brand
-        data["snapshot_unit"] = target_food.serving_unit
-
-        nutrients = self._calculate_nutrients(obj_in.serving_count, target_food)
-        data.update(nutrients)
-        return await self.diet_log_repo.create(data)
-
-    def _calendar_days_in_month_overlap(self, range_start: date, range_end: date, year: int, month: int) -> int:
-        """查詢區間與指定曆月交集的曆日數（含首尾）。"""
-        month_first = date(year, month, 1)
-        dim = monthrange(year, month)[1]
-        month_last = date(year, month, dim)
-        overlap_start = max(range_start, month_first)
-        overlap_end = min(range_end, month_last)
-        if overlap_start > overlap_end:
-            return 0
-        return (overlap_end - overlap_start).days + 1
 
     async def create_log(self, user_id: int, obj_in: DietLogCreate) -> DietLogRead:
         diet_log = await self._prepare_log_data(user_id, obj_in)
@@ -145,7 +100,8 @@ class DietLogService:
         update_data = obj_in.model_dump(exclude_unset=True)
 
         if "serving_count" in update_data and update_data["serving_count"] != log.serving_count:
-            new_count = update_data["serving_count"]
+            new_count = decimal_round(to_decimal(update_data["serving_count"]), 3)
+            update_data["serving_count"] = new_count
             # 避免存取 log.food_item 觸發 async lazy-load（可能造成 MissingGreenlet）。
             # 這裡改用 food_item_id 顯式查詢，缺失時回退到按 ratio 缩放既有快照數值。
             if log.food_item_id is not None:
@@ -153,16 +109,17 @@ class DietLogService:
                 nutrients = self._calculate_nutrients(new_count, food_item)
                 update_data.update(nutrients)
             elif log.serving_count:
-                ratio = new_count / log.serving_count
-                update_data.update(
+                ratio = new_count / to_decimal(log.serving_count)
+                scaled = round_logged_nutrients(
                     {
-                        "logged_calories": log.logged_calories * ratio,
-                        "logged_protein": log.logged_protein * ratio,
-                        "logged_fat": log.logged_fat * ratio,
-                        "logged_carbs": log.logged_carbs * ratio,
-                        "logged_sodium": log.logged_sodium * ratio,
+                        "logged_calories": to_decimal(log.logged_calories) * ratio,
+                        "logged_protein": to_decimal(log.logged_protein) * ratio,
+                        "logged_fat": to_decimal(log.logged_fat) * ratio,
+                        "logged_carbs": to_decimal(log.logged_carbs) * ratio,
+                        "logged_sodium": to_decimal(log.logged_sodium) * ratio,
                     }
                 )
+                update_data.update(scaled)
         updated = await self.diet_log_repo.update(log_id, update_data)
         await self.session.commit()
         return DietLogRead.model_validate(updated)
@@ -179,6 +136,55 @@ class DietLogService:
         await self.session.commit()
         return True
 
+    async def get_diet_log_analytics(self, user_id: int, params: DietLogAnalyticsParams) -> DietLogAnalyticsResponse:
+        """飲食分析：區間內每日列 + 區間平均 + 依月彙總（不分頁）。"""
+        rows = await self.diet_log_repo.get_daily_summary_rows(
+            user_id=user_id, start_date=params.start_date, end_date=params.end_date
+        )
+        daily = [
+            DietLogAnalyticsDailyRow(
+                target_date=r.target_date,
+                total_calories=r.total_calories,
+                total_protein=r.total_protein,
+                total_fat=r.total_fat,
+                total_carbohydrates=r.total_carbohydrates,
+                total_sodium=r.total_sodium,
+            )
+            for r in rows
+        ]
+        meta = self._build_range_meta(params.start_date, params.end_date, len(daily))
+
+        if not daily:
+            return DietLogAnalyticsResponse(meta=meta, daily=[], stats=DietLogAnalyticsStats(), by_month=[])
+
+        stats = self._build_stats(daily)
+        by_month = self._build_by_month(params.start_date, params.end_date, daily)
+        return DietLogAnalyticsResponse(meta=meta, daily=daily, stats=stats, by_month=by_month)
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _get_authorized_food(self, food_id: int, current_user: TokenUser) -> FoodItem:
+        """[內部共用] 取得食物 ORM 實例並驗證權限"""
+        food = await self.food_item_repo.get_by_id(record_id=food_id)
+        if not food:
+            raise NotFoundError(message="找不到該食物項目")
+
+        if not food.is_public and food.creator_id != current_user.user_id and not current_user.is_admin:
+            raise AccessDeniedError(message="您無權查看或修改此私人食物")
+
+        return food
+
+    def _calculate_nutrients(self, serving_count: Decimal, food: FoodItem) -> dict[str, Decimal]:
+        """[內部工具] 根據份數計算總營養素（寫入前依欄位語意 round）"""
+        count = to_decimal(serving_count)
+        raw = {
+            "logged_calories": to_decimal(food.calories) * count,
+            "logged_protein": to_decimal(food.protein) * count,
+            "logged_fat": to_decimal(food.fat) * count,
+            "logged_carbs": to_decimal(food.carbohydrates) * count,
+            "logged_sodium": to_decimal(food.sodium or 0) * count,
+        }
+        return round_logged_nutrients(raw)
+
     async def _fork_food(self, food_id: int, user_id: int) -> FoodItem:
         """
         [業務邏輯] 準備將食物加入飲食紀錄前的處理 (Fork 機制)
@@ -187,9 +193,10 @@ class DietLogService:
         original_food = await self.food_item_repo.get_by_id(record_id=food_id)
         if not original_food:
             raise NotFoundError(message="找不到該食物項目")
-        # 2. 邏輯判斷：如果這已經是「我的」且是「私有的」，直接回傳
-        # (代表這已經是之前 Fork 出來或者是你自己建的私有食物)
-        if not original_food.is_public and original_food.creator_id == user_id:
+        # 2. 私人食物：非建立者拒絕（IDOR 防護）；本人的直接回傳（已 Fork 或自建）
+        if not original_food.is_public:
+            if original_food.creator_id != user_id:
+                raise AccessDeniedError(message="您無權使用此私人食物")
             return original_food
 
         # 3. 邏輯判斷：檢查是否已經 Fork 過這個原始食物
@@ -228,6 +235,34 @@ class DietLogService:
 
         # 6. 呼叫 Repo 建立
         return await self.food_item_repo.create(food_data)
+
+    async def _prepare_log_data(self, user_id: int, obj_in: DietLogCreate) -> DietLog:
+        """單筆建立邏輯，只 flush 不 commit，供批量操作共用"""
+        target_food = await self._fork_food(food_id=obj_in.food_item_id, user_id=user_id)
+
+        data = obj_in.model_dump()
+        data["serving_count"] = decimal_round(to_decimal(obj_in.serving_count), 3)
+        data["user_id"] = user_id
+        data["food_item_id"] = target_food.id
+        data["record_at"] = obj_in.record_at or now_utc()
+        data["snapshot_food_name"] = target_food.name
+        data["snapshot_brand"] = target_food.brand
+        data["snapshot_unit"] = target_food.serving_unit
+
+        nutrients = self._calculate_nutrients(obj_in.serving_count, target_food)
+        data.update(nutrients)
+        return await self.diet_log_repo.create(data)
+
+    def _calendar_days_in_month_overlap(self, range_start: date, range_end: date, year: int, month: int) -> int:
+        """查詢區間與指定曆月交集的曆日數（含首尾）。"""
+        month_first = date(year, month, 1)
+        dim = monthrange(year, month)[1]
+        month_last = date(year, month, dim)
+        overlap_start = max(range_start, month_first)
+        overlap_end = min(range_end, month_last)
+        if overlap_start > overlap_end:
+            return 0
+        return (overlap_end - overlap_start).days + 1
 
     def _build_range_meta(self, start: date, end: date, logged_day_count: int) -> DietLogAnalyticsRangeMeta:
         """根據查詢區間與實際記錄天數，組出覆蓋率 meta。"""
@@ -292,28 +327,3 @@ class DietLogService:
                 )
             )
         return buckets
-
-    async def get_diet_log_analytics(self, user_id: int, params: DietLogAnalyticsParams) -> DietLogAnalyticsResponse:
-        """飲食分析：區間內每日列 + 區間平均 + 依月彙總（不分頁）。"""
-        rows = await self.diet_log_repo.get_daily_summary_rows(
-            user_id=user_id, start_date=params.start_date, end_date=params.end_date
-        )
-        daily = [
-            DietLogAnalyticsDailyRow(
-                target_date=r.target_date,
-                total_calories=float(r.total_calories),
-                total_protein=float(r.total_protein),
-                total_fat=float(r.total_fat),
-                total_carbohydrates=float(r.total_carbohydrates),
-                total_sodium=float(r.total_sodium),
-            )
-            for r in rows
-        ]
-        meta = self._build_range_meta(params.start_date, params.end_date, len(daily))
-
-        if not daily:
-            return DietLogAnalyticsResponse(meta=meta, daily=[], stats=DietLogAnalyticsStats(), by_month=[])
-
-        stats = self._build_stats(daily)
-        by_month = self._build_by_month(params.start_date, params.end_date, daily)
-        return DietLogAnalyticsResponse(meta=meta, daily=daily, stats=stats, by_month=by_month)

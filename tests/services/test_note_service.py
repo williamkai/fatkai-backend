@@ -96,6 +96,7 @@ async def test_create_note_given_no_embedded_urls_will_not_bind_files(mock_db: A
     created = _note_row(id=10, content="純文字")
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.create = AsyncMock(return_value=created)
+    note_repo.get_by_id = AsyncMock(return_value=created)
     file_svc = AsyncMock(spec=FileService)
     svc = _svc(mock_db, note_repo, file_svc)
 
@@ -120,6 +121,7 @@ async def test_create_note_given_urls_in_content_will_bind_resources(mock_db: As
     created = _note_row(id=11, content=f"![i]({img_url})")
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.create = AsyncMock(return_value=created)
+    note_repo.get_by_id = AsyncMock(return_value=created)
     file_svc = AsyncMock(spec=FileService)
     svc = _svc(mock_db, note_repo, file_svc)
 
@@ -279,7 +281,7 @@ async def test_update_note_given_visibility_public_will_persist(mock_db: AsyncMo
     old = _note_row(id=12, user_id=1, visibility=NoteVisibility.PRIVATE.value)
     updated = _note_row(id=12, user_id=1, visibility=NoteVisibility.PUBLIC.value)
     note_repo = AsyncMock(spec=NoteRepository)
-    note_repo.get_by_id = AsyncMock(return_value=old)
+    note_repo.get_by_id = AsyncMock(side_effect=[old, updated])
     note_repo.update = AsyncMock(return_value=updated)
     svc = _svc(mock_db, note_repo)
 

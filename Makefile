@@ -11,6 +11,7 @@ help:
 	@echo "Fatkai API - 高效率開發指令集"
 	@echo "==================================================================="
 	@echo "🚀 [開發]           make run            (啟動 FastAPI 測試伺服器)"
+	@echo "                   .env 設 DEBUG_SQL=true 可印 SQL 內容與每請求查詢次數"
 	@echo "                   make run-workers    (啟動 4 個 Workers 進行併發測試)"
 	@echo "-------------------------------------------------------------------"
 	@echo "🐳 [Docker]        make db-up          (啟動資料庫/Redis 容器)"
@@ -35,7 +36,11 @@ help:
 
 # ===== 1. 本地開發 =====
 run:
-	$(UV_RUN) uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+	$(UV_RUN) uvicorn app.main:app --reload \
+		--reload-dir app \
+		--reload-exclude '.venv' \
+		--reload-exclude '.git' \
+		--host 0.0.0.0 --port 8000
 
 run-workers:
 	@echo "🚀 啟動 4 個 Workers 進行併發測試..."

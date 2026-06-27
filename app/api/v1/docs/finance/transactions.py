@@ -1,0 +1,53 @@
+from typing import Any, cast
+
+from app.api.v1.docs.base_doc import VALIDATION_ERROR_422
+from app.api.v1.docs.finance._shared import BASE_RESPONSES, NOT_FOUND_RESPONSES
+
+TX_LIST_SUMMARY = "列出交易記錄"
+TX_LIST_DESC = """
+## 功能說明
+分頁列出使用者的交易記錄，支援多條件篩選。
+
+## 交易類型 (`transaction_type`)
+- `income`：收入，帳戶餘額增加
+- `expense`：支出，帳戶餘額減少
+- `transfer`：轉帳，來源帳戶減少、目標帳戶增加
+- `adjustment_add`：餘額調整增加，帳戶 `current_balance` 加上 `amount`
+- `adjustment_sub`：餘額調整減少，帳戶 `current_balance` 減去 `amount`
+"""
+
+TX_CREATE_SUMMARY = "新增交易"
+TX_CREATE_DESC = """
+## 功能說明
+建立新交易並自動更新相關帳戶餘額與財務目標進度。整個操作為原子性（全成功或全失敗）。
+
+## 類型說明
+- `income` / `expense`：`category_id` 必填；`amount` 為正數。
+- `transfer`：`transfer_account_id` 必填，不可與 `account_id` 相同。
+- `adjustment_add` / `adjustment_sub`：不需 `category_id`；帳戶餘額加上或減去 `amount`，刪除後可完全回滾。
+
+## 財務目標連結
+可選填 `goal_id` 將此交易與儲蓄目標連結，系統會自動累計目標進度。
+"""
+
+TX_GET_SUMMARY = "取得單一交易"
+TX_GET_DESC = "透過 `tx_id` 取得交易詳細資訊。"
+
+TX_UPDATE_SUMMARY = "修改交易"
+TX_UPDATE_DESC = """
+## 功能說明
+修改交易的金額、時間、描述、分類等欄位，系統自動重新計算帳戶餘額。
+
+## 限制
+`account_id` / `transfer_account_id` / `transaction_type` 建立後不可修改。若需更改，請刪除後重建。
+"""
+
+TX_DELETE_SUMMARY = "刪除交易"
+TX_DELETE_DESC = """
+## 功能說明
+軟刪除交易並回滾帳戶餘額（所有類型皆可完整回滾，包含 `adjustment_add` / `adjustment_sub`）。
+若交易關聯了財務目標，目標的 `current_amount` 也會同步扣減。
+"""
+
+TX_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
+TX_ITEM_RESPONSES = NOT_FOUND_RESPONSES

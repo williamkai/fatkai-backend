@@ -68,22 +68,6 @@ class GoogleOAuthService:
         return url, state
 
     # ------------------------------------------------------------------
-    # 2. 驗證 state 並取回 code_verifier（內部用）
-    # ------------------------------------------------------------------
-    async def _pop_code_verifier(self, state: str) -> str:
-        """
-        從 Redis 取出 code_verifier 並刪除（用過即廢，防重放）。
-        取不到代表 state 無效或已過期。
-        """
-        key = f"{_PKCE_PREFIX}{state}"
-        code_verifier: str | None = await self.redis.getdel(key)
-
-        if not code_verifier:
-            raise AuthenticationError(message="OAuth state 無效或已過期，請重新登入")
-
-        return code_verifier
-
-    # ------------------------------------------------------------------
     # 3. 處理 callback
     # ------------------------------------------------------------------
     async def handle_callback(self, code: str, state: str) -> OAuthUserInfo:
@@ -184,3 +168,17 @@ class GoogleOAuthService:
             picture=data.get("picture"),
             email_verified=True,
         )
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _pop_code_verifier(self, state: str) -> str:
+        """
+        從 Redis 取出 code_verifier 並刪除（用過即廢，防重放）。
+        取不到代表 state 無效或已過期。
+        """
+        key = f"{_PKCE_PREFIX}{state}"
+        code_verifier: str | None = await self.redis.getdel(key)
+
+        if not code_verifier:
+            raise AuthenticationError(message="OAuth state 無效或已過期，請重新登入")
+
+        return code_verifier

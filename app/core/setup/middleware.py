@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import Response
 
 from app.core.config import settings
+from app.core.setup.sql_debug import is_sql_debug_enabled, sql_query_count_middleware
 
 
 def init_middlewares(app: FastAPI) -> None:
@@ -33,3 +34,6 @@ def init_middlewares(app: FastAPI) -> None:
         return response
 
     app.middleware("http")(add_no_cache_header)
+
+    if is_sql_debug_enabled():
+        app.middleware("http")(sql_query_count_middleware)

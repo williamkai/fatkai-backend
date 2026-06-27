@@ -1,6 +1,7 @@
 """GetEnergyBalanceInsightsUseCase 單元測試（純函式 + execute 編排）。"""
 
 from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock
@@ -22,10 +23,12 @@ from app.use_cases.insights.get_energy_balance_insights import (
     _build_tdee_calibration,
     _calibration_confidence,
     _ConsumedMaps,
+    _effective_rate_toward_goal_kg_per_week,
     _EffectiveWindow,
     _eta_weeks,
     _iter_calendar_days,
     _resolve_effective_window,
+    _sum_balance_after_last_body,
     _summarize_energy,
     _summarize_energy_track,
     _summarize_measured_span,
@@ -42,6 +45,17 @@ from app.use_cases.insights.schemas import (
     InsightsVerdictCode,
     InsightsWeightSummary,
 )
+
+
+def _d(value: float | int | str) -> Decimal:
+    """測試用 Decimal 常數（對齊 repo 回傳型別）。"""
+    return Decimal(str(value))
+
+
+def _approx(actual: Decimal | float | None, expected: Decimal | float, **kwargs: object) -> None:
+    """Decimal 欄位與期望值比較；actual 為 None 時直接讓 assert 失敗。"""
+    assert actual is not None
+    assert float(actual) == pytest.approx(float(expected), **kwargs)  # type: ignore[arg-type]
 
 
 def _minimal_window(*, effective_end: date) -> _EffectiveWindow:
@@ -83,20 +97,22 @@ def _body_log(
 def _diet_row(
     *,
     target_date: date,
-    total_calories: float,
-    total_protein: float = 0.0,
-    total_fat: float = 0.0,
-    total_carbohydrates: float = 0.0,
-    total_sodium: float = 0.0,
+    total_calories: Decimal | float,
+    total_protein: Decimal | float = 0,
+    total_fat: Decimal | float = 0,
+    total_carbohydrates: Decimal | float = 0,
+    total_sodium: Decimal | float = 0,
     record_count: int = 1,
 ) -> DietDailySummaryRow:
     return DietDailySummaryRow(
         target_date=target_date,
-        total_calories=total_calories,
-        total_protein=total_protein,
-        total_fat=total_fat,
-        total_carbohydrates=total_carbohydrates,
-        total_sodium=total_sodium,
+        total_calories=_d(total_calories) if not isinstance(total_calories, Decimal) else total_calories,
+        total_protein=_d(total_protein) if not isinstance(total_protein, Decimal) else total_protein,
+        total_fat=_d(total_fat) if not isinstance(total_fat, Decimal) else total_fat,
+        total_carbohydrates=_d(total_carbohydrates)
+        if not isinstance(total_carbohydrates, Decimal)
+        else total_carbohydrates,
+        total_sodium=_d(total_sodium) if not isinstance(total_sodium, Decimal) else total_sodium,
         record_count=record_count,
     )
 
@@ -111,12 +127,35 @@ def test_locf_given_two_snapshots_will_use_first_until_second() -> None:
     days = [date(2026, 3, 15), date(2026, 3, 26)]
     locf = _build_locf_series(logs, days)
 
-    assert locf[date(2026, 3, 15)].target_kcal == 2000.0
-    assert locf[date(2026, 3, 15)].formula_tdee_kcal == 2000.0
-    assert locf[date(2026, 3, 15)].bmr_kcal == 1500.0
+    assert locf[date(2026, 3, 15)].target_kcal == _d(2000)
+    assert locf[date(2026, 3, 15)].formula_tdee_kcal == _d(2000)
+    assert locf[date(2026, 3, 15)].bmr_kcal == _d(1500)
     assert locf[date(2026, 3, 15)].target_body_record_date == date(2026, 3, 1)
-    assert locf[date(2026, 3, 26)].target_kcal == 1900.0
-    assert locf[date(2026, 3, 26)].formula_tdee_kcal == 1900.0
+    assert locf[date(2026, 3, 26)].target_kcal == _d(1900)
+    assert locf[date(2026, 3, 26)].formula_tdee_kcal == _d(1900)
+
+
+@pytest.mark.unit
+def test_daily_points_given_decimal_consumed_and_locf_will_compute_balance() -> None:
+    """Regression：Decimal 攝取與 LOCF 目標相減不應 TypeError。"""
+    body = [_body_log(record_date=date(2026, 6, 24), weight=70.0, tdee=2071.65)]
+    window = _resolve_effective_window(date(2026, 6, 24), date(2026, 6, 24), body)
+    effective_days = _iter_calendar_days(window.effective_start, window.effective_end)
+    locf = {
+        date(2026, 6, 24): _TargetSnapshot(_d("2071.7"), _d("2071.65"), date(2026, 6, 24)),
+    }
+    window = _apply_can_compute_energy(window, effective_days, locf)
+    consumed_maps = _ConsumedMaps(
+        consumed_by_date={date(2026, 6, 24): _d("1924.4")},
+        avg_consumed_kcal=None,
+        diet_recorded_days=1,
+        diet_imputed_days=0,
+    )
+    daily = _build_daily_points(window, locf, consumed_maps, body)
+
+    assert sum(1 for p in daily if p.consumed_source == ConsumedSource.IMPUTED) == 0
+    assert len(daily) == 1
+    assert daily[0].balance_kcal == _d("-147.3")
 
 
 @pytest.mark.unit
@@ -136,24 +175,24 @@ def test_daily_points_given_missing_diet_will_impute_with_average() -> None:
     window = _resolve_effective_window(date(2026, 3, 1), date(2026, 3, 3), body)
     effective_days = _iter_calendar_days(window.effective_start, window.effective_end)
     locf = {
-        date(2026, 3, 1): _TargetSnapshot(2000.0, 2000.0, date(2026, 3, 1)),
-        date(2026, 3, 2): _TargetSnapshot(2000.0, 2000.0, date(2026, 3, 1)),
-        date(2026, 3, 3): _TargetSnapshot(2000.0, 2000.0, date(2026, 3, 1)),
+        date(2026, 3, 1): _TargetSnapshot(_d(2000), _d(2000), date(2026, 3, 1)),
+        date(2026, 3, 2): _TargetSnapshot(_d(2000), _d(2000), date(2026, 3, 1)),
+        date(2026, 3, 3): _TargetSnapshot(_d(2000), _d(2000), date(2026, 3, 1)),
     }
     window = _apply_can_compute_energy(window, effective_days, locf)
     consumed_maps = _ConsumedMaps(
-        consumed_by_date={date(2026, 3, 1): 1800.0, date(2026, 3, 3): 2200.0},
-        avg_consumed_kcal=2000.0,
+        consumed_by_date={date(2026, 3, 1): _d(1800), date(2026, 3, 3): _d(2200)},
+        avg_consumed_kcal=_d(2000),
         diet_recorded_days=2,
         diet_imputed_days=0,
     )
-    daily, imputed = _build_daily_points(window, locf, consumed_maps, body)
+    daily = _build_daily_points(window, locf, consumed_maps, body)
 
-    assert imputed == 1
+    assert sum(1 for p in daily if p.consumed_source == ConsumedSource.IMPUTED) == 1
     day2 = next(p for p in daily if p.target_date == date(2026, 3, 2))
     assert day2.consumed_source == ConsumedSource.IMPUTED
-    assert day2.consumed_kcal == 2000.0
-    assert day2.balance_kcal == 0.0
+    assert day2.consumed_kcal == _d(2000)
+    assert day2.balance_kcal == _d(0)
 
 
 @pytest.mark.unit
@@ -194,6 +233,59 @@ def test_goal_projection_extension_given_reached_will_return_empty() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("goal_type", "projected", "target", "rate", "expected"),
+    [
+        (BodyGoalType.CUT, 75.0, 70.0, -0.5, 0.5),
+        (BodyGoalType.CUT, 75.0, 70.0, 0.3, None),
+        (BodyGoalType.BULK, 65.0, 70.0, 0.4, 0.4),
+        (BodyGoalType.BULK, 65.0, 70.0, -0.2, None),
+        (BodyGoalType.MAINTAIN, 72.0, 70.0, -0.3, 0.3),
+        (BodyGoalType.MAINTAIN, 68.0, 70.0, 0.25, 0.25),
+        (BodyGoalType.MAINTAIN, 70.0, 70.0, 0.25, None),
+        (BodyGoalType.MAINTAIN, 70.0, 70.0, -0.25, None),
+    ],
+)
+def test_effective_rate_toward_goal_given_direction_will_match_goal_type(
+    goal_type: BodyGoalType,
+    projected: float,
+    target: float,
+    rate: float,
+    expected: float | None,
+) -> None:
+    """週變化率朝向目標時回傳正值；方向錯誤或 MAINTAIN 已於目標則 None。"""
+    result = _effective_rate_toward_goal_kg_per_week(
+        goal_type,
+        projected_weight_kg=projected,
+        target_weight_kg=target,
+        rate_kg_per_week=rate,
+    )
+    if expected is None:
+        assert result is None
+    else:
+        assert result == pytest.approx(expected)
+
+
+@pytest.mark.unit
+def test_goal_projection_extension_given_maintain_will_stop_at_target() -> None:
+    """維持：線性延伸碰到目標體重後停止，不跑滿 180 日。"""
+    window = _minimal_window(effective_end=date(2026, 3, 10))
+    extension = _build_goal_projection_extension(
+        goal_type=BodyGoalType.MAINTAIN,
+        target_weight_kg=70.0,
+        goal_status=InsightsGoalStatus.IN_PROGRESS,
+        rate_energy_kg_per_week=-0.5,
+        projected_weight_kg=71.0,
+        window=window,
+        eta_date_from_weight=date(2026, 5, 1),
+        eta_date_from_energy=date(2026, 5, 1),
+    )
+    assert len(extension) > 0
+    assert extension[-1].projected_weight_kg == _d(70)
+    assert all(p.projected_weight_kg >= _d(70) for p in extension)
+
+
+@pytest.mark.unit
 def test_build_goal_progress_given_two_body_logs_will_include_projection_extension() -> None:
     """goal_progress 含延伸點；execute 路徑整合。"""
     body = [
@@ -205,12 +297,12 @@ def test_build_goal_progress_given_two_body_logs_will_include_projection_extensi
     locf = _build_locf_series(body, effective_days)
     window = _apply_can_compute_energy(window, effective_days, locf)
     consumed_maps = _ConsumedMaps(
-        consumed_by_date={day: 2000.0 for day in effective_days},
-        avg_consumed_kcal=2000.0,
+        consumed_by_date={day: _d(2000) for day in effective_days},
+        avg_consumed_kcal=_d(2000),
         diet_recorded_days=len(effective_days),
         diet_imputed_days=0,
     )
-    daily, _ = _build_daily_points(window, locf, consumed_maps, body)
+    daily = _build_daily_points(window, locf, consumed_maps, body)
     weight = _summarize_weight(window, daily, body)
     assert weight is not None
 
@@ -228,7 +320,7 @@ def test_build_goal_progress_given_two_body_logs_will_include_projection_extensi
 
 @pytest.mark.unit
 def test_daily_points_given_deficit_vs_maintenance_will_project_weight_loss() -> None:
-    """攝取低於維持熱量：推估體重應下降，且與 reference 理論值一致。"""
+    """攝取低於維持熱量：無延伸區時推估變化等同實測；delta 反映實測 vs 熱量理論差距。"""
     body = [
         _body_log(record_date=date(2026, 3, 1), weight=70.0, tdee=2200.0, target=1800.0),
         _body_log(record_date=date(2026, 3, 3), weight=69.9, tdee=2200.0, target=1800.0),
@@ -239,15 +331,15 @@ def test_daily_points_given_deficit_vs_maintenance_will_project_weight_loss() ->
     window = _apply_can_compute_energy(window, effective_days, locf)
     consumed_maps = _ConsumedMaps(
         consumed_by_date={
-            date(2026, 3, 1): 1800.0,
-            date(2026, 3, 2): 1800.0,
-            date(2026, 3, 3): 1800.0,
+            date(2026, 3, 1): _d(1800),
+            date(2026, 3, 2): _d(1800),
+            date(2026, 3, 3): _d(1800),
         },
-        avg_consumed_kcal=1800.0,
+        avg_consumed_kcal=_d(1800),
         diet_recorded_days=3,
         diet_imputed_days=0,
     )
-    daily, _ = _build_daily_points(window, locf, consumed_maps, body)
+    daily = _build_daily_points(window, locf, consumed_maps, body)
     weight = _summarize_weight(window, daily, body)
     assert weight is not None
 
@@ -257,16 +349,25 @@ def test_daily_points_given_deficit_vs_maintenance_will_project_weight_loss() ->
     assert reference.adjusted is not None
 
     # 每日 1800 - 2200 = -400，三日累積 -1200 kcal
-    assert energy.adjusted.total_balance_vs_maintenance_kcal == pytest.approx(-1200.0)
-    assert reference.adjusted.estimated_change_kg == pytest.approx(-1200.0 / KCAL_PER_KG_FAT, abs=0.01)
-    assert weight.projected_change_kg == pytest.approx(reference.adjusted.estimated_change_kg, abs=0.01)
+    _approx(energy.adjusted.total_balance_vs_maintenance_kcal, -1200.0)
+    _approx(reference.adjusted.estimated_change_kg, -1200.0 / KCAL_PER_KG_FAT, abs=0.01)
+    _approx(weight.projected_weight_kg, weight.last_measured_weight_kg, abs=0.01)
+    _approx(weight.projected_change_kg, weight.measured_change_kg, abs=0.01)
     assert weight.projected_change_kg < 0
-    assert daily[-1].projected_weight_kg == pytest.approx(weight.projected_weight_kg, abs=0.01)
+    assert reference.adjusted.delta_kg is not None
+    _approx(
+        reference.adjusted.delta_kg,
+        float(weight.projected_change_kg) - float(reference.adjusted.estimated_change_kg),
+        abs=0.01,
+    )
+    # 圖表最後一日仍為能量理論軌，與摘要錨定推估可不同
+    assert daily[-1].projected_weight_kg is not None
+    assert float(daily[-1].projected_weight_kg) != float(weight.projected_weight_kg)
 
 
 @pytest.mark.unit
 def test_daily_points_given_surplus_vs_maintenance_will_project_weight_gain() -> None:
-    """攝取高於維持熱量：推估體重應上升。"""
+    """攝取高於維持熱量：無延伸區時推估變化等同實測。"""
     body = [
         _body_log(record_date=date(2026, 3, 1), weight=70.0, tdee=2200.0, target=2400.0),
         _body_log(record_date=date(2026, 3, 2), weight=70.1, tdee=2200.0, target=2400.0),
@@ -276,16 +377,57 @@ def test_daily_points_given_surplus_vs_maintenance_will_project_weight_gain() ->
     locf = _build_locf_series(body, effective_days)
     window = _apply_can_compute_energy(window, effective_days, locf)
     consumed_maps = _ConsumedMaps(
-        consumed_by_date={date(2026, 3, 1): 2400.0, date(2026, 3, 2): 2400.0},
-        avg_consumed_kcal=2400.0,
+        consumed_by_date={date(2026, 3, 1): _d(2400), date(2026, 3, 2): _d(2400)},
+        avg_consumed_kcal=_d(2400),
         diet_recorded_days=2,
         diet_imputed_days=0,
     )
-    daily, _ = _build_daily_points(window, locf, consumed_maps, body)
+    daily = _build_daily_points(window, locf, consumed_maps, body)
     weight = _summarize_weight(window, daily, body)
     assert weight is not None
-    assert weight.projected_change_kg == pytest.approx(400.0 / KCAL_PER_KG_FAT, abs=0.01)
+    _approx(weight.projected_change_kg, weight.measured_change_kg, abs=0.01)
     assert weight.projected_change_kg > 0
+
+
+@pytest.mark.unit
+def test_summarize_weight_given_days_after_last_body_will_anchor_projection() -> None:
+    """最後實測後有延伸區：摘要推估從 last_measured 累積延伸熱量差，而非全區間能量模型。"""
+    body = [
+        _body_log(record_date=date(2026, 3, 1), weight=81.2, tdee=2200.0, target=1800.0),
+        _body_log(record_date=date(2026, 3, 20), weight=76.0, tdee=2200.0, target=1800.0),
+    ]
+    window = _resolve_effective_window(date(2026, 3, 1), date(2026, 3, 22), body)
+    effective_days = _iter_calendar_days(window.effective_start, window.effective_end)
+    locf = _build_locf_series(body, effective_days)
+    window = _apply_can_compute_energy(window, effective_days, locf)
+    consumed_maps = _ConsumedMaps(
+        consumed_by_date={day: _d(1800) for day in effective_days},
+        avg_consumed_kcal=_d(1800),
+        diet_recorded_days=len(effective_days),
+        diet_imputed_days=0,
+    )
+    daily = _build_daily_points(window, locf, consumed_maps, body)
+    weight = _summarize_weight(window, daily, body)
+    assert weight is not None
+    assert window.days_after_last_body == 2
+
+    extension_balance = _sum_balance_after_last_body(daily, weight.last_body_date)
+    _approx(extension_balance, -800.0)
+    expected_projected = 76.0 + (-800.0 / KCAL_PER_KG_FAT)
+    _approx(weight.projected_weight_kg, expected_projected, abs=0.01)
+    assert float(weight.projected_weight_kg) < 76.0
+
+    energy = _summarize_energy(daily)
+    assert energy.adjusted is not None
+    reference = _summarize_reference(energy, weight)
+    assert reference.adjusted is not None
+    assert reference.adjusted.delta_kg is not None
+    assert abs(float(reference.adjusted.delta_kg)) > 0.01
+
+    extension_days = [p for p in daily if p.is_after_last_body]
+    assert len(extension_days) == 2
+    assert all(p.projected_weight_kg is not None for p in extension_days)
+    _approx(extension_days[-1].projected_weight_kg, weight.projected_weight_kg, abs=0.01)
 
 
 @pytest.mark.unit
@@ -297,15 +439,15 @@ def test_daily_points_given_body_with_bmr_will_expose_bmr_kcal() -> None:
     locf = _build_locf_series(body, effective_days)
     window = _apply_can_compute_energy(window, effective_days, locf)
     consumed_maps = _ConsumedMaps(
-        consumed_by_date={date(2026, 3, 1): 1800.0},
-        avg_consumed_kcal=1800.0,
+        consumed_by_date={date(2026, 3, 1): _d(1800)},
+        avg_consumed_kcal=_d(1800),
         diet_recorded_days=1,
         diet_imputed_days=0,
     )
-    daily, _ = _build_daily_points(window, locf, consumed_maps, body)
+    daily = _build_daily_points(window, locf, consumed_maps, body)
 
-    assert daily[0].bmr_kcal == pytest.approx(1500.0)
-    assert daily[0].formula_tdee_kcal == pytest.approx(2000.0)
+    _approx(daily[0].bmr_kcal, 1500.0)
+    _approx(daily[0].formula_tdee_kcal, 2000.0)
 
 
 @pytest.mark.unit
@@ -328,12 +470,12 @@ def test_build_tdee_calibration_given_weight_loss_will_compute_delta() -> None:
     locf = _build_locf_series(body, effective_days)
     window = _apply_can_compute_energy(window, effective_days, locf)
     consumed_maps = _ConsumedMaps(
-        consumed_by_date={day: 1800.0 for day in effective_days},
-        avg_consumed_kcal=1800.0,
+        consumed_by_date={day: _d(1800) for day in effective_days},
+        avg_consumed_kcal=_d(1800),
         diet_recorded_days=len(effective_days),
         diet_imputed_days=0,
     )
-    daily, _ = _build_daily_points(window, locf, consumed_maps, body)
+    daily = _build_daily_points(window, locf, consumed_maps, body)
     weight = _summarize_weight(window, daily, body)
     assert weight is not None
 
@@ -346,19 +488,21 @@ def test_build_tdee_calibration_given_weight_loss_will_compute_delta() -> None:
     assert calibration is not None
     span_calendar_days = (weight.last_body_date - weight.first_body_date).days + 1
     total_target = 1800.0 * span_calendar_days
-    assert calibration.formula_tdee_per_day == pytest.approx(
+    _approx(
+        calibration.formula_tdee_per_day,
         round(total_target / weight.measured_span_days, 2),
         abs=0.01,
     )
     expected_actual = (
-        1800.0 * span_calendar_days - weight.measured_change_kg * KCAL_PER_KG_FAT
+        1800.0 * span_calendar_days - float(weight.measured_change_kg) * KCAL_PER_KG_FAT
     ) / weight.measured_span_days
-    assert calibration.actual_tdee_per_day == pytest.approx(round(expected_actual, 2), abs=0.01)
+    _approx(calibration.actual_tdee_per_day, round(expected_actual, 2), abs=0.01)
     assert calibration.tdee_delta_per_day is not None
     assert calibration.actual_tdee_per_day is not None
     assert calibration.calibrated_target_kcal is not None
-    assert calibration.calibrated_target_kcal == pytest.approx(
-        calibration.actual_tdee_per_day + 1800.0 - 2000.0,
+    _approx(
+        calibration.calibrated_target_kcal,
+        float(calibration.actual_tdee_per_day) + 1800.0 - 2000.0,
         abs=0.01,
     )
 
@@ -369,40 +513,40 @@ def test_summarize_measured_span_given_imputed_will_include_in_consumed_total() 
     weight = InsightsWeightSummary(
         first_body_date=date(2026, 3, 1),
         last_body_date=date(2026, 3, 2),
-        start_weight_kg=70.0,
-        last_measured_weight_kg=69.9,
-        measured_change_kg=-0.1,
-        projected_weight_kg=69.9,
-        projected_change_kg=-0.1,
+        start_weight_kg=_d(70),
+        last_measured_weight_kg=_d("69.9"),
+        measured_change_kg=_d("-0.1"),
+        projected_weight_kg=_d("69.9"),
+        projected_change_kg=_d("-0.1"),
         measured_span_days=1,
         full_span_days=1,
     )
     daily = [
         InsightsDailyPoint(
             target_date=date(2026, 3, 1),
-            consumed_kcal=1800.0,
+            consumed_kcal=_d(1800),
             consumed_source=ConsumedSource.RECORDED,
-            target_kcal=2000.0,
+            target_kcal=_d(2000),
             target_body_record_date=date(2026, 3, 1),
             is_after_last_body=False,
-            balance_kcal=-200.0,
-            weight_kg=70.0,
-            projected_weight_kg=69.97,
-            formula_tdee_kcal=2000.0,
+            balance_kcal=_d(-200),
+            weight_kg=_d(70),
+            projected_weight_kg=_d("69.97"),
+            formula_tdee_kcal=_d(2000),
             bmr_kcal=None,
             calibrated_target_kcal=None,
         ),
         InsightsDailyPoint(
             target_date=date(2026, 3, 2),
-            consumed_kcal=2200.0,
+            consumed_kcal=_d(2200),
             consumed_source=ConsumedSource.IMPUTED,
-            target_kcal=2000.0,
+            target_kcal=_d(2000),
             target_body_record_date=date(2026, 3, 1),
             is_after_last_body=False,
-            balance_kcal=200.0,
-            weight_kg=69.9,
-            projected_weight_kg=69.95,
-            formula_tdee_kcal=2000.0,
+            balance_kcal=_d(200),
+            weight_kg=_d("69.9"),
+            projected_weight_kg=_d("69.95"),
+            formula_tdee_kcal=_d(2000),
             bmr_kcal=None,
             calibrated_target_kcal=None,
         ),
@@ -437,12 +581,12 @@ def test_build_tdee_calibration_given_bmr_snapshot_will_expose_locf_bmr() -> Non
     locf = _build_locf_series(body, effective_days)
     window = _apply_can_compute_energy(window, effective_days, locf)
     consumed_maps = _ConsumedMaps(
-        consumed_by_date={day: 1800.0 for day in effective_days},
-        avg_consumed_kcal=1800.0,
+        consumed_by_date={day: _d(1800) for day in effective_days},
+        avg_consumed_kcal=_d(1800),
         diet_recorded_days=len(effective_days),
         diet_imputed_days=0,
     )
-    daily, _ = _build_daily_points(window, locf, consumed_maps, body)
+    daily = _build_daily_points(window, locf, consumed_maps, body)
     weight = _summarize_weight(window, daily, body)
     assert weight is not None
 
@@ -453,7 +597,7 @@ def test_build_tdee_calibration_given_bmr_snapshot_will_expose_locf_bmr() -> Non
         locf=locf,
     )
     assert calibration is not None
-    assert calibration.locf_bmr_kcal == pytest.approx(1680.0)
+    _approx(calibration.locf_bmr_kcal, 1680.0)
 
 
 @pytest.mark.unit
@@ -525,29 +669,29 @@ def test_energy_track_recorded_excludes_imputed_days() -> None:
     daily = [
         InsightsDailyPoint(
             target_date=date(2026, 3, 1),
-            consumed_kcal=1800.0,
+            consumed_kcal=_d(1800),
             consumed_source=ConsumedSource.RECORDED,
-            target_kcal=2000.0,
+            target_kcal=_d(2000),
             target_body_record_date=date(2026, 3, 1),
             is_after_last_body=False,
-            balance_kcal=-200.0,
-            weight_kg=70.0,
-            projected_weight_kg=69.97,
-            formula_tdee_kcal=2000.0,
+            balance_kcal=_d(-200),
+            weight_kg=_d(70),
+            projected_weight_kg=_d("69.97"),
+            formula_tdee_kcal=_d(2000),
             bmr_kcal=None,
             calibrated_target_kcal=None,
         ),
         InsightsDailyPoint(
             target_date=date(2026, 3, 2),
-            consumed_kcal=2000.0,
+            consumed_kcal=_d(2000),
             consumed_source=ConsumedSource.IMPUTED,
-            target_kcal=2000.0,
+            target_kcal=_d(2000),
             target_body_record_date=date(2026, 3, 1),
             is_after_last_body=False,
-            balance_kcal=0.0,
+            balance_kcal=_d(0),
             weight_kg=None,
-            projected_weight_kg=69.97,
-            formula_tdee_kcal=2000.0,
+            projected_weight_kg=_d("69.97"),
+            formula_tdee_kcal=_d(2000),
             bmr_kcal=None,
             calibrated_target_kcal=None,
         ),
@@ -567,41 +711,41 @@ def test_energy_track_given_plan_offset_will_expose_maintenance_totals() -> None
     daily = [
         InsightsDailyPoint(
             target_date=date(2026, 3, 1),
-            consumed_kcal=2000.0,
+            consumed_kcal=_d(2000),
             consumed_source=ConsumedSource.RECORDED,
-            target_kcal=1800.0,
+            target_kcal=_d(1800),
             target_body_record_date=date(2026, 3, 1),
             is_after_last_body=False,
-            balance_kcal=200.0,
-            weight_kg=70.0,
-            projected_weight_kg=69.97,
-            formula_tdee_kcal=2200.0,
+            balance_kcal=_d(200),
+            weight_kg=_d(70),
+            projected_weight_kg=_d("69.97"),
+            formula_tdee_kcal=_d(2200),
             bmr_kcal=None,
             calibrated_target_kcal=None,
         ),
         InsightsDailyPoint(
             target_date=date(2026, 3, 2),
-            consumed_kcal=2000.0,
+            consumed_kcal=_d(2000),
             consumed_source=ConsumedSource.RECORDED,
-            target_kcal=1800.0,
+            target_kcal=_d(1800),
             target_body_record_date=date(2026, 3, 1),
             is_after_last_body=False,
-            balance_kcal=200.0,
+            balance_kcal=_d(200),
             weight_kg=None,
-            projected_weight_kg=69.95,
-            formula_tdee_kcal=2200.0,
+            projected_weight_kg=_d("69.95"),
+            formula_tdee_kcal=_d(2200),
             bmr_kcal=None,
             calibrated_target_kcal=None,
         ),
     ]
     track = _summarize_energy_track(daily, include_imputed=False)
     assert track is not None
-    assert track.total_target_kcal == pytest.approx(3600.0)
-    assert track.total_maintenance_kcal == pytest.approx(4400.0)
+    _approx(track.total_target_kcal, 3600.0)
+    _approx(track.total_maintenance_kcal, 4400.0)
     assert track.total_target_kcal < track.total_maintenance_kcal
-    assert track.total_balance_kcal == pytest.approx(400.0)
-    assert track.total_balance_vs_maintenance_kcal == pytest.approx(-400.0)
-    assert track.avg_balance_vs_maintenance_per_day == pytest.approx(-200.0)
+    _approx(track.total_balance_kcal, 400.0)
+    _approx(track.total_balance_vs_maintenance_kcal, -400.0)
+    _approx(track.avg_balance_vs_maintenance_per_day, -200.0)
 
 
 @pytest.mark.unit

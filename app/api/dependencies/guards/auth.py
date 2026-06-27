@@ -41,7 +41,6 @@ TokenDep = Annotated[str, Depends(bearer_scheme)]
 
 
 async def get_current_user(token: TokenDep, service: AuthServiceDep) -> TokenUser:
-    # 現在 token 直接是字串了，不需要再呼叫 .credentials
     return await service.get_current_user(token)
 
 

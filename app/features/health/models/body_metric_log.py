@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Date, Float, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import Date, ForeignKey, Index, Integer, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, SyncUUIDMixin, TimestampMixin
@@ -28,16 +29,16 @@ class BodyMetricLog(Base, TimestampMixin, SyncUUIDMixin):
         comment="關聯使用者ID",
     )
     record_date: Mapped[date] = mapped_column(Date, nullable=False, comment="紀錄日期")
-    weight: Mapped[float] = mapped_column(Float, nullable=False, comment="體重 (kg)")
-    height: Mapped[float | None] = mapped_column(Float, nullable=True, comment="身高 (cm)")
-    body_fat: Mapped[float | None] = mapped_column(Float, nullable=True, comment="體脂率 (%)")
+    weight: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False, comment="體重 (kg)")
+    height: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True, comment="身高 (cm)")
+    body_fat: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True, comment="體脂率 (%)")
     activity_level: Mapped[str | None] = mapped_column(
         String(20),
         nullable=True,
         comment=f"活動量等級 ({'/'.join(a.value for a in ActivityLevel)})",
     )
-    bmr: Mapped[float | None] = mapped_column(Float, nullable=True, comment="基礎代謝率快照 (kcal)")
-    tdee: Mapped[float | None] = mapped_column(Float, nullable=True, comment="總熱量消耗快照 (kcal)")
+    bmr: Mapped[Decimal | None] = mapped_column(Numeric(8, 2), nullable=True, comment="基礎代謝率快照 (kcal)")
+    tdee: Mapped[Decimal | None] = mapped_column(Numeric(8, 2), nullable=True, comment="總熱量消耗快照 (kcal)")
     calorie_offset: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False, comment="熱量缺口快照 (kcal，從 UserProfile 帶入可覆蓋)"
     )
@@ -48,8 +49,8 @@ class BodyMetricLog(Base, TimestampMixin, SyncUUIDMixin):
         nullable=False,
         comment=f"飲食目標快照 ({'/'.join(g.value for g in BodyGoalType)})",
     )
-    target_calories: Mapped[float | None] = mapped_column(
-        Float, nullable=True, comment="目標熱量快照 (kcal) = max(tdee + calorie_offset, bmr)"
+    target_calories: Mapped[Decimal | None] = mapped_column(
+        Numeric(8, 0), nullable=True, comment="目標熱量快照 (kcal) = max(tdee + calorie_offset, bmr)"
     )
 
-    user: Mapped[User] = relationship("User", back_populates="metric_logs")
+    user: Mapped[User] = relationship(back_populates="metric_logs", lazy="raise")

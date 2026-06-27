@@ -1,5 +1,4 @@
 from collections.abc import Sequence
-from datetime import UTC, datetime
 from math import ceil
 from typing import Any, cast
 
@@ -11,23 +10,13 @@ from app.core import exceptions as exc
 from app.database.base import Base, SoftDeleteMixin
 from app.database.postgres import save_to_db
 from app.shared.types import PaginationResult
+from app.utils.date_utils import now_utc
 
 
 class BaseRepository[ModelType: Base]:
     def __init__(self, model: type[ModelType], db: AsyncSession):
         self.model = model
         self.db = db
-
-    async def _save_to_db(self, instances: Any = None) -> None:
-        """統一 flush 入口，commit 決策交由 get_db() 管理。"""
-        await save_to_db(self.db, instances=instances)
-
-    def _filter_not_deleted(self, stmt: Select) -> Select:
-        """過濾已軟刪除的資料"""
-        if hasattr(self.model, "deleted_at"):
-            model = cast(type[SoftDeleteMixin], self.model)
-            return stmt.where(model.deleted_at.is_(None))
-        return stmt
 
     async def refresh(self, instance: ModelType) -> None:
         """重新從資料庫載入物件狀態，避免 Service 層直接存取 self.db。"""
@@ -101,7 +90,7 @@ class BaseRepository[ModelType: Base]:
         stmt = (
             update(self.model)
             .where(self.model.id == record_id)
-            .values(deleted_at=datetime.now(UTC))
+            .values(deleted_at=now_utc())
             .execution_options(synchronize_session="fetch")
         )
         result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]
@@ -125,6 +114,18 @@ class BaseRepository[ModelType: Base]:
         total_pages = ceil(total / per_page) if per_page > 0 else 0
 
         return {"items": items, "total": total, "page": page, "per_page": per_page, "total_pages": total_pages}
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _save_to_db(self, instances: Any = None) -> None:
+        """統一 flush 入口，commit 決策交由 get_db() 管理。"""
+        await save_to_db(self.db, instances=instances)
+
+    def _filter_not_deleted(self, stmt: Select) -> Select:
+        """過濾已軟刪除的資料"""
+        if hasattr(self.model, "deleted_at"):
+            model = cast(type[SoftDeleteMixin], self.model)
+            return stmt.where(model.deleted_at.is_(None))
+        return stmt
 
     async def _paginate(self, stmt: Select, page: int = 1, per_page: int = 20) -> PaginationResult[ModelType]:
         """將 get_with_pagination_query 結果包裝為 PaginationResult，消除各 Repo 的重複樣板。"""

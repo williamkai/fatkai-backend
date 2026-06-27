@@ -1,6 +1,7 @@
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.exceptions import BusinessError, ConflictError, NotFoundError
 from app.features.user.repositories import (
     SystemModuleRepository,
@@ -23,10 +24,7 @@ from app.features.user.schemas.admin_schema import (
     UserUpdateAdmin,
 )
 from app.shared.base_schema import PageData
-from app.shared.constants import ModuleAccessStatus, Permission, RoleName
-
-_PERMISSION_REAUTH_PREFIX = "permission_reauth:"
-_PERMISSION_REAUTH_TTL = 60 * 60  # 1 小時，足夠覆蓋所有 access token 有效期
+from app.shared.constants import PERMISSION_REAUTH_PREFIX, ModuleAccessStatus, Permission, RoleName
 
 
 class AdminService:
@@ -45,10 +43,6 @@ class AdminService:
         self.user_repo = user_repo
         self.role_repo = role_repo
         self.redis = redis
-
-    async def _flag_reauth(self, user_uuid: str) -> None:
-        """標記該 user 的 access token 需重新換證（因為權限/角色/狀態已變更）。"""
-        await self.redis.setex(f"{_PERMISSION_REAUTH_PREFIX}{user_uuid}", _PERMISSION_REAUTH_TTL, "1")
 
     # =========================
     # 使用者帳號管理
@@ -237,3 +231,10 @@ class AdminService:
         await self.role_repo.delete(role_id)
         await self.session.commit()
         return True
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _flag_reauth(self, user_uuid: str) -> None:
+        """標記該 user 的 access token 需重新換證（因為權限/角色/狀態已變更）。"""
+        await self.redis.setex(
+            f"{PERMISSION_REAUTH_PREFIX}{user_uuid}", settings.JWT.access_token_expire_minutes * 60, "1"
+        )

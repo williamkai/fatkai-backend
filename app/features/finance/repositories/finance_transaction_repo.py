@@ -1,10 +1,14 @@
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import asc, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload, noload
 
 from app.features.finance.models import FinanceTransaction
+from app.features.finance.repositories._loaders import account_scalar_opts, category_scalar_opts
 from app.shared.base_repository import BaseRepository
+from app.shared.numeric import to_decimal
 from app.shared.types import PaginationResult
 from app.utils.date_utils import TPE_TZ
 
@@ -43,16 +47,21 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         stmt = (
             select(FinanceTransaction)
             .where(*conditions)
+            .options(*self._read_opts())
             .order_by(desc(FinanceTransaction.transaction_at), desc(FinanceTransaction.id))
         )
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def get_by_user_and_id(self, user_id: int, tx_id: int) -> FinanceTransaction | None:
         """取得使用者特定交易（IDOR 防護）。"""
-        stmt = select(FinanceTransaction).where(
-            FinanceTransaction.id == tx_id,
-            FinanceTransaction.user_id == user_id,
-            FinanceTransaction.deleted_at.is_(None),
+        stmt = (
+            select(FinanceTransaction)
+            .where(
+                FinanceTransaction.id == tx_id,
+                FinanceTransaction.user_id == user_id,
+                FinanceTransaction.deleted_at.is_(None),
+            )
+            .options(*self._read_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -65,6 +74,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
                 FinanceTransaction.user_id == user_id,
                 FinanceTransaction.deleted_at.is_(None),
             )
+            .options(*self._read_opts())
             .order_by(desc(FinanceTransaction.transaction_at), desc(FinanceTransaction.id))
             .limit(limit)
         )
@@ -77,7 +87,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         transaction_type: str,
         start_dt: datetime,
         end_dt: datetime,
-    ) -> float:
+    ) -> Decimal:
         """統計指定期間、指定類型的交易金額總和（Dashboard / 報表用）。"""
         stmt = select(func.coalesce(func.sum(FinanceTransaction.amount), 0)).where(
             FinanceTransaction.user_id == user_id,
@@ -87,7 +97,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
             FinanceTransaction.deleted_at.is_(None),
         )
         result = await self.db.execute(stmt)
-        return float(result.scalar() or 0)
+        return to_decimal(result.scalar())
 
     async def sum_by_categories_grouped(
         self,
@@ -96,7 +106,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         transaction_type: str,
         start_dt: datetime,
         end_dt: datetime,
-    ) -> dict[int, float]:
+    ) -> dict[int, Decimal]:
         """預算摘要批次用：一次 GROUP BY 取得所有分類的支出加總，取代 N 次單筆查詢。"""
         if not category_ids:
             return {}
@@ -117,7 +127,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
             .group_by(FinanceTransaction.category_id)
         )
         result = await self.db.execute(stmt)
-        return {row.category_id: float(row.total) for row in result.all()}
+        return {row.category_id: to_decimal(row.total) for row in result.all()}
 
     async def sum_by_categories_and_period(
         self,
@@ -126,10 +136,10 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         transaction_type: str,
         start_dt: datetime,
         end_dt: datetime,
-    ) -> float:
+    ) -> Decimal:
         """預算摘要用：統計指定分類清單在期間內的支出/收入總額。"""
         if not category_ids:
-            return 0.0
+            return Decimal("0")
         stmt = select(func.coalesce(func.sum(FinanceTransaction.amount), 0)).where(
             FinanceTransaction.user_id == user_id,
             FinanceTransaction.category_id.in_(category_ids),
@@ -139,7 +149,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
             FinanceTransaction.deleted_at.is_(None),
         )
         result = await self.db.execute(stmt)
-        return float(result.scalar() or 0)
+        return to_decimal(result.scalar())
 
     async def sum_by_category_breakdown(
         self,
@@ -147,7 +157,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         transaction_type: str,
         start_dt: datetime,
         end_dt: datetime,
-    ) -> list[tuple[int | None, float]]:
+    ) -> list[tuple[int | None, Decimal]]:
         """報表用：各分類金額明細，回傳 [(category_id, total_amount)] 清單。"""
         stmt = (
             select(
@@ -165,7 +175,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
             .order_by(desc("total"))
         )
         result = await self.db.execute(stmt)
-        return [(row.category_id, float(row.total)) for row in result.all()]
+        return [(row.category_id, to_decimal(row.total)) for row in result.all()]
 
     async def monthly_trend(
         self,
@@ -173,7 +183,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         transaction_type: str,
         start_dt: datetime,
         end_dt: datetime,
-    ) -> list[tuple[int, int, float]]:
+    ) -> list[tuple[int, int, Decimal]]:
         """報表用：月趨勢，回傳 [(year, month, total_amount)] 清單（以台北時區曆月分組）。"""
         # 先將 UTC timestamptz 轉為台北時區鐘面再 extract year/month，避免 UTC 月份邊界偏移
         tpe_col = func.timezone(TPE_TZ.key, FinanceTransaction.transaction_at)
@@ -192,4 +202,15 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
             .order_by(asc("yr"), asc("mo"))
         )
         result = await self.db.execute(stmt)
-        return [(int(row.yr), int(row.mo), float(row.total)) for row in result.all()]
+        return [(int(row.yr), int(row.mo), to_decimal(row.total)) for row in result.all()]
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _read_opts() -> tuple:
+        return (
+            joinedload(FinanceTransaction.account).options(*account_scalar_opts()),
+            joinedload(FinanceTransaction.category).options(*category_scalar_opts()),
+            joinedload(FinanceTransaction.transfer_account).options(*account_scalar_opts()),
+            noload(FinanceTransaction.user),
+            noload(FinanceTransaction.goal),
+        )

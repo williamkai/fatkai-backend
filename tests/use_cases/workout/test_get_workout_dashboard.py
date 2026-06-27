@@ -2,6 +2,7 @@
 """GetWorkoutDashboardUseCase 單元測試（Repository 以 AsyncMock，驗證分組與統計邏輯）。"""
 
 from datetime import date
+from decimal import Decimal
 from unittest.mock import AsyncMock
 
 import pytest
@@ -22,9 +23,9 @@ def _row(
     exercise_part: str | None = "腿",
     record_date: date = date(2026, 1, 10),
     set_order: int = 1,
-    weight: float = 100.0,
+    weight: Decimal = Decimal("100.00"),
     reps: int = 5,
-    rpe: float | None = None,
+    rpe: Decimal | None = None,
 ) -> WorkoutDashboardRow:
     return WorkoutDashboardRow(
         exercise_id=exercise_id,
@@ -64,7 +65,7 @@ async def test_execute_given_empty_rows_will_return_empty_parts() -> None:
 @pytest.mark.asyncio
 async def test_execute_given_single_row_will_build_correct_structure() -> None:
     """execute：單筆資料應正確對應到 part → exercise → daily_record → set。"""
-    svc = _svc([_row(weight=80.0, reps=10)])
+    svc = _svc([_row(weight=Decimal("80.0"), reps=10)])
     result = await svc.execute(user_id=1, params=_params())
 
     assert len(result.parts_progress) == 1
@@ -89,9 +90,9 @@ async def test_execute_given_single_row_will_build_correct_structure() -> None:
 async def test_execute_given_multiple_sets_on_same_day_will_aggregate_stats() -> None:
     """execute：同一天同一動作多組，應正確計算最大重量、總訓練量、平均重量。"""
     rows = [
-        _row(set_order=1, weight=100.0, reps=5),
-        _row(set_order=2, weight=80.0, reps=8),
-        _row(set_order=3, weight=60.0, reps=12),
+        _row(set_order=1, weight=Decimal("100.0"), reps=5),
+        _row(set_order=2, weight=Decimal("80.0"), reps=8),
+        _row(set_order=3, weight=Decimal("60.0"), reps=12),
     ]
     svc = _svc(rows)
     result = await svc.execute(user_id=1, params=_params())
@@ -117,8 +118,8 @@ async def test_execute_given_null_part_will_group_as_other() -> None:
 async def test_execute_given_multiple_dates_will_sort_daily_records() -> None:
     """execute：同一動作跨多天，daily_records 應按日期升冪排序。"""
     rows = [
-        _row(record_date=date(2026, 1, 20), set_order=1, weight=90.0, reps=5),
-        _row(record_date=date(2026, 1, 5), set_order=1, weight=70.0, reps=8),
+        _row(record_date=date(2026, 1, 20), set_order=1, weight=Decimal("90.0"), reps=5),
+        _row(record_date=date(2026, 1, 5), set_order=1, weight=Decimal("70.0"), reps=8),
     ]
     svc = _svc(rows)
     result = await svc.execute(user_id=1, params=_params())
@@ -134,9 +135,9 @@ async def test_execute_given_multiple_dates_will_sort_daily_records() -> None:
 async def test_execute_given_multiple_parts_and_exercises() -> None:
     """execute：多個部位、多個動作應正確分組，不互相干擾。"""
     rows = [
-        _row(exercise_id=1, exercise_name="深蹲", exercise_part="腿", weight=100.0, reps=5),
-        _row(exercise_id=2, exercise_name="臥推", exercise_part="胸", weight=80.0, reps=8),
-        _row(exercise_id=1, exercise_name="深蹲", exercise_part="腿", weight=90.0, reps=6, set_order=2),
+        _row(exercise_id=1, exercise_name="深蹲", exercise_part="腿", weight=Decimal("100.0"), reps=5),
+        _row(exercise_id=2, exercise_name="臥推", exercise_part="胸", weight=Decimal("80.0"), reps=8),
+        _row(exercise_id=1, exercise_name="深蹲", exercise_part="腿", weight=Decimal("90.0"), reps=6, set_order=2),
     ]
     svc = _svc(rows)
     result = await svc.execute(user_id=1, params=_params())

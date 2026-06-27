@@ -1,8 +1,7 @@
-from decimal import Decimal
-
 from pydantic import Field
 
 from app.shared.base_schema import AutoSchema
+from app.shared.numeric import ApiDecimal
 
 
 class CategoryBreakdownItem(AutoSchema):
@@ -12,7 +11,7 @@ class CategoryBreakdownItem(AutoSchema):
     category_name: str = Field(..., description="分類名稱")
     category_icon: str | None = Field(None, description="分類圖示")
     category_color: str | None = Field(None, description="分類顏色")
-    amount: Decimal = Field(..., description="該分類總金額")
+    amount: ApiDecimal = Field(..., description="該分類總金額")
     percentage: float = Field(..., description="佔比 (%)")
 
 
@@ -21,9 +20,9 @@ class MonthlyReport(AutoSchema):
 
     year: int = Field(..., description="年份")
     month: int = Field(..., description="月份 (1~12)")
-    total_income: Decimal = Field(..., description="當月收入總計")
-    total_expense: Decimal = Field(..., description="當月支出總計")
-    balance: Decimal = Field(..., description="當月結餘（收入 - 支出）")
+    total_income: ApiDecimal = Field(..., description="當月收入總計")
+    total_expense: ApiDecimal = Field(..., description="當月支出總計")
+    balance: ApiDecimal = Field(..., description="當月結餘（收入 - 支出）")
     income_breakdown: list[CategoryBreakdownItem] = Field(default=[], description="收入來源佔比（依分類）")
     expense_breakdown: list[CategoryBreakdownItem] = Field(default=[], description="支出佔比（依分類）")
 
@@ -33,9 +32,9 @@ class MonthTrendItem(AutoSchema):
 
     year: int = Field(..., description="年份")
     month: int = Field(..., description="月份")
-    income: Decimal = Field(..., description="該月收入")
-    expense: Decimal = Field(..., description="該月支出")
-    balance: Decimal = Field(..., description="該月結餘")
+    income: ApiDecimal = Field(..., description="該月收入")
+    expense: ApiDecimal = Field(..., description="該月支出")
+    balance: ApiDecimal = Field(..., description="該月結餘")
 
 
 class TrendReport(AutoSchema):

@@ -1,4 +1,4 @@
-from app.features.finance.schemas.options_schema import build_finance_options
+from app.features.finance.utils import build_finance_options
 from app.use_cases.options.schemas import AppOptionsRead
 
 

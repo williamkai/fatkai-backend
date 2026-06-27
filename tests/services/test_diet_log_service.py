@@ -2,6 +2,7 @@
 """DietLogService 單元測試（營養計算、Fork、CRUD；Repository／Session 為 mock）。"""
 
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock
@@ -110,9 +111,9 @@ def test_calculate_nutrients_given_serving_count_will_scale_macros() -> None:
     svc = _svc(mock_db)
     food = cast(FoodItem, SimpleNamespace(calories=100.0, protein=10.0, fat=5.0, carbohydrates=20.0, sodium=50.0))
     out = svc._calculate_nutrients(2.0, food)
-    assert out["logged_calories"] == 200.0
-    assert out["logged_protein"] == 20.0
-    assert out["logged_sodium"] == 100.0
+    assert out["logged_calories"] == Decimal("200.0")
+    assert out["logged_protein"] == Decimal("20.0")
+    assert out["logged_sodium"] == Decimal("100")
 
 
 @pytest.mark.unit
@@ -122,7 +123,7 @@ def test_calculate_nutrients_given_null_sodium_will_use_zero() -> None:
     svc = _svc(mock_db)
     food = cast(FoodItem, SimpleNamespace(calories=100.0, protein=10.0, fat=5.0, carbohydrates=20.0, sodium=None))
     out = svc._calculate_nutrients(2.0, food)
-    assert out["logged_sodium"] == 0.0
+    assert out["logged_sodium"] == Decimal("0")
 
 
 @pytest.mark.unit
@@ -224,6 +225,22 @@ async def test_fork_food_given_private_own_will_return_same_instance(mock_db: As
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_fork_food_given_private_other_user_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    """_fork_food：他人私人食物時拋 AccessDeniedError（IDOR 防護）。"""
+    others_private = _food_item(id=5, is_public=False, creator_id=99)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_id = AsyncMock(return_value=others_private)
+    svc = _svc(mock_db, food_item_repo=food_repo)
+
+    with pytest.raises(AccessDeniedError, match="您無權使用此私人食物"):
+        await svc._fork_food(food_id=5, user_id=1)
+
+    food_repo.get_forked_item.assert_not_awaited()
+    food_repo.create.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_fork_food_given_existing_fork_will_return_fork(mock_db: AsyncMock) -> None:
     """_fork_food：已 Fork 過則回傳既有私有複本，不重複建立。"""
     public_src = _food_item(id=10, is_public=True, creator_id=999)
@@ -285,7 +302,7 @@ async def test_create_log_will_fork_prepare_commit_and_return_read(mock_db: Asyn
     diet_repo.create = AsyncMock(return_value=created_log)
 
     svc = _svc(mock_db, diet_log_repo=diet_repo, food_item_repo=food_repo)
-    body = DietLogCreate(food_item_id=10, serving_count=1.0, meal_type=MealType.LUNCH, record_at=None)
+    body = DietLogCreate(food_item_id=10, serving_count=Decimal("1.0"), meal_type=MealType.LUNCH, record_at=None)
     out = await svc.create_log(1, body)
 
     mock_db.commit.assert_awaited_once()
@@ -307,8 +324,8 @@ async def test_create_logs_batch_will_commit_once(mock_db: AsyncMock) -> None:
 
     svc = _svc(mock_db, diet_log_repo=diet_repo, food_item_repo=food_repo)
     items = [
-        DietLogCreate(food_item_id=10, serving_count=1.0, meal_type=MealType.BREAKFAST, record_at=None),
-        DietLogCreate(food_item_id=10, serving_count=2.0, meal_type=MealType.DINNER, record_at=None),
+        DietLogCreate(food_item_id=10, serving_count=Decimal("1.0"), meal_type=MealType.BREAKFAST, record_at=None),
+        DietLogCreate(food_item_id=10, serving_count=Decimal("2.0"), meal_type=MealType.DINNER, record_at=None),
     ]
     out = await svc.create_logs_batch(1, items)
 

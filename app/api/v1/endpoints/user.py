@@ -19,7 +19,14 @@ from app.features.user.schemas.user_schema import (
 from app.shared.base_schema import ResponseSchema
 from app.shared.constants import ModuleCode
 
+# ─────────────────────────────────────────────────────────────────────────────
+# User Router
+# 混雜 Public 與需登入；掛載於 /v1/users
+# ─────────────────────────────────────────────────────────────────────────────
+
 router: APIRouter = APIRouter()
+
+# Public；Turnstile 驗證後建立帳號並發驗證信
 
 
 @router.post(
@@ -36,15 +43,14 @@ async def register(
     service: EmailVerificationServiceDep,
     _: RegisterRateLimitDep,
 ) -> ResponseSchema[dict[str, str]]:
-    # Public Endpoint, no auth required
     await turnstile.verify(token=user_in.turnstile_token, remote_ip=get_client_ip(request))
     new_user: dict[str, str] = await service.register_user_with_email_verification(user_in)
     return ResponseSchema[dict[str, str]](data=new_user)
 
 
-# =========================
-#  個人資料管理
-# =========================
+# --- 個人資料 ---
+
+
 @router.get(
     "/me",
     response_model=ResponseSchema[UserRead],
@@ -71,9 +77,9 @@ async def update_me(
     return ResponseSchema[UserRead](data=result)
 
 
-# =========================
-#  模組廣場 (Self-Service)
-# =========================
+# --- 模組申請 ---
+
+
 @router.get(
     "/modules",
     response_model=ResponseSchema[list[AvailableModuleRead]],

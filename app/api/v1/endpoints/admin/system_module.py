@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import AdminServiceDep
-from app.api.v1.docs import admin_doc
+from app.api.v1.docs.admin import system_module as admin_doc
 from app.features.user.schemas.admin_schema import (
     ModuleAccessInput,
     ModuleAccessSearchParams,
@@ -15,9 +15,6 @@ from app.shared.base_schema import PageResponseSchema, ResponseSchema
 router = APIRouter()
 
 
-# ---------------------------------------------------------
-# 系統模組管理 (System Modules)
-# ---------------------------------------------------------
 @router.get(
     "",
     response_model=ResponseSchema[list[SystemModuleRead]],
@@ -68,9 +65,6 @@ async def delete_module(module_id: int, service: AdminServiceDep) -> ResponseSch
     return ResponseSchema[bool](data=result)
 
 
-# ---------------------------------------------------------
-# 使用者授權管理 (User Access)
-# ---------------------------------------------------------
 @router.get(
     "/users/{user_id}/modules",
     response_model=ResponseSchema[list[UserModuleAccessRead]],

@@ -4,6 +4,7 @@ from sqlalchemy import Select, and_, asc, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.fitness.models import Exercise, WorkoutSet
+from app.features.fitness.repositories._loaders import exercise_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import SearchScope
 from app.shared.types import PaginationResult
@@ -13,32 +14,15 @@ class ExerciseRepository(BaseRepository[Exercise]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=Exercise, db=db)
 
-    def _get_forked_parent_ids(self, user_id: int) -> Select:
-        """取得「我已經 Fork 過」的來源動作 ID 列表"""
-        return select(self.model.parent_id).where(
-            self.model.creator_id == user_id, self.model.parent_id.is_not(None), self.model.deleted_at.is_(None)
+    async def get_by_id(self, record_id: int) -> Exercise | None:
+        """覆寫：ExerciseRead 僅用 scalar 欄位，不預載 relationship。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.id == record_id, self.model.deleted_at.is_(None))
+            .options(*exercise_scalar_opts())
         )
-
-    def _filter_smart_scope(self, stmt: Select, user_id: int) -> Select:
-        """Smart Scope: 我的私人 + (公開 - 我Fork過的)"""
-        forked_subquery = self._get_forked_parent_ids(user_id)
-
-        my_private = and_(self.model.creator_id == user_id, self.model.is_public.is_(False))
-        valid_public = and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
-        return stmt.where(or_(my_private, valid_public))
-
-    def _filter_mine_scope(self, stmt: Select, user_id: int) -> Select:
-        """Mine Scope: 僅限我的，但若公開版被我Fork，隱藏公開版"""
-        forked_subquery = self._get_forked_parent_ids(user_id)
-        base_condition = self.model.creator_id == user_id
-        smart_filter = or_(
-            self.model.is_public.is_(False), and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
-        )
-        return stmt.where(and_(base_condition, smart_filter))
-
-    def _filter_all_scope(self, stmt: Select, user_id: int) -> Select:
-        """All Scope: 全部公開 + 全部我的"""
-        return stmt.where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
 
     async def search_exercises(  # noqa: PLR0913
         self,
@@ -80,6 +64,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
 
         if sort_by != "updated_at":
             stmt = stmt.order_by(desc(self.model.updated_at))
+        stmt = stmt.options(*exercise_scalar_opts())
         return await self._paginate(stmt, page, per_page)
 
     async def is_exercise_exists(self, name: str, part: str | None, user_id: int) -> bool:
@@ -93,10 +78,14 @@ class ExerciseRepository(BaseRepository[Exercise]):
         return result.scalars().first() is not None
 
     async def get_forked_item(self, user_id: int, original_exercise_id: int) -> Exercise | None:
-        stmt = select(self.model).where(
-            self.model.creator_id == user_id,
-            self.model.parent_id == original_exercise_id,
-            self.model.deleted_at.is_(None),
+        stmt = (
+            select(self.model)
+            .where(
+                self.model.creator_id == user_id,
+                self.model.parent_id == original_exercise_id,
+                self.model.deleted_at.is_(None),
+            )
+            .options(*exercise_scalar_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -115,9 +104,13 @@ class ExerciseRepository(BaseRepository[Exercise]):
         [特殊查詢] 找尋是否已分支過（包含已軟刪除的紀錄）
         用途：避免重複分支，若發現已刪除的舊分支，應將其復活。
         """
-        stmt = select(self.model).where(
-            self.model.creator_id == user_id,
-            self.model.parent_id == original_exercise_id,
+        stmt = (
+            select(self.model)
+            .where(
+                self.model.creator_id == user_id,
+                self.model.parent_id == original_exercise_id,
+            )
+            .options(*exercise_scalar_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -127,6 +120,34 @@ class ExerciseRepository(BaseRepository[Exercise]):
         [救援用] 取得動作資料 (無視軟刪除狀態)
         用途：當使用者嘗試使用一個「已刪除」的私人動作時，我們需要先撈出來才能復活它。
         """
-        stmt = select(self.model).where(self.model.id == record_id)
+        stmt = select(self.model).where(self.model.id == record_id).options(*exercise_scalar_opts())
         result = await self.db.execute(stmt)
         return result.scalars().first()
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    def _get_forked_parent_ids(self, user_id: int) -> Select:
+        """取得「我已經 Fork 過」的來源動作 ID 列表"""
+        return select(self.model.parent_id).where(
+            self.model.creator_id == user_id, self.model.parent_id.is_not(None), self.model.deleted_at.is_(None)
+        )
+
+    def _filter_smart_scope(self, stmt: Select, user_id: int) -> Select:
+        """Smart Scope: 我的私人 + (公開 - 我Fork過的)"""
+        forked_subquery = self._get_forked_parent_ids(user_id)
+
+        my_private = and_(self.model.creator_id == user_id, self.model.is_public.is_(False))
+        valid_public = and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
+        return stmt.where(or_(my_private, valid_public))
+
+    def _filter_mine_scope(self, stmt: Select, user_id: int) -> Select:
+        """Mine Scope: 僅限我的，但若公開版被我Fork，隱藏公開版"""
+        forked_subquery = self._get_forked_parent_ids(user_id)
+        base_condition = self.model.creator_id == user_id
+        smart_filter = or_(
+            self.model.is_public.is_(False), and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
+        )
+        return stmt.where(and_(base_condition, smart_filter))
+
+    def _filter_all_scope(self, stmt: Select, user_id: int) -> Select:
+        """All Scope: 全部公開 + 全部我的"""
+        return stmt.where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))

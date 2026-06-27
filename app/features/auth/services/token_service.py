@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -7,6 +7,7 @@ import jwt
 from app.core.config import settings
 from app.core.exceptions import AuthenticationError, TokenExpiredError
 from app.shared.constants import TokenType
+from app.utils.date_utils import now_utc
 
 # 定義 Token 類型
 
@@ -47,7 +48,7 @@ class TokenService:
             delta = timedelta(days=settings.JWT.refresh_token_expire_days)
 
         to_encode: dict[str, Any] = {
-            "exp": datetime.now(UTC) + delta,
+            "exp": now_utc() + delta,
             "sub": str(subject),
             "uid": uid,
             "type": token_type.value,

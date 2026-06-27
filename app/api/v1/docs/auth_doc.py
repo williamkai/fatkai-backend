@@ -74,6 +74,28 @@ REFRESH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         },
     ),
 )
+
+# ==========================================
+# 3.5 Logout (登出)
+# ==========================================
+LOGOUT_SUMMARY = "[公開] 使用者登出"
+LOGOUT_DESC = """
+## 功能說明
+清除前端的 httpOnly Cookie，並將 access / refresh token 的 JTI 加入 Redis 黑名單使其立即失效。
+
+**不需要有效 token**：過期或無效的 token 仍會 best-effort 嘗試加入黑名單（解碼失敗則略過）。
+
+## 憑證來源
+- **Web**：從 Cookie 讀取 `access_token` / `refresh_token`；登出後清除 Cookie
+- **Android**：可從 `Authorization: Bearer` 讀取 access token；`refresh_token` 建議放在 body（見 `LogoutInput`）
+"""
+
+# AuthService.logout 為 best-effort，handler 恆回 200
+LOGOUT_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    VALIDATION_ERROR_422,
+)
+
 # ==========================================
 # 4. Verify Email (驗證信箱)
 # ==========================================

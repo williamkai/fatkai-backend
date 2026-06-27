@@ -1,31 +1,56 @@
-"""預算期間起訖日計算工具。
-
-FinanceBudgetService._build_summary 依此算出「本期」後，再對 expense 交易加總。
-與 Dashboard 的日曆月統計無關。billing_start_day 在 yearly 模式下代表起算月份（1~12）。
-"""
+"""Finance feature 純 helper（無 DB、無 session）。"""
 
 from calendar import monthrange
 from datetime import date, timedelta
 
-from app.shared.constants import FinanceBudgetPeriodType
+from app.features.finance.schemas.options_schema import FinanceOptionsRead
+from app.shared.constants import (
+    FinanceAccountNature,
+    FinanceAccountType,
+    FinanceBudgetPeriodType,
+    FinanceCategoryType,
+    FinanceGoalStatus,
+    FinanceTransactionType,
+)
+from app.utils.date_utils import today_tpe
+
+# --- 靜態選項組裝 ---
+
+
+def build_finance_options() -> FinanceOptionsRead:
+    """從常數組裝記帳選項列表（無 DB）。"""
+    return FinanceOptionsRead(
+        account_types=[t.value for t in FinanceAccountType],
+        account_natures=[n.value for n in FinanceAccountNature],
+        category_types=[t.value for t in FinanceCategoryType],
+        transaction_types=[t.value for t in FinanceTransactionType],
+        budget_period_types=[t.value for t in FinanceBudgetPeriodType],
+        goal_statuses=[s.value for s in FinanceGoalStatus],
+    )
+
+
+# --- 預算期間起訖日 ---
 
 
 def get_current_period(period_type: str, billing_start_day: int, today: date | None = None) -> tuple[date, date]:
     """
     依據 period_type 與 billing_start_day 計算「目前這期」的起訖日。
 
+    FinanceBudgetService._build_summary 依此算出「本期」後，再對 expense 交易加總。
+    與 Dashboard 的日曆月統計無關。billing_start_day 在 yearly 模式下代表起算月份（1~12）。
+
     Args:
         period_type: FinanceBudgetPeriodType 值 ("monthly" / "yearly")
         billing_start_day:
             - monthly: 1~31，每月起算日
             - yearly:  1~12，起算月份
-        today: 基準日期（預設使用 date.today()）
+        today: 基準日期（預設使用台北曆日 today_tpe()）
 
     Returns:
         (period_start, period_end) 含頭含尾的 date tuple
     """
     if today is None:
-        today = date.today()
+        today = today_tpe()
 
     if period_type == FinanceBudgetPeriodType.MONTHLY:
         return _monthly_period(billing_start_day, today)

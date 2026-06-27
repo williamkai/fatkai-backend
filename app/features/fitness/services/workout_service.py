@@ -1,7 +1,7 @@
 from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import AccessDeniedError, NotFoundError
 from app.features.fitness.models import Exercise
 from app.features.fitness.repositories import ExerciseRepository, WorkoutSessionRepository, WorkoutSetRepository
 from app.features.fitness.schemas.workout_schema import (
@@ -11,6 +11,7 @@ from app.features.fitness.schemas.workout_schema import (
     WorkoutSessionUpdate,
 )
 from app.shared.base_schema import PageData
+from app.shared.numeric import decimal_round, to_decimal
 
 
 class WorkoutService:
@@ -39,6 +40,7 @@ class WorkoutService:
             set_data["session_id"] = new_session.id
             set_data["exercise_id"] = forked_exercise.id
             set_data["set_order"] = index
+            self._normalize_set_data(set_data)
 
             await self.workout_set_repo.create(set_data)
         await self.session.commit()
@@ -98,6 +100,7 @@ class WorkoutService:
                 set_data["session_id"] = session_id
                 set_data["exercise_id"] = forked_exercise.id
                 set_data["set_order"] = index
+                self._normalize_set_data(set_data)
                 await self.workout_set_repo.create(set_data)
         await self.session.commit()
 
@@ -114,6 +117,13 @@ class WorkoutService:
         await self.session.commit()
         return True
 
+    def _normalize_set_data(self, set_data: dict) -> None:
+        """寫入前正規化重量與 RPE 小數位（對齊 workout_sets Numeric）。"""
+        if "weight" in set_data:
+            set_data["weight"] = decimal_round(to_decimal(set_data["weight"]), 2)
+        if set_data.get("rpe") is not None:
+            set_data["rpe"] = decimal_round(to_decimal(set_data["rpe"]), 1)
+
     async def _fork_exercise(self, exercise_id: int, user_id: int) -> Exercise:
         """
         [業務邏輯] 準備將動作加入訓練紀錄前的處理 (Fork 機制)
@@ -127,6 +137,10 @@ class WorkoutService:
         # 2. 邏輯判斷：如果這已經是「我的」且是「私有的」，直接回傳
         if not original_exercise.is_public and original_exercise.creator_id == user_id:
             return original_exercise
+
+        # 3. 私有動作但不是我的 → 拒絕存取（IDOR 防護）
+        if not original_exercise.is_public and original_exercise.creator_id != user_id:
+            raise AccessDeniedError(message="您無權使用此私人動作")
 
         # 3. 邏輯判斷：檢查是否已經 Fork 過這個原始動作 (只抓存活狀態)
         existing_fork = await self.exercise_repo.get_forked_item(user_id, original_exercise.id)

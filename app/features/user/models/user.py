@@ -40,18 +40,16 @@ class User(Base, TimestampMixin):
         comment="所屬角色ID",
     )
 
-    role: Mapped[UserRole] = relationship("UserRole", lazy="joined")
-    profile: Mapped[UserProfile] = relationship(
-        "UserProfile", back_populates="user", uselist=False, cascade="all, delete-orphan", lazy="joined"
-    )
+    role: Mapped[UserRole] = relationship(lazy="raise")
+    profile: Mapped[UserProfile] = relationship(back_populates="user", cascade="all, delete-orphan", lazy="raise")
     module_access: Mapped[list[UserModuleAccess]] = relationship(
-        "UserModuleAccess", back_populates="user", cascade="all, delete-orphan", lazy="selectin"
+        back_populates="user", cascade="all, delete-orphan", lazy="raise"
     )
     metric_logs: Mapped[list[BodyMetricLog]] = relationship(
-        "BodyMetricLog", back_populates="user", cascade="all, delete-orphan", lazy="selectin"
+        back_populates="user", cascade="all, delete-orphan", lazy="raise"
     )
     social_accounts: Mapped[list[UserSocialAccount]] = relationship(
-        "UserSocialAccount", back_populates="user", cascade="all, delete-orphan", lazy="selectin"
+        back_populates="user", cascade="all, delete-orphan", lazy="raise"
     )
 
     @property

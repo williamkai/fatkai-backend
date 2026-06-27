@@ -1,24 +1,13 @@
-"""記帳（Finance）API 路由彙整。
-
-掛載於 /v1/finance（見 api/v1/api.py）。所有子路由需登入且開通 ModuleCode.FINANCE。
-
-子路由對照：
-  /accounts      → FinanceAccountService（帳戶與信用卡設定）
-  /categories    → FinanceCategoryService（系統預設 + 自訂收支分類）
-  /transactions  → FinanceTransactionService（流水；維護帳戶餘額與目標進度）
-  /budgets       → FinanceBudgetService（預算模板與本期摘要）
-  /goals         → FinanceGoalService（財務目標 CRUD）
-  /dashboard     → GetFinanceDashboardUseCase（首頁聚合）
-  /reports       → GetFinanceReportUseCase（月報、趨勢）
-
-詳見專案根 docs/finance-module.md。
-"""
-
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import require_module
 from app.api.v1.endpoints.finance import accounts, budgets, categories, dashboard, goals, reports, transactions
 from app.shared.constants import ModuleCode
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Finance Router 組裝
+# 需登入且開通 FINANCE；子路由 accounts/categories/transactions/budgets/goals/dashboard/reports
+# ─────────────────────────────────────────────────────────────────────────────
 
 finance_router = APIRouter(dependencies=[Depends(require_module(ModuleCode.FINANCE))])
 
@@ -29,3 +18,8 @@ finance_router.include_router(budgets.router, prefix="/budgets", tags=["Finance 
 finance_router.include_router(goals.router, prefix="/goals", tags=["Finance - Goals"])
 finance_router.include_router(dashboard.router, prefix="/dashboard", tags=["Finance - Dashboard"])
 finance_router.include_router(reports.router, prefix="/reports", tags=["Finance - Reports"])
+
+
+def register_routes(api_router: APIRouter) -> None:
+    """掛載記帳模組路由。"""
+    api_router.include_router(finance_router, prefix="/finance")

@@ -1,14 +1,8 @@
-"""收支分類 API：/v1/finance/categories。
-
-薄封裝 FinanceCategoryService。列表含 bootstrap 建立的系統分類；
-POST/PATCH/DELETE 僅限使用者自訂分類（is_system=false）。
-"""
-
 from fastapi import APIRouter, Query
 
 from app.api.dependencies import CurrentUser
 from app.api.dependencies.providers.services import FinanceCategoryServiceDep
-from app.api.v1.docs import finance_doc
+from app.api.v1.docs.finance import categories as finance_doc
 from app.features.finance.schemas.category_schema import CategoryCreate, CategoryRead, CategoryUpdate
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
@@ -54,8 +48,8 @@ async def create_category(
 @router.get(
     "/{category_id}",
     response_model=ResponseSchema[CategoryRead],
-    summary="取得單一分類",
-    description="透過 `category_id` 取得分類詳細資訊（含子分類列表）。",
+    summary=finance_doc.CATEGORY_GET_SUMMARY,
+    description=finance_doc.CATEGORY_GET_DESC,
     responses=finance_doc.CATEGORY_ITEM_RESPONSES,
 )
 async def get_category(

@@ -1,5 +1,3 @@
-from datetime import UTC, datetime
-
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +12,7 @@ from app.features.fitness.schemas.exercise_schema import (
 )
 from app.shared.base_schema import PageData
 from app.shared.security import TokenUser
+from app.utils.date_utils import now_utc
 
 
 class ExerciseService:
@@ -24,17 +23,6 @@ class ExerciseService:
     ) -> None:
         self.session = session
         self.exercise_repo = exercise_repo
-
-    async def _get_authorized_exercises(self, exercise_id: int, current_user: TokenUser) -> Exercise:
-        """[內部共用] 取得動作 ORM 實例並驗證權限"""
-        exercise = await self.exercise_repo.get_by_id(record_id=exercise_id)
-        if not exercise:
-            raise NotFoundError(message="找不到該動作項目")
-
-        if not exercise.is_public and exercise.creator_id != current_user.user_id and not current_user.is_admin:
-            raise AccessDeniedError(message="您無權查看或修改此私人動作")
-
-        return exercise
 
     async def search_exercises(self, user_id: int, params: ExerciseSearchParams) -> PageData[ExerciseRead]:
         page_exercise_data = await self.exercise_repo.search_exercises(
@@ -112,7 +100,7 @@ class ExerciseService:
         has_deps = await self.exercise_repo.has_dependencies(exercise_id)
 
         if has_deps:
-            await self.exercise_repo.update(exercise_id, {"deleted_at": datetime.now(UTC)})
+            await self.exercise_repo.update(exercise_id, {"deleted_at": now_utc()})
         else:
             try:
                 await self.exercise_repo.delete(exercise_id)
@@ -121,9 +109,21 @@ class ExerciseService:
                 # FK violation → 退回 soft-delete，避免 500
                 if isinstance(db_err.__cause__, IntegrityError):
                     await self.session.rollback()
-                    await self.exercise_repo.update(exercise_id, {"deleted_at": datetime.now(UTC)})
+                    await self.exercise_repo.update(exercise_id, {"deleted_at": now_utc()})
                 else:
                     raise
 
         await self.session.commit()
         return True
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _get_authorized_exercises(self, exercise_id: int, current_user: TokenUser) -> Exercise:
+        """[內部共用] 取得動作 ORM 實例並驗證權限"""
+        exercise = await self.exercise_repo.get_by_id(record_id=exercise_id)
+        if not exercise:
+            raise NotFoundError(message="找不到該動作項目")
+
+        if not exercise.is_public and exercise.creator_id != current_user.user_id and not current_user.is_admin:
+            raise AccessDeniedError(message="您無權查看或修改此私人動作")
+
+        return exercise

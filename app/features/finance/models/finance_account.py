@@ -5,6 +5,8 @@ account_nature 用於 Dashboard 淨資產（asset 加、liability 減）。
 credit_card_settings 為 1:1 選用子表。
 """
 
+from __future__ import annotations
+
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -15,7 +17,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
-    UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -30,7 +32,13 @@ if TYPE_CHECKING:
 class FinanceAccount(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "finance_accounts"
     __table_args__ = (
-        UniqueConstraint("user_id", "name", name="uq_finance_account_user_name"),
+        Index(
+            "uq_finance_account_user_name_active",
+            "user_id",
+            "name",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
         Index("ix_finance_account_user_type", "user_id", "account_type"),
         Index("ix_finance_account_user_deleted", "user_id", "deleted_at"),
         {"comment": "記帳帳戶表"},
@@ -81,24 +89,20 @@ class FinanceAccount(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
 
     note: Mapped[str | None] = mapped_column(Text, nullable=True, comment="備註")
 
-    user: Mapped[User] = relationship("User", lazy="joined")
+    user: Mapped[User] = relationship(lazy="raise")
     credit_card_settings: Mapped[FinanceCreditCardSettings | None] = relationship(
-        "FinanceCreditCardSettings",
         back_populates="account",
         cascade="all, delete-orphan",
         foreign_keys="FinanceCreditCardSettings.account_id",
-        uselist=False,
-        lazy="joined",
+        lazy="raise",
     )
     transactions: Mapped[list[FinanceTransaction]] = relationship(
-        "FinanceTransaction",
         back_populates="account",
         foreign_keys="FinanceTransaction.account_id",
-        lazy="selectin",
+        lazy="raise",
     )
     transfer_transactions: Mapped[list[FinanceTransaction]] = relationship(
-        "FinanceTransaction",
         back_populates="transfer_account",
         foreign_keys="FinanceTransaction.transfer_account_id",
-        lazy="selectin",
+        lazy="raise",
     )

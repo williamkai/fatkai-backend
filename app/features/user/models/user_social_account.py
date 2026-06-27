@@ -26,4 +26,4 @@ class UserSocialAccount(Base, TimestampMixin):
     email: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="第三方回傳的信箱(備查)")
 
     # 關聯回 User 主表
-    user: Mapped[User] = relationship("User", back_populates="social_accounts")
+    user: Mapped[User] = relationship(back_populates="social_accounts", lazy="raise")

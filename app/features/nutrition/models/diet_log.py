@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, SyncUUIDMixin, TimestampMixin
@@ -41,15 +42,27 @@ class DietLog(Base, TimestampMixin, SyncUUIDMixin):
         comment=f"餐別 ({'/'.join(m.value for m in MealType)})",
     )
     record_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, comment="飲食時間點")
-    serving_count: Mapped[float] = mapped_column(Float, default=1.0, nullable=False, comment="攝取份數")
+    serving_count: Mapped[Decimal] = mapped_column(
+        Numeric(8, 3), default=Decimal("1.000"), server_default="1.000", nullable=False, comment="攝取份數"
+    )
     snapshot_food_name: Mapped[str] = mapped_column(String(100), nullable=False, comment="快照:食物名稱")
     snapshot_brand: Mapped[str | None] = mapped_column(String(50), nullable=True, comment="快照:品牌")
     snapshot_unit: Mapped[str | None] = mapped_column(String(20), nullable=True, comment="快照:單位")
-    logged_calories: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="總熱量 (kcal)")
-    logged_protein: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="總蛋白質 (g)")
-    logged_fat: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="總脂肪 (g)")
-    logged_carbs: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="總碳水 (g)")
-    logged_sodium: Mapped[float] = mapped_column(Float, default=0.0, nullable=False, comment="總鈉 (mg)")
+    logged_calories: Mapped[Decimal] = mapped_column(
+        Numeric(10, 1), default=Decimal("0.0"), server_default="0.0", nullable=False, comment="總熱量 (kcal)"
+    )
+    logged_protein: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), default=Decimal("0.00"), server_default="0.00", nullable=False, comment="總蛋白質 (g)"
+    )
+    logged_fat: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), default=Decimal("0.00"), server_default="0.00", nullable=False, comment="總脂肪 (g)"
+    )
+    logged_carbs: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), default=Decimal("0.00"), server_default="0.00", nullable=False, comment="總碳水 (g)"
+    )
+    logged_sodium: Mapped[Decimal] = mapped_column(
+        Numeric(10, 0), default=Decimal("0"), server_default="0", nullable=False, comment="總鈉 (mg)"
+    )
 
-    user: Mapped[User] = relationship("User", lazy="joined")
-    food_item: Mapped[FoodItem | None] = relationship("FoodItem", lazy="joined")
+    user: Mapped[User] = relationship(lazy="raise")
+    food_item: Mapped[FoodItem | None] = relationship(lazy="raise")

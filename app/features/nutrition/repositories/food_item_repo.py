@@ -2,6 +2,7 @@ from typing import Literal
 
 from sqlalchemy import Select, and_, asc, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import noload
 
 from app.features.nutrition.models import FoodItem
 from app.shared.base_repository import BaseRepository
@@ -13,6 +14,78 @@ class FoodItemRepository(BaseRepository[FoodItem]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=FoodItem, db=db)
 
+    async def get_by_id(self, record_id: int) -> FoodItem | None:
+        """覆寫：FoodRead 僅用 scalar 欄位，不預載任何 relationship。"""
+        stmt = select(self.model).where(self.model.id == record_id).options(*self._scalar_opts())
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def search_foods(  # noqa: PLR0913
+        self,
+        user_id: int,
+        keyword: str | None = None,
+        scope: SearchScope = SearchScope.ALL,
+        page: int = 1,
+        per_page: int = 20,
+        sort_by: str = "updated_at",
+        order: Literal["asc", "desc"] = "desc",
+    ) -> PaginationResult[FoodItem]:
+
+        stmt = select(self.model)
+
+        if scope == SearchScope.MINE:
+            stmt = self._filter_mine_scope(stmt, user_id)
+        elif scope == SearchScope.SMART:
+            stmt = self._filter_smart_scope(stmt, user_id)
+        else:
+            stmt = self._filter_all_scope(stmt, user_id)
+
+        if keyword:
+            pattern = f"%{keyword}%"
+            stmt = stmt.where(or_(self.model.name.ilike(pattern), self.model.brand.ilike(pattern)))
+
+        sort_column = getattr(self.model, sort_by, self.model.updated_at)
+        sort_func = desc if order == "desc" else asc
+        stmt = stmt.order_by(
+            desc(self.model.creator_id == user_id),
+            sort_func(sort_column),
+        )
+
+        if sort_by != "updated_at":
+            stmt = stmt.order_by(desc(self.model.updated_at))
+
+        stmt = stmt.options(*self._scalar_opts())
+        return await self._paginate(stmt, page=page, per_page=per_page)
+
+    async def is_food_exists(self, name: str, brand: str | None, user_id: int) -> bool:
+        """檢查名稱與品牌是否重複"""
+        stmt = select(self.model.id).where(self.model.name == name, self.model.creator_id == user_id)
+
+        stmt = stmt.where(self.model.brand == brand) if brand else stmt.where(self.model.brand.is_(None))
+
+        result = await self.db.execute(stmt)
+        return result.scalars().first() is not None
+
+    async def get_forked_item(self, user_id: int, original_food_id: int) -> FoodItem | None:
+        """
+        查詢是否已經 Fork 過該食物
+
+        注意：根據你的業務邏輯，如果使用者改了 Fork 後食物的名字，
+        這個查詢依然會因為 original_food_id 找到它，避免重複 Fork。
+        這是正確的 Snapshot 行為。
+
+        Note: FoodItem 目前無 SoftDeleteMixin，若未來新增軟刪除需補上
+        `self.model.deleted_at.is_(None)` 過濾條件（參考 ExerciseRepository.get_forked_item）。
+        """
+        stmt = (
+            select(self.model)
+            .where(self.model.creator_id == user_id, self.model.parent_id == original_food_id)
+            .options(*self._scalar_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
     def _get_forked_parent_ids(self, user_id: int) -> Select:
         """
         取得「我已經 Fork 過」的來源食物 ID 列表 (Subquery)
@@ -53,62 +126,13 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         """
         return stmt.where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))
 
-    async def search_foods(  # noqa: PLR0913
-        self,
-        user_id: int,
-        keyword: str | None = None,
-        scope: SearchScope = SearchScope.ALL,
-        page: int = 1,
-        per_page: int = 20,
-        sort_by: str = "updated_at",
-        order: Literal["asc", "desc"] = "desc",
-    ) -> PaginationResult[FoodItem]:
-
-        stmt = select(self.model)
-
-        if scope == SearchScope.MINE:
-            stmt = self._filter_mine_scope(stmt, user_id)
-        elif scope == SearchScope.SMART:
-            stmt = self._filter_smart_scope(stmt, user_id)
-        else:
-            stmt = self._filter_all_scope(stmt, user_id)
-
-        if keyword:
-            pattern = f"%{keyword}%"
-            stmt = stmt.where(or_(self.model.name.ilike(pattern), self.model.brand.ilike(pattern)))
-
-        sort_column = getattr(self.model, sort_by, self.model.updated_at)
-        sort_func = desc if order == "desc" else asc
-        stmt = stmt.order_by(
-            desc(self.model.creator_id == user_id),
-            sort_func(sort_column),
+    @staticmethod
+    def _scalar_opts() -> tuple:
+        """FoodRead 僅用 scalar 欄位，不預載 creator / images 等 relationship。"""
+        return (
+            noload(FoodItem.creator),
+            noload(FoodItem.last_editor),
+            noload(FoodItem.parent),
+            noload(FoodItem.derived_items),
+            noload(FoodItem.images),
         )
-
-        if sort_by != "updated_at":
-            stmt = stmt.order_by(desc(self.model.updated_at))
-
-        return await self._paginate(stmt, page=page, per_page=per_page)
-
-    async def is_food_exists(self, name: str, brand: str | None, user_id: int) -> bool:
-        """檢查名稱與品牌是否重複"""
-        stmt = select(self.model.id).where(self.model.name == name, self.model.creator_id == user_id)
-
-        stmt = stmt.where(self.model.brand == brand) if brand else stmt.where(self.model.brand.is_(None))
-
-        result = await self.db.execute(stmt)
-        return result.scalars().first() is not None
-
-    async def get_forked_item(self, user_id: int, original_food_id: int) -> FoodItem | None:
-        """
-        查詢是否已經 Fork 過該食物
-
-        注意：根據你的業務邏輯，如果使用者改了 Fork 後食物的名字，
-        這個查詢依然會因為 original_food_id 找到它，避免重複 Fork。
-        這是正確的 Snapshot 行為。
-
-        Note: FoodItem 目前無 SoftDeleteMixin，若未來新增軟刪除需補上
-        `self.model.deleted_at.is_(None)` 過濾條件（參考 ExerciseRepository.get_forked_item）。
-        """
-        stmt = select(self.model).where(self.model.creator_id == user_id, self.model.parent_id == original_food_id)
-        result = await self.db.execute(stmt)
-        return result.scalars().first()

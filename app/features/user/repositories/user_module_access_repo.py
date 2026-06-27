@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager, joinedload
 
 from app.features.user.models import SystemModule, User, UserModuleAccess
+from app.features.user.repositories._loaders import user_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import ModuleAccessStatus
 from app.shared.types import PaginationResult
@@ -16,15 +17,13 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
 
     async def get_records_by_user_id(self, user_id: int) -> Sequence[UserModuleAccess]:
         stmt = select(self.model).where(self.model.user_id == user_id)
-        # API 序列化需要 username/email，確保 user 關聯已 eager load
-        stmt = stmt.options(joinedload(UserModuleAccess.user), joinedload(UserModuleAccess.module))
+        stmt = stmt.options(*self._for_read_opts())
         result = await self.db.execute(stmt)
         return result.scalars().all()
 
     async def get_record(self, user_id: int, module_id: int) -> UserModuleAccess | None:
         stmt = select(self.model).where(self.model.user_id == user_id, self.model.module_id == module_id)
-        # 回傳給 API 序列化時需要 username/email；避免懶載入 user 關聯導致 MissingGreenlet
-        stmt = stmt.options(joinedload(UserModuleAccess.user))
+        stmt = stmt.options(*self._for_read_opts())
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -55,13 +54,20 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
 
         if keyword:
             stmt = stmt.join(UserModuleAccess.user)
-            stmt = stmt.options(contains_eager(UserModuleAccess.user))
+            stmt = stmt.options(contains_eager(UserModuleAccess.user).options(*user_scalar_opts()))
             stmt = stmt.where(User.email.ilike(f"%{keyword}%") | User.username.ilike(f"%{keyword}%"))
         else:
-            stmt = stmt.options(joinedload(UserModuleAccess.user))
+            stmt = stmt.options(joinedload(UserModuleAccess.user).options(*user_scalar_opts()))
 
         stmt = stmt.order_by(
             desc(self.model.status == ModuleAccessStatus.PENDING),
             desc(self.model.updated_at),
         )
         return await self._paginate(stmt, page, per_page)
+
+    @staticmethod
+    def _for_read_opts() -> tuple:
+        return (
+            joinedload(UserModuleAccess.user).options(*user_scalar_opts()),
+            joinedload(UserModuleAccess.module),
+        )

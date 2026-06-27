@@ -24,11 +24,6 @@ _CONTENT_TYPE_EXT: dict[str, str] = {
 }
 
 
-def _ensure_upload_dir() -> None:
-    """確保上傳目錄存在（lazy 建立，避免 import 副作用）"""
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
-
 class FileService:
     def __init__(self, session: AsyncSession, file_resource_repo: FileResourceRepository) -> None:
         self.session = session
@@ -36,7 +31,7 @@ class FileService:
 
     async def upload_file(self, user_id: int, file: UploadFile, resource_type: ResourceType) -> FileUploadResponse:
         """處理檔案上傳並寫入資料庫"""
-        _ensure_upload_dir()
+        self._ensure_upload_dir()
 
         if file.content_type not in ALLOWED_IMAGE_TYPES:
             allowed = ", ".join(sorted(ALLOWED_IMAGE_TYPES))
@@ -53,12 +48,7 @@ class FileService:
         ext = _CONTENT_TYPE_EXT[file.content_type]  # type: ignore[index]  # content_type 已通過白名單檢查
         unique_filename = f"{uuid.uuid4().hex}{ext}"
         file_path = UPLOAD_DIR / unique_filename
-
-        async def _write() -> None:
-            async with await anyio.open_file(file_path, "wb") as f:
-                await f.write(content)
-
-        await _write()
+        await self._write_bytes(file_path, content)
 
         file_url = f"{settings.API_V1_STR}/files/public/{unique_filename}"
 
@@ -154,3 +144,14 @@ class FileService:
             raise NotFoundError(message="找不到該圖片檔案")
 
         return candidate_path
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _ensure_upload_dir() -> None:
+        """確保上傳目錄存在（lazy 建立，避免 import 副作用）"""
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+    @staticmethod
+    async def _write_bytes(file_path: Path, content: bytes) -> None:
+        async with await anyio.open_file(file_path, "wb") as f:
+            await f.write(content)
