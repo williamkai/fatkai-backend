@@ -120,14 +120,23 @@ def test_finance_loader_smoke_paths() -> None:  # noqa: PLR0915
                 },
             )
             assert goal_resp.status_code == 200
+            linked_goal_data = goal_resp.json()["data"]
+            assert linked_goal_data["status"] == "completed"
+            assert float(linked_goal_data["current_amount"]) == pytest.approx(9650.0)
 
-            goals_list_resp = client.get(f"{_BASE}/goals/", headers=hdrs, params={"status": "active"})
-            assert goals_list_resp.status_code == 200
-            goals = goals_list_resp.json()["data"]["items"]
-            linked_goal = next(g for g in goals if g["name"] == "旅遊基金")
+            goals_active_resp = client.get(f"{_BASE}/goals/", headers=hdrs, params={"status": "active"})
+            assert goals_active_resp.status_code == 200
+            active_goals = goals_active_resp.json()["data"]["items"]
+            assert not any(g["name"] == "旅遊基金" for g in active_goals)
+
+            goals_completed_resp = client.get(f"{_BASE}/goals/", headers=hdrs, params={"status": "completed"})
+            assert goals_completed_resp.status_code == 200
+            completed_goals = goals_completed_resp.json()["data"]["items"]
+            linked_goal = next(g for g in completed_goals if g["name"] == "旅遊基金")
             assert linked_goal["linked_account"] is not None
             assert linked_goal["linked_account"]["name"] == "活儲"
             assert float(linked_goal["current_amount"]) == pytest.approx(9650.0)
+            assert linked_goal["status"] == "completed"
 
             dashboard_resp = client.get(f"{_BASE}/dashboard/", headers=hdrs)
             assert dashboard_resp.status_code == 200
@@ -139,7 +148,7 @@ def test_finance_loader_smoke_paths() -> None:  # noqa: PLR0915
             assert len(dashboard["active_budgets"]) >= 1
             assert dashboard["active_budgets"][0]["budget"]["items"][0]["category"]["name"] == "餐飲"
             assert isinstance(dashboard["active_goals"], list)
-            assert any(g["name"] == "旅遊基金" for g in dashboard["active_goals"])
+            assert not any(g["name"] == "旅遊基金" for g in dashboard["active_goals"])
 
             virtual_goal_resp = client.post(
                 f"{_BASE}/goals/",
@@ -160,6 +169,107 @@ def test_finance_loader_smoke_paths() -> None:  # noqa: PLR0915
             assert progress_resp.status_code == 200
             progress_data = progress_resp.json()["data"]
             assert float(progress_data["current_amount"]) == pytest.approx(1200.50)
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_linked_goal_status_sync_given_balance_change_will_match_filters() -> None:
+    """綁定帳戶目標：建立/更新時持久化 status，篩選與 dashboard 與 GET 一致。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_linked_goal_user",
+                email="finance_linked_goal_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_linked_goal_user", password="password123")
+            hdrs = auth_headers(token)
+
+            account_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={
+                    "name": "儲蓄帳戶",
+                    "account_type": "bank",
+                    "initial_balance": "8000.00",
+                },
+            )
+            assert account_resp.status_code == 200
+            account_id = account_resp.json()["data"]["id"]
+
+            goal_resp = client.post(
+                f"{_BASE}/goals/",
+                headers=hdrs,
+                json={
+                    "name": "買車基金",
+                    "target_amount": "5000.00",
+                    "linked_account_id": account_id,
+                },
+            )
+            assert goal_resp.status_code == 200
+            goal_id = goal_resp.json()["data"]["id"]
+            assert goal_resp.json()["data"]["status"] == "completed"
+
+            completed_resp = client.get(f"{_BASE}/goals/", headers=hdrs, params={"status": "completed"})
+            assert completed_resp.status_code == 200
+            assert any(g["id"] == goal_id for g in completed_resp.json()["data"]["items"])
+
+            patch_resp = client.patch(
+                f"{_BASE}/goals/{goal_id}",
+                headers=hdrs,
+                json={"target_amount": "10000.00"},
+            )
+            assert patch_resp.status_code == 200
+            assert patch_resp.json()["data"]["status"] == "active"
+
+            active_resp = client.get(f"{_BASE}/goals/", headers=hdrs, params={"status": "active"})
+            assert active_resp.status_code == 200
+            assert any(g["id"] == goal_id for g in active_resp.json()["data"]["items"])
+
+            dashboard_resp = client.get(f"{_BASE}/dashboard/", headers=hdrs)
+            assert dashboard_resp.status_code == 200
+            assert any(g["id"] == goal_id for g in dashboard_resp.json()["data"]["active_goals"])
+
+            virtual_goal_resp = client.post(
+                f"{_BASE}/goals/",
+                headers=hdrs,
+                json={
+                    "name": "待綁定目標",
+                    "target_amount": "3000.00",
+                },
+            )
+            assert virtual_goal_resp.status_code == 200
+            virtual_goal_id = virtual_goal_resp.json()["data"]["id"]
+            assert virtual_goal_resp.json()["data"]["status"] == "active"
+
+            bind_resp = client.patch(
+                f"{_BASE}/goals/{virtual_goal_id}",
+                headers=hdrs,
+                json={"linked_account_id": account_id},
+            )
+            assert bind_resp.status_code == 200
+            bind_data = bind_resp.json()["data"]
+            assert bind_data["status"] == "completed"
+            assert float(bind_data["current_amount"]) == pytest.approx(8000.0)
+
+            completed_after_bind = client.get(f"{_BASE}/goals/", headers=hdrs, params={"status": "completed"})
+            assert completed_after_bind.status_code == 200
+            completed_ids = {g["id"] for g in completed_after_bind.json()["data"]["items"]}
+            assert virtual_goal_id in completed_ids
+            assert goal_id not in completed_ids
     finally:
         asyncio.run(drop_schema())
 

@@ -97,15 +97,25 @@ class AuthService:
     async def refresh_token(self, refresh_token: str) -> Token:
         """
         換證：從 DB 重查最新權限，簽發新 token 對（新 JTI，舊黑名單不受影響）。
-        若 refresh token 的 JTI 已在黑名單（即已登出或已換證），拒絕換證。
+        以 Redis SET NX 原子佔用舊 refresh JTI，避免併發換證同時通過檢查（M-06）。
+        remaining_ttl <= 0 為 decode 通過後的防禦性拒絕（末秒邊界）。
         """
         payload = self.token_service.decode_refresh_token(refresh_token)
         user_uuid: str = payload["sub"]
         refresh_jti: str = payload["jti"]
         exp: int = payload["exp"]
 
-        is_blacklisted = await self.redis.exists(f"{TOKEN_BLACKLIST_PREFIX}{refresh_jti}")
-        if is_blacklisted:
+        remaining_ttl = max(int(exp - now_utc().timestamp()), 0)
+        if remaining_ttl <= 0:
+            raise TokenExpiredError(message="憑證已過期，請重新登入")
+
+        claimed = await self.redis.set(
+            f"{TOKEN_BLACKLIST_PREFIX}{refresh_jti}",
+            "1",
+            nx=True,
+            ex=remaining_ttl,
+        )
+        if not claimed:
             raise AuthenticationError(message="已登出，請重新登入")
 
         try:
@@ -115,10 +125,6 @@ class AuthService:
 
         if not user.is_active:
             raise AuthenticationError(message="帳號已被停用")
-
-        remaining_ttl = max(int(exp - now_utc().timestamp()), 0)
-        if remaining_ttl > 0:
-            await self.redis.setex(f"{TOKEN_BLACKLIST_PREFIX}{refresh_jti}", remaining_ttl, "1")
 
         return self.build_token_for_user(user)
 

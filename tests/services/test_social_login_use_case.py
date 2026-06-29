@@ -57,9 +57,7 @@ async def test_find_or_create_user_given_inactive_social_user_will_raise_authent
 ) -> None:
     """路徑 1：social 綁定存在但 user 已停用時應拒絕登入。"""
     use_case, social_repo, user_repo = _build_use_case(mock_db)
-    social_repo.get_by_provider = AsyncMock(
-        return_value=SimpleNamespace(user=SimpleNamespace(id=1, is_active=False))
-    )
+    social_repo.get_by_provider = AsyncMock(return_value=SimpleNamespace(user=SimpleNamespace(id=1, is_active=False)))
 
     with pytest.raises(AuthenticationError, match="帳號已被停用"):
         await use_case._find_or_create_user(_oauth_user_info())
