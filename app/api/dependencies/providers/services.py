@@ -6,6 +6,7 @@ from app.features.auth.services import (
     AuthService,
     EmailVerificationService,
     GoogleOAuthService,
+    PermissionEpochService,
     ResendEmailSender,
     TokenService,
 )
@@ -91,13 +92,30 @@ TurnstileServiceDep = Annotated[TurnstileService, Depends(TurnstileService)]
 # ==========================================
 
 
+def get_permission_epoch_service(
+    user_repo: UserRepoDep,
+    redis: RedisDep,
+) -> PermissionEpochService:
+    return PermissionEpochService(user_repo=user_repo, redis=redis)
+
+
+PermissionEpochServiceDep = Annotated[PermissionEpochService, Depends(get_permission_epoch_service)]
+
+
 def get_auth_service(
     session: DBSessionDep,
     user_repo: UserRepoDep,
     token_service: TokenServiceDep,
     redis: RedisDep,
+    permission_epoch_service: PermissionEpochServiceDep,
 ) -> AuthService:
-    return AuthService(session=session, user_repo=user_repo, token_service=token_service, redis=redis)
+    return AuthService(
+        session=session,
+        user_repo=user_repo,
+        token_service=token_service,
+        redis=redis,
+        permission_epoch_service=permission_epoch_service,
+    )
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
@@ -130,7 +148,7 @@ def get_admin_service(  # noqa: PLR0913
     user_module_access_repo: UserModuleAccessRepoDep,
     user_repo: UserRepoDep,
     role_repo: RoleRepoDep,
-    redis: RedisDep,
+    permission_epoch_service: PermissionEpochServiceDep,
 ) -> AdminService:
     return AdminService(
         session=session,
@@ -138,7 +156,7 @@ def get_admin_service(  # noqa: PLR0913
         user_module_access_repo=user_module_access_repo,
         user_repo=user_repo,
         role_repo=role_repo,
-        redis=redis,
+        permission_epoch_service=permission_epoch_service,
     )
 
 

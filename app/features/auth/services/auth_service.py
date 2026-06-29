@@ -7,22 +7,29 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.exceptions import AuthenticationError, NotFoundError, TokenExpiredError
 from app.features.auth.schemas.auth_schema import LoginRequest, Token, UserInfo
+from app.features.auth.services.permission_epoch_service import PermissionEpochService
 from app.features.auth.services.token_service import TokenService
 from app.features.user.models import User
 from app.features.user.repositories import UserRepository
-from app.shared.constants import PERMISSION_REAUTH_PREFIX, TOKEN_BLACKLIST_PREFIX
+from app.shared.constants import TOKEN_BLACKLIST_PREFIX
 from app.shared.security import TokenUser, verify_password
 from app.utils.date_utils import now_utc
 
 
 class AuthService:
     def __init__(
-        self, session: AsyncSession, user_repo: UserRepository, token_service: TokenService, redis: Redis
+        self,
+        session: AsyncSession,
+        user_repo: UserRepository,
+        token_service: TokenService,
+        redis: Redis,
+        permission_epoch_service: PermissionEpochService,
     ) -> None:
         self.session = session
         self.user_repo = user_repo
         self.token_service = token_service
         self.redis = redis
+        self.permission_epoch_service = permission_epoch_service
 
     async def login(self, data: LoginRequest) -> Token:
         user = await self.user_repo.get_by_username(data.username)
@@ -37,22 +44,25 @@ class AuthService:
 
     async def get_current_user(self, token: str) -> TokenUser:
         """
-        解析 token → 查 JTI 黑名單 → 回傳輕量 TokenUser
-        完全不查 DB
+        解析 token → 驗證兩層撤銷 → 回傳輕量 TokenUser。
+
+        1. JTI 黑名單：logout 或 refresh 輪轉後作廢「單一張」token（permission_epoch 不變）
+        2. permission epoch：管理員變更權限後作廢「該使用者所有舊 perm_epoch」token
+
+        DB 僅在 epoch Cache-Aside miss 時由 PermissionEpochService 查詢。
         """
         payload = self.token_service.decode_access_token(token)
         user_id: int = payload["uid"]
         user_uuid: str = payload["sub"]
         jti: str = payload.get("jti", "")
+        token_epoch: int = int(payload.get("perm_epoch", 0))
 
-        # 查黑名單（以 JTI 為 key，只鎖特定那張 token）
         is_blacklisted = await self.redis.exists(f"{TOKEN_BLACKLIST_PREFIX}{jti}")
         if is_blacklisted:
-            raise TokenExpiredError(message="權限已變更，請重新換證")
+            raise TokenExpiredError(message="憑證已失效，請重新登入")
 
-        # 查權限換證黑名單（模組/角色/狀態變更後需重新換證）
-        needs_reauth = await self.redis.exists(f"{PERMISSION_REAUTH_PREFIX}{user_uuid}")
-        if needs_reauth:
+        current_epoch = await self.permission_epoch_service.get_current_for_validation(user_id)
+        if token_epoch < current_epoch:
             raise TokenExpiredError(message="權限已變更，請重新換證")
 
         return TokenUser(
@@ -94,7 +104,6 @@ class AuthService:
         refresh_jti: str = payload["jti"]
         exp: int = payload["exp"]
 
-        # 查 refresh token 的 JTI 黑名單
         is_blacklisted = await self.redis.exists(f"{TOKEN_BLACKLIST_PREFIX}{refresh_jti}")
         if is_blacklisted:
             raise AuthenticationError(message="已登出，請重新登入")
@@ -107,11 +116,6 @@ class AuthService:
         if not user.is_active:
             raise AuthenticationError(message="帳號已被停用")
 
-        # 換證成功，清除權限換證黑名單（新 token 已帶最新權限）
-        await self.redis.delete(f"{PERMISSION_REAUTH_PREFIX}{user_uuid}")
-
-        # 舊 refresh JTI 加入黑名單，防止同一張 refresh token 被重複使用
-        # TTL 用 JWT exp 計算剩餘秒數，避免黑名單存太久浪費 Redis
         remaining_ttl = max(int(exp - now_utc().timestamp()), 0)
         if remaining_ttl > 0:
             await self.redis.setex(f"{TOKEN_BLACKLIST_PREFIX}{refresh_jti}", remaining_ttl, "1")
@@ -135,6 +139,7 @@ class AuthService:
             role=str(user.role_name),
             modules=user.active_modules,
             uid=user.id,
+            perm_epoch=user.permission_epoch,
         )
         refresh_token = self.token_service.create_refresh_token(
             subject=user.user_uuid,

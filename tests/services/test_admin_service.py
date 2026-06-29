@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.core.exceptions import BusinessError, ConflictError, NotFoundError
+from app.features.auth.services.permission_epoch_service import PermissionEpochService
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
@@ -97,23 +98,26 @@ def _fake_user_role(**overrides: object) -> SimpleNamespace:
 
 def _admin_service(
     mock_db: AsyncMock,
-    mock_redis: AsyncMock | None = None,
     *,
     system_module_repo: SystemModuleRepository | None = None,
     user_module_access_repo: UserModuleAccessRepository | None = None,
     user_repo: UserRepository | None = None,
     role_repo: UserRoleRepository | None = None,
+    permission_epoch_service: PermissionEpochService | AsyncMock | None = None,
 ) -> AdminService:
     """組裝 AdminService，未傳入的 repository 以 AsyncMock(spec=...) 補齊。"""
-    redis = mock_redis if mock_redis is not None else AsyncMock()
-    redis.setex = redis.setex if hasattr(redis, "setex") else AsyncMock(return_value=True)
+    epoch_svc = (
+        permission_epoch_service if permission_epoch_service is not None else AsyncMock(spec=PermissionEpochService)
+    )
+    if not hasattr(epoch_svc, "set_redis_epoch") or not isinstance(epoch_svc.set_redis_epoch, AsyncMock):
+        epoch_svc.set_redis_epoch = AsyncMock(return_value=None)
     return AdminService(
         mock_db,
         system_module_repo if system_module_repo is not None else AsyncMock(spec=SystemModuleRepository),
         user_module_access_repo if user_module_access_repo is not None else AsyncMock(spec=UserModuleAccessRepository),
         user_repo if user_repo is not None else AsyncMock(spec=UserRepository),
         role_repo if role_repo is not None else AsyncMock(spec=UserRoleRepository),
-        redis,
+        epoch_svc,
     )
 
 
@@ -655,90 +659,88 @@ async def test_delete_role_given_deletable_will_delete_commit(mock_db: AsyncMock
 
 
 # =====================================================================
-# permission_reauth 黑名單觸發測試
+# permission epoch bump 觸發測試
 # =====================================================================
 
-_PERMISSION_REAUTH_PREFIX = "permission_reauth:"
-
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_with_is_active_change_will_flag_reauth(
+async def test_update_user_status_with_is_active_change_will_bump_permission_epoch(
     mock_db: AsyncMock,
-    mock_redis: AsyncMock,
 ) -> None:
-    """update_user_status：is_active 變更時應寫入 permission_reauth:{user_uuid}。"""
+    """update_user_status：is_active 變更時應遞增 permission_epoch 並寫入 Redis。"""
     user = _fake_user_read_admin()
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.update = AsyncMock(return_value=user)
-    mock_redis.setex = AsyncMock(return_value=True)
+    user_repo.increment_permission_epoch = AsyncMock(return_value=1)
+    epoch_svc = AsyncMock(spec=PermissionEpochService)
+    epoch_svc.set_redis_epoch = AsyncMock(return_value=None)
 
-    svc = _admin_service(mock_db, mock_redis, user_repo=user_repo)
+    svc = _admin_service(mock_db, user_repo=user_repo, permission_epoch_service=epoch_svc)
     await svc.update_user_status(1, UserUpdateAdmin(is_active=False, role_id=None))
 
-    mock_redis.setex.assert_awaited_once()
-    key_used = mock_redis.setex.call_args.args[0]
-    assert key_used == f"{_PERMISSION_REAUTH_PREFIX}{user.user_uuid}"
+    user_repo.increment_permission_epoch.assert_awaited_once_with(1)
+    epoch_svc.set_redis_epoch.assert_awaited_once_with(1, 1)
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_without_sensitive_fields_will_not_flag_reauth(
+async def test_update_user_status_without_sensitive_fields_will_not_bump_epoch(
     mock_db: AsyncMock,
-    mock_redis: AsyncMock,
 ) -> None:
-    """update_user_status：僅更新非敏感欄位時不應觸發 permission_reauth。"""
+    """update_user_status：僅更新非敏感欄位時不應觸發 permission epoch bump。"""
     user = _fake_user_read_admin()
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.update = AsyncMock(return_value=user)
-    mock_redis.setex = AsyncMock(return_value=True)
+    user_repo.increment_permission_epoch = AsyncMock(return_value=1)
+    epoch_svc = AsyncMock(spec=PermissionEpochService)
+    epoch_svc.set_redis_epoch = AsyncMock(return_value=None)
 
-    svc = _admin_service(mock_db, mock_redis, user_repo=user_repo)
-    # UserUpdateAdmin 目前只有 is_active / role_id，傳空物件（全 unset）
+    svc = _admin_service(mock_db, user_repo=user_repo, permission_epoch_service=epoch_svc)
     await svc.update_user_status(1, UserUpdateAdmin.model_validate({}))
 
-    mock_redis.setex.assert_not_awaited()
+    user_repo.increment_permission_epoch.assert_not_awaited()
+    epoch_svc.set_redis_epoch.assert_not_awaited()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_grant_module_access_given_new_record_will_flag_reauth(
+async def test_grant_module_access_given_new_record_will_bump_permission_epoch(
     mock_db: AsyncMock,
-    mock_redis: AsyncMock,
 ) -> None:
-    """grant_module_access：成功授權新模組時應寫入 permission_reauth:{user_uuid}。"""
+    """grant_module_access：成功授權新模組時應遞增 permission_epoch 並寫入 Redis。"""
     user = _fake_user_read_admin()
     final_row = _fake_module_access_row()
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
     system_module_repo.get_by_code = AsyncMock(return_value=_fake_system_module())
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_by_id = AsyncMock(return_value=user)
+    user_repo.increment_permission_epoch = AsyncMock(return_value=2)
     umar = AsyncMock(spec=UserModuleAccessRepository)
     umar.get_record = AsyncMock(side_effect=[None, final_row])
     umar.create = AsyncMock(return_value=None)
-    mock_redis.setex = AsyncMock(return_value=True)
+    epoch_svc = AsyncMock(spec=PermissionEpochService)
+    epoch_svc.set_redis_epoch = AsyncMock(return_value=None)
 
     svc = _admin_service(
         mock_db,
-        mock_redis,
         system_module_repo=system_module_repo,
         user_repo=user_repo,
         user_module_access_repo=umar,
+        permission_epoch_service=epoch_svc,
     )
     await svc.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
-    mock_redis.setex.assert_awaited_once()
-    key_used = mock_redis.setex.call_args.args[0]
-    assert key_used == f"{_PERMISSION_REAUTH_PREFIX}{user.user_uuid}"
+    user_repo.increment_permission_epoch.assert_awaited_once_with(1)
+    epoch_svc.set_redis_epoch.assert_awaited_once_with(1, 2)
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_revoke_module_access_given_active_will_flag_reauth(
+async def test_revoke_module_access_given_active_will_bump_permission_epoch(
     mock_db: AsyncMock,
-    mock_redis: AsyncMock,
 ) -> None:
-    """revoke_module_access：成功撤銷模組時應寫入 permission_reauth:{user_uuid}。"""
+    """revoke_module_access：成功撤銷模組時應遞增 permission_epoch 並寫入 Redis。"""
     user = _fake_user_read_admin()
     module = _fake_system_module()
     existing = _fake_module_access_row(status=ModuleAccessStatus.ACTIVE)
@@ -747,20 +749,21 @@ async def test_revoke_module_access_given_active_will_flag_reauth(
     system_module_repo.get_by_code = AsyncMock(return_value=module)
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_by_id = AsyncMock(return_value=user)
+    user_repo.increment_permission_epoch = AsyncMock(return_value=3)
     umar = AsyncMock(spec=UserModuleAccessRepository)
     umar.get_record = AsyncMock(side_effect=[existing, final_row])
     umar.update = AsyncMock(return_value=None)
-    mock_redis.setex = AsyncMock(return_value=True)
+    epoch_svc = AsyncMock(spec=PermissionEpochService)
+    epoch_svc.set_redis_epoch = AsyncMock(return_value=None)
 
     svc = _admin_service(
         mock_db,
-        mock_redis,
         system_module_repo=system_module_repo,
         user_repo=user_repo,
         user_module_access_repo=umar,
+        permission_epoch_service=epoch_svc,
     )
     await svc.revoke_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
-    mock_redis.setex.assert_awaited_once()
-    key_used = mock_redis.setex.call_args.args[0]
-    assert key_used == f"{_PERMISSION_REAUTH_PREFIX}{user.user_uuid}"
+    user_repo.increment_permission_epoch.assert_awaited_once_with(1)
+    epoch_svc.set_redis_epoch.assert_awaited_once_with(1, 3)

@@ -39,6 +39,13 @@ class User(Base, TimestampMixin):
         nullable=False,
         comment="所屬角色ID",
     )
+    permission_epoch: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        server_default="0",
+        nullable=False,
+        comment="權限版本號；管理員變更 role/module/status 時遞增",
+    )
 
     role: Mapped[UserRole] = relationship(lazy="raise")
     profile: Mapped[UserProfile] = relationship(back_populates="user", cascade="all, delete-orphan", lazy="raise")

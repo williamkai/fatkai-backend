@@ -13,8 +13,22 @@ from app.utils.date_utils import now_utc
 
 
 class TokenService:
-    def create_access_token(self, subject: str, role: str, modules: list[str] | None, uid: int) -> str:
-        return self._create_token(subject=subject, uid=uid, token_type=TokenType.ACCESS, role=role, modules=modules)
+    def create_access_token(
+        self,
+        subject: str,
+        role: str,
+        modules: list[str] | None,
+        uid: int,
+        perm_epoch: int,
+    ) -> str:
+        return self._create_token(
+            subject=subject,
+            uid=uid,
+            token_type=TokenType.ACCESS,
+            role=role,
+            modules=modules,
+            perm_epoch=perm_epoch,
+        )
 
     def create_refresh_token(self, subject: str, uid: int) -> str:
         # refresh token 只存 uuid，換證時從 DB 重查最新權限
@@ -34,13 +48,14 @@ class TokenService:
         """
         return self._decode(token, expected_type=TokenType.REFRESH)
 
-    def _create_token(
+    def _create_token(  # noqa: PLR0913 (too many arguments)
         self,
         subject: str,
         uid: int,
         token_type: TokenType,
         role: str = "",
         modules: list[str] | None = None,
+        perm_epoch: int = 0,
     ) -> str:
         if token_type == TokenType.ACCESS:
             delta = timedelta(minutes=settings.JWT.access_token_expire_minutes)
@@ -59,6 +74,7 @@ class TokenService:
         if token_type == TokenType.ACCESS:
             to_encode["role"] = role
             to_encode["modules"] = modules or []
+            to_encode["perm_epoch"] = perm_epoch
 
         secret = settings.SECRET_KEY.get_secret_value()
         return jwt.encode(to_encode, secret, algorithm=settings.JWT.algorithm)

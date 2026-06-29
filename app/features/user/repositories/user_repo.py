@@ -32,6 +32,26 @@ class UserRepository(BaseRepository[User]):
             raise NotFoundError(message="使用者不存在")
         return user
 
+    async def get_permission_epoch_by_id(self, user_id: int) -> int:
+        """僅查 permission_epoch scalar，供 epoch 驗證 Cache-Aside miss 時使用。"""
+        stmt = select(User.permission_epoch).where(User.id == user_id)
+        result = await self.db.execute(stmt)
+        epoch = result.scalar_one_or_none()
+        if epoch is None:
+            raise NotFoundError(message="使用者不存在")
+        return epoch
+
+    async def increment_permission_epoch(self, user_id: int) -> int:
+        """遞增權限版本號；僅 flush，由 Service 負責 commit。"""
+        stmt = (
+            update(User)
+            .where(User.id == user_id)
+            .values(permission_epoch=User.permission_epoch + 1)
+            .returning(User.permission_epoch)
+        )
+        result = await self.db.execute(stmt)
+        return int(result.scalar_one())
+
     async def get_full_by_id(self, user_id: int) -> User:
         stmt = (
             select(self.model)

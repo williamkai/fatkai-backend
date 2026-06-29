@@ -24,6 +24,7 @@ def test_create_access_token_given_modules_none_will_encode_empty_modules(
         role="user",
         modules=None,
         uid=1,
+        perm_epoch=0,
     )
     payload = token_service.decode_access_token(raw)
     assert payload["modules"] == []
@@ -39,6 +40,7 @@ def test_decode_access_token_given_valid_token_will_return_payload_with_uid_and_
         role="user",
         modules=["a"],
         uid=42,
+        perm_epoch=0,
     )
     payload = token_service.decode_access_token(raw)
     assert payload["sub"] == "uuid-1"
@@ -46,6 +48,7 @@ def test_decode_access_token_given_valid_token_will_return_payload_with_uid_and_
     assert payload["type"] == TokenType.ACCESS.value
     assert payload["role"] == "user"
     assert payload["modules"] == ["a"]
+    assert payload["perm_epoch"] == 0
 
 
 @pytest.mark.unit
@@ -73,7 +76,7 @@ def test_decode_refresh_token_given_access_token_will_raise_authentication_error
     token_service: TokenService,
 ) -> None:
     """decode_refresh_token：誤傳 access token 時拋 AuthenticationError（憑證類型錯誤）。"""
-    raw = token_service.create_access_token(subject="x", role="user", modules=[], uid=1)
+    raw = token_service.create_access_token(subject="x", role="user", modules=[], uid=1, perm_epoch=0)
     with pytest.raises(AuthenticationError, match="憑證類型錯誤"):
         token_service.decode_refresh_token(raw)
 
