@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import DatabaseError, ExternalServiceError, RoleMissingError
+from app.core.exceptions import AuthenticationError, DatabaseError, ExternalServiceError, RoleMissingError
 from app.features.auth.schemas.auth_schema import Token
 from app.features.auth.services import AuthService, GoogleOAuthService
 from app.features.user.models import User, UserProfile
@@ -88,11 +88,15 @@ class SocialLoginUseCase:
             # get_by_provider 已 joinedload user，直接取用不需再查一次 DB
             if social.user is None:
                 raise DatabaseError(message="OAuth 綁定記錄指向不存在的使用者")
+            if not social.user.is_active:
+                raise AuthenticationError(message="帳號已被停用")
             return social.user
 
         # 2. 查 email（沒有 social_account，但 email 已有本地帳號）
         existing_user = await self.user_repo.get_by_email(user_info.email)
         if existing_user:
+            if not existing_user.is_active:
+                raise AuthenticationError(message="帳號已被停用")
             # 補建 social_account，下次直接走路徑 1
             await self.social_repo.create_social_account(
                 user_id=existing_user.id,

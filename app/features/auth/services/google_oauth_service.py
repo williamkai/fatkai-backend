@@ -115,13 +115,16 @@ class GoogleOAuthService:
 
         data = resp.json()
 
+        if data.get("email_verified") not in (True, "true"):
+            raise AuthenticationError(message="Google 帳號的 Email 尚未驗證")
+
         return OAuthUserInfo(
             provider="google",
             provider_id=data["sub"],
             email=data["email"],
             name=data.get("name", ""),
             picture=data.get("picture"),
-            email_verified=data.get("email_verified", False),
+            email_verified=True,
         )
 
     # ------------------------------------------------------------------

@@ -49,6 +49,7 @@ class AccountCreate(AutoSchema):
     currency: str = Field(default="TWD", max_length=3, description="幣別 (ISO 4217)", examples=["TWD"])
     initial_balance: ApiDecimal = Field(
         default=Decimal("0.00"),
+        ge=0,
         description="初始餘額（資產帳戶為期初餘額；信用卡／貸款為期初欠款，正數）",
     )
     note: str | None = Field(None, max_length=500, description="備註")

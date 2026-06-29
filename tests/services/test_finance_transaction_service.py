@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.core.exceptions import BusinessError
 from app.features.finance.repositories import FinanceAccountRepository
 from app.features.finance.services.finance_transaction_service import FinanceTransactionService
 from app.shared.constants import FinanceAccountNature
@@ -78,3 +79,19 @@ async def test_delta_balance_given_asset_expense_delta_will_decrease_balance() -
     await svc._delta_balance(1, 1, Decimal("-200"))
 
     assert account_repo.update_instance.call_args[0][1]["current_balance"] == Decimal("800")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delta_balance_given_liability_overpay_will_raise_business_error() -> None:
+    """繳款超過欠款時應拒絕，不更新餘額。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    cc = _account(nature=FinanceAccountNature.LIABILITY.value, balance=Decimal("1000"))
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=cc)
+    account_repo.update_instance = AsyncMock()
+
+    svc = _svc(account_repo)
+    with pytest.raises(BusinessError, match="欠款低於零"):
+        await svc._delta_balance(1, 1, Decimal("1500"))
+
+    account_repo.update_instance.assert_not_called()

@@ -280,3 +280,112 @@ def test_credit_card_expense_given_liability_will_increase_balance() -> None:
             assert float(get_resp.json()["data"]["current_balance"]) == pytest.approx(3500.0)
     finally:
         asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_transfer_given_amount_exceeds_credit_card_debt_will_reject() -> None:
+    """銀行轉帳繳卡金額超過欠款時應拒絕，信用卡餘額不變。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_overpay_user",
+                email="finance_overpay_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_overpay_user", password="password123")
+            hdrs = auth_headers(token)
+
+            bank_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={
+                    "name": "活儲",
+                    "account_type": "bank",
+                    "initial_balance": "10000.00",
+                },
+            )
+            assert bank_resp.status_code == 200
+            bank_id = bank_resp.json()["data"]["id"]
+
+            cc_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={
+                    "name": "測試信用卡",
+                    "account_type": "credit_card",
+                    "initial_balance": "1000.00",
+                },
+            )
+            assert cc_resp.status_code == 200
+            cc_id = cc_resp.json()["data"]["id"]
+
+            tx_at = datetime(2026, 6, 21, 12, 0, 0, tzinfo=UTC).isoformat()
+            tx_resp = client.post(
+                f"{_BASE}/transactions/",
+                headers=hdrs,
+                json={
+                    "account_id": bank_id,
+                    "transfer_account_id": cc_id,
+                    "transaction_type": "transfer",
+                    "amount": "1500.00",
+                    "transaction_at": tx_at,
+                },
+            )
+            assert tx_resp.status_code == 400
+
+            get_resp = client.get(f"{_BASE}/accounts/{cc_id}", headers=hdrs)
+            assert get_resp.status_code == 200
+            assert float(get_resp.json()["data"]["current_balance"]) == pytest.approx(1000.0)
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_create_account_given_negative_initial_balance_will_return_422() -> None:
+    """負的 initial_balance 應被 schema 拒絕。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_neg_balance_user",
+                email="finance_neg_balance_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_neg_balance_user", password="password123")
+            hdrs = auth_headers(token)
+
+            resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={
+                    "name": "非法帳戶",
+                    "account_type": "bank",
+                    "initial_balance": "-100.00",
+                },
+            )
+            assert resp.status_code == 422
+    finally:
+        asyncio.run(drop_schema())

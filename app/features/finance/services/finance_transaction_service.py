@@ -232,6 +232,11 @@ class FinanceTransactionService:
         if account:
             effective_delta = delta if account.account_nature == FinanceAccountNature.ASSET.value else -delta
             new_balance = account.current_balance + effective_delta
+            if (
+                account.account_nature == FinanceAccountNature.LIABILITY.value
+                and new_balance < Decimal("0")
+            ):
+                raise BusinessError(message="此操作會使負債帳戶欠款低於零，請調整金額")
             await self.account_repo.update_instance(account, {"current_balance": new_balance})
 
     async def _adjust_goal(self, user_id: int, goal_id: int, delta: Decimal) -> None:
