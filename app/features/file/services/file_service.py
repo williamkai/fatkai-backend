@@ -14,7 +14,7 @@ from app.features.file.utils.image_sniff import sniff_image_mime
 from app.shared.constants import ALLOWED_IMAGE_TYPES, UNBOUND_RESOURCE_ID, ResourceType
 
 UPLOAD_DIR = settings.UPLOAD_DIR
-MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
+MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
 
 # 從 content-type 取得副檔名，不信任 client 提供的 filename（防止 .html 等繞過）
 _CONTENT_TYPE_EXT: dict[str, str] = {

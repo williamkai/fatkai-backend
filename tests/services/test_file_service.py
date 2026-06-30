@@ -198,7 +198,7 @@ async def test_upload_file_given_oversized_file_will_raise_business_error(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """upload_file：檔案超過 10MB 限制時應拋 BusinessError，且不寫入檔案或 DB。"""
+    """upload_file：檔案超過大小限制時應拋 BusinessError，且不寫入檔案或 DB。"""
     from app.features.file.services.file_service import MAX_FILE_SIZE
 
     monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
