@@ -29,6 +29,11 @@ def _body_metric_update_weight_only(weight: float) -> BodyMetricUpdate:
     return BodyMetricUpdate.model_validate({"weight": weight})
 
 
+def test_body_metric_update_schema_has_no_record_date() -> None:
+    """BodyMetricUpdate：PATCH 不可變更 record_date（M-16）。"""
+    assert "record_date" not in BodyMetricUpdate.model_fields
+
+
 def _fake_metric_log(**kwargs: object) -> SimpleNamespace:
     """BodyMetricRead.model_validate 可用的假紀錄。"""
     defaults: dict[str, object] = {

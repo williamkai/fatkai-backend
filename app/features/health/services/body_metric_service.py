@@ -87,8 +87,7 @@ class BodyMetricService:
                 "height": update_data.get("height", log.height),
                 "activity_level": update_data.get("activity_level", log.activity_level),
             }
-            effective_date = update_data.get("record_date", log.record_date)
-            merged_data = await self._process_metric_data(user, merged_data, effective_date)
+            merged_data = await self._process_metric_data(user, merged_data, log.record_date)
             update_data.update(merged_data)
         body_metric_log = await self.body_metric_repo.update(log_id, update_data)
         await self.session.commit()

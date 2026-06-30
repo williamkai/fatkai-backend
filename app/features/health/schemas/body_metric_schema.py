@@ -49,10 +49,9 @@ class BodyMetricCreate(AutoSchema):
 class BodyMetricUpdate(AutoSchema):
     """
     [更新請求] 修改身體數據紀錄
-    更新體重或活動量時，系統會自動重算 BMR 與 TDEE。
+    測量日（record_date）建立後不可變更；更新體重或活動量時，系統會自動重算 BMR 與 TDEE。
     """
 
-    record_date: date | None = Field(None, description="修改測量日期")
     weight: ApiDecimal | None = Field(None, gt=0, description="體重 (kg)")
     height: ApiDecimal | None = Field(None, gt=0, description="身高 (cm)")
     body_fat: ApiDecimal | None = Field(None, ge=0, le=100, description="體脂率 (%)")

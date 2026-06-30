@@ -25,7 +25,7 @@ from app.features.nutrition.schemas.diet_log_schema import (
     DietLogUpdate,
 )
 from app.shared.base_schema import PageData
-from app.shared.numeric import decimal_round, round_logged_nutrients, to_decimal
+from app.shared.numeric import PLACES_SERVING, decimal_round, round_logged_nutrients, to_decimal
 from app.shared.security import TokenUser
 from app.utils.date_utils import now_utc
 
@@ -101,7 +101,7 @@ class DietLogService:
         update_data = obj_in.model_dump(exclude_unset=True)
 
         if "serving_count" in update_data and update_data["serving_count"] != log.serving_count:
-            new_count = decimal_round(to_decimal(update_data["serving_count"]), 3)
+            new_count = decimal_round(to_decimal(update_data["serving_count"]), PLACES_SERVING)
             update_data["serving_count"] = new_count
             # 避免存取 log.food_item 觸發 async lazy-load（可能造成 MissingGreenlet）。
             # 這裡改用 food_item_id 顯式查詢，缺失時回退到按 ratio 缩放既有快照數值。
@@ -250,7 +250,8 @@ class DietLogService:
         target_food = await self._fork_food(food_id=obj_in.food_item_id, user_id=user_id)
 
         data = obj_in.model_dump()
-        data["serving_count"] = decimal_round(to_decimal(obj_in.serving_count), 3)
+        rounded_count = decimal_round(to_decimal(obj_in.serving_count), PLACES_SERVING)
+        data["serving_count"] = rounded_count
         data["user_id"] = user_id
         data["food_item_id"] = target_food.id
         data["record_at"] = obj_in.record_at or now_utc()
@@ -258,7 +259,7 @@ class DietLogService:
         data["snapshot_brand"] = target_food.brand
         data["snapshot_unit"] = target_food.serving_unit
 
-        nutrients = self._calculate_nutrients(obj_in.serving_count, target_food)
+        nutrients = self._calculate_nutrients(rounded_count, target_food)
         data.update(nutrients)
         return await self.diet_log_repo.create(data)
 

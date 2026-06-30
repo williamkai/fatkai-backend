@@ -17,10 +17,16 @@ ApiDecimal = Annotated[
 ]
 
 # nutrition 欄位精度（對齊 DB Numeric）
-_PLACES_CALORIES = 1
-_PLACES_MACROS = 2
-_PLACES_SODIUM = 0
-_PLACES_SERVING = 3
+PLACES_CALORIES = 1
+PLACES_MACROS = 2
+PLACES_SODIUM = 0
+PLACES_SERVING = 3
+
+# 模組內沿用舊私有別名，避免大範圍重構
+_PLACES_CALORIES = PLACES_CALORIES
+_PLACES_MACROS = PLACES_MACROS
+_PLACES_SODIUM = PLACES_SODIUM
+_PLACES_SERVING = PLACES_SERVING
 
 
 def to_decimal(value: object, default: Decimal | None = None) -> Decimal:
@@ -36,6 +42,11 @@ def decimal_round(value: Decimal, places: int = 2) -> Decimal:
     """Decimal 四捨五入至指定小數位（ROUND_HALF_UP）。"""
     quantize_str = "1" if places == 0 else "0." + "0" * (places - 1) + "1"
     return value.quantize(Decimal(quantize_str), rounding=ROUND_HALF_UP)
+
+
+def normalize_decimal_places(value: Decimal, places: int) -> Decimal:
+    """將輸入 round 至指定小數位（ROUND_HALF_UP）；供 schema / service 共用。"""
+    return decimal_round(to_decimal(value), places)
 
 
 def round_logged_nutrients(raw: dict[str, Decimal]) -> dict[str, Decimal]:

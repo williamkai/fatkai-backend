@@ -115,6 +115,13 @@ def _svc(mock_db: AsyncMock, **repos: AsyncMock) -> DietLogService:
 
 
 @pytest.mark.unit
+def test_diet_log_update_schema_strips_explicit_null_serving_count() -> None:
+    """DietLogUpdate：explicit null 的 serving_count 剝除後視同 omit（M-17）。"""
+    parsed = DietLogUpdate.model_validate({"serving_count": None})
+    assert "serving_count" not in parsed.model_dump(exclude_unset=True)
+
+
+@pytest.mark.unit
 def test_calculate_nutrients_given_serving_count_will_scale_macros() -> None:
     """_calculate_nutrients：依份數放大各營養素；鈉有值時一併放大。"""
     mock_db = AsyncMock(spec=AsyncSession)
@@ -312,6 +319,49 @@ async def test_fork_food_given_integrity_error_will_return_existing_fork(mock_db
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_prepare_log_data_uses_rounded_serving_count_for_nutrients(mock_db: AsyncMock) -> None:
+    """_prepare_log_data：儲存與營養計算共用 round 至 3 位小數的 serving_count（M-17）。"""
+    forked = _food_item(
+        id=20,
+        calories=77.7,
+        protein=10.0,
+        fat=5.0,
+        carbohydrates=20.0,
+        sodium=50.0,
+    )
+    captured: dict[str, object] = {}
+
+    async def _capture_create(data: dict[str, object]) -> DietLog:
+        captured.update(data)
+        return _diet_log_row(id=1, food_item_id=20)
+
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_id = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
+    food_repo.get_forked_item = AsyncMock(return_value=None)
+    food_repo.create = AsyncMock(return_value=forked)
+    diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.create = AsyncMock(side_effect=_capture_create)
+
+    svc = _svc(mock_db, diet_log_repo=diet_repo, food_item_repo=food_repo)
+    body = DietLogCreate(
+        food_item_id=10,
+        serving_count=Decimal("1.23456"),
+        meal_type=MealType.LUNCH,
+        record_at=None,
+    )
+    await svc._prepare_log_data(1, body)
+
+    rounded = Decimal("1.235")
+    assert captured["serving_count"] == rounded
+    expected = svc._calculate_nutrients(rounded, forked)
+    assert captured["logged_calories"] == expected["logged_calories"]
+    assert captured["logged_protein"] == expected["logged_protein"]
+    unrounded = svc._calculate_nutrients(Decimal("1.23456"), forked)
+    assert captured["logged_calories"] != unrounded["logged_calories"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_create_log_will_fork_prepare_commit_and_return_read(mock_db: AsyncMock) -> None:
     """create_log：_prepare_log_data（Fork＋建立紀錄）後 commit，回傳 DietLogRead。"""
     forked = _food_item(
@@ -404,6 +454,25 @@ async def test_get_daily_summary_given_repo_page_will_map(mock_db: AsyncMock) ->
 
     assert result.items[0].total_calories == 500.0
     assert isinstance(result.items[0], DailySummary)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_log_given_explicit_null_serving_count_will_not_zero_serving(mock_db: AsyncMock) -> None:
+    """update_log：PATCH explicit null 的 serving_count 視同 omit，不將份數清零（M-17）。"""
+    log = _diet_log_row(serving_count=1.0, logged_calories=100.0)
+    updated = _diet_log_row(serving_count=1.0, logged_calories=100.0)
+    diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_by_id = AsyncMock(return_value=log)
+    diet_repo.update = AsyncMock(return_value=updated)
+    svc = _svc(mock_db, diet_log_repo=diet_repo)
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
+
+    await svc.update_log(1, user, DietLogUpdate.model_validate({"serving_count": None}))
+
+    update_payload = diet_repo.update.await_args.args[1]
+    assert "serving_count" not in update_payload
+    assert update_payload.get("logged_calories") is None
 
 
 @pytest.mark.unit
