@@ -10,17 +10,17 @@ from app.shared.constants import MealType
 
 
 @pytest.mark.unit
-def test_diet_log_create_given_excess_serving_precision_will_round_to_three_places() -> None:
+def test_diet_log_create_given_excess_serving_precision_will_round_to_two_places() -> None:
     parsed = DietLogCreate.model_validate(
         {"food_item_id": 1, "serving_count": "1.23456", "meal_type": MealType.LUNCH.value}
     )
-    assert parsed.serving_count == Decimal("1.235")
+    assert parsed.serving_count == Decimal("1.23")
 
 
 @pytest.mark.unit
-def test_diet_log_update_given_excess_serving_precision_will_round_to_three_places() -> None:
+def test_diet_log_update_given_excess_serving_precision_will_round_to_two_places() -> None:
     parsed = DietLogUpdate.model_validate({"serving_count": "1.5515"})
-    assert parsed.serving_count == Decimal("1.552")
+    assert parsed.serving_count == Decimal("1.55")
 
 
 @pytest.mark.unit
@@ -41,7 +41,7 @@ def test_food_create_given_excess_precision_will_normalize_serving_and_nutrients
             "carbohydrates": "0",
         }
     )
-    assert parsed.serving_amount == Decimal("100.001")
+    assert parsed.serving_amount == Decimal("100.00")
     assert parsed.calories == Decimal("10.1")
     assert parsed.protein == Decimal("1.01")
 

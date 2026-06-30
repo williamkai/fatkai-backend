@@ -43,7 +43,7 @@ class DietLog(Base, TimestampMixin, SyncUUIDMixin):
     )
     record_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, comment="飲食時間點")
     serving_count: Mapped[Decimal] = mapped_column(
-        Numeric(8, 3), default=Decimal("1.000"), server_default="1.000", nullable=False, comment="攝取份數"
+        Numeric(8, 2), default=Decimal("1.00"), server_default="1.00", nullable=False, comment="攝取份數"
     )
     snapshot_food_name: Mapped[str] = mapped_column(String(100), nullable=False, comment="快照:食物名稱")
     snapshot_brand: Mapped[str | None] = mapped_column(String(50), nullable=True, comment="快照:品牌")

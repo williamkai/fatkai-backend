@@ -39,11 +39,11 @@ class FoodCreate(AutoSchema):
     brand: str | None = Field(None, max_length=50, description="品牌名稱", examples=["桂格"])
     description: str | None = Field(None, description="食物描述或備註")
     serving_amount: ServingApiDecimal = Field(
-        Decimal("1.000"), gt=0, description="每份數量（超過 3 位小數時四捨五入）", examples=[100.000]
+        Decimal("1.00"), gt=0, description="每份數量（超過 2 位小數時四捨五入）", examples=[100.00]
     )
     serving_unit: str = Field("g", max_length=20, description="單位", examples=["g"])
     total_servings: ServingApiDecimal = Field(
-        Decimal("1.000"), gt=0, description="包裝總份數（超過 3 位小數時四捨五入）", examples=[1.000]
+        Decimal("1.00"), gt=0, description="包裝總份數（超過 2 位小數時四捨五入）", examples=[1.00]
     )
     calories: RequiredCaloriesApiDecimal = Field(..., ge=0, description="熱量 (kcal)", examples=[378.0])
     protein: RequiredMacroApiDecimal = Field(..., ge=0, description="蛋白質 (g)", examples=[13.00])
@@ -62,9 +62,9 @@ class FoodUpdate(AutoSchema):
     name: str | None = Field(None, max_length=100, description="食物名稱")
     brand: str | None = Field(None, max_length=50, description="品牌名稱")
     description: str | None = Field(None, description="食物描述或備註")
-    serving_amount: ServingApiDecimal | None = Field(None, gt=0, description="每份數量（超過 3 位小數時四捨五入）")
+    serving_amount: ServingApiDecimal | None = Field(None, gt=0, description="每份數量（超過 2 位小數時四捨五入）")
     serving_unit: str | None = Field(None, max_length=20, description="單位")
-    total_servings: ServingApiDecimal | None = Field(None, gt=0, description="包裝總份數（超過 3 位小數時四捨五入）")
+    total_servings: ServingApiDecimal | None = Field(None, gt=0, description="包裝總份數（超過 2 位小數時四捨五入）")
     calories: CaloriesApiDecimal | None = Field(None, ge=0, description="熱量 (kcal)")
     protein: MacroApiDecimal | None = Field(None, ge=0, description="蛋白質 (g)")
     fat: MacroApiDecimal | None = Field(None, ge=0, description="脂肪總量 (g)")

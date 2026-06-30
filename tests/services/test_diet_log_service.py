@@ -320,7 +320,7 @@ async def test_fork_food_given_integrity_error_will_return_existing_fork(mock_db
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_prepare_log_data_uses_rounded_serving_count_for_nutrients(mock_db: AsyncMock) -> None:
-    """_prepare_log_data：儲存與營養計算共用 round 至 3 位小數的 serving_count（M-17）。"""
+    """_prepare_log_data：儲存與營養計算共用 round 至 2 位小數的 serving_count（M-17）。"""
     forked = _food_item(
         id=20,
         calories=77.7,
@@ -351,7 +351,7 @@ async def test_prepare_log_data_uses_rounded_serving_count_for_nutrients(mock_db
     )
     await svc._prepare_log_data(1, body)
 
-    rounded = Decimal("1.235")
+    rounded = Decimal("1.23")
     assert captured["serving_count"] == rounded
     expected = svc._calculate_nutrients(rounded, forked)
     assert captured["logged_calories"] == expected["logged_calories"]

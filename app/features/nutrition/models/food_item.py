@@ -47,11 +47,11 @@ class FoodItem(Base, TimestampMixin):
     brand: Mapped[str | None] = mapped_column(String(50), index=True, nullable=True, comment="品牌名稱")
     description: Mapped[str | None] = mapped_column(Text, nullable=True, comment="描述與備註")
     serving_amount: Mapped[Decimal] = mapped_column(
-        Numeric(8, 3), default=Decimal("1.000"), server_default="1.000", nullable=False, comment="每份數量"
+        Numeric(8, 2), default=Decimal("1.00"), server_default="1.00", nullable=False, comment="每份數量"
     )
     serving_unit: Mapped[str] = mapped_column(String(20), default="g", nullable=False, comment="單位 (g, ml...)")
     total_servings: Mapped[Decimal] = mapped_column(
-        Numeric(8, 3), default=Decimal("1.000"), server_default="1.000", nullable=False, comment="包裝總份數"
+        Numeric(8, 2), default=Decimal("1.00"), server_default="1.00", nullable=False, comment="包裝總份數"
     )
     calories: Mapped[Decimal] = mapped_column(
         Numeric(10, 1), default=Decimal("0.0"), server_default="0.0", nullable=False, comment="熱量 (kcal)"

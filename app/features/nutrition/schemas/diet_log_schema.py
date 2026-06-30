@@ -16,8 +16,8 @@ class DietLogCreate(AutoSchema):
     serving_count: ServingApiDecimal = Field(
         ...,
         gt=0,
-        description="攝取份數 (必須大於 0；超過 3 位小數時四捨五入)",
-        examples=[1.000],
+        description="攝取份數 (必須大於 0；超過 2 位小數時四捨五入)",
+        examples=[1.00],
     )
     meal_type: MealType = Field(
         ...,
@@ -107,7 +107,7 @@ class DailySummary(AutoSchema):
 class DietLogUpdate(AutoSchema):
     """[更新請求] 修改飲食紀錄"""
 
-    serving_count: ServingApiDecimal | None = Field(None, gt=0, description="新的攝取份數（超過 3 位小數時四捨五入）")
+    serving_count: ServingApiDecimal | None = Field(None, gt=0, description="新的攝取份數（超過 2 位小數時四捨五入）")
     meal_type: MealType | None = Field(None, description="新的餐別")
     record_at: datetime | None = Field(None, description="新的用餐時間")
 

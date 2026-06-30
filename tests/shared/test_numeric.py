@@ -45,7 +45,8 @@ def test_to_decimal_given_sql_sum_will_avoid_float_drift() -> None:
 
 @pytest.mark.unit
 def test_normalize_decimal_places_given_excess_precision_will_round_half_up() -> None:
-    assert normalize_decimal_places(Decimal("1.23456"), 3) == Decimal("1.235")
+    assert normalize_decimal_places(Decimal("1.23456"), 2) == Decimal("1.23")
+    assert normalize_decimal_places(Decimal("1.235"), 2) == Decimal("1.24")
     assert normalize_decimal_places(Decimal("10.05"), 1) == Decimal("10.1")
     assert normalize_decimal_places(Decimal("75.6"), 0) == Decimal("76")
 
