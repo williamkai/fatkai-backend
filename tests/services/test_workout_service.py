@@ -3,11 +3,12 @@
 
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import DatabaseError, NotFoundError
 from app.features.fitness.repositories import (
     ExerciseRepository,
     WorkoutSessionRepository,
@@ -65,6 +66,14 @@ def _session_read_ns(
     )
 
 
+def _stub_begin_nested(mock_db: AsyncMock) -> None:
+    """模擬 SAVEPOINT，供 _fork_exercise 的 begin_nested 路徑使用。"""
+    nested = AsyncMock()
+    nested.__aenter__ = AsyncMock(return_value=None)
+    nested.__aexit__ = AsyncMock(return_value=None)
+    mock_db.begin_nested = MagicMock(return_value=nested)
+
+
 def _svc(
     mock_db: AsyncMock,
     *,
@@ -72,6 +81,7 @@ def _svc(
     workout_set_repo: AsyncMock | None = None,
     exercise_repo: AsyncMock | None = None,
 ) -> WorkoutService:
+    _stub_begin_nested(mock_db)
     return WorkoutService(
         mock_db,
         workout_session_repo or AsyncMock(spec=WorkoutSessionRepository),
@@ -151,6 +161,28 @@ async def test_create_session_given_sets_will_fork_commit_and_return_read(mock_d
     workout_set_repo.create.assert_awaited_once()
     mock_db.commit.assert_awaited_once()
     assert out.id == 1
+
+
+def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
+    raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_fork_exercise_given_integrity_error_will_return_existing_fork(mock_db: AsyncMock) -> None:
+    """_fork_exercise：併發 UNIQUE 衝突時冪等回傳既有 fork（M-12）。"""
+    public = _exercise_ns(id=5, is_public=True, creator_id=2)
+    forked = _exercise_ns(id=50, is_public=False, creator_id=7)
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_id = AsyncMock(return_value=public)
+    exercise_repo.get_forked_item = AsyncMock(side_effect=[None, forked])
+    exercise_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, exercise_repo=exercise_repo)
+
+    got = await svc._fork_exercise(exercise_id=5, user_id=7)
+
+    assert got.id == 50
+    assert exercise_repo.get_forked_item.await_count == 2
 
 
 @pytest.mark.unit

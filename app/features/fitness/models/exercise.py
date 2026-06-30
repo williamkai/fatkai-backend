@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, SoftDeleteMixin, TimestampMixin
@@ -15,14 +15,20 @@ if TYPE_CHECKING:
 class Exercise(Base, TimestampMixin, SoftDeleteMixin):
     __tablename__ = "exercises"
     __table_args__ = (
-        UniqueConstraint(
-            "name",
-            "part",
-            "parent_id",
-            "exercise_type",
+        Index(
+            "uq_exercise_fork_active",
             "creator_id",
-            "deleted_at",
-            name="uq_exercise_uid",
+            "parent_id",
+            unique=True,
+            postgresql_where=text("parent_id IS NOT NULL AND deleted_at IS NULL"),
+        ),
+        Index(
+            "uq_exercise_root_active",
+            "creator_id",
+            "name",
+            text("COALESCE(part, '')"),
+            unique=True,
+            postgresql_where=text("parent_id IS NULL AND deleted_at IS NULL AND creator_id IS NOT NULL"),
         ),
         Index("ix_exercise_public_name", "is_public", "name"),
         Index("ix_exercise_creator", "creator_id", "is_public"),

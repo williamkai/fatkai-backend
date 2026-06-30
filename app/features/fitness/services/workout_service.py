@@ -1,7 +1,8 @@
 from sqlalchemy import inspect
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, NotFoundError
+from app.core.exceptions import AccessDeniedError, DatabaseError, NotFoundError
 from app.features.fitness.models import Exercise
 from app.features.fitness.repositories import ExerciseRepository, WorkoutSessionRepository, WorkoutSetRepository
 from app.features.fitness.schemas.workout_schema import (
@@ -176,5 +177,13 @@ class WorkoutService:
             }
         )
 
-        # 6. 呼叫 Repo 建立
-        return await self.exercise_repo.create(exercise_data)
+        # 6. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-12）
+        try:
+            async with self.session.begin_nested():
+                return await self.exercise_repo.create(exercise_data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                existing_fork = await self.exercise_repo.get_forked_item(user_id, original_exercise.id)
+                if existing_fork:
+                    return existing_fork
+            raise

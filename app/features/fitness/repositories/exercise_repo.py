@@ -69,7 +69,10 @@ class ExerciseRepository(BaseRepository[Exercise]):
 
     async def is_exercise_exists(self, name: str, part: str | None, user_id: int) -> bool:
         stmt = select(self.model.id).where(
-            self.model.name == name, self.model.creator_id == user_id, self.model.deleted_at.is_(None)
+            self.model.name == name,
+            self.model.creator_id == user_id,
+            self.model.parent_id.is_(None),
+            self.model.deleted_at.is_(None),
         )
         if part:
             stmt = stmt.where(self.model.part == part)

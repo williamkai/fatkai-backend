@@ -57,7 +57,12 @@ class ExerciseService:
         data["last_editor_id"] = user_id
         data["is_public"] = True
         data["parent_id"] = None
-        exercise_obj = await self.exercise_repo.create(data)
+        try:
+            exercise_obj = await self.exercise_repo.create(data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                raise ConflictError(message="相同名稱與部位的動作已存在，請勿重複建立。") from db_err
+            raise
         await self.session.commit()
         return ExerciseRead.model_validate(exercise_obj)
 

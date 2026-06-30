@@ -4,9 +4,10 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import inspect
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, NotFoundError
+from app.core.exceptions import AccessDeniedError, DatabaseError, NotFoundError
 from app.features.nutrition.models import DietLog, FoodItem
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
 from app.features.nutrition.schemas.diet_log_schema import (
@@ -233,8 +234,16 @@ class DietLogService:
         # Fork 出來的食物預設不會有圖片 (因為圖片是另外一張表 FileResource)
         # 這符合通常的設計 (Snapshot 不一定要佔用圖片空間，或者之後再處理)
 
-        # 6. 呼叫 Repo 建立
-        return await self.food_item_repo.create(food_data)
+        # 6. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-11）
+        try:
+            async with self.session.begin_nested():
+                return await self.food_item_repo.create(food_data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                existing_fork = await self.food_item_repo.get_forked_item(user_id, original_food.id)
+                if existing_fork:
+                    return existing_fork
+            raise
 
     async def _prepare_log_data(self, user_id: int, obj_in: DietLogCreate) -> DietLog:
         """單筆建立邏輯，只 flush 不 commit，供批量操作共用"""

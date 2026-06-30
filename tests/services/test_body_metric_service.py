@@ -76,6 +76,33 @@ def test_calculate_age_given_birthday_before_today_will_return_years() -> None:
 
 
 @pytest.mark.unit
+def test_calculate_age_given_as_of_past_date_will_use_that_date() -> None:
+    """_calculate_age：as_of 指定過去日期時，年齡小於以今天計算的值。"""
+    mock_db = AsyncMock(spec=AsyncSession)
+    svc = BodyMetricService(mock_db, AsyncMock(spec=BodyMetricLogRepository))
+    birthday = date(1990, 6, 15)
+    age_at_past = svc._calculate_age(birthday, as_of=date(2020, 1, 1))
+    age_at_today = svc._calculate_age(birthday)
+    assert age_at_past < age_at_today
+    assert age_at_past == 29
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_process_metric_data_given_past_target_date_will_use_age_at_that_date(mock_db: AsyncMock) -> None:
+    """_process_metric_data：補登舊日期時 BMR 依紀錄日年齡計算，而非今天年齡。"""
+    repo = AsyncMock(spec=BodyMetricLogRepository)
+    svc = BodyMetricService(mock_db, repo)
+    user = _fake_user_with_profile(birthday=date(1990, 6, 15))
+    data: dict = {"weight": 70.0, "height": 175.0, "activity_level": ActivityLevel.MODERATE.value}
+    out_past = await svc._process_metric_data(cast(User, user), dict(data), date(2020, 1, 1))
+    out_today = await svc._process_metric_data(cast(User, user), dict(data), date(2026, 6, 30))
+    assert out_past["bmr"] is not None
+    assert out_today["bmr"] is not None
+    assert out_past["bmr"] > out_today["bmr"]
+
+
+@pytest.mark.unit
 def test_calculate_tdee_given_male_inputs_will_return_positive_pair() -> None:
     """_calculate_tdee：男性使用 Mifflin-St Jeor 男性公式，且 TDEE 不小於 BMR。"""
     mock_db = AsyncMock(spec=AsyncSession)
@@ -309,23 +336,21 @@ async def test_update_log_given_same_values_will_return_without_commit(mock_db: 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_log_given_admin_may_edit_others_record(mock_db: AsyncMock) -> None:
-    """update_log：管理員可修改他人紀錄（不觸發 AccessDeniedError）。"""
+async def test_update_log_given_admin_editing_others_record_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    """update_log：管理員亦不可修改他人紀錄（M-15）。"""
     log = _fake_metric_log()
     log.user_id = 2
-    updated = _fake_metric_log(weight=69.0)
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_id = AsyncMock(return_value=log)
-    repo.update = AsyncMock(return_value=updated)
 
     svc = BodyMetricService(mock_db, repo)
-    await svc.update_log(
-        1,
-        _token_user(user_id=1, is_admin=True),
-        _body_metric_update_weight_only(69.0),
-        cast(User, _fake_user_with_profile(user_id=1, is_admin=True)),
-    )
-    mock_db.commit.assert_awaited_once()
+    with pytest.raises(AccessDeniedError, match="無權修改"):
+        await svc.update_log(
+            1,
+            _token_user(user_id=1, is_admin=True),
+            _body_metric_update_weight_only(69.0),
+            cast(User, _fake_user_with_profile(user_id=1, is_admin=True)),
+        )
 
 
 @pytest.mark.unit
@@ -378,20 +403,17 @@ async def test_delete_log_given_other_user_non_admin_will_raise_access_denied(mo
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_log_given_admin_may_delete_others_record(mock_db: AsyncMock) -> None:
-    """delete_log：管理員可刪除他人紀錄。"""
+async def test_delete_log_given_admin_deleting_others_record_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    """delete_log：管理員亦不可刪除他人紀錄（M-15）。"""
     log = _fake_metric_log()
     log.user_id = 2
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_id = AsyncMock(return_value=log)
-    repo.delete = AsyncMock(return_value=None)
 
     svc = BodyMetricService(mock_db, repo)
     admin = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.ADMIN, active_modules=[])
-    ok = await svc.delete_log(1, admin)
-
-    assert ok is True
-    mock_db.commit.assert_awaited_once()
+    with pytest.raises(AccessDeniedError, match="無權刪除"):
+        await svc.delete_log(1, admin)
 
 
 @pytest.mark.unit

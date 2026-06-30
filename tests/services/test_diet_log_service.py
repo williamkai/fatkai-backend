@@ -5,12 +5,13 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions.types import AccessDeniedError, NotFoundError
+from app.core.exceptions.types import AccessDeniedError, DatabaseError, NotFoundError
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
 from app.features.nutrition.schemas.diet_log_schema import (
     DailySummary,
@@ -96,7 +97,16 @@ def _daily_summary_row(**kwargs: object) -> SimpleNamespace:
     return SimpleNamespace(**base)
 
 
+def _stub_begin_nested(mock_db: AsyncMock) -> None:
+    """模擬 SAVEPOINT，供 _fork_food 的 begin_nested 路徑使用。"""
+    nested = AsyncMock()
+    nested.__aenter__ = AsyncMock(return_value=None)
+    nested.__aexit__ = AsyncMock(return_value=None)
+    mock_db.begin_nested = MagicMock(return_value=nested)
+
+
 def _svc(mock_db: AsyncMock, **repos: AsyncMock) -> DietLogService:
+    _stub_begin_nested(mock_db)
     return DietLogService(
         mock_db,
         repos.get("diet_log_repo") or AsyncMock(spec=DietLogRepository),
@@ -276,6 +286,28 @@ async def test_fork_food_given_public_no_fork_yet_will_clone_and_create(mock_db:
     assert call_data["parent_id"] == 10
     assert call_data["is_public"] is False
     assert call_data["creator_id"] == 1
+
+
+def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
+    raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_fork_food_given_integrity_error_will_return_existing_fork(mock_db: AsyncMock) -> None:
+    """_fork_food：併發 UNIQUE 衝突時冪等回傳既有 fork（M-11）。"""
+    public_src = _food_item(id=10, is_public=True, creator_id=999)
+    forked = _food_item(id=20, parent_id=10, is_public=False, creator_id=1)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_id = AsyncMock(return_value=public_src)
+    food_repo.get_forked_item = AsyncMock(side_effect=[None, forked])
+    food_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, food_item_repo=food_repo)
+
+    got = await svc._fork_food(food_id=10, user_id=1)
+
+    assert got.id == 20
+    assert food_repo.get_forked_item.await_count == 2
 
 
 @pytest.mark.unit

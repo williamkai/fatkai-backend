@@ -3,7 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, Numeric, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin
@@ -16,7 +16,21 @@ if TYPE_CHECKING:
 class FoodItem(Base, TimestampMixin):
     __tablename__ = "food_items"
     __table_args__ = (
-        UniqueConstraint("brand", "name", "creator_id", "parent_id", name="uq_food_brand_name_uid"),
+        Index(
+            "uq_food_fork",
+            "creator_id",
+            "parent_id",
+            unique=True,
+            postgresql_where=text("parent_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_food_root_user",
+            "creator_id",
+            "name",
+            text("COALESCE(brand, '')"),
+            unique=True,
+            postgresql_where=text("parent_id IS NULL AND creator_id IS NOT NULL"),
+        ),
         Index("ix_food_item_public_name", "is_public", "name"),
         Index("ix_food_item_creator", "creator_id", "is_public"),
         {"comment": "食物資料庫：儲存各類食物的營養素資訊，數值以每一份量為基準"},
