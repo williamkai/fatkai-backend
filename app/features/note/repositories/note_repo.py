@@ -55,7 +55,7 @@ class NoteRepository(BaseRepository[Note]):
         if tag:
             stmt = stmt.where(self.model.tags.op("@>")(cast([tag], JSONB)))
 
-        stmt = stmt.options(*self._private_read_opts()).order_by(desc(self.model.updated_at))
+        stmt = stmt.options(*self._list_opts()).order_by(desc(self.model.updated_at))
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def list_public_notes(
@@ -67,7 +67,7 @@ class NoteRepository(BaseRepository[Note]):
         """公開筆記列表（僅 visibility=public）"""
         stmt = (
             select(self.model)
-            .options(*self._public_read_opts())
+            .options(*self._public_list_opts())
             .where(self.model.visibility == NoteVisibility.PUBLIC.value)
         )
 
@@ -112,6 +112,20 @@ class NoteRepository(BaseRepository[Note]):
         return (
             selectinload(Note.images),
             noload(Note.user),
+        )
+
+    @staticmethod
+    def _list_opts() -> tuple:
+        return (
+            noload(Note.user),
+            noload(Note.images),
+        )
+
+    @staticmethod
+    def _public_list_opts() -> tuple:
+        return (
+            joinedload(Note.user).options(*NoteRepository._note_author_opts()),
+            noload(Note.images),
         )
 
     @staticmethod

@@ -18,6 +18,9 @@ SEARCH_DESC = """
 
 ## 回傳欄位
 - **`visibility`**：每筆筆記的可見性（`private` / `public` 等）。
+- **`content_preview`**：內容純文字摘要（約 80 字），不含完整 Markdown。
+- **`cover_image_url`**：內文第一張 Markdown 圖片 URL；無圖片時為 `null`。
+- 列表**不含**完整 `content` 與 `images`；詳情請用 `GET /notes/{note_id}`。
 """
 SEARCH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422

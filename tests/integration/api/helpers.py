@@ -126,6 +126,27 @@ async def seed_user_with_module(
     return user_id
 
 
+async def seed_user_with_modules(
+    *,
+    username: str,
+    email: str,
+    password: str,
+    module_codes: list[ModuleCode],
+) -> int:
+    """建立測試使用者並授予多個模組權限，回傳 user_id。"""
+    user_id: int | None = None
+    for module_code in module_codes:
+        user_id = await seed_user_with_module(
+            username=username,
+            email=email,
+            password=password,
+            module_code=module_code,
+            grant_module=True,
+        )
+    assert user_id is not None
+    return user_id
+
+
 def login(client: TestClient, *, username: str, password: str) -> str:
     resp = client.post(
         f"{settings.API_V1_STR}/auth/login",

@@ -70,6 +70,37 @@ class NoteFileRead(AutoSchema):
     file_type: str | None = Field(None, description="檔案類型 (MIME Type)")
 
 
+class NoteListRead(AutoSchema):
+    """
+    [回傳格式] 筆記列表摘要（不含完整 content 與 images）
+    """
+
+    id: int = Field(..., description="筆記 ID")
+    title: str = Field(..., description="筆記標題")
+    tags: list[str] | None = Field(None, description="標籤列表")
+    visibility: str = Field(..., description="可見性：private | profile | public")
+    content_preview: str = Field(..., description="內容純文字摘要（約 80 字）")
+    cover_image_url: str | None = Field(None, description="封面圖 URL（內文第一張 Markdown 圖片）")
+    created_at: datetime = Field(..., description="建立時間")
+    updated_at: datetime = Field(..., description="最後更新時間")
+
+
+class NotePublicListRead(AutoSchema):
+    """
+    [回傳格式] 公開筆記列表摘要（免登入）
+    """
+
+    id: int = Field(..., description="筆記 ID")
+    title: str = Field(..., description="筆記標題")
+    tags: list[str] | None = Field(None, description="標籤列表")
+    visibility: str = Field(..., description="可見性：private | profile | public")
+    content_preview: str = Field(..., description="內容純文字摘要（約 80 字）")
+    cover_image_url: str | None = Field(None, description="封面圖 URL（內文第一張 Markdown 圖片）")
+    author_nickname: str | None = Field(None, description="作者 profile 暱稱；未設定則為 null")
+    created_at: datetime = Field(..., description="建立時間")
+    updated_at: datetime = Field(..., description="最後更新時間")
+
+
 class NotePublicRead(AutoSchema):
     """
     [回傳格式] 公開筆記（免登入可讀）

@@ -9,6 +9,8 @@ from app.features.note.models import Note
 from app.features.note.repositories import NoteRepository
 from app.features.note.schemas.note_schema import (
     NoteCreate,
+    NoteListRead,
+    NotePublicListRead,
     NotePublicRead,
     NotePublicSearchParams,
     NoteRead,
@@ -25,6 +27,7 @@ _WRITABLE_VISIBILITY = frozenset(
         NoteVisibility.PUBLIC.value,
     }
 )
+_CONTENT_PREVIEW_MAX_LEN = 80
 
 
 class NoteService:
@@ -66,7 +69,7 @@ class NoteService:
             raise AccessDeniedError(message="無權查看此筆記")
         return NoteRead.model_validate(note)
 
-    async def search_notes(self, user_id: int, params: NoteSearchParams) -> PageData[NoteRead]:
+    async def search_notes(self, user_id: int, params: NoteSearchParams) -> PageData[NoteListRead]:
         page_note_data = await self.note_repo.search_notes(
             user_id=user_id,
             keyword=params.keyword,
@@ -74,8 +77,8 @@ class NoteService:
             page=params.page,
             per_page=params.per_page,
         )
-        return PageData[NoteRead](
-            items=[NoteRead.model_validate(m) for m in page_note_data.items],
+        return PageData[NoteListRead](
+            items=[self._to_list_read(m) for m in page_note_data.items],
             total=page_note_data.total,
             page=page_note_data.page,
             per_page=page_note_data.per_page,
@@ -139,14 +142,14 @@ class NoteService:
             await self.file_service.delete_from_disk(urls_to_delete)
         return True
 
-    async def list_public_notes(self, params: NotePublicSearchParams) -> PageData[NotePublicRead]:
+    async def list_public_notes(self, params: NotePublicSearchParams) -> PageData[NotePublicListRead]:
         page_data = await self.note_repo.list_public_notes(
             keyword=params.keyword,
             page=params.page,
             per_page=params.per_page,
         )
-        return PageData[NotePublicRead](
-            items=[self._to_public_read(m) for m in page_data.items],
+        return PageData[NotePublicListRead](
+            items=[self._to_public_list_read(m) for m in page_data.items],
             total=page_data.total,
             page=page_data.page,
             per_page=page_data.per_page,
@@ -186,6 +189,53 @@ class NoteService:
             updated_at=base.updated_at,
             images=base.images,
         )
+
+    @classmethod
+    def _to_list_read(cls, note: Note) -> NoteListRead:
+        content = note.content or ""
+        return NoteListRead(
+            id=note.id,
+            title=note.title,
+            tags=note.tags,
+            visibility=note.visibility,
+            content_preview=cls._build_content_preview(content),
+            cover_image_url=cls._extract_cover_image_url(content),
+            created_at=note.created_at,
+            updated_at=note.updated_at,
+        )
+
+    @classmethod
+    def _to_public_list_read(cls, note: Note) -> NotePublicListRead:
+        base = cls._to_list_read(note)
+        return NotePublicListRead(
+            id=base.id,
+            title=base.title,
+            tags=base.tags,
+            visibility=base.visibility,
+            content_preview=base.content_preview,
+            cover_image_url=base.cover_image_url,
+            author_nickname=cls._author_nickname(note),
+            created_at=base.created_at,
+            updated_at=base.updated_at,
+        )
+
+    @staticmethod
+    def _build_content_preview(content: str) -> str:
+        """從 Markdown 內文提取純文字摘要。"""
+        if not content:
+            return ""
+        text = re.sub(r"!\[.*?\]\(.*?\)", "", content)
+        text = re.sub(r"\[.*?\]\(.*?\)", "", text)
+        text = re.sub(r"[#*`>_\-]", "", text)
+        return text.strip()[:_CONTENT_PREVIEW_MAX_LEN]
+
+    @staticmethod
+    def _extract_cover_image_url(content: str) -> str | None:
+        """解析內文第一張 Markdown 圖片 URL。"""
+        if not content:
+            return None
+        match = re.search(r"!\[.*?\]\((.*?)\)", content)
+        return match.group(1) if match else None
 
     def _extract_image_urls(self, content: str) -> list[str]:
         """從文字中解析出本站上傳的圖片 URL"""

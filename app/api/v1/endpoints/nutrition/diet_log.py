@@ -18,12 +18,17 @@ from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.shared.constants import ModuleCode
 from app.use_cases.dashboard.schemas import DailyDietDashboard
 
-router = APIRouter(dependencies=[Depends(require_module(ModuleCode.DIET_LOG))])
+# ─────────────────────────────────────────────────────────────────────────────
+# 飲食紀錄 Router 分層
+# _crud_router（DIET_LOG）/ _dashboard_router（DIET_LOG + BODY_METRIC 跨模組聚合）
+# ─────────────────────────────────────────────────────────────────────────────
+_crud_router = APIRouter(dependencies=[Depends(require_module(ModuleCode.DIET_LOG))])
+_dashboard_router = APIRouter(dependencies=[Depends(require_module(ModuleCode.DIET_LOG, ModuleCode.BODY_METRIC))])
 
 # --- 飲食紀錄 ---
 
 
-@router.get(
+@_crud_router.get(
     "/",
     response_model=PageResponseSchema[DietLogRead],
     summary=diet_log_doc.SEARCH_SUMMARY,
@@ -39,7 +44,7 @@ async def search_logs(
     return PageResponseSchema[DietLogRead](data=result)
 
 
-@router.post(
+@_crud_router.post(
     "/",
     response_model=ResponseSchema[DietLogRead],
     summary=diet_log_doc.CREATE_SUMMARY,
@@ -55,7 +60,7 @@ async def create_log(
     return ResponseSchema[DietLogRead](data=new_log)
 
 
-@router.post(
+@_crud_router.post(
     "/batch",
     response_model=ResponseSchema[list[DietLogRead]],
     summary=diet_log_doc.CREATE_BATCH_SUMMARY,
@@ -71,7 +76,7 @@ async def create_logs_batch(
     return ResponseSchema[list[DietLogRead]](data=new_logs)
 
 
-@router.patch(
+@_crud_router.patch(
     "/{log_id}",
     response_model=ResponseSchema[DietLogRead],
     summary=diet_log_doc.UPDATE_SUMMARY,
@@ -88,7 +93,7 @@ async def update_log(
     return ResponseSchema[DietLogRead](data=updated_log)
 
 
-@router.delete(
+@_crud_router.delete(
     "/{log_id}",
     response_model=ResponseSchema[bool],
     summary=diet_log_doc.DELETE_SUMMARY,
@@ -103,7 +108,7 @@ async def delete_log(log_id: int, service: DietLogServiceDep, current_user: Curr
 # --- 摘要與分析 ---
 
 
-@router.get(
+@_crud_router.get(
     "/summary",
     response_model=PageResponseSchema[DailySummary],
     summary=diet_log_doc.SUMMARY_SUMMARY,
@@ -119,7 +124,7 @@ async def get_daily_summary(
     return PageResponseSchema[DailySummary](data=summary)
 
 
-@router.get(
+@_crud_router.get(
     "/analytics",
     response_model=ResponseSchema[DietLogAnalyticsResponse],
     summary=diet_log_doc.ANALYTICS_SUMMARY,
@@ -135,7 +140,10 @@ async def get_diet_log_analytics(
     return ResponseSchema[DietLogAnalyticsResponse](data=result)
 
 
-@router.get(
+# --- 跨模組儀表板（health + nutrition）---
+
+
+@_dashboard_router.get(
     "/dashboard",
     response_model=ResponseSchema[DailyDietDashboard],
     summary=diet_log_doc.DASHBOARD_SUMMARY,
@@ -152,3 +160,8 @@ async def get_diet_dashboard(
         target_date=params.target_date,
     )
     return ResponseSchema[DailyDietDashboard](data=dashboard_data)
+
+
+router = APIRouter()
+router.include_router(_crud_router)
+router.include_router(_dashboard_router)

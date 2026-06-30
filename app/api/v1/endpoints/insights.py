@@ -6,7 +6,7 @@ from app.shared.base_schema import ResponseSchema
 from app.shared.constants import ModuleCode
 from app.use_cases.insights.schemas import EnergyBalanceInsightsParams, EnergyBalanceInsightsResponse
 
-router = APIRouter(dependencies=[Depends(require_module(ModuleCode.DIET_LOG))])
+router = APIRouter(dependencies=[Depends(require_module(ModuleCode.DIET_LOG, ModuleCode.BODY_METRIC))])
 
 
 @router.get(

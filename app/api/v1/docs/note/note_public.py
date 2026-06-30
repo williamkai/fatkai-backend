@@ -17,6 +17,12 @@ PUBLIC_LIST_DESC = """
 ## 篩選參數
 - **keyword**：比對標題與內容。
 - **page** / **per_page**：分頁，預設每頁 20 筆。
+
+## 回傳欄位
+- **`content_preview`**：內容純文字摘要（約 80 字）。
+- **`cover_image_url`**：內文第一張 Markdown 圖片 URL。
+- **`author_nickname`**：作者 profile 暱稱。
+- 列表**不含**完整 `content` 與 `images`；詳情請用 `GET /notes/public/{note_id}`。
 """
 PUBLIC_LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], VALIDATION_ERROR_422)
 

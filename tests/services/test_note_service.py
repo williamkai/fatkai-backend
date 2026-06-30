@@ -68,6 +68,43 @@ def _svc(
 
 
 @pytest.mark.unit
+def test_build_content_preview_given_markdown_will_strip_syntax() -> None:
+    """_build_content_preview：移除 Markdown 語法並截斷摘要。"""
+    mock_db = AsyncMock(spec=AsyncSession)
+    svc = _svc(mock_db, AsyncMock(spec=NoteRepository))
+    content = "# 標題\n![img](https://x.com/a.png)\n[連結](https://x.com)\n**重點**文字"
+    preview = svc._build_content_preview(content)
+    assert "img" not in preview
+    assert "連結" not in preview
+    assert "重點文字" in preview
+
+
+@pytest.mark.unit
+def test_build_content_preview_given_empty_will_return_empty() -> None:
+    """_build_content_preview：空內容回傳空字串。"""
+    mock_db = AsyncMock(spec=AsyncSession)
+    svc = _svc(mock_db, AsyncMock(spec=NoteRepository))
+    assert svc._build_content_preview("") == ""
+
+
+@pytest.mark.unit
+def test_extract_cover_image_url_given_markdown_image_will_return_first_url() -> None:
+    """_extract_cover_image_url：解析第一張 Markdown 圖片 URL。"""
+    mock_db = AsyncMock(spec=AsyncSession)
+    svc = _svc(mock_db, AsyncMock(spec=NoteRepository))
+    content = "前言 ![cover](https://cdn.example/cover.png) ![other](https://cdn.example/other.png)"
+    assert svc._extract_cover_image_url(content) == "https://cdn.example/cover.png"
+
+
+@pytest.mark.unit
+def test_extract_cover_image_url_given_no_image_will_return_none() -> None:
+    """_extract_cover_image_url：無圖片時回傳 None。"""
+    mock_db = AsyncMock(spec=AsyncSession)
+    svc = _svc(mock_db, AsyncMock(spec=NoteRepository))
+    assert svc._extract_cover_image_url("純文字") is None
+
+
+@pytest.mark.unit
 def test_extract_image_urls_given_empty_will_return_empty() -> None:
     """_extract_image_urls：空字串或僅空白時回傳空列表。"""
     mock_db = AsyncMock(spec=AsyncSession)
@@ -190,8 +227,8 @@ async def test_get_note_by_id_given_admin_will_return_read(mock_db: AsyncMock) -
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_search_notes_given_repo_page_will_map_to_page_data(mock_db: AsyncMock) -> None:
-    """search_notes：將 Repository 分頁結果轉成 PageData[NoteRead]。"""
-    row = _note_row(id=20, title="搜尋結果")
+    """search_notes：將 Repository 分頁結果轉成 PageData[NoteListRead]。"""
+    row = _note_row(id=20, title="搜尋結果", content="# Hello **world**")
     page = PaginationResult(items=[row], total=1, page=1, per_page=20, total_pages=1)
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.search_notes = AsyncMock(return_value=page)
@@ -208,6 +245,7 @@ async def test_search_notes_given_repo_page_will_map_to_page_data(mock_db: Async
         per_page=20,
     )
     assert result.items[0].id == 20
+    assert result.items[0].content_preview == "Hello world"
 
 
 @pytest.mark.unit
@@ -456,8 +494,8 @@ async def test_get_public_note_by_id_given_user_nickname_will_include_author(
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_list_public_notes_given_repo_page_will_map_to_page_data(mock_db: AsyncMock) -> None:
-    """list_public_notes：將公開筆記分頁結果轉成 PageData[NotePublicRead]。"""
-    row = _note_row(id=30, visibility=NoteVisibility.PUBLIC.value)
+    """list_public_notes：將公開筆記分頁結果轉成 PageData[NotePublicListRead]。"""
+    row = _note_row(id=30, visibility=NoteVisibility.PUBLIC.value, content="公開摘要內容")
     page = PaginationResult(items=[row], total=1, page=1, per_page=20, total_pages=1)
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.list_public_notes = AsyncMock(return_value=page)
@@ -468,6 +506,7 @@ async def test_list_public_notes_given_repo_page_will_map_to_page_data(mock_db: 
 
     note_repo.list_public_notes.assert_awaited_once_with(keyword="k", page=1, per_page=20)
     assert result.items[0].id == 30
+    assert result.items[0].content_preview == "公開摘要內容"
     assert result.total == 1
 
 

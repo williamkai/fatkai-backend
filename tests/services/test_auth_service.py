@@ -470,9 +470,11 @@ async def test_refresh_token_given_zero_remaining_ttl_will_raise_token_expired_e
     frozen_now = datetime.fromtimestamp(exp, tz=UTC)
 
     svc = _auth_service(mock_db, user_repo, token_service, mock_redis)
-    with patch("app.features.auth.services.auth_service.now_utc", return_value=frozen_now):
-        with pytest.raises(TokenExpiredError, match="憑證已過期，請重新登入"):
-            await svc.refresh_token("any-refresh-token")
+    with (
+        patch("app.features.auth.services.auth_service.now_utc", return_value=frozen_now),
+        pytest.raises(TokenExpiredError, match="憑證已過期，請重新登入"),
+    ):
+        await svc.refresh_token("any-refresh-token")
 
     user_repo.get_by_uuid.assert_not_awaited()
     mock_redis.set.assert_not_awaited()
