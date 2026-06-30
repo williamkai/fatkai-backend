@@ -1,12 +1,30 @@
+# --- 環境變數（保留範例檔）---
+.env*
+!.env.example
+
+# --- 本機 / 執行期不需進 image ---
+uploads/
+backup/
+logs/
+htmlcov/
+.coverage
+.pytest_cache/
+.ruff_cache/
+
+# --- IDE / 工具 ---
+.cursor/
+.idea/
+.vscode/
+
+# --- 開發與測試 ---
+tests/
+docs/code-review/
+
+# --- 既有規則 ---
 .git
 .gitignore
-.env
 .venv
 __pycache__
 *.pyc
 *.pyo
 *.pyd
-logs/
-htmlcov/
-.pytest_cache/
-.coverage

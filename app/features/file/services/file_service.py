@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 from app.features.file.repositories import FileResourceRepository
 from app.features.file.schemas.file_schema import FileResourceRead, FileUploadResponse
+from app.features.file.utils.image_sniff import sniff_image_mime
 from app.shared.constants import ALLOWED_IMAGE_TYPES, UNBOUND_RESOURCE_ID, ResourceType
 
 UPLOAD_DIR = settings.UPLOAD_DIR
@@ -33,10 +34,6 @@ class FileService:
         """處理檔案上傳並寫入資料庫"""
         self._ensure_upload_dir()
 
-        if file.content_type not in ALLOWED_IMAGE_TYPES:
-            allowed = ", ".join(sorted(ALLOWED_IMAGE_TYPES))
-            raise BusinessError(message=f"僅支援上傳圖片格式 ({allowed})")
-
         if not file.filename:
             raise BusinessError(message="無效的檔案，缺少檔案名稱")
 
@@ -44,8 +41,15 @@ class FileService:
         if len(content) > MAX_FILE_SIZE:
             raise BusinessError(message=f"檔案大小超過限制（最大 {MAX_FILE_SIZE // 1024 // 1024} MB）")
 
-        # 副檔名由已驗證的 content-type 決定，不信任 client filename（防止副檔名注入）
-        ext = _CONTENT_TYPE_EXT[file.content_type]  # type: ignore[index]  # content_type 已通過白名單檢查
+        detected_mime = sniff_image_mime(content)
+        if detected_mime is None or detected_mime not in ALLOWED_IMAGE_TYPES:
+            raise BusinessError(message="檔案內容不是有效的圖片格式")
+
+        if file.content_type and file.content_type != detected_mime:
+            raise BusinessError(message="檔案內容與宣告的圖片格式不一致")
+
+        # 副檔名由 sniff 結果決定，不信任 client filename / content-type
+        ext = _CONTENT_TYPE_EXT[detected_mime]
         unique_filename = f"{uuid.uuid4().hex}{ext}"
         file_path = UPLOAD_DIR / unique_filename
         await self._write_bytes(file_path, content)
@@ -56,7 +60,7 @@ class FileService:
             "user_id": user_id,
             "url": file_url,
             "filename": file.filename,
-            "file_type": file.content_type,
+            "file_type": detected_mime,
             "resource_type": resource_type,
             "resource_id": UNBOUND_RESOURCE_ID,
         }

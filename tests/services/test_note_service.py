@@ -535,3 +535,26 @@ async def test_get_public_note_by_id_given_public_will_return_read(mock_db: Asyn
 
     assert result.id == 31
     assert result.title == row.title
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_public_note_by_id_given_images_will_omit_filename(mock_db: AsyncMock) -> None:
+    """get_public_note_by_id：公開筆記 images 不回傳原始檔名。"""
+    image = SimpleNamespace(
+        url=f"{settings.API_V1_STR}/files/public/abc123.jpg",
+        filename="敏感檔名.jpg",
+        file_type="image/jpeg",
+    )
+    row = _note_row(id=33, visibility=NoteVisibility.PUBLIC.value, images=[image])
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_public_by_id = AsyncMock(return_value=row)
+    svc = _svc(mock_db, note_repo)
+
+    result = await svc.get_public_note_by_id(33)
+
+    assert len(result.images) == 1
+    assert result.images[0].url == image.url
+    assert result.images[0].file_type == "image/jpeg"
+    dumped = result.images[0].model_dump()
+    assert "filename" not in dumped

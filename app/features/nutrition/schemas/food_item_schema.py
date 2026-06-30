@@ -59,7 +59,7 @@ class FoodCreate(AutoSchema):
 class FoodUpdate(AutoSchema):
     """[更新請求] 修改食物資料 (全選填)"""
 
-    name: str | None = Field(None, max_length=100, description="食物名稱")
+    name: str | None = Field(None, min_length=1, max_length=100, description="食物名稱")
     brand: str | None = Field(None, max_length=50, description="品牌名稱")
     description: str | None = Field(None, description="食物描述或備註")
     serving_amount: ServingApiDecimal | None = Field(None, gt=0, description="每份數量（超過 2 位小數時四捨五入）")

@@ -70,6 +70,15 @@ class NoteFileRead(AutoSchema):
     file_type: str | None = Field(None, description="檔案類型 (MIME Type)")
 
 
+class NotePublicFileRead(AutoSchema):
+    """
+    [子組件] 公開筆記關聯圖片（不回傳原始檔名）
+    """
+
+    url: str = Field(..., description="檔案對外公開連結")
+    file_type: str | None = Field(None, description="檔案類型 (MIME Type)")
+
+
 class NoteListRead(AutoSchema):
     """
     [回傳格式] 筆記列表摘要（不含完整 content 與 images）
@@ -113,7 +122,7 @@ class NotePublicRead(AutoSchema):
     author_nickname: str | None = Field(None, description="作者 profile 暱稱；未設定則為 null（公開 API 不回傳帳號）")
     created_at: datetime = Field(..., description="建立時間")
     updated_at: datetime = Field(..., description="最後更新時間")
-    images: list[NoteFileRead] = Field(default=[], description="關聯圖片資源")
+    images: list[NotePublicFileRead] = Field(default=[], description="關聯圖片資源")
 
 
 class NoteRead(AutoSchema):

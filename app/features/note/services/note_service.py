@@ -10,6 +10,7 @@ from app.features.note.repositories import NoteRepository
 from app.features.note.schemas.note_schema import (
     NoteCreate,
     NoteListRead,
+    NotePublicFileRead,
     NotePublicListRead,
     NotePublicRead,
     NotePublicSearchParams,
@@ -187,7 +188,7 @@ class NoteService:
             author_nickname=cls._author_nickname(note),
             created_at=base.created_at,
             updated_at=base.updated_at,
-            images=base.images,
+            images=[NotePublicFileRead(url=img.url, file_type=img.file_type) for img in base.images],
         )
 
     @classmethod

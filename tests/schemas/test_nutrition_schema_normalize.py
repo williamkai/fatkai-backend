@@ -3,6 +3,7 @@
 from decimal import Decimal
 
 import pytest
+from pydantic import ValidationError
 
 from app.features.nutrition.schemas.diet_log_schema import DietLogCreate, DietLogUpdate
 from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodUpdate
@@ -50,3 +51,16 @@ def test_food_create_given_excess_precision_will_normalize_serving_and_nutrients
 def test_food_update_given_excess_sodium_precision_will_round_to_integer() -> None:
     parsed = FoodUpdate.model_validate({"sodium": "75.6"})
     assert parsed.sodium == Decimal("76")
+
+
+@pytest.mark.unit
+def test_food_update_given_omitted_name_will_accept() -> None:
+    parsed = FoodUpdate.model_validate({"sodium": "10"})
+    assert "name" not in parsed.model_fields_set
+
+
+@pytest.mark.parametrize("name", ["", "   "])
+@pytest.mark.unit
+def test_food_update_given_empty_name_will_raise_validation_error(name: str) -> None:
+    with pytest.raises(ValidationError):
+        FoodUpdate.model_validate({"name": name})

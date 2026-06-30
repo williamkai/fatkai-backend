@@ -16,6 +16,9 @@ from app.features.file.repositories import FileResourceRepository
 from app.features.file.services import FileService
 from app.shared.constants import UNBOUND_RESOURCE_ID, ResourceType
 
+# 最小 JPEG 檔頭（通過 magic bytes sniff）
+_MIN_JPEG_BYTES = b"\xff\xd8\xff\xe0\x00\x10JFIF"
+
 
 def _svc(mock_db: AsyncMock) -> FileService:
     return FileService(mock_db, AsyncMock(spec=FileResourceRepository))
@@ -112,7 +115,7 @@ async def test_upload_file_given_disallowed_content_type_will_raise_business_err
     up.filename = "a.pdf"
     up.read = AsyncMock(return_value=b"x")
 
-    with pytest.raises(BusinessError, match="僅支援上傳圖片"):
+    with pytest.raises(BusinessError, match="不是有效的圖片格式"):
         await svc.upload_file(1, up, ResourceType.NOTE)
 
     file_repo.create.assert_not_called()
@@ -166,13 +169,13 @@ async def test_upload_file_given_ok_will_write_create_commit(
     up = AsyncMock(spec=UploadFile)
     up.content_type = "image/jpeg"
     up.filename = "orig.jpg"
-    up.read = AsyncMock(return_value=b"img-bytes")
+    up.read = AsyncMock(return_value=_MIN_JPEG_BYTES)
 
     result = await svc.upload_file(7, up, ResourceType.EXERCISE)
 
     stored = tmp_path / f"{fixed_uuid.hex}.jpg"
     assert stored.exists()
-    assert stored.read_bytes() == b"img-bytes"
+    assert stored.read_bytes() == _MIN_JPEG_BYTES
 
     file_repo.create.assert_awaited_once()
     payload = file_repo.create.await_args[0][0]
@@ -208,6 +211,54 @@ async def test_upload_file_given_oversized_file_will_raise_business_error(
     up.read = AsyncMock(return_value=b"x" * (MAX_FILE_SIZE + 1))
 
     with pytest.raises(BusinessError, match="檔案大小超過限制"):
+        await svc.upload_file(1, up, ResourceType.NOTE)
+
+    file_repo.create.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_upload_file_given_fake_image_bytes_will_raise_business_error(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """upload_file：宣稱 jpeg 但內容非圖片時拋 BusinessError。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    svc = FileService(mock_db, file_repo)
+
+    up = AsyncMock(spec=UploadFile)
+    up.content_type = "image/jpeg"
+    up.filename = "fake.jpg"
+    up.read = AsyncMock(return_value=b"not-an-image")
+
+    with pytest.raises(BusinessError, match="不是有效的圖片格式"):
+        await svc.upload_file(1, up, ResourceType.NOTE)
+
+    file_repo.create.assert_not_called()
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_upload_file_given_mime_mismatch_will_raise_business_error(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """upload_file：內容為 png 但 Content-Type 宣稱 jpeg 時拋 BusinessError。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    svc = FileService(mock_db, file_repo)
+
+    png_header = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
+    up = AsyncMock(spec=UploadFile)
+    up.content_type = "image/jpeg"
+    up.filename = "x.png"
+    up.read = AsyncMock(return_value=png_header)
+
+    with pytest.raises(BusinessError, match="與宣告的圖片格式不一致"):
         await svc.upload_file(1, up, ResourceType.NOTE)
 
     file_repo.create.assert_not_called()
