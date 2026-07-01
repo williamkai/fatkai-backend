@@ -10,8 +10,9 @@ from app.core.config import settings
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 from app.features.file.models import FileResource
 from app.features.file.repositories import FileResourceRepository
-from app.features.file.schemas.file_schema import FileResourceRead, FileUploadResponse
+from app.features.file.schemas.file_schema import FileAdminSearchParams, FileResourceRead, FileUploadResponse
 from app.features.file.utils.image_sniff import sniff_image_mime
+from app.shared.base_schema import PageData
 from app.shared.constants import ALLOWED_IMAGE_TYPES, UNBOUND_RESOURCE_ID, ResourceType
 
 UPLOAD_DIR = settings.UPLOAD_DIR
@@ -105,17 +106,36 @@ class FileService:
             with suppress(FileNotFoundError):
                 await file_path.unlink()
 
-    async def list_files(self, user_id: int | None = None) -> list[FileResourceRead]:
-        """列出檔案。user_id=None 時列出所有用戶的檔案（admin 用）。"""
-        records = await self.file_resource_repo.get_all(user_id=user_id)
-        return [FileResourceRead.model_validate(r) for r in records]
+    async def list_admin_files(self, params: FileAdminSearchParams) -> PageData[FileResourceRead]:
+        """Admin 檔案列表：分頁 + 綁定狀態篩選。"""
+        page_result = await self.file_resource_repo.paginate_admin_files(
+            page=params.page,
+            per_page=params.per_page,
+            bound_status=params.bound_status,
+            user_id=None,
+        )
+        records = list(page_result.items)
+        if params.bound_status == "bound":
+            bound_ids = {record.id for record in records}
+        elif params.bound_status == "orphan":
+            bound_ids = set()
+        else:
+            bound_ids = await self.file_resource_repo.get_bound_file_ids([record.id for record in records])
+        return PageData[FileResourceRead](
+            items=[self._to_read(record, bound_ids) for record in records],
+            total=page_result.total,
+            page=page_result.page,
+            per_page=page_result.per_page,
+            total_pages=page_result.total_pages,
+        )
 
     async def delete_file(self, file_id: int, user_id: int | None = None) -> bool:
         """刪除單一檔案（磁碟 + DB）。user_id=None 時不限所有權（admin 用）。"""
         record = await self.file_resource_repo.get_by_id_and_user(file_id, user_id=user_id)
         if not record:
             raise NotFoundError(message="找不到該檔案，或無權限刪除")
-        if record.resource_id != UNBOUND_RESOURCE_ID:
+        bound_ids = await self.file_resource_repo.get_bound_file_ids([record.id])
+        if record.id in bound_ids:
             raise AccessDeniedError(message="此檔案仍被使用中，請先從內容中移除後再刪除")
         disk_url = record.url
         await self.file_resource_repo.delete_by_ids([record.id])
@@ -157,6 +177,20 @@ class FileService:
         return candidate_path
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _to_read(record: FileResource, bound_ids: set[int]) -> FileResourceRead:
+        """組裝檔案列表 DTO；is_bound 由跨表引用查詢結果決定。"""
+        return FileResourceRead(
+            id=record.id,
+            url=record.url,
+            filename=record.filename,
+            file_type=record.file_type,
+            resource_type=record.resource_type,
+            resource_id=record.resource_id,
+            created_at=record.created_at,
+            is_bound=record.id in bound_ids,
+        )
+
     @staticmethod
     def _ensure_upload_dir() -> None:
         """確保上傳目錄存在（lazy 建立，避免 import 副作用）"""

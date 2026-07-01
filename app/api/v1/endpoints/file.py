@@ -4,12 +4,13 @@ from fastapi.responses import FileResponse
 from app.api.dependencies import CurrentUser, FileServiceDep, get_current_superuser, require_module
 from app.api.v1.docs import file_doc
 from app.features.file.schemas.file_schema import (
+    FileAdminSearchParams,
     FileResourceRead,
     FileUploadInput,
     FileUploadResponse,
     PurgeOrphansResponse,
 )
-from app.shared.base_schema import ResponseSchema
+from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.shared.constants import ModuleCode
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -60,16 +61,17 @@ async def upload_image(
 
 @_admin_router.get(
     "/",
-    response_model=ResponseSchema[list[FileResourceRead]],
+    response_model=PageResponseSchema[FileResourceRead],
     summary=file_doc.LIST_SUMMARY,
     description=file_doc.LIST_DESC,
     responses=file_doc.LIST_RESPONSES,
 )
 async def list_files(
     service: FileServiceDep,
-) -> ResponseSchema[list[FileResourceRead]]:
-    files = await service.list_files(user_id=None)
-    return ResponseSchema[list[FileResourceRead]](data=files)
+    params: FileAdminSearchParams = Depends(),
+) -> PageResponseSchema[FileResourceRead]:
+    result = await service.list_admin_files(params)
+    return PageResponseSchema[FileResourceRead](data=result)
 
 
 @_admin_router.delete(
