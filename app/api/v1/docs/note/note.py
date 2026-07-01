@@ -37,7 +37,8 @@ CREATE_DESC = """
 
 ## 圖片附件同步
 前端可將 `POST /files/upload` 回傳的本站圖片 URL 插入 `content`（Markdown 或 HTML）。
-存檔時系統會掃描 `content` 內的 `/files/public/` 圖片 URL，並同步 `note_file_attachments` 關聯（出現在回應的 `images` 陣列）。
+存檔時系統會掃描 `content` 內的 `/files/public/` 圖片 URL，
+並同步 `note_file_attachments` 關聯（出現在回應的 `images` 陣列）。
 
 - **僅筆記擁有者上傳的檔案**會建立附件關聯。
 - 他人檔案 URL 可留在 Markdown 內文，但**不會**建立附件關聯，也**不會**因筆記操作而被刪除。
@@ -80,7 +81,8 @@ UPDATE_SUMMARY = "修改筆記"
 UPDATE_DESC = """
 ## 功能說明
 更新筆記的標題、內容、標籤或可見性 (`visibility`)。
-若 `content` 被修改，系統會重新同步 `note_file_attachments` 關聯（新增、移除、排序）；**不會**刪除 `FileResource` 紀錄或磁碟檔案。僅筆記擁有者上傳的本站 URL 會納入附件。
+若 `content` 被修改，系統會重新同步 `note_file_attachments` 關聯（新增、移除、排序）；
+**不會**刪除 `FileResource` 紀錄或磁碟檔案。僅筆記擁有者上傳的本站 URL 會納入附件。
 
 ## 可見性 (`visibility`)
 - 可改為 `private` 或 `public`（`profile` 等進階選項尚未開放寫入）。
