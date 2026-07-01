@@ -37,6 +37,7 @@ from .repos import (
     FinanceGoalRepoDep,
     FinanceTransactionRepoDep,
     FoodItemRepoDep,
+    NoteFileAttachmentRepoDep,
     NoteRepoDep,
     RoleRepoDep,
     SystemModuleRepoDep,
@@ -287,9 +288,15 @@ FileServiceDep = Annotated[FileService, Depends(get_file_service)]
 def get_note_service(
     session: DBSessionDep,
     note_repo: NoteRepoDep,
+    note_file_attachment_repo: NoteFileAttachmentRepoDep,
     file_service: FileServiceDep,
 ) -> NoteService:
-    return NoteService(session=session, note_repo=note_repo, file_service=file_service)
+    return NoteService(
+        session=session,
+        note_repo=note_repo,
+        note_file_attachment_repo=note_file_attachment_repo,
+        file_service=file_service,
+    )
 
 
 NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]

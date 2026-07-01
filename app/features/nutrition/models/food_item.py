@@ -83,6 +83,12 @@ class FoodItem(Base, TimestampMixin):
         nullable=True,
         comment="最後編輯者ID",
     )
+    image_file_id: Mapped[int | None] = mapped_column(
+        ForeignKey("file_resources.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+        comment="代表圖片檔案ID",
+    )
 
     creator: Mapped[User | None] = relationship(foreign_keys=[creator_id], lazy="raise")
     last_editor: Mapped[User | None] = relationship(foreign_keys=[last_editor_id], lazy="raise")
@@ -90,8 +96,4 @@ class FoodItem(Base, TimestampMixin):
     derived_items: Mapped[list[FoodItem]] = relationship(
         back_populates="parent", cascade="save-update, merge", lazy="raise"
     )
-    images: Mapped[list[FileResource]] = relationship(
-        primaryjoin="and_(foreign(FileResource.resource_id)==FoodItem.id, FileResource.resource_type=='food')",
-        viewonly=True,
-        lazy="raise",
-    )
+    image_file: Mapped[FileResource | None] = relationship(foreign_keys=[image_file_id], lazy="raise")

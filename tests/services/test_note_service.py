@@ -1,5 +1,5 @@
 # tests/services/test_note_service.py
-"""NoteService 單元測試（Repository／檔案綁定以 mock、筆記以 SimpleNamespace 模擬）。"""
+"""NoteService 單元測試（Repository／附件同步以 mock、筆記以 SimpleNamespace 模擬）。"""
 
 from datetime import datetime
 from types import SimpleNamespace
@@ -12,11 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 from app.features.file.services import FileService
+from app.features.health import models as health_models  # noqa: F401
 from app.features.note.models import Note
-from app.features.note.repositories import NoteRepository
+from app.features.note.repositories import NoteFileAttachmentRepository, NoteRepository
 from app.features.note.schemas.note_schema import NoteCreate, NotePublicSearchParams, NoteSearchParams, NoteUpdate
 from app.features.note.services import NoteService
-from app.shared.constants import NoteVisibility, ResourceType, RoleName
+from app.features.user import models as user_models  # noqa: F401
+from app.shared.constants import NoteVisibility, RoleName
 from app.shared.security import TokenUser
 from app.shared.types import PaginationResult
 
@@ -58,11 +60,13 @@ def _token(user_id: int, *, admin: bool = False) -> TokenUser:
 def _svc(
     mock_db: AsyncMock,
     note_repo: AsyncMock,
+    attachment_repo: AsyncMock | None = None,
     file_svc: AsyncMock | None = None,
 ) -> NoteService:
     return NoteService(
         mock_db,
         note_repo,
+        attachment_repo or AsyncMock(spec=NoteFileAttachmentRepository),
         file_svc or AsyncMock(spec=FileService),
     )
 
@@ -127,15 +131,92 @@ def test_extract_image_urls_given_content_with_api_path_will_collect_unique_urls
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_create_note_given_no_embedded_urls_will_not_bind_files(mock_db: AsyncMock) -> None:
-    """create_note：內文無圖片 URL 時不呼叫 bind_resources，仍 commit。"""
+async def test_sync_note_content_given_owned_files_will_sync_ids_by_content_order() -> None:
+    """_sync_note_content：依 content URL 順序同步 owner 檔案。"""
+    mock_db = AsyncMock(spec=AsyncSession)
+    base = settings.API_V1_STR
+    first_url = f"{base}/files/public/a.png"
+    second_url = f"{base}/files/public/b.png"
+    content = f"![]({second_url}) ![]({first_url}) ![]({second_url})"
+    attachment_repo = AsyncMock(spec=NoteFileAttachmentRepository)
+    attachment_repo.list_by_note_id = AsyncMock(return_value=[])
+    file_svc = AsyncMock(spec=FileService)
+    file_svc.get_owned_files_by_urls = AsyncMock(
+        return_value=[
+            SimpleNamespace(id=1, url=first_url),
+            SimpleNamespace(id=2, url=second_url),
+        ]
+    )
+    svc = _svc(mock_db, AsyncMock(spec=NoteRepository), attachment_repo=attachment_repo, file_svc=file_svc)
+
+    await svc._sync_note_content(note_id=10, owner_id=4, content=content)
+
+    file_svc.get_owned_files_by_urls.assert_awaited_once_with(user_id=4, urls=[second_url, first_url])
+    attachment_repo.delete_by_note_id_and_file_ids.assert_awaited_once_with(note_id=10, file_ids=set())
+    new_items = attachment_repo.save_changes.await_args.args[0]
+    assert [(item.file_resource_id, item.sort_order) for item in new_items] == [(2, 0), (1, 1)]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_sync_note_content_given_other_user_file_url_will_not_attach() -> None:
+    """_sync_note_content：非 owner 檔案 URL 不會建立附件。"""
+    mock_db = AsyncMock(spec=AsyncSession)
+    base = settings.API_V1_STR
+    img_url = f"{base}/files/public/other-user.webp"
+    attachment_repo = AsyncMock(spec=NoteFileAttachmentRepository)
+    attachment_repo.list_by_note_id = AsyncMock(return_value=[])
+    file_svc = AsyncMock(spec=FileService)
+    file_svc.get_owned_files_by_urls = AsyncMock(return_value=[])
+    svc = _svc(mock_db, AsyncMock(spec=NoteRepository), attachment_repo=attachment_repo, file_svc=file_svc)
+
+    await svc._sync_note_content(note_id=15, owner_id=4, content=f"![i]({img_url})")
+
+    file_svc.get_owned_files_by_urls.assert_awaited_once_with(user_id=4, urls=[img_url])
+    attachment_repo.delete_by_note_id_and_file_ids.assert_awaited_once_with(note_id=15, file_ids=set())
+    attachment_repo.save_changes.assert_awaited_once_with([])
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_sync_note_content_given_existing_attachments_will_delete_missing_and_reorder() -> None:
+    """_sync_note_content：同步時會刪除缺少的附件並更新排序。"""
+    mock_db = AsyncMock(spec=AsyncSession)
+    base = settings.API_V1_STR
+    first_url = f"{base}/files/public/a.png"
+    second_url = f"{base}/files/public/b.png"
+    existing_keep = SimpleNamespace(file_resource_id=1, sort_order=0)
+    existing_remove = SimpleNamespace(file_resource_id=99, sort_order=1)
+    attachment_repo = AsyncMock(spec=NoteFileAttachmentRepository)
+    attachment_repo.list_by_note_id = AsyncMock(return_value=[existing_keep, existing_remove])
+    file_svc = AsyncMock(spec=FileService)
+    file_svc.get_owned_files_by_urls = AsyncMock(
+        return_value=[
+            SimpleNamespace(id=1, url=first_url),
+            SimpleNamespace(id=2, url=second_url),
+        ]
+    )
+    svc = _svc(mock_db, AsyncMock(spec=NoteRepository), attachment_repo=attachment_repo, file_svc=file_svc)
+
+    await svc._sync_note_content(note_id=20, owner_id=7, content=f"![]({second_url}) ![]({first_url})")
+
+    attachment_repo.delete_by_note_id_and_file_ids.assert_awaited_once_with(note_id=20, file_ids={99})
+    assert existing_keep.sort_order == 1
+    new_items = attachment_repo.save_changes.await_args.args[0]
+    assert [(item.file_resource_id, item.sort_order) for item in new_items] == [(2, 0)]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_note_given_no_embedded_urls_will_sync_empty_attachments(mock_db: AsyncMock) -> None:
+    """create_note：建立後同步附件，仍 commit。"""
     mock_db.commit = AsyncMock()
     created = _note_row(id=10, content="純文字")
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.create = AsyncMock(return_value=created)
     note_repo.get_by_id = AsyncMock(return_value=created)
-    file_svc = AsyncMock(spec=FileService)
-    svc = _svc(mock_db, note_repo, file_svc)
+    svc = _svc(mock_db, note_repo)
+    svc._sync_note_content = AsyncMock()
 
     body = NoteCreate(title="T", content="純文字", tags=[])
     result = await svc.create_note(3, body)
@@ -143,15 +224,15 @@ async def test_create_note_given_no_embedded_urls_will_not_bind_files(mock_db: A
     note_repo.create.assert_awaited_once()
     payload = note_repo.create.await_args[0][0]
     assert payload["user_id"] == 3
-    file_svc.bind_resources.assert_not_called()
+    svc._sync_note_content.assert_awaited_once_with(note_id=10, owner_id=3, content="純文字")
     mock_db.commit.assert_awaited_once()
     assert result.id == 10
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_create_note_given_urls_in_content_will_bind_resources(mock_db: AsyncMock) -> None:
-    """create_note：內文含圖片 URL 時以 bind_resources 綁定 NOTE 資源。"""
+async def test_create_note_given_urls_in_content_will_sync_owned_attachments(mock_db: AsyncMock) -> None:
+    """create_note：內文含圖片 URL 時同步附件。"""
     mock_db.commit = AsyncMock()
     base = settings.API_V1_STR
     img_url = f"{base}/files/public/x.webp"
@@ -159,18 +240,13 @@ async def test_create_note_given_urls_in_content_will_bind_resources(mock_db: As
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.create = AsyncMock(return_value=created)
     note_repo.get_by_id = AsyncMock(return_value=created)
-    file_svc = AsyncMock(spec=FileService)
-    svc = _svc(mock_db, note_repo, file_svc)
+    svc = _svc(mock_db, note_repo)
+    svc._sync_note_content = AsyncMock()
 
     body = NoteCreate(title="圖", content=created.content, tags=["a"])
     await svc.create_note(4, body)
 
-    file_svc.bind_resources.assert_awaited_once_with(
-        user_id=4,
-        urls=[img_url],
-        resource_type=ResourceType.NOTE.value,
-        resource_id=11,
-    )
+    svc._sync_note_content.assert_awaited_once_with(note_id=11, owner_id=4, content=created.content)
 
 
 @pytest.mark.unit
@@ -291,8 +367,8 @@ async def test_update_note_given_repo_returns_none_will_raise_not_found(mock_db:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_note_given_title_only_will_not_touch_file_bindings(mock_db: AsyncMock) -> None:
-    """update_note：僅改標題時不呼叫 bind／unbind。"""
+async def test_update_note_given_title_only_will_not_sync_attachments(mock_db: AsyncMock) -> None:
+    """update_note：僅改標題時不重新同步附件。"""
     mock_db.commit = AsyncMock()
     base = settings.API_V1_STR
     img = f"{base}/files/public/keep.png"
@@ -301,14 +377,13 @@ async def test_update_note_given_title_only_will_not_touch_file_bindings(mock_db
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=old)
     note_repo.update = AsyncMock(return_value=updated)
-    file_svc = AsyncMock(spec=FileService)
-    svc = _svc(mock_db, note_repo, file_svc)
+    svc = _svc(mock_db, note_repo)
+    svc._sync_note_content = AsyncMock()
 
     obj_in = NoteUpdate.model_validate({"title": "新標"})
     await svc.update_note(8, _token(1), obj_in)
 
-    file_svc.bind_resources.assert_not_called()
-    file_svc.purge_files_by_urls.assert_not_called()
+    svc._sync_note_content.assert_not_called()
 
 
 @pytest.mark.unit
@@ -341,8 +416,8 @@ def test_validate_writable_visibility_given_profile_will_raise_business_error() 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_note_given_content_removes_image_will_unbind(mock_db: AsyncMock) -> None:
-    """update_note：內文移除圖片 URL 時呼叫 unbind_resources。"""
+async def test_update_note_given_content_removes_image_will_sync_empty_attachments(mock_db: AsyncMock) -> None:
+    """update_note：內文移除圖片 URL 時同步附件，不刪檔。"""
     mock_db.commit = AsyncMock()
     base = settings.API_V1_STR
     old_url = f"{base}/files/public/old.png"
@@ -351,19 +426,19 @@ async def test_update_note_given_content_removes_image_will_unbind(mock_db: Asyn
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=old)
     note_repo.update = AsyncMock(return_value=updated)
-    file_svc = AsyncMock(spec=FileService)
-    svc = _svc(mock_db, note_repo, file_svc)
+    svc = _svc(mock_db, note_repo)
+    svc._sync_note_content = AsyncMock()
 
     obj_in = NoteUpdate.model_validate({"content": "無圖"})
     await svc.update_note(9, _token(1), obj_in)
 
-    file_svc.purge_files_by_urls.assert_awaited_once_with([old_url])
+    svc._sync_note_content.assert_awaited_once_with(note_id=9, owner_id=1, content="無圖")
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_note_given_content_adds_image_will_bind(mock_db: AsyncMock) -> None:
-    """update_note：內文新增圖片 URL 時呼叫 bind_resources。"""
+async def test_update_note_given_content_adds_image_will_sync_owned_attachments(mock_db: AsyncMock) -> None:
+    """update_note：內文新增圖片 URL 時同步附件。"""
     mock_db.commit = AsyncMock()
     base = settings.API_V1_STR
     new_url = f"{base}/files/public/new.jpg"
@@ -372,18 +447,34 @@ async def test_update_note_given_content_adds_image_will_bind(mock_db: AsyncMock
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=old)
     note_repo.update = AsyncMock(return_value=updated)
-    file_svc = AsyncMock(spec=FileService)
-    svc = _svc(mock_db, note_repo, file_svc)
+    svc = _svc(mock_db, note_repo)
+    svc._sync_note_content = AsyncMock()
 
     obj_in = NoteUpdate.model_validate({"content": updated.content})
     await svc.update_note(10, _token(1), obj_in)
 
-    file_svc.bind_resources.assert_awaited_once_with(
-        user_id=1,
-        urls=[new_url],
-        resource_type=ResourceType.NOTE.value,
-        resource_id=10,
-    )
+    svc._sync_note_content.assert_awaited_once_with(note_id=10, owner_id=1, content=updated.content)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_note_given_admin_edits_note_will_use_note_owner_scope(mock_db: AsyncMock) -> None:
+    """update_note：admin 編輯他人筆記時，用筆記 owner 同步附件。"""
+    mock_db.commit = AsyncMock()
+    base = settings.API_V1_STR
+    new_url = f"{base}/files/public/owner.jpg"
+    old = _note_row(id=16, user_id=2, content="純文字")
+    updated = _note_row(id=16, user_id=2, content=f"![]({new_url})")
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(return_value=old)
+    note_repo.update = AsyncMock(return_value=updated)
+    svc = _svc(mock_db, note_repo)
+    svc._sync_note_content = AsyncMock()
+
+    obj_in = NoteUpdate.model_validate({"content": updated.content})
+    await svc.update_note(16, _token(99, admin=True), obj_in)
+
+    svc._sync_note_content.assert_awaited_once_with(note_id=16, owner_id=2, content=updated.content)
 
 
 @pytest.mark.unit
@@ -413,8 +504,8 @@ async def test_delete_note_given_forbidden_will_raise_access_denied(mock_db: Asy
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_note_given_images_will_unbind_then_delete(mock_db: AsyncMock) -> None:
-    """delete_note：先依內文 URL unbind，再 delete 筆記並 commit。"""
+async def test_delete_note_given_images_will_delete_note_without_deleting_files(mock_db: AsyncMock) -> None:
+    """delete_note：只刪筆記；附件由 DB cascade，FileResource 與實體檔保留。"""
     mock_db.commit = AsyncMock()
     base = settings.API_V1_STR
     u = f"{base}/files/public/d.png"
@@ -422,32 +513,32 @@ async def test_delete_note_given_images_will_unbind_then_delete(mock_db: AsyncMo
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
     note_repo.delete = AsyncMock()
-    file_svc = AsyncMock(spec=FileService)
-    svc = _svc(mock_db, note_repo, file_svc)
+    svc = _svc(mock_db, note_repo)
+    svc._sync_note_content = AsyncMock()
 
     ok = await svc.delete_note(13, _token(1))
 
     assert ok is True
-    file_svc.purge_files_by_urls.assert_awaited_once_with([u])
+    svc._sync_note_content.assert_not_called()
     note_repo.delete.assert_awaited_once_with(13)
     mock_db.commit.assert_awaited_once()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_note_given_no_urls_will_delete_without_unbind(mock_db: AsyncMock) -> None:
-    """delete_note：內文無圖片 URL 時不呼叫 unbind_resources。"""
+async def test_delete_note_given_no_urls_will_delete_without_syncing_attachments(mock_db: AsyncMock) -> None:
+    """delete_note：內文無圖片 URL 時也不需要同步附件。"""
     mock_db.commit = AsyncMock()
     note = _note_row(id=14, user_id=1, content="無圖")
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
     note_repo.delete = AsyncMock()
-    file_svc = AsyncMock(spec=FileService)
-    svc = _svc(mock_db, note_repo, file_svc)
+    svc = _svc(mock_db, note_repo)
+    svc._sync_note_content = AsyncMock()
 
     await svc.delete_note(14, _token(1))
 
-    file_svc.purge_files_by_urls.assert_not_called()
+    svc._sync_note_content.assert_not_called()
     note_repo.delete.assert_awaited_once_with(14)
 
 

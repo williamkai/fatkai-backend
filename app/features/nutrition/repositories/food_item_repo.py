@@ -138,5 +138,5 @@ class FoodItemRepository(BaseRepository[FoodItem]):
             noload(FoodItem.last_editor),
             noload(FoodItem.parent),
             noload(FoodItem.derived_items),
-            noload(FoodItem.images),
+            noload(FoodItem.image_file),
         )

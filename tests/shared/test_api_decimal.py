@@ -1,5 +1,6 @@
 """ApiDecimal：OpenAPI schema 與 JSON 序列化契約。"""
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -41,16 +42,16 @@ def test_insights_meta_given_avg_consumed_kcal_will_use_number_in_openapi() -> N
     assert "string" not in types
 
     meta = InsightsMeta(
-        query_start_date="2026-01-01",
-        query_end_date="2026-01-31",
-        effective_start_date="2026-01-01",
-        effective_end_date="2026-01-31",
+        query_start_date=date(2026, 1, 1),
+        query_end_date=date(2026, 1, 31),
+        effective_start_date=date(2026, 1, 1),
+        effective_end_date=date(2026, 1, 31),
         effective_calendar_days=31,
         diet_recorded_days=10,
         diet_imputed_days=5,
         diet_coverage_ratio=0.32,
         body_record_count=2,
-        last_body_record_date="2026-01-15",
+        last_body_record_date=date(2026, 1, 15),
         days_after_last_body=0,
         avg_consumed_kcal=Decimal("1800.50"),
         can_compute_energy=True,

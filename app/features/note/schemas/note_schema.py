@@ -52,7 +52,7 @@ class NoteUpdate(AutoSchema):
     """
 
     title: str | None = Field(None, max_length=200, description="筆記標題")
-    content: str | None = Field(None, description="筆記內容 (若修改內容，系統會自動掃描並綁定新加入的圖片)")
+    content: str | None = Field(None, description="筆記內容 (若修改內容，系統會自動同步圖片附件關聯)")
     tags: list[str] | None = Field(None, description="標籤列表 (全量覆蓋)")
     visibility: NoteVisibilityValue | None = Field(
         default=None,

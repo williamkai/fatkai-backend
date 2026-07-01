@@ -47,6 +47,8 @@ async def test_create_account_given_credit_card_will_force_liability_nature(mock
         account_type=FinanceAccountType.CREDIT_CARD.value,
         account_nature=FinanceAccountNature.ASSET.value,
         initial_balance=Decimal("1000"),
+        note=None,
+        credit_card_settings=None,
     )
     result = await svc.create_account(user_id=1, obj_in=obj_in)
 

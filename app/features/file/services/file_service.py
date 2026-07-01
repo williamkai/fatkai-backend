@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
+from app.features.file.models import FileResource
 from app.features.file.repositories import FileResourceRepository
 from app.features.file.schemas.file_schema import FileResourceRead, FileUploadResponse
 from app.features.file.utils.image_sniff import sniff_image_mime
@@ -74,6 +75,12 @@ class FileService:
             await self.file_resource_repo.bind_resources(
                 user_id=user_id, urls=urls, resource_type=resource_type, resource_id=resource_id
             )
+
+    async def get_owned_files_by_urls(self, user_id: int, urls: list[str]) -> list[FileResource]:
+        """取得指定使用者上傳且 URL 符合的檔案。"""
+        if not urls:
+            return []
+        return await self.file_resource_repo.get_by_user_and_urls(user_id=user_id, urls=urls)
 
     async def purge_files_by_urls(self, urls: list[str]) -> list[str]:
         """

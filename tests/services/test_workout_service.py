@@ -25,6 +25,7 @@ def _exercise_ns(
     is_public: bool = True,
     creator_id: int | None = 99,
     name: str = "臥推",
+    image_file_id: int | None = None,
 ) -> SimpleNamespace:
     """對齊 Exercise mapper 欄位，供 _fork_exercise 的 inspect 複製路徑使用。"""
     now = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
@@ -38,6 +39,7 @@ def _exercise_ns(
         is_public=is_public,
         creator_id=creator_id,
         last_editor_id=creator_id,
+        image_file_id=image_file_id,
         created_at=now,
         updated_at=now,
         deleted_at=None,

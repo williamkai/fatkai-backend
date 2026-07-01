@@ -30,15 +30,18 @@ SEARCH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 # =========================================
 #  Create API
 # =========================================
-CREATE_SUMMARY = "新增筆記 (支援圖片自動歸檔)"
+CREATE_SUMMARY = "新增筆記 (支援圖片附件同步)"
 CREATE_DESC = """
 ## 功能說明
 建立一篇新筆記。
 
-## 💡 圖片自動綁定機制 (Auto-Bind)
-前端可直接將 `POST /files/upload` 回傳的圖片 URL 插入至 `content` 中 (無論是 Markdown 或 HTML 格式)。
-系統會在存檔時，自動使用正則表達式 (Regex) 掃描 `content` 內的圖片網址，並將那些圖片的擁有權正式綁定給這篇筆記。
-這樣當筆記被刪除時，相關的圖片也能被系統追蹤或一併清理。
+## 圖片附件同步
+前端可將 `POST /files/upload` 回傳的本站圖片 URL 插入 `content`（Markdown 或 HTML）。
+存檔時系統會掃描 `content` 內的 `/files/public/` 圖片 URL，並同步 `note_file_attachments` 關聯（出現在回應的 `images` 陣列）。
+
+- **僅筆記擁有者上傳的檔案**會建立附件關聯。
+- 他人檔案 URL 可留在 Markdown 內文，但**不會**建立附件關聯，也**不會**因筆記操作而被刪除。
+- 刪除筆記時**不會**刪除 `FileResource` 紀錄或磁碟檔案。
 
 ## 可見性 (`visibility`)
 - **`private`**（預設）：僅本人可透過 API 讀寫。
@@ -77,7 +80,7 @@ UPDATE_SUMMARY = "修改筆記"
 UPDATE_DESC = """
 ## 功能說明
 更新筆記的標題、內容、標籤或可見性 (`visibility`)。
-若 `content` 被修改，系統會自動重新掃描圖片網址，並將新加入的圖片綁定至此筆記。
+若 `content` 被修改，系統會重新同步 `note_file_attachments` 關聯（新增、移除、排序）；**不會**刪除 `FileResource` 紀錄或磁碟檔案。僅筆記擁有者上傳的本站 URL 會納入附件。
 
 ## 可見性 (`visibility`)
 - 可改為 `private` 或 `public`（`profile` 等進階選項尚未開放寫入）。
@@ -91,7 +94,7 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[st
 DELETE_SUMMARY = "刪除筆記"
 DELETE_DESC = """
 ## 功能說明
-徹底刪除筆記。
-觸發資料庫 Cascade Delete 時，與此筆記關聯的 `FileResource` 紀錄也會連帶被刪除 (或可依需求設定為孤兒狀態交由排程清理)。
+刪除筆記。資料庫會 cascade 刪除該筆記的 `note_file_attachments` 關聯列。
+**不會**刪除 `FileResource` 紀錄或磁碟上的實體檔案。
 """
 DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], GET_RESPONSES)

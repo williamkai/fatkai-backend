@@ -127,7 +127,7 @@ def test_calculate_nutrients_given_serving_count_will_scale_macros() -> None:
     mock_db = AsyncMock(spec=AsyncSession)
     svc = _svc(mock_db)
     food = cast(FoodItem, SimpleNamespace(calories=100.0, protein=10.0, fat=5.0, carbohydrates=20.0, sodium=50.0))
-    out = svc._calculate_nutrients(2.0, food)
+    out = svc._calculate_nutrients(Decimal("2"), food)
     assert out["logged_calories"] == Decimal("200.0")
     assert out["logged_protein"] == Decimal("20.0")
     assert out["logged_sodium"] == Decimal("100")
@@ -139,7 +139,7 @@ def test_calculate_nutrients_given_null_sodium_will_use_zero() -> None:
     mock_db = AsyncMock(spec=AsyncSession)
     svc = _svc(mock_db)
     food = cast(FoodItem, SimpleNamespace(calories=100.0, protein=10.0, fat=5.0, carbohydrates=20.0, sodium=None))
-    out = svc._calculate_nutrients(2.0, food)
+    out = svc._calculate_nutrients(Decimal("2"), food)
     assert out["logged_sodium"] == Decimal("0")
 
 

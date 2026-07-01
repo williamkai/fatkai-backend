@@ -1,6 +1,7 @@
 # tests/services/test_food_item_service.py
 """FoodItemService 單元測試（Repository 以 mock、ORM 以 SimpleNamespace 模擬）。"""
 
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -73,13 +74,13 @@ def _minimal_create() -> FoodCreate:
         name="蛋",
         brand="品牌",
         description=None,
-        serving_amount=1.0,
+        serving_amount=Decimal("1"),
         serving_unit="份",
-        total_servings=1.0,
-        calories=1.0,
-        protein=1.0,
-        fat=1.0,
-        carbohydrates=1.0,
+        total_servings=Decimal("1"),
+        calories=Decimal("1"),
+        protein=Decimal("1"),
+        fat=Decimal("1"),
+        carbohydrates=Decimal("1"),
         sodium=None,
         sugar=None,
         fiber=None,
@@ -88,7 +89,7 @@ def _minimal_create() -> FoodCreate:
     )
 
 
-def _svc(mock_db: AsyncMock, food_repo: AsyncMock, user_repo: AsyncMock | None = None) -> FoodItemService:
+def _svc(mock_db: AsyncMock, food_repo: AsyncMock) -> FoodItemService:
     return FoodItemService(mock_db, food_repo)
 
 

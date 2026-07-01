@@ -5,8 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 from app.features.file.services import FileService
-from app.features.note.models import Note
-from app.features.note.repositories import NoteRepository
+from app.features.note.models import Note, NoteFileAttachment
+from app.features.note.repositories import NoteFileAttachmentRepository, NoteRepository
 from app.features.note.schemas.note_schema import (
     NoteCreate,
     NoteListRead,
@@ -19,7 +19,7 @@ from app.features.note.schemas.note_schema import (
     NoteUpdate,
 )
 from app.shared.base_schema import PageData
-from app.shared.constants import NoteVisibility, ResourceType
+from app.shared.constants import NoteVisibility
 from app.shared.security import TokenUser
 
 _WRITABLE_VISIBILITY = frozenset(
@@ -36,10 +36,12 @@ class NoteService:
         self,
         session: AsyncSession,
         note_repo: NoteRepository,
+        note_file_attachment_repo: NoteFileAttachmentRepository,
         file_service: FileService,
     ) -> None:
         self.session = session
         self.note_repo = note_repo
+        self.note_file_attachment_repo = note_file_attachment_repo
         self.file_service = file_service
 
     async def create_note(self, user_id: int, obj_in: NoteCreate) -> NoteRead:
@@ -48,14 +50,11 @@ class NoteService:
         data["user_id"] = user_id
         note = await self.note_repo.create(data)
 
-        urls = self._extract_image_urls(note.content)
-        if urls:
-            await self.file_service.bind_resources(
-                user_id=user_id,
-                urls=urls,
-                resource_type=ResourceType.NOTE.value,
-                resource_id=note.id,
-            )
+        await self._sync_note_content(
+            note_id=note.id,
+            owner_id=user_id,
+            content=note.content,
+        )
         await self.session.commit()
         fresh = await self.note_repo.get_by_id(note.id)
         if not fresh:
@@ -96,32 +95,18 @@ class NoteService:
         update_data = obj_in.model_dump(exclude_unset=True)
         if "visibility" in update_data and update_data["visibility"] is not None:
             self._validate_writable_visibility(update_data["visibility"])
-        old_content = old_note.content if "content" in update_data else None
         updated_note = await self.note_repo.update(note_id, update_data)
         if not updated_note:
             raise NotFoundError(message="更新失敗，該筆記可能已被刪除")
 
         if "content" in update_data:
-            old_urls = set(self._extract_image_urls(old_content or ""))
-            new_urls = set(self._extract_image_urls(updated_note.content or ""))
-
-            removed_urls = old_urls - new_urls
-            urls_to_delete = await self.file_service.purge_files_by_urls(list(removed_urls)) if removed_urls else []
-
-            added_urls = new_urls - old_urls
-            if added_urls:
-                await self.file_service.bind_resources(
-                    user_id=current_user.user_id,
-                    urls=list(added_urls),
-                    resource_type=ResourceType.NOTE.value,
-                    resource_id=updated_note.id,
-                )
-        else:
-            urls_to_delete = []
+            await self._sync_note_content(
+                note_id=updated_note.id,
+                owner_id=old_note.user_id,
+                content=updated_note.content or "",
+            )
 
         await self.session.commit()
-        if urls_to_delete:
-            await self.file_service.delete_from_disk(urls_to_delete)
         fresh = await self.note_repo.get_by_id(updated_note.id)
         if not fresh:
             raise NotFoundError(message="更新失敗，該筆記可能已被刪除")
@@ -134,13 +119,8 @@ class NoteService:
         if note.user_id != current_user.user_id and not current_user.is_admin:
             raise AccessDeniedError(message="無權刪除此筆記")
 
-        urls = self._extract_image_urls(note.content or "")
-        urls_to_delete = await self.file_service.purge_files_by_urls(urls) if urls else []
-
         await self.note_repo.delete(note.id)
         await self.session.commit()
-        if urls_to_delete:
-            await self.file_service.delete_from_disk(urls_to_delete)
         return True
 
     async def list_public_notes(self, params: NotePublicSearchParams) -> PageData[NotePublicListRead]:
@@ -238,9 +218,42 @@ class NoteService:
         match = re.search(r"!\[.*?\]\((.*?)\)", content)
         return match.group(1) if match else None
 
-    def _extract_image_urls(self, content: str) -> list[str]:
-        """從文字中解析出本站上傳的圖片 URL"""
+    async def _sync_note_content(self, note_id: int, owner_id: int, content: str) -> None:
+        """依筆記內容同步附件；只納入筆記擁有者上傳的本站檔案。"""
+        urls = self._extract_image_urls(content)
+        if not urls:
+            await self._sync_file_ids(note_id=note_id, file_ids=[])
+            return
+
+        files = await self.file_service.get_owned_files_by_urls(user_id=owner_id, urls=urls)
+        file_by_url = {file.url: file for file in files}
+        file_ids = [file_by_url[url].id for url in urls if url in file_by_url]
+        await self._sync_file_ids(note_id=note_id, file_ids=file_ids)
+
+    @staticmethod
+    def _extract_image_urls(content: str) -> list[str]:
+        """從文字中依首次出現順序解析本站上傳的圖片 URL。"""
         if not content:
             return []
         pattern = rf"({settings.API_V1_STR}/files/public/[\w.-]+)"
-        return list(set(re.findall(pattern, content)))
+        return list(dict.fromkeys(re.findall(pattern, content)))
+
+    async def _sync_file_ids(self, note_id: int, file_ids: list[int]) -> None:
+        """同步筆記目前引用的檔案集合；file_ids 已依內容首次出現順序排列。"""
+        unique_file_ids = list(dict.fromkeys(file_ids))
+        existing = await self.note_file_attachment_repo.list_by_note_id(note_id)
+        existing_by_file_id = {item.file_resource_id: item for item in existing}
+
+        target_ids = set(unique_file_ids)
+        removed_ids = set(existing_by_file_id) - target_ids
+        await self.note_file_attachment_repo.delete_by_note_id_and_file_ids(note_id=note_id, file_ids=removed_ids)
+
+        new_items: list[NoteFileAttachment] = []
+        for sort_order, file_id in enumerate(unique_file_ids):
+            attachment = existing_by_file_id.get(file_id)
+            if attachment is None:
+                new_items.append(NoteFileAttachment(note_id=note_id, file_resource_id=file_id, sort_order=sort_order))
+            elif attachment.sort_order != sort_order:
+                attachment.sort_order = sort_order
+
+        await self.note_file_attachment_repo.save_changes(new_items)
