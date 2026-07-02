@@ -6,6 +6,7 @@ from pydantic import EmailStr, Field, field_validator, model_validator
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import BodyGoalType, Gender, ModuleAccessStatus, RoleName
+from app.shared.types import PublicUserUuid
 
 
 class UserCreate(AutoSchema):
@@ -100,7 +101,7 @@ class UserProfileRead(AutoSchema):
 
 
 class UserRead(AutoSchema):
-    user_uuid: str = Field(..., description="使用者公開 UUID")
+    user_uuid: PublicUserUuid
     username: str | None = Field(None, description="使用者帳號")
     email: str = Field(..., description="電子信箱")
     is_active: bool = Field(..., description="帳號啟用狀態")

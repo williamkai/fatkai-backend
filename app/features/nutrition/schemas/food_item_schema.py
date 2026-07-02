@@ -1,22 +1,19 @@
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Literal
 
-from pydantic import Field, computed_field, field_validator
+from pydantic import Field, computed_field
 
+from app.features.nutrition.schemas._decimal_types import (
+    CaloriesApiDecimal,
+    MacroApiDecimal,
+    RequiredCaloriesApiDecimal,
+    RequiredMacroApiDecimal,
+    ServingApiDecimal,
+    SodiumApiDecimal,
+)
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import SearchScope
 from app.shared.numeric import ApiDecimal
-
-
-class _NutrientSanitizeMixin(AutoSchema):
-    """核心營養素欄位的共用驗證邏輯 (null / 空字串 → 0.0)"""
-
-    @field_validator("calories", "protein", "fat", "carbohydrates", mode="before", check_fields=False)
-    @classmethod
-    def sanitize_null_to_zero(cls, v: Any) -> Decimal | Any:
-        if v is None or v == "":
-            return Decimal("0")
-        return v
 
 
 class FoodSearchParams(AutoSchema):
@@ -35,44 +32,48 @@ class FoodSearchParams(AutoSchema):
     order: Literal["asc", "desc"] = Field(default="desc", description="排序方向")
 
 
-class FoodCreate(_NutrientSanitizeMixin):
+class FoodCreate(AutoSchema):
     """[建立請求] 新增食物資料"""
 
     name: str = Field(..., min_length=1, max_length=100, description="食物名稱", examples=["大燕麥片"])
     brand: str | None = Field(None, max_length=50, description="品牌名稱", examples=["桂格"])
     description: str | None = Field(None, description="食物描述或備註")
-    serving_amount: ApiDecimal = Field(Decimal("1.000"), gt=0, description="每份數量", examples=[100.000])
+    serving_amount: ServingApiDecimal = Field(
+        Decimal("1.00"), gt=0, description="每份數量（超過 2 位小數時四捨五入）", examples=[100.00]
+    )
     serving_unit: str = Field("g", max_length=20, description="單位", examples=["g"])
-    total_servings: ApiDecimal = Field(Decimal("1.000"), gt=0, description="包裝總份數 (參考用)", examples=[1.000])
-    calories: ApiDecimal = Field(..., ge=0, description="熱量 (kcal)", examples=[378.0])
-    protein: ApiDecimal = Field(..., ge=0, description="蛋白質 (g)", examples=[13.00])
-    fat: ApiDecimal = Field(..., ge=0, description="脂肪總量 (g)", examples=[8.00])
-    carbohydrates: ApiDecimal = Field(..., ge=0, description="碳水總量 (g)", examples=[67.00])
-    sodium: ApiDecimal | None = Field(None, ge=0, description="鈉 (mg)")
-    sugar: ApiDecimal | None = Field(None, ge=0, description="糖 (g)")
-    fiber: ApiDecimal | None = Field(None, ge=0, description="膳食纖維 (g)")
-    saturated_fat: ApiDecimal | None = Field(None, ge=0, description="飽和脂肪 (g)")
-    trans_fat: ApiDecimal | None = Field(None, ge=0, description="反式脂肪 (g)")
+    total_servings: ServingApiDecimal = Field(
+        Decimal("1.00"), gt=0, description="包裝總份數（超過 2 位小數時四捨五入）", examples=[1.00]
+    )
+    calories: RequiredCaloriesApiDecimal = Field(..., ge=0, description="熱量 (kcal)", examples=[378.0])
+    protein: RequiredMacroApiDecimal = Field(..., ge=0, description="蛋白質 (g)", examples=[13.00])
+    fat: RequiredMacroApiDecimal = Field(..., ge=0, description="脂肪總量 (g)", examples=[8.00])
+    carbohydrates: RequiredMacroApiDecimal = Field(..., ge=0, description="碳水總量 (g)", examples=[67.00])
+    sodium: SodiumApiDecimal | None = Field(None, ge=0, description="鈉 (mg)")
+    sugar: MacroApiDecimal | None = Field(None, ge=0, description="糖 (g)")
+    fiber: MacroApiDecimal | None = Field(None, ge=0, description="膳食纖維 (g)")
+    saturated_fat: MacroApiDecimal | None = Field(None, ge=0, description="飽和脂肪 (g)")
+    trans_fat: MacroApiDecimal | None = Field(None, ge=0, description="反式脂肪 (g)")
 
 
-class FoodUpdate(_NutrientSanitizeMixin):
+class FoodUpdate(AutoSchema):
     """[更新請求] 修改食物資料 (全選填)"""
 
-    name: str | None = Field(None, max_length=100, description="食物名稱")
+    name: str | None = Field(None, min_length=1, max_length=100, description="食物名稱")
     brand: str | None = Field(None, max_length=50, description="品牌名稱")
     description: str | None = Field(None, description="食物描述或備註")
-    serving_amount: ApiDecimal | None = Field(None, gt=0, description="每份數量")
+    serving_amount: ServingApiDecimal | None = Field(None, gt=0, description="每份數量（超過 2 位小數時四捨五入）")
     serving_unit: str | None = Field(None, max_length=20, description="單位")
-    total_servings: ApiDecimal | None = Field(None, gt=0, description="包裝總份數")
-    calories: ApiDecimal | None = Field(None, ge=0, description="熱量 (kcal)")
-    protein: ApiDecimal | None = Field(None, ge=0, description="蛋白質 (g)")
-    fat: ApiDecimal | None = Field(None, ge=0, description="脂肪總量 (g)")
-    carbohydrates: ApiDecimal | None = Field(None, ge=0, description="碳水總量 (g)")
-    sodium: ApiDecimal | None = Field(None, ge=0, description="鈉 (mg)")
-    sugar: ApiDecimal | None = Field(None, ge=0, description="糖 (g)")
-    fiber: ApiDecimal | None = Field(None, ge=0, description="膳食纖維 (g)")
-    saturated_fat: ApiDecimal | None = Field(None, ge=0, description="飽和脂肪 (g)")
-    trans_fat: ApiDecimal | None = Field(None, ge=0, description="反式脂肪 (g)")
+    total_servings: ServingApiDecimal | None = Field(None, gt=0, description="包裝總份數（超過 2 位小數時四捨五入）")
+    calories: CaloriesApiDecimal | None = Field(None, ge=0, description="熱量 (kcal)")
+    protein: MacroApiDecimal | None = Field(None, ge=0, description="蛋白質 (g)")
+    fat: MacroApiDecimal | None = Field(None, ge=0, description="脂肪總量 (g)")
+    carbohydrates: MacroApiDecimal | None = Field(None, ge=0, description="碳水總量 (g)")
+    sodium: SodiumApiDecimal | None = Field(None, ge=0, description="鈉 (mg)")
+    sugar: MacroApiDecimal | None = Field(None, ge=0, description="糖 (g)")
+    fiber: MacroApiDecimal | None = Field(None, ge=0, description="膳食纖維 (g)")
+    saturated_fat: MacroApiDecimal | None = Field(None, ge=0, description="飽和脂肪 (g)")
+    trans_fat: MacroApiDecimal | None = Field(None, ge=0, description="反式脂肪 (g)")
 
 
 class FoodRead(AutoSchema):

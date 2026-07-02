@@ -119,9 +119,11 @@ class EmailVerificationService:
                     "is_active": True,
                 }
             )
-        except IntegrityError:
-            # 終極安全網：兩個 verify 同一瞬間都通過 DB 檢查時，由 DB unique constraint 兜底
-            raise ConflictError(message="此使用者名稱或 Email 已被使用，請重新以其他資訊註冊") from None
+        except DatabaseError as db_err:
+            # save_to_db 會把 flush 的 IntegrityError 包成 DatabaseError（見 postgres.py）
+            if isinstance(db_err.__cause__, IntegrityError):
+                return await self._resolve_verify_unique_conflict(token, data)
+            raise
 
         if not new_user:
             raise DatabaseError(message="建立帳號失敗")
@@ -218,3 +220,14 @@ class EmailVerificationService:
             if username:
                 await pipe.delete(self._username_key(username))
             await pipe.execute()
+
+    async def _resolve_verify_unique_conflict(self, token: str, data: dict) -> dict[str, str]:
+        """DB unique constraint 競態：rollback 後依 email/username 判定冪等成功或 ConflictError。"""
+        await self.session.rollback()
+        existing = await self.user_repo.get_by_email(data["email"])
+        if existing:
+            await self._delete_pending(token, data["email"], data.get("username"))
+            return {"message": "驗證成功，請至登入頁面登入"}
+        if data.get("username") and await self.user_repo.get_by_username(data["username"]):
+            raise ConflictError(message="此使用者名稱已被使用，請重新以其他名稱註冊")
+        raise ConflictError(message="此使用者名稱或 Email 已被使用，請重新以其他資訊註冊")

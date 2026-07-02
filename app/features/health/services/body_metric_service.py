@@ -33,7 +33,7 @@ class BodyMetricService:
         if await self.body_metric_repo.get_by_date(user.id, target_date):
             raise ConflictError(message="該日期已存在身體數據紀錄，請使用更新功能。")
 
-        data = obj_in.model_dump(exclude_unset=True, mode="json")
+        data = obj_in.model_dump(exclude_unset=True)
         data["user_id"] = user.id
         data["record_date"] = target_date
         data.setdefault("client_uuid", obj_in.client_uuid)  # default_factory 值不被 exclude_unset 保留
@@ -73,7 +73,7 @@ class BodyMetricService:
         if not log:
             raise NotFoundError(message="找不到該紀錄")
 
-        if log.user_id != current_user.user_id and not current_user.is_admin:
+        if log.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權修改此紀錄")
 
         update_data = obj_in.model_dump(exclude_unset=True)
@@ -97,16 +97,16 @@ class BodyMetricService:
         log = await self.body_metric_repo.get_by_id(log_id)
         if not log:
             raise NotFoundError(message="找不到該紀錄")
-        if log.user_id != current_user.user_id and not current_user.is_admin:
+        if log.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權刪除此紀錄")
         await self.body_metric_repo.delete(log_id)
         await self.session.commit()
         return True
 
-    def _calculate_age(self, birthday: date) -> int:
-        """計算精準年齡"""
-        today = today_tpe()
-        return today.year - birthday.year - ((today.month, today.day) < (birthday.month, birthday.day))
+    def _calculate_age(self, birthday: date, as_of: date | None = None) -> int:
+        """計算精準年齡（預設以今天為基準；BMR 快照應傳入紀錄日期）。"""
+        reference = as_of or today_tpe()
+        return reference.year - birthday.year - ((reference.month, reference.day) < (birthday.month, birthday.day))
 
     def _calculate_tdee(
         self, weight: Decimal, height: Decimal, age: int, gender: str, activity_level: str
@@ -170,7 +170,7 @@ class BodyMetricService:
                 data["tdee"] = None
                 data["target_calories"] = None
                 return data
-            age = self._calculate_age(profile.birthday)
+            age = self._calculate_age(profile.birthday, target_date)
             bmr, tdee = self._calculate_tdee(
                 weight=to_decimal(weight),
                 height=to_decimal(height),

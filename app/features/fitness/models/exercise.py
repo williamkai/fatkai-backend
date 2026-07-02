@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, SoftDeleteMixin, TimestampMixin
@@ -15,14 +15,20 @@ if TYPE_CHECKING:
 class Exercise(Base, TimestampMixin, SoftDeleteMixin):
     __tablename__ = "exercises"
     __table_args__ = (
-        UniqueConstraint(
-            "name",
-            "part",
-            "parent_id",
-            "exercise_type",
+        Index(
+            "uq_exercise_fork_active",
             "creator_id",
-            "deleted_at",
-            name="uq_exercise_uid",
+            "parent_id",
+            unique=True,
+            postgresql_where=text("parent_id IS NOT NULL AND deleted_at IS NULL"),
+        ),
+        Index(
+            "uq_exercise_root_active",
+            "creator_id",
+            "name",
+            text("COALESCE(part, '')"),
+            unique=True,
+            postgresql_where=text("parent_id IS NULL AND deleted_at IS NULL AND creator_id IS NOT NULL"),
         ),
         Index("ix_exercise_public_name", "is_public", "name"),
         Index("ix_exercise_creator", "creator_id", "is_public"),
@@ -53,13 +59,15 @@ class Exercise(Base, TimestampMixin, SoftDeleteMixin):
         nullable=True,
         comment="最後編輯者ID",
     )
+    image_file_id: Mapped[int | None] = mapped_column(
+        ForeignKey("file_resources.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+        comment="代表圖片檔案ID",
+    )
 
     parent: Mapped[Exercise | None] = relationship(remote_side=[id], back_populates="children", lazy="raise")
     children: Mapped[list[Exercise]] = relationship(back_populates="parent", cascade="save-update, merge", lazy="raise")
     creator: Mapped[User | None] = relationship(foreign_keys=[creator_id], lazy="raise")
     last_editor: Mapped[User | None] = relationship(foreign_keys=[last_editor_id], lazy="raise")
-    images: Mapped[list[FileResource]] = relationship(
-        primaryjoin="and_(foreign(FileResource.resource_id)==Exercise.id, FileResource.resource_type=='exercise')",
-        viewonly=True,
-        lazy="raise",
-    )
+    image_file: Mapped[FileResource | None] = relationship(foreign_keys=[image_file_id], lazy="raise")

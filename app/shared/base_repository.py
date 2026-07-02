@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 from math import ceil
 from typing import Any, cast
+from uuid import UUID
 
 from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.engine import CursorResult
@@ -27,7 +28,7 @@ class BaseRepository[ModelType: Base]:
         stmt = self._filter_not_deleted(stmt)
         return (await self.db.execute(stmt)).scalars().first()
 
-    async def get_by_uuid(self, record_uuid: str) -> ModelType | None:
+    async def get_by_uuid(self, record_uuid: str | UUID) -> ModelType | None:
         target = next((getattr(self.model, col) for col in ("uuid", "user_uuid") if hasattr(self.model, col)), None)
         if target is None:
             raise exc.DatabaseError(message=f"模型 {self.model.__name__} 尚未定義 UUID 識別欄位")

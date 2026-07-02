@@ -3,23 +3,30 @@ from uuid import uuid4
 
 from pydantic import Field, computed_field, model_validator
 
+from app.features.nutrition.schemas._decimal_types import ServingApiDecimal
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import MealType
 from app.shared.numeric import ApiDecimal
+from app.shared.types import ClientUuid
 
 
 class DietLogCreate(AutoSchema):
     """[新增請求] 建立飲食紀錄"""
 
     food_item_id: int = Field(..., description="食物資料庫 ID", examples=[10])
-    serving_count: ApiDecimal = Field(..., gt=0, description="攝取份數 (必須大於 0)", examples=[1.000])
+    serving_count: ServingApiDecimal = Field(
+        ...,
+        gt=0,
+        description="攝取份數 (必須大於 0；超過 2 位小數時四捨五入)",
+        examples=[1.00],
+    )
     meal_type: MealType = Field(
         ...,
         description=f"餐別 ({', '.join(f'{m.value}={m.label}' for m in MealType)})",
         examples=[MealType.LUNCH],
     )
     record_at: datetime | None = Field(None, description="用餐時間 (未填則預設為當前 UTC 瞬間；查詢分組依台北曆日)")
-    client_uuid: str = Field(default_factory=lambda: str(uuid4()), description="客戶端唯一識別碼（Android 離線同步用）")
+    client_uuid: ClientUuid = Field(default_factory=uuid4)
 
 
 class DietLogBatchCreate(AutoSchema):
@@ -101,9 +108,20 @@ class DailySummary(AutoSchema):
 class DietLogUpdate(AutoSchema):
     """[更新請求] 修改飲食紀錄"""
 
-    serving_count: ApiDecimal | None = Field(None, gt=0, description="新的攝取份數")
+    serving_count: ServingApiDecimal | None = Field(None, gt=0, description="新的攝取份數（超過 2 位小數時四捨五入）")
     meal_type: MealType | None = Field(None, description="新的餐別")
     record_at: datetime | None = Field(None, description="新的用餐時間")
+
+    @model_validator(mode="before")
+    @classmethod
+    def strip_explicit_null_patch_fields(cls, data: object) -> object:
+        """PATCH 若 explicit null，視同 omit（避免 service 將 null 轉成 0）。"""
+        if not isinstance(data, dict):
+            return data
+        cleaned = dict(data)
+        if cleaned.get("serving_count") is None:
+            cleaned.pop("serving_count", None)
+        return cleaned
 
 
 class DietLogAnalyticsParams(AutoSchema):

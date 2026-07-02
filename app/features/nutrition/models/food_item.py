@@ -3,7 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, Numeric, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin
@@ -16,7 +16,21 @@ if TYPE_CHECKING:
 class FoodItem(Base, TimestampMixin):
     __tablename__ = "food_items"
     __table_args__ = (
-        UniqueConstraint("brand", "name", "creator_id", "parent_id", name="uq_food_brand_name_uid"),
+        Index(
+            "uq_food_fork",
+            "creator_id",
+            "parent_id",
+            unique=True,
+            postgresql_where=text("parent_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_food_root_user",
+            "creator_id",
+            "name",
+            text("COALESCE(brand, '')"),
+            unique=True,
+            postgresql_where=text("parent_id IS NULL AND creator_id IS NOT NULL"),
+        ),
         Index("ix_food_item_public_name", "is_public", "name"),
         Index("ix_food_item_creator", "creator_id", "is_public"),
         {"comment": "食物資料庫：儲存各類食物的營養素資訊，數值以每一份量為基準"},
@@ -33,11 +47,11 @@ class FoodItem(Base, TimestampMixin):
     brand: Mapped[str | None] = mapped_column(String(50), index=True, nullable=True, comment="品牌名稱")
     description: Mapped[str | None] = mapped_column(Text, nullable=True, comment="描述與備註")
     serving_amount: Mapped[Decimal] = mapped_column(
-        Numeric(8, 3), default=Decimal("1.000"), server_default="1.000", nullable=False, comment="每份數量"
+        Numeric(8, 2), default=Decimal("1.00"), server_default="1.00", nullable=False, comment="每份數量"
     )
     serving_unit: Mapped[str] = mapped_column(String(20), default="g", nullable=False, comment="單位 (g, ml...)")
     total_servings: Mapped[Decimal] = mapped_column(
-        Numeric(8, 3), default=Decimal("1.000"), server_default="1.000", nullable=False, comment="包裝總份數"
+        Numeric(8, 2), default=Decimal("1.00"), server_default="1.00", nullable=False, comment="包裝總份數"
     )
     calories: Mapped[Decimal] = mapped_column(
         Numeric(10, 1), default=Decimal("0.0"), server_default="0.0", nullable=False, comment="熱量 (kcal)"
@@ -69,6 +83,12 @@ class FoodItem(Base, TimestampMixin):
         nullable=True,
         comment="最後編輯者ID",
     )
+    image_file_id: Mapped[int | None] = mapped_column(
+        ForeignKey("file_resources.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+        comment="代表圖片檔案ID",
+    )
 
     creator: Mapped[User | None] = relationship(foreign_keys=[creator_id], lazy="raise")
     last_editor: Mapped[User | None] = relationship(foreign_keys=[last_editor_id], lazy="raise")
@@ -76,8 +96,4 @@ class FoodItem(Base, TimestampMixin):
     derived_items: Mapped[list[FoodItem]] = relationship(
         back_populates="parent", cascade="save-update, merge", lazy="raise"
     )
-    images: Mapped[list[FileResource]] = relationship(
-        primaryjoin="and_(foreign(FileResource.resource_id)==FoodItem.id, FileResource.resource_type=='food')",
-        viewonly=True,
-        lazy="raise",
-    )
+    image_file: Mapped[FileResource | None] = relationship(foreign_keys=[image_file_id], lazy="raise")

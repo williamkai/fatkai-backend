@@ -3,7 +3,8 @@ from decimal import Decimal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, NotFoundError
-from app.features.finance.models import FinanceGoal
+from app.features.finance.linked_goal_sync import build_linked_goal_sync_update
+from app.features.finance.models import FinanceAccount, FinanceGoal
 from app.features.finance.repositories import FinanceAccountRepository, FinanceGoalRepository
 from app.features.finance.schemas.goal_schema import GoalCreate, GoalRead, GoalUpdate
 from app.shared.base_schema import PageData
@@ -24,13 +25,23 @@ class FinanceGoalService:
 
     async def create_goal(self, user_id: int, obj_in: GoalCreate) -> GoalRead:
         """建立財務目標。"""
+        linked_account: FinanceAccount | None = None
         if obj_in.linked_account_id is not None:
-            acc = await self.account_repo.get_by_user_and_id(user_id, obj_in.linked_account_id)
-            if not acc:
+            linked_account = await self.account_repo.get_by_user_and_id(user_id, obj_in.linked_account_id)
+            if not linked_account:
                 raise NotFoundError(message="找不到指定的綁定帳戶")
         data = obj_in.model_dump()
         data["user_id"] = user_id
-        data["current_amount"] = 0
+        if linked_account is not None:
+            data.update(
+                build_linked_goal_sync_update(
+                    current_balance=linked_account.current_balance,
+                    target_amount=obj_in.target_amount,
+                    current_status=FinanceGoalStatus.ACTIVE.value,
+                )
+            )
+        else:
+            data["current_amount"] = 0
         goal = await self.goal_repo.create(data)
         await self.session.commit()
         created = await self.goal_repo.get_by_user_and_id(user_id, goal.id)
@@ -67,9 +78,13 @@ class FinanceGoalService:
         update_data = obj_in.model_dump(exclude_unset=True)
         if update_data:
             await self.goal_repo.update(goal.id, update_data)
-        await self.session.commit()
         updated = await self.goal_repo.get_by_user_and_id(user_id, goal_id)
-        return await self._to_read(user_id, updated)  # type: ignore[arg-type]
+        if updated is None:
+            raise NotFoundError(message="找不到該財務目標")
+        await self._persist_linked_goal_sync(user_id, updated)
+        await self.session.commit()
+        refreshed = await self.goal_repo.get_by_user_and_id(user_id, goal_id)
+        return await self._to_read(user_id, refreshed)  # type: ignore[arg-type]
 
     async def delete_goal(self, user_id: int, goal_id: int) -> bool:
         """刪除財務目標（軟刪除；已關聯的交易不受影響，goal_id 欄位保留）。"""
@@ -111,7 +126,7 @@ class FinanceGoalService:
 
         使用 repo `_read_opts` 預載的 linked_account，不再發額外 SELECT。
         status 雙向同步：ACTIVE→COMPLETED（達標）；COMPLETED→ACTIVE（餘額跌破目標）。
-        DB 寫入由交易寫入路徑（_sync_linked_goal_status）負責，此處僅反映回傳值。
+        DB 寫入由 create/update 與交易路徑負責；此處 overlay 確保回傳與預載帳戶餘額一致。
         """
         read = GoalRead.model_validate(goal)
         if goal.linked_account_id is not None:
@@ -125,3 +140,17 @@ class FinanceGoalService:
                     # 帳戶餘額跌破目標，回傳值顯示恢復進行中（DB 由交易刪除路徑維護）
                     read = read.model_copy(update={"status": FinanceGoalStatus.ACTIVE.value})
         return read
+
+    async def _persist_linked_goal_sync(self, user_id: int, goal: FinanceGoal) -> None:
+        """綁定帳戶目標：將帳戶餘額與衍生 status 寫入 DB。"""
+        if goal.linked_account_id is None:
+            return
+        account = await self.account_repo.get_by_user_and_id(user_id, goal.linked_account_id)
+        if account is None or account.deleted_at is not None:
+            return
+        sync_data = build_linked_goal_sync_update(
+            current_balance=account.current_balance,
+            target_amount=goal.target_amount,
+            current_status=goal.status,
+        )
+        await self.goal_repo.update(goal.id, sync_data)

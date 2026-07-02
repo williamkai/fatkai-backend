@@ -43,7 +43,6 @@ async def get_db() -> AsyncGenerator[AsyncSession]:
         try:
             yield session
             if session.in_transaction():
-                logger.debug("[TX_BOUNDARY] Finalizing remaining changes...")
                 await session.commit()
         except Exception:
             await session.rollback()

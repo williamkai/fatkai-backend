@@ -8,6 +8,7 @@ from pydantic import Field, field_validator
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
 from app.shared.numeric import ApiDecimal
+from app.shared.types import ClientUuid
 
 AccountTypeValue = Literal["cash", "bank", "ewallet", "credit_card", "loan", "investment", "savings"]
 AccountNatureValue = Literal["asset", "liability"]
@@ -49,16 +50,14 @@ class AccountCreate(AutoSchema):
     currency: str = Field(default="TWD", max_length=3, description="幣別 (ISO 4217)", examples=["TWD"])
     initial_balance: ApiDecimal = Field(
         default=Decimal("0.00"),
+        ge=0,
         description="初始餘額（資產帳戶為期初餘額；信用卡／貸款為期初欠款，正數）",
     )
     note: str | None = Field(None, max_length=500, description="備註")
     credit_card_settings: CreditCardSettingsCreate | None = Field(
         None, description="信用卡設定（account_type=credit_card 時可提供）"
     )
-    client_uuid: str = Field(
-        default_factory=lambda: str(uuid4()),
-        description="客戶端唯一識別碼（Android 離線同步用；Web 端自動產生）",
-    )
+    client_uuid: ClientUuid = Field(default_factory=uuid4)
 
     @field_validator("account_type")
     @classmethod

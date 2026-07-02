@@ -23,7 +23,11 @@ _Avoid_: Permission group（權限群組）
 _Avoid_: Feature（功能）、Subscription（訂閱）、Plan（方案）
 
 **Permission Reauth（換證通知）**：
-當管理員變更某 User 的 Module 或 Role 後，在 Redis 設下換證 flag。該 User 的下一個請求即被拒絕，必須重新換證（refresh token）才能繼續，確保權限變更即時生效。
+當管理員變更某 User 的 Module、Role 或帳號狀態後，`permission_epoch` 遞增。該 User 持有舊 `perm_epoch` 的 access token 下一個請求即被拒絕，必須 refresh 或重新登入取得新 token。refresh 不會讓舊 access token 恢復有效。
+
+**Token 撤銷（與 Permission Reauth 分工）**：
+- **JTI 黑名單**（`token_blacklist:{jti}`）：logout 或 refresh 輪轉後作廢「單一張」token；`permission_epoch` 不變。
+- **permission epoch**（`permission_epoch:{user_id}`）：權限版本變更後作廢「該使用者所有舊 perm_epoch」token。
 
 ---
 
@@ -133,4 +137,4 @@ _Avoid_: Limit（限制）、Quota（配額）
 > **領域專家**：「不用，Role 是 admin 的話直接跳過所有 Module 檢查。」
 >
 > **開發者**：「我撤銷了某個 User 的 fitness Module，他馬上就不能用了嗎？」  
-> **領域專家**：「是的，下一個請求就會因 Permission Reauth flag 被拒絕，他必須重新換證。」
+> **領域專家**：「是的，下一個請求就會因 permission epoch 過期被拒絕，他必須 refresh 或重新登入；即使 refresh 成功，舊 access token 仍無法使用。」

@@ -1,7 +1,9 @@
+import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, String, func
+from sqlalchemy import DateTime, func
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.utils.date_utils import now_utc
@@ -68,8 +70,8 @@ class SyncUUIDMixin:
     Migration 內部已處理 backfill（gen_random_uuid()），部署一次即完成。
     """
 
-    client_uuid: Mapped[str] = mapped_column(
-        String(36),
+    client_uuid: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
         nullable=False,
         unique=True,
         index=True,

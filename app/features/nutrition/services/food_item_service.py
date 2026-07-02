@@ -1,6 +1,7 @@
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, ConflictError, NotFoundError
+from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError, NotFoundError
 from app.features.nutrition.models import FoodItem
 from app.features.nutrition.repositories import FoodItemRepository
 from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
@@ -57,7 +58,12 @@ class FoodItemService:
         data["last_editor_id"] = user_id
         data["is_public"] = True
         data["parent_id"] = None
-        food_item = await self.food_item_repo.create(data)
+        try:
+            food_item = await self.food_item_repo.create(data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                raise ConflictError(message="相同名稱與品牌的食物已存在，請勿重複建立。") from db_err
+            raise
         await self.session.commit()
         return FoodRead.model_validate(food_item)
 

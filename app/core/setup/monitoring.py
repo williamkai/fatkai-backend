@@ -10,6 +10,8 @@ from app.core.config import settings
 from app.core.setup.sql_debug import register_sql_debug_listeners
 from app.database.postgres import engine
 
+_NOISY_HTTP_LOGGERS = ("httpx", "httpcore", "authlib", "urllib3")
+
 
 class InterceptHandler(logging.Handler):
     """
@@ -66,6 +68,12 @@ def _intercept_standard_logging() -> None:
         mod_logger.propagate = False
 
 
+def _silence_noisy_loggers() -> None:
+    """壓制第三方 HTTP 套件 DEBUG trace，避免 dev 日誌被外部請求細節淹沒。"""
+    for name in _NOISY_HTTP_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
 def _init_sentry(environment: str) -> None:
     """初始化 Sentry APM 效能監控"""
     logger.info("📡 Initializing Sentry monitoring for Production...")
@@ -100,6 +108,7 @@ def init_monitoring() -> None:
 
     # 2. 強制攔截第三方套件日誌
     _intercept_standard_logging()
+    _silence_noisy_loggers()
 
     # 2.1 本地 SQL 除錯（DEBUG_SQL=true 且 development）
     if is_dev and settings.DEBUG_SQL:

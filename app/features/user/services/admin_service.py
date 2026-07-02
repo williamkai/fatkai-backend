@@ -1,8 +1,7 @@
-from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.core.exceptions import BusinessError, ConflictError, NotFoundError
+from app.features.auth.services.permission_epoch_service import PermissionEpochService
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
@@ -24,7 +23,7 @@ from app.features.user.schemas.admin_schema import (
     UserUpdateAdmin,
 )
 from app.shared.base_schema import PageData
-from app.shared.constants import PERMISSION_REAUTH_PREFIX, ModuleAccessStatus, Permission, RoleName
+from app.shared.constants import ModuleAccessStatus, Permission, RoleName
 
 
 class AdminService:
@@ -35,14 +34,14 @@ class AdminService:
         user_module_access_repo: UserModuleAccessRepository,
         user_repo: UserRepository,
         role_repo: UserRoleRepository,
-        redis: Redis,
+        permission_epoch_service: PermissionEpochService,
     ) -> None:
         self.session = session
         self.system_module_repo = system_module_repo
         self.user_module_access_repo = user_module_access_repo
         self.user_repo = user_repo
         self.role_repo = role_repo
-        self.redis = redis
+        self.permission_epoch_service = permission_epoch_service
 
     # =========================
     # 使用者帳號管理
@@ -69,11 +68,15 @@ class AdminService:
 
         if not user:
             raise NotFoundError(message="使用者不存在")
+
+        new_epoch: int | None = None
+        if "is_active" in update_data or "role_id" in update_data:
+            new_epoch = await self.user_repo.increment_permission_epoch(user_id)
+
         await self.session.commit()
 
-        # 角色或啟用狀態變更時，強制使用者重新換證
-        if "is_active" in update_data or "role_id" in update_data:
-            await self._flag_reauth(user.user_uuid)
+        if new_epoch is not None:
+            await self.permission_epoch_service.set_redis_epoch(user_id, new_epoch)
 
         return UserReadAdmin.model_validate(user)
 
@@ -142,10 +145,10 @@ class AdminService:
             await self.user_module_access_repo.create(
                 {"user_id": user_id, "module_id": module.id, "status": ModuleAccessStatus.ACTIVE}
             )
-        await self.session.commit()
 
-        # 模組授權變更，強制使用者重新換證取得新的 active_modules
-        await self._flag_reauth(user.user_uuid)
+        new_epoch = await self.user_repo.increment_permission_epoch(user_id)
+        await self.session.commit()
+        await self.permission_epoch_service.set_redis_epoch(user_id, new_epoch)
 
         final_record = await self.user_module_access_repo.get_record(user_id, module.id)
         return UserModuleAccessRead.model_validate(final_record)
@@ -167,10 +170,10 @@ class AdminService:
             existing.id,
             {"status": ModuleAccessStatus.REVOKED, "admin_note": "管理員手動撤銷"},
         )
-        await self.session.commit()
 
-        # 模組撤銷，強制使用者重新換證（舊 token 仍帶有被撤銷的模組）
-        await self._flag_reauth(user.user_uuid)
+        new_epoch = await self.user_repo.increment_permission_epoch(user_id)
+        await self.session.commit()
+        await self.permission_epoch_service.set_redis_epoch(user_id, new_epoch)
 
         final_record = await self.user_module_access_repo.get_record(user_id, module.id)
         return UserModuleAccessRead.model_validate(final_record)
@@ -211,7 +214,6 @@ class AdminService:
         if not role:
             raise NotFoundError(message="角色不存在")
 
-        # 使用 Enum 取代魔法字串 "admin" 和 "all"
         if role.name == RoleName.ADMIN and obj_in.permissions is not None and Permission.ALL not in obj_in.permissions:
             raise BusinessError(message="無法移除超級管理員的權限")
         user_role = await self.role_repo.update(role_id, obj_in.model_dump(exclude_unset=True))
@@ -231,10 +233,3 @@ class AdminService:
         await self.role_repo.delete(role_id)
         await self.session.commit()
         return True
-
-    # ── 私有 ────────────────────────────────────────────────────────────────
-    async def _flag_reauth(self, user_uuid: str) -> None:
-        """標記該 user 的 access token 需重新換證（因為權限/角色/狀態已變更）。"""
-        await self.redis.setex(
-            f"{PERMISSION_REAUTH_PREFIX}{user_uuid}", settings.JWT.access_token_expire_minutes * 60, "1"
-        )

@@ -41,13 +41,22 @@ UPLOAD_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 # =========================================
 #  List API (列出所有檔案)
 # =========================================
-LIST_SUMMARY = "列出我的所有上傳檔案"
+LIST_SUMMARY = "列出所有上傳檔案（分頁）"
 LIST_DESC = """
 ## 功能說明
-列出目前使用者所有已上傳的圖片檔案，包含每個檔案的綁定狀態。
+Admin 分頁列出系統內上傳的圖片檔案，含綁定狀態。
 
-- `is_bound = true`：此圖片正在被使用（綁定到筆記、食物等資源）
-- `is_bound = false`：此圖片為孤兒檔案（已上傳但未被使用）
+## 查詢參數
+- `page` / `per_page`：分頁（`per_page` 最大 100）
+- `bound_status`：`all`（預設，全部）、`bound`（已引用）、`orphan`（孤兒）
+
+## 回應格式
+`PageResponseSchema`：`data.items` 為當頁檔案；`data.total` 依 `bound_status` 為對應總筆數。
+
+## 欄位說明
+- `is_bound = true`：被筆記附件表、食物或運動項目引用
+- `is_bound = false`：孤兒檔案
+- `resource_type` / `resource_id` 為過渡期欄位，不代表綁定狀態；請以 `is_bound` 為準
 """
 LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
@@ -86,9 +95,11 @@ PURGE_ORPHANS_DESC = """
 ## 功能說明
 一次刪除目前使用者所有**未被使用**的孤兒圖片（磁碟 + 資料庫）。
 
+孤兒定義：未被 `note_file_attachments`、食物 `image_file_id`、運動 `image_file_id` 任一引用。
+
 ## 使用情境
 - 上傳後卻未嵌入任何內容的圖片
-- 從筆記中刪除但殘留的圖片（自動解綁）
+- 從筆記中刪除後不再被引用的圖片
 
 回傳 `deleted_count` 表示實際刪除的檔案數量。
 """

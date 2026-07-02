@@ -4,6 +4,7 @@
 from unittest.mock import MagicMock
 
 import pytest
+from loguru import logger
 
 from app.core.exceptions.types import EmailSendError
 from app.features.auth.services.email_sender import ResendEmailSender
@@ -33,6 +34,37 @@ async def test_send_verification_email_given_no_resend_config_will_return_withou
     await sender.send_verification_email("a@example.com", "http://localhost/verify")
 
     mock_send.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_verification_email_given_no_resend_config_will_not_log_pii(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """send_verification_email：未設定 Resend 時 log 不得含 email 或 verify link。"""
+    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", None)
+    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", None)
+
+    to_email = "a@example.com"
+    verify_link = "http://localhost/verify?token=secret-token-xyz"
+
+    messages: list[str] = []
+
+    def sink(message: str) -> None:
+        messages.append(message)
+
+    handler_id = logger.add(sink, format="{message}")
+    try:
+        sender = ResendEmailSender()
+        await sender.send_verification_email(to_email, verify_link)
+    finally:
+        logger.remove(handler_id)
+
+    log_text = "\n".join(messages)
+    assert "skipped" in log_text.lower() or "not configured" in log_text.lower()
+    assert to_email not in log_text
+    assert verify_link not in log_text
+    assert "secret-token-xyz" not in log_text
 
 
 @pytest.mark.unit

@@ -3,6 +3,7 @@
 
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import UUID
 
 import pytest
 
@@ -18,11 +19,13 @@ from app.features.user.schemas.user_schema import UserProfileUpdate
 from app.features.user.services import UserService
 from app.shared.constants import ModuleAccessStatus, ModuleCode, RoleName
 
+_TEST_USER_UUID = UUID("00000000-0000-0000-0000-000000000001")
+
 
 def _user_read_source() -> SimpleNamespace:
     """可供 UserRead.model_validate 使用的最小假 ORM 屬性集合。"""
     return SimpleNamespace(
-        user_uuid="u-1",
+        user_uuid=_TEST_USER_UUID,
         username="kai",
         email="kai@example.com",
         is_active=True,
@@ -72,7 +75,7 @@ async def test_get_me_given_existing_user_will_return_user_read(mock_db: AsyncMo
 
     out = await svc.get_me(1)
     assert out.email == "kai@example.com"
-    assert out.user_uuid == "u-1"
+    assert out.user_uuid == _TEST_USER_UUID
 
 
 @pytest.mark.unit

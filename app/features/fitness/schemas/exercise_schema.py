@@ -36,7 +36,7 @@ class ExerciseCreate(AutoSchema):
 class ExerciseUpdate(AutoSchema):
     """[更新請求] 修改動作資料 (全選填)"""
 
-    name: str | None = Field(None, max_length=100, description="動作名稱")
+    name: str | None = Field(None, min_length=1, max_length=100, description="動作名稱")
     part: str | None = Field(None, max_length=50, description="訓練部位")
     exercise_type: str | None = Field(None, max_length=50, description="動作類型")
     description: str | None = Field(None, description="動作說明或備註")

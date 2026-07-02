@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser, NoteServiceDep, require_module
 from app.api.v1.docs.note import note as note_doc
-from app.features.note.schemas.note_schema import NoteCreate, NoteRead, NoteSearchParams, NoteUpdate
+from app.features.note.schemas.note_schema import NoteCreate, NoteListRead, NoteRead, NoteSearchParams, NoteUpdate
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.shared.constants import ModuleCode
 
@@ -11,7 +11,7 @@ router = APIRouter(dependencies=[Depends(require_module(ModuleCode.NOTE))])
 
 @router.get(
     "/",
-    response_model=PageResponseSchema[NoteRead],
+    response_model=PageResponseSchema[NoteListRead],
     summary=note_doc.SEARCH_SUMMARY,
     description=note_doc.SEARCH_DESC,
     responses=note_doc.SEARCH_RESPONSES,
@@ -20,9 +20,9 @@ async def search_notes(
     service: NoteServiceDep,
     current_user: CurrentUser,
     params: NoteSearchParams = Depends(),
-) -> PageResponseSchema[NoteRead]:
+) -> PageResponseSchema[NoteListRead]:
     result = await service.search_notes(user_id=current_user.user_id, params=params)
-    return PageResponseSchema[NoteRead](data=result)
+    return PageResponseSchema[NoteListRead](data=result)
 
 
 @router.post(

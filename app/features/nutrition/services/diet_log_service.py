@@ -4,9 +4,10 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import inspect
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, NotFoundError
+from app.core.exceptions import AccessDeniedError, DatabaseError, NotFoundError
 from app.features.nutrition.models import DietLog, FoodItem
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
 from app.features.nutrition.schemas.diet_log_schema import (
@@ -24,7 +25,7 @@ from app.features.nutrition.schemas.diet_log_schema import (
     DietLogUpdate,
 )
 from app.shared.base_schema import PageData
-from app.shared.numeric import decimal_round, round_logged_nutrients, to_decimal
+from app.shared.numeric import PLACES_SERVING, decimal_round, round_logged_nutrients, to_decimal
 from app.shared.security import TokenUser
 from app.utils.date_utils import now_utc
 
@@ -100,7 +101,7 @@ class DietLogService:
         update_data = obj_in.model_dump(exclude_unset=True)
 
         if "serving_count" in update_data and update_data["serving_count"] != log.serving_count:
-            new_count = decimal_round(to_decimal(update_data["serving_count"]), 3)
+            new_count = decimal_round(to_decimal(update_data["serving_count"]), PLACES_SERVING)
             update_data["serving_count"] = new_count
             # 避免存取 log.food_item 觸發 async lazy-load（可能造成 MissingGreenlet）。
             # 這裡改用 food_item_id 顯式查詢，缺失時回退到按 ratio 缩放既有快照數值。
@@ -233,15 +234,24 @@ class DietLogService:
         # Fork 出來的食物預設不會有圖片 (因為圖片是另外一張表 FileResource)
         # 這符合通常的設計 (Snapshot 不一定要佔用圖片空間，或者之後再處理)
 
-        # 6. 呼叫 Repo 建立
-        return await self.food_item_repo.create(food_data)
+        # 6. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-11）
+        try:
+            async with self.session.begin_nested():
+                return await self.food_item_repo.create(food_data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                existing_fork = await self.food_item_repo.get_forked_item(user_id, original_food.id)
+                if existing_fork:
+                    return existing_fork
+            raise
 
     async def _prepare_log_data(self, user_id: int, obj_in: DietLogCreate) -> DietLog:
         """單筆建立邏輯，只 flush 不 commit，供批量操作共用"""
         target_food = await self._fork_food(food_id=obj_in.food_item_id, user_id=user_id)
 
         data = obj_in.model_dump()
-        data["serving_count"] = decimal_round(to_decimal(obj_in.serving_count), 3)
+        rounded_count = decimal_round(to_decimal(obj_in.serving_count), PLACES_SERVING)
+        data["serving_count"] = rounded_count
         data["user_id"] = user_id
         data["food_item_id"] = target_food.id
         data["record_at"] = obj_in.record_at or now_utc()
@@ -249,7 +259,7 @@ class DietLogService:
         data["snapshot_brand"] = target_food.brand
         data["snapshot_unit"] = target_food.serving_unit
 
-        nutrients = self._calculate_nutrients(obj_in.serving_count, target_food)
+        nutrients = self._calculate_nutrients(rounded_count, target_food)
         data.update(nutrients)
         return await self.diet_log_repo.create(data)
 

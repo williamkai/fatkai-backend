@@ -59,7 +59,11 @@ class FoodItemRepository(BaseRepository[FoodItem]):
 
     async def is_food_exists(self, name: str, brand: str | None, user_id: int) -> bool:
         """檢查名稱與品牌是否重複"""
-        stmt = select(self.model.id).where(self.model.name == name, self.model.creator_id == user_id)
+        stmt = select(self.model.id).where(
+            self.model.name == name,
+            self.model.creator_id == user_id,
+            self.model.parent_id.is_(None),
+        )
 
         stmt = stmt.where(self.model.brand == brand) if brand else stmt.where(self.model.brand.is_(None))
 
@@ -134,5 +138,5 @@ class FoodItemRepository(BaseRepository[FoodItem]):
             noload(FoodItem.last_editor),
             noload(FoodItem.parent),
             noload(FoodItem.derived_items),
-            noload(FoodItem.images),
+            noload(FoodItem.image_file),
         )

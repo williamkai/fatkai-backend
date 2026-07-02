@@ -3,7 +3,7 @@ name: Deploy fatkai-api to Production
 on:
   push:
     tags:
-      - 'v*.*.*'
+      - "v*.*.*"
   workflow_dispatch:
 
 env:
@@ -117,5 +117,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout dev
-          git merge origin/main --no-ff -m "chore: back-merge main (${{ github.ref_name }}) into dev"
+          git merge origin/main --no-ff -X theirs -m "chore: back-merge main (${{ github.ref_name }}) into dev"
           git push origin dev

@@ -12,6 +12,7 @@ from decimal import Decimal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, NotFoundError
+from app.features.finance.linked_goal_sync import build_linked_goal_sync_update
 from app.features.finance.models import FinanceTransaction
 from app.features.finance.repositories import (
     FinanceAccountRepository,
@@ -232,6 +233,8 @@ class FinanceTransactionService:
         if account:
             effective_delta = delta if account.account_nature == FinanceAccountNature.ASSET.value else -delta
             new_balance = account.current_balance + effective_delta
+            if account.account_nature == FinanceAccountNature.LIABILITY.value and new_balance < Decimal("0"):
+                raise BusinessError(message="此操作會使負債帳戶欠款低於零，請調整金額")
             await self.account_repo.update_instance(account, {"current_balance": new_balance})
 
     async def _adjust_goal(self, user_id: int, goal_id: int, delta: Decimal) -> None:
@@ -259,10 +262,12 @@ class FinanceTransactionService:
             return
         goals = await self.goal_repo.list_active_or_completed_linked_to_account(user_id, account_id)
         for goal in goals:
-            if account.current_balance >= goal.target_amount and goal.status == FinanceGoalStatus.ACTIVE.value:
-                await self.goal_repo.update_instance(goal, {"status": FinanceGoalStatus.COMPLETED.value})
-            elif account.current_balance < goal.target_amount and goal.status == FinanceGoalStatus.COMPLETED.value:
-                await self.goal_repo.update_instance(goal, {"status": FinanceGoalStatus.ACTIVE.value})
+            sync_data = build_linked_goal_sync_update(
+                current_balance=account.current_balance,
+                target_amount=goal.target_amount,
+                current_status=goal.status,
+            )
+            await self.goal_repo.update_instance(goal, sync_data)
 
     async def _get_authorized_tx(self, user_id: int, tx_id: int) -> FinanceTransaction:
         """取得交易並驗證所有權（IDOR 防護）。"""

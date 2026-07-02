@@ -1,11 +1,12 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import CurrentUser, GetEnergyBalanceInsightsUseCaseDep
+from app.api.dependencies import CurrentUser, GetEnergyBalanceInsightsUseCaseDep, require_module
 from app.api.v1.docs import insights_doc
 from app.shared.base_schema import ResponseSchema
+from app.shared.constants import ModuleCode
 from app.use_cases.insights.schemas import EnergyBalanceInsightsParams, EnergyBalanceInsightsResponse
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_module(ModuleCode.DIET_LOG, ModuleCode.BODY_METRIC))])
 
 
 @router.get(

@@ -140,6 +140,9 @@ DASHBOARD_DESC = """
 專為前端「單日飲食數據分析」頁面設計的聚合 API。
 一次回傳當日所有飲食紀錄、營養素比例與 TDEE 對比數據，前端只需呼叫一次。
 
+## 模組權限
+需同時持有 `DIET_LOG` 與 `BODY_METRIC` 模組（跨 nutrition / health 聚合）。
+
 ## 回傳結構
 - **meal_groups**：依餐別分組的飲食紀錄，含各餐熱量小計
 - **macro_ratio**：三大營養素熱量換算比例，供圓餅圖使用

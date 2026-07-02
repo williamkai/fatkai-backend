@@ -93,7 +93,7 @@ async def _seed_roles_admin_user_and_food_lib_module(
         if not user_exists:
             user = await user_repo.create(
                 {
-                    "user_uuid": str(uuid4()),
+                    "user_uuid": uuid4(),
                     "username": username,
                     "email": email,
                     "password_hash": hash_password(password),
@@ -147,7 +147,7 @@ def _login_full(client: TestClient, *, username: str, password: str) -> tuple[st
 
 
 def _refresh_access_token(client: TestClient, refresh_token: str) -> str:
-    """呼叫 refresh endpoint 換發新 access token，並清除 permission_reauth 旗標。"""
+    """呼叫 refresh endpoint 換發新 access token（帶最新 perm_epoch）。"""
     resp = client.post(
         f"{settings.API_V1_STR}/auth/refresh",
         json={"refresh_token": refresh_token},
@@ -346,7 +346,7 @@ def test_user_apply_food_lib_and_admin_grant_flow_http() -> None:
             )
             admin_headers = _auth_headers(admin_token)
             _grant_food_lib_to_user(client, admin_headers=admin_headers, user_id=user_id)
-            # Grant 後 permission_reauth_flagged 被設定，需透過 refresh 換發新 token 才能清除旗標
+            # Grant 後 permission_epoch 遞增，需透過 refresh 換發新 token 才能存取最新權限
             client.cookies.clear()
             user_token = _refresh_access_token(client, user_refresh_token)
             user_headers = _auth_headers(user_token)

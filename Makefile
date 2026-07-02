@@ -65,7 +65,7 @@ mig-gen:
 		echo "❌ 請提供遷移訊息，例如: make mig-gen m=\"add_new_table\""; \
 		exit 1; \
 	fi
-	@$(UV_RUN) alembic -c deploy/alembic.ini revision --autogenerate -m "$(m)" 1>/dev/null || true
+	@$(UV_RUN) alembic -c deploy/alembic.ini revision --autogenerate -m "$(m)"
 	@$(UV_RUN) ruff check . --fix 1>/dev/null || true
 	@$(UV_RUN) ruff format . 1>/dev/null || true
 	@echo "✅ Migration 生成完成。"

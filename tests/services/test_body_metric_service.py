@@ -2,6 +2,7 @@
 """BodyMetricService 單元測試（計算邏輯與 CRUD 分支，Repository／Session 為 mock）。"""
 
 from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock
@@ -24,9 +25,14 @@ from app.shared.constants import ActivityLevel, RoleName
 from app.shared.security import TokenUser
 
 
-def _body_metric_update_weight_only(weight: float) -> BodyMetricUpdate:
+def _body_metric_update_weight_only(weight: Decimal) -> BodyMetricUpdate:
     """僅更新體重：用 model_validate 避免對其他欄位帶入 None（否則會被當成要清空）。"""
     return BodyMetricUpdate.model_validate({"weight": weight})
+
+
+def test_body_metric_update_schema_has_no_record_date() -> None:
+    """BodyMetricUpdate：PATCH 不可變更 record_date（M-16）。"""
+    assert "record_date" not in BodyMetricUpdate.model_fields
 
 
 def _fake_metric_log(**kwargs: object) -> SimpleNamespace:
@@ -34,12 +40,12 @@ def _fake_metric_log(**kwargs: object) -> SimpleNamespace:
     defaults: dict[str, object] = {
         "id": 1,
         "record_date": date(2026, 4, 1),
-        "weight": 70.0,
-        "height": 175.0,
+        "weight": Decimal("70"),
+        "height": Decimal("175"),
         "body_fat": None,
         "activity_level": ActivityLevel.MODERATE.value,
-        "bmr": 1700.0,
-        "tdee": 2400.0,
+        "bmr": Decimal("1700"),
+        "tdee": Decimal("2400"),
     }
     defaults.update(kwargs)
     return SimpleNamespace(**defaults)
@@ -76,13 +82,40 @@ def test_calculate_age_given_birthday_before_today_will_return_years() -> None:
 
 
 @pytest.mark.unit
+def test_calculate_age_given_as_of_past_date_will_use_that_date() -> None:
+    """_calculate_age：as_of 指定過去日期時，年齡小於以今天計算的值。"""
+    mock_db = AsyncMock(spec=AsyncSession)
+    svc = BodyMetricService(mock_db, AsyncMock(spec=BodyMetricLogRepository))
+    birthday = date(1990, 6, 15)
+    age_at_past = svc._calculate_age(birthday, as_of=date(2020, 1, 1))
+    age_at_today = svc._calculate_age(birthday)
+    assert age_at_past < age_at_today
+    assert age_at_past == 29
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_process_metric_data_given_past_target_date_will_use_age_at_that_date(mock_db: AsyncMock) -> None:
+    """_process_metric_data：補登舊日期時 BMR 依紀錄日年齡計算，而非今天年齡。"""
+    repo = AsyncMock(spec=BodyMetricLogRepository)
+    svc = BodyMetricService(mock_db, repo)
+    user = _fake_user_with_profile(birthday=date(1990, 6, 15))
+    data: dict = {"weight": 70.0, "height": 175.0, "activity_level": ActivityLevel.MODERATE.value}
+    out_past = await svc._process_metric_data(cast(User, user), dict(data), date(2020, 1, 1))
+    out_today = await svc._process_metric_data(cast(User, user), dict(data), date(2026, 6, 30))
+    assert out_past["bmr"] is not None
+    assert out_today["bmr"] is not None
+    assert out_past["bmr"] > out_today["bmr"]
+
+
+@pytest.mark.unit
 def test_calculate_tdee_given_male_inputs_will_return_positive_pair() -> None:
     """_calculate_tdee：男性使用 Mifflin-St Jeor 男性公式，且 TDEE 不小於 BMR。"""
     mock_db = AsyncMock(spec=AsyncSession)
     svc = BodyMetricService(mock_db, AsyncMock(spec=BodyMetricLogRepository))
     bmr, tdee = svc._calculate_tdee(
-        weight=70.0,
-        height=175.0,
+        weight=Decimal("70"),
+        height=Decimal("175"),
         age=30,
         gender="M",
         activity_level=ActivityLevel.MODERATE.value,
@@ -96,8 +129,8 @@ def test_calculate_tdee_given_female_inputs_will_use_female_formula() -> None:
     """_calculate_tdee：非 \"M\" 性別走女性 BMR 常數（-161）分支。"""
     mock_db = AsyncMock(spec=AsyncSession)
     svc = BodyMetricService(mock_db, AsyncMock(spec=BodyMetricLogRepository))
-    bmr_m, _ = svc._calculate_tdee(70.0, 175.0, 30, "M", ActivityLevel.SEDENTARY.value)
-    bmr_f, _ = svc._calculate_tdee(70.0, 175.0, 30, "F", ActivityLevel.SEDENTARY.value)
+    bmr_m, _ = svc._calculate_tdee(Decimal("70"), Decimal("175"), 30, "M", ActivityLevel.SEDENTARY.value)
+    bmr_f, _ = svc._calculate_tdee(Decimal("70"), Decimal("175"), 30, "F", ActivityLevel.SEDENTARY.value)
     assert bmr_f < bmr_m
 
 
@@ -106,8 +139,8 @@ def test_calculate_tdee_given_invalid_activity_level_will_fallback_to_sedentary(
     """_calculate_tdee：無法解析的 activity_level 時改套用久坐乘數。"""
     mock_db = AsyncMock(spec=AsyncSession)
     svc = BodyMetricService(mock_db, AsyncMock(spec=BodyMetricLogRepository))
-    _, tdee_invalid = svc._calculate_tdee(70.0, 175.0, 30, "M", "not-a-real-level")
-    _, tdee_sedentary = svc._calculate_tdee(70.0, 175.0, 30, "M", ActivityLevel.SEDENTARY.value)
+    _, tdee_invalid = svc._calculate_tdee(Decimal("70"), Decimal("175"), 30, "M", "not-a-real-level")
+    _, tdee_sedentary = svc._calculate_tdee(Decimal("70"), Decimal("175"), 30, "M", ActivityLevel.SEDENTARY.value)
     assert tdee_invalid == tdee_sedentary
 
 
@@ -143,13 +176,13 @@ async def test_process_metric_data_given_height_from_latest_log_will_fill_and_co
     """_process_metric_data：未帶 height／activity 時從上一筆紀錄繼承後再算 BMR/TDEE。"""
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_latest_log = AsyncMock(
-        return_value=SimpleNamespace(height=180.0, activity_level=ActivityLevel.LIGHT.value)
+        return_value=SimpleNamespace(height=Decimal("180"), activity_level=ActivityLevel.LIGHT.value)
     )
     svc = BodyMetricService(mock_db, repo)
     user = _fake_user_with_profile()
     data: dict = {"weight": 72.0}
     out = await svc._process_metric_data(cast(User, user), data, date(2026, 4, 1))
-    assert out["height"] == 180.0
+    assert out["height"] == Decimal("180")
     assert out["activity_level"] == ActivityLevel.LIGHT.value
     assert out["bmr"] is not None
     assert out["tdee"] is not None
@@ -179,9 +212,9 @@ async def test_create_log_given_duplicate_date_will_raise_conflict(mock_db: Asyn
 
     svc = BodyMetricService(mock_db, repo)
     body = BodyMetricCreate(
-        weight=70.0,
+        weight=Decimal("70"),
         record_date=date(2026, 4, 1),
-        height=175.0,
+        height=Decimal("175"),
         body_fat=None,
         activity_level=ActivityLevel.MODERATE,
     )
@@ -201,9 +234,9 @@ async def test_create_log_given_new_date_will_commit_and_return_read(mock_db: As
 
     svc = BodyMetricService(mock_db, repo)
     body = BodyMetricCreate(
-        weight=70.0,
+        weight=Decimal("70"),
         record_date=date(2026, 4, 2),
-        height=175.0,
+        height=Decimal("175"),
         body_fat=None,
         activity_level=ActivityLevel.MODERATE,
     )
@@ -211,7 +244,7 @@ async def test_create_log_given_new_date_will_commit_and_return_read(mock_db: As
 
     mock_db.commit.assert_awaited_once()
     assert out.id == 1
-    assert out.weight == 70.0
+    assert out.weight == Decimal("70")
 
 
 @pytest.mark.unit
@@ -266,7 +299,7 @@ async def test_update_log_given_missing_log_will_raise_not_found(mock_db: AsyncM
     svc = BodyMetricService(mock_db, repo)
     with pytest.raises(NotFoundError, match="找不到該紀錄"):
         await svc.update_log(
-            99, _token_user(), _body_metric_update_weight_only(70.0), cast(User, _fake_user_with_profile())
+            99, _token_user(), _body_metric_update_weight_only(Decimal("70")), cast(User, _fake_user_with_profile())
         )
 
 
@@ -284,7 +317,7 @@ async def test_update_log_given_other_user_non_admin_will_raise_access_denied(mo
         await svc.update_log(
             1,
             _token_user(user_id=1, is_admin=False),
-            _body_metric_update_weight_only(71.0),
+            _body_metric_update_weight_only(Decimal("71")),
             cast(User, _fake_user_with_profile(user_id=1)),
         )
 
@@ -300,32 +333,33 @@ async def test_update_log_given_same_values_will_return_without_commit(mock_db: 
 
     svc = BodyMetricService(mock_db, repo)
     out = await svc.update_log(
-        1, _token_user(user_id=1), _body_metric_update_weight_only(70.0), cast(User, _fake_user_with_profile(user_id=1))
+        1,
+        _token_user(user_id=1),
+        _body_metric_update_weight_only(Decimal("70")),
+        cast(User, _fake_user_with_profile(user_id=1)),
     )
 
     mock_db.commit.assert_not_awaited()
-    assert out.weight == 70.0
+    assert out.weight == Decimal("70")
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_log_given_admin_may_edit_others_record(mock_db: AsyncMock) -> None:
-    """update_log：管理員可修改他人紀錄（不觸發 AccessDeniedError）。"""
+async def test_update_log_given_admin_editing_others_record_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    """update_log：管理員亦不可修改他人紀錄（M-15）。"""
     log = _fake_metric_log()
     log.user_id = 2
-    updated = _fake_metric_log(weight=69.0)
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_id = AsyncMock(return_value=log)
-    repo.update = AsyncMock(return_value=updated)
 
     svc = BodyMetricService(mock_db, repo)
-    await svc.update_log(
-        1,
-        _token_user(user_id=1, is_admin=True),
-        _body_metric_update_weight_only(69.0),
-        cast(User, _fake_user_with_profile(user_id=1, is_admin=True)),
-    )
-    mock_db.commit.assert_awaited_once()
+    with pytest.raises(AccessDeniedError, match="無權修改"):
+        await svc.update_log(
+            1,
+            _token_user(user_id=1, is_admin=True),
+            _body_metric_update_weight_only(Decimal("69")),
+            cast(User, _fake_user_with_profile(user_id=1, is_admin=True)),
+        )
 
 
 @pytest.mark.unit
@@ -334,18 +368,21 @@ async def test_update_log_given_weight_change_will_recalculate_and_commit(mock_d
     """update_log：變更體重等影響 TDEE 的欄位時會重跑 _process_metric_data、update 並 commit。"""
     log = _fake_metric_log()
     log.user_id = 1
-    updated = _fake_metric_log(weight=68.0, bmr=1600.0, tdee=2200.0)
+    updated = _fake_metric_log(weight=Decimal("68"), bmr=Decimal("1600"), tdee=Decimal("2200"))
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_id = AsyncMock(return_value=log)
     repo.update = AsyncMock(return_value=updated)
 
     svc = BodyMetricService(mock_db, repo)
     out = await svc.update_log(
-        1, _token_user(user_id=1), _body_metric_update_weight_only(68.0), cast(User, _fake_user_with_profile(user_id=1))
+        1,
+        _token_user(user_id=1),
+        _body_metric_update_weight_only(Decimal("68")),
+        cast(User, _fake_user_with_profile(user_id=1)),
     )
 
     mock_db.commit.assert_awaited_once()
-    assert out.weight == 68.0
+    assert out.weight == Decimal("68")
 
 
 @pytest.mark.unit
@@ -378,20 +415,17 @@ async def test_delete_log_given_other_user_non_admin_will_raise_access_denied(mo
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_log_given_admin_may_delete_others_record(mock_db: AsyncMock) -> None:
-    """delete_log：管理員可刪除他人紀錄。"""
+async def test_delete_log_given_admin_deleting_others_record_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    """delete_log：管理員亦不可刪除他人紀錄（M-15）。"""
     log = _fake_metric_log()
     log.user_id = 2
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_id = AsyncMock(return_value=log)
-    repo.delete = AsyncMock(return_value=None)
 
     svc = BodyMetricService(mock_db, repo)
     admin = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.ADMIN, active_modules=[])
-    ok = await svc.delete_log(1, admin)
-
-    assert ok is True
-    mock_db.commit.assert_awaited_once()
+    with pytest.raises(AccessDeniedError, match="無權刪除"):
+        await svc.delete_log(1, admin)
 
 
 @pytest.mark.unit

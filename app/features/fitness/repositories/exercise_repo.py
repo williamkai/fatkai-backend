@@ -1,6 +1,6 @@
 from typing import Literal
 
-from sqlalchemy import Select, and_, asc, desc, or_, select
+from sqlalchemy import Select, and_, asc, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.fitness.models import Exercise, WorkoutSet
@@ -68,11 +68,15 @@ class ExerciseRepository(BaseRepository[Exercise]):
         return await self._paginate(stmt, page, per_page)
 
     async def is_exercise_exists(self, name: str, part: str | None, user_id: int) -> bool:
+        """檢查 root 動作是否已存在；語意對齊 uq_exercise_root_active 的 COALESCE(part, '')。"""
+        normalized_part = part or ""
         stmt = select(self.model.id).where(
-            self.model.name == name, self.model.creator_id == user_id, self.model.deleted_at.is_(None)
+            self.model.name == name,
+            self.model.creator_id == user_id,
+            self.model.parent_id.is_(None),
+            self.model.deleted_at.is_(None),
+            func.coalesce(self.model.part, "") == normalized_part,
         )
-        if part:
-            stmt = stmt.where(self.model.part == part)
 
         result = await self.db.execute(stmt)
         return result.scalars().first() is not None

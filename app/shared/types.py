@@ -1,5 +1,9 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Annotated
+from uuid import UUID
+
+from pydantic import Field
 
 
 @dataclass
@@ -19,3 +23,10 @@ class OAuthUserInfo:
     name: str
     picture: str | None
     email_verified: bool
+
+
+ClientUuid = Annotated[
+    UUID,
+    Field(description="客戶端唯一識別碼（Android 離線同步用；Web 端自動產生）"),
+]
+PublicUserUuid = Annotated[UUID, Field(description="使用者公開 UUID")]

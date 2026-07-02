@@ -10,5 +10,5 @@ def exercise_scalar_opts() -> tuple:
         noload(Exercise.creator),
         noload(Exercise.last_editor),
         noload(Exercise.children),
-        noload(Exercise.images),
+        noload(Exercise.image_file),
     )

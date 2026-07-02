@@ -21,9 +21,10 @@ class ResendEmailSender:
 
         if not api_key or not from_email:
             logger.info(
-                "Email verify 未寄出：尚未設定 RESEND (api_key/from_email)。to={to} link={link}",
-                to=to_email,
-                link=verify_link,
+                "Verification email skipped: Resend provider not configured "
+                "(api_key_set={api_key_set}, from_email_set={from_email_set})",
+                api_key_set=bool(api_key),
+                from_email_set=bool(from_email),
             )
             return
 

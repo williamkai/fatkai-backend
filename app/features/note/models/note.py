@@ -11,6 +11,7 @@ from app.shared.constants import NoteVisibility
 
 if TYPE_CHECKING:
     from app.features.file.models import FileResource
+    from app.features.note.models.note_file_attachment import NoteFileAttachment
     from app.features.user.models import User
 
 
@@ -41,8 +42,17 @@ class Note(Base, TimestampMixin, SyncUUIDMixin):
     )
 
     user: Mapped[User] = relationship(lazy="raise")
+    file_attachments: Mapped[list[NoteFileAttachment]] = relationship(
+        back_populates="note",
+        cascade="all, delete-orphan",
+        lazy="raise",
+    )
     images: Mapped[list[FileResource]] = relationship(
-        primaryjoin="and_(foreign(FileResource.resource_id)==Note.id, FileResource.resource_type=='note')",
+        "FileResource",
+        secondary="note_file_attachments",
+        primaryjoin="Note.id==NoteFileAttachment.note_id",
+        secondaryjoin="NoteFileAttachment.file_resource_id==FileResource.id",
+        order_by="NoteFileAttachment.sort_order",
         viewonly=True,
         lazy="raise",
     )

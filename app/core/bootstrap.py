@@ -1,5 +1,5 @@
 from typing import Any
-from uuid import NAMESPACE_DNS, uuid4, uuid5
+from uuid import NAMESPACE_DNS, UUID, uuid4, uuid5
 
 from loguru import logger
 from sqlalchemy import select
@@ -55,9 +55,9 @@ INITIAL_ROLES: list[dict[str, Any]] = [
 ]
 
 
-def _system_category_client_uuid(category_type: str, name: str) -> str:
+def _system_category_client_uuid(category_type: str, name: str) -> UUID:
     """系統分類固定 client_uuid，避免每次 seed 產生新 UUID。"""
-    return str(uuid5(NAMESPACE_DNS, f"finance-system:{category_type}:{name}"))
+    return uuid5(NAMESPACE_DNS, f"finance-system:{category_type}:{name}")
 
 
 async def init_system_data(session: AsyncSession) -> None:
@@ -113,7 +113,7 @@ async def _init_superuser(session: AsyncSession) -> None:
         raise exc.RoleMissingError(message="無法建立超級管理員：找不到 'admin' 角色")
 
     stmt = insert(User).values(
-        user_uuid=str(uuid4()),
+        user_uuid=uuid4(),
         username=settings.PROJECT.init_admin.username,
         email=settings.PROJECT.init_admin.email,
         password_hash=hash_password(settings.PROJECT.init_admin.password),
@@ -140,7 +140,7 @@ async def _init_test_user(session: AsyncSession) -> None:
         raise exc.RoleMissingError(message="無法建立測試使用者：找不到 'user' 角色")
 
     stmt = insert(User).values(
-        user_uuid=str(uuid4()),
+        user_uuid=uuid4(),
         username=test_username,
         email=test_email,
         password_hash=hash_password("123123"),

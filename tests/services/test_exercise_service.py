@@ -5,8 +5,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import AccessDeniedError, ConflictError, NotFoundError
+from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError, NotFoundError
 from app.features.fitness.repositories import ExerciseRepository
 from app.features.fitness.schemas.exercise_schema import ExerciseCreate, ExerciseSearchParams, ExerciseUpdate
 from app.features.fitness.services import ExerciseService
@@ -161,6 +162,24 @@ async def test_create_exercise_given_duplicate_will_raise_conflict(mock_db: Asyn
     """create_exercise：相同名稱與部位已存在時拋 ConflictError。"""
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.is_exercise_exists = AsyncMock(return_value=True)
+    svc = _svc(mock_db, exercise_repo)
+
+    body = ExerciseCreate(name="深蹲", part="腿", exercise_type=None, description=None)
+    with pytest.raises(ConflictError, match="重複建立"):
+        await svc.create_exercise(1, body)
+
+
+def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
+    raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_exercise_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """create_exercise：併發 INSERT UNIQUE 衝突時拋 ConflictError（M-12）。"""
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.is_exercise_exists = AsyncMock(return_value=False)
+    exercise_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
     svc = _svc(mock_db, exercise_repo)
 
     body = ExerciseCreate(name="深蹲", part="腿", exercise_type=None, description=None)

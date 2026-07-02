@@ -32,6 +32,7 @@ ACCOUNT_CREATE_DESC = """
 ## 負債帳戶與交易
 - 刷卡消費（`expense` 記在信用卡）→ 欠款 **增加**
 - 繳卡（`transfer`：銀行 → 信用卡）→ 信用卡欠款 **減少**
+- 繳款金額不可超過目前欠款，否則 API 回傳業務錯誤
 
 ## 信用卡設定
 `account_type=credit_card` 時可傳入 `credit_card_settings`。
