@@ -6,6 +6,7 @@ from pydantic import Field
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import NoteVisibility
+from app.shared.types import ClientUuid
 
 NoteVisibilityValue = Literal["private", "public"]
 
@@ -43,7 +44,7 @@ class NoteCreate(AutoSchema):
         default=NoteVisibility.PRIVATE.value,
         description="可見性：private（私人，預設）、public（全站公開意圖）",
     )
-    client_uuid: str = Field(default_factory=lambda: str(uuid4()), description="客戶端唯一識別碼（Android 離線同步用）")
+    client_uuid: ClientUuid = Field(default_factory=uuid4)
 
 
 class NoteUpdate(AutoSchema):

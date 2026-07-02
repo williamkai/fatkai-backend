@@ -7,6 +7,7 @@ from app.features.nutrition.schemas._decimal_types import ServingApiDecimal
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import MealType
 from app.shared.numeric import ApiDecimal
+from app.shared.types import ClientUuid
 
 
 class DietLogCreate(AutoSchema):
@@ -25,7 +26,7 @@ class DietLogCreate(AutoSchema):
         examples=[MealType.LUNCH],
     )
     record_at: datetime | None = Field(None, description="用餐時間 (未填則預設為當前 UTC 瞬間；查詢分組依台北曆日)")
-    client_uuid: str = Field(default_factory=lambda: str(uuid4()), description="客戶端唯一識別碼（Android 離線同步用）")
+    client_uuid: ClientUuid = Field(default_factory=uuid4)
 
 
 class DietLogBatchCreate(AutoSchema):

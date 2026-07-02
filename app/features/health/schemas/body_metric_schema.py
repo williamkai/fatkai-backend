@@ -6,6 +6,7 @@ from pydantic import Field
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import ActivityLevel, BodyGoalType
 from app.shared.numeric import ApiDecimal
+from app.shared.types import ClientUuid
 
 
 class BodyMetricSearchParams(AutoSchema):
@@ -43,7 +44,7 @@ class BodyMetricCreate(AutoSchema):
         description="活動量等級",
         examples=[ActivityLevel.MODERATE],
     )
-    client_uuid: str = Field(default_factory=lambda: str(uuid4()), description="客戶端唯一識別碼（Android 離線同步用）")
+    client_uuid: ClientUuid = Field(default_factory=uuid4)
 
 
 class BodyMetricUpdate(AutoSchema):

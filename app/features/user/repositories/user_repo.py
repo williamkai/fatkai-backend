@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import delete, desc, or_, select, update
 from sqlalchemy.engine import CursorResult
@@ -23,7 +24,7 @@ class UserRepository(BaseRepository[User]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    async def get_by_uuid(self, record_uuid: str) -> User:
+    async def get_by_uuid(self, record_uuid: str | UUID) -> User:
         """覆寫 BaseRepository 版本，補上完整序列化所需的 eager loading。"""
         stmt = select(self.model).options(*self._full_opts()).where(self.model.user_uuid == record_uuid)
         result = await self.db.execute(stmt)

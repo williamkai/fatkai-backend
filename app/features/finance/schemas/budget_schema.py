@@ -8,6 +8,7 @@ from app.features.finance.schemas.category_schema import CategoryBriefRead
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceBudgetPeriodType
 from app.shared.numeric import ApiDecimal
+from app.shared.types import ClientUuid
 
 PeriodTypeValue = Literal["monthly", "yearly"]
 
@@ -42,10 +43,7 @@ class BudgetCreate(AutoSchema):
     total_limit_amount: ApiDecimal | None = Field(None, gt=0, description="總預算上限（選填，不設定則只追蹤各分類）")
     is_active: bool = Field(default=True, description="是否啟用此預算")
     items: list[BudgetItemCreate] = Field(default=[], description="預算分類明細列表")
-    client_uuid: str = Field(
-        default_factory=lambda: str(uuid4()),
-        description="客戶端唯一識別碼（Android 離線同步用；Web 端自動產生）",
-    )
+    client_uuid: ClientUuid = Field(default_factory=uuid4)
 
     @field_validator("period_type")
     @classmethod

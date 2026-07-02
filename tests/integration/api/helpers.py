@@ -79,7 +79,7 @@ async def seed_user_with_module(
         if not user_exists:
             user = await user_repo.create(
                 {
-                    "user_uuid": str(uuid4()),
+                    "user_uuid": uuid4(),
                     "username": username,
                     "email": email,
                     "password_hash": hash_password(password),

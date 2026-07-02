@@ -33,7 +33,7 @@ class BodyMetricService:
         if await self.body_metric_repo.get_by_date(user.id, target_date):
             raise ConflictError(message="該日期已存在身體數據紀錄，請使用更新功能。")
 
-        data = obj_in.model_dump(exclude_unset=True, mode="json")
+        data = obj_in.model_dump(exclude_unset=True)
         data["user_id"] = user.id
         data["record_date"] = target_date
         data.setdefault("client_uuid", obj_in.client_uuid)  # default_factory 值不被 exclude_unset 保留

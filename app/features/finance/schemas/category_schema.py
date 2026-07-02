@@ -6,6 +6,7 @@ from pydantic import Field, field_validator
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceCategoryType
+from app.shared.types import ClientUuid
 
 CategoryTypeValue = Literal["income", "expense"]
 
@@ -23,10 +24,7 @@ class CategoryCreate(AutoSchema):
     icon: str | None = Field(None, max_length=100, description="圖示（emoji 或圖示代碼）", examples=["🍜"])
     color: str | None = Field(None, max_length=30, description="顏色（Hex 或代碼）", examples=["#FF5733"])
     sort_order: int = Field(default=0, ge=0, description="排序權重（數字越小越前面）")
-    client_uuid: str = Field(
-        default_factory=lambda: str(uuid4()),
-        description="客戶端唯一識別碼（Android 離線同步用；Web 端自動產生）",
-    )
+    client_uuid: ClientUuid = Field(default_factory=uuid4)
 
     @field_validator("category_type")
     @classmethod

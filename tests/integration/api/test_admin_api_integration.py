@@ -111,7 +111,7 @@ async def _create_active_user(*, username: str, email: str, password: str) -> in
         user_repo = UserRepository(session)
         user = await user_repo.create(
             {
-                "user_uuid": str(uuid4()),
+                "user_uuid": uuid4(),
                 "username": username,
                 "email": email,
                 "password_hash": hash_password(password),

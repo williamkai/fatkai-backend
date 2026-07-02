@@ -5,6 +5,7 @@ from pydantic import Field
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import ModuleAccessStatus, ModuleCode
+from app.shared.types import PublicUserUuid
 
 
 class UserSearchParams(AutoSchema):
@@ -50,7 +51,7 @@ class UserReadAdmin(AutoSchema):
     """[回傳格式] 完整的使用者資訊 (包含 Profile 與 權限)"""
 
     id: int = Field(..., description="User ID")
-    user_uuid: str = Field(..., description="UUID")
+    user_uuid: PublicUserUuid
     username: str | None = Field(None, description="帳號")
     email: str = Field(..., description="信箱")
     is_active: bool = Field(..., description="啟用狀態")

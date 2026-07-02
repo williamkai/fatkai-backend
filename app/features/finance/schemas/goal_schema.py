@@ -9,6 +9,7 @@ from app.features.finance.schemas.account_schema import AccountBriefRead
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceGoalStatus
 from app.shared.numeric import ApiDecimal, decimal_round, to_decimal
+from app.shared.types import ClientUuid
 
 GoalStatusValue = Literal["active", "completed", "archived"]
 
@@ -24,10 +25,7 @@ class GoalCreate(AutoSchema):
     )
     target_date: date | None = Field(None, description="預計達成日期（選填）")
     note: str | None = Field(None, max_length=500, description="備註")
-    client_uuid: str = Field(
-        default_factory=lambda: str(uuid4()),
-        description="客戶端唯一識別碼（Android 離線同步用；Web 端自動產生）",
-    )
+    client_uuid: ClientUuid = Field(default_factory=uuid4)
 
 
 class GoalUpdate(AutoSchema):

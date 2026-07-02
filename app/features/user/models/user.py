@@ -4,6 +4,7 @@ import uuid
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, ForeignKey, Integer, String
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin
@@ -19,11 +20,11 @@ class User(Base, TimestampMixin):
     __table_args__ = ({"comment": "使用者帳號主表 (核心登入與權限)"},)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, comment="主鍵ID")
-    user_uuid: Mapped[str] = mapped_column(
-        String(36),
+    user_uuid: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
         unique=True,
         index=True,
-        default=lambda: str(uuid.uuid4()),
+        default=uuid.uuid4,
         nullable=False,
         comment="公開唯一識別碼 (UUID)",
     )

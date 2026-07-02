@@ -9,6 +9,7 @@ from app.features.finance.schemas.category_schema import CategoryBriefRead
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceTransactionType
 from app.shared.numeric import ApiDecimal
+from app.shared.types import ClientUuid
 
 TransactionTypeValue = Literal["income", "expense", "transfer", "adjustment_add", "adjustment_sub"]
 
@@ -34,10 +35,7 @@ class TransactionCreate(AutoSchema):
         None, description="轉帳目標帳戶 ID（transaction_type=transfer 時必填，不可與 account_id 相同）"
     )
     goal_id: int | None = Field(None, description="關聯財務目標 ID（選填）")
-    client_uuid: str = Field(
-        default_factory=lambda: str(uuid4()),
-        description="客戶端唯一識別碼（Android 離線同步用；Web 端自動產生）",
-    )
+    client_uuid: ClientUuid = Field(default_factory=uuid4)
 
     @field_validator("transaction_type")
     @classmethod

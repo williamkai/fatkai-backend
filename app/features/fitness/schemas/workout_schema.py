@@ -6,6 +6,7 @@ from pydantic import Field, computed_field
 
 from app.shared.base_schema import AutoSchema
 from app.shared.numeric import ApiDecimal, decimal_round, to_decimal
+from app.shared.types import ClientUuid
 
 
 class WorkoutSearchParams(AutoSchema):
@@ -48,7 +49,7 @@ class WorkoutSetCreate(WorkoutSetBase):
     """
 
     exercise_id: int = Field(..., description="動作 ID (可以是公開庫或私有庫的 ID)")
-    client_uuid: str = Field(default_factory=lambda: str(uuid4()), description="客戶端唯一識別碼（Android 離線同步用）")
+    client_uuid: ClientUuid = Field(default_factory=uuid4)
 
 
 class WorkoutSessionCreate(AutoSchema):
@@ -62,7 +63,7 @@ class WorkoutSessionCreate(AutoSchema):
     start_time: datetime = Field(..., description="開始時間")
     end_time: datetime | None = Field(None, description="結束時間")
     sets: list[WorkoutSetCreate] = Field(default=[], description="本次訓練的所有組數明細")
-    client_uuid: str = Field(default_factory=lambda: str(uuid4()), description="客戶端唯一識別碼（Android 離線同步用）")
+    client_uuid: ClientUuid = Field(default_factory=uuid4)
 
 
 class WorkoutSessionUpdate(AutoSchema):
