@@ -268,26 +268,88 @@ async def test_verify_email_given_create_returns_none_will_raise_database_error(
         await svc.verify_email("t2")
 
 
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_verify_email_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
-    """verify_email：DB unique constraint 衝突（極端同步）時拋 ConflictError 而非 500。"""
+def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
     from sqlalchemy.exc import IntegrityError
 
+    raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_verify_email_given_database_error_unique_violation_will_raise_conflict(
+    mock_db: AsyncMock,
+) -> None:
+    """verify_email：save_to_db 包裝的 unique violation 應轉 ConflictError，而非 DB_ERROR 500（M-R2-02）。"""
     redis = _InMemoryRedis()
-    redis._data["pending_reg:t_race"] = json.dumps(
-        {"email": "race@example.com", "username": "raceuser", "password_hash": "h"},
+    redis._data["pending_reg:t_db_race"] = json.dumps(
+        {"email": "dbrace@example.com", "username": "dbraceuser", "password_hash": "h"},
     )
     role_repo = AsyncMock(spec=UserRoleRepository)
     role_repo.get_default_role = AsyncMock(return_value=SimpleNamespace(id=1))
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_by_email = AsyncMock(return_value=None)
     user_repo.get_by_username = AsyncMock(return_value=None)
-    user_repo.create = AsyncMock(side_effect=IntegrityError("unique violation", {}, Exception()))
+    user_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
     svc = _svc(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis, email_sender=AsyncMock())
 
     with pytest.raises(ConflictError, match="此使用者名稱或 Email 已被使用"):
-        await svc.verify_email("t_race")
+        await svc.verify_email("t_db_race")
+
+    mock_db.rollback.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_verify_email_given_database_error_and_email_exists_will_succeed_idempotently(
+    mock_db: AsyncMock,
+) -> None:
+    """verify_email：競態下另一請求已建立同 email 時，rollback 重查後視為冪等成功（M-R2-02）。"""
+    redis = _InMemoryRedis()
+    redis._data["pending_reg:t_idem"] = json.dumps(
+        {"email": "idem@example.com", "username": "idemuser", "password_hash": "h"},
+    )
+    redis._data["pending_reg_email:idem@example.com"] = "t_idem"
+    redis._data["pending_reg_username:idemuser"] = "t_idem"
+
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_default_role = AsyncMock(return_value=SimpleNamespace(id=1))
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_by_email = AsyncMock(side_effect=[None, SimpleNamespace(id=1)])
+    user_repo.get_by_username = AsyncMock(return_value=None)
+    user_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis, email_sender=AsyncMock())
+
+    result = await svc.verify_email("t_idem")
+
+    assert result == {"message": "驗證成功，請至登入頁面登入"}
+    mock_db.rollback.assert_awaited_once()
+    assert "pending_reg:t_idem" not in redis._data
+    assert "pending_reg_email:idem@example.com" not in redis._data
+    assert "pending_reg_username:idemuser" not in redis._data
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_verify_email_given_database_error_and_username_taken_will_raise_conflict(
+    mock_db: AsyncMock,
+) -> None:
+    """verify_email：unique violation 且 username 已被他人使用時拋 ConflictError（M-R2-02）。"""
+    redis = _InMemoryRedis()
+    redis._data["pending_reg:t_user_race"] = json.dumps(
+        {"email": "newrace@example.com", "username": "takenuser", "password_hash": "h"},
+    )
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_default_role = AsyncMock(return_value=SimpleNamespace(id=1))
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_by_email = AsyncMock(return_value=None)
+    user_repo.get_by_username = AsyncMock(side_effect=[None, SimpleNamespace(id=99)])
+    user_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis, email_sender=AsyncMock())
+
+    with pytest.raises(ConflictError, match="此使用者名稱已被使用"):
+        await svc.verify_email("t_user_race")
+
+    mock_db.rollback.assert_awaited_once()
 
 
 @pytest.mark.unit
