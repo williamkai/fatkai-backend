@@ -2,7 +2,7 @@
 from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
-from app.core.exceptions.types import AuthenticationError, NotFoundError
+from app.core.exceptions.types import AuthenticationError, ExternalServiceError, NotFoundError
 
 # ==========================================
 # 1. Login (登入)
@@ -165,14 +165,14 @@ GOOGLE_LOGIN_DESC = """
 5. 前端驗證 `state` 一致後，呼叫 `/auth/google/callback` 換取 JWT
 """
 
-GOOGLE_LOGIN_RESPONSES: dict[int | str, dict] = {
-    503: {
-        "description": "Google OAuth 尚未設定（未填入 client_id）",
-        "content": {
-            "application/json": {"example": {"code": "SYS_EXTERNAL_SERVICE_ERROR", "message": "Google OAuth 尚未設定"}}
-        },
-    }
-}
+GOOGLE_LOGIN_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    doc_from_exc(
+        ExternalServiceError,
+        description="Google OAuth 尚未設定",
+        examples={"缺少 client_id": "Google OAuth 尚未設定"},
+    ),
+)
 
 # ==========================================
 # 7. Google OAuth Callback（換取 JWT）
@@ -195,22 +195,27 @@ POST /v1/auth/google/callback
 與一般登入相同，同時設定 httpOnly Cookie（Web）並回傳 JSON（App）。
 """
 
-GOOGLE_CALLBACK_RESPONSES: dict[int | str, dict] = {
-    401: {
-        "description": "state 無效或已過期（CSRF 防護）",
-        "content": {
-            "application/json": {"example": {"code": "AUTH_FAILED", "message": "OAuth state 無效或已過期，請重新登入"}}
+GOOGLE_CALLBACK_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    VALIDATION_ERROR_422
+    | doc_from_exc(
+        AuthenticationError,
+        description="OAuth 驗證失敗",
+        examples={
+            "state 無效": "OAuth state 無效或已過期，請重新登入",
+            "Email 未驗證": "Google 帳號的 Email 尚未驗證",
         },
-    },
-    500: {
-        "description": "Google token exchange 或 userinfo 請求失敗",
-        "content": {
-            "application/json": {
-                "example": {"code": "SYS_EXTERNAL_SERVICE_ERROR", "message": "Google token exchange 失敗"}
-            }
+    )
+    | doc_from_exc(
+        ExternalServiceError,
+        description="Google 外部 API 請求失敗",
+        examples={
+            "token exchange": "Google token exchange 失敗: ...",
+            "userinfo 請求": "Google userinfo 請求失敗: ...",
+            "userinfo 非 200": "無法取得 Google 使用者資訊: ...",
         },
-    },
-}
+    ),
+)
 
 # ==========================================
 # 8. Android Google Sign-In（id_token 換系統 JWT）
@@ -240,15 +245,24 @@ Authorization: Bearer <目前的 access_token>（若已登入可帶，否則省�
 使用與 Web 相同的 `POST /auth/refresh`，在 body 帶 `refresh_token` 即可。
 """
 
-GOOGLE_ANDROID_RESPONSES: dict[int | str, dict] = {
-    401: {
-        "description": "id_token 無效、audience 不符或 Email 未驗證",
-        "content": {"application/json": {"example": {"code": "AUTH_FAILED", "message": "無效的 Google id_token"}}},
-    },
-    503: {
-        "description": "Google OAuth 尚未設定（缺少 client_id）",
-        "content": {
-            "application/json": {"example": {"code": "SYS_EXTERNAL_SERVICE_ERROR", "message": "Google OAuth 尚未設定"}}
+GOOGLE_ANDROID_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    VALIDATION_ERROR_422
+    | doc_from_exc(
+        AuthenticationError,
+        description="id_token 驗證失敗",
+        examples={
+            "id_token 無效": "無效的 Google id_token",
+            "audience 不符": "id_token 的 audience 不符，請確認 Android 端使用 Web Client ID",
+            "Email 未驗證": "Google 帳號的 Email 尚未驗證",
         },
-    },
-}
+    )
+    | doc_from_exc(
+        ExternalServiceError,
+        description="Google 外部 API 請求失敗",
+        examples={
+            "缺少 client_id": "Google OAuth 尚未設定（缺少 client_id）",
+            "tokeninfo 請求": "Google tokeninfo 請求失敗: ...",
+        },
+    ),
+)
