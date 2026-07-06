@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from typing import Any
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
@@ -8,8 +12,26 @@ from app.features.user.repositories import (
     UserRepository,
     UserRoleRepository,
 )
+from app.features.user.schemas.user_preferences_schema import UserPreferences
 from app.features.user.schemas.user_schema import AvailableModuleRead, ModuleApplyResult, UserProfileUpdate, UserRead
 from app.shared.constants import ModuleAccessStatus, ModuleCode
+
+
+def _merge_preferences(current: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    """將 PATCH partial 合併進既有 preferences；search_keywords 為整包替換。"""
+    result: dict[str, Any] = dict(current)
+    for key, value in patch.items():
+        if key == "diet_log" and isinstance(value, dict):
+            diet_log: dict[str, Any] = dict(result.get("diet_log") or {})
+            if "search_keywords" in value:
+                diet_log["search_keywords"] = value["search_keywords"]
+            for sub_key, sub_value in value.items():
+                if sub_key != "search_keywords":
+                    diet_log[sub_key] = sub_value
+            result["diet_log"] = diet_log
+        else:
+            result[key] = value
+    return result
 
 
 class UserService:
@@ -35,7 +57,20 @@ class UserService:
 
     async def update_me(self, user_id: int, obj_in: UserProfileUpdate) -> UserRead:
         update_data = obj_in.model_dump(exclude_unset=True)
-        user = await self.user_repo.update_profile(user_id=user_id, profile_data=update_data)
+        preferences_patch = update_data.pop("preferences", None)
+        profile_data: dict[str, Any] = dict(update_data)
+
+        if preferences_patch is not None:
+            user = await self.user_repo.get_with_profile_by_id(user_id)
+            current_prefs = (user.profile.preferences if user.profile else None) or {}
+            merged = _merge_preferences(current_prefs, preferences_patch)
+            validated = UserPreferences.model_validate(merged)
+            profile_data["preferences"] = validated.model_dump(mode="json")
+
+        if not profile_data:
+            return await self.get_me(user_id)
+
+        user = await self.user_repo.update_profile(user_id=user_id, profile_data=profile_data)
         await self.session.commit()
         return UserRead.model_validate(user)
 

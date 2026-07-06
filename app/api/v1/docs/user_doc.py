@@ -56,6 +56,10 @@ UPDATE_ME_SUMMARY = "[個人] 更新我的個人檔案"
 UPDATE_ME_DESC = """
 ## 功能說明
 修改使用者的個人擴充資訊 (UserProfile)。
+
+可選欄位 `preferences` 用於 UI 偏好（如飲食紀錄搜尋捷徑）：
+- 未送 `preferences` 時，既有偏好不變。
+- `preferences.diet_log.search_keywords` 為**整包替換**（前端送完整有序列表）。
 """
 
 # Update Me 接收 UserProfileUpdate，會有 422 驗證錯誤
