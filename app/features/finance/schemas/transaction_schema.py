@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.features.finance.schemas.account_schema import AccountBriefRead
 from app.features.finance.schemas.category_schema import CategoryBriefRead
@@ -45,6 +45,29 @@ class TransactionCreate(AutoSchema):
             msg = f"transaction_type 必須為 {', '.join(sorted(valid))} 之一"
             raise ValueError(msg)
         return v
+
+    @model_validator(mode="after")
+    def normalize_fields_by_transaction_type(self) -> TransactionCreate:
+        """依交易類型正規化欄位：僅 transfer 允許 transfer_account_id（H-07）。"""
+        tx_type = self.transaction_type
+        transfer = FinanceTransactionType.TRANSFER.value
+        income = FinanceTransactionType.INCOME.value
+        expense = FinanceTransactionType.EXPENSE.value
+
+        if tx_type == transfer:
+            if self.transfer_account_id is None:
+                raise ValueError("transfer 類型必須指定 transfer_account_id")
+            if self.transfer_account_id == self.account_id:
+                raise ValueError("轉帳來源與目標帳戶不可相同")
+            self.category_id = None
+            return self
+
+        self.transfer_account_id = None
+
+        if tx_type in (income, expense) and self.category_id is None:
+            raise ValueError(f"{tx_type} 類型必須指定 category_id")
+
+        return self
 
 
 class TransactionUpdate(AutoSchema):

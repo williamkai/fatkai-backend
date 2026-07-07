@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Date, ForeignKey, Index, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database.base import Base, SyncUUIDMixin, TimestampMixin
+from app.database.base import Base, SoftDeleteMixin, SyncUUIDMixin, TimestampMixin
 from app.shared.constants import FinanceGoalStatus
 
 if TYPE_CHECKING:
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from app.features.user.models import User
 
 
-class FinanceGoal(Base, TimestampMixin, SyncUUIDMixin):
+class FinanceGoal(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "finance_goals"
     __table_args__ = (
         Index("ix_finance_goal_user_status", "user_id", "status"),

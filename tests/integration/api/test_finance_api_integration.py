@@ -499,3 +499,233 @@ def test_create_account_given_negative_initial_balance_will_return_422() -> None
             assert resp.status_code == 422
     finally:
         asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_expense_with_foreign_transfer_account_id_will_strip_and_not_leak() -> None:
+    """H-07：expense 帶他人 transfer_account_id 應清欄，不回傳他人帳戶摘要。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_h07_user_a",
+                email="finance_h07_user_a@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_h07_user_b",
+                email="finance_h07_user_b@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token_b = login(client, username="finance_h07_user_b", password="password123")
+            hdrs_b = auth_headers(token_b)
+            victim_account_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs_b,
+                json={
+                    "name": "小華私房錢",
+                    "account_type": "cash",
+                    "initial_balance": "5000.00",
+                },
+            )
+            assert victim_account_resp.status_code == 200
+            victim_account_id = victim_account_resp.json()["data"]["id"]
+
+            token_a = login(client, username="finance_h07_user_a", password="password123")
+            hdrs_a = auth_headers(token_a)
+            attacker_account_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs_a,
+                json={
+                    "name": "小明薪資戶",
+                    "account_type": "bank",
+                    "initial_balance": "10000.00",
+                },
+            )
+            assert attacker_account_resp.status_code == 200
+            attacker_account_id = attacker_account_resp.json()["data"]["id"]
+            category_id = _find_expense_category_id(client, hdrs_a)
+
+            tx_at = datetime(2026, 7, 7, 12, 0, 0, tzinfo=UTC).isoformat()
+            tx_resp = client.post(
+                f"{_BASE}/transactions/",
+                headers=hdrs_a,
+                json={
+                    "account_id": attacker_account_id,
+                    "category_id": category_id,
+                    "transaction_type": "expense",
+                    "amount": "100.00",
+                    "transaction_at": tx_at,
+                    "transfer_account_id": victim_account_id,
+                },
+            )
+            assert tx_resp.status_code == 200
+            tx_data = tx_resp.json()["data"]
+            assert tx_data["transfer_account_id"] is None
+            assert tx_data["transfer_account"] is None
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_transfer_without_target_account_will_return_422() -> None:
+    """H-07：transfer 缺 transfer_account_id 應回 422。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_h07_transfer_user",
+                email="finance_h07_transfer_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_h07_transfer_user", password="password123")
+            hdrs = auth_headers(token)
+            account_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={
+                    "name": "活儲",
+                    "account_type": "bank",
+                    "initial_balance": "1000.00",
+                },
+            )
+            assert account_resp.status_code == 200
+            account_id = account_resp.json()["data"]["id"]
+            tx_at = datetime(2026, 7, 7, 12, 0, 0, tzinfo=UTC).isoformat()
+            tx_resp = client.post(
+                f"{_BASE}/transactions/",
+                headers=hdrs,
+                json={
+                    "account_id": account_id,
+                    "transaction_type": "transfer",
+                    "amount": "100.00",
+                    "transaction_at": tx_at,
+                },
+            )
+            assert tx_resp.status_code == 422
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_soft_delete_goal_given_tagged_transaction_will_preserve_goal_id() -> None:
+    """H-08：軟刪 goal 後列表不可見，但歷史交易 goal_id 保留；不可再指定已刪 goal。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_h08_user",
+                email="finance_h08_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_h08_user", password="password123")
+            hdrs = auth_headers(token)
+
+            account_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={
+                    "name": "薪資戶",
+                    "account_type": "bank",
+                    "initial_balance": "10000.00",
+                },
+            )
+            assert account_resp.status_code == 200
+            account_id = account_resp.json()["data"]["id"]
+            category_id = _find_expense_category_id(client, hdrs)
+
+            goal_resp = client.post(
+                f"{_BASE}/goals/",
+                headers=hdrs,
+                json={
+                    "name": "出國基金",
+                    "target_amount": "50000.00",
+                },
+            )
+            assert goal_resp.status_code == 200
+            goal_id = goal_resp.json()["data"]["id"]
+
+            tx_at = datetime(2026, 7, 7, 12, 0, 0, tzinfo=UTC).isoformat()
+            tx_resp = client.post(
+                f"{_BASE}/transactions/",
+                headers=hdrs,
+                json={
+                    "account_id": account_id,
+                    "category_id": category_id,
+                    "transaction_type": "expense",
+                    "amount": "500.00",
+                    "transaction_at": tx_at,
+                    "goal_id": goal_id,
+                },
+            )
+            assert tx_resp.status_code == 200
+            tx_id = tx_resp.json()["data"]["id"]
+            assert tx_resp.json()["data"]["goal_id"] == goal_id
+
+            delete_resp = client.delete(f"{_BASE}/goals/{goal_id}", headers=hdrs)
+            assert delete_resp.status_code == 200
+
+            list_resp = client.get(f"{_BASE}/goals/", headers=hdrs)
+            assert list_resp.status_code == 200
+            goal_ids = {g["id"] for g in list_resp.json()["data"]["items"]}
+            assert goal_id not in goal_ids
+
+            get_resp = client.get(f"{_BASE}/goals/{goal_id}", headers=hdrs)
+            assert get_resp.status_code == 404
+
+            tx_get_resp = client.get(f"{_BASE}/transactions/{tx_id}", headers=hdrs)
+            assert tx_get_resp.status_code == 200
+            assert tx_get_resp.json()["data"]["goal_id"] == goal_id
+
+            retry_tx_resp = client.post(
+                f"{_BASE}/transactions/",
+                headers=hdrs,
+                json={
+                    "account_id": account_id,
+                    "category_id": category_id,
+                    "transaction_type": "expense",
+                    "amount": "100.00",
+                    "transaction_at": tx_at,
+                    "goal_id": goal_id,
+                },
+            )
+            assert retry_tx_resp.status_code == 404
+    finally:
+        asyncio.run(drop_schema())

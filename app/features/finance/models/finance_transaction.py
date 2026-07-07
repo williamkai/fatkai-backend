@@ -25,6 +25,10 @@ class FinanceTransaction(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "finance_transactions"
     __table_args__ = (
         CheckConstraint("amount > 0", name="ck_finance_transaction_amount_positive"),
+        CheckConstraint(
+            "(transaction_type = 'transfer') = (transfer_account_id IS NOT NULL)",
+            name="ck_finance_transaction_transfer_account_id",
+        ),
         Index("ix_finance_transaction_user_time", "user_id", "transaction_at"),
         Index("ix_finance_transaction_user_type", "user_id", "transaction_type"),
         Index("ix_finance_transaction_user_category", "user_id", "category_id"),

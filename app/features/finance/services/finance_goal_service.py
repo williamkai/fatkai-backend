@@ -89,7 +89,7 @@ class FinanceGoalService:
     async def delete_goal(self, user_id: int, goal_id: int) -> bool:
         """刪除財務目標（軟刪除；已關聯的交易不受影響，goal_id 欄位保留）。"""
         goal = await self._get_authorized_goal(user_id, goal_id)
-        await self.goal_repo.delete(goal.id)
+        await self.goal_repo.soft_delete(goal.id)
         await self.session.commit()
         return True
 

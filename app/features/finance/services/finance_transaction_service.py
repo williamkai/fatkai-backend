@@ -169,6 +169,9 @@ class FinanceTransactionService:
         if not account:
             raise NotFoundError(message="找不到帳戶")
 
+        if obj_in.transaction_type != FinanceTransactionType.TRANSFER.value and obj_in.transfer_account_id is not None:
+            raise BusinessError(message="非 transfer 類型不可指定 transfer_account_id")
+
         if obj_in.transaction_type == FinanceTransactionType.TRANSFER.value:
             if obj_in.transfer_account_id is None:
                 raise BusinessError(message="transfer 類型必須指定 transfer_account_id")
