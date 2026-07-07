@@ -15,8 +15,10 @@ from app.features.user.repositories import (
     UserRepository,
     UserRoleRepository,
 )
+from app.features.user.schemas.user_preferences_schema import UserPreferences
 from app.features.user.schemas.user_schema import UserProfileUpdate
 from app.features.user.services import UserService
+from app.features.user.services.user_service import _merge_preferences
 from app.shared.constants import ModuleAccessStatus, ModuleCode, RoleName
 
 _TEST_USER_UUID = UUID("00000000-0000-0000-0000-000000000001")
@@ -32,6 +34,32 @@ def _user_read_source() -> SimpleNamespace:
         role_name=RoleName.USER,
         active_modules=[],
         profile=None,
+    )
+
+
+def _user_with_profile_source(*, preferences: dict | None = None) -> SimpleNamespace:
+    profile = SimpleNamespace(
+        nickname="凱",
+        purpose=None,
+        gender=None,
+        birthday=None,
+        avatar_url=None,
+        carbs_ratio=50,
+        protein_ratio=20,
+        fat_ratio=30,
+        goal_type="maintain",
+        calorie_offset=0,
+        target_weight_kg=None,
+        preferences=preferences or {},
+    )
+    return SimpleNamespace(
+        user_uuid=_TEST_USER_UUID,
+        username="kai",
+        email="kai@example.com",
+        is_active=True,
+        role_name=RoleName.USER,
+        active_modules=[],
+        profile=profile,
     )
 
 
@@ -121,6 +149,67 @@ def test_user_profile_update_given_target_weight_below_min_will_raise_validation
 
     with pytest.raises(ValidationError):
         UserProfileUpdate.model_validate({"target_weight_kg": 10})
+
+
+@pytest.mark.unit
+def test_merge_preferences_given_search_keywords_will_replace_list() -> None:
+    """_merge_preferences：search_keywords 整包替換，保留其他模組 key。"""
+    current = {"version": 1, "diet_log": {"search_keywords": ["雞胸肉"]}}
+    patch = {"diet_log": {"search_keywords": ["全家", "麥當勞"]}}
+    merged = _merge_preferences(current, patch)
+    validated = UserPreferences.model_validate(merged)
+    assert validated.diet_log is not None
+    assert validated.diet_log.search_keywords == ["全家", "麥當勞"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_me_given_preferences_only_will_merge_and_commit(mock_db: AsyncMock) -> None:
+    """update_me：僅 PATCH preferences 時不影響其他 profile 欄位。"""
+    mock_db.commit = AsyncMock()
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_with_profile_by_id = AsyncMock(return_value=_user_with_profile_source())
+    user_repo.update_profile = AsyncMock(return_value=_user_with_profile_source())
+    svc = _svc(mock_db, user_repo=user_repo)
+
+    body = UserProfileUpdate.model_validate({"preferences": {"diet_log": {"search_keywords": ["全家", "雞胸肉"]}}})
+    await svc.update_me(1, body)
+
+    user_repo.get_with_profile_by_id.assert_awaited_once_with(1)
+    user_repo.update_profile.assert_awaited_once()
+    call_kwargs = user_repo.update_profile.await_args.kwargs
+    assert call_kwargs["user_id"] == 1
+    assert call_kwargs["profile_data"]["preferences"]["diet_log"]["search_keywords"] == ["全家", "雞胸肉"]
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_me_given_nickname_only_will_not_touch_preferences(mock_db: AsyncMock) -> None:
+    """update_me：僅 PATCH nickname 時不讀取合併 preferences。"""
+    mock_db.commit = AsyncMock()
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.update_profile = AsyncMock(return_value=_user_read_source())
+    svc = _svc(mock_db, user_repo=user_repo)
+
+    body = UserProfileUpdate.model_validate({"nickname": "新暱稱"})
+    await svc.update_me(1, body)
+
+    user_repo.get_with_profile_by_id.assert_not_awaited()
+    user_repo.update_profile.assert_awaited_once_with(
+        user_id=1,
+        profile_data={"nickname": "新暱稱"},
+    )
+
+
+@pytest.mark.unit
+def test_user_profile_update_given_too_many_search_keywords_will_raise_validation_error() -> None:
+    """UserProfileUpdate：搜尋捷徑超過上限時驗證失敗。"""
+    from pydantic import ValidationError
+
+    keywords = [f"k{i}" for i in range(13)]
+    with pytest.raises(ValidationError):
+        UserProfileUpdate.model_validate({"preferences": {"diet_log": {"search_keywords": keywords}}})
 
 
 @pytest.mark.unit

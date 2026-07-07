@@ -4,6 +4,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Date, Float, ForeignKey, Integer, String, Text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin
@@ -51,4 +52,10 @@ class UserProfile(Base, TimestampMixin):
         Integer, default=0, server_default="0", nullable=False, comment="熱量缺口預設值 (kcal，負=減重/正=增重)"
     )
     target_weight_kg: Mapped[float | None] = mapped_column(Float, nullable=True, comment="目標體重 (kg)")
+    preferences: Mapped[dict | None] = mapped_column(
+        JSONB,
+        nullable=True,
+        server_default="{}",
+        comment="使用者 UI 偏好（模組化 JSON，非業務 profile）",
+    )
     user: Mapped[User] = relationship(back_populates="profile", lazy="raise")

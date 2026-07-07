@@ -5,6 +5,7 @@ from app.core.exceptions.base import AppExceptionError
 from app.core.exceptions.types import (
     AccessDeniedError,
     AuthenticationError,
+    ExternalServiceError,
     NotFoundError,
     ValidationDocError,
 )
@@ -56,3 +57,4 @@ AUTH_ERROR_401 = doc_from_exc(AuthenticationError, description="憑證已過期�
 PERMISSION_ERROR_403 = doc_from_exc(AccessDeniedError, description="權限不足 (禁止存取)")
 NOT_FOUND_ERROR_404 = doc_from_exc(NotFoundError, description="找不到指定的資源")
 VALIDATION_ERROR_422 = doc_from_exc(ValidationDocError, description="資料格式錯誤 (Validation Error)")
+EXTERNAL_SERVICE_ERROR_500 = doc_from_exc(ExternalServiceError, description="外部服務異常")

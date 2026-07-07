@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import EmailStr, Field, field_validator, model_validator
 
+from app.features.user.schemas.user_preferences_schema import UserPreferencesField, UserPreferencesPatch
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import BodyGoalType, Gender, ModuleAccessStatus, RoleName
 from app.shared.types import PublicUserUuid
@@ -73,6 +74,10 @@ class UserProfileUpdate(AutoSchema):
         description="目標體重 (kg)",
         examples=[65.0, 72.5],
     )
+    preferences: UserPreferencesPatch | None = Field(
+        None,
+        description="UI 偏好設定（partial merge；diet_log.search_keywords 為整包替換）",
+    )
 
     @model_validator(mode="after")
     def validate_macros_sum(self) -> UserProfileUpdate:
@@ -98,6 +103,14 @@ class UserProfileRead(AutoSchema):
     goal_type: BodyGoalType = Field(..., description=f"飲食目標 ({', '.join(g.value for g in BodyGoalType)})")
     calorie_offset: int = Field(..., description="熱量缺口 (kcal)，負值=減重 / 0=維持 / 正值=增重")
     target_weight_kg: float | None = Field(None, description="目標體重 (kg)")
+    preferences: UserPreferencesField
+
+    @field_validator("preferences", mode="before")
+    @classmethod
+    def coerce_preferences(cls, value: object) -> object:
+        if value is None:
+            return {}
+        return value
 
 
 class UserRead(AutoSchema):
@@ -123,6 +136,3 @@ class AvailableModuleRead(AutoSchema):
 class ModuleApplyResult(AutoSchema):
     status: ModuleAccessStatus = Field(..., description=f"({'/'.join(ModuleAccessStatus)})")
     detail: str = Field(..., description="詳細說明文字")
-
-
-# **⚠️ 警告：Schema 已異動，請確認前端 types 與解析邏輯！**

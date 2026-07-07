@@ -304,6 +304,75 @@ def test_user_profile_target_weight_kg_patch_and_get_me_http() -> None:
         asyncio.run(_drop_schema())
 
 
+def test_user_profile_preferences_patch_and_get_me_http() -> None:
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    username = f"user_prefs_{uuid4().hex[:8]}"
+    email = f"{username}@example.com"
+    password = "password123"
+
+    try:
+        _dispose_engine()
+        user_id = asyncio.run(
+            _seed_roles_admin_user_and_food_lib_module(
+                username=username,
+                email=email,
+                password=password,
+            )
+        )
+        assert user_id is not None
+
+        app = create_app()
+        _override_email_sender_if_needed(app)
+
+        with TestClient(app) as client:
+            token = _login(client, username=username, password=password)
+            headers = _auth_headers(token)
+
+            patch_resp = client.patch(
+                f"{settings.API_V1_STR}/users/me",
+                headers=headers,
+                json={
+                    "preferences": {
+                        "diet_log": {"search_keywords": ["全家", "雞胸肉"]},
+                    }
+                },
+            )
+            assert patch_resp.status_code == 200
+            patch_body = patch_resp.json()
+            assert patch_body["result"] is True
+            keywords = patch_body["data"]["profile"]["preferences"]["diet_log"]["search_keywords"]
+            assert keywords == ["全家", "雞胸肉"]
+
+            me_resp = client.get(f"{settings.API_V1_STR}/users/me", headers=headers)
+            assert me_resp.status_code == 200
+            me_keywords = me_resp.json()["data"]["profile"]["preferences"]["diet_log"]["search_keywords"]
+            assert me_keywords == ["全家", "雞胸肉"]
+
+            nickname_resp = client.patch(
+                f"{settings.API_V1_STR}/users/me",
+                headers=headers,
+                json={"nickname": "測試暱稱"},
+            )
+            assert nickname_resp.status_code == 200
+            assert nickname_resp.json()["data"]["profile"]["nickname"] == "測試暱稱"
+            assert nickname_resp.json()["data"]["profile"]["preferences"]["diet_log"]["search_keywords"] == [
+                "全家",
+                "雞胸肉",
+            ]
+
+            invalid_resp = client.patch(
+                f"{settings.API_V1_STR}/users/me",
+                headers=headers,
+                json={"preferences": {"diet_log": {"search_keywords": [f"k{i}" for i in range(13)]}}},
+            )
+            assert invalid_resp.status_code == 422
+    finally:
+        _dispose_engine()
+        asyncio.run(_drop_schema())
+
+
 def test_user_apply_food_lib_and_admin_grant_flow_http() -> None:
     if settings.MODE != "testing":
         pytest.skip("testing MODE only")
