@@ -37,6 +37,51 @@ def _find_income_category_id(client: TestClient, hdrs: dict[str, str]) -> int:
     return int(match["id"])
 
 
+def _create_child_account(
+    client: TestClient,
+    hdrs: dict[str, str],
+    *,
+    parent_id: int,
+    name: str,
+) -> int:
+    """建立子帳（餘額 0）並回傳 child id。"""
+    resp = client.post(
+        f"{_BASE}/accounts/",
+        headers=hdrs,
+        json={
+            "name": name,
+            "account_type": "bank",
+            "parent_id": parent_id,
+            "initial_balance": "0",
+        },
+    )
+    assert resp.status_code == 200
+    return int(resp.json()["data"]["id"])
+
+
+def _transfer_parent_to_child(
+    client: TestClient,
+    hdrs: dict[str, str],
+    *,
+    parent_id: int,
+    child_id: int,
+    amount: str,
+) -> None:
+    """戶內轉帳：父帳 → 子帳。"""
+    resp = client.post(
+        f"{_BASE}/transactions/",
+        headers=hdrs,
+        json={
+            "account_id": parent_id,
+            "transfer_account_id": child_id,
+            "transaction_type": "transfer",
+            "amount": amount,
+            "transaction_at": "2026-07-08T12:00:00+00:00",
+        },
+    )
+    assert resp.status_code == 200
+
+
 @pytest.mark.integration
 def test_finance_loader_smoke_paths() -> None:  # noqa: PLR0915
     """交易列表、預算詳情、連結目標、Dashboard 的 nested 欄位仍可正常回傳。"""
@@ -1527,5 +1572,174 @@ def test_update_category_rename_duplicate_will_reject() -> None:
             )
             assert rename_resp.status_code == 409
             assert "同層已存在" in rename_resp.json()["message"]
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_account_hierarchy_given_parent_and_children_will_family_balance() -> None:
+    """子帳戶：父帳自留餘額 + 子帳加總 = family_balance；戶內總額守恆。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_subacct_user",
+                email="finance_subacct_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_subacct_user", password="password123")
+            hdrs = auth_headers(token)
+
+            parent_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "玉山活儲", "account_type": "bank", "initial_balance": "7000"},
+            )
+            assert parent_resp.status_code == 200
+            parent_id = parent_resp.json()["data"]["id"]
+
+            child_a_id = _create_child_account(client, hdrs, parent_id=parent_id, name="旅遊")
+            _transfer_parent_to_child(client, hdrs, parent_id=parent_id, child_id=child_a_id, amount="3000")
+
+            child_b_id = _create_child_account(client, hdrs, parent_id=parent_id, name="生活")
+            _transfer_parent_to_child(client, hdrs, parent_id=parent_id, child_id=child_b_id, amount="2000")
+
+            parent_get = client.get(f"{_BASE}/accounts/{parent_id}", headers=hdrs)
+            assert parent_get.status_code == 200
+            parent_data = parent_get.json()["data"]
+            assert parent_data["is_leaf"] is False
+            assert len(parent_data["children"]) == 2
+            assert float(parent_data["current_balance"]) == 2000.0
+            assert float(parent_data["children_balance_sum"]) == 5000.0
+            assert float(parent_data["family_balance"]) == 7000.0
+
+            expense_category_id = _find_expense_category_id(client, hdrs)
+            tx_resp = client.post(
+                f"{_BASE}/transactions/",
+                headers=hdrs,
+                json={
+                    "account_id": child_a_id,
+                    "transaction_type": "expense",
+                    "amount": "500.00",
+                    "category_id": expense_category_id,
+                    "transaction_at": "2026-07-08T12:00:00+00:00",
+                },
+            )
+            assert tx_resp.status_code == 200
+
+            parent_after = client.get(f"{_BASE}/accounts/{parent_id}", headers=hdrs).json()["data"]
+            assert float(parent_after["current_balance"]) == 2000.0
+            assert float(parent_after["family_balance"]) == 6500.0
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_expense_on_parent_with_children_will_succeed() -> None:
+    """有子帳的父帳仍可記帳（未分配池）。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_parent_bookable",
+                email="finance_parent_bookable@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_parent_bookable", password="password123")
+            hdrs = auth_headers(token)
+
+            parent_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "活儲", "account_type": "bank", "initial_balance": "5000"},
+            )
+            parent_id = parent_resp.json()["data"]["id"]
+
+            child_id = _create_child_account(client, hdrs, parent_id=parent_id, name="子帳")
+            _transfer_parent_to_child(client, hdrs, parent_id=parent_id, child_id=child_id, amount="1000")
+
+            expense_category_id = _find_expense_category_id(client, hdrs)
+            tx_resp = client.post(
+                f"{_BASE}/transactions/",
+                headers=hdrs,
+                json={
+                    "account_id": parent_id,
+                    "transaction_type": "expense",
+                    "amount": "100.00",
+                    "category_id": expense_category_id,
+                    "transaction_at": "2026-07-08T12:00:00+00:00",
+                },
+            )
+            assert tx_resp.status_code == 200
+
+            parent_after = client.get(f"{_BASE}/accounts/{parent_id}", headers=hdrs).json()["data"]
+            assert float(parent_after["current_balance"]) == 3900.0
+            assert float(parent_after["family_balance"]) == 4900.0
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_dashboard_net_worth_given_parent_children_will_use_family_balance() -> None:
+    """Dashboard 淨資產以頂層 family_balance 計，子帳不重複加總。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_nw_subacct",
+                email="finance_nw_subacct@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_nw_subacct", password="password123")
+            hdrs = auth_headers(token)
+
+            parent_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "父", "account_type": "bank", "initial_balance": "7000"},
+            )
+            parent_id = parent_resp.json()["data"]["id"]
+
+            child_a_id = _create_child_account(client, hdrs, parent_id=parent_id, name="a1")
+            _transfer_parent_to_child(client, hdrs, parent_id=parent_id, child_id=child_a_id, amount="3000")
+            child_b_id = _create_child_account(client, hdrs, parent_id=parent_id, name="a2")
+            _transfer_parent_to_child(client, hdrs, parent_id=parent_id, child_id=child_b_id, amount="2000")
+
+            dash = client.get(f"{_BASE}/dashboard/", headers=hdrs)
+            assert dash.status_code == 200
+            assert float(dash.json()["data"]["net_worth"]) == 7000.0
     finally:
         asyncio.run(drop_schema())

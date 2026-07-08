@@ -4,12 +4,14 @@ from app.features.finance.models import FinanceAccount, FinanceCategory, Finance
 
 
 def account_scalar_opts() -> tuple:
-    """Account 僅 scalar（不含 credit_card_settings / transactions）。"""
+    """Account 僅 scalar（不含 credit_card_settings / transactions / parent tree）。"""
     return (
         noload(FinanceAccount.user),
         noload(FinanceAccount.transactions),
         noload(FinanceAccount.transfer_transactions),
         noload(FinanceAccount.credit_card_settings),
+        noload(FinanceAccount.parent),
+        noload(FinanceAccount.children),
     )
 
 

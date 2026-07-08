@@ -12,7 +12,6 @@ from decimal import Decimal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, NotFoundError
-from app.features.finance.linked_goal_sync import build_linked_goal_sync_update
 from app.features.finance.models import FinanceGoal, FinanceTransaction
 from app.features.finance.repositories import (
     FinanceAccountRepository,
@@ -26,7 +25,8 @@ from app.features.finance.schemas.transaction_schema import (
     TransactionRead,
     TransactionUpdate,
 )
-from app.features.finance.utils import expected_category_type_for_transaction
+from app.features.finance.utils.linked_goal_sync import build_linked_goal_sync_update
+from app.features.finance.utils.transaction import expected_category_type_for_transaction
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceAccountNature, FinanceTransactionType
 from app.utils.date_utils import TPE_TZ

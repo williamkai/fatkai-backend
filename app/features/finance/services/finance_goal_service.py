@@ -3,10 +3,10 @@ from decimal import Decimal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, NotFoundError
-from app.features.finance.linked_goal_sync import build_linked_goal_sync_update
 from app.features.finance.models import FinanceAccount, FinanceGoal
 from app.features.finance.repositories import FinanceAccountRepository, FinanceGoalRepository
 from app.features.finance.schemas.goal_schema import GoalCreate, GoalRead, GoalUpdate
+from app.features.finance.utils.linked_goal_sync import build_linked_goal_sync_update
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceGoalStatus
 from app.shared.numeric import decimal_round, to_decimal

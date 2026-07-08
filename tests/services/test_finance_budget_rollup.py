@@ -3,7 +3,7 @@
 import pytest
 
 from app.core.exceptions import BusinessError
-from app.features.finance.utils import (
+from app.features.finance.utils.budget_category import (
     assert_no_overlapping_budget_categories,
     build_budget_category_rollup_ids,
 )

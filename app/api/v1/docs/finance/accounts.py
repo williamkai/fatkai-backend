@@ -6,7 +6,13 @@ from app.api.v1.docs.finance._shared import BASE_RESPONSES, NOT_FOUND_RESPONSES
 ACCOUNT_LIST_SUMMARY = "列出所有帳戶"
 ACCOUNT_LIST_DESC = """
 ## 功能說明
-取得目前使用者的所有記帳帳戶列表（不含已封存帳戶），包含餘額與信用卡設定。
+取得目前使用者的所有記帳帳戶列表（不含已封存帳戶）
+包含餘額、父子階層（`parent_id` / `children` / `is_leaf`）與信用卡設定。
+
+## 父子帳戶
+- `is_leaf=false` 表示有子帳的父帳；`current_balance` 為父帳**自有餘額**（未分配池）
+- `family_balance` = `current_balance` + `children_balance_sum`（本戶總額）
+- 父帳與子帳**皆可**記帳／轉帳／綁定目標（`is_bookable=true`）
 
 ## 帳戶類型 (`account_type`)
 `cash` / `bank` / `ewallet` / `credit_card` / `loan` / `investment` / `savings`
@@ -21,7 +27,13 @@ ACCOUNT_LIST_DESC = """
 ACCOUNT_CREATE_SUMMARY = "新增帳戶"
 ACCOUNT_CREATE_DESC = """
 ## 功能說明
-建立新的記帳帳戶。
+建立新的記帳帳戶。傳入 `parent_id` 可建立**子帳戶**（繼承父帳類型與幣別）。
+
+## 子帳戶分割
+- 在原帳下建子帳，**不新建父帳、不改名**
+- 子帳 `initial_balance` 須為 `0`；從父帳撥款請另呼叫 `POST /transactions`（`transfer`）
+- v1 不支援信用卡／貸款父子帳
+- 父帳與子帳皆可記帳
 
 ## 初始餘額 (`initial_balance`)
 建立時可設定，系統會同步將 `current_balance` 設為相同值，之後由交易自動維護。

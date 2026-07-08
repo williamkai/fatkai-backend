@@ -87,6 +87,8 @@ _Avoid_: Post（文章）、Article（文章）、Journal（日誌）
 - **負債帳戶**（credit_card / loan）：`current_balance` = **欠款金額（正數）**；建立時 `initial_balance` = 期初欠款；刷卡消費（expense）增加欠款；自銀行轉帳繳卡（transfer 至信用卡）減少欠款。
 - **信用額度**（`credit_card_settings.credit_limit`）：僅供 UI 參考；可用額度 = `credit_limit − current_balance`（後端不強制驗證）。
 - **封存**：帳戶設 `deleted_at` 後自列表隱藏，歷史 Transaction 保留；可建立同名新帳戶（新 id）。
+- **父子帳戶（v1）**：`parent_id` 指向父帳戶；僅**一層**子帳。父帳為**容器**（總覽），`current_balance` = 直接子帳加總快取；**記帳／轉帳／目標綁定僅能選葉子帳戶**（無子帳的平鋪帳或子帳本身）。已分子帳的父帳不可再當交易對象。
+- **葉子帳戶（Leaf Account）**：沒有子帳的帳戶列；淨資產加總僅計 leaf，避免父＋子 double count。
 
 _Avoid_: Wallet（錢包）、Fund（資金）
 

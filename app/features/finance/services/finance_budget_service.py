@@ -1,7 +1,7 @@
 """預算模板 CRUD 與本期執行摘要。
 
 預算不參與交易建立流程；超支僅在 summary 以 is_over_budget 呈現。
-期間邊界見 utils.period_calc.get_current_period。
+期間邊界見 utils.budget_period.get_current_period。
 """
 
 from datetime import datetime, time
@@ -20,11 +20,11 @@ from app.features.finance.schemas.budget_schema import (
     BudgetSummaryRead,
     BudgetUpdate,
 )
-from app.features.finance.utils import (
+from app.features.finance.utils.budget_category import (
     assert_no_overlapping_budget_categories,
     build_budget_category_rollup_ids,
-    get_current_period,
 )
+from app.features.finance.utils.budget_period import get_current_period
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceBudgetPeriodType, FinanceCategoryType, FinanceTransactionType
 from app.shared.numeric import decimal_round

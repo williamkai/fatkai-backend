@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.features.finance.linked_goal_sync import build_linked_goal_sync_update
+from app.features.finance.utils.linked_goal_sync import build_linked_goal_sync_update
 from app.shared.constants import FinanceGoalStatus
 
 

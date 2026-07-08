@@ -18,11 +18,13 @@ def _account(
     account_id: int = 1,
     nature: str = FinanceAccountNature.ASSET.value,
     balance: Decimal = Decimal("1000"),
+    parent_id: int | None = None,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         id=account_id,
         account_nature=nature,
         current_balance=balance,
+        parent_id=parent_id,
     )
 
 
