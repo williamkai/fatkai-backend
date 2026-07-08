@@ -110,6 +110,25 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
         result = await self.db.execute(stmt)
         return result.scalars().unique().all()
 
+    async def exists_active_for_linked_account(
+        self,
+        user_id: int,
+        linked_account_id: int,
+        *,
+        exclude_goal_id: int | None = None,
+    ) -> bool:
+        """指定帳戶是否已有其他進行中目標。"""
+        stmt = select(FinanceGoal.id).where(
+            FinanceGoal.user_id == user_id,
+            FinanceGoal.linked_account_id == linked_account_id,
+            FinanceGoal.status == FinanceGoalStatus.ACTIVE,
+            FinanceGoal.deleted_at.is_(None),
+        )
+        if exclude_goal_id is not None:
+            stmt = stmt.where(FinanceGoal.id != exclude_goal_id)
+        result = await self.db.execute(stmt.limit(1))
+        return result.scalar_one_or_none() is not None
+
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod
     def _read_opts() -> tuple:

@@ -87,6 +87,15 @@ class AccountUpdate(AutoSchema):
     )
 
 
+class AccountClose(AutoSchema):
+    """[封存請求] 封存帳戶；頂層可選轉入後再封，子帳餘額自動回母。"""
+
+    transfer_to_account_id: int | None = Field(
+        None,
+        description="選填；僅頂層想把錢轉走再封存時使用。子帳會自動回母，可不傳。",
+    )
+
+
 class AccountBriefRead(AutoSchema):
     """[子組件] 交易 / 儀表板回傳時的帳戶摘要"""
 
@@ -115,7 +124,7 @@ class AccountRead(AutoSchema):
     )
     is_bookable: bool = Field(
         default=True,
-        description="是否可記帳／轉帳／綁定目標（父帳與子帳皆可）",
+        description="是否可記帳／轉帳（父帳與子帳皆可）。目標綁定須 is_leaf=true 的葉子帳戶。",
     )
     children_balance_sum: ApiDecimal = Field(
         default=Decimal("0.00"),

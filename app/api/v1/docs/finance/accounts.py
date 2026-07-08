@@ -12,7 +12,8 @@ ACCOUNT_LIST_DESC = """
 ## 父子帳戶
 - `is_leaf=false` 表示有子帳的父帳；`current_balance` 為父帳**自有餘額**（未分配池）
 - `family_balance` = `current_balance` + `children_balance_sum`（本戶總額）
-- 父帳與子帳**皆可**記帳／轉帳／綁定目標（`is_bookable=true`）
+- 父帳與子帳**皆可**記帳／轉帳（`is_bookable=true`）
+- **目標綁定**僅能選**葉子帳戶**（無子帳的平鋪帳或子帳本身；有子帳的父帳容器不可綁）
 
 ## 帳戶類型 (`account_type`)
 `cash` / `bank` / `ewallet` / `credit_card` / `loan` / `investment` / `savings`
@@ -67,11 +68,26 @@ ACCOUNT_UPDATE_DESC = """
 ACCOUNT_DELETE_SUMMARY = "封存帳戶"
 ACCOUNT_DELETE_DESC = """
 ## 功能說明
-封存帳戶（設 `deleted_at`，自列表隱藏）。
+封存帳戶（與 `POST /{id}/close` 同一流程；建議優先使用 `/close`）。
 
-- 帳戶下的歷史交易**保留**，報表與交易列表仍可查詢
-- 有交易紀錄的帳戶無法硬刪（FK RESTRICT），故採封存
+- 設 `deleted_at`，自列表隱藏；歷史交易保留
+- 有未封存子帳時拒絕（須先結束子帳）
+- 子帳有餘額時會自動轉回母帳後再封存
+- 頂層／平鋪帳可不轉餘額直接封存（例如建錯帳）
 - 封存後可建立**同名**新帳戶（新 id、新餘額起算）
+"""
+
+ACCOUNT_CLOSE_SUMMARY = "結束並封存帳戶"
+ACCOUNT_CLOSE_DESC = """
+## 功能說明
+單一封存入口。有未封存子帳是唯一硬阻擋；其餘可結束帳戶生命週期。
+
+## 規則
+- 有未封存子帳 → 拒絕
+- 子帳且餘額 > 0 → 自動 transfer 至母帳，再封存（不必傳 `transfer_to_account_id`）
+- 頂層／平鋪：無 `transfer_to_account_id` → 直接封存（即使餘額 > 0）
+- 頂層／平鋪：有 `transfer_to_account_id` 且餘額 > 0 → 先轉再封
+- 封存後帳戶自列表隱藏，歷史交易保留
 """
 
 ACCOUNT_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)

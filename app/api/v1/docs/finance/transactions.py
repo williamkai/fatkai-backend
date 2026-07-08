@@ -19,15 +19,12 @@ TX_LIST_DESC = """
 TX_CREATE_SUMMARY = "新增交易"
 TX_CREATE_DESC = """
 ## 功能說明
-建立新交易並自動更新相關帳戶餘額與財務目標進度。整個操作為原子性（全成功或全失敗）。
+建立新交易並自動更新相關帳戶餘額與綁定目標進度。整個操作為原子性（全成功或全失敗）。
 
 ## 類型說明
 - `income` / `expense`：`category_id` 必填；`amount` 為正數。
 - `transfer`：`transfer_account_id` 必填，不可與 `account_id` 相同。
 - `adjustment_add` / `adjustment_sub`：不需 `category_id`；帳戶餘額加上或減去 `amount`，刪除後可完全回滾。
-
-## 財務目標連結
-可選填 `goal_id` 將此交易與儲蓄目標連結，系統會自動累計目標進度。
 """
 
 TX_GET_SUMMARY = "取得單一交易"
@@ -46,7 +43,7 @@ TX_DELETE_SUMMARY = "刪除交易"
 TX_DELETE_DESC = """
 ## 功能說明
 軟刪除交易並回滾帳戶餘額（所有類型皆可完整回滾，包含 `adjustment_add` / `adjustment_sub`）。
-若交易關聯了財務目標，目標的 `current_amount` 也會同步扣減。
+綁定帳戶的財務目標進度將隨帳戶餘額同步更新。
 """
 
 TX_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
