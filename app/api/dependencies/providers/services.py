@@ -34,6 +34,7 @@ from .repos import (
     FinanceAccountRepoDep,
     FinanceBudgetRepoDep,
     FinanceCategoryRepoDep,
+    FinanceCreditCardSettingsRepoDep,
     FinanceGoalRepoDep,
     FinanceTransactionRepoDep,
     FoodItemRepoDep,
@@ -310,8 +311,13 @@ NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]
 def get_finance_account_service(
     session: DBSessionDep,
     account_repo: FinanceAccountRepoDep,
+    cc_settings_repo: FinanceCreditCardSettingsRepoDep,
 ) -> FinanceAccountService:
-    return FinanceAccountService(session=session, account_repo=account_repo)
+    return FinanceAccountService(
+        session=session,
+        account_repo=account_repo,
+        cc_settings_repo=cc_settings_repo,
+    )
 
 
 FinanceAccountServiceDep = Annotated[FinanceAccountService, Depends(get_finance_account_service)]
@@ -368,7 +374,11 @@ def get_finance_goal_service(
     goal_repo: FinanceGoalRepoDep,
     account_repo: FinanceAccountRepoDep,
 ) -> FinanceGoalService:
-    return FinanceGoalService(session=session, goal_repo=goal_repo, account_repo=account_repo)
+    return FinanceGoalService(
+        session=session,
+        goal_repo=goal_repo,
+        account_repo=account_repo,
+    )
 
 
 FinanceGoalServiceDep = Annotated[FinanceGoalService, Depends(get_finance_goal_service)]

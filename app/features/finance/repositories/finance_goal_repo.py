@@ -21,7 +21,11 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
         status: str | None = None,
     ) -> Sequence[FinanceGoal]:
         """列出使用者的財務目標，可依狀態篩選。"""
-        stmt = select(FinanceGoal).where(FinanceGoal.user_id == user_id).options(*self._read_opts())
+        stmt = (
+            select(FinanceGoal)
+            .where(FinanceGoal.user_id == user_id, FinanceGoal.deleted_at.is_(None))
+            .options(*self._read_opts())
+        )
         if status is not None:
             stmt = stmt.where(FinanceGoal.status == status)
         stmt = stmt.order_by(FinanceGoal.created_at.desc())
@@ -37,7 +41,11 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
     ) -> PaginationResult[FinanceGoal]:
         """分頁列出使用者的財務目標，可依狀態篩選。"""
 
-        stmt = select(FinanceGoal).where(FinanceGoal.user_id == user_id).options(*self._read_opts())
+        stmt = (
+            select(FinanceGoal)
+            .where(FinanceGoal.user_id == user_id, FinanceGoal.deleted_at.is_(None))
+            .options(*self._read_opts())
+        )
         if status is not None:
             stmt = stmt.where(FinanceGoal.status == status)
         stmt = stmt.order_by(FinanceGoal.created_at.desc())
@@ -50,6 +58,7 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
             .where(
                 FinanceGoal.id == goal_id,
                 FinanceGoal.user_id == user_id,
+                FinanceGoal.deleted_at.is_(None),
             )
             .options(*self._read_opts())
         )
@@ -64,6 +73,7 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
                 FinanceGoal.user_id == user_id,
                 FinanceGoal.linked_account_id == account_id,
                 FinanceGoal.status == FinanceGoalStatus.ACTIVE,
+                FinanceGoal.deleted_at.is_(None),
             )
             .options(*self._scalar_opts())
         )
@@ -78,6 +88,7 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
                 FinanceGoal.user_id == user_id,
                 FinanceGoal.linked_account_id == account_id,
                 FinanceGoal.status.in_([FinanceGoalStatus.ACTIVE, FinanceGoalStatus.COMPLETED]),
+                FinanceGoal.deleted_at.is_(None),
             )
             .options(*self._scalar_opts())
         )
@@ -91,12 +102,32 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
             .where(
                 FinanceGoal.user_id == user_id,
                 FinanceGoal.status == FinanceGoalStatus.ACTIVE,
+                FinanceGoal.deleted_at.is_(None),
             )
             .options(*self._read_opts())
             .order_by(FinanceGoal.target_date.asc().nulls_last(), FinanceGoal.created_at.desc())
         )
         result = await self.db.execute(stmt)
         return result.scalars().unique().all()
+
+    async def exists_active_for_linked_account(
+        self,
+        user_id: int,
+        linked_account_id: int,
+        *,
+        exclude_goal_id: int | None = None,
+    ) -> bool:
+        """指定帳戶是否已有其他進行中目標。"""
+        stmt = select(FinanceGoal.id).where(
+            FinanceGoal.user_id == user_id,
+            FinanceGoal.linked_account_id == linked_account_id,
+            FinanceGoal.status == FinanceGoalStatus.ACTIVE,
+            FinanceGoal.deleted_at.is_(None),
+        )
+        if exclude_goal_id is not None:
+            stmt = stmt.where(FinanceGoal.id != exclude_goal_id)
+        result = await self.db.execute(stmt.limit(1))
+        return result.scalar_one_or_none() is not None
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod

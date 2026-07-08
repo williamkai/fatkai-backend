@@ -10,6 +10,7 @@ from app.features.finance.repositories import (
     FinanceAccountRepository,
     FinanceBudgetRepository,
     FinanceCategoryRepository,
+    FinanceCreditCardSettingsRepository,
     FinanceGoalRepository,
     FinanceTransactionRepository,
 )
@@ -49,6 +50,7 @@ __all__ = [
     "UserSocialAccountRepoDep",
     "FinanceAccountRepoDep",
     "FinanceCategoryRepoDep",
+    "FinanceCreditCardSettingsRepoDep",
     "FinanceTransactionRepoDep",
     "FinanceBudgetRepoDep",
     "FinanceGoalRepoDep",
@@ -89,6 +91,10 @@ UserSocialAccountRepoDep = Annotated[UserSocialAccountRepository, Depends(get_re
 # ==========================================
 FinanceAccountRepoDep = Annotated[FinanceAccountRepository, Depends(get_repo(FinanceAccountRepository))]
 FinanceCategoryRepoDep = Annotated[FinanceCategoryRepository, Depends(get_repo(FinanceCategoryRepository))]
+FinanceCreditCardSettingsRepoDep = Annotated[
+    FinanceCreditCardSettingsRepository,
+    Depends(get_repo(FinanceCreditCardSettingsRepository)),
+]
 FinanceTransactionRepoDep = Annotated[FinanceTransactionRepository, Depends(get_repo(FinanceTransactionRepository))]
 FinanceBudgetRepoDep = Annotated[FinanceBudgetRepository, Depends(get_repo(FinanceBudgetRepository))]
 FinanceGoalRepoDep = Annotated[FinanceGoalRepository, Depends(get_repo(FinanceGoalRepository))]

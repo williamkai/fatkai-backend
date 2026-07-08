@@ -88,8 +88,25 @@ class FinanceAccount(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     )
 
     note: Mapped[str | None] = mapped_column(Text, nullable=True, comment="備註")
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("finance_accounts.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+        comment="父層帳戶 ID（容器總覽）",
+    )
 
     user: Mapped[User] = relationship(lazy="raise")
+    parent: Mapped[FinanceAccount | None] = relationship(
+        remote_side=[id],
+        back_populates="children",
+        foreign_keys=[parent_id],
+        lazy="raise",
+    )
+    children: Mapped[list[FinanceAccount]] = relationship(
+        back_populates="parent",
+        foreign_keys=[parent_id],
+        lazy="raise",
+    )
     credit_card_settings: Mapped[FinanceCreditCardSettings | None] = relationship(
         back_populates="account",
         cascade="all, delete-orphan",

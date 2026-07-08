@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
@@ -54,10 +54,18 @@ class AccountCreate(AutoSchema):
         description="初始餘額（資產帳戶為期初餘額；信用卡／貸款為期初欠款，正數）",
     )
     note: str | None = Field(None, max_length=500, description="備註")
+    parent_id: int | None = Field(None, description="父層帳戶 ID（建立子帳戶時提供）")
     credit_card_settings: CreditCardSettingsCreate | None = Field(
         None, description="信用卡設定（account_type=credit_card 時可提供）"
     )
     client_uuid: ClientUuid = Field(default_factory=uuid4)
+
+    @model_validator(mode="after")
+    def validate_child_account(self) -> AccountCreate:
+        """子帳建立：initial_balance 須為 0，撥款請另呼叫 transfer API。"""
+        if self.parent_id is not None and self.initial_balance != Decimal("0"):
+            raise ValueError("子帳戶 initial_balance 須為 0，撥款請建立 transfer 交易")
+        return self
 
     @field_validator("account_type")
     @classmethod
@@ -79,6 +87,24 @@ class AccountUpdate(AutoSchema):
     )
 
 
+class AccountClose(AutoSchema):
+    """[封存請求] 封存帳戶；頂層可選轉入後再封，子帳餘額自動回母。"""
+
+    transfer_to_account_id: int | None = Field(
+        None,
+        description="選填；僅頂層想把錢轉走再封存時使用。子帳會自動回母，可不傳。",
+    )
+
+
+class AccountBriefRead(AutoSchema):
+    """[子組件] 交易 / 儀表板回傳時的帳戶摘要"""
+
+    id: int = Field(..., description="帳戶 ID")
+    name: str = Field(..., description="帳戶名稱")
+    account_type: str = Field(..., description="帳戶類型")
+    currency: str = Field(..., description="幣別")
+
+
 class AccountRead(AutoSchema):
     """[回傳格式] 記帳帳戶詳細資訊"""
 
@@ -91,14 +117,23 @@ class AccountRead(AutoSchema):
     current_balance: ApiDecimal = Field(..., description="目前餘額（由交易自動維護）")
     note: str | None = Field(None, description="備註")
     credit_card_settings: CreditCardSettingsRead | None = Field(None, description="信用卡設定（非信用卡帳戶為 null）")
+    parent_id: int | None = Field(None, description="父層帳戶 ID（子帳戶才有值）")
+    is_leaf: bool = Field(
+        default=True,
+        description="是否無子帳（UI 用）；有子帳的父帳為 false",
+    )
+    is_bookable: bool = Field(
+        default=True,
+        description="是否可記帳／轉帳（父帳與子帳皆可）。目標綁定須 is_leaf=true 的葉子帳戶。",
+    )
+    children_balance_sum: ApiDecimal = Field(
+        default=Decimal("0.00"),
+        description="直接子帳戶餘額加總",
+    )
+    family_balance: ApiDecimal = Field(
+        default=Decimal("0.00"),
+        description="本戶總額 = current_balance + children_balance_sum",
+    )
+    children: list[AccountBriefRead] = Field(default_factory=list, description="直接子帳戶列表")
     created_at: datetime = Field(..., description="建立時間")
     updated_at: datetime = Field(..., description="最後更新時間")
-
-
-class AccountBriefRead(AutoSchema):
-    """[子組件] 交易 / 儀表板回傳時的帳戶摘要"""
-
-    id: int = Field(..., description="帳戶 ID")
-    name: str = Field(..., description="帳戶名稱")
-    account_type: str = Field(..., description="帳戶類型")
-    currency: str = Field(..., description="幣別")

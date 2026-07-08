@@ -102,6 +102,32 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         result = await self.db.execute(stmt)
         return {cat.id: cat for cat in result.scalars().unique().all()}
 
+    async def list_direct_child_ids_by_parent_ids(
+        self,
+        user_id: int,
+        parent_ids: list[int],
+    ) -> dict[int, list[int]]:
+        """回傳 {parent_id: [child_id, ...]}（僅一層直接子分類）。"""
+        if not parent_ids:
+            return {}
+        stmt = (
+            select(FinanceCategory.parent_id, FinanceCategory.id)
+            .where(
+                FinanceCategory.parent_id.in_(parent_ids),
+                or_(
+                    FinanceCategory.user_id.is_(None),
+                    FinanceCategory.user_id == user_id,
+                ),
+            )
+            .order_by(FinanceCategory.sort_order, FinanceCategory.id)
+        )
+        result = await self.db.execute(stmt)
+        child_map: dict[int, list[int]] = {parent_id: [] for parent_id in parent_ids}
+        for row in result.all():
+            if row.parent_id is not None:
+                child_map.setdefault(row.parent_id, []).append(row.id)
+        return child_map
+
     async def name_exists(
         self,
         user_id: int,

@@ -1,0 +1,75 @@
+"""Finance TransactionCreate schema 單元測試（H-07）。"""
+
+from datetime import UTC, datetime
+
+import pytest
+from pydantic import ValidationError
+
+from app.features.finance.schemas.transaction_schema import TransactionCreate
+
+
+def _base_payload(**overrides: object) -> dict[str, object]:
+    data: dict[str, object] = {
+        "account_id": 1,
+        "transaction_type": "expense",
+        "category_id": 10,
+        "amount": "100.00",
+        "transaction_at": datetime(2026, 7, 7, 12, 0, 0, tzinfo=UTC),
+    }
+    data.update(overrides)
+    return data
+
+
+@pytest.mark.unit
+def test_transaction_create_given_expense_with_transfer_account_id_will_strip_field() -> None:
+    """非 transfer：多餘 transfer_account_id 清為 null。"""
+    parsed = TransactionCreate.model_validate(_base_payload(transfer_account_id=99))
+    assert parsed.transfer_account_id is None
+
+
+@pytest.mark.unit
+def test_transaction_create_given_transfer_without_target_will_raise() -> None:
+    """transfer：缺 transfer_account_id 回 422。"""
+    with pytest.raises(ValidationError):
+        TransactionCreate.model_validate(
+            _base_payload(
+                transaction_type="transfer",
+                category_id=None,
+                transfer_account_id=None,
+            )
+        )
+
+
+@pytest.mark.unit
+def test_transaction_create_given_transfer_same_account_will_raise() -> None:
+    """transfer：來源與目標相同回 422。"""
+    with pytest.raises(ValidationError):
+        TransactionCreate.model_validate(
+            _base_payload(
+                transaction_type="transfer",
+                account_id=5,
+                category_id=None,
+                transfer_account_id=5,
+            )
+        )
+
+
+@pytest.mark.unit
+def test_transaction_create_given_expense_without_category_will_raise() -> None:
+    """expense：缺 category_id 回 422。"""
+    with pytest.raises(ValidationError):
+        TransactionCreate.model_validate(_base_payload(category_id=None))
+
+
+@pytest.mark.unit
+def test_transaction_create_given_transfer_will_clear_category_id() -> None:
+    """transfer：不需分類，多餘 category_id 清為 null。"""
+    parsed = TransactionCreate.model_validate(
+        _base_payload(
+            transaction_type="transfer",
+            category_id=10,
+            transfer_account_id=2,
+        )
+    )
+    assert parsed.category_id is None
+    assert parsed.transfer_account_id == 2

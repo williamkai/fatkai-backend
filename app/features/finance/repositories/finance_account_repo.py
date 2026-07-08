@@ -1,10 +1,10 @@
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload
 
-from app.features.finance.models import FinanceAccount, FinanceCreditCardSettings
+from app.features.finance.models import FinanceAccount
 from app.features.finance.repositories._loaders import account_scalar_opts, cc_settings_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
@@ -82,30 +82,54 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
         result = await self.db.execute(stmt)
         return result.scalars().first() is not None
 
-    async def get_credit_card_settings(self, account_id: int) -> FinanceCreditCardSettings | None:
+    async def parent_ids_with_children(self, user_id: int) -> frozenset[int]:
+        """回傳有至少一個未刪除子帳的父帳 ID 集合。"""
         stmt = (
-            select(FinanceCreditCardSettings)
-            .where(FinanceCreditCardSettings.account_id == account_id)
-            .options(*cc_settings_scalar_opts())
+            select(FinanceAccount.parent_id)
+            .where(
+                FinanceAccount.user_id == user_id,
+                FinanceAccount.deleted_at.is_(None),
+                FinanceAccount.parent_id.is_not(None),
+            )
+            .distinct()
         )
         result = await self.db.execute(stmt)
-        return result.scalars().first()
+        return frozenset(row[0] for row in result.all() if row[0] is not None)
 
-    async def upsert_credit_card_settings(self, account_id: int, data: dict) -> FinanceCreditCardSettings:
-        """建立或更新信用卡設定（1:1）。"""
-        existing = await self.get_credit_card_settings(account_id)
-        if existing:
-            for k, v in data.items():
-                setattr(existing, k, v)
-            await self._save_to_db()
-            await self.db.refresh(existing)
-            return existing
+    async def list_children_by_parent_ids(
+        self,
+        user_id: int,
+        parent_ids: list[int],
+    ) -> dict[int, list[FinanceAccount]]:
+        """回傳 {parent_id: [child, ...]}（僅直接子帳）。"""
+        if not parent_ids:
+            return {}
+        stmt = (
+            select(FinanceAccount)
+            .where(
+                FinanceAccount.parent_id.in_(parent_ids),
+                FinanceAccount.user_id == user_id,
+                FinanceAccount.deleted_at.is_(None),
+            )
+            .options(*self._read_opts())
+            .order_by(FinanceAccount.created_at, FinanceAccount.id)
+        )
+        result = await self.db.execute(stmt)
+        child_map: dict[int, list[FinanceAccount]] = {parent_id: [] for parent_id in parent_ids}
+        for child in result.scalars().unique().all():
+            if child.parent_id is not None:
+                child_map.setdefault(child.parent_id, []).append(child)
+        return child_map
 
-        data["account_id"] = account_id
-        obj = FinanceCreditCardSettings(**data)
-        await self._save_to_db(instances=obj)
-        await self.db.refresh(obj)
-        return obj
+    async def count_active_children(self, user_id: int, parent_id: int) -> int:
+        """未刪除的直接子帳數量。"""
+        stmt = select(func.count()).where(
+            FinanceAccount.parent_id == parent_id,
+            FinanceAccount.user_id == user_id,
+            FinanceAccount.deleted_at.is_(None),
+        )
+        result = await self.db.execute(stmt)
+        return int(result.scalar_one())
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod
@@ -115,6 +139,8 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
             noload(FinanceAccount.transactions),
             noload(FinanceAccount.transfer_transactions),
             joinedload(FinanceAccount.credit_card_settings).options(*cc_settings_scalar_opts()),
+            noload(FinanceAccount.parent),
+            noload(FinanceAccount.children),
         )
 
     @staticmethod

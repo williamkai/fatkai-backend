@@ -2,8 +2,9 @@ from fastapi import APIRouter, Query
 
 from app.api.dependencies import CurrentUser
 from app.api.dependencies.providers.services import FinanceAccountServiceDep
+from app.api.dependencies.providers.use_cases import CloseFinanceAccountUseCaseDep
 from app.api.v1.docs.finance import accounts as finance_doc
-from app.features.finance.schemas.account_schema import AccountCreate, AccountRead, AccountUpdate
+from app.features.finance.schemas.account_schema import AccountClose, AccountCreate, AccountRead, AccountUpdate
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
 router = APIRouter()
@@ -84,8 +85,29 @@ async def update_account(
 )
 async def delete_account(
     account_id: int,
-    service: FinanceAccountServiceDep,
+    use_case: CloseFinanceAccountUseCaseDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[bool]:
-    result = await service.delete_account(user_id=current_user.user_id, account_id=account_id)
+    result = await use_case.execute(
+        user_id=current_user.user_id,
+        account_id=account_id,
+        obj_in=AccountClose(),
+    )
+    return ResponseSchema[bool](data=result)
+
+
+@router.post(
+    "/{account_id}/close",
+    response_model=ResponseSchema[bool],
+    summary=finance_doc.ACCOUNT_CLOSE_SUMMARY,
+    description=finance_doc.ACCOUNT_CLOSE_DESC,
+    responses=finance_doc.ACCOUNT_ITEM_RESPONSES,
+)
+async def close_account(
+    account_id: int,
+    data: AccountClose,
+    use_case: CloseFinanceAccountUseCaseDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[bool]:
+    result = await use_case.execute(user_id=current_user.user_id, account_id=account_id, obj_in=data)
     return ResponseSchema[bool](data=result)

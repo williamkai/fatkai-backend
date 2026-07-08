@@ -86,7 +86,9 @@ _Avoid_: Post（文章）、Article（文章）、Journal（日誌）
 - **資產帳戶**（cash / bank / ewallet / savings / investment）：`current_balance` = 擁有多少錢；收入與轉入增加、支出與轉出減少。
 - **負債帳戶**（credit_card / loan）：`current_balance` = **欠款金額（正數）**；建立時 `initial_balance` = 期初欠款；刷卡消費（expense）增加欠款；自銀行轉帳繳卡（transfer 至信用卡）減少欠款。
 - **信用額度**（`credit_card_settings.credit_limit`）：僅供 UI 參考；可用額度 = `credit_limit − current_balance`（後端不強制驗證）。
-- **封存**：帳戶設 `deleted_at` 後自列表隱藏，歷史 Transaction 保留；可建立同名新帳戶（新 id）。
+- **封存**：單一入口 `POST /accounts/{id}/close`（`DELETE` 同流程）。有未封存子帳才拒絕；子帳餘額自動轉回母帳；頂層／平鋪可帶餘額直接封存（亦可選轉入再封）。設 `deleted_at` 後自列表隱藏，歷史 Transaction 保留；可建立同名新帳戶（新 id）。
+- **父子帳戶（v1）**：`parent_id` 指向父帳戶；僅**一層**子帳。父帳為**容器**（總覽）；`current_balance` = 父帳**自有餘額**（未分配池，由獨立交易維護）；`family_balance` = 自有餘額 + 直接子帳加總。父帳與子帳**皆可記帳／轉帳**。**目標綁定僅能選葉子帳戶**（無子帳的平鋪帳或子帳本身；有子帳的父帳容器不可綁）。
+- **葉子帳戶（Leaf Account）**：沒有子帳的帳戶列（`is_leaf=true`）。淨資產以頂層帳 `family_balance` 加總，子帳列跳過，避免父＋子 double count。
 
 _Avoid_: Wallet（錢包）、Fund（資金）
 
@@ -103,7 +105,8 @@ _Avoid_: Tag（標籤）、Type（類型）
 _Avoid_: Limit（限制）、Quota（配額）
 
 **Goal（財務目標）**：
-使用者設定的儲蓄或達成目標，具有目標金額與期限，狀態為 Active（進行中）、Completed（已完成）或 Archived（已封存）。進度追蹤有兩種模式：**Transaction-tagged 模式**（Transaction 帶 `goal_id`，系統自動累加進度快取）；**Linked Account 模式**（Goal 綁定專設帳戶，進度直接採用帳戶餘額）。`current_amount` 為快取值，不可直接修改。
+使用者設定的儲蓄或達成目標，具有目標金額與期限，狀態為 Active（進行中）、Completed（已完成）或 Archived（已封存）。目標**必須**綁定一個**葉子帳戶**（`linked_account_id` 必填）；進度直接採用綁定帳戶的 `current_balance`，`current_amount` 為快取值。典型用法：平鋪帳直接綁定，或先分割子帳再綁定專屬儲蓄桶。達標後可三種路徑：繼續累積（維持 completed）、調高目標金額（餘額不足時可回 active）、或手動結束封存（archived）。
+_實作備註_：Transaction `goal_id` 與 `PATCH /finance/goals/{id}/progress` 已廢止（2026-07-08）；詳見 `docs/decisions/known-design-decisions.md` §19。
 
 ---
 

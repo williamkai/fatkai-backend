@@ -7,7 +7,6 @@ from datetime import datetime
 from decimal import Decimal
 
 from app.features.finance.repositories.finance_transaction_repo import FinanceTransactionRepository
-from app.features.finance.schemas.account_schema import AccountRead
 from app.features.finance.schemas.dashboard_schema import FinanceDashboard
 from app.features.finance.schemas.transaction_schema import TransactionRead
 from app.features.finance.services.finance_account_service import FinanceAccountService
@@ -45,16 +44,16 @@ class GetFinanceDashboardUseCase:
             tzinfo=TPE_TZ,
         )
 
-        accounts_orm = await self.account_service.get_accounts_sequence(user_id)
-        accounts = [AccountRead.model_validate(a) for a in accounts_orm]
+        accounts = await self.account_service.list_account_reads(user_id)
 
-        net_worth = sum(
-            (
-                a.current_balance if a.account_nature == FinanceAccountNature.ASSET.value else -a.current_balance
-                for a in accounts
-            ),
-            start=Decimal("0"),
-        )
+        net_worth = Decimal("0")
+        for read in accounts:
+            if read.parent_id is not None:
+                continue
+            signed = (
+                read.family_balance if read.account_nature == FinanceAccountNature.ASSET.value else -read.family_balance
+            )
+            net_worth += signed
 
         monthly_income_raw = await self.transaction_repo.sum_by_type_and_period(
             user_id=user_id,

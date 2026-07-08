@@ -1,7 +1,7 @@
 """預算模板 CRUD 與本期執行摘要。
 
 預算不參與交易建立流程；超支僅在 summary 以 is_over_budget 呈現。
-期間邊界見 utils.period_calc.get_current_period。
+期間邊界見 utils.budget_period.get_current_period。
 """
 
 from datetime import datetime, time
@@ -9,7 +9,7 @@ from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import BusinessError, NotFoundError
 from app.features.finance.models import FinanceBudget
 from app.features.finance.repositories import FinanceBudgetRepository, FinanceCategoryRepository
 from app.features.finance.repositories.finance_transaction_repo import FinanceTransactionRepository
@@ -20,9 +20,13 @@ from app.features.finance.schemas.budget_schema import (
     BudgetSummaryRead,
     BudgetUpdate,
 )
-from app.features.finance.utils import get_current_period
+from app.features.finance.utils.budget_category import (
+    assert_no_overlapping_budget_categories,
+    build_budget_category_rollup_ids,
+)
+from app.features.finance.utils.budget_period import get_current_period
 from app.shared.base_schema import PageData
-from app.shared.constants import FinanceBudgetPeriodType, FinanceTransactionType
+from app.shared.constants import FinanceBudgetPeriodType, FinanceCategoryType, FinanceTransactionType
 from app.shared.numeric import decimal_round
 from app.utils.date_utils import TPE_TZ
 
@@ -49,9 +53,12 @@ class FinanceBudgetService:
         # 批次驗證分類（一次 IN 查詢取代逐筆 SELECT）
         category_ids = [item.category_id for item in obj_in.items]
         category_map = await self.category_repo.get_by_ids_for_user(user_id, category_ids)
+        child_ids_by_parent = await self.category_repo.list_direct_child_ids_by_parent_ids(user_id, category_ids)
+        assert_no_overlapping_budget_categories(category_ids, child_ids_by_parent)
         for item_in in obj_in.items:
             if item_in.category_id not in category_map:
                 raise NotFoundError(message=f"找不到分類 ID {item_in.category_id}")
+            self._assert_expense_category(category_map[item_in.category_id].category_type)
             await self.budget_repo.create_item(
                 budget_id=budget.id,
                 category_id=item_in.category_id,
@@ -101,9 +108,12 @@ class FinanceBudgetService:
             # 批次驗證分類（一次 IN 查詢取代逐筆 SELECT）
             category_ids = [item.category_id for item in obj_in.items]
             category_map = await self.category_repo.get_by_ids_for_user(user_id, category_ids)
+            child_ids_by_parent = await self.category_repo.list_direct_child_ids_by_parent_ids(user_id, category_ids)
+            assert_no_overlapping_budget_categories(category_ids, child_ids_by_parent)
             for item_in in obj_in.items:
                 if item_in.category_id not in category_map:
                     raise NotFoundError(message=f"找不到分類 ID {item_in.category_id}")
+                self._assert_expense_category(category_map[item_in.category_id].category_type)
                 await self.budget_repo.create_item(
                     budget_id=budget.id,
                     category_id=item_in.category_id,
@@ -152,10 +162,16 @@ class FinanceBudgetService:
         budget_read = BudgetRead.model_validate(budget)
         category_ids = [item.category_id for item in budget_read.items]
 
-        # 一次批次查詢取代每個 item 獨立查詢
+        child_ids_by_parent = await self.category_repo.list_direct_child_ids_by_parent_ids(user_id, category_ids)
+        rollup_by_item = {
+            item.category_id: build_budget_category_rollup_ids(item.category_id, child_ids_by_parent)
+            for item in budget_read.items
+        }
+        query_ids = list({cid for ids in rollup_by_item.values() for cid in ids})
+
         spent_map = await self.transaction_repo.sum_by_categories_grouped(
             user_id=user_id,
-            category_ids=category_ids,
+            category_ids=query_ids,
             transaction_type=FinanceTransactionType.EXPENSE.value,
             start_dt=start_dt,
             end_dt=end_dt,
@@ -164,7 +180,8 @@ class FinanceBudgetService:
         item_summaries: list[BudgetItemSummaryRead] = []
         total_spent = Decimal("0")
         for item in budget_read.items:
-            spent = spent_map.get(item.category_id, Decimal("0"))
+            rollup_ids = rollup_by_item[item.category_id]
+            spent = sum((spent_map.get(cid, Decimal("0")) for cid in rollup_ids), start=Decimal("0"))
             remaining = item.limit_amount - spent
             total_spent += spent
             item_summaries.append(
@@ -192,3 +209,9 @@ class FinanceBudgetService:
             is_over_total=is_over_total,
             items=item_summaries,
         )
+
+    @staticmethod
+    def _assert_expense_category(category_type: str) -> None:
+        """預算 item 僅允許支出分類。"""
+        if category_type != FinanceCategoryType.EXPENSE.value:
+            raise BusinessError(message="預算僅能綁定支出分類")

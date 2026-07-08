@@ -3,7 +3,11 @@ from typing import Annotated
 from fastapi import Depends
 
 from app.features.auth.use_cases import SocialLoginUseCase
-from app.features.finance.use_cases import GetFinanceDashboardUseCase, GetFinanceReportUseCase
+from app.features.finance.use_cases import (
+    CloseFinanceAccountUseCase,
+    GetFinanceDashboardUseCase,
+    GetFinanceReportUseCase,
+)
 from app.features.fitness.use_cases import GetWorkoutDashboardUseCase, GetWorkoutFilterMetadataUseCase
 from app.use_cases import GetAppOptionsUseCase, GetDailyDashboardUseCase, GetEnergyBalanceInsightsUseCase
 from app.use_cases.health import BodyMetricUseCase
@@ -27,6 +31,7 @@ from .services import (
     FinanceAccountServiceDep,
     FinanceBudgetServiceDep,
     FinanceGoalServiceDep,
+    FinanceTransactionServiceDep,
     GoogleOAuthServiceDep,
 )
 
@@ -40,6 +45,7 @@ __all__ = [
     "SocialLoginUseCaseDep",
     "GetFinanceDashboardUseCaseDep",
     "GetFinanceReportUseCaseDep",
+    "CloseFinanceAccountUseCaseDep",
 ]
 
 
@@ -174,3 +180,16 @@ def get_finance_report_use_case(
 
 
 GetFinanceReportUseCaseDep = Annotated[GetFinanceReportUseCase, Depends(get_finance_report_use_case)]
+
+
+def get_close_finance_account_use_case(
+    account_service: FinanceAccountServiceDep,
+    transaction_service: FinanceTransactionServiceDep,
+) -> CloseFinanceAccountUseCase:
+    return CloseFinanceAccountUseCase(
+        account_service=account_service,
+        transaction_service=transaction_service,
+    )
+
+
+CloseFinanceAccountUseCaseDep = Annotated[CloseFinanceAccountUseCase, Depends(get_close_finance_account_use_case)]

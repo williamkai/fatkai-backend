@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import Field, field_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from app.features.finance.schemas.account_schema import AccountBriefRead
 from app.features.finance.schemas.category_schema import CategoryBriefRead
@@ -16,6 +16,13 @@ TransactionTypeValue = Literal["income", "expense", "transfer", "adjustment_add"
 
 class TransactionCreate(AutoSchema):
     """[建立請求] 新增一筆交易記錄"""
+
+    model_config = ConfigDict(
+        from_attributes=True,
+        populate_by_name=True,
+        str_strip_whitespace=True,
+        extra="forbid",
+    )
 
     account_id: int = Field(..., description="主要影響帳戶 ID")
     category_id: int | None = Field(
@@ -34,7 +41,6 @@ class TransactionCreate(AutoSchema):
     transfer_account_id: int | None = Field(
         None, description="轉帳目標帳戶 ID（transaction_type=transfer 時必填，不可與 account_id 相同）"
     )
-    goal_id: int | None = Field(None, description="關聯財務目標 ID（選填）")
     client_uuid: ClientUuid = Field(default_factory=uuid4)
 
     @field_validator("transaction_type")
@@ -46,6 +52,29 @@ class TransactionCreate(AutoSchema):
             raise ValueError(msg)
         return v
 
+    @model_validator(mode="after")
+    def normalize_fields_by_transaction_type(self) -> TransactionCreate:
+        """依交易類型正規化欄位：僅 transfer 允許 transfer_account_id（H-07）。"""
+        tx_type = self.transaction_type
+        transfer = FinanceTransactionType.TRANSFER.value
+        income = FinanceTransactionType.INCOME.value
+        expense = FinanceTransactionType.EXPENSE.value
+
+        if tx_type == transfer:
+            if self.transfer_account_id is None:
+                raise ValueError("transfer 類型必須指定 transfer_account_id")
+            if self.transfer_account_id == self.account_id:
+                raise ValueError("轉帳來源與目標帳戶不可相同")
+            self.category_id = None
+            return self
+
+        self.transfer_account_id = None
+
+        if tx_type in (income, expense) and self.category_id is None:
+            raise ValueError(f"{tx_type} 類型必須指定 category_id")
+
+        return self
+
 
 class TransactionUpdate(AutoSchema):
     """[更新請求] 修改交易記錄 (全選填)
@@ -54,13 +83,19 @@ class TransactionUpdate(AutoSchema):
     如需更換帳戶或類型，請刪除後重新建立。
     """
 
+    model_config = ConfigDict(
+        from_attributes=True,
+        populate_by_name=True,
+        str_strip_whitespace=True,
+        extra="forbid",
+    )
+
     amount: ApiDecimal | None = Field(None, gt=0, description="交易金額")
     transaction_at: datetime | None = Field(None, description="交易時間")
     merchant: str | None = Field(None, max_length=300, description="商家或交易對象")
     description: str | None = Field(None, max_length=1000, description="交易描述")
     note: str | None = Field(None, description="備註")
     category_id: int | None = Field(None, description="收支分類 ID")
-    goal_id: int | None = Field(None, description="關聯財務目標 ID")
 
 
 class TransactionListParams(AutoSchema):
@@ -91,6 +126,5 @@ class TransactionRead(AutoSchema):
     note: str | None = Field(None, description="備註")
     transfer_account_id: int | None = Field(None, description="轉帳目標帳戶 ID")
     transfer_account: AccountBriefRead | None = Field(None, description="轉帳目標帳戶摘要")
-    goal_id: int | None = Field(None, description="關聯財務目標 ID")
     created_at: datetime = Field(..., description="建立時間")
     updated_at: datetime = Field(..., description="最後更新時間")

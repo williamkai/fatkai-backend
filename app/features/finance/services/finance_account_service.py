@@ -1,12 +1,19 @@
 from collections.abc import Sequence
+from decimal import Decimal
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, NotFoundError
 from app.features.finance.models import FinanceAccount
-from app.features.finance.repositories import FinanceAccountRepository
-from app.features.finance.schemas.account_schema import AccountCreate, AccountRead, AccountUpdate
+from app.features.finance.repositories import FinanceAccountRepository, FinanceCreditCardSettingsRepository
+from app.features.finance.schemas.account_schema import (
+    AccountBriefRead,
+    AccountCreate,
+    AccountRead,
+    AccountUpdate,
+)
+from app.features.finance.utils.account_hierarchy import compute_family_balance, sum_children_balance
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
 
@@ -18,19 +25,35 @@ class FinanceAccountService:
         self,
         session: AsyncSession,
         account_repo: FinanceAccountRepository,
+        cc_settings_repo: FinanceCreditCardSettingsRepository,
     ) -> None:
         self.session = session
         self.account_repo = account_repo
+        self.cc_settings_repo = cc_settings_repo
 
     async def create_account(self, user_id: int, obj_in: AccountCreate) -> AccountRead:
-        """建立新帳戶，含信用卡設定 1:1 建立。"""
+        """建立新帳戶，含信用卡設定 1:1 建立；子帳戶餘額須為 0，撥款請另建 transfer。"""
         if await self.account_repo.name_exists(user_id=user_id, name=obj_in.name):
             raise BusinessError(message=f"已有名稱為「{obj_in.name}」的帳戶")
 
+        parent: FinanceAccount | None = None
+        if obj_in.parent_id is not None:
+            parent = await self._validate_parent_for_child_create(user_id, obj_in.parent_id)
+
         data = obj_in.model_dump(exclude={"credit_card_settings"})
         data["user_id"] = user_id
-        data["account_nature"] = self._resolve_account_nature(data["account_type"])
-        data["current_balance"] = data["initial_balance"]
+        if parent is not None:
+            data["account_type"] = parent.account_type
+            data["account_nature"] = parent.account_nature
+            data["currency"] = parent.currency
+            data["initial_balance"] = Decimal("0")
+            data["current_balance"] = Decimal("0")
+        else:
+            data["account_nature"] = self._resolve_account_nature(data["account_type"])
+            data["current_balance"] = data["initial_balance"]
+
+        if obj_in.parent_id is not None and obj_in.credit_card_settings:
+            raise BusinessError(message="子帳戶不支援信用卡設定")
 
         try:
             account = await self.account_repo.create(data)
@@ -39,19 +62,25 @@ class FinanceAccountService:
 
         if obj_in.credit_card_settings:
             cc_data = obj_in.credit_card_settings.model_dump()
-            await self.account_repo.upsert_credit_card_settings(account.id, cc_data)
+            await self._validate_default_payment_account(
+                user_id,
+                credit_card_account_id=account.id,
+                default_payment_account_id=cc_data.get("default_payment_account_id"),
+            )
+            await self.cc_settings_repo.upsert_by_account_id(account.id, cc_data)
 
         await self.session.commit()
         account = await self.account_repo.get_by_user_and_id(user_id, account.id)
         if not account:
             raise NotFoundError(message="找不到該帳戶")
-        return AccountRead.model_validate(account)
+        return await self._to_read(user_id, account)
 
     async def list_accounts(self, user_id: int, page: int = 1, per_page: int = 50) -> PageData[AccountRead]:
         """分頁列出使用者的所有帳戶（含信用卡設定）。"""
         result = await self.account_repo.paginate_by_user(user_id=user_id, page=page, per_page=per_page)
+        items = await self._to_reads(user_id, result.items)
         return PageData[AccountRead](
-            items=[AccountRead.model_validate(a) for a in result.items],
+            items=items,
             total=result.total,
             page=result.page,
             per_page=result.per_page,
@@ -61,7 +90,7 @@ class FinanceAccountService:
     async def get_account(self, user_id: int, account_id: int) -> AccountRead:
         """取得單一帳戶詳細資訊。"""
         account = await self._get_authorized_account(user_id, account_id)
-        return AccountRead.model_validate(account)
+        return await self._to_read(user_id, account)
 
     async def update_account(self, user_id: int, account_id: int, obj_in: AccountUpdate) -> AccountRead:
         """更新帳戶基本資訊與信用卡設定。"""
@@ -81,23 +110,29 @@ class FinanceAccountService:
 
         if "credit_card_settings" in obj_in.model_fields_set:
             if obj_in.credit_card_settings is None:
-                settings = await self.account_repo.get_credit_card_settings(account_id)
+                settings = await self.cc_settings_repo.get_by_account_id(account_id)
                 if settings:
                     await self.session.delete(settings)
             else:
                 cc_data = obj_in.credit_card_settings.model_dump()
-                await self.account_repo.upsert_credit_card_settings(account_id, cc_data)
+                await self._validate_default_payment_account(
+                    user_id,
+                    credit_card_account_id=account_id,
+                    default_payment_account_id=cc_data.get("default_payment_account_id"),
+                )
+                await self.cc_settings_repo.upsert_by_account_id(account_id, cc_data)
 
         await self.session.commit()
+        self.session.expire(account)
         updated = await self.account_repo.get_by_user_and_id(user_id, account_id)
-        return AccountRead.model_validate(updated)
+        return await self._to_read(user_id, updated)  # type: ignore[arg-type]
 
     async def delete_account(self, user_id: int, account_id: int) -> bool:
-        """封存帳戶（軟刪除；帳戶下有交易時仍可封存，交易保留供歷史查詢）。
-        注意：FinanceAccount.account_id 在 FinanceTransaction 上為 FK RESTRICT，
-        必須封存而非硬刪除，否則有交易的帳戶會觸發 FK 約束錯誤。
-        """
+        """封存帳戶（軟刪除；帳戶下有交易時仍可封存，交易保留供歷史查詢）。"""
         account = await self._get_authorized_account(user_id, account_id)
+        child_count = await self.account_repo.count_active_children(user_id, account_id)
+        if child_count > 0:
+            raise BusinessError(message="此帳戶仍有子帳戶，請先封存子帳戶後再封存父帳戶")
         await self.account_repo.soft_delete(account.id)
         await self.session.commit()
         return True
@@ -111,6 +146,22 @@ class FinanceAccountService:
         """Dashboard 用：直接回傳 ORM 序列。"""
         return await self.account_repo.list_by_user(user_id=user_id)
 
+    async def get_container_parent_ids(self, user_id: int) -> frozenset[int]:
+        """有子帳的父帳 ID（容器帳戶，非 leaf）。"""
+        return await self.account_repo.parent_ids_with_children(user_id)
+
+    async def list_account_reads(self, user_id: int) -> list[AccountRead]:
+        """列出所有帳戶並附帶父子階層欄位。"""
+        accounts = await self.account_repo.list_by_user(user_id=user_id)
+        return await self._to_reads(user_id, accounts)
+
+    async def assert_account_is_leaf(self, user_id: int, account_id: int) -> FinanceAccount:
+        """驗證帳戶存在且屬於使用者（預設繳款帳戶等用途）。"""
+        account = await self.account_repo.get_by_user_and_id(user_id, account_id)
+        if not account:
+            raise NotFoundError(message="找不到帳戶")
+        return account
+
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _get_authorized_account(self, user_id: int, account_id: int) -> FinanceAccount:
         """取得帳戶並驗證所有權（IDOR 防護）。"""
@@ -118,6 +169,66 @@ class FinanceAccountService:
         if not account:
             raise NotFoundError(message="找不到該帳戶")
         return account
+
+    async def _validate_parent_for_child_create(self, user_id: int, parent_id: int) -> FinanceAccount:
+        """建立子帳前驗證父帳資格。"""
+        parent = await self.account_repo.get_by_user_and_id(user_id, parent_id)
+        if not parent:
+            raise NotFoundError(message="找不到父層帳戶")
+        if parent.parent_id is not None:
+            raise BusinessError(message="僅支援一層子帳戶，不可在子帳下再建子帳")
+        if parent.account_type in _LIABILITY_ACCOUNT_TYPES:
+            raise BusinessError(message="信用卡／貸款帳戶不支援建立子帳戶")
+        return parent
+
+    async def _validate_default_payment_account(
+        self,
+        user_id: int,
+        *,
+        credit_card_account_id: int,
+        default_payment_account_id: int | None,
+    ) -> None:
+        """驗證預設繳款帳戶屬於同一使用者且不可指向信用卡本身。"""
+        if default_payment_account_id is None:
+            return
+        if default_payment_account_id == credit_card_account_id:
+            raise BusinessError(message="預設繳款帳戶不可為信用卡本身")
+        await self.assert_account_is_leaf(user_id, default_payment_account_id)
+
+    async def _to_reads(self, user_id: int, accounts: Sequence[FinanceAccount]) -> list[AccountRead]:
+        if not accounts:
+            return []
+        parent_ids = [a.id for a in accounts]
+        children_map = await self.account_repo.list_children_by_parent_ids(user_id, parent_ids)
+        container_parent_ids = await self.account_repo.parent_ids_with_children(user_id)
+        return [self._build_read(account, children_map, container_parent_ids) for account in accounts]
+
+    async def _to_read(self, user_id: int, account: FinanceAccount) -> AccountRead:
+        children_map = await self.account_repo.list_children_by_parent_ids(user_id, [account.id])
+        container_parent_ids = await self.account_repo.parent_ids_with_children(user_id)
+        return self._build_read(account, children_map, container_parent_ids)
+
+    @staticmethod
+    def _build_read(
+        account: FinanceAccount,
+        children_map: dict[int, list[FinanceAccount]],
+        container_parent_ids: frozenset[int],
+    ) -> AccountRead:
+        children = children_map.get(account.id, [])
+        children_sum = sum_children_balance(children)
+        family = compute_family_balance(account, children)
+        is_leaf = account.id not in container_parent_ids
+        read = AccountRead.model_validate(account)
+        return read.model_copy(
+            update={
+                "parent_id": account.parent_id,
+                "is_leaf": is_leaf,
+                "is_bookable": True,
+                "children_balance_sum": children_sum,
+                "family_balance": family,
+                "children": [AccountBriefRead.model_validate(c) for c in children],
+            }
+        )
 
     @staticmethod
     def _resolve_account_nature(account_type: str) -> str:

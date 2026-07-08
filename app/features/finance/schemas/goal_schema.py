@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import Field, computed_field, field_validator
+from pydantic import Field, computed_field, field_validator, model_validator
 
 from app.features.finance.schemas.account_schema import AccountBriefRead
 from app.shared.base_schema import AutoSchema
@@ -19,9 +19,9 @@ class GoalCreate(AutoSchema):
 
     name: str = Field(..., min_length=1, max_length=100, description="目標名稱", examples=["出國旅遊基金"])
     target_amount: ApiDecimal = Field(..., gt=0, description="目標金額", examples=[50000.00])
-    linked_account_id: int | None = Field(
-        None,
-        description="綁定帳戶 ID（選填）。設定後目標進度 = 帳戶餘額，適合有專屬儲蓄/投資帳戶的目標",
+    linked_account_id: int = Field(
+        ...,
+        description="綁定葉子帳戶 ID（須為 is_leaf=true 的平鋪帳或子帳）。目標進度 = 帳戶餘額。",
     )
     target_date: date | None = Field(None, description="預計達成日期（選填）")
     note: str | None = Field(None, max_length=500, description="備註")
@@ -35,7 +35,7 @@ class GoalUpdate(AutoSchema):
     target_amount: ApiDecimal | None = Field(None, gt=0, description="目標金額")
     linked_account_id: int | None = Field(
         None,
-        description="綁定帳戶 ID（設定為 null 可解除綁定）",
+        description="綁定葉子帳戶 ID（不可設為 null 解除綁定）",
     )
     target_date: date | None = Field(None, description="預計達成日期")
     note: str | None = Field(None, max_length=500, description="備註")
@@ -52,15 +52,11 @@ class GoalUpdate(AutoSchema):
             raise ValueError(msg)
         return v
 
-
-class GoalProgressUpdate(AutoSchema):
-    """[更新請求] 手動設定無綁帳戶目標的進度金額"""
-
-    current_amount: ApiDecimal = Field(
-        ...,
-        ge=0,
-        description="直接設定目前進度金額（僅適用於無綁定帳戶的目標）",
-    )
+    @model_validator(mode="after")
+    def reject_unlink_account(self) -> GoalUpdate:
+        if "linked_account_id" in self.model_fields_set and self.linked_account_id is None:
+            raise ValueError("linked_account_id 不可設為 null")
+        return self
 
 
 class GoalRead(AutoSchema):
@@ -71,9 +67,9 @@ class GoalRead(AutoSchema):
     target_amount: ApiDecimal = Field(..., description="目標金額")
     current_amount: ApiDecimal = Field(
         ...,
-        description="目前累積金額（linked_account_id 設定時 = 帳戶餘額；否則由關聯交易累計）",
+        description="目前累積金額（= 綁定帳戶餘額快取）",
     )
-    linked_account_id: int | None = Field(None, description="綁定帳戶 ID")
+    linked_account_id: int = Field(..., description="綁定葉子帳戶 ID")
     linked_account: AccountBriefRead | None = Field(None, description="綁定帳戶摘要")
     target_date: date | None = Field(None, description="預計達成日期")
     status: str = Field(..., description="目標狀態 (active/completed/archived)")

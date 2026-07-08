@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, SyncUUIDMixin, TimestampMixin
@@ -21,7 +21,30 @@ if TYPE_CHECKING:
 class FinanceCategory(Base, TimestampMixin, SyncUUIDMixin):
     __tablename__ = "finance_categories"
     __table_args__ = (
-        UniqueConstraint("user_id", "parent_id", "name", "category_type", name="uq_finance_category_user_parent_name"),
+        Index(
+            "uq_finance_category_system_root",
+            "name",
+            "category_type",
+            unique=True,
+            postgresql_where=text("user_id IS NULL AND parent_id IS NULL AND is_system IS TRUE"),
+        ),
+        Index(
+            "uq_finance_category_user_root",
+            "user_id",
+            "name",
+            "category_type",
+            unique=True,
+            postgresql_where=text("user_id IS NOT NULL AND parent_id IS NULL"),
+        ),
+        Index(
+            "uq_finance_category_user_child",
+            "user_id",
+            "parent_id",
+            "name",
+            "category_type",
+            unique=True,
+            postgresql_where=text("user_id IS NOT NULL AND parent_id IS NOT NULL"),
+        ),
         Index("ix_finance_category_user_type", "user_id", "category_type"),
         {"comment": "記帳收支分類表"},
     )

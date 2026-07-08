@@ -3,7 +3,7 @@ from fastapi import APIRouter, Query
 from app.api.dependencies import CurrentUser
 from app.api.dependencies.providers.services import FinanceGoalServiceDep
 from app.api.v1.docs.finance import goals as finance_doc
-from app.features.finance.schemas.goal_schema import GoalCreate, GoalProgressUpdate, GoalRead, GoalUpdate
+from app.features.finance.schemas.goal_schema import GoalCreate, GoalRead, GoalUpdate
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
 router = APIRouter()
@@ -73,27 +73,6 @@ async def update_goal(
     current_user: CurrentUser,
 ) -> ResponseSchema[GoalRead]:
     result = await service.update_goal(user_id=current_user.user_id, goal_id=goal_id, obj_in=data)
-    return ResponseSchema[GoalRead](data=result)
-
-
-@router.patch(
-    "/{goal_id}/progress",
-    response_model=ResponseSchema[GoalRead],
-    summary=finance_doc.GOAL_PROGRESS_SUMMARY,
-    description=finance_doc.GOAL_PROGRESS_DESC,
-    responses=finance_doc.GOAL_ITEM_RESPONSES,
-)
-async def update_goal_progress(
-    goal_id: int,
-    data: GoalProgressUpdate,
-    service: FinanceGoalServiceDep,
-    current_user: CurrentUser,
-) -> ResponseSchema[GoalRead]:
-    result = await service.update_goal_progress(
-        user_id=current_user.user_id,
-        goal_id=goal_id,
-        current_amount=data.current_amount,
-    )
     return ResponseSchema[GoalRead](data=result)
 
 
