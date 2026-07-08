@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, NotFoundError
 from app.features.finance.linked_goal_sync import build_linked_goal_sync_update
-from app.features.finance.models import FinanceTransaction
+from app.features.finance.models import FinanceGoal, FinanceTransaction
 from app.features.finance.repositories import (
     FinanceAccountRepository,
     FinanceCategoryRepository,
@@ -26,8 +26,9 @@ from app.features.finance.schemas.transaction_schema import (
     TransactionRead,
     TransactionUpdate,
 )
+from app.features.finance.utils import expected_category_type_for_transaction
 from app.shared.base_schema import PageData
-from app.shared.constants import FinanceAccountNature, FinanceGoalStatus, FinanceTransactionType
+from app.shared.constants import FinanceAccountNature, FinanceTransactionType
 from app.utils.date_utils import TPE_TZ
 
 
@@ -110,10 +111,12 @@ class FinanceTransactionService:
             category = await self.category_repo.get_by_user_and_id(user_id, update_data["category_id"])
             if not category:
                 raise NotFoundError(message="找不到分類")
+            self._assert_category_matches_transaction(tx.transaction_type, category.category_type)
         if "goal_id" in update_data and update_data["goal_id"] is not None:
             goal = await self.goal_repo.get_by_user_and_id(user_id, update_data["goal_id"])
             if not goal:
                 raise NotFoundError(message="找不到財務目標")
+            self._assert_goal_taggable(goal)
 
         old_amount = tx.amount
         old_goal_id = tx.goal_id
@@ -190,11 +193,13 @@ class FinanceTransactionService:
             category = await self.category_repo.get_by_user_and_id(user_id, obj_in.category_id)
             if not category:
                 raise NotFoundError(message="找不到分類")
+            self._assert_category_matches_transaction(obj_in.transaction_type, category.category_type)
 
         if obj_in.goal_id is not None:
             goal = await self.goal_repo.get_by_user_and_id(user_id, obj_in.goal_id)
             if not goal:
                 raise NotFoundError(message="找不到財務目標")
+            self._assert_goal_taggable(goal)
 
     async def _apply_balance(self, user_id: int, tx: FinanceTransaction, multiplier: int) -> None:
         """依交易類型調整帳戶餘額（multiplier=1 為套用；-1 為回滾）。
@@ -241,18 +246,18 @@ class FinanceTransactionService:
             await self.account_repo.update_instance(account, {"current_balance": new_balance})
 
     async def _adjust_goal(self, user_id: int, goal_id: int, delta: Decimal) -> None:
-        """調整財務目標的 current_amount；達成時自動更新 status。"""
+        """調整財務目標的 current_amount；依進度雙向更新 status（與 linked goal 語意一致）。"""
         goal = await self.goal_repo.get_by_user_and_id(user_id, goal_id)
-        if not goal:
+        if not goal or goal.linked_account_id is not None:
             return
 
         new_amount = max(goal.current_amount + delta, Decimal("0"))
-        update_data: dict[str, Decimal | str] = {"current_amount": new_amount}
-
-        if new_amount >= goal.target_amount and goal.status == FinanceGoalStatus.ACTIVE.value:
-            update_data["status"] = FinanceGoalStatus.COMPLETED.value
-
-        await self.goal_repo.update_instance(goal, update_data)
+        sync_data = build_linked_goal_sync_update(
+            current_balance=new_amount,
+            target_amount=goal.target_amount,
+            current_status=goal.status,
+        )
+        await self.goal_repo.update_instance(goal, sync_data)
 
     async def _sync_linked_goal_status(self, user_id: int, account_id: int) -> None:
         """交易寫入後，雙向同步連結此帳戶的目標狀態（ACTIVE↔COMPLETED）。
@@ -278,3 +283,16 @@ class FinanceTransactionService:
         if not tx:
             raise NotFoundError(message="找不到該交易記錄")
         return tx
+
+    @staticmethod
+    def _assert_category_matches_transaction(transaction_type: str, category_type: str) -> None:
+        """income / expense 交易須綁定同 type 的分類。"""
+        expected = expected_category_type_for_transaction(transaction_type)
+        if expected is not None and category_type != expected:
+            raise BusinessError(message=f"{transaction_type} 交易必須使用 {expected} 分類")
+
+    @staticmethod
+    def _assert_goal_taggable(goal: FinanceGoal) -> None:
+        """已綁定帳戶的目標進度由餘額決定，不可再由交易 goal_id 標記。"""
+        if goal.linked_account_id is not None:
+            raise BusinessError(message="已綁定帳戶的目標不可由交易標記，進度由帳戶餘額自動決定")

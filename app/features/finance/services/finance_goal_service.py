@@ -99,9 +99,11 @@ class FinanceGoalService:
         if goal.linked_account_id is not None:
             raise BusinessError(message="已綁定帳戶的目標進度由帳戶餘額自動決定，無需手動更新")
         rounded = decimal_round(to_decimal(current_amount), 2)
-        update_data: dict[str, Decimal | str] = {"current_amount": rounded}
-        if rounded >= goal.target_amount and goal.status == FinanceGoalStatus.ACTIVE.value:
-            update_data["status"] = FinanceGoalStatus.COMPLETED.value
+        update_data = build_linked_goal_sync_update(
+            current_balance=rounded,
+            target_amount=goal.target_amount,
+            current_status=goal.status,
+        )
         await self.goal_repo.update(goal.id, update_data)
         await self.session.commit()
         updated = await self.goal_repo.get_by_user_and_id(user_id, goal_id)

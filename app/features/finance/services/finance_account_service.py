@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, NotFoundError
 from app.features.finance.models import FinanceAccount
-from app.features.finance.repositories import FinanceAccountRepository
+from app.features.finance.repositories import FinanceAccountRepository, FinanceCreditCardSettingsRepository
 from app.features.finance.schemas.account_schema import AccountCreate, AccountRead, AccountUpdate
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
@@ -18,9 +18,11 @@ class FinanceAccountService:
         self,
         session: AsyncSession,
         account_repo: FinanceAccountRepository,
+        cc_settings_repo: FinanceCreditCardSettingsRepository,
     ) -> None:
         self.session = session
         self.account_repo = account_repo
+        self.cc_settings_repo = cc_settings_repo
 
     async def create_account(self, user_id: int, obj_in: AccountCreate) -> AccountRead:
         """建立新帳戶，含信用卡設定 1:1 建立。"""
@@ -39,7 +41,12 @@ class FinanceAccountService:
 
         if obj_in.credit_card_settings:
             cc_data = obj_in.credit_card_settings.model_dump()
-            await self.account_repo.upsert_credit_card_settings(account.id, cc_data)
+            await self._validate_default_payment_account(
+                user_id,
+                credit_card_account_id=account.id,
+                default_payment_account_id=cc_data.get("default_payment_account_id"),
+            )
+            await self.cc_settings_repo.upsert_by_account_id(account.id, cc_data)
 
         await self.session.commit()
         account = await self.account_repo.get_by_user_and_id(user_id, account.id)
@@ -81,14 +88,20 @@ class FinanceAccountService:
 
         if "credit_card_settings" in obj_in.model_fields_set:
             if obj_in.credit_card_settings is None:
-                settings = await self.account_repo.get_credit_card_settings(account_id)
+                settings = await self.cc_settings_repo.get_by_account_id(account_id)
                 if settings:
                     await self.session.delete(settings)
             else:
                 cc_data = obj_in.credit_card_settings.model_dump()
-                await self.account_repo.upsert_credit_card_settings(account_id, cc_data)
+                await self._validate_default_payment_account(
+                    user_id,
+                    credit_card_account_id=account_id,
+                    default_payment_account_id=cc_data.get("default_payment_account_id"),
+                )
+                await self.cc_settings_repo.upsert_by_account_id(account_id, cc_data)
 
         await self.session.commit()
+        self.session.expire(account)
         updated = await self.account_repo.get_by_user_and_id(user_id, account_id)
         return AccountRead.model_validate(updated)
 
@@ -118,6 +131,22 @@ class FinanceAccountService:
         if not account:
             raise NotFoundError(message="找不到該帳戶")
         return account
+
+    async def _validate_default_payment_account(
+        self,
+        user_id: int,
+        *,
+        credit_card_account_id: int,
+        default_payment_account_id: int | None,
+    ) -> None:
+        """驗證預設繳款帳戶屬於同一使用者且不可指向信用卡本身。"""
+        if default_payment_account_id is None:
+            return
+        if default_payment_account_id == credit_card_account_id:
+            raise BusinessError(message="預設繳款帳戶不可為信用卡本身")
+        payment_account = await self.account_repo.get_by_user_and_id(user_id, default_payment_account_id)
+        if not payment_account:
+            raise NotFoundError(message="找不到預設繳款帳戶")
 
     @staticmethod
     def _resolve_account_nature(account_type: str) -> str:

@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import asc, desc, func, select
+from sqlalchemy import asc, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload
 
@@ -34,7 +34,12 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
             FinanceTransaction.deleted_at.is_(None),
         ]
         if account_id is not None:
-            conditions.append(FinanceTransaction.account_id == account_id)
+            conditions.append(
+                or_(
+                    FinanceTransaction.account_id == account_id,
+                    FinanceTransaction.transfer_account_id == account_id,
+                )
+            )
         if category_id is not None:
             conditions.append(FinanceTransaction.category_id == category_id)
         if transaction_type is not None:

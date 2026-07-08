@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload
 
-from app.features.finance.models import FinanceAccount, FinanceCreditCardSettings
+from app.features.finance.models import FinanceAccount
 from app.features.finance.repositories._loaders import account_scalar_opts, cc_settings_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
@@ -81,31 +81,6 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
             stmt = stmt.where(FinanceAccount.id != exclude_id)
         result = await self.db.execute(stmt)
         return result.scalars().first() is not None
-
-    async def get_credit_card_settings(self, account_id: int) -> FinanceCreditCardSettings | None:
-        stmt = (
-            select(FinanceCreditCardSettings)
-            .where(FinanceCreditCardSettings.account_id == account_id)
-            .options(*cc_settings_scalar_opts())
-        )
-        result = await self.db.execute(stmt)
-        return result.scalars().first()
-
-    async def upsert_credit_card_settings(self, account_id: int, data: dict) -> FinanceCreditCardSettings:
-        """建立或更新信用卡設定（1:1）。"""
-        existing = await self.get_credit_card_settings(account_id)
-        if existing:
-            for k, v in data.items():
-                setattr(existing, k, v)
-            await self._save_to_db()
-            await self.db.refresh(existing)
-            return existing
-
-        data["account_id"] = account_id
-        obj = FinanceCreditCardSettings(**data)
-        await self._save_to_db(instances=obj)
-        await self.db.refresh(obj)
-        return obj
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod

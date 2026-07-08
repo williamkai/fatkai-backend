@@ -1,6 +1,7 @@
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
+from app.core.exceptions import AccessDeniedError, BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.finance.models import FinanceCategory
 from app.features.finance.repositories import FinanceCategoryRepository
 from app.features.finance.schemas.category_schema import (
@@ -37,12 +38,17 @@ class FinanceCategoryService:
             category_type=obj_in.category_type,
             parent_id=obj_in.parent_id,
         ):
-            raise BusinessError(message=f"同層已存在名稱為「{obj_in.name}」的分類")
+            raise ConflictError(message=self._duplicate_name_message(obj_in.name))
 
         data = obj_in.model_dump()
         data["user_id"] = user_id
         data["is_system"] = False
-        category = await self.category_repo.create(data)
+        try:
+            category = await self.category_repo.create(data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                raise ConflictError(message=self._duplicate_name_message(obj_in.name)) from db_err
+            raise
         await self.session.commit()
         category = await self.category_repo.get_by_user_and_id(user_id=user_id, category_id=category.id)
         return CategoryRead.model_validate(category)
@@ -89,9 +95,14 @@ class FinanceCategoryService:
                 exclude_id=category_id,
             )
         ):
-            raise BusinessError(message=f"同層已存在名稱為「{update_data['name']}」的分類")
+            raise ConflictError(message=self._duplicate_name_message(update_data["name"]))
 
-        await self.category_repo.update(category_id, update_data)
+        try:
+            await self.category_repo.update(category_id, update_data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError) and "name" in update_data:
+                raise ConflictError(message=self._duplicate_name_message(update_data["name"])) from db_err
+            raise
         await self.session.commit()
         updated = await self.category_repo.get_by_user_and_id(user_id, category_id)
         return CategoryRead.model_validate(updated)
@@ -110,6 +121,10 @@ class FinanceCategoryService:
         if not category:
             raise NotFoundError(message="找不到該分類")
         return category
+
+    @staticmethod
+    def _duplicate_name_message(name: str) -> str:
+        return f"同層已存在名稱為「{name}」的分類"
 
     @staticmethod
     def _ensure_not_system(category: FinanceCategory) -> None:

@@ -2,7 +2,7 @@ from typing import Any
 from uuid import NAMESPACE_DNS, UUID, uuid4, uuid5
 
 from loguru import logger
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -152,7 +152,7 @@ async def _init_test_user(session: AsyncSession) -> None:
 
 
 async def _init_finance_categories(session: AsyncSession) -> None:
-    """初始化系統預設收支分類（先查後插；PostgreSQL UNIQUE 對 NULL 不重複判定）。"""
+    """初始化系統預設收支分類（partial unique index 保證冪等；併發時 ON CONFLICT DO NOTHING）。"""
     logger.info("   ↳ Synchronizing Finance Categories...")
 
     existing_result = await session.execute(
@@ -188,4 +188,8 @@ async def _init_finance_categories(session: AsyncSession) -> None:
         return
 
     stmt = insert(FinanceCategory).values(categories_data)
+    stmt = stmt.on_conflict_do_nothing(
+        index_elements=["name", "category_type"],
+        index_where=text("user_id IS NULL AND parent_id IS NULL AND is_system IS TRUE"),
+    )
     await session.execute(stmt)

@@ -95,3 +95,16 @@ async def test_delta_balance_given_liability_overpay_will_raise_business_error()
         await svc._delta_balance(1, 1, Decimal("1500"))
 
     account_repo.update_instance.assert_not_called()
+
+
+@pytest.mark.unit
+def test_assert_category_matches_transaction_given_mismatch_will_raise() -> None:
+    """M-03：交易類型與分類類型不符應拒絕。"""
+    with pytest.raises(BusinessError, match="expense 交易必須使用 expense 分類"):
+        FinanceTransactionService._assert_category_matches_transaction("expense", "income")
+
+
+@pytest.mark.unit
+def test_assert_category_matches_transaction_given_match_will_pass() -> None:
+    """M-03：對應 category_type 不拋錯。"""
+    FinanceTransactionService._assert_category_matches_transaction("income", "income")
