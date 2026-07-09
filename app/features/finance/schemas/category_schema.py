@@ -66,6 +66,5 @@ class CategoryRead(AutoSchema):
     is_system: bool = Field(..., description="是否為系統預設分類（系統分類不可修改/刪除）")
     parent_id: int | None = Field(None, description="父層分類 ID")
     parent: CategoryBriefRead | None = Field(None, description="父層分類摘要")
-    children: list[CategoryBriefRead] = Field(default=[], description="子分類列表")
     created_at: datetime = Field(..., description="建立時間")
     updated_at: datetime = Field(..., description="最後更新時間")

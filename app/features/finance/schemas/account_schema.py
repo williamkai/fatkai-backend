@@ -12,6 +12,7 @@ from app.shared.types import ClientUuid
 
 AccountTypeValue = Literal["cash", "bank", "ewallet", "credit_card", "loan", "investment", "savings"]
 AccountNatureValue = Literal["asset", "liability"]
+AccountCurrencyValue = Literal["TWD"]
 
 
 class CreditCardSettingsCreate(AutoSchema):
@@ -47,7 +48,11 @@ class AccountCreate(AutoSchema):
         description=f"帳戶性質 ({', '.join(n.value for n in FinanceAccountNature)})",
         examples=["asset"],
     )
-    currency: str = Field(default="TWD", max_length=3, description="幣別 (ISO 4217)", examples=["TWD"])
+    currency: AccountCurrencyValue = Field(
+        default="TWD",
+        description="幣別；v1 僅支援 TWD，多幣別與匯率為未來功能",
+        examples=["TWD"],
+    )
     initial_balance: ApiDecimal = Field(
         default=Decimal("0.00"),
         ge=0,
@@ -92,7 +97,12 @@ class AccountClose(AutoSchema):
 
     transfer_to_account_id: int | None = Field(
         None,
-        description="選填；僅頂層想把錢轉走再封存時使用。子帳會自動回母，可不傳。",
+        description=(
+            "選填；僅頂層封存且餘額 > 0 時使用。"
+            "資產帳戶：餘額轉出至目標帳戶後封存；"
+            "負債帳戶：僅能合併至其他負債帳戶。"
+            "子帳會自動回母，可不傳。"
+        ),
     )
 
 

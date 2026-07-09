@@ -16,7 +16,7 @@ done
 
 handle_error() {
     echo "❌ 部署失敗，輸出最後日誌..."
-    docker compose --env-file .env -f "$COMPOSE_FILE" logs --tail=30 backend || true
+    docker compose --env-file .env -f "$COMPOSE_FILE" logs --tail=50 backend || true
     exit 1
 }
 trap 'handle_error' ERR
@@ -32,7 +32,7 @@ trap 'handle_error' ERR
     docker compose --env-file .env -f "$COMPOSE_FILE" pull backend
 
     echo "🚀 重啟所有服務..."
-    docker compose --env-file .env -f "$COMPOSE_FILE" up -d --remove-orphans
+    docker compose --env-file .env -f "$COMPOSE_FILE" up -d --wait --wait-timeout 180 --remove-orphans
 
     echo "🔄 重啟 Nginx 以更新 DNS 解析..."
     docker compose --env-file .env -f "$COMPOSE_FILE" restart nginx

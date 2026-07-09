@@ -129,13 +129,22 @@ class FinanceAccountService:
 
     async def delete_account(self, user_id: int, account_id: int) -> bool:
         """封存帳戶（軟刪除；帳戶下有交易時仍可封存，交易保留供歷史查詢）。"""
+        account = await self._assert_account_closeable(user_id, account_id)
+        await self._soft_delete_account_uncommitted(account)
+        await self.session.commit()
+        return True
+
+    async def _assert_account_closeable(self, user_id: int, account_id: int) -> FinanceAccount:
+        """preflight：授權 + 無未封存子帳。供封存 Use Case 在副作用前呼叫。"""
         account = await self._get_authorized_account(user_id, account_id)
         child_count = await self.account_repo.count_active_children(user_id, account_id)
         if child_count > 0:
             raise BusinessError(message="此帳戶仍有子帳戶，請先封存子帳戶後再封存父帳戶")
+        return account
+
+    async def _soft_delete_account_uncommitted(self, account: FinanceAccount) -> None:
+        """軟刪除帳戶；僅 flush，不 commit。供多步驟 Use Case 組合。"""
         await self.account_repo.soft_delete(account.id)
-        await self.session.commit()
-        return True
 
     async def get_all_accounts_map(self, user_id: int) -> dict[int, FinanceAccount]:
         """Dashboard 用：取得使用者所有帳戶，以 id 為鍵的 dict。"""

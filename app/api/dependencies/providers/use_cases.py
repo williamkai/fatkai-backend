@@ -183,10 +183,12 @@ GetFinanceReportUseCaseDep = Annotated[GetFinanceReportUseCase, Depends(get_fina
 
 
 def get_close_finance_account_use_case(
+    session: DBSessionDep,
     account_service: FinanceAccountServiceDep,
     transaction_service: FinanceTransactionServiceDep,
 ) -> CloseFinanceAccountUseCase:
     return CloseFinanceAccountUseCase(
+        session=session,
         account_service=account_service,
         transaction_service=transaction_service,
     )

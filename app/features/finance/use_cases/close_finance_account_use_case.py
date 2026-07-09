@@ -1,26 +1,31 @@
 from datetime import datetime
 from decimal import Decimal
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.exceptions import BusinessError
+from app.features.finance.models.finance_account import FinanceAccount
 from app.features.finance.schemas.account_schema import AccountClose
 from app.features.finance.schemas.transaction_schema import TransactionCreate
 from app.features.finance.services import FinanceAccountService, FinanceTransactionService
-from app.shared.constants import FinanceTransactionType
+from app.shared.constants import FinanceAccountNature, FinanceTransactionType
 
 
 class CloseFinanceAccountUseCase:
-    """封存帳戶用例：子帳餘額自動回母；頂層可選轉入後封存。"""
+    """封存帳戶用例：子帳餘額自動回母；頂層資產可轉出後封存、負債可合併至其他負債後封存。"""
 
     def __init__(
         self,
+        session: AsyncSession,
         account_service: FinanceAccountService,
         transaction_service: FinanceTransactionService,
     ) -> None:
+        self.session = session
         self.account_service = account_service
         self.transaction_service = transaction_service
 
     async def execute(self, user_id: int, account_id: int, obj_in: AccountClose) -> bool:
-        account = await self.account_service.get_account(user_id=user_id, account_id=account_id)
+        account = await self.account_service._assert_account_closeable(user_id, account_id)
         balance = Decimal(str(account.current_balance))
         transfer_to = obj_in.transfer_to_account_id
 
@@ -35,14 +40,16 @@ class CloseFinanceAccountUseCase:
         elif transfer_to is not None and balance > 0:
             if transfer_to == account_id:
                 raise BusinessError(message="轉入帳戶不可與封存帳戶相同")
-            await self._transfer_balance(
+            await self._transfer_balance_on_close(
                 user_id=user_id,
-                from_account_id=account_id,
-                to_account_id=transfer_to,
+                closing_account=account,
+                transfer_to_id=transfer_to,
                 amount=balance,
             )
 
-        return await self.account_service.delete_account(user_id=user_id, account_id=account_id)
+        await self.account_service._soft_delete_account_uncommitted(account)
+        await self.session.commit()
+        return True
 
     async def _transfer_child_balance_if_needed(
         self,
@@ -64,6 +71,35 @@ class CloseFinanceAccountUseCase:
             amount=balance,
         )
 
+    async def _transfer_balance_on_close(
+        self,
+        *,
+        user_id: int,
+        closing_account: FinanceAccount,
+        transfer_to_id: int,
+        amount: Decimal,
+    ) -> None:
+        """頂層封存前轉帳：資產從待封存流出；負債合併時目標負債為來源、待封存為目的。"""
+        target = await self.account_service._get_authorized_account(user_id, transfer_to_id)
+        if closing_account.account_nature == FinanceAccountNature.LIABILITY.value:
+            if target.account_nature != FinanceAccountNature.LIABILITY.value:
+                raise BusinessError(
+                    message="負債帳戶封存時僅能合併至其他負債帳戶；繳清欠款請先建立轉帳（付款帳戶 → 此帳戶）",
+                )
+            await self._transfer_balance(
+                user_id=user_id,
+                from_account_id=transfer_to_id,
+                to_account_id=closing_account.id,
+                amount=amount,
+            )
+            return
+        await self._transfer_balance(
+            user_id=user_id,
+            from_account_id=closing_account.id,
+            to_account_id=transfer_to_id,
+            amount=amount,
+        )
+
     async def _transfer_balance(
         self,
         *,
@@ -72,13 +108,17 @@ class CloseFinanceAccountUseCase:
         to_account_id: int,
         amount: Decimal,
     ) -> None:
-        await self.transaction_service.create_transaction(
+        await self.transaction_service._create_transaction_uncommitted(
             user_id=user_id,
             obj_in=TransactionCreate(
                 account_id=from_account_id,
+                category_id=None,
                 transfer_account_id=to_account_id,
                 transaction_type=FinanceTransactionType.TRANSFER.value,
                 amount=amount,
                 transaction_at=datetime.now().astimezone(),
+                merchant=None,
+                description=None,
+                note=None,
             ),
         )

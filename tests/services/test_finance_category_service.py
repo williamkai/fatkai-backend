@@ -33,7 +33,6 @@ def _category_row(
         color=None,
         sort_order=0,
         parent=None,
-        children=[],
         created_at="2026-01-01T00:00:00Z",
         updated_at="2026-01-01T00:00:00Z",
     )

@@ -51,6 +51,13 @@ class FinanceTransactionService:
 
     async def create_transaction(self, user_id: int, obj_in: TransactionCreate) -> TransactionRead:
         """建立交易並更新帳戶餘額 / 綁定目標進度（整個流程為一個原子操作）。"""
+        tx = await self._create_transaction_uncommitted(user_id, obj_in)
+        await self.session.commit()
+        created = await self._get_authorized_tx(user_id, tx.id)
+        return TransactionRead.model_validate(created)
+
+    async def _create_transaction_uncommitted(self, user_id: int, obj_in: TransactionCreate) -> FinanceTransaction:
+        """建立交易並更新餘額／目標；僅 flush，不 commit。供多步驟 Use Case 組合。"""
         await self._validate_create(user_id, obj_in)
 
         data = obj_in.model_dump()
@@ -62,9 +69,7 @@ class FinanceTransactionService:
         if tx.transfer_account_id is not None:
             await self._sync_linked_goal_status(user_id, tx.transfer_account_id)
 
-        await self.session.commit()
-        created = await self._get_authorized_tx(user_id, tx.id)
-        return TransactionRead.model_validate(created)
+        return tx
 
     async def list_transactions(self, user_id: int, params: TransactionListParams) -> PageData[TransactionRead]:
         """分頁列出使用者交易，支援多條件篩選。"""
@@ -155,6 +160,8 @@ class FinanceTransactionService:
             to_account = await self.account_repo.get_by_user_and_id(user_id, obj_in.transfer_account_id)
             if not to_account:
                 raise NotFoundError(message="找不到轉帳目標帳戶")
+            if account.currency != to_account.currency:
+                raise BusinessError(message="轉帳來源與目標帳戶幣別須相同")
 
         if obj_in.transaction_type in {
             FinanceTransactionType.INCOME.value,

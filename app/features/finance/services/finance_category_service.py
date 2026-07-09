@@ -50,8 +50,8 @@ class FinanceCategoryService:
                 raise ConflictError(message=self._duplicate_name_message(obj_in.name)) from db_err
             raise
         await self.session.commit()
-        category = await self.category_repo.get_by_user_and_id(user_id=user_id, category_id=category.id)
-        return CategoryRead.model_validate(category)
+        refreshed = await self._get_accessible_category(user_id, category.id)
+        return CategoryRead.model_validate(refreshed)
 
     async def list_categories(
         self,
@@ -104,8 +104,8 @@ class FinanceCategoryService:
                 raise ConflictError(message=self._duplicate_name_message(update_data["name"])) from db_err
             raise
         await self.session.commit()
-        updated = await self.category_repo.get_by_user_and_id(user_id, category_id)
-        return CategoryRead.model_validate(updated)
+        refreshed = await self._get_accessible_category(user_id, category_id)
+        return CategoryRead.model_validate(refreshed)
 
     async def delete_category(self, user_id: int, category_id: int) -> bool:
         """刪除自訂分類（系統分類不可刪除）。"""
