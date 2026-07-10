@@ -1,4 +1,3 @@
-from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,6 +8,7 @@ from app.features.finance.schemas.account_schema import AccountClose
 from app.features.finance.schemas.transaction_schema import TransactionCreate
 from app.features.finance.services import FinanceAccountService, FinanceGoalService, FinanceTransactionService
 from app.shared.constants import FinanceAccountNature, FinanceTransactionType
+from app.utils.date_utils import now_utc
 
 
 class CloseFinanceAccountUseCase:
@@ -119,7 +119,7 @@ class CloseFinanceAccountUseCase:
                 transfer_account_id=to_account_id,
                 transaction_type=FinanceTransactionType.TRANSFER.value,
                 amount=amount,
-                transaction_at=datetime.now().astimezone(),
+                transaction_at=now_utc(),
                 merchant=None,
                 description=None,
                 note=None,

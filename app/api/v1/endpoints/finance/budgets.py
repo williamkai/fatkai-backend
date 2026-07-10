@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Query
 
-from app.api.dependencies import CurrentUser
-from app.api.dependencies.providers.services import FinanceBudgetServiceDep
+from app.api.dependencies import CurrentUser, FinanceBudgetServiceDep
 from app.api.v1.docs.finance import budgets as finance_doc
 from app.features.finance.schemas.budget_schema import (
     BudgetCreate,

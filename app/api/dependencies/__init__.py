@@ -33,6 +33,11 @@ from .providers.services import (
     EmailVerificationServiceDep,
     ExerciseServiceDep,
     FileServiceDep,
+    FinanceAccountServiceDep,
+    FinanceBudgetServiceDep,
+    FinanceCategoryServiceDep,
+    FinanceGoalServiceDep,
+    FinanceTransactionServiceDep,
     FoodItemServiceDep,
     GoogleOAuthServiceDep,
     NoteServiceDep,
@@ -43,10 +48,14 @@ from .providers.services import (
     WorkoutServiceDep,
 )
 from .providers.use_cases import (
+    AdminPermissionChangeUseCaseDep,
     BodyMetricUseCaseDep,
+    CloseFinanceAccountUseCaseDep,
     GetAppOptionsUseCaseDep,
     GetDailyDashboardUseCaseDep,
     GetEnergyBalanceInsightsUseCaseDep,
+    GetFinanceDashboardUseCaseDep,
+    GetFinanceReportUseCaseDep,
     GetWorkoutDashboardUseCaseDep,
     GetWorkoutFilterMetadataUseCaseDep,
     SocialLoginUseCaseDep,
@@ -91,7 +100,14 @@ __all__ = [
     "NoteServiceDep",
     "UserServiceDep",
     "WorkoutServiceDep",
+    # Finance Services
+    "FinanceAccountServiceDep",
+    "FinanceCategoryServiceDep",
+    "FinanceTransactionServiceDep",
+    "FinanceBudgetServiceDep",
+    "FinanceGoalServiceDep",
     # UseCase
+    "AdminPermissionChangeUseCaseDep",
     "BodyMetricUseCaseDep",
     "GetAppOptionsUseCaseDep",
     "GetDailyDashboardUseCaseDep",
@@ -99,4 +115,8 @@ __all__ = [
     "GetWorkoutFilterMetadataUseCaseDep",
     "GetWorkoutDashboardUseCaseDep",
     "SocialLoginUseCaseDep",
+    # Finance UseCase
+    "CloseFinanceAccountUseCaseDep",
+    "GetFinanceDashboardUseCaseDep",
+    "GetFinanceReportUseCaseDep",
 ]

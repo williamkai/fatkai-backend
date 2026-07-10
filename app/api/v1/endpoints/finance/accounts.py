@@ -1,8 +1,10 @@
 from fastapi import APIRouter, Query
 
-from app.api.dependencies import CurrentUser
-from app.api.dependencies.providers.services import FinanceAccountServiceDep
-from app.api.dependencies.providers.use_cases import CloseFinanceAccountUseCaseDep
+from app.api.dependencies import (
+    CloseFinanceAccountUseCaseDep,
+    CurrentUser,
+    FinanceAccountServiceDep,
+)
 from app.api.v1.docs.finance import accounts as finance_doc
 from app.features.finance.schemas.account_schema import AccountClose, AccountCreate, AccountRead, AccountUpdate
 from app.shared.base_schema import PageResponseSchema, ResponseSchema

@@ -2,7 +2,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
-from app.features.auth.services.permission_epoch_service import PermissionEpochService
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
@@ -28,21 +27,19 @@ from app.shared.constants import ModuleAccessStatus, Permission, RoleName
 
 
 class AdminService:
-    def __init__(  # noqa: PLR0913
+    def __init__(
         self,
         session: AsyncSession,
         system_module_repo: SystemModuleRepository,
         user_module_access_repo: UserModuleAccessRepository,
         user_repo: UserRepository,
         role_repo: UserRoleRepository,
-        permission_epoch_service: PermissionEpochService,
     ) -> None:
         self.session = session
         self.system_module_repo = system_module_repo
         self.user_module_access_repo = user_module_access_repo
         self.user_repo = user_repo
         self.role_repo = role_repo
-        self.permission_epoch_service = permission_epoch_service
 
     # =========================
     # 使用者帳號管理
@@ -63,7 +60,7 @@ class AdminService:
             total_pages=page_data.total_pages,
         )
 
-    async def update_user_status(self, user_id: int, obj_in: UserUpdateAdmin) -> UserReadAdmin:
+    async def update_user_status(self, user_id: int, obj_in: UserUpdateAdmin) -> tuple[UserReadAdmin, int | None]:
         update_data = obj_in.model_dump(exclude_unset=True)
 
         role_id = update_data.get("role_id")
@@ -85,10 +82,7 @@ class AdminService:
 
         await self.session.commit()
 
-        if new_epoch is not None:
-            await self.permission_epoch_service.set_redis_epoch(user_id, new_epoch)
-
-        return UserReadAdmin.model_validate(user)
+        return UserReadAdmin.model_validate(user), new_epoch
 
     # =========================
     # System Module 管理
@@ -132,7 +126,9 @@ class AdminService:
         user_module_access = await self.user_module_access_repo.get_records_by_user_id(user_id)
         return [UserModuleAccessRead.model_validate(module) for module in user_module_access]
 
-    async def grant_module_access(self, user_id: int, obj_in: ModuleAccessInput) -> UserModuleAccessRead:
+    async def grant_module_access(
+        self, user_id: int, obj_in: ModuleAccessInput
+    ) -> tuple[UserModuleAccessRead, int | None]:
         module = await self.system_module_repo.get_by_code(obj_in.module_code)
         if not module:
             raise NotFoundError(message="模組不存在")
@@ -145,7 +141,7 @@ class AdminService:
 
         if existing:
             if existing.status == ModuleAccessStatus.ACTIVE:
-                return UserModuleAccessRead.model_validate(existing)
+                return UserModuleAccessRead.model_validate(existing), None
 
             await self.user_module_access_repo.update_instance(
                 db_obj=existing,
@@ -158,12 +154,13 @@ class AdminService:
 
         new_epoch = await self.user_repo.increment_permission_epoch(user_id)
         await self.session.commit()
-        await self.permission_epoch_service.set_redis_epoch(user_id, new_epoch)
 
         final_record = await self.user_module_access_repo.get_record(user_id, module.id)
-        return UserModuleAccessRead.model_validate(final_record)
+        return UserModuleAccessRead.model_validate(final_record), new_epoch
 
-    async def revoke_module_access(self, user_id: int, obj_in: ModuleAccessInput) -> UserModuleAccessRead:
+    async def revoke_module_access(
+        self, user_id: int, obj_in: ModuleAccessInput
+    ) -> tuple[UserModuleAccessRead, int | None]:
         module = await self.system_module_repo.get_by_code(obj_in.module_code)
         if not module:
             raise NotFoundError(message="模組不存在")
@@ -183,10 +180,9 @@ class AdminService:
 
         new_epoch = await self.user_repo.increment_permission_epoch(user_id)
         await self.session.commit()
-        await self.permission_epoch_service.set_redis_epoch(user_id, new_epoch)
 
         final_record = await self.user_module_access_repo.get_record(user_id, module.id)
-        return UserModuleAccessRead.model_validate(final_record)
+        return UserModuleAccessRead.model_validate(final_record), new_epoch
 
     async def search_access_records(self, params: ModuleAccessSearchParams) -> PageData[UserModuleAccessRead]:
         page_data_models = await self.user_module_access_repo.search_access_records(

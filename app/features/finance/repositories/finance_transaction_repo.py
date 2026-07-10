@@ -232,5 +232,4 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
             joinedload(FinanceTransaction.category).options(*category_scalar_opts()),
             joinedload(FinanceTransaction.transfer_account).options(*account_scalar_opts()),
             noload(FinanceTransaction.user),
-            noload(FinanceTransaction.goal),
         )

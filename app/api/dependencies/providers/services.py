@@ -144,13 +144,12 @@ def get_user_service(  # noqa
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 
 
-def get_admin_service(  # noqa: PLR0913
+def get_admin_service(
     session: DBSessionDep,
     system_module_repo: SystemModuleRepoDep,
     user_module_access_repo: UserModuleAccessRepoDep,
     user_repo: UserRepoDep,
     role_repo: RoleRepoDep,
-    permission_epoch_service: PermissionEpochServiceDep,
 ) -> AdminService:
     return AdminService(
         session=session,
@@ -158,7 +157,6 @@ def get_admin_service(  # noqa: PLR0913
         user_module_access_repo=user_module_access_repo,
         user_repo=user_repo,
         role_repo=role_repo,
-        permission_epoch_service=permission_epoch_service,
     )
 
 

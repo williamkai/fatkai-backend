@@ -1,6 +1,6 @@
 from datetime import timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import jwt
 
@@ -15,7 +15,7 @@ from app.utils.date_utils import now_utc
 class TokenService:
     def create_access_token(
         self,
-        subject: str,
+        subject: str | UUID,
         role: str,
         modules: list[str] | None,
         uid: int,
@@ -30,7 +30,7 @@ class TokenService:
             perm_epoch=perm_epoch,
         )
 
-    def create_refresh_token(self, subject: str, uid: int) -> str:
+    def create_refresh_token(self, subject: str | UUID, uid: int) -> str:
         # refresh token 只存 uuid，換證時從 DB 重查最新權限
         return self._create_token(subject=subject, uid=uid, token_type=TokenType.REFRESH)
 
@@ -50,7 +50,7 @@ class TokenService:
 
     def _create_token(  # noqa: PLR0913 (too many arguments)
         self,
-        subject: str,
+        subject: str | UUID,
         uid: int,
         token_type: TokenType,
         role: str = "",

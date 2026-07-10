@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import AdminServiceDep
+from app.api.dependencies import AdminPermissionChangeUseCaseDep, AdminServiceDep
 from app.api.v1.docs.admin import user as admin_doc
 from app.features.user.schemas.admin_schema import UserReadAdmin, UserSearchParams, UserUpdateAdmin
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
@@ -33,7 +33,7 @@ async def get_users(
 async def update_user_status(
     user_id: int,
     user_in: UserUpdateAdmin,
-    service: AdminServiceDep,
+    use_case: AdminPermissionChangeUseCaseDep,
 ) -> ResponseSchema[UserReadAdmin]:
-    user = await service.update_user_status(user_id, user_in)
+    user = await use_case.update_user_status(user_id, user_in)
     return ResponseSchema[UserReadAdmin](data=user)

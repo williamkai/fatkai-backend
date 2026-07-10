@@ -154,7 +154,6 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
         return (
             joinedload(FinanceGoal.linked_account).options(*account_scalar_opts()),
             noload(FinanceGoal.user),
-            noload(FinanceGoal.transactions),
         )
 
     @staticmethod
@@ -162,5 +161,4 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
         return (
             noload(FinanceGoal.user),
             noload(FinanceGoal.linked_account),
-            noload(FinanceGoal.transactions),
         )

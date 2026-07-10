@@ -96,7 +96,7 @@ class AccountClose(AutoSchema):
     """[封存請求] 封存帳戶；頂層可選轉入後再封，子帳餘額自動回母。"""
 
     transfer_to_account_id: int | None = Field(
-        None,
+        default=None,
         description=(
             "選填；僅頂層封存且餘額 > 0 時使用。"
             "資產帳戶：餘額轉出至目標帳戶後封存；"

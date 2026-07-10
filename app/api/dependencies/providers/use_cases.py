@@ -10,6 +10,7 @@ from app.features.finance.use_cases import (
 )
 from app.features.fitness.use_cases import GetWorkoutDashboardUseCase, GetWorkoutFilterMetadataUseCase
 from app.use_cases import GetAppOptionsUseCase, GetDailyDashboardUseCase, GetEnergyBalanceInsightsUseCase
+from app.use_cases.admin import AdminPermissionChangeUseCase
 from app.use_cases.health import BodyMetricUseCase
 
 from .core import DBSessionDep
@@ -26,6 +27,7 @@ from .repos import (
     WorkoutSessionRepoDep,
 )
 from .services import (
+    AdminServiceDep,
     AuthServiceDep,
     BodyMetricServiceDep,
     FinanceAccountServiceDep,
@@ -33,6 +35,7 @@ from .services import (
     FinanceGoalServiceDep,
     FinanceTransactionServiceDep,
     GoogleOAuthServiceDep,
+    PermissionEpochServiceDep,
 )
 
 __all__ = [
@@ -46,6 +49,7 @@ __all__ = [
     "GetFinanceDashboardUseCaseDep",
     "GetFinanceReportUseCaseDep",
     "CloseFinanceAccountUseCaseDep",
+    "AdminPermissionChangeUseCaseDep",
 ]
 
 
@@ -197,3 +201,16 @@ def get_close_finance_account_use_case(
 
 
 CloseFinanceAccountUseCaseDep = Annotated[CloseFinanceAccountUseCase, Depends(get_close_finance_account_use_case)]
+
+
+def get_admin_permission_change_use_case(
+    admin_service: AdminServiceDep,
+    permission_epoch_service: PermissionEpochServiceDep,
+) -> AdminPermissionChangeUseCase:
+    return AdminPermissionChangeUseCase(
+        admin_service=admin_service,
+        permission_epoch_service=permission_epoch_service,
+    )
+
+
+AdminPermissionChangeUseCaseDep = Annotated[AdminPermissionChangeUseCase, Depends(get_admin_permission_change_use_case)]
