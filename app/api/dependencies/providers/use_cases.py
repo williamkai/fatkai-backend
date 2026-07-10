@@ -7,6 +7,7 @@ from app.features.finance.use_cases import (
     CloseFinanceAccountUseCase,
     GetFinanceDashboardUseCase,
     GetFinanceReportUseCase,
+    PartitionFinanceAccountUseCase,
 )
 from app.features.fitness.use_cases import GetWorkoutDashboardUseCase, GetWorkoutFilterMetadataUseCase
 from app.use_cases import GetAppOptionsUseCase, GetDailyDashboardUseCase, GetEnergyBalanceInsightsUseCase
@@ -49,6 +50,7 @@ __all__ = [
     "GetFinanceDashboardUseCaseDep",
     "GetFinanceReportUseCaseDep",
     "CloseFinanceAccountUseCaseDep",
+    "PartitionFinanceAccountUseCaseDep",
     "AdminPermissionChangeUseCaseDep",
 ]
 
@@ -201,6 +203,23 @@ def get_close_finance_account_use_case(
 
 
 CloseFinanceAccountUseCaseDep = Annotated[CloseFinanceAccountUseCase, Depends(get_close_finance_account_use_case)]
+
+
+def get_partition_finance_account_use_case(
+    session: DBSessionDep,
+    account_service: FinanceAccountServiceDep,
+    transaction_service: FinanceTransactionServiceDep,
+) -> PartitionFinanceAccountUseCase:
+    return PartitionFinanceAccountUseCase(
+        session=session,
+        account_service=account_service,
+        transaction_service=transaction_service,
+    )
+
+
+PartitionFinanceAccountUseCaseDep = Annotated[
+    PartitionFinanceAccountUseCase, Depends(get_partition_finance_account_use_case)
+]
 
 
 def get_admin_permission_change_use_case(

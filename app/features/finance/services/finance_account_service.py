@@ -33,6 +33,15 @@ class FinanceAccountService:
 
     async def create_account(self, user_id: int, obj_in: AccountCreate) -> AccountRead:
         """建立新帳戶，含信用卡設定 1:1 建立；子帳戶餘額須為 0，撥款請另建 transfer。"""
+        account = await self._create_account_uncommitted(user_id, obj_in)
+        await self.session.commit()
+        account = await self.account_repo.get_by_user_and_id(user_id, account.id)
+        if not account:
+            raise NotFoundError(message="找不到該帳戶")
+        return await self._to_read(user_id, account)
+
+    async def _create_account_uncommitted(self, user_id: int, obj_in: AccountCreate) -> FinanceAccount:
+        """建立帳戶（含信用卡設定）；僅 flush，不 commit。供多步驟 Use Case 組合。"""
         if await self.account_repo.name_exists(user_id=user_id, name=obj_in.name):
             raise BusinessError(message=f"已有名稱為「{obj_in.name}」的帳戶")
 
@@ -71,11 +80,7 @@ class FinanceAccountService:
             )
             await self.cc_settings_repo.upsert_by_account_id(account.id, cc_data)
 
-        await self.session.commit()
-        account = await self.account_repo.get_by_user_and_id(user_id, account.id)
-        if not account:
-            raise NotFoundError(message="找不到該帳戶")
-        return await self._to_read(user_id, account)
+        return account
 
     async def list_accounts(self, user_id: int, page: int = 1, per_page: int = 50) -> PageData[AccountRead]:
         """分頁列出使用者的所有帳戶（含信用卡設定）。"""

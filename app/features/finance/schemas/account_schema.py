@@ -106,6 +106,18 @@ class AccountClose(AutoSchema):
     )
 
 
+class AccountPartition(AutoSchema):
+    """[分割請求] 在父帳下原子建立子帳，可選從父帳撥款。"""
+
+    name: str = Field(..., min_length=1, max_length=100, description="子帳名稱", examples=["旅遊基金"])
+    note: str | None = Field(None, max_length=500, description="備註")
+    allocate_amount: ApiDecimal | None = Field(
+        default=None,
+        ge=0,
+        description="選填；> 0 時於同一交易內從父帳 transfer 至新子帳",
+    )
+
+
 class AccountBriefRead(AutoSchema):
     """[子組件] 交易 / 儀表板回傳時的帳戶摘要"""
 

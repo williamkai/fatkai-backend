@@ -2745,3 +2745,163 @@ def test_dashboard_net_worth_given_parent_children_will_use_family_balance() -> 
             assert float(dash.json()["data"]["net_worth"]) == 7000.0
     finally:
         asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_partition_account_given_allocate_will_create_child_and_transfer() -> None:
+    """原子分割：建子帳並撥款後父／子餘額正確。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_partition_ok",
+                email="finance_partition_ok@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_partition_ok", password="password123")
+            hdrs = auth_headers(token)
+
+            parent_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "活儲", "account_type": "bank", "initial_balance": "5000"},
+            )
+            assert parent_resp.status_code == 200
+            parent_id = parent_resp.json()["data"]["id"]
+
+            part_resp = client.post(
+                f"{_BASE}/accounts/{parent_id}/partition",
+                headers=hdrs,
+                json={"name": "旅遊基金", "allocate_amount": "2000"},
+            )
+            assert part_resp.status_code == 200
+            child = part_resp.json()["data"]
+            assert child["parent_id"] == parent_id
+            assert float(child["current_balance"]) == 2000.0
+            assert float(child["initial_balance"]) == 0.0
+
+            parent_get = client.get(f"{_BASE}/accounts/{parent_id}", headers=hdrs)
+            assert parent_get.status_code == 200
+            parent_data = parent_get.json()["data"]
+            assert float(parent_data["current_balance"]) == 3000.0
+            assert float(parent_data["family_balance"]) == 5000.0
+            assert parent_data["is_leaf"] is False
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_partition_account_given_over_allocate_will_reject_without_child() -> None:
+    """原子分割：撥款超過父餘額時失敗，且不留下子帳（同名可再建）。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_partition_over",
+                email="finance_partition_over@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_partition_over", password="password123")
+            hdrs = auth_headers(token)
+
+            parent_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "活儲", "account_type": "bank", "initial_balance": "1000"},
+            )
+            assert parent_resp.status_code == 200
+            parent_id = parent_resp.json()["data"]["id"]
+
+            fail_resp = client.post(
+                f"{_BASE}/accounts/{parent_id}/partition",
+                headers=hdrs,
+                json={"name": "超額子帳", "allocate_amount": "5000"},
+            )
+            assert fail_resp.status_code == 400
+
+            list_resp = client.get(f"{_BASE}/accounts/", headers=hdrs, params={"per_page": 100})
+            assert list_resp.status_code == 200
+            names = [a["name"] for a in list_resp.json()["data"]["items"]]
+            assert "超額子帳" not in names
+
+            retry_resp = client.post(
+                f"{_BASE}/accounts/{parent_id}/partition",
+                headers=hdrs,
+                json={"name": "超額子帳"},
+            )
+            assert retry_resp.status_code == 200
+            assert float(retry_resp.json()["data"]["current_balance"]) == 0.0
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_partition_account_given_no_allocate_will_create_empty_child() -> None:
+    """原子分割：未撥款時只建空子帳。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_partition_empty",
+                email="finance_partition_empty@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_partition_empty", password="password123")
+            hdrs = auth_headers(token)
+
+            parent_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "活儲", "account_type": "bank", "initial_balance": "3000"},
+            )
+            assert parent_resp.status_code == 200
+            parent_id = parent_resp.json()["data"]["id"]
+
+            part_resp = client.post(
+                f"{_BASE}/accounts/{parent_id}/partition",
+                headers=hdrs,
+                json={"name": "空子帳", "note": "僅建立"},
+            )
+            assert part_resp.status_code == 200
+            child = part_resp.json()["data"]
+            assert child["parent_id"] == parent_id
+            assert float(child["current_balance"]) == 0.0
+            assert child["note"] == "僅建立"
+
+            parent_get = client.get(f"{_BASE}/accounts/{parent_id}", headers=hdrs)
+            assert float(parent_get.json()["data"]["current_balance"]) == 3000.0
+    finally:
+        asyncio.run(drop_schema())
