@@ -9,10 +9,11 @@
 from datetime import datetime, time
 from decimal import Decimal
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessError, NotFoundError
-from app.features.finance.models import FinanceTransaction
+from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.features.finance.models import FinanceAccount, FinanceTransaction
 from app.features.finance.repositories import (
     FinanceAccountRepository,
     FinanceCategoryRepository,
@@ -28,7 +29,7 @@ from app.features.finance.schemas.transaction_schema import (
 from app.features.finance.utils.linked_goal_sync import build_linked_goal_sync_update
 from app.features.finance.utils.transaction import expected_category_type_for_transaction
 from app.shared.base_schema import PageData
-from app.shared.constants import FinanceAccountNature, FinanceTransactionType
+from app.shared.constants import FinanceAccountNature, FinanceGoalStatus, FinanceTransactionType
 from app.utils.date_utils import TPE_TZ
 
 
@@ -186,9 +187,13 @@ class FinanceTransactionService:
             await self._delta_balance(user_id, tx.account_id, -amount)
 
         elif tx_type == FinanceTransactionType.TRANSFER.value:
-            await self._delta_balance(user_id, tx.account_id, -amount)
             if tx.transfer_account_id is not None:
-                await self._delta_balance(user_id, tx.transfer_account_id, amount)
+                await self._apply_transfer_balance(
+                    user_id,
+                    from_account_id=tx.account_id,
+                    to_account_id=tx.transfer_account_id,
+                    amount=amount,
+                )
 
         elif tx_type == FinanceTransactionType.ADJUSTMENT_ADD.value:
             await self._delta_balance(user_id, tx.account_id, amount)
@@ -200,11 +205,32 @@ class FinanceTransactionService:
         """以增量方式更新帳戶 current_balance（SELECT FOR UPDATE 防並發競態）。"""
         account = await self.account_repo.get_by_user_and_id_for_update(user_id, account_id)
         if account:
-            effective_delta = delta if account.account_nature == FinanceAccountNature.ASSET.value else -delta
-            new_balance = account.current_balance + effective_delta
-            if account.account_nature == FinanceAccountNature.LIABILITY.value and new_balance < Decimal("0"):
-                raise BusinessError(message="此操作會使負債帳戶欠款低於零，請調整金額")
-            await self.account_repo.update_instance(account, {"current_balance": new_balance})
+            await self._apply_delta_to_locked_account(account, delta)
+
+    async def _apply_transfer_balance(
+        self,
+        user_id: int,
+        *,
+        from_account_id: int,
+        to_account_id: int,
+        amount: Decimal,
+    ) -> None:
+        """轉帳餘額更新：先依 account_id 升序鎖定雙帳戶，再套用方向性 delta。"""
+        locked = await self.account_repo.lock_accounts_for_update_ordered(user_id, [from_account_id, to_account_id])
+        from_account = locked.get(from_account_id)
+        to_account = locked.get(to_account_id)
+        if from_account:
+            await self._apply_delta_to_locked_account(from_account, -amount)
+        if to_account:
+            await self._apply_delta_to_locked_account(to_account, amount)
+
+    async def _apply_delta_to_locked_account(self, account: FinanceAccount, delta: Decimal) -> None:
+        """對已鎖定帳戶套用餘額增量（含負債方向與欠款下限）。"""
+        effective_delta = delta if account.account_nature == FinanceAccountNature.ASSET.value else -delta
+        new_balance = account.current_balance + effective_delta
+        if account.account_nature == FinanceAccountNature.LIABILITY.value and new_balance < Decimal("0"):
+            raise BusinessError(message="此操作會使負債帳戶欠款低於零，請調整金額")
+        await self.account_repo.update_instance(account, {"current_balance": new_balance})
 
     async def _sync_linked_goal_status(self, user_id: int, account_id: int) -> None:
         """交易寫入後，雙向同步連結此帳戶的目標狀態（ACTIVE↔COMPLETED）。"""
@@ -218,7 +244,24 @@ class FinanceTransactionService:
                 target_amount=goal.target_amount,
                 current_status=goal.status,
             )
-            await self.goal_repo.update_instance(goal, sync_data)
+            if (
+                sync_data.get("status") == FinanceGoalStatus.ACTIVE.value
+                and goal.status == FinanceGoalStatus.COMPLETED.value
+                and await self.goal_repo.exists_active_for_linked_account(
+                    user_id,
+                    account_id,
+                    exclude_goal_id=goal.id,
+                )
+            ):
+                raise BusinessError(
+                    message="此帳戶已有其他進行中目標，無法因餘額變動重新啟用已完成目標，請先封存其中一個目標"
+                )
+            try:
+                await self.goal_repo.update_instance(goal, sync_data)
+            except DatabaseError as db_err:
+                if isinstance(db_err.__cause__, IntegrityError):
+                    raise ConflictError(message="此帳戶已有未封存的財務目標，請先封存後再操作") from db_err
+                raise
 
     async def _get_authorized_tx(self, user_id: int, tx_id: int) -> FinanceTransaction:
         """取得交易並驗證所有權（IDOR 防護）。"""

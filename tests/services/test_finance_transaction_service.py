@@ -10,7 +10,7 @@ import pytest
 from app.core.exceptions import BusinessError
 from app.features.finance.repositories import FinanceAccountRepository
 from app.features.finance.services.finance_transaction_service import FinanceTransactionService
-from app.shared.constants import FinanceAccountNature
+from app.shared.constants import FinanceAccountNature, FinanceTransactionType
 
 
 def _account(
@@ -110,3 +110,49 @@ def test_assert_category_matches_transaction_given_mismatch_will_raise() -> None
 def test_assert_category_matches_transaction_given_match_will_pass() -> None:
     """M-03：對應 category_type 不拋錯。"""
     FinanceTransactionService._assert_category_matches_transaction("income", "income")
+
+
+def _transfer_tx(*, from_id: int, to_id: int, amount: Decimal) -> SimpleNamespace:
+    return SimpleNamespace(
+        transaction_type=FinanceTransactionType.TRANSFER.value,
+        account_id=from_id,
+        transfer_account_id=to_id,
+        amount=amount,
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_apply_balance_given_transfer_will_lock_accounts_in_sorted_order() -> None:
+    """M-R3-06：transfer 應依 account_id 升序批次鎖定，避免雙向死鎖。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    bank_from = _account(account_id=20, balance=Decimal("5000"))
+    bank_to = _account(account_id=10, balance=Decimal("10000"))
+    account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={10: bank_to, 20: bank_from})
+    account_repo.update_instance = AsyncMock()
+
+    svc = _svc(account_repo)
+    await svc._apply_balance(1, _transfer_tx(from_id=20, to_id=10, amount=Decimal("500")), multiplier=1)
+
+    account_repo.lock_accounts_for_update_ordered.assert_awaited_once_with(1, [20, 10])
+    account_repo.get_by_user_and_id_for_update.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_apply_balance_given_transfer_will_apply_correct_deltas() -> None:
+    """M-R3-06：transfer 鎖定後 from 減、to 加（資產帳戶）。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    bank_from = _account(account_id=10, balance=Decimal("5000"))
+    bank_to = _account(account_id=20, balance=Decimal("10000"))
+    account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={10: bank_from, 20: bank_to})
+    account_repo.update_instance = AsyncMock()
+
+    svc = _svc(account_repo)
+    await svc._apply_balance(1, _transfer_tx(from_id=10, to_id=20, amount=Decimal("1000")), multiplier=1)
+
+    assert account_repo.update_instance.await_count == 2
+    from_update = account_repo.update_instance.await_args_list[0][0][1]["current_balance"]
+    to_update = account_repo.update_instance.await_args_list[1][0][1]["current_balance"]
+    assert from_update == Decimal("4000")
+    assert to_update == Decimal("11000")

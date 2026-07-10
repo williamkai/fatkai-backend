@@ -7,7 +7,7 @@ from app.core.exceptions import BusinessError
 from app.features.finance.models.finance_account import FinanceAccount
 from app.features.finance.schemas.account_schema import AccountClose
 from app.features.finance.schemas.transaction_schema import TransactionCreate
-from app.features.finance.services import FinanceAccountService, FinanceTransactionService
+from app.features.finance.services import FinanceAccountService, FinanceGoalService, FinanceTransactionService
 from app.shared.constants import FinanceAccountNature, FinanceTransactionType
 
 
@@ -19,10 +19,12 @@ class CloseFinanceAccountUseCase:
         session: AsyncSession,
         account_service: FinanceAccountService,
         transaction_service: FinanceTransactionService,
+        goal_service: FinanceGoalService,
     ) -> None:
         self.session = session
         self.account_service = account_service
         self.transaction_service = transaction_service
+        self.goal_service = goal_service
 
     async def execute(self, user_id: int, account_id: int, obj_in: AccountClose) -> bool:
         account = await self.account_service._assert_account_closeable(user_id, account_id)
@@ -47,7 +49,8 @@ class CloseFinanceAccountUseCase:
                 amount=balance,
             )
 
-        await self.account_service._soft_delete_account_uncommitted(account)
+        await self.goal_service._soft_delete_linked_goals_uncommitted(user_id, account_id)
+        await self.account_service._soft_delete_account_uncommitted(account_id)
         await self.session.commit()
         return True
 

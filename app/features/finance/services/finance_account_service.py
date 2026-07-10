@@ -4,7 +4,7 @@ from decimal import Decimal
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessError, NotFoundError
+from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.finance.models import FinanceAccount
 from app.features.finance.repositories import FinanceAccountRepository, FinanceCreditCardSettingsRepository
 from app.features.finance.schemas.account_schema import (
@@ -57,8 +57,10 @@ class FinanceAccountService:
 
         try:
             account = await self.account_repo.create(data)
-        except IntegrityError as exc:
-            raise BusinessError(message=f"已有名稱為「{obj_in.name}」的帳戶") from exc
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                raise ConflictError(message=self._duplicate_name_message(obj_in.name)) from db_err
+            raise
 
         if obj_in.credit_card_settings:
             cc_data = obj_in.credit_card_settings.model_dump()
@@ -106,7 +108,12 @@ class FinanceAccountService:
             raise BusinessError(message=f"已有名稱為「{update_data['name']}」的帳戶")
 
         if update_data:
-            await self.account_repo.update(account_id, update_data)
+            try:
+                await self.account_repo.update(account_id, update_data)
+            except DatabaseError as db_err:
+                if isinstance(db_err.__cause__, IntegrityError) and "name" in update_data:
+                    raise ConflictError(message=self._duplicate_name_message(update_data["name"])) from db_err
+                raise
 
         if "credit_card_settings" in obj_in.model_fields_set:
             if obj_in.credit_card_settings is None:
@@ -130,7 +137,7 @@ class FinanceAccountService:
     async def delete_account(self, user_id: int, account_id: int) -> bool:
         """封存帳戶（軟刪除；帳戶下有交易時仍可封存，交易保留供歷史查詢）。"""
         account = await self._assert_account_closeable(user_id, account_id)
-        await self._soft_delete_account_uncommitted(account)
+        await self._soft_delete_account_uncommitted(account.id)
         await self.session.commit()
         return True
 
@@ -142,9 +149,9 @@ class FinanceAccountService:
             raise BusinessError(message="此帳戶仍有子帳戶，請先封存子帳戶後再封存父帳戶")
         return account
 
-    async def _soft_delete_account_uncommitted(self, account: FinanceAccount) -> None:
+    async def _soft_delete_account_uncommitted(self, account_id: int) -> None:
         """軟刪除帳戶；僅 flush，不 commit。供多步驟 Use Case 組合。"""
-        await self.account_repo.soft_delete(account.id)
+        await self.account_repo.soft_delete(account_id)
 
     async def get_all_accounts_map(self, user_id: int) -> dict[int, FinanceAccount]:
         """Dashboard 用：取得使用者所有帳戶，以 id 為鍵的 dict。"""
@@ -238,6 +245,10 @@ class FinanceAccountService:
                 "children": [AccountBriefRead.model_validate(c) for c in children],
             }
         )
+
+    @staticmethod
+    def _duplicate_name_message(name: str) -> str:
+        return f"已有名稱為「{name}」的帳戶"
 
     @staticmethod
     def _resolve_account_nature(account_type: str) -> str:

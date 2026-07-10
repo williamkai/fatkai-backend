@@ -66,8 +66,12 @@ class FileService:
             "resource_type": resource_type,
             "resource_id": UNBOUND_RESOURCE_ID,
         }
-        file_obj = await self.file_resource_repo.create(file_data)
-        await self.session.commit()
+        try:
+            file_obj = await self.file_resource_repo.create(file_data)
+            await self.session.commit()
+        except Exception:
+            await self.delete_from_disk([file_url])
+            raise
         return FileUploadResponse.model_validate(file_obj)
 
     async def bind_resources(self, user_id: int, urls: list[str], resource_type: str, resource_id: int) -> None:

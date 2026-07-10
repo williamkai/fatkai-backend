@@ -1,10 +1,10 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.shared.base_schema import AutoSchema
-from app.shared.constants import ModuleAccessStatus, ModuleCode
+from app.shared.constants import ModuleAccessStatus, ModuleCode, RoleName
 from app.shared.types import PublicUserUuid
 
 
@@ -28,6 +28,14 @@ class UserUpdateAdmin(AutoSchema):
 
     is_active: bool | None = Field(None, description="帳號啟用狀態", examples=[True])
     role_id: int | None = Field(None, description="變更角色 ID", examples=[2])
+
+    @model_validator(mode="after")
+    def reject_explicit_null_fields(self) -> UserUpdateAdmin:
+        if "is_active" in self.model_fields_set and self.is_active is None:
+            raise ValueError("is_active 不可設為 null")
+        if "role_id" in self.model_fields_set and self.role_id is None:
+            raise ValueError("role_id 不可設為 null")
+        return self
 
 
 class UserProfileSimple(AutoSchema):
@@ -133,11 +141,11 @@ class UserModuleAccessRead(AutoSchema):
 
 
 class UserRoleCreate(AutoSchema):
-    """[建立] 新增角色"""
+    """[建立] 新增角色（v1 僅允許 admin／user）"""
 
-    name: str = Field(..., min_length=3, max_length=50, description="角色代碼 (如: editor)", examples=["editor"])
-    display_name: str = Field(..., max_length=50, description="顯示名稱 (如: 編輯者)", examples=["編輯者"])
-    permissions: list[str] = Field(default=[], description="權限列表", examples=[["manage_posts"]])
+    name: RoleName = Field(..., description="角色代碼（v1 僅 admin 或 user）", examples=[RoleName.USER])
+    display_name: str = Field(..., max_length=50, description="顯示名稱", examples=["一般會員"])
+    permissions: list[str] = Field(default=[], description="權限列表（v1 runtime 未用於授權）")
     is_default: bool = Field(False, description="是否為新註冊用戶的預設角色")
 
 
@@ -147,6 +155,14 @@ class UserRoleUpdate(AutoSchema):
     display_name: str | None = Field(None, max_length=50)
     permissions: list[str] | None = Field(None, description="權限列表 (全量覆蓋)")
     is_default: bool | None = Field(None)
+
+    @model_validator(mode="after")
+    def reject_explicit_null_fields(self) -> UserRoleUpdate:
+        if "display_name" in self.model_fields_set and self.display_name is None:
+            raise ValueError("display_name 不可設為 null")
+        if "is_default" in self.model_fields_set and self.is_default is None:
+            raise ValueError("is_default 不可設為 null")
+        return self
 
 
 class UserRoleRead(AutoSchema):

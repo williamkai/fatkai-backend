@@ -91,6 +91,10 @@ CREATE_BATCH_DESC = """
 ## 功能說明
 一次新增多筆紀錄 (例如：整餐一起送出)。
 邏輯與單筆新增相同，若其中任何一筆食物 ID 不存在，整批操作會失敗 (404)。
+
+## 限制
+- `items` 最少 1 筆、最多 100 筆（與 list API `per_page` max 對齊）。
+- 本端點另有獨立 rate limit（預設 30 次／60 秒／IP）。
 """
 CREATE_BATCH_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], CREATE_RESPONSES)
 

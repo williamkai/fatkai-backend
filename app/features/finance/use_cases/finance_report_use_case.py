@@ -144,7 +144,11 @@ class GetFinanceReportUseCase:
 
 
 def _month_range(year: int, month: int) -> tuple[datetime, datetime]:
-    """回傳指定月份的起始與結束 datetime（台北時區，與交易顯示及預算摘要一致）。"""
+    """回傳指定月份的半開區間 [start, end)（台北時區）。
+
+    start 為當月 1 日 00:00（inclusive）；end 為下月 1 日 00:00（exclusive）。
+    Repo 聚合查詢以 transaction_at >= start 且 < end 篩選。
+    """
     start = datetime(year, month, 1, tzinfo=TPE_TZ)
     end = datetime(year + 1, 1, 1, tzinfo=TPE_TZ) if month == 12 else datetime(year, month + 1, 1, tzinfo=TPE_TZ)
     return start, end

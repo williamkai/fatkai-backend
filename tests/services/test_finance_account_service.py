@@ -7,10 +7,11 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import BusinessError, NotFoundError
+from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.finance.repositories import FinanceAccountRepository, FinanceCreditCardSettingsRepository
-from app.features.finance.schemas.account_schema import AccountCreate, CreditCardSettingsCreate
+from app.features.finance.schemas.account_schema import AccountCreate, AccountUpdate, CreditCardSettingsCreate
 from app.features.finance.services.finance_account_service import FinanceAccountService
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
 
@@ -47,6 +48,10 @@ def _svc(
     if cc_settings_repo is None:
         cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
     return FinanceAccountService(mock_db, account_repo, cc_settings_repo)
+
+
+def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
+    raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
 
 
 @pytest.mark.unit
@@ -126,3 +131,37 @@ async def test_create_account_given_self_default_payment_account_will_raise_busi
         await svc.create_account(user_id=1, obj_in=obj_in)
 
     cc_settings_repo.upsert_by_account_id.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_account_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """create_account：併發 INSERT UNIQUE 衝突時拋 ConflictError（M-R3-04）。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.name_exists = AsyncMock(return_value=False)
+    account_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, account_repo)
+
+    with pytest.raises(ConflictError, match="已有名稱為"):
+        await svc.create_account(
+            user_id=1,
+            obj_in=AccountCreate(
+                name="重複帳戶",
+                account_type=FinanceAccountType.CASH.value,
+                initial_balance=Decimal("0"),
+            ),
+        )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_account_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """update_account：併發改名 UNIQUE 衝突時拋 ConflictError（M-R3-04）。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.get_by_user_and_id = AsyncMock(return_value=_account_ns(id=10, name="A"))
+    account_repo.name_exists = AsyncMock(return_value=False)
+    account_repo.update = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, account_repo)
+
+    with pytest.raises(ConflictError, match="已有名稱為"):
+        await svc.update_account(user_id=1, account_id=10, obj_in=AccountUpdate(name="B"))

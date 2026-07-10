@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from pydantic import ValidationError
 
 from app.core.exceptions import BusinessError, ConflictError, NotFoundError
 from app.features.auth.services.permission_epoch_service import PermissionEpochService
@@ -159,8 +160,10 @@ async def test_update_user_status_given_existing_user_will_commit_and_return(moc
     updated = _fake_user_read_admin(email="new@example.com")
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.update = AsyncMock(return_value=updated)
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_by_id = AsyncMock(return_value=SimpleNamespace(id=3, name=RoleName.USER))
 
-    svc = _admin_service(mock_db, user_repo=user_repo)
+    svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo)
     out = await svc.update_user_status(1, UserUpdateAdmin(is_active=True, role_id=3))
 
     mock_db.commit.assert_awaited_once()
@@ -177,7 +180,7 @@ async def test_update_user_status_given_missing_user_will_raise_not_found(mock_d
     svc = _admin_service(mock_db, user_repo=user_repo)
 
     with pytest.raises(NotFoundError, match="使用者不存在"):
-        await svc.update_user_status(1, UserUpdateAdmin(is_active=False, role_id=None))
+        await svc.update_user_status(1, UserUpdateAdmin(is_active=False))
 
 
 @pytest.mark.unit
@@ -528,26 +531,33 @@ async def test_create_role_given_duplicate_name_will_raise_conflict(mock_db: Asy
     role_repo.get_by_name = AsyncMock(return_value=object())
 
     svc = _admin_service(mock_db, role_repo=role_repo)
-    body = UserRoleCreate(name="editor", display_name="編輯", permissions=[], is_default=False)
+    body = UserRoleCreate(name=RoleName.USER, display_name="編輯", permissions=[], is_default=False)
     with pytest.raises(ConflictError, match="已存在"):
         await svc.create_role(body)
 
 
 @pytest.mark.unit
+def test_user_role_create_given_custom_name_will_raise_validation_error() -> None:
+    """UserRoleCreate：自訂角色代碼應於 schema 層 422。"""
+    with pytest.raises(ValidationError):
+        UserRoleCreate(name="editor", display_name="編輯", permissions=[], is_default=False)  # type: ignore[arg-type]
+
+
+@pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_role_given_new_name_will_create_commit(mock_db: AsyncMock) -> None:
-    """create_role：名稱可用時應建立角色、commit 並回傳 UserRoleRead。"""
-    created = _fake_user_role(name="writer", display_name="作者")
+    """create_role：合法 RoleName 且名稱可用時應建立角色、commit 並回傳 UserRoleRead。"""
+    created = _fake_user_role(name=RoleName.USER, display_name="一般會員")
     role_repo = AsyncMock(spec=UserRoleRepository)
     role_repo.get_by_name = AsyncMock(return_value=None)
     role_repo.create = AsyncMock(return_value=created)
 
     svc = _admin_service(mock_db, role_repo=role_repo)
-    body = UserRoleCreate(name="writer", display_name="作者", permissions=["x"], is_default=False)
+    body = UserRoleCreate(name=RoleName.USER, display_name="一般會員", permissions=[], is_default=False)
     out = await svc.create_role(body)
 
     mock_db.commit.assert_awaited_once()
-    assert out.name == "writer"
+    assert out.name == RoleName.USER
 
 
 @pytest.mark.unit
@@ -559,7 +569,7 @@ async def test_update_role_given_missing_role_will_raise_not_found(mock_db: Asyn
 
     svc = _admin_service(mock_db, role_repo=role_repo)
     with pytest.raises(NotFoundError, match="角色不存在"):
-        await svc.update_role(1, UserRoleUpdate(display_name=None, permissions=None, is_default=None))
+        await svc.update_role(1, UserRoleUpdate.model_validate({}))
 
 
 @pytest.mark.unit
@@ -577,7 +587,7 @@ async def test_update_role_given_admin_role_and_permissions_without_all_will_rai
     with pytest.raises(BusinessError, match="超級管理員"):
         await svc.update_role(
             1,
-            UserRoleUpdate(permissions=["read"], display_name=None, is_default=None),
+            UserRoleUpdate(permissions=["read"]),
         )
 
 
@@ -594,7 +604,7 @@ async def test_update_role_given_non_admin_will_update_commit(mock_db: AsyncMock
     svc = _admin_service(mock_db, role_repo=role_repo)
     out = await svc.update_role(
         5,
-        UserRoleUpdate(display_name="新顯示", permissions=None, is_default=None),
+        UserRoleUpdate(display_name="新顯示"),
     )
 
     mock_db.commit.assert_awaited_once()
@@ -623,21 +633,21 @@ async def test_delete_role_given_admin_role_will_raise_business_error(mock_db: A
 
     svc = _admin_service(mock_db, role_repo=role_repo)
 
-    with pytest.raises(BusinessError, match="無法刪除系統預設管理員"):
+    with pytest.raises(BusinessError, match="無法刪除系統內建角色"):
         await svc.delete_role(1)
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_delete_role_given_default_member_role_will_raise_business_error(mock_db: AsyncMock) -> None:
-    """delete_role：預設會員角色（is_default=True）不可刪除，應拋 BusinessError。"""
+    """delete_role：系統 user 角色不可刪除，應拋 BusinessError。"""
     member = SimpleNamespace(id=2, name=RoleName.USER, is_default=True)
     role_repo = AsyncMock(spec=UserRoleRepository)
     role_repo.get_by_id = AsyncMock(return_value=member)
 
     svc = _admin_service(mock_db, role_repo=role_repo)
 
-    with pytest.raises(BusinessError, match="無法刪除系統預設會員角色"):
+    with pytest.raises(BusinessError, match="無法刪除系統內建角色"):
         await svc.delete_role(2)
 
 
@@ -656,6 +666,112 @@ async def test_delete_role_given_deletable_will_delete_commit(mock_db: AsyncMock
     assert ok is True
     mock_db.commit.assert_awaited_once()
     role_repo.delete.assert_awaited_once_with(3)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_user_status_given_custom_role_id_will_raise_business_error(mock_db: AsyncMock) -> None:
+    """update_user_status：指派非 admin/user 角色時應拋 BusinessError。"""
+    editor_role = SimpleNamespace(id=9, name="editor")
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_by_id = AsyncMock(return_value=editor_role)
+    user_repo = AsyncMock(spec=UserRepository)
+
+    svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo)
+    with pytest.raises(BusinessError, match="v1 僅支援 admin／user 角色"):
+        await svc.update_user_status(1, UserUpdateAdmin(role_id=9))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_user_status_given_user_role_id_will_succeed(mock_db: AsyncMock) -> None:
+    """update_user_status：指派 user 角色時應成功。"""
+    user_role = SimpleNamespace(id=2, name=RoleName.USER)
+    user = _fake_user_read_admin(role_id=2)
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_by_id = AsyncMock(return_value=user_role)
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.update = AsyncMock(return_value=user)
+    user_repo.increment_permission_epoch = AsyncMock(return_value=1)
+    epoch_svc = AsyncMock(spec=PermissionEpochService)
+    epoch_svc.set_redis_epoch = AsyncMock(return_value=None)
+
+    svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo, permission_epoch_service=epoch_svc)
+    out = await svc.update_user_status(1, UserUpdateAdmin(role_id=2))
+
+    assert out.role_id == 2
+    user_repo.update.assert_awaited_once()
+
+
+@pytest.mark.unit
+def test_user_update_admin_given_explicit_null_is_active_will_raise_validation_error() -> None:
+    """UserUpdateAdmin：explicit null is_active 應於 schema 層 422。"""
+    with pytest.raises(ValidationError):
+        UserUpdateAdmin(is_active=None)
+
+
+@pytest.mark.unit
+def test_user_update_admin_given_explicit_null_role_id_will_raise_validation_error() -> None:
+    """UserUpdateAdmin：explicit null role_id 應於 schema 層 422。"""
+    with pytest.raises(ValidationError):
+        UserUpdateAdmin(role_id=None)
+
+
+@pytest.mark.unit
+def test_user_role_update_given_explicit_null_is_default_will_raise_validation_error() -> None:
+    """UserRoleUpdate：explicit null is_default 應於 schema 層 422。"""
+    with pytest.raises(ValidationError):
+        UserRoleUpdate(is_default=None, display_name=None, permissions=None)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_role_given_admin_set_default_will_raise_business_error(mock_db: AsyncMock) -> None:
+    """update_role：admin 不可設為註冊預設角色。"""
+    admin_role = SimpleNamespace(id=1, name=RoleName.ADMIN, permissions=["all"])
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_by_id = AsyncMock(return_value=admin_role)
+
+    svc = _admin_service(mock_db, role_repo=role_repo)
+    with pytest.raises(BusinessError, match="admin 不可設為公開註冊預設角色"):
+        await svc.update_role(1, UserRoleUpdate(is_default=True))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_role_given_user_set_default_will_clear_flags_and_commit(mock_db: AsyncMock) -> None:
+    """update_role：user 設為 default 時應先清除其他 default 再 commit。"""
+    user_role = SimpleNamespace(id=2, name=RoleName.USER, permissions=[])
+    updated = _fake_user_role(name=RoleName.USER, is_default=True)
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_by_id = AsyncMock(return_value=user_role)
+    role_repo.clear_default_flags = AsyncMock(return_value=None)
+    role_repo.update = AsyncMock(return_value=updated)
+
+    svc = _admin_service(mock_db, role_repo=role_repo)
+    out = await svc.update_role(2, UserRoleUpdate(is_default=True))
+
+    role_repo.clear_default_flags.assert_awaited_once()
+    mock_db.commit.assert_awaited_once()
+    assert out.is_default is True
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_role_given_is_default_true_will_clear_flags_before_create(mock_db: AsyncMock) -> None:
+    """create_role：is_default=True 時應先 clear_default_flags。"""
+    created = _fake_user_role(name=RoleName.USER, is_default=True)
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_by_name = AsyncMock(return_value=None)
+    role_repo.clear_default_flags = AsyncMock(return_value=None)
+    role_repo.create = AsyncMock(return_value=created)
+
+    svc = _admin_service(mock_db, role_repo=role_repo)
+    body = UserRoleCreate(name=RoleName.USER, display_name="一般會員", permissions=[], is_default=True)
+    await svc.create_role(body)
+
+    role_repo.clear_default_flags.assert_awaited_once()
+    mock_db.commit.assert_awaited_once()
 
 
 # =====================================================================
@@ -677,7 +793,7 @@ async def test_update_user_status_with_is_active_change_will_bump_permission_epo
     epoch_svc.set_redis_epoch = AsyncMock(return_value=None)
 
     svc = _admin_service(mock_db, user_repo=user_repo, permission_epoch_service=epoch_svc)
-    await svc.update_user_status(1, UserUpdateAdmin(is_active=False, role_id=None))
+    await svc.update_user_status(1, UserUpdateAdmin(is_active=False))
 
     user_repo.increment_permission_epoch.assert_awaited_once_with(1)
     epoch_svc.set_redis_epoch.assert_awaited_once_with(1, 1)

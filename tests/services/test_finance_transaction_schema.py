@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
-from app.features.finance.schemas.transaction_schema import TransactionCreate
+from app.features.finance.schemas.transaction_schema import TransactionCreate, TransactionUpdate
 
 
 def _base_payload(**overrides: object) -> dict[str, object]:
@@ -73,3 +73,17 @@ def test_transaction_create_given_transfer_will_clear_category_id() -> None:
     )
     assert parsed.category_id is None
     assert parsed.transfer_account_id == 2
+
+
+@pytest.mark.unit
+def test_transaction_update_given_explicit_null_category_will_raise() -> None:
+    """M-R3-03：PATCH explicit null category_id 回 422。"""
+    with pytest.raises(ValidationError):
+        TransactionUpdate.model_validate({"category_id": None})
+
+
+@pytest.mark.unit
+def test_transaction_update_given_omit_category_will_pass() -> None:
+    """省略 category_id 不應觸發驗證錯誤。"""
+    parsed = TransactionUpdate.model_validate({"amount": "200.00"})
+    assert "category_id" not in parsed.model_fields_set

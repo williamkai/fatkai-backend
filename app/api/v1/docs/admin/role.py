@@ -10,24 +10,25 @@ from app.core.exceptions.types import BusinessError, ConflictError, NotFoundErro
 ROLE_LIST_SUMMARY = "[Admin] 取得角色列表"
 ROLE_LIST_DESC = """
 ## 功能說明
-取得系統內所有定義的角色 (User Roles) 及其對應的權限列表。
+取得系統內建角色列表（v1 僅 `admin` 與 `user`）。細粒度功能存取由 Module 審核管理，非 Role permissions。
 """
 ROLE_LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES)
 
 ROLE_CREATE_SUMMARY = "[Admin] 建立新角色"
 ROLE_CREATE_DESC = """
 ## 功能說明
-定義一個新的使用者角色，並賦予特定的權限。
+建立系統角色（v1 僅允許內建代碼）。
 
 ## 限制
-- **name**: 角色代碼必須唯一 (e.g., `editor`)。
-- **permissions**: 必須是系統認可的權限字串列表。
+- **name**：僅允許 `admin` 或 `user`（bootstrap 通常已存在，多為衝突 409）。
+- **permissions**：DB 欄位保留，v1 runtime 未用於 API 授權；一般使用者靠 Module，`admin` 繞過 Module guard。
+- 不可建立自訂代碼（如 `editor`）→ 422。
 """
 ROLE_CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
-    | doc_from_exc(ConflictError, description="角色已存在", examples={"代碼重複": "角色代碼 editor 已存在"}),
+    | doc_from_exc(ConflictError, description="角色已存在", examples={"代碼重複": "角色代碼 user 已存在"}),
 )
 
 ROLE_UPDATE_SUMMARY = "[Admin] 修改角色與權限"
@@ -38,6 +39,9 @@ ROLE_UPDATE_DESC = """
 ## 注意事項
 - 修改權限時為**全量覆蓋** (Full Replace)。
 - 系統會保護 `admin` 角色，防止移除關鍵管理權限。
+- **is_default**：全庫最多一筆 `true`（user 為註冊預設）；設為 `true` 時會清除其他角色的 default；
+**admin 不可設為 default**。
+- explicit `null` 欄位（如 `is_default: null`）→ 422。
 """
 ROLE_UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
@@ -52,11 +56,8 @@ ROLE_DELETE_DESC = """
 ## 功能說明
 刪除指定角色。
 
-## ⚠️ 限制與保護
-以下情況**無法刪除**：
-1. 系統預設管理員 (`admin`)。
-2. 目前被設定為「新註冊預設」的角色 (`is_default=True`)。
-3. (選用) 尚有使用者隸屬於該角色時。
+## 限制與保護
+v1 系統內建角色（`admin`、`user`）**不可刪除**。歷史自訂角色若仍存在於 DB，且無使用者綁定時可刪除。
 """
 ROLE_DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
@@ -65,6 +66,6 @@ ROLE_DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | doc_from_exc(
         BusinessError,
         description="拒絕刪除",
-        examples={"系統保護": "無法刪除系統預設管理員角色", "預設角色": "無法刪除系統預設會員角色"},
+        examples={"系統保護": "無法刪除系統內建角色"},
     ),
 )

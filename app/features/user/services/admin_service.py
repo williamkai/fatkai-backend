@@ -1,6 +1,7 @@
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessError, ConflictError, NotFoundError
+from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.auth.services.permission_epoch_service import PermissionEpochService
 from app.features.user.repositories import (
     SystemModuleRepository,
@@ -64,6 +65,15 @@ class AdminService:
 
     async def update_user_status(self, user_id: int, obj_in: UserUpdateAdmin) -> UserReadAdmin:
         update_data = obj_in.model_dump(exclude_unset=True)
+
+        role_id = update_data.get("role_id")
+        if role_id is not None:
+            role = await self.role_repo.get_by_id(role_id)
+            if not role:
+                raise NotFoundError(message="角色不存在")
+            if role.name not in (RoleName.ADMIN, RoleName.USER):
+                raise BusinessError(message="v1 僅支援 admin／user 角色")
+
         user = await self.user_repo.update(user_id, update_data)
 
         if not user:
@@ -203,10 +213,19 @@ class AdminService:
         return [UserRoleRead.model_validate(role) for role in all_user_role]
 
     async def create_role(self, obj_in: UserRoleCreate) -> UserRoleRead:
+        """v1 僅允許 bootstrap 內建的 admin／user；schema 已限制 RoleName enum。"""
         if await self.role_repo.get_by_name(obj_in.name):
             raise ConflictError(message=f"角色代碼 {obj_in.name} 已存在")
-        user_role = await self.role_repo.create(obj_in.model_dump())
-        await self.session.commit()
+        if obj_in.is_default:
+            self._reject_admin_as_default(obj_in.name)
+            await self.role_repo.clear_default_flags()
+        try:
+            user_role = await self.role_repo.create(obj_in.model_dump())
+            await self.session.commit()
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                raise ConflictError(message="預設角色設定衝突，請重試") from db_err
+            raise
         return UserRoleRead.model_validate(user_role)
 
     async def update_role(self, role_id: int, obj_in: UserRoleUpdate) -> UserRoleRead:
@@ -216,8 +235,19 @@ class AdminService:
 
         if role.name == RoleName.ADMIN and obj_in.permissions is not None and Permission.ALL not in obj_in.permissions:
             raise BusinessError(message="無法移除超級管理員的權限")
-        user_role = await self.role_repo.update(role_id, obj_in.model_dump(exclude_unset=True))
-        await self.session.commit()
+
+        update_data = obj_in.model_dump(exclude_unset=True)
+        if update_data.get("is_default") is True:
+            self._reject_admin_as_default(role.name)
+            await self.role_repo.clear_default_flags()
+
+        try:
+            user_role = await self.role_repo.update(role_id, update_data)
+            await self.session.commit()
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                raise ConflictError(message="預設角色設定衝突，請重試") from db_err
+            raise
         return UserRoleRead.model_validate(user_role)
 
     async def delete_role(self, role_id: int) -> bool:
@@ -225,11 +255,14 @@ class AdminService:
         if not role:
             raise NotFoundError(message="角色不存在")
 
-        if role.name == RoleName.ADMIN:
-            raise BusinessError(message="無法刪除系統預設管理員角色")
-        if role.is_default:
-            raise BusinessError(message="無法刪除系統預設會員角色 (請先指定其他角色為 Default)")
+        if role.name in (RoleName.ADMIN, RoleName.USER):
+            raise BusinessError(message="無法刪除系統內建角色")
 
         await self.role_repo.delete(role_id)
         await self.session.commit()
         return True
+
+    @staticmethod
+    def _reject_admin_as_default(role_name: str | RoleName) -> None:
+        if role_name == RoleName.ADMIN:
+            raise BusinessError(message="admin 不可設為公開註冊預設角色")

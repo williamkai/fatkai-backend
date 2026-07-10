@@ -13,7 +13,16 @@ FastAPI 依賴注入統一入口。
 
 from .guards.auth import CurrentSuperUser, CurrentUser, OAuth2DualBearer, TokenDep, get_current_superuser
 from .guards.permissions import require_module
-from .guards.rate_limit import LoginRateLimitDep, RegisterRateLimitDep, ResendVerificationRateLimitDep
+from .guards.rate_limit import (
+    DietLogBatchRateLimitDep,
+    GoogleOAuthAndroidRateLimitDep,
+    GoogleOAuthCallbackRateLimitDep,
+    GoogleOAuthLoginRateLimitDep,
+    LoginRateLimitDep,
+    RegisterRateLimitDep,
+    ResendVerificationRateLimitDep,
+    WorkoutWriteRateLimitDep,
+)
 from .providers.core import DBSessionDep, RedisDep
 from .providers.services import (
     AdminServiceDep,
@@ -63,6 +72,11 @@ __all__ = [
     "LoginRateLimitDep",
     "RegisterRateLimitDep",
     "ResendVerificationRateLimitDep",
+    "GoogleOAuthLoginRateLimitDep",
+    "GoogleOAuthCallbackRateLimitDep",
+    "GoogleOAuthAndroidRateLimitDep",
+    "DietLogBatchRateLimitDep",
+    "WorkoutWriteRateLimitDep",
     # Permissions
     "require_module",
     # Services

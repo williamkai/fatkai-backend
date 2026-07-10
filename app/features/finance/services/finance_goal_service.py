@@ -26,7 +26,7 @@ class FinanceGoalService:
     async def create_goal(self, user_id: int, obj_in: GoalCreate) -> GoalRead:
         """建立財務目標（必須綁定葉子帳戶）。"""
         linked_account = await self._assert_account_bindable_for_goal(user_id, obj_in.linked_account_id)
-        await self._assert_no_active_goal_on_account(user_id, obj_in.linked_account_id)
+        await self._assert_no_non_archived_goal_on_account(user_id, obj_in.linked_account_id)
         data = obj_in.model_dump()
         data["user_id"] = user_id
         data.update(
@@ -41,7 +41,7 @@ class FinanceGoalService:
             await self.session.commit()
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
-                raise ConflictError(message="此帳戶已有進行中的財務目標") from db_err
+                raise ConflictError(message="此帳戶已有未封存的財務目標，請先封存後再操作") from db_err
             raise
         created = await self.goal_repo.get_by_user_and_id(user_id, goal.id)
         if not created:
@@ -74,7 +74,7 @@ class FinanceGoalService:
         if "linked_account_id" in update_data:
             await self._assert_account_bindable_for_goal(user_id, update_data["linked_account_id"])
             if update_data["linked_account_id"] != goal.linked_account_id:
-                await self._assert_no_active_goal_on_account(
+                await self._assert_no_non_archived_goal_on_account(
                     user_id,
                     update_data["linked_account_id"],
                     exclude_goal_id=goal.id,
@@ -84,7 +84,7 @@ class FinanceGoalService:
                 await self.goal_repo.update(goal.id, update_data)
             except DatabaseError as db_err:
                 if isinstance(db_err.__cause__, IntegrityError):
-                    raise ConflictError(message="此帳戶已有進行中的財務目標") from db_err
+                    raise ConflictError(message="此帳戶已有未封存的財務目標，請先封存後再操作") from db_err
                 raise
         updated = await self.goal_repo.get_by_user_and_id(user_id, goal_id)
         if updated is None:
@@ -100,6 +100,12 @@ class FinanceGoalService:
         await self.goal_repo.soft_delete(goal.id)
         await self.session.commit()
         return True
+
+    async def _soft_delete_linked_goals_uncommitted(self, user_id: int, account_id: int) -> None:
+        """連動軟刪綁定帳戶的未封存目標；僅 flush，不 commit。供封存帳戶 use case 組合。"""
+        goals = await self.goal_repo.list_active_or_completed_linked_to_account(user_id, account_id)
+        for goal in goals:
+            await self.goal_repo.soft_delete(goal.id)
 
     async def list_active_goals(self, user_id: int) -> list[GoalRead]:
         """Dashboard 用：取得所有進行中目標（無分頁限制，避免截斷）。"""
@@ -125,17 +131,17 @@ class FinanceGoalService:
             raise BusinessError(message="有子帳的父帳容器不可綁定目標，請選擇葉子帳戶")
         return account
 
-    async def _assert_no_active_goal_on_account(
+    async def _assert_no_non_archived_goal_on_account(
         self,
         user_id: int,
         linked_account_id: int,
         *,
         exclude_goal_id: int | None = None,
     ) -> None:
-        if await self.goal_repo.exists_active_for_linked_account(
+        if await self.goal_repo.exists_non_archived_for_linked_account(
             user_id, linked_account_id, exclude_goal_id=exclude_goal_id
         ):
-            raise ConflictError(message="此帳戶已有進行中的財務目標")
+            raise ConflictError(message="此帳戶已有未封存的財務目標，請先封存後再操作")
 
     async def _to_read(self, goal: FinanceGoal) -> GoalRead:
         """將 ORM 轉為 GoalRead，以綁定帳戶餘額覆蓋 current_amount 與 status。"""

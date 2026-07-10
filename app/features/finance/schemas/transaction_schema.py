@@ -95,7 +95,13 @@ class TransactionUpdate(AutoSchema):
     merchant: str | None = Field(None, max_length=300, description="商家或交易對象")
     description: str | None = Field(None, max_length=1000, description="交易描述")
     note: str | None = Field(None, description="備註")
-    category_id: int | None = Field(None, description="收支分類 ID")
+    category_id: int | None = Field(None, description="收支分類 ID（不可設為 null 解除綁定；省略則不變更）")
+
+    @model_validator(mode="after")
+    def reject_explicit_null_category(self) -> TransactionUpdate:
+        if "category_id" in self.model_fields_set and self.category_id is None:
+            raise ValueError("category_id 不可設為 null")
+        return self
 
 
 class TransactionListParams(AutoSchema):

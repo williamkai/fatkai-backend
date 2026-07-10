@@ -12,7 +12,7 @@ from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
+from app.core.exceptions import AccessDeniedError, BusinessError, DatabaseError, NotFoundError
 from app.features.file.repositories import FileResourceRepository
 from app.features.file.schemas.file_schema import FileAdminSearchParams
 from app.features.file.services import FileService
@@ -192,6 +192,73 @@ async def test_upload_file_given_ok_will_write_create_commit(
     mock_db.commit.assert_awaited_once()
     assert result.id == 42
     assert result.filename == "orig.jpg"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_upload_file_given_create_fails_will_unlink_disk_and_reraise(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """upload_file：create 失敗時刪除已寫入磁碟的檔案並向上拋出例外。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
+    monkeypatch.setattr("app.features.file.services.file_service.uuid.uuid4", lambda: fixed_uuid)
+
+    mock_db.commit = AsyncMock()
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.create = AsyncMock(side_effect=DatabaseError())
+    svc = FileService(mock_db, file_repo)
+
+    up = AsyncMock(spec=UploadFile)
+    up.content_type = "image/jpeg"
+    up.filename = "orig.jpg"
+    up.read = AsyncMock(return_value=_MIN_JPEG_BYTES)
+
+    stored = tmp_path / f"{fixed_uuid.hex}.jpg"
+
+    with pytest.raises(DatabaseError):
+        await svc.upload_file(7, up, ResourceType.NOTE)
+
+    assert not stored.exists()
+    mock_db.commit.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_upload_file_given_commit_fails_will_unlink_disk_and_reraise(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """upload_file：commit 失敗時刪除已寫入磁碟的檔案並向上拋出例外。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
+    monkeypatch.setattr("app.features.file.services.file_service.uuid.uuid4", lambda: fixed_uuid)
+
+    mock_db.commit = AsyncMock(side_effect=RuntimeError("commit failed"))
+    created = SimpleNamespace(
+        id=42,
+        url=f"{settings.API_V1_STR}/files/public/{fixed_uuid.hex}.jpg",
+        filename="orig.jpg",
+    )
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.create = AsyncMock(return_value=created)
+    svc = FileService(mock_db, file_repo)
+
+    up = AsyncMock(spec=UploadFile)
+    up.content_type = "image/jpeg"
+    up.filename = "orig.jpg"
+    up.read = AsyncMock(return_value=_MIN_JPEG_BYTES)
+
+    stored = tmp_path / f"{fixed_uuid.hex}.jpg"
+
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await svc.upload_file(7, up, ResourceType.NOTE)
+
+    assert not stored.exists()
+    mock_db.commit.assert_awaited_once()
 
 
 @pytest.mark.unit

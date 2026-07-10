@@ -186,11 +186,13 @@ def get_close_finance_account_use_case(
     session: DBSessionDep,
     account_service: FinanceAccountServiceDep,
     transaction_service: FinanceTransactionServiceDep,
+    goal_service: FinanceGoalServiceDep,
 ) -> CloseFinanceAccountUseCase:
     return CloseFinanceAccountUseCase(
         session=session,
         account_service=account_service,
         transaction_service=transaction_service,
+        goal_service=goal_service,
     )
 
 

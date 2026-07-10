@@ -145,6 +145,10 @@ _MEAL_TYPE_LABELS: dict[MealType, str] = {
     MealType.SNACK: "點心",
 }
 
+# Aggregate 寫入陣列上限（對齊 list API per_page max=100；M-R3-12）
+DIET_LOG_BATCH_MAX_ITEMS = 100
+WORKOUT_SETS_MAX_PER_SESSION = 100
+
 
 # ──────────────────────────────────────────────
 #  身體數據
