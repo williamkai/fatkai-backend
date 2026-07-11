@@ -157,6 +157,8 @@ class AuthService:
         統一的 token 簽發邏輯，login 跟 refresh_token 都用這個
         """
         user_info = UserInfo(
+            id=user.id,
+            user_uuid=str(user.user_uuid),
             username=user.username,
             nickname=user.nickname,
             gender=user.gender,

@@ -145,6 +145,7 @@ async def test_login_given_valid_credentials_will_return_token_pair(
     assert result.refresh_token
     assert result.token_type == "bearer"
     assert result.user.username == "fatkai"
+    assert result.user.id == 1
 
 
 @pytest.mark.unit

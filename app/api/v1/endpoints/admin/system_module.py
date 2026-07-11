@@ -5,7 +5,6 @@ from app.api.v1.docs.admin import system_module as admin_doc
 from app.features.user.schemas.admin_schema import (
     ModuleAccessInput,
     ModuleAccessSearchParams,
-    SystemModuleCreate,
     SystemModuleRead,
     SystemModuleUpdate,
     UserModuleAccessRead,
@@ -25,18 +24,6 @@ router = APIRouter()
 async def get_modules(service: AdminServiceDep) -> ResponseSchema[list[SystemModuleRead]]:
     modules = await service.get_all_modules()
     return ResponseSchema[list[SystemModuleRead]](data=modules)
-
-
-@router.post(
-    "",
-    response_model=ResponseSchema[SystemModuleRead],
-    summary=admin_doc.MODULE_CREATE_SUMMARY,
-    description=admin_doc.MODULE_CREATE_DESC,
-    responses=admin_doc.MODULE_CREATE_RESPONSES,
-)
-async def create_module(data: SystemModuleCreate, service: AdminServiceDep) -> ResponseSchema[SystemModuleRead]:
-    module = await service.init_module(data)
-    return ResponseSchema[SystemModuleRead](data=module)
 
 
 @router.patch(

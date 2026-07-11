@@ -18,7 +18,6 @@ from app.features.user.repositories import (
 from app.features.user.schemas.admin_schema import (
     ModuleAccessInput,
     ModuleAccessSearchParams,
-    SystemModuleCreate,
     SystemModuleUpdate,
     UserRoleCreate,
     UserRoleUpdate,
@@ -149,8 +148,15 @@ async def test_get_users_given_repo_returns_page_will_map_to_user_read_admin(moc
 @pytest.mark.asyncio
 async def test_update_user_status_given_existing_user_will_commit_and_return(mock_db: AsyncMock) -> None:
     """update_user_status：更新成功時應 commit，並回傳驗證後的管理端使用者資料。"""
+    target = SimpleNamespace(
+        id=1,
+        is_active=True,
+        is_admin=False,
+        role_name=RoleName.USER,
+    )
     updated = _fake_user_read_admin(email="new@example.com")
     user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_full_by_id = AsyncMock(return_value=target)
     user_repo.update = AsyncMock(return_value=updated)
     user_repo.increment_permission_epoch = AsyncMock(return_value=1)
     role_repo = AsyncMock(spec=UserRoleRepository)
@@ -167,14 +173,68 @@ async def test_update_user_status_given_existing_user_will_commit_and_return(moc
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_user_status_given_missing_user_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """update_user_status：Repository 回傳 None 時應拋 NotFoundError（使用者不存在）。"""
+    """update_user_status：目標不存在時應拋 NotFoundError。"""
     user_repo = AsyncMock(spec=UserRepository)
-    user_repo.update = AsyncMock(return_value=None)
+    user_repo.get_full_by_id = AsyncMock(side_effect=NotFoundError(message="使用者不存在"))
 
     svc = _admin_service(mock_db, user_repo=user_repo)
 
     with pytest.raises(NotFoundError, match="使用者不存在"):
         await svc.update_user_status(1, UserUpdateAdmin(is_active=False))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_user_status_given_last_admin_deactivate_will_raise_business_error(
+    mock_db: AsyncMock,
+) -> None:
+    """最後一名 active Admin 不可停權。"""
+    target = SimpleNamespace(id=1, is_active=True, is_admin=True, role_name=RoleName.ADMIN)
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_full_by_id = AsyncMock(return_value=target)
+    user_repo.count_active_admins = AsyncMock(return_value=1)
+
+    svc = _admin_service(mock_db, user_repo=user_repo)
+    with pytest.raises(BusinessError, match="最後一名"):
+        await svc.update_user_status(1, UserUpdateAdmin(is_active=False))
+    user_repo.update.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_user_status_given_last_admin_demote_will_raise_business_error(
+    mock_db: AsyncMock,
+) -> None:
+    """最後一名 active Admin 不可降為 user。"""
+    target = SimpleNamespace(id=1, is_active=True, is_admin=True, role_name=RoleName.ADMIN)
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_full_by_id = AsyncMock(return_value=target)
+    user_repo.count_active_admins = AsyncMock(return_value=1)
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_by_id = AsyncMock(return_value=SimpleNamespace(id=2, name=RoleName.USER.value))
+
+    svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo)
+    with pytest.raises(BusinessError, match="最後一名"):
+        await svc.update_user_status(1, UserUpdateAdmin(role_id=2))
+    user_repo.update.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_user_status_given_two_admins_can_deactivate_one(mock_db: AsyncMock) -> None:
+    """有兩名以上 active Admin 時，可停權其中一名。"""
+    target = SimpleNamespace(id=1, is_active=True, is_admin=True, role_name=RoleName.ADMIN)
+    updated = _fake_user_read_admin(id=1, role_name="admin", is_active=False)
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_full_by_id = AsyncMock(return_value=target)
+    user_repo.count_active_admins = AsyncMock(return_value=2)
+    user_repo.update = AsyncMock(return_value=updated)
+    user_repo.increment_permission_epoch = AsyncMock(return_value=1)
+
+    svc = _admin_service(mock_db, user_repo=user_repo)
+    _out, new_epoch = await svc.update_user_status(1, UserUpdateAdmin(is_active=False))
+    assert new_epoch == 1
+    user_repo.update.assert_awaited_once()
 
 
 @pytest.mark.unit
@@ -191,40 +251,6 @@ async def test_get_all_modules_given_repo_returns_list_will_validate_each(mock_d
     assert len(rows) == 1
     assert rows[0].id == 1
     assert rows[0].code == ModuleCode.DIET_LOG.value
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_init_module_given_duplicate_code_will_raise_conflict_error(mock_db: AsyncMock) -> None:
-    """init_module：模組代碼已存在時應拋 ConflictError，不建立新紀錄。"""
-    system_module_repo = AsyncMock(spec=SystemModuleRepository)
-    system_module_repo.get_by_code = AsyncMock(return_value=object())
-
-    svc = _admin_service(mock_db, system_module_repo=system_module_repo)
-
-    body = SystemModuleCreate(code=ModuleCode.DIET_LOG, name="飲食", description=None)
-    with pytest.raises(ConflictError, match="已存在"):
-        await svc.init_module(body)
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_init_module_given_new_code_will_create_commit_and_return(mock_db: AsyncMock) -> None:
-    """init_module：代碼可用時應建立模組、強制 is_active=True、commit 並回傳 SystemModuleRead。"""
-    created = _fake_system_module(id=11, code=ModuleCode.NOTE.value, name="筆記", description="d")
-    system_module_repo = AsyncMock(spec=SystemModuleRepository)
-    system_module_repo.get_by_code = AsyncMock(return_value=None)
-    system_module_repo.create = AsyncMock(return_value=created)
-
-    svc = _admin_service(mock_db, system_module_repo=system_module_repo)
-    body = SystemModuleCreate(code=ModuleCode.NOTE, name="筆記", description="d")
-    out = await svc.init_module(body)
-
-    mock_db.commit.assert_awaited_once()
-    assert out.name == "筆記"
-    system_module_repo.create.assert_awaited_once()
-    call_kw = system_module_repo.create.await_args[0][0]
-    assert call_kw["is_active"] is True
 
 
 @pytest.mark.unit
@@ -684,10 +710,12 @@ async def test_update_user_status_given_custom_role_id_will_raise_business_error
 async def test_update_user_status_given_user_role_id_will_succeed(mock_db: AsyncMock) -> None:
     """update_user_status：指派 user 角色時應成功。"""
     user_role = SimpleNamespace(id=2, name=RoleName.USER)
+    target = SimpleNamespace(id=1, is_active=True, is_admin=False, role_name=RoleName.USER)
     user = _fake_user_read_admin(role_id=2)
     role_repo = AsyncMock(spec=UserRoleRepository)
     role_repo.get_by_id = AsyncMock(return_value=user_role)
     user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_full_by_id = AsyncMock(return_value=target)
     user_repo.update = AsyncMock(return_value=user)
     user_repo.increment_permission_epoch = AsyncMock(return_value=1)
     svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo)
@@ -780,8 +808,10 @@ async def test_update_user_status_with_is_active_change_will_bump_permission_epo
     mock_db: AsyncMock,
 ) -> None:
     """update_user_status：is_active 變更時應遞增 permission_epoch 並回傳 new_epoch。"""
+    target = SimpleNamespace(id=1, is_active=True, is_admin=False, role_name=RoleName.USER)
     user = _fake_user_read_admin()
     user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_full_by_id = AsyncMock(return_value=target)
     user_repo.update = AsyncMock(return_value=user)
     user_repo.increment_permission_epoch = AsyncMock(return_value=1)
 
@@ -798,8 +828,10 @@ async def test_update_user_status_without_sensitive_fields_will_not_bump_epoch(
     mock_db: AsyncMock,
 ) -> None:
     """update_user_status：僅更新非敏感欄位時不應觸發 permission epoch bump。"""
+    target = SimpleNamespace(id=1, is_active=True, is_admin=False, role_name=RoleName.USER)
     user = _fake_user_read_admin()
     user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_full_by_id = AsyncMock(return_value=target)
     user_repo.update = AsyncMock(return_value=user)
     user_repo.increment_permission_epoch = AsyncMock(return_value=1)
 

@@ -11,7 +11,6 @@ from app.features.user.repositories import (
 from app.features.user.schemas.admin_schema import (
     ModuleAccessInput,
     ModuleAccessSearchParams,
-    SystemModuleCreate,
     SystemModuleRead,
     SystemModuleUpdate,
     UserModuleAccessRead,
@@ -64,12 +63,28 @@ class AdminService:
         update_data = obj_in.model_dump(exclude_unset=True)
 
         role_id = update_data.get("role_id")
+        new_role = None
         if role_id is not None:
-            role = await self.role_repo.get_by_id(role_id)
-            if not role:
+            new_role = await self.role_repo.get_by_id(role_id)
+            if not new_role:
                 raise NotFoundError(message="角色不存在")
-            if role.name not in (RoleName.ADMIN, RoleName.USER):
+            if new_role.name not in (RoleName.ADMIN, RoleName.USER):
                 raise BusinessError(message="v1 僅支援 admin／user 角色")
+
+        try:
+            target = await self.user_repo.get_full_by_id(user_id)
+        except NotFoundError as err:
+            raise NotFoundError(message="使用者不存在") from err
+
+        would_deactivate = "is_active" in update_data and update_data["is_active"] is False
+        would_demote = bool(new_role is not None and target.is_admin and new_role.name != RoleName.ADMIN.value)
+        if (
+            target.is_active
+            and target.is_admin
+            and (would_deactivate or would_demote)
+            and await self.user_repo.count_active_admins() <= 1
+        ):
+            raise BusinessError(message="不可停權或降權最後一名啟用中的管理員")
 
         user = await self.user_repo.update(user_id, update_data)
 
@@ -90,16 +105,6 @@ class AdminService:
     async def get_all_modules(self) -> list[SystemModuleRead]:
         all_modules = await self.system_module_repo.get_all()
         return [SystemModuleRead.model_validate(module) for module in all_modules]
-
-    async def init_module(self, obj_in: SystemModuleCreate) -> SystemModuleRead:
-        if await self.system_module_repo.get_by_code(obj_in.code):
-            raise ConflictError(message=f"模組代碼 {obj_in.code} 已存在")
-
-        data = obj_in.model_dump()
-        data["is_active"] = True
-        system_module = await self.system_module_repo.create(data)
-        await self.session.commit()
-        return SystemModuleRead.model_validate(system_module)
 
     async def update_module(self, module_id: int, obj_in: SystemModuleUpdate) -> SystemModuleRead:
         module = await self.system_module_repo.get_by_id(module_id)

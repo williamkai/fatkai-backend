@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from app.api.v1.docs.admin._shared import BASE_RESPONSES
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
-from app.core.exceptions.types import ConflictError, NotFoundError
+from app.core.exceptions.types import NotFoundError
 
 # =========================================
 # 系統模組管理 (System Modules)
@@ -12,23 +12,10 @@ MODULES_DESC = """
 ## 功能說明
 列出系統中所有的功能模組 (包含啟用與停用狀態的模組)。
 此清單用於後台管理，讓管理員總覽目前系統支援的功能。
+
+模組代碼由後端 `ModuleCode` 與啟動 bootstrap 維護，**不提供** Admin 建立新模組的 API。
 """
 MODULES_RESPONSES = BASE_RESPONSES
-
-MODULE_CREATE_SUMMARY = "[Admin] 建立系統模組"
-MODULE_CREATE_DESC = """
-## 功能說明
-用於初始化或擴充系統功能時，註冊新的模組代碼。
-
-## 限制
-- `code` 必須是全域唯一的，不可重複建立。
-"""
-MODULE_CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
-    dict[int | str, dict[str, Any]],
-    BASE_RESPONSES
-    | VALIDATION_ERROR_422
-    | doc_from_exc(ConflictError, description="建立失敗 (資料衝突)", examples={"代碼重複": "模組代碼 XXX 已存在"}),
-)
 
 MODULE_UPDATE_SUMMARY = "[Admin] 修改系統模組"
 MODULE_UPDATE_DESC = """

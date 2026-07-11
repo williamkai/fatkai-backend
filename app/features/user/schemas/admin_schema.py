@@ -71,14 +71,6 @@ class UserReadAdmin(AutoSchema):
     module_access: list[UserModuleAccessSimple] = Field(default=[], description="擁有的模組權限")
 
 
-class SystemModuleCreate(AutoSchema):
-    """[建立請求] 新增系統模組"""
-
-    code: ModuleCode = Field(..., description="系統模組唯一代碼", examples=["FOOD_LIB"])
-    name: str = Field(..., description="模組顯示名稱", examples=["飲食紀錄"])
-    description: str | None = Field(None, description="功能說明")
-
-
 class SystemModuleUpdate(AutoSchema):
     """[更新請求] 修改系統模組"""
 

@@ -2,15 +2,16 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, desc, or_, select, update
+from sqlalchemy import delete, desc, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload, selectinload
 
 from app.core.exceptions import NotFoundError
-from app.features.user.models import User, UserModuleAccess, UserProfile
+from app.features.user.models import User, UserModuleAccess, UserProfile, UserRole
 from app.features.user.repositories._loaders import user_scalar_opts
 from app.shared.base_repository import BaseRepository
+from app.shared.constants import RoleName
 from app.shared.types import PaginationResult
 
 
@@ -49,6 +50,17 @@ class UserRepository(BaseRepository[User]):
             .where(User.id == user_id)
             .values(permission_epoch=User.permission_epoch + 1)
             .returning(User.permission_epoch)
+        )
+        result = await self.db.execute(stmt)
+        return int(result.scalar_one())
+
+    async def count_active_admins(self) -> int:
+        """統計目前啟用中的管理員人數。"""
+        stmt = (
+            select(func.count())
+            .select_from(User)
+            .join(UserRole, User.role_id == UserRole.id)
+            .where(User.is_active.is_(True), UserRole.name == RoleName.ADMIN.value)
         )
         result = await self.db.execute(stmt)
         return int(result.scalar_one())

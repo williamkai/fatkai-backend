@@ -180,18 +180,6 @@ def _override_email_sender_if_needed(app) -> None:
     pass
 
 
-def _create_module_from_api(client: TestClient, auth_headers: dict[str, str], *, code: str, name: str) -> int:
-    resp = client.post(
-        f"{settings.API_V1_STR}/admin/modules/",
-        headers=auth_headers,
-        json={"code": code, "name": name, "description": None},
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["result"] is True
-    return body["data"]["id"]
-
-
 def _get_existing_module_id_by_code(client: TestClient, auth_headers: dict[str, str], *, code: str) -> int:
     """取得 bootstrap 已建立的系統模組 ID（不重複建立）。"""
     resp = client.get(f"{settings.API_V1_STR}/admin/modules/", headers=auth_headers)
@@ -423,21 +411,17 @@ def test_admin_modules_crud_and_errors_http_flow() -> None:
             headers = _auth_headers(access_token)
 
             module_code = ModuleCode.DIET_LOG
-            create_payload = {"code": module_code, "name": "API 測試模組", "description": None}
 
             # Bootstrap 已建立所有系統模組；直接取得現有 module_id
             module_id = _get_existing_module_id_by_code(client, headers, code=module_code)
 
-            # conflict on duplicate code（建立已存在的模組應回 409）
-            conflict_resp = client.post(
+            # create API 已移除（catalog 由 ModuleCode + bootstrap 驅動）
+            create_resp = client.post(
                 f"{settings.API_V1_STR}/admin/modules/",
                 headers=headers,
-                json=create_payload,
+                json={"code": module_code, "name": "API 測試模組", "description": None},
             )
-            assert conflict_resp.status_code == 409
-            conflict_body = conflict_resp.json()
-            assert conflict_body["result"] is False
-            assert conflict_body["code"] == "RES_CONFLICT"
+            assert create_resp.status_code == 405
 
             # patch
             patch_resp = client.patch(
