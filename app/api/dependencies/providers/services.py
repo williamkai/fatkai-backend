@@ -127,7 +127,7 @@ def get_auth_service(
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 
 
-def get_user_service(  # noqa
+def get_user_service(  # noqa: PLR0913
     session: DBSessionDep,
     user_repo: UserRepoDep,
     role_repo: RoleRepoDep,

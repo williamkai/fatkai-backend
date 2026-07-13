@@ -16,7 +16,7 @@ from app.shared.numeric import decimal_round, to_decimal
 
 
 class WorkoutService:
-    def __init__(  # noqa
+    def __init__(  # noqa: PLR0913
         self,
         session: AsyncSession,
         workout_session_repo: WorkoutSessionRepository,
