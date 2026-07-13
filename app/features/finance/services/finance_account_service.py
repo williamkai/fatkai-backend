@@ -40,51 +40,6 @@ class FinanceAccountService:
             raise NotFoundError(message="找不到該帳戶")
         return await self._to_read(user_id, account)
 
-    async def _create_account_uncommitted(self, user_id: int, obj_in: AccountCreate) -> FinanceAccount:
-        """建立帳戶（含信用卡設定）；僅 flush，不 commit。供多步驟 Use Case 組合。"""
-        if await self.account_repo.name_exists(user_id=user_id, name=obj_in.name):
-            raise BusinessError(message=f"已有名稱為「{obj_in.name}」的帳戶")
-
-        parent: FinanceAccount | None = None
-        if obj_in.parent_id is not None:
-            parent = await self._validate_parent_for_child_create(user_id, obj_in.parent_id)
-
-        data = obj_in.model_dump(exclude={"credit_card_settings"})
-        data["user_id"] = user_id
-        if parent is not None:
-            data["account_type"] = parent.account_type
-            data["account_nature"] = parent.account_nature
-            data["currency"] = parent.currency
-            data["initial_balance"] = Decimal("0")
-            data["current_balance"] = Decimal("0")
-        else:
-            data["account_nature"] = self._resolve_account_nature(data["account_type"])
-            data["current_balance"] = data["initial_balance"]
-
-        if obj_in.credit_card_settings is not None:
-            if data["account_type"] != FinanceAccountType.CREDIT_CARD.value:
-                raise BusinessError(message="僅信用卡帳戶可提供 credit_card_settings")
-            if obj_in.parent_id is not None:
-                raise BusinessError(message="子帳戶不支援信用卡設定")
-
-        try:
-            account = await self.account_repo.create(data)
-        except DatabaseError as db_err:
-            if isinstance(db_err.__cause__, IntegrityError):
-                raise ConflictError(message=self._duplicate_name_message(obj_in.name)) from db_err
-            raise
-
-        if obj_in.credit_card_settings:
-            cc_data = obj_in.credit_card_settings.model_dump()
-            await self._validate_default_payment_account(
-                user_id,
-                credit_card_account_id=account.id,
-                default_payment_account_id=cc_data.get("default_payment_account_id"),
-            )
-            await self.cc_settings_repo.upsert_by_account_id(account.id, cc_data)
-
-        return account
-
     async def list_accounts(self, user_id: int, page: int = 1, per_page: int = 50) -> PageData[AccountRead]:
         """分頁列出使用者的所有帳戶（含信用卡設定）。"""
         result = await self.account_repo.paginate_by_user(user_id=user_id, page=page, per_page=per_page)
@@ -146,18 +101,6 @@ class FinanceAccountService:
         await self.session.commit()
         return True
 
-    async def _assert_account_closeable(self, user_id: int, account_id: int) -> FinanceAccount:
-        """preflight：授權 + 無未封存子帳。供封存 Use Case 在副作用前呼叫。"""
-        account = await self._get_authorized_account(user_id, account_id)
-        child_count = await self.account_repo.count_active_children(user_id, account_id)
-        if child_count > 0:
-            raise BusinessError(message="此帳戶仍有子帳戶，請先封存子帳戶後再封存父帳戶")
-        return account
-
-    async def _soft_delete_account_uncommitted(self, account_id: int) -> None:
-        """軟刪除帳戶；僅 flush，不 commit。供多步驟 Use Case 組合。"""
-        await self.account_repo.soft_delete(account_id)
-
     async def get_all_accounts_map(self, user_id: int) -> dict[int, FinanceAccount]:
         """Dashboard 用：取得使用者所有帳戶，以 id 為鍵的 dict。"""
         accounts = await self.account_repo.list_by_user(user_id=user_id)
@@ -176,14 +119,63 @@ class FinanceAccountService:
         accounts = await self.account_repo.list_by_user(user_id=user_id)
         return await self._to_reads(user_id, accounts)
 
-    async def assert_account_is_leaf(self, user_id: int, account_id: int) -> FinanceAccount:
-        """驗證帳戶存在且屬於使用者（預設繳款帳戶等用途）。"""
-        account = await self.account_repo.get_by_user_and_id(user_id, account_id)
-        if not account:
-            raise NotFoundError(message="找不到帳戶")
+    async def _create_account_uncommitted(self, user_id: int, obj_in: AccountCreate) -> FinanceAccount:
+        """建立帳戶（含信用卡設定）；僅 flush，不 commit。供多步驟 Use Case 組合。"""
+        if await self.account_repo.name_exists(user_id=user_id, name=obj_in.name):
+            raise BusinessError(message=f"已有名稱為「{obj_in.name}」的帳戶")
+
+        parent: FinanceAccount | None = None
+        if obj_in.parent_id is not None:
+            parent = await self._validate_parent_for_child_create(user_id, obj_in.parent_id)
+
+        data = obj_in.model_dump(exclude={"credit_card_settings"})
+        data["user_id"] = user_id
+        if parent is not None:
+            data["account_type"] = parent.account_type
+            data["account_nature"] = parent.account_nature
+            data["currency"] = parent.currency
+            data["initial_balance"] = Decimal("0")
+            data["current_balance"] = Decimal("0")
+        else:
+            data["account_nature"] = self._resolve_account_nature(data["account_type"])
+            data["current_balance"] = data["initial_balance"]
+
+        if obj_in.credit_card_settings is not None:
+            if data["account_type"] != FinanceAccountType.CREDIT_CARD.value:
+                raise BusinessError(message="僅信用卡帳戶可提供 credit_card_settings")
+            if obj_in.parent_id is not None:
+                raise BusinessError(message="子帳戶不支援信用卡設定")
+
+        try:
+            account = await self.account_repo.create(data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                raise ConflictError(message=self._duplicate_name_message(obj_in.name)) from db_err
+            raise
+
+        if obj_in.credit_card_settings:
+            cc_data = obj_in.credit_card_settings.model_dump()
+            await self._validate_default_payment_account(
+                user_id,
+                credit_card_account_id=account.id,
+                default_payment_account_id=cc_data.get("default_payment_account_id"),
+            )
+            await self.cc_settings_repo.upsert_by_account_id(account.id, cc_data)
+
         return account
 
-    # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _assert_account_closeable(self, user_id: int, account_id: int) -> FinanceAccount:
+        """preflight：授權 + 無未封存子帳。供封存 Use Case 在副作用前呼叫。"""
+        account = await self._get_authorized_account(user_id, account_id)
+        child_count = await self.account_repo.count_active_children(user_id, account_id)
+        if child_count > 0:
+            raise BusinessError(message="此帳戶仍有子帳戶，請先封存子帳戶後再封存父帳戶")
+        return account
+
+    async def _soft_delete_account_uncommitted(self, account_id: int) -> None:
+        """軟刪除帳戶；僅 flush，不 commit。供多步驟 Use Case 組合。"""
+        await self.account_repo.soft_delete(account_id)
+
     async def _get_authorized_account(self, user_id: int, account_id: int) -> FinanceAccount:
         """取得帳戶並驗證所有權（IDOR 防護）。"""
         account = await self.account_repo.get_by_user_and_id(user_id=user_id, account_id=account_id)
@@ -214,7 +206,7 @@ class FinanceAccountService:
             return
         if default_payment_account_id == credit_card_account_id:
             raise BusinessError(message="預設繳款帳戶不可為信用卡本身")
-        await self.assert_account_is_leaf(user_id, default_payment_account_id)
+        await self._get_authorized_account(user_id, default_payment_account_id)
 
     async def _to_reads(self, user_id: int, accounts: Sequence[FinanceAccount]) -> list[AccountRead]:
         if not accounts:

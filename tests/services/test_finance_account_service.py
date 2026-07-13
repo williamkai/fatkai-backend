@@ -102,7 +102,7 @@ async def test_create_account_given_foreign_default_payment_account_will_raise_n
         credit_card_settings=CreditCardSettingsCreate(default_payment_account_id=99),
     )
 
-    with pytest.raises(NotFoundError, match="找不到帳戶"):
+    with pytest.raises(NotFoundError, match="找不到該帳戶"):
         await svc.create_account(user_id=1, obj_in=obj_in)
 
     cc_settings_repo.upsert_by_account_id.assert_not_called()
