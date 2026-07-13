@@ -79,7 +79,7 @@ GOAL_PROJECTION_MAX_CALENDAR_DAYS = 180
 
 @dataclass(frozen=True, slots=True)
 class _MeasuredSpanTotals:
-    """實測體重區間（first_body～last_body）內的加總，供 TDEE 校正。"""
+    """實測體重半開區間 [first_body, last_body) 內的加總，供 TDEE 校正（假設早晨量測）。"""
 
     total_consumed_kcal: float
     total_target_kcal: float
@@ -514,14 +514,17 @@ def _summarize_measured_span(
     daily: list[InsightsDailyPoint],
     weight: InsightsWeightSummary,
 ) -> _MeasuredSpanTotals | None:
-    """加總實測體重區間內的攝取（recorded + imputed）、LOCF 目標與 calorie_offset。"""
+    """加總早晨量測半開區間 [first_body, last_body) 的攝取、LOCF 目標與 calorie_offset。
+
+    末日飲食發生於最後一次早晨秤重之後，不納入造成 Δweight 的能量加總。
+    """
     total_consumed = Decimal("0")
     total_target = Decimal("0")
     recorded_days = 0
     offset_values: list[Decimal] = []
 
     for point in daily:
-        if point.target_date < weight.first_body_date or point.target_date > weight.last_body_date:
+        if point.target_date < weight.first_body_date or point.target_date >= weight.last_body_date:
             continue
         if point.target_kcal is not None:
             total_target += to_decimal(point.target_kcal)
@@ -584,7 +587,7 @@ def _build_tdee_calibration(
     daily: list[InsightsDailyPoint],
     locf: dict[date, _TargetSnapshot],
 ) -> InsightsTdeeCalibration | None:
-    """由實測體重變化與 adjusted 攝取（含 imputed）反推個人化 TDEE，並與目標日均比對。"""
+    """由實測體重變化與半開區間 adjusted 攝取反推個人化 TDEE，並與目標日均比對。"""
     if not window.can_compare_weight or weight is None or weight.measured_span_days <= 0:
         return None
 

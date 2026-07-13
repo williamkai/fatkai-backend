@@ -102,17 +102,21 @@ class EnergyBalanceInsightsParams(AutoSchema):
 
 
 class InsightsTdeeCalibration(AutoSchema):
-    """個人化 TDEE 校正（需 can_compare_weight；攝取含 imputed，confidence 仍看 recorded 覆蓋）。"""
+    """個人化 TDEE 校正（早晨量測半開區間；攝取含 imputed，confidence 仍看 recorded 覆蓋）。"""
 
     formula_tdee_per_day: ApiDecimal = Field(
         ...,
         description=(
-            "實測體重區間內 LOCF 目標熱量日均值 (kcal)，非 raw 公式 TDEE；= total_target_kcal / measured_span_days"
+            "半開實測區間 [first_body, last_body) 內 LOCF 目標熱量日均 (kcal)，非 raw 公式 TDEE；"
+            "= total_target_kcal / measured_span_days"
         ),
     )
     actual_tdee_per_day: ApiDecimal | None = Field(
         None,
-        description="由實測體重變化與 adjusted 攝取（recorded + imputed）反推的日均消耗 (kcal)",
+        description=(
+            "由實測 Δweight 與半開區間 adjusted 攝取（recorded + imputed）反推的日均消耗 (kcal)；"
+            "= (total_consumed − Δkg × 7700) / measured_span_days"
+        ),
     )
     tdee_delta_per_day: ApiDecimal | None = Field(
         None,
@@ -131,7 +135,9 @@ class InsightsTdeeCalibration(AutoSchema):
     )
     confidence: InsightsCalibrationConfidence = Field(
         ...,
-        description="校正可信度：依實測區間 recorded 天數與覆蓋率（high / medium / low）",
+        description=(
+            "校正可信度：依半開區間 recorded 天數與覆蓋率 recorded_days / measured_span_days（high / medium / low）"
+        ),
     )
     calibration_note_code: InsightsTdeeCalibrationCode = Field(
         ...,
@@ -206,7 +212,14 @@ class InsightsWeightSummary(AutoSchema):
         ...,
         description="projected_weight_kg - start_weight_kg（實測變化 + 延伸區熱量推估）",
     )
-    measured_span_days: int = Field(..., ge=0, description="first_body 至 last_body 間隔曆日數")
+    measured_span_days: int = Field(
+        ...,
+        ge=0,
+        description=(
+            "first_body 至 last_body 間隔曆日數 (last−first).days；"
+            "TDEE 校正假設早晨量測，亦為半開加總 [first, last) 的日均分母"
+        ),
+    )
     full_span_days: int = Field(..., ge=0, description="first_body 至 effective_end 間隔曆日數")
 
 
