@@ -79,21 +79,6 @@ class AuthService:
             active_modules=payload.get("modules", []),
         )
 
-    async def _blacklist_jti_with_retry(self, jti: str, ttl: int) -> None:
-        """將 JTI 寫入 Redis 黑名單；短暫 Redis 故障時重試，仍失敗則拋 LogoutRevocationError。"""
-        key = f"{TOKEN_BLACKLIST_PREFIX}{jti}"
-        last_error: RedisError | None = None
-        for attempt in range(_LOGOUT_REVOKE_MAX_ATTEMPTS):
-            try:
-                await self.redis.setex(key, ttl, "1")
-                return
-            except RedisError as exc:
-                last_error = exc
-                if attempt < _LOGOUT_REVOKE_MAX_ATTEMPTS - 1:
-                    await asyncio.sleep(_LOGOUT_REVOKE_RETRY_DELAY_SECONDS)
-        logger.warning(f"logout：JTI 黑名單寫入失敗 jti={jti}: {last_error}")
-        raise LogoutRevocationError() from last_error
-
     async def logout(self, access_token: str | None = None, refresh_token: str | None = None) -> None:
         """解碼 token 取 JTI，各自加入 Redis 黑名單；撤銷失敗則拋 LogoutRevocationError。
 
@@ -184,3 +169,18 @@ class AuthService:
             token_type="bearer",  # noqa:S106
             user=user_info,
         )
+
+    async def _blacklist_jti_with_retry(self, jti: str, ttl: int) -> None:
+        """將 JTI 寫入 Redis 黑名單；短暫 Redis 故障時重試，仍失敗則拋 LogoutRevocationError。"""
+        key = f"{TOKEN_BLACKLIST_PREFIX}{jti}"
+        last_error: RedisError | None = None
+        for attempt in range(_LOGOUT_REVOKE_MAX_ATTEMPTS):
+            try:
+                await self.redis.setex(key, ttl, "1")
+                return
+            except RedisError as exc:
+                last_error = exc
+                if attempt < _LOGOUT_REVOKE_MAX_ATTEMPTS - 1:
+                    await asyncio.sleep(_LOGOUT_REVOKE_RETRY_DELAY_SECONDS)
+        logger.warning(f"logout：JTI 黑名單寫入失敗 jti={jti}: {last_error}")
+        raise LogoutRevocationError() from last_error

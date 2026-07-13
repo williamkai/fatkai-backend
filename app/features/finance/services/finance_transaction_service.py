@@ -57,21 +57,6 @@ class FinanceTransactionService:
         created = await self._get_authorized_tx(user_id, tx.id)
         return TransactionRead.model_validate(created)
 
-    async def _create_transaction_uncommitted(self, user_id: int, obj_in: TransactionCreate) -> FinanceTransaction:
-        """建立交易並更新餘額／目標；僅 flush，不 commit。供多步驟 Use Case 組合。"""
-        await self._validate_create(user_id, obj_in)
-
-        data = obj_in.model_dump()
-        data["user_id"] = user_id
-        tx = await self.transaction_repo.create(data)
-
-        await self._apply_balance(user_id, tx, multiplier=1)
-        await self._sync_linked_goal_status(user_id, tx.account_id)
-        if tx.transfer_account_id is not None:
-            await self._sync_linked_goal_status(user_id, tx.transfer_account_id)
-
-        return tx
-
     async def list_transactions(self, user_id: int, params: TransactionListParams) -> PageData[TransactionRead]:
         """分頁列出使用者交易，支援多條件篩選。"""
         # 以台北時區曆日邊界篩選，避免 naive datetime 被 asyncpg 視為 UTC
@@ -139,7 +124,20 @@ class FinanceTransactionService:
         await self.session.commit()
         return True
 
-    # ── 內部輔助 ──────────────────────────────────────────────────────────────
+    async def _create_transaction_uncommitted(self, user_id: int, obj_in: TransactionCreate) -> FinanceTransaction:
+        """建立交易並更新餘額／目標；僅 flush，不 commit。供多步驟 Use Case 組合。"""
+        await self._validate_create(user_id, obj_in)
+
+        data = obj_in.model_dump()
+        data["user_id"] = user_id
+        tx = await self.transaction_repo.create(data)
+
+        await self._apply_balance(user_id, tx, multiplier=1)
+        await self._sync_linked_goal_status(user_id, tx.account_id)
+        if tx.transfer_account_id is not None:
+            await self._sync_linked_goal_status(user_id, tx.transfer_account_id)
+
+        return tx
 
     async def _validate_create(self, user_id: int, obj_in: TransactionCreate) -> None:
         """建立前驗證：帳戶歸屬、轉帳帳戶、分類等。"""

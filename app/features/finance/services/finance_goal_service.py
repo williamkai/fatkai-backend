@@ -95,18 +95,16 @@ class FinanceGoalService:
         await self.session.commit()
         return True
 
-    async def _soft_delete_linked_goals_uncommitted(self, user_id: int, account_id: int) -> None:
-        """連動軟刪綁定帳戶的未封存目標；僅 flush，不 commit。供封存帳戶 use case 組合。"""
-        goals = await self.goal_repo.list_active_or_completed_linked_to_account(user_id, account_id)
-        for goal in goals:
-            await self.goal_repo.soft_delete(goal.id)
-
     async def list_active_goals(self, user_id: int) -> list[GoalRead]:
         """Dashboard 用：取得所有進行中目標（無分頁限制，避免截斷）。"""
         goals = await self.goal_repo.list_active_by_user(user_id)
         return [await self._to_read(g) for g in goals]
 
-    # ── 內部輔助 ─────────────────────────────────────────────────────────────
+    async def _soft_delete_linked_goals_uncommitted(self, user_id: int, account_id: int) -> None:
+        """連動軟刪綁定帳戶的未封存目標；僅 flush，不 commit。供封存帳戶 use case 組合。"""
+        goals = await self.goal_repo.list_active_or_completed_linked_to_account(user_id, account_id)
+        for goal in goals:
+            await self.goal_repo.soft_delete(goal.id)
 
     async def _get_authorized_goal(self, user_id: int, goal_id: int) -> FinanceGoal:
         """取得目標並驗證所有權（IDOR 防護）。"""
