@@ -65,7 +65,7 @@ class BudgetCreate(AutoSchema):
 class BudgetUpdate(AutoSchema):
     """[更新請求] 修改預算資訊（全選填）。
 
-    傳入 items 時會全量替換分類明細（先刪後建）；不傳代表不異動。
+    傳入 items 時會在驗證通過後全量替換分類明細；不傳代表不異動。
     """
 
     name: str | None = Field(None, min_length=1, max_length=100, description="預算名稱")

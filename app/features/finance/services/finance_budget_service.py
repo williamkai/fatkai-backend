@@ -15,6 +15,7 @@ from app.features.finance.repositories import FinanceBudgetRepository, FinanceCa
 from app.features.finance.repositories.finance_transaction_repo import FinanceTransactionRepository
 from app.features.finance.schemas.budget_schema import (
     BudgetCreate,
+    BudgetItemCreate,
     BudgetItemSummaryRead,
     BudgetRead,
     BudgetSummaryRead,
@@ -46,24 +47,11 @@ class FinanceBudgetService:
 
     async def create_budget(self, user_id: int, obj_in: BudgetCreate) -> BudgetRead:
         """建立預算及其分類明細（整個流程為一個原子操作）。"""
+        prepared_items = await self._prepare_budget_items(user_id, obj_in.items)
         data = obj_in.model_dump(exclude={"items"})
         data["user_id"] = user_id
         budget = await self.budget_repo.create(data)
-
-        # 批次驗證分類（一次 IN 查詢取代逐筆 SELECT）
-        category_ids = [item.category_id for item in obj_in.items]
-        category_map = await self.category_repo.get_by_ids_for_user(user_id, category_ids)
-        child_ids_by_parent = await self.category_repo.list_direct_child_ids_by_parent_ids(user_id, category_ids)
-        assert_no_overlapping_budget_categories(category_ids, child_ids_by_parent)
-        for item_in in obj_in.items:
-            if item_in.category_id not in category_map:
-                raise NotFoundError(message=f"找不到分類 ID {item_in.category_id}")
-            self._assert_expense_category(category_map[item_in.category_id].category_type)
-            await self.budget_repo.create_item(
-                budget_id=budget.id,
-                category_id=item_in.category_id,
-                limit_amount=item_in.limit_amount,
-            )
+        await self._create_budget_items_uncommitted(budget.id, prepared_items)
 
         await self.session.commit()
         budget = await self.budget_repo.get_by_user_and_id(user_id, budget.id)
@@ -104,21 +92,9 @@ class FinanceBudgetService:
             await self.budget_repo.update(budget.id, update_data)
 
         if obj_in.items is not None:
+            prepared_items = await self._prepare_budget_items(user_id, obj_in.items)
             await self.budget_repo.delete_items_by_budget(budget.id)
-            # 批次驗證分類（一次 IN 查詢取代逐筆 SELECT）
-            category_ids = [item.category_id for item in obj_in.items]
-            category_map = await self.category_repo.get_by_ids_for_user(user_id, category_ids)
-            child_ids_by_parent = await self.category_repo.list_direct_child_ids_by_parent_ids(user_id, category_ids)
-            assert_no_overlapping_budget_categories(category_ids, child_ids_by_parent)
-            for item_in in obj_in.items:
-                if item_in.category_id not in category_map:
-                    raise NotFoundError(message=f"找不到分類 ID {item_in.category_id}")
-                self._assert_expense_category(category_map[item_in.category_id].category_type)
-                await self.budget_repo.create_item(
-                    budget_id=budget.id,
-                    category_id=item_in.category_id,
-                    limit_amount=item_in.limit_amount,
-                )
+            await self._create_budget_items_uncommitted(budget.id, prepared_items)
 
         await self.session.commit()
         updated = await self.budget_repo.get_by_user_and_id(user_id, budget_id)
@@ -142,6 +118,30 @@ class FinanceBudgetService:
         return summaries
 
     # ── 內部輔助 ──────────────────────────────────────────────────────────────
+
+    async def _prepare_budget_items(self, user_id: int, items: list[BudgetItemCreate]) -> list[BudgetItemCreate]:
+        """批次驗證分類存在、ownership、支出類型與父子不重疊；通過後回傳原清單。"""
+        if not items:
+            return items
+
+        category_ids = [item.category_id for item in items]
+        category_map = await self.category_repo.get_by_ids_for_user(user_id, category_ids)
+        child_ids_by_parent = await self.category_repo.list_direct_child_ids_by_parent_ids(user_id, category_ids)
+        assert_no_overlapping_budget_categories(category_ids, child_ids_by_parent)
+        for item_in in items:
+            if item_in.category_id not in category_map:
+                raise NotFoundError(message=f"找不到分類 ID {item_in.category_id}")
+            self._assert_expense_category(category_map[item_in.category_id].category_type)
+        return items
+
+    async def _create_budget_items_uncommitted(self, budget_id: int, items: list[BudgetItemCreate]) -> None:
+        """寫入預算明細（僅 flush，不 commit）。"""
+        for item_in in items:
+            await self.budget_repo.create_item(
+                budget_id=budget_id,
+                category_id=item_in.category_id,
+                limit_amount=item_in.limit_amount,
+            )
 
     async def _get_authorized_budget(self, user_id: int, budget_id: int) -> FinanceBudget:
         """取得預算並驗證所有權（IDOR 防護）。"""
