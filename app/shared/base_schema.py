@@ -1,6 +1,9 @@
+from collections.abc import Sequence
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, SerializationInfo, SerializerFunctionWrapHandler, model_serializer
+
+from app.shared.types import PaginationResult
 
 
 def _decimal_to_json_number(value: object) -> object:
@@ -31,7 +34,13 @@ class AutoSchema(BaseModel):
     )
 
     @model_serializer(mode="wrap")
-    def _serialize_decimals_as_float(self, handler, info):
+    def _serialize_decimals_as_float(
+        self,
+        handler: SerializerFunctionWrapHandler,
+        info: SerializationInfo,
+    ):
+        # 不可標回傳型別：Pydantic 會用它推導 serialization JSON Schema，
+        # 標成 object/Any 會讓 OpenAPI 失去 properties（ApiDecimal → number 契約崩壞）。
         if info.mode == "json":
             return _decimal_to_json_number(self.model_dump(mode="python"))
         return handler(self)
@@ -60,6 +69,21 @@ class PageData[T](BaseModel):
     page: int = Field(..., description="當前頁碼", examples=[1])
     per_page: int = Field(..., description="每頁顯示筆數", examples=[20])
     total_pages: int = Field(..., description="總頁數", examples=[5])
+
+    @classmethod
+    def from_pagination[TSrc, TItem](
+        cls,
+        result: PaginationResult[TSrc],
+        items: Sequence[TItem],
+    ) -> PageData[TItem]:
+        """由 repo PaginationResult 與已轉換的 items 組出 API PageData。"""
+        return PageData[TItem](
+            items=list(items),
+            total=result.total,
+            page=result.page,
+            per_page=result.per_page,
+            total_pages=result.total_pages,
+        )
 
 
 class PageResponseSchema[T](ResponseSchema[PageData[T]]):

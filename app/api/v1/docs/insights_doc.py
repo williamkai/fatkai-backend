@@ -27,10 +27,15 @@ ENERGY_BALANCE_DESC = """
   `balance_kcal`、`verdict` 仍以計畫目標為準。
 
 ## 個人化 TDEE 校正（`tdee_calibration`）
-- 啟用條件：區間內 ≥2 筆體態、實測區間（first→last body）至少有 recorded 飲食、`measured_span_days > 0`
+- **量測假設**：體重為**早晨**量測點（區間邊界）。目前不提供量測時段參數；非早晨量測可能有約半天～一天級語意落差。
+- 啟用條件：區間內 ≥2 筆體態、半開實測區間至少有 recorded 飲食、`measured_span_days > 0`
+- **能量加總區間**：半開曆日 `[first_body_date, last_body_date)`（含首日、不含末日）。
+  末日飲食發生於最後一次早晨秤重之後，不納入造成 Δweight 的加總。
 - 反推攝取：**recorded + imputed**（與 `energy.adjusted` 同假設）；`confidence` 仍依 **recorded** 天數與覆蓋率
-- 使用 adjusted 攝取 + **實測體重變化** 反推 `actual_tdee_per_day`，
-  與 LOCF **目標熱量**日均值比對得 `tdee_delta_per_day`
+- 日均分母：`measured_span_days = (last_body − first_body).days`，與半開加總天數一致
+- 公式：`actual_tdee_per_day = (total_consumed − Δkg × 7700) / measured_span_days`；
+  `formula_tdee_per_day` 為同區間 LOCF **目標熱量**加總 ÷ `measured_span_days`；
+  `tdee_delta_per_day = actual − formula`
 - `calibrated_target_kcal` = 反推 TDEE + calorie_offset（未套用 BMR 下限）
 - `locf_bmr_kcal`：last_body 日 LOCF 快照 BMR，供前端 `max(calibrated, bmr)` 與文案
 - `confidence`：high（≥14 天 recorded 且覆蓋率 ≥80%）、medium（≥7 天且 ≥50%）、否則 low

@@ -2,37 +2,48 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from app.features.auth.use_cases import SocialLoginUseCase
+from app.features.auth.services.pending_registration_store import PendingRegistrationStore
+from app.features.auth.use_cases import SocialLoginUseCase, VerifyEmailUseCase
 from app.features.finance.use_cases import (
     CloseFinanceAccountUseCase,
     GetFinanceDashboardUseCase,
     GetFinanceReportUseCase,
+    PartitionFinanceAccountUseCase,
 )
 from app.features.fitness.use_cases import GetWorkoutDashboardUseCase, GetWorkoutFilterMetadataUseCase
 from app.use_cases import GetAppOptionsUseCase, GetDailyDashboardUseCase, GetEnergyBalanceInsightsUseCase
+from app.use_cases.admin import AdminPermissionChangeUseCase
+from app.use_cases.file import AdminFileUseCase
 from app.use_cases.health import BodyMetricUseCase
+from app.use_cases.note import PublicNoteUseCase
 
-from .core import DBSessionDep
+from .core import DBSessionDep, RedisDep
 from .repos import (
     BodyMetricRepoDep,
     DietLogRepoDep,
+    ExerciseRepoDep,
+    FileResourceRepoDep,
     FinanceCategoryRepoDep,
     FinanceTransactionRepoDep,
-    RoleRepoDep,
-    SystemModuleRepoDep,
-    UserModuleAccessRepoDep,
+    FoodItemRepoDep,
+    NoteFileAttachmentRepoDep,
+    NoteRepoDep,
     UserRepoDep,
     UserSocialAccountRepoDep,
     WorkoutSessionRepoDep,
 )
 from .services import (
+    AdminServiceDep,
     AuthServiceDep,
     BodyMetricServiceDep,
+    FileServiceDep,
     FinanceAccountServiceDep,
     FinanceBudgetServiceDep,
     FinanceGoalServiceDep,
     FinanceTransactionServiceDep,
     GoogleOAuthServiceDep,
+    PermissionEpochServiceDep,
+    UserProvisioningServiceDep,
 )
 
 __all__ = [
@@ -43,9 +54,14 @@ __all__ = [
     "GetWorkoutDashboardUseCaseDep",
     "BodyMetricUseCaseDep",
     "SocialLoginUseCaseDep",
+    "VerifyEmailUseCaseDep",
     "GetFinanceDashboardUseCaseDep",
     "GetFinanceReportUseCaseDep",
     "CloseFinanceAccountUseCaseDep",
+    "PartitionFinanceAccountUseCaseDep",
+    "AdminPermissionChangeUseCaseDep",
+    "AdminFileUseCaseDep",
+    "PublicNoteUseCaseDep",
 ]
 
 
@@ -122,29 +138,42 @@ def get_body_metric_use_case(
 BodyMetricUseCaseDep = Annotated[BodyMetricUseCase, Depends(get_body_metric_use_case)]
 
 
-def get_social_login_use_case(  # noqa
+def get_social_login_use_case(  # noqa: PLR0913
     session: DBSessionDep,
     user_repo: UserRepoDep,
-    role_repo: RoleRepoDep,
     social_repo: UserSocialAccountRepoDep,
-    system_module_repo: SystemModuleRepoDep,
-    user_module_access_repo: UserModuleAccessRepoDep,
+    user_provisioning: UserProvisioningServiceDep,
     auth_service: AuthServiceDep,
     google_service: GoogleOAuthServiceDep,
 ) -> SocialLoginUseCase:
     return SocialLoginUseCase(
         session=session,
         user_repo=user_repo,
-        role_repo=role_repo,
         social_repo=social_repo,
-        system_module_repo=system_module_repo,
-        user_module_access_repo=user_module_access_repo,
+        user_provisioning=user_provisioning,
         auth_service=auth_service,
         google_service=google_service,
     )
 
 
 SocialLoginUseCaseDep = Annotated[SocialLoginUseCase, Depends(get_social_login_use_case)]
+
+
+def get_verify_email_use_case(
+    session: DBSessionDep,
+    user_repo: UserRepoDep,
+    user_provisioning: UserProvisioningServiceDep,
+    redis: RedisDep,
+) -> VerifyEmailUseCase:
+    return VerifyEmailUseCase(
+        session=session,
+        user_repo=user_repo,
+        user_provisioning=user_provisioning,
+        pending_store=PendingRegistrationStore(redis),
+    )
+
+
+VerifyEmailUseCaseDep = Annotated[VerifyEmailUseCase, Depends(get_verify_email_use_case)]
 
 
 # ==========================================
@@ -183,13 +212,76 @@ GetFinanceReportUseCaseDep = Annotated[GetFinanceReportUseCase, Depends(get_fina
 
 
 def get_close_finance_account_use_case(
+    session: DBSessionDep,
     account_service: FinanceAccountServiceDep,
     transaction_service: FinanceTransactionServiceDep,
+    goal_service: FinanceGoalServiceDep,
 ) -> CloseFinanceAccountUseCase:
     return CloseFinanceAccountUseCase(
+        session=session,
+        account_service=account_service,
+        transaction_service=transaction_service,
+        goal_service=goal_service,
+    )
+
+
+CloseFinanceAccountUseCaseDep = Annotated[CloseFinanceAccountUseCase, Depends(get_close_finance_account_use_case)]
+
+
+def get_partition_finance_account_use_case(
+    session: DBSessionDep,
+    account_service: FinanceAccountServiceDep,
+    transaction_service: FinanceTransactionServiceDep,
+) -> PartitionFinanceAccountUseCase:
+    return PartitionFinanceAccountUseCase(
+        session=session,
         account_service=account_service,
         transaction_service=transaction_service,
     )
 
 
-CloseFinanceAccountUseCaseDep = Annotated[CloseFinanceAccountUseCase, Depends(get_close_finance_account_use_case)]
+PartitionFinanceAccountUseCaseDep = Annotated[
+    PartitionFinanceAccountUseCase, Depends(get_partition_finance_account_use_case)
+]
+
+
+def get_admin_permission_change_use_case(
+    admin_service: AdminServiceDep,
+    permission_epoch_service: PermissionEpochServiceDep,
+) -> AdminPermissionChangeUseCase:
+    return AdminPermissionChangeUseCase(
+        admin_service=admin_service,
+        permission_epoch_service=permission_epoch_service,
+    )
+
+
+AdminPermissionChangeUseCaseDep = Annotated[AdminPermissionChangeUseCase, Depends(get_admin_permission_change_use_case)]
+
+
+def get_admin_file_use_case(
+    file_service: FileServiceDep,
+    file_resource_repo: FileResourceRepoDep,
+    note_attachment_repo: NoteFileAttachmentRepoDep,
+    food_item_repo: FoodItemRepoDep,
+    exercise_repo: ExerciseRepoDep,
+) -> AdminFileUseCase:
+    return AdminFileUseCase(
+        file_service=file_service,
+        file_resource_repo=file_resource_repo,
+        note_attachment_repo=note_attachment_repo,
+        food_item_repo=food_item_repo,
+        exercise_repo=exercise_repo,
+    )
+
+
+AdminFileUseCaseDep = Annotated[AdminFileUseCase, Depends(get_admin_file_use_case)]
+
+
+def get_public_note_use_case(
+    note_repo: NoteRepoDep,
+    user_repo: UserRepoDep,
+) -> PublicNoteUseCase:
+    return PublicNoteUseCase(note_repo=note_repo, user_repo=user_repo)
+
+
+PublicNoteUseCaseDep = Annotated[PublicNoteUseCase, Depends(get_public_note_use_case)]

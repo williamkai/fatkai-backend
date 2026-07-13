@@ -86,6 +86,16 @@ class RateLimitConfig(BaseModel):
     register_seconds: int = 60
     resend_verification_times: int = 3
     resend_verification_seconds: int = 60
+    google_oauth_login_times: int = 10
+    google_oauth_login_seconds: int = 60
+    google_oauth_callback_times: int = 10
+    google_oauth_callback_seconds: int = 60
+    google_oauth_android_times: int = 10
+    google_oauth_android_seconds: int = 60
+    diet_log_batch_times: int = 30
+    diet_log_batch_seconds: int = 60
+    workout_write_times: int = 30
+    workout_write_seconds: int = 60
 
 
 class GoogleOAuthConfig(BaseModel):
@@ -151,6 +161,16 @@ class Settings(BaseSettings):
                     register_seconds=60,
                     resend_verification_times=10000,
                     resend_verification_seconds=60,
+                    google_oauth_login_times=10000,
+                    google_oauth_login_seconds=60,
+                    google_oauth_callback_times=10000,
+                    google_oauth_callback_seconds=60,
+                    google_oauth_android_times=10000,
+                    google_oauth_android_seconds=60,
+                    diet_log_batch_times=10000,
+                    diet_log_batch_seconds=60,
+                    workout_write_times=10000,
+                    workout_write_seconds=60,
                 ),
             )
             return self

@@ -35,16 +35,13 @@ class ExerciseService:
             order=params.order,
         )
 
-        return PageData[ExerciseRead](
-            items=[ExerciseRead.model_validate(m) for m in page_exercise_data.items],
-            total=page_exercise_data.total,
-            page=page_exercise_data.page,
-            per_page=page_exercise_data.per_page,
-            total_pages=page_exercise_data.total_pages,
+        return PageData.from_pagination(
+            page_exercise_data,
+            [ExerciseRead.model_validate(m) for m in page_exercise_data.items],
         )
 
     async def get_exercise_by_id(self, exercise_id: int, current_user: TokenUser) -> ExerciseRead:
-        exercise = await self._get_authorized_exercises(exercise_id, current_user)
+        exercise = await self._get_authorized_exercise(exercise_id, current_user)
 
         return ExerciseRead.model_validate(exercise)
 
@@ -74,7 +71,7 @@ class ExerciseService:
         刪除權限仍僅限建立者／Admin，防止他人誤刪公共資源。
         ※ 此為刻意設計，非權限漏洞。
         """
-        exercise = await self._get_authorized_exercises(exercise_id, current_user)
+        exercise = await self._get_authorized_exercise(exercise_id, current_user)
 
         update_data = obj_in.model_dump(exclude_unset=True)
         actual_updates = {k: v for k, v in update_data.items() if getattr(exercise, k, None) != v}
@@ -122,7 +119,7 @@ class ExerciseService:
         return True
 
     # ── 私有 ────────────────────────────────────────────────────────────────
-    async def _get_authorized_exercises(self, exercise_id: int, current_user: TokenUser) -> Exercise:
+    async def _get_authorized_exercise(self, exercise_id: int, current_user: TokenUser) -> Exercise:
         """[內部共用] 取得動作 ORM 實例並驗證權限"""
         exercise = await self.exercise_repo.get_by_id(record_id=exercise_id)
         if not exercise:

@@ -1,7 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.dependencies import CurrentUser
-from app.api.dependencies.providers.use_cases import GetFinanceDashboardUseCaseDep
+from app.api.dependencies import CurrentUser, GetFinanceDashboardUseCaseDep
 from app.api.v1.docs.finance import reports as finance_doc
 from app.features.finance.schemas.dashboard_schema import FinanceDashboard
 from app.shared.base_schema import ResponseSchema

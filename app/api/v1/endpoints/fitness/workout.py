@@ -5,6 +5,7 @@ from app.api.dependencies import (
     GetWorkoutDashboardUseCaseDep,
     GetWorkoutFilterMetadataUseCaseDep,
     WorkoutServiceDep,
+    WorkoutWriteRateLimitDep,
     require_module,
 )
 from app.api.v1.docs.fitness import workout as workout_doc
@@ -50,7 +51,10 @@ async def search_sessions(
     responses=workout_doc.CREATE_RESPONSES,
 )
 async def create_session(
-    data: WorkoutSessionCreate, service: WorkoutServiceDep, current_user: CurrentUser
+    data: WorkoutSessionCreate,
+    service: WorkoutServiceDep,
+    current_user: CurrentUser,
+    _: WorkoutWriteRateLimitDep,
 ) -> ResponseSchema[WorkoutSessionRead]:
     result = await service.create_session(user_id=current_user.user_id, obj_in=data)
     return ResponseSchema[WorkoutSessionRead](data=result)
@@ -78,7 +82,11 @@ async def get_session(
     responses=workout_doc.UPDATE_RESPONSES,
 )
 async def update_session(
-    session_id: int, data: WorkoutSessionUpdate, service: WorkoutServiceDep, current_user: CurrentUser
+    session_id: int,
+    data: WorkoutSessionUpdate,
+    service: WorkoutServiceDep,
+    current_user: CurrentUser,
+    _: WorkoutWriteRateLimitDep,
 ) -> ResponseSchema[WorkoutSessionRead]:
     updated_session = await service.update_session(session_id=session_id, user_id=current_user.user_id, obj_in=data)
     return ResponseSchema[WorkoutSessionRead](data=updated_session)

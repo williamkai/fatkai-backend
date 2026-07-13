@@ -7,13 +7,12 @@ from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
+from app.core.exceptions import BusinessError, NotFoundError
 from app.features.file.models import FileResource
 from app.features.file.repositories import FileResourceRepository
-from app.features.file.schemas.file_schema import FileAdminSearchParams, FileResourceRead, FileUploadResponse
+from app.features.file.schemas.file_schema import FileUploadResponse
 from app.features.file.utils.image_sniff import sniff_image_mime
-from app.shared.base_schema import PageData
-from app.shared.constants import ALLOWED_IMAGE_TYPES, UNBOUND_RESOURCE_ID, ResourceType
+from app.shared.constants import ALLOWED_IMAGE_TYPES
 
 UPLOAD_DIR = settings.UPLOAD_DIR
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
@@ -32,7 +31,7 @@ class FileService:
         self.session = session
         self.file_resource_repo = file_resource_repo
 
-    async def upload_file(self, user_id: int, file: UploadFile, resource_type: ResourceType) -> FileUploadResponse:
+    async def upload_file(self, user_id: int, file: UploadFile) -> FileUploadResponse:
         """處理檔案上傳並寫入資料庫"""
         self._ensure_upload_dir()
 
@@ -63,19 +62,14 @@ class FileService:
             "url": file_url,
             "filename": file.filename,
             "file_type": detected_mime,
-            "resource_type": resource_type,
-            "resource_id": UNBOUND_RESOURCE_ID,
         }
-        file_obj = await self.file_resource_repo.create(file_data)
-        await self.session.commit()
+        try:
+            file_obj = await self.file_resource_repo.create(file_data)
+            await self.session.commit()
+        except Exception:
+            await self.delete_from_disk([file_url])
+            raise
         return FileUploadResponse.model_validate(file_obj)
-
-    async def bind_resources(self, user_id: int, urls: list[str], resource_type: str, resource_id: int) -> None:
-        """將上傳後暫存的圖片綁定到對應的資源。"""
-        if urls:
-            await self.file_resource_repo.bind_resources(
-                user_id=user_id, urls=urls, resource_type=resource_type, resource_id=resource_id
-            )
 
     async def get_owned_files_by_urls(self, user_id: int, urls: list[str]) -> list[FileResource]:
         """取得指定使用者上傳且 URL 符合的檔案。"""
@@ -83,20 +77,15 @@ class FileService:
             return []
         return await self.file_resource_repo.get_by_user_and_urls(user_id=user_id, urls=urls)
 
-    async def purge_files_by_urls(self, urls: list[str]) -> list[str]:
-        """
-        刪除指定 URL 的 DB 記錄，回傳待清除的實體 URL 清單。
-        由呼叫方在 commit 後呼叫 delete_from_disk() 完成磁碟刪除，
-        確保 commit 失敗時不會出現 DB 有記錄、磁碟已刪的 broken URL 狀況。
-        """
-        if not urls:
-            return []
-        records = await self.file_resource_repo.get_by_urls(urls)
+    async def delete_file_records(self, records: list[FileResource]) -> int:
+        """刪除已確認可清的檔案記錄（DB + 磁碟）。呼叫端須已完成綁定檢查；回傳刪除筆數。"""
         if not records:
-            return []
-        disk_urls = [r.url for r in records]  # 在 ORM 物件過期前提取
-        await self.file_resource_repo.delete_by_ids([r.id for r in records])
-        return disk_urls
+            return 0
+        disk_urls = [r.url for r in records]
+        count = await self.file_resource_repo.delete_by_ids([r.id for r in records])
+        await self.session.commit()
+        await self.delete_from_disk(disk_urls)
+        return count
 
     async def delete_from_disk(self, urls: list[str]) -> None:
         """在 commit 後呼叫，依 URL 清單刪除實體磁碟檔案（最壞情況為孤兒檔，可由 purge_orphans 清理）。"""
@@ -105,54 +94,6 @@ class FileService:
             file_path = anyio.Path(UPLOAD_DIR / filename)
             with suppress(FileNotFoundError):
                 await file_path.unlink()
-
-    async def list_admin_files(self, params: FileAdminSearchParams) -> PageData[FileResourceRead]:
-        """Admin 檔案列表：分頁 + 綁定狀態篩選。"""
-        page_result = await self.file_resource_repo.paginate_admin_files(
-            page=params.page,
-            per_page=params.per_page,
-            bound_status=params.bound_status,
-            user_id=None,
-        )
-        records = list(page_result.items)
-        if params.bound_status == "bound":
-            bound_ids = {record.id for record in records}
-        elif params.bound_status == "orphan":
-            bound_ids = set()
-        else:
-            bound_ids = await self.file_resource_repo.get_bound_file_ids([record.id for record in records])
-        return PageData[FileResourceRead](
-            items=[self._to_read(record, bound_ids) for record in records],
-            total=page_result.total,
-            page=page_result.page,
-            per_page=page_result.per_page,
-            total_pages=page_result.total_pages,
-        )
-
-    async def delete_file(self, file_id: int, user_id: int | None = None) -> bool:
-        """刪除單一檔案（磁碟 + DB）。user_id=None 時不限所有權（admin 用）。"""
-        record = await self.file_resource_repo.get_by_id_and_user(file_id, user_id=user_id)
-        if not record:
-            raise NotFoundError(message="找不到該檔案，或無權限刪除")
-        bound_ids = await self.file_resource_repo.get_bound_file_ids([record.id])
-        if record.id in bound_ids:
-            raise AccessDeniedError(message="此檔案仍被使用中，請先從內容中移除後再刪除")
-        disk_url = record.url
-        await self.file_resource_repo.delete_by_ids([record.id])
-        await self.session.commit()
-        await self.delete_from_disk([disk_url])  # commit 成功後才刪磁碟
-        return True
-
-    async def purge_orphans(self, user_id: int | None = None) -> int:
-        """清除孤兒檔案。user_id=None 時清除所有用戶的孤兒（admin 用），回傳刪除數量。"""
-        orphans = await self.file_resource_repo.get_orphans(user_id=user_id)
-        if not orphans:
-            return 0
-        disk_urls = [r.url for r in orphans]
-        count = await self.file_resource_repo.delete_by_ids([r.id for r in orphans])
-        await self.session.commit()
-        await self.delete_from_disk(disk_urls)  # commit 成功後才刪磁碟
-        return count
 
     def get_local_file_path(self, filename: str) -> Path:
         """取得本地實體檔案路徑 (供下載/讀取 API 使用)"""
@@ -177,20 +118,6 @@ class FileService:
         return candidate_path
 
     # ── 私有 ────────────────────────────────────────────────────────────────
-    @staticmethod
-    def _to_read(record: FileResource, bound_ids: set[int]) -> FileResourceRead:
-        """組裝檔案列表 DTO；is_bound 由跨表引用查詢結果決定。"""
-        return FileResourceRead(
-            id=record.id,
-            url=record.url,
-            filename=record.filename,
-            file_type=record.file_type,
-            resource_type=record.resource_type,
-            resource_id=record.resource_id,
-            created_at=record.created_at,
-            is_bound=record.id in bound_ids,
-        )
-
     @staticmethod
     def _ensure_upload_dir() -> None:
         """確保上傳目錄存在（lazy 建立，避免 import 副作用）"""

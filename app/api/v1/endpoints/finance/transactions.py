@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import CurrentUser
-from app.api.dependencies.providers.services import FinanceTransactionServiceDep
+from app.api.dependencies import CurrentUser, FinanceTransactionServiceDep
 from app.api.v1.docs.finance import transactions as finance_doc
 from app.features.finance.schemas.transaction_schema import (
     TransactionCreate,

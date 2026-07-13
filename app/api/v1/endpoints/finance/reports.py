@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import CurrentUser
-from app.api.dependencies.providers.use_cases import GetFinanceReportUseCaseDep
+from app.api.dependencies import CurrentUser, GetFinanceReportUseCaseDep
 from app.api.v1.docs.finance import reports as finance_doc
 from app.features.finance.schemas.report_schema import MonthlyReport, ReportQueryParams, TrendQueryParams, TrendReport
 from app.shared.base_schema import ResponseSchema

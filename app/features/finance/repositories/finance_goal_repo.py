@@ -129,13 +129,31 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
         result = await self.db.execute(stmt.limit(1))
         return result.scalar_one_or_none() is not None
 
+    async def exists_non_archived_for_linked_account(
+        self,
+        user_id: int,
+        linked_account_id: int,
+        *,
+        exclude_goal_id: int | None = None,
+    ) -> bool:
+        """指定帳戶是否已有其他未封存目標（active 或 completed）。"""
+        stmt = select(FinanceGoal.id).where(
+            FinanceGoal.user_id == user_id,
+            FinanceGoal.linked_account_id == linked_account_id,
+            FinanceGoal.status.in_([FinanceGoalStatus.ACTIVE, FinanceGoalStatus.COMPLETED]),
+            FinanceGoal.deleted_at.is_(None),
+        )
+        if exclude_goal_id is not None:
+            stmt = stmt.where(FinanceGoal.id != exclude_goal_id)
+        result = await self.db.execute(stmt.limit(1))
+        return result.scalar_one_or_none() is not None
+
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod
     def _read_opts() -> tuple:
         return (
             joinedload(FinanceGoal.linked_account).options(*account_scalar_opts()),
             noload(FinanceGoal.user),
-            noload(FinanceGoal.transactions),
         )
 
     @staticmethod
@@ -143,5 +161,4 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
         return (
             noload(FinanceGoal.user),
             noload(FinanceGoal.linked_account),
-            noload(FinanceGoal.transactions),
         )

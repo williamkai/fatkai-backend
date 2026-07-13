@@ -1,7 +1,7 @@
 """交易流水：記帳核心事實表。
 
 amount 恆正；方向由 transaction_type 決定如何更新 Account.current_balance。
-transfer 使用 account_id（來源）與 transfer_account_id（目標）；可選 goal_id 累加目標進度。
+transfer 使用 account_id（來源）與 transfer_account_id（目標）。
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from app.database.base import Base, SoftDeleteMixin, SyncUUIDMixin, TimestampMix
 from app.shared.constants import FinanceTransactionType
 
 if TYPE_CHECKING:
-    from app.features.finance.models import FinanceAccount, FinanceCategory, FinanceGoal
+    from app.features.finance.models import FinanceAccount, FinanceCategory
     from app.features.user.models import User
 
 
@@ -74,12 +74,6 @@ class FinanceTransaction(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
         nullable=True,
         comment="轉帳對方帳戶ID",
     )
-    goal_id: Mapped[int | None] = mapped_column(
-        ForeignKey("finance_goals.id", ondelete="SET NULL"),
-        index=True,
-        nullable=True,
-        comment="關聯財務目標ID",
-    )
 
     user: Mapped[User] = relationship(lazy="raise")
     account: Mapped[FinanceAccount] = relationship(
@@ -96,4 +90,3 @@ class FinanceTransaction(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
         back_populates="transactions",
         lazy="raise",
     )
-    goal: Mapped[FinanceGoal | None] = relationship(back_populates="transactions", lazy="raise")

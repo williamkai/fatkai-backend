@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Query
 
-from app.api.dependencies import CurrentUser
-from app.api.dependencies.providers.services import FinanceCategoryServiceDep
+from app.api.dependencies import CurrentUser, FinanceCategoryServiceDep
 from app.api.v1.docs.finance import categories as finance_doc
 from app.features.finance.schemas.category_schema import CategoryCreate, CategoryRead, CategoryUpdate
 from app.shared.base_schema import PageResponseSchema, ResponseSchema

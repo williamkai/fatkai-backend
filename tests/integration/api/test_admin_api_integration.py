@@ -12,7 +12,7 @@ from app.database.base import Base
 from app.database.postgres import AsyncSessionLocal, engine
 from app.features.user.repositories import UserRepository, UserRoleRepository
 from app.models import SystemModule, UserModuleAccess
-from app.shared.constants import ModuleCode
+from app.shared.constants import ModuleCode, RoleName
 from app.shared.security import hash_password
 
 
@@ -180,18 +180,6 @@ def _override_email_sender_if_needed(app) -> None:
     pass
 
 
-def _create_module_from_api(client: TestClient, auth_headers: dict[str, str], *, code: str, name: str) -> int:
-    resp = client.post(
-        f"{settings.API_V1_STR}/admin/modules/",
-        headers=auth_headers,
-        json={"code": code, "name": name, "description": None},
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["result"] is True
-    return body["data"]["id"]
-
-
 def _get_existing_module_id_by_code(client: TestClient, auth_headers: dict[str, str], *, code: str) -> int:
     """取得 bootstrap 已建立的系統模組 ID（不重複建立）。"""
     resp = client.get(f"{settings.API_V1_STR}/admin/modules/", headers=auth_headers)
@@ -221,26 +209,30 @@ def test_admin_roles_http_happy_path() -> None:
                 headers=headers,
                 json={"name": "editor_api", "display_name": "API 編輯者", "permissions": [], "is_default": False},
             )
-            assert create_resp.status_code == 200
-            create_body = create_resp.json()
-            assert create_body["result"] is True
-            role_id = create_body["data"]["id"]
-            assert create_body["data"]["name"] == "editor_api"
+            assert create_resp.status_code == 422
+
+            list_resp = client.get(f"{settings.API_V1_STR}/admin/roles/", headers=headers)
+            assert list_resp.status_code == 200
+            roles = list_resp.json()["data"]
+            user_role = next((r for r in roles if r["name"] == RoleName.USER), None)
+            assert user_role is not None
 
             patch_resp = client.patch(
-                f"{settings.API_V1_STR}/admin/roles/{role_id}",
+                f"{settings.API_V1_STR}/admin/roles/{user_role['id']}",
                 headers=headers,
-                json={"display_name": "API 進階編輯者"},
+                json={"display_name": "一般會員（已更新）"},
             )
             assert patch_resp.status_code == 200
-            patch_body = patch_resp.json()
-            assert patch_body["data"]["display_name"] == "API 進階編輯者"
+            assert patch_resp.json()["data"]["display_name"] == "一般會員（已更新）"
 
-            delete_resp = client.delete(f"{settings.API_V1_STR}/admin/roles/{role_id}", headers=headers)
-            assert delete_resp.status_code == 200
-            delete_body = delete_resp.json()
-            assert delete_body["result"] is True
-            assert delete_body["data"] is True
+            admin_role = next((r for r in roles if r["name"] == RoleName.ADMIN), None)
+            assert admin_role is not None
+            admin_default_resp = client.patch(
+                f"{settings.API_V1_STR}/admin/roles/{admin_role['id']}",
+                headers=headers,
+                json={"is_default": True},
+            )
+            assert admin_default_resp.status_code == 400
     finally:
         _dispose_engine()
         asyncio.run(_drop_schema())
@@ -390,6 +382,13 @@ def test_admin_users_list_and_update_status_http_flow() -> None:
             )
             assert patch_resp.status_code == 200
             patch_body = patch_resp.json()
+
+            null_patch_resp = client.patch(
+                f"{settings.API_V1_STR}/admin/users/{user_id}/status",
+                headers=admin_headers,
+                json={"is_active": None},
+            )
+            assert null_patch_resp.status_code == 422
             assert patch_body["result"] is True
             assert patch_body["data"]["is_active"] is False
     finally:
@@ -412,21 +411,17 @@ def test_admin_modules_crud_and_errors_http_flow() -> None:
             headers = _auth_headers(access_token)
 
             module_code = ModuleCode.DIET_LOG
-            create_payload = {"code": module_code, "name": "API 測試模組", "description": None}
 
             # Bootstrap 已建立所有系統模組；直接取得現有 module_id
             module_id = _get_existing_module_id_by_code(client, headers, code=module_code)
 
-            # conflict on duplicate code（建立已存在的模組應回 409）
-            conflict_resp = client.post(
+            # create API 已移除（catalog 由 ModuleCode + bootstrap 驅動）
+            create_resp = client.post(
                 f"{settings.API_V1_STR}/admin/modules/",
                 headers=headers,
-                json=create_payload,
+                json={"code": module_code, "name": "API 測試模組", "description": None},
             )
-            assert conflict_resp.status_code == 409
-            conflict_body = conflict_resp.json()
-            assert conflict_body["result"] is False
-            assert conflict_body["code"] == "RES_CONFLICT"
+            assert create_resp.status_code == 405
 
             # patch
             patch_resp = client.patch(

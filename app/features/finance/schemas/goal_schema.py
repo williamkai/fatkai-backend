@@ -1,17 +1,14 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
 from uuid import uuid4
 
-from pydantic import Field, computed_field, field_validator, model_validator
+from pydantic import Field, computed_field, model_validator
 
 from app.features.finance.schemas.account_schema import AccountBriefRead
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceGoalStatus
 from app.shared.numeric import ApiDecimal, decimal_round, to_decimal
 from app.shared.types import ClientUuid
-
-GoalStatusValue = Literal["active", "completed", "archived"]
 
 
 class GoalCreate(AutoSchema):
@@ -39,18 +36,7 @@ class GoalUpdate(AutoSchema):
     )
     target_date: date | None = Field(None, description="預計達成日期")
     note: str | None = Field(None, max_length=500, description="備註")
-    status: GoalStatusValue | None = Field(None, description="目標狀態（可手動標記為 completed / archived）")
-
-    @field_validator("status")
-    @classmethod
-    def validate_status(cls, v: str | None) -> str | None:
-        if v is None:
-            return v
-        valid = {s.value for s in FinanceGoalStatus}
-        if v not in valid:
-            msg = f"status 必須為 {', '.join(sorted(valid))} 之一"
-            raise ValueError(msg)
-        return v
+    status: FinanceGoalStatus | None = Field(None, description="目標狀態（可手動標記為 completed / archived）")
 
     @model_validator(mode="after")
     def reject_unlink_account(self) -> GoalUpdate:

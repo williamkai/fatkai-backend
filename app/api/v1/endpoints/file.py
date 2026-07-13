@@ -1,17 +1,18 @@
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 
-from app.api.dependencies import CurrentUser, FileServiceDep, get_current_superuser, require_module
-from app.api.v1.docs import file_doc
-from app.features.file.schemas.file_schema import (
-    FileAdminSearchParams,
-    FileResourceRead,
-    FileUploadInput,
-    FileUploadResponse,
-    PurgeOrphansResponse,
+from app.api.dependencies import (
+    AdminFileUseCaseDep,
+    CurrentUser,
+    FileServiceDep,
+    get_current_superuser,
+    require_module,
 )
+from app.api.v1.docs import file_doc
+from app.features.file.schemas.file_schema import FileUploadInput, FileUploadResponse
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.shared.constants import ModuleCode
+from app.use_cases.file.schemas import FileAdminSearchParams, FileResourceRead, PurgeOrphansResponse
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 檔案 Router 分層
@@ -52,7 +53,7 @@ async def upload_image(
     current_user: CurrentUser,
     data: FileUploadInput = Depends(),
 ) -> ResponseSchema[FileUploadResponse]:
-    result = await service.upload_file(user_id=current_user.user_id, file=data.file, resource_type=data.resource_type)
+    result = await service.upload_file(user_id=current_user.user_id, file=data.file)
     return ResponseSchema[FileUploadResponse](data=result)
 
 
@@ -67,10 +68,10 @@ async def upload_image(
     responses=file_doc.LIST_RESPONSES,
 )
 async def list_files(
-    service: FileServiceDep,
+    use_case: AdminFileUseCaseDep,
     params: FileAdminSearchParams = Depends(),
 ) -> PageResponseSchema[FileResourceRead]:
-    result = await service.list_admin_files(params)
+    result = await use_case.list_admin_files(params)
     return PageResponseSchema[FileResourceRead](data=result)
 
 
@@ -82,9 +83,9 @@ async def list_files(
     responses=file_doc.PURGE_ORPHANS_RESPONSES,
 )
 async def purge_orphan_files(
-    service: FileServiceDep,
+    use_case: AdminFileUseCaseDep,
 ) -> ResponseSchema[PurgeOrphansResponse]:
-    deleted_count = await service.purge_orphans(user_id=None)
+    deleted_count = await use_case.purge_orphans(user_id=None)
     return ResponseSchema[PurgeOrphansResponse](data=PurgeOrphansResponse(deleted_count=deleted_count))
 
 
@@ -97,9 +98,9 @@ async def purge_orphan_files(
 )
 async def delete_file(
     file_id: int,
-    service: FileServiceDep,
+    use_case: AdminFileUseCaseDep,
 ) -> ResponseSchema[bool]:
-    result = await service.delete_file(file_id=file_id, user_id=None)
+    result = await use_case.delete_file(file_id=file_id, user_id=None)
     return ResponseSchema[bool](data=result)
 
 

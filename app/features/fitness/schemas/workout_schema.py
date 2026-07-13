@@ -5,6 +5,7 @@ from uuid import uuid4
 from pydantic import Field, computed_field
 
 from app.shared.base_schema import AutoSchema
+from app.shared.constants import WORKOUT_SETS_MAX_PER_SESSION
 from app.shared.numeric import ApiDecimal, decimal_round, to_decimal
 from app.shared.types import ClientUuid
 
@@ -62,7 +63,11 @@ class WorkoutSessionCreate(AutoSchema):
     note: str | None = Field(None, description="訓練心得/筆記")
     start_time: datetime = Field(..., description="開始時間")
     end_time: datetime | None = Field(None, description="結束時間")
-    sets: list[WorkoutSetCreate] = Field(default=[], description="本次訓練的所有組數明細")
+    sets: list[WorkoutSetCreate] = Field(
+        default=[],
+        max_length=WORKOUT_SETS_MAX_PER_SESSION,
+        description=f"本次訓練的所有組數明細（最多 {WORKOUT_SETS_MAX_PER_SESSION} 組）",
+    )
     client_uuid: ClientUuid = Field(default_factory=uuid4)
 
 
@@ -78,7 +83,9 @@ class WorkoutSessionUpdate(AutoSchema):
     start_time: datetime | None = Field(None, description="開始時間")
     end_time: datetime | None = Field(None, description="結束時間")
     sets: list[WorkoutSetCreate] | None = Field(
-        None, description="若提供此陣列，將會刪除舊有組數並完全覆蓋 (請謹慎使用)"
+        None,
+        max_length=WORKOUT_SETS_MAX_PER_SESSION,
+        description=(f"若提供此陣列，將會刪除舊有組數並完全覆蓋（最多 {WORKOUT_SETS_MAX_PER_SESSION} 組；請謹慎使用）"),
     )
 
 
@@ -106,7 +113,7 @@ class WorkoutSessionRead(AutoSchema):
     note: str | None = Field(None, description="訓練心得")
     start_time: datetime = Field(..., description="開始時間")
     end_time: datetime | None = Field(None, description="結束時間")
-    sets: list[WorkoutSetRead] = Field(default=[], description="訓練組數清單 (已包含動作名稱等詳細資訊)")
+    sets: list[WorkoutSetRead] = Field(default_factory=list, description="訓練組數清單 (已包含動作名稱等詳細資訊)")
 
     @computed_field  # type: ignore[prop-decorator]
     @property

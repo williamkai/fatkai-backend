@@ -19,39 +19,28 @@ from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AuthenticationError, DatabaseError, ExternalServiceError, RoleMissingError
+from app.core.exceptions import AuthenticationError, DatabaseError, ExternalServiceError
 from app.features.auth.schemas.auth_schema import Token
-from app.features.auth.services import AuthService, GoogleOAuthService
-from app.features.user.models import User, UserProfile
-from app.features.user.repositories import (
-    SystemModuleRepository,
-    UserModuleAccessRepository,
-    UserRepository,
-    UserRoleRepository,
-    UserSocialAccountRepository,
-)
-from app.shared.constants import DEFAULT_ACTIVE_MODULES, ModuleAccessStatus
+from app.features.auth.services import AuthService, GoogleOAuthService, UserProvisioningService
+from app.features.user.models import User
+from app.features.user.repositories import UserRepository, UserSocialAccountRepository
 from app.shared.types import OAuthUserInfo
 
 
 class SocialLoginUseCase:
-    def __init__(  # noqa
+    def __init__(  # noqa: PLR0913
         self,
         session: AsyncSession,
         user_repo: UserRepository,
-        role_repo: UserRoleRepository,
         social_repo: UserSocialAccountRepository,
-        system_module_repo: SystemModuleRepository,
-        user_module_access_repo: UserModuleAccessRepository,
+        user_provisioning: UserProvisioningService,
         auth_service: AuthService,
         google_service: GoogleOAuthService,
     ) -> None:
         self.session = session
         self.user_repo = user_repo
-        self.role_repo = role_repo
         self.social_repo = social_repo
-        self.system_module_repo = system_module_repo
-        self.user_module_access_repo = user_module_access_repo
+        self.user_provisioning = user_provisioning
         self.auth_service = auth_service
         self.google_service = google_service
 
@@ -111,43 +100,17 @@ class SocialLoginUseCase:
         return await self._create_new_oauth_user(user_info)
 
     async def _create_new_oauth_user(self, user_info: OAuthUserInfo) -> User:
-        # 跟 verify_email 邏輯一樣：動態查預設角色
-        role = await self.role_repo.get_default_role()
-        if not role:
-            raise RoleMissingError(message="系統錯誤：找不到預設角色")
-
-        new_user = await self.user_repo.create(
-            {
+        new_user = await self.user_provisioning.provision_new_user_uncommitted(
+            user_data={
                 "email": user_info.email,
-                "username": None,  # 第三方登入不需要 username
-                "password_hash": None,  # 第三方登入沒有密碼
-                "is_active": user_info.email_verified,  # 僅 provider 已驗證 email 才直接啟用
-                "role_id": role.id,
-            }
+                "username": None,
+                "password_hash": None,
+                "is_active": user_info.email_verified,
+            },
+            nickname=user_info.name,
+            social_provider=user_info.provider,
+            social_provider_id=user_info.provider_id,
+            social_email=user_info.email,
         )
-        if not new_user:
-            raise DatabaseError(message="建立帳號失敗")
-
-        modules = await self.system_module_repo.get_active_by_codes(DEFAULT_ACTIVE_MODULES)
-        for module in modules:
-            await self.user_module_access_repo.create(
-                {
-                    "user_id": new_user.id,
-                    "module_id": module.id,
-                    "status": ModuleAccessStatus.ACTIVE,
-                }
-            )
-
-        # 建立 social_account 綁定
-        await self.social_repo.create_social_account(
-            user_id=new_user.id,
-            provider=user_info.provider,
-            provider_id=user_info.provider_id,
-            email=user_info.email,
-        )
-
-        profile = UserProfile(user_id=new_user.id, nickname=user_info.name)
-        self.session.add(profile)
-
         await self.session.commit()
         return new_user

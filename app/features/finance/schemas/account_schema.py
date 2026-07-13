@@ -3,15 +3,14 @@ from decimal import Decimal
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, model_validator
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
 from app.shared.numeric import ApiDecimal
 from app.shared.types import ClientUuid
 
-AccountTypeValue = Literal["cash", "bank", "ewallet", "credit_card", "loan", "investment", "savings"]
-AccountNatureValue = Literal["asset", "liability"]
+AccountCurrencyValue = Literal["TWD"]
 
 
 class CreditCardSettingsCreate(AutoSchema):
@@ -37,17 +36,21 @@ class AccountCreate(AutoSchema):
     """[建立請求] 新增記帳帳戶"""
 
     name: str = Field(..., min_length=1, max_length=100, description="帳戶名稱", examples=["玉山活儲"])
-    account_type: AccountTypeValue = Field(
+    account_type: FinanceAccountType = Field(
         ...,
         description=f"帳戶類型 ({', '.join(t.value for t in FinanceAccountType)})",
         examples=["bank"],
     )
-    account_nature: AccountNatureValue = Field(
-        default=FinanceAccountNature.ASSET.value,
+    account_nature: FinanceAccountNature = Field(
+        default=FinanceAccountNature.ASSET,
         description=f"帳戶性質 ({', '.join(n.value for n in FinanceAccountNature)})",
         examples=["asset"],
     )
-    currency: str = Field(default="TWD", max_length=3, description="幣別 (ISO 4217)", examples=["TWD"])
+    currency: AccountCurrencyValue = Field(
+        default="TWD",
+        description="幣別；v1 僅支援 TWD，多幣別與匯率為未來功能",
+        examples=["TWD"],
+    )
     initial_balance: ApiDecimal = Field(
         default=Decimal("0.00"),
         ge=0,
@@ -67,14 +70,12 @@ class AccountCreate(AutoSchema):
             raise ValueError("子帳戶 initial_balance 須為 0，撥款請建立 transfer 交易")
         return self
 
-    @field_validator("account_type")
-    @classmethod
-    def validate_account_type(cls, v: str) -> str:
-        valid = {t.value for t in FinanceAccountType}
-        if v not in valid:
-            msg = f"account_type 必須為 {', '.join(sorted(valid))} 之一"
-            raise ValueError(msg)
-        return v
+    @model_validator(mode="after")
+    def validate_credit_card_settings_only_for_credit_card(self) -> AccountCreate:
+        """非信用卡不得附帶 credit_card_settings（契約：僅 credit_card 可有設定）。"""
+        if self.credit_card_settings is not None and self.account_type != FinanceAccountType.CREDIT_CARD:
+            raise ValueError("僅信用卡帳戶可提供 credit_card_settings")
+        return self
 
 
 class AccountUpdate(AutoSchema):
@@ -91,8 +92,25 @@ class AccountClose(AutoSchema):
     """[封存請求] 封存帳戶；頂層可選轉入後再封，子帳餘額自動回母。"""
 
     transfer_to_account_id: int | None = Field(
-        None,
-        description="選填；僅頂層想把錢轉走再封存時使用。子帳會自動回母，可不傳。",
+        default=None,
+        description=(
+            "選填；僅頂層封存且餘額 > 0 時使用。"
+            "資產帳戶：餘額轉出至目標帳戶後封存；"
+            "負債帳戶：僅能合併至其他負債帳戶。"
+            "子帳會自動回母，可不傳。"
+        ),
+    )
+
+
+class AccountPartition(AutoSchema):
+    """[分割請求] 在父帳下原子建立子帳，可選從父帳撥款。"""
+
+    name: str = Field(..., min_length=1, max_length=100, description="子帳名稱", examples=["旅遊基金"])
+    note: str | None = Field(None, max_length=500, description="備註")
+    allocate_amount: ApiDecimal | None = Field(
+        default=None,
+        ge=0,
+        description="選填；> 0 時於同一交易內從父帳 transfer 至新子帳",
     )
 
 

@@ -16,7 +16,7 @@ from app.database.base import Base, SoftDeleteMixin, SyncUUIDMixin, TimestampMix
 from app.shared.constants import FinanceGoalStatus
 
 if TYPE_CHECKING:
-    from app.features.finance.models import FinanceAccount, FinanceTransaction
+    from app.features.finance.models import FinanceAccount
     from app.features.user.models import User
 
 
@@ -67,4 +67,3 @@ class FinanceGoal(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
 
     user: Mapped[User] = relationship(lazy="raise")
     linked_account: Mapped[FinanceAccount] = relationship(foreign_keys=[linked_account_id], lazy="raise")
-    transactions: Mapped[list[FinanceTransaction]] = relationship(back_populates="goal", lazy="raise")

@@ -145,6 +145,10 @@ _MEAL_TYPE_LABELS: dict[MealType, str] = {
     MealType.SNACK: "點心",
 }
 
+# Aggregate 寫入陣列上限（對齊 list API per_page max=100；M-R3-12）
+DIET_LOG_BATCH_MAX_ITEMS = 100
+WORKOUT_SETS_MAX_PER_SESSION = 100
+
 
 # ──────────────────────────────────────────────
 #  身體數據
@@ -277,14 +281,6 @@ class FinanceGoalStatus(StrEnum):
 # ──────────────────────────────────────────────
 
 
-class ResourceType(StrEnum):
-    """多型關聯的資源類型 (對應 file_resources.resource_type)"""
-
-    FOOD = "food"
-    NOTE = "note"
-    EXERCISE = "exercise"
-
-
 ALLOWED_IMAGE_TYPES: frozenset[str] = frozenset(
     {
         "image/jpeg",
@@ -293,8 +289,6 @@ ALLOWED_IMAGE_TYPES: frozenset[str] = frozenset(
         "image/webp",
     }
 )
-
-UNBOUND_RESOURCE_ID: int = 0  # 暫存檔案尚未綁定資源時的佔位值
 
 
 class BodyGoalType(StrEnum):

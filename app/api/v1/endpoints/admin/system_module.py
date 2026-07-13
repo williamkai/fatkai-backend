@@ -1,11 +1,10 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import AdminServiceDep
+from app.api.dependencies import AdminPermissionChangeUseCaseDep, AdminServiceDep
 from app.api.v1.docs.admin import system_module as admin_doc
 from app.features.user.schemas.admin_schema import (
     ModuleAccessInput,
     ModuleAccessSearchParams,
-    SystemModuleCreate,
     SystemModuleRead,
     SystemModuleUpdate,
     UserModuleAccessRead,
@@ -25,18 +24,6 @@ router = APIRouter()
 async def get_modules(service: AdminServiceDep) -> ResponseSchema[list[SystemModuleRead]]:
     modules = await service.get_all_modules()
     return ResponseSchema[list[SystemModuleRead]](data=modules)
-
-
-@router.post(
-    "",
-    response_model=ResponseSchema[SystemModuleRead],
-    summary=admin_doc.MODULE_CREATE_SUMMARY,
-    description=admin_doc.MODULE_CREATE_DESC,
-    responses=admin_doc.MODULE_CREATE_RESPONSES,
-)
-async def create_module(data: SystemModuleCreate, service: AdminServiceDep) -> ResponseSchema[SystemModuleRead]:
-    module = await service.init_module(data)
-    return ResponseSchema[SystemModuleRead](data=module)
 
 
 @router.patch(
@@ -86,10 +73,10 @@ async def get_user_modules(user_id: int, service: AdminServiceDep) -> ResponseSc
 )
 async def grant_user_module(
     user_id: int,
-    service: AdminServiceDep,
+    use_case: AdminPermissionChangeUseCaseDep,
     module_code: ModuleAccessInput,
 ) -> ResponseSchema[UserModuleAccessRead]:
-    result = await service.grant_module_access(user_id=user_id, obj_in=module_code)
+    result = await use_case.grant_module_access(user_id=user_id, obj_in=module_code)
     return ResponseSchema[UserModuleAccessRead](data=result)
 
 
@@ -102,10 +89,10 @@ async def grant_user_module(
 )
 async def revoke_user_module(
     user_id: int,
-    service: AdminServiceDep,
+    use_case: AdminPermissionChangeUseCaseDep,
     module_code: ModuleAccessInput,
 ) -> ResponseSchema[UserModuleAccessRead]:
-    result = await service.revoke_module_access(user_id, module_code)
+    result = await use_case.revoke_module_access(user_id, module_code)
     return ResponseSchema[UserModuleAccessRead](data=result)
 
 

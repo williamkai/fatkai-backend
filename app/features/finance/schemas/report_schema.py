@@ -23,8 +23,8 @@ class MonthlyReport(AutoSchema):
     total_income: ApiDecimal = Field(..., description="當月收入總計")
     total_expense: ApiDecimal = Field(..., description="當月支出總計")
     balance: ApiDecimal = Field(..., description="當月結餘（收入 - 支出）")
-    income_breakdown: list[CategoryBreakdownItem] = Field(default=[], description="收入來源佔比（依分類）")
-    expense_breakdown: list[CategoryBreakdownItem] = Field(default=[], description="支出佔比（依分類）")
+    income_breakdown: list[CategoryBreakdownItem] = Field(default_factory=list, description="收入來源佔比（依分類）")
+    expense_breakdown: list[CategoryBreakdownItem] = Field(default_factory=list, description="支出佔比（依分類）")
 
 
 class MonthTrendItem(AutoSchema):
@@ -40,7 +40,7 @@ class MonthTrendItem(AutoSchema):
 class TrendReport(AutoSchema):
     """[報表] 月趨勢（最近 N 個月）"""
 
-    months: list[MonthTrendItem] = Field(default=[], description="各月份收支趨勢資料點")
+    months: list[MonthTrendItem] = Field(default_factory=list, description="各月份收支趨勢資料點")
 
 
 class ReportQueryParams(AutoSchema):

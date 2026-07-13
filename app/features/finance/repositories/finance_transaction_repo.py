@@ -93,12 +93,15 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         start_dt: datetime,
         end_dt: datetime,
     ) -> Decimal:
-        """統計指定期間、指定類型的交易金額總和（Dashboard / 報表用）。"""
+        """統計指定期間、指定類型的交易金額總和（Dashboard / 報表用）。
+
+        期間為半開區間 [start_dt, end_dt)；end_dt 為 exclusive 上界。
+        """
         stmt = select(func.coalesce(func.sum(FinanceTransaction.amount), 0)).where(
             FinanceTransaction.user_id == user_id,
             FinanceTransaction.transaction_type == transaction_type,
             FinanceTransaction.transaction_at >= start_dt,
-            FinanceTransaction.transaction_at <= end_dt,
+            FinanceTransaction.transaction_at < end_dt,
             FinanceTransaction.deleted_at.is_(None),
         )
         result = await self.db.execute(stmt)
@@ -112,7 +115,10 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         start_dt: datetime,
         end_dt: datetime,
     ) -> dict[int, Decimal]:
-        """預算摘要批次用：一次 GROUP BY 取得所有分類的支出加總，取代 N 次單筆查詢。"""
+        """預算摘要批次用：一次 GROUP BY 取得所有分類的支出加總，取代 N 次單筆查詢。
+
+        期間為半開區間 [start_dt, end_dt)；end_dt 為 exclusive 上界。
+        """
         if not category_ids:
             return {}
         conditions = [
@@ -120,7 +126,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
             FinanceTransaction.category_id.in_(category_ids),
             FinanceTransaction.transaction_type == transaction_type,
             FinanceTransaction.transaction_at >= start_dt,
-            FinanceTransaction.transaction_at <= end_dt,
+            FinanceTransaction.transaction_at < end_dt,
             FinanceTransaction.deleted_at.is_(None),
         ]
         stmt = (
@@ -142,7 +148,10 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         start_dt: datetime,
         end_dt: datetime,
     ) -> Decimal:
-        """預算摘要用：統計指定分類清單在期間內的支出/收入總額。"""
+        """預算摘要用：統計指定分類清單在期間內的支出/收入總額。
+
+        期間為半開區間 [start_dt, end_dt)；end_dt 為 exclusive 上界。
+        """
         if not category_ids:
             return Decimal("0")
         stmt = select(func.coalesce(func.sum(FinanceTransaction.amount), 0)).where(
@@ -150,7 +159,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
             FinanceTransaction.category_id.in_(category_ids),
             FinanceTransaction.transaction_type == transaction_type,
             FinanceTransaction.transaction_at >= start_dt,
-            FinanceTransaction.transaction_at <= end_dt,
+            FinanceTransaction.transaction_at < end_dt,
             FinanceTransaction.deleted_at.is_(None),
         )
         result = await self.db.execute(stmt)
@@ -163,7 +172,10 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         start_dt: datetime,
         end_dt: datetime,
     ) -> list[tuple[int | None, Decimal]]:
-        """報表用：各分類金額明細，回傳 [(category_id, total_amount)] 清單。"""
+        """報表用：各分類金額明細，回傳 [(category_id, total_amount)] 清單。
+
+        期間為半開區間 [start_dt, end_dt)；end_dt 為 exclusive 上界。
+        """
         stmt = (
             select(
                 FinanceTransaction.category_id,
@@ -173,7 +185,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
                 FinanceTransaction.user_id == user_id,
                 FinanceTransaction.transaction_type == transaction_type,
                 FinanceTransaction.transaction_at >= start_dt,
-                FinanceTransaction.transaction_at <= end_dt,
+                FinanceTransaction.transaction_at < end_dt,
                 FinanceTransaction.deleted_at.is_(None),
             )
             .group_by(FinanceTransaction.category_id)
@@ -189,7 +201,10 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         start_dt: datetime,
         end_dt: datetime,
     ) -> list[tuple[int, int, Decimal]]:
-        """報表用：月趨勢，回傳 [(year, month, total_amount)] 清單（以台北時區曆月分組）。"""
+        """報表用：月趨勢，回傳 [(year, month, total_amount)] 清單（以台北時區曆月分組）。
+
+        期間為半開區間 [start_dt, end_dt)；end_dt 為 exclusive 上界。
+        """
         # 先將 UTC timestamptz 轉為台北時區鐘面再 extract year/month，避免 UTC 月份邊界偏移
         tpe_col = func.timezone(TPE_TZ.key, FinanceTransaction.transaction_at)
         year_col = func.extract("year", tpe_col).label("yr")
@@ -200,7 +215,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
                 FinanceTransaction.user_id == user_id,
                 FinanceTransaction.transaction_type == transaction_type,
                 FinanceTransaction.transaction_at >= start_dt,
-                FinanceTransaction.transaction_at <= end_dt,
+                FinanceTransaction.transaction_at < end_dt,
                 FinanceTransaction.deleted_at.is_(None),
             )
             .group_by("yr", "mo")
@@ -217,5 +232,4 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
             joinedload(FinanceTransaction.category).options(*category_scalar_opts()),
             joinedload(FinanceTransaction.transfer_account).options(*account_scalar_opts()),
             noload(FinanceTransaction.user),
-            noload(FinanceTransaction.goal),
         )

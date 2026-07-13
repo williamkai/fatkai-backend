@@ -50,6 +50,8 @@ class UserInfo(AutoSchema):
     這裡定義你「登入成功後」想回傳給前端的欄位
     """
 
+    id: int
+    user_uuid: str
     username: str | None = None
     nickname: str | None = None
     gender: str | None = None

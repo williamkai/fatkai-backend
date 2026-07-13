@@ -5,7 +5,7 @@ from pydantic import Field, computed_field, model_validator
 
 from app.features.nutrition.schemas._decimal_types import ServingApiDecimal
 from app.shared.base_schema import AutoSchema
-from app.shared.constants import MealType
+from app.shared.constants import DIET_LOG_BATCH_MAX_ITEMS, MealType
 from app.shared.numeric import ApiDecimal
 from app.shared.types import ClientUuid
 
@@ -32,7 +32,12 @@ class DietLogCreate(AutoSchema):
 class DietLogBatchCreate(AutoSchema):
     """[建立請求] 批量新增"""
 
-    items: list[DietLogCreate] = Field(..., description="要批量新增的飲食紀錄列表")
+    items: list[DietLogCreate] = Field(
+        ...,
+        min_length=1,
+        max_length=DIET_LOG_BATCH_MAX_ITEMS,
+        description=f"要批量新增的飲食紀錄列表（最多 {DIET_LOG_BATCH_MAX_ITEMS} 筆）",
+    )
 
 
 class DietLogSearchParams(AutoSchema):

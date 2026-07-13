@@ -1,10 +1,19 @@
 from fastapi import APIRouter, Query
 
-from app.api.dependencies import CurrentUser
-from app.api.dependencies.providers.services import FinanceAccountServiceDep
-from app.api.dependencies.providers.use_cases import CloseFinanceAccountUseCaseDep
+from app.api.dependencies import (
+    CloseFinanceAccountUseCaseDep,
+    CurrentUser,
+    FinanceAccountServiceDep,
+    PartitionFinanceAccountUseCaseDep,
+)
 from app.api.v1.docs.finance import accounts as finance_doc
-from app.features.finance.schemas.account_schema import AccountClose, AccountCreate, AccountRead, AccountUpdate
+from app.features.finance.schemas.account_schema import (
+    AccountClose,
+    AccountCreate,
+    AccountPartition,
+    AccountRead,
+    AccountUpdate,
+)
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
 router = APIRouter()
@@ -94,6 +103,27 @@ async def delete_account(
         obj_in=AccountClose(),
     )
     return ResponseSchema[bool](data=result)
+
+
+@router.post(
+    "/{account_id}/partition",
+    response_model=ResponseSchema[AccountRead],
+    summary=finance_doc.ACCOUNT_PARTITION_SUMMARY,
+    description=finance_doc.ACCOUNT_PARTITION_DESC,
+    responses=finance_doc.ACCOUNT_ITEM_RESPONSES,
+)
+async def partition_account(
+    account_id: int,
+    data: AccountPartition,
+    use_case: PartitionFinanceAccountUseCaseDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[AccountRead]:
+    result = await use_case.execute(
+        user_id=current_user.user_id,
+        parent_id=account_id,
+        obj_in=data,
+    )
+    return ResponseSchema[AccountRead](data=result)
 
 
 @router.post(

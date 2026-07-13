@@ -1,19 +1,26 @@
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
+
 from loguru import logger
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import AuthenticationError, NotFoundError, TokenExpiredError
+from app.core.exceptions import AuthenticationError, LogoutRevocationError, NotFoundError, TokenExpiredError
 from app.features.auth.schemas.auth_schema import LoginRequest, Token, UserInfo
 from app.features.auth.services.permission_epoch_service import PermissionEpochService
-from app.features.auth.services.token_service import TokenService
+from app.features.auth.services.token_service import TokenClaims, TokenService
 from app.features.user.models import User
 from app.features.user.repositories import UserRepository
 from app.shared.constants import TOKEN_BLACKLIST_PREFIX
 from app.shared.security import TokenUser, verify_password
 from app.utils.date_utils import now_utc
+
+_LOGOUT_REVOKE_MAX_ATTEMPTS = 3
+_LOGOUT_REVOKE_RETRY_DELAY_SECONDS = 0.05
 
 
 class AuthService:
@@ -52,10 +59,10 @@ class AuthService:
         DB 僅在 epoch Cache-Aside miss 時由 PermissionEpochService 查詢。
         """
         payload = self.token_service.decode_access_token(token)
-        user_id: int = payload["uid"]
-        user_uuid: str = payload["sub"]
-        jti: str = payload.get("jti", "")
-        token_epoch: int = int(payload.get("perm_epoch", 0))
+        user_id = payload["uid"]
+        user_uuid = payload["sub"]
+        jti = payload["jti"]
+        token_epoch = payload.get("perm_epoch", 0)
 
         is_blacklisted = await self.redis.exists(f"{TOKEN_BLACKLIST_PREFIX}{jti}")
         if is_blacklisted:
@@ -74,13 +81,15 @@ class AuthService:
         )
 
     async def logout(self, access_token: str | None = None, refresh_token: str | None = None) -> None:
-        """解碼 token 取 JTI，各自加入 Redis 黑名單（best-effort，失敗略過）。
+        """解碼 token 取 JTI，各自加入 Redis 黑名單；撤銷失敗則拋 LogoutRevocationError。
 
         TTL 與 token 本身的有效期一致：
         - access_token  → access_token_expire_minutes * 60 秒
         - refresh_token → refresh_token_expire_days * 86400 秒
+
+        解碼失敗（過期/無效 token）略過；有 JTI 者須全部成功寫入黑名單後才算登出完成。
         """
-        tasks = [
+        tasks: list[tuple[str | None, Callable[[str], TokenClaims], int]] = [
             (access_token, self.token_service.decode_access_token, settings.JWT.access_token_expire_minutes * 60),
             (refresh_token, self.token_service.decode_refresh_token, settings.JWT.refresh_token_expire_days * 86400),
         ]
@@ -89,10 +98,11 @@ class AuthService:
                 continue
             try:
                 jti = decode_fn(raw_token).get("jti")
-                if jti:
-                    await self.redis.setex(f"{TOKEN_BLACKLIST_PREFIX}{jti}", ttl, "1")
             except Exception as exc:
                 logger.debug(f"logout：token 解碼失敗，略過黑名單: {exc}")
+                continue
+            if jti:
+                await self._blacklist_jti_with_retry(jti, ttl)
 
     async def refresh_token(self, refresh_token: str) -> Token:
         """
@@ -133,6 +143,8 @@ class AuthService:
         統一的 token 簽發邏輯，login 跟 refresh_token 都用這個
         """
         user_info = UserInfo(
+            id=user.id,
+            user_uuid=str(user.user_uuid),
             username=user.username,
             nickname=user.nickname,
             gender=user.gender,
@@ -158,3 +170,18 @@ class AuthService:
             token_type="bearer",  # noqa:S106
             user=user_info,
         )
+
+    async def _blacklist_jti_with_retry(self, jti: str, ttl: int) -> None:
+        """將 JTI 寫入 Redis 黑名單；短暫 Redis 故障時重試，仍失敗則拋 LogoutRevocationError。"""
+        key = f"{TOKEN_BLACKLIST_PREFIX}{jti}"
+        last_error: RedisError | None = None
+        for attempt in range(_LOGOUT_REVOKE_MAX_ATTEMPTS):
+            try:
+                await self.redis.setex(key, ttl, "1")
+                return
+            except RedisError as exc:
+                last_error = exc
+                if attempt < _LOGOUT_REVOKE_MAX_ATTEMPTS - 1:
+                    await asyncio.sleep(_LOGOUT_REVOKE_RETRY_DELAY_SECONDS)
+        logger.warning(f"logout：JTI 黑名單寫入失敗 jti={jti}: {last_error}")
+        raise LogoutRevocationError() from last_error

@@ -2,11 +2,12 @@
 """AuthService 單元測試（Repository / TokenService / Redis 以 mock 或真實 JWT 組合）。"""
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from redis.exceptions import RedisError
 
-from app.core.exceptions import AuthenticationError, NotFoundError, TokenExpiredError
+from app.core.exceptions import AuthenticationError, LogoutRevocationError, NotFoundError, TokenExpiredError
 from app.features.auth.schemas.auth_schema import LoginRequest
 from app.features.auth.services import AuthService, TokenService
 from app.features.auth.services.permission_epoch_service import PermissionEpochService
@@ -144,6 +145,7 @@ async def test_login_given_valid_credentials_will_return_token_pair(
     assert result.refresh_token
     assert result.token_type == "bearer"
     assert result.user.username == "fatkai"
+    assert result.user.id == 1
 
 
 @pytest.mark.unit
@@ -408,6 +410,110 @@ async def test_logout_without_refresh_jti_only_blacklists_access_token(
         expected_access_ttl,
         "1",
     )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_logout_given_redis_transient_error_will_retry_and_succeed(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """logout：Redis 短暫失敗時重試，成功後不拋錯。"""
+    user_repo = AsyncMock(spec=UserRepository)
+    mock_redis.setex = AsyncMock(side_effect=[RedisError("conn"), RedisError("conn"), True])
+    token_service = TokenService()
+    user = _fake_user()
+    access_token = token_service.create_access_token(
+        subject=user.user_uuid,
+        role=str(user.role_name),
+        modules=user.active_modules,
+        uid=user.id,
+        perm_epoch=user.permission_epoch,
+    )
+
+    svc = _auth_service(mock_db, user_repo, token_service, mock_redis)
+    with patch("app.features.auth.services.auth_service.asyncio.sleep", new_callable=AsyncMock):
+        await svc.logout(access_token=access_token, refresh_token=None)
+
+    assert mock_redis.setex.await_count == 3
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_logout_given_redis_persistent_error_will_raise_logout_revocation_error(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """logout：Redis 持續失敗時拋 LogoutRevocationError。"""
+    user_repo = AsyncMock(spec=UserRepository)
+    mock_redis.setex = AsyncMock(side_effect=RedisError("conn"))
+    token_service = TokenService()
+    user = _fake_user()
+    access_token = token_service.create_access_token(
+        subject=user.user_uuid,
+        role=str(user.role_name),
+        modules=user.active_modules,
+        uid=user.id,
+        perm_epoch=user.permission_epoch,
+    )
+
+    svc = _auth_service(mock_db, user_repo, token_service, mock_redis)
+    with (
+        patch("app.features.auth.services.auth_service.asyncio.sleep", new_callable=AsyncMock),
+        pytest.raises(LogoutRevocationError),
+    ):
+        await svc.logout(access_token=access_token, refresh_token=None)
+
+    assert mock_redis.setex.await_count == 3
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_logout_given_access_ok_refresh_redis_fail_will_raise_logout_revocation_error(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """logout：access 撤銷成功但 refresh 撤銷失敗時拋 LogoutRevocationError。"""
+    user_repo = AsyncMock(spec=UserRepository)
+    mock_redis.setex = AsyncMock(
+        side_effect=[True, RedisError("conn"), RedisError("conn"), RedisError("conn")],
+    )
+    token_service = TokenService()
+    user = _fake_user()
+    access_token = token_service.create_access_token(
+        subject=user.user_uuid,
+        role=str(user.role_name),
+        modules=user.active_modules,
+        uid=user.id,
+        perm_epoch=user.permission_epoch,
+    )
+    refresh_token = token_service.create_refresh_token(subject=user.user_uuid, uid=user.id)
+
+    svc = _auth_service(mock_db, user_repo, token_service, mock_redis)
+    with (
+        patch("app.features.auth.services.auth_service.asyncio.sleep", new_callable=AsyncMock),
+        pytest.raises(LogoutRevocationError),
+    ):
+        await svc.logout(access_token=access_token, refresh_token=refresh_token)
+
+    assert mock_redis.setex.await_count == 4
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_logout_given_invalid_token_will_skip_blacklist(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """logout：解碼失敗的 token 略過，不寫黑名單、不拋錯。"""
+    user_repo = AsyncMock(spec=UserRepository)
+    mock_redis.setex = AsyncMock(return_value=True)
+    token_service = TokenService()
+
+    svc = _auth_service(mock_db, user_repo, token_service, mock_redis)
+    await svc.logout(access_token="not-a-valid-jwt", refresh_token=None)
+
+    mock_redis.setex.assert_not_awaited()
 
 
 @pytest.mark.unit

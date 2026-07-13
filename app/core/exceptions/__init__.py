@@ -8,8 +8,10 @@ from .types import (
     DatabaseError,
     EmailSendError,
     ExternalServiceError,
+    LogoutRevocationError,
     NotFoundError,
     RoleMissingError,
+    ServiceUnavailableError,
     TokenExpiredError,
     TokenInvalidError,
     UserConflictError,
@@ -32,4 +34,6 @@ __all__ = [
     "UserConflictError",
     "ValidationDocError",
     "ExternalServiceError",
+    "LogoutRevocationError",
+    "ServiceUnavailableError",
 ]

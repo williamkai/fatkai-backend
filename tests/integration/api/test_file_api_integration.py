@@ -15,7 +15,8 @@ from app.shared.constants import ModuleCode
 from .helpers import auth_headers, create_schema, drop_schema, login, seed_user_with_module
 
 _UPLOAD_URL = f"{settings.API_V1_STR}/files/upload"
-_MODULE = ModuleCode.FILES
+_MODULE_FILES = ModuleCode.FILES
+_MODULE_NOTE = ModuleCode.NOTE
 
 # 最小合法 PNG (1x1 透明像素)
 _MINIMAL_PNG = (
@@ -43,7 +44,7 @@ def test_file_upload_requires_module_403() -> None:
                 username="file_no_module",
                 email="file_no_module@example.com",
                 password="password123",
-                module_code=_MODULE,
+                module_code=_MODULE_FILES,
                 grant_module=False,
             )
         )
@@ -58,7 +59,6 @@ def test_file_upload_requires_module_403() -> None:
                 _UPLOAD_URL,
                 headers=hdrs,
                 files={"file": ("test.png", io.BytesIO(_MINIMAL_PNG), "image/png")},
-                data={"resource_type": "note"},
             )
             assert resp.status_code == 403
     finally:
@@ -77,7 +77,7 @@ def test_file_upload_happy_path() -> None:
                 username="file_user",
                 email="file_user@example.com",
                 password="password123",
-                module_code=_MODULE,
+                module_code=_MODULE_FILES,
                 grant_module=True,
             )
         )
@@ -93,13 +93,46 @@ def test_file_upload_happy_path() -> None:
                 _UPLOAD_URL,
                 headers=hdrs,
                 files={"file": ("test.png", io.BytesIO(_MINIMAL_PNG), "image/png")},
-                data={"resource_type": "note"},
             )
             assert resp.status_code == 200
             body = resp.json()
             assert body["result"] is True
             assert "id" in body["data"]
             assert "url" in body["data"]
+    finally:
+        asyncio.run(drop_schema())
+        _cleanup_uploads()
+
+
+def test_file_upload_note_with_only_note_module_will_403() -> None:
+    """僅持有 NOTE 時，上傳圖片仍須 FILES，應 403。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="note_only_user",
+                email="note_only_user@example.com",
+                password="password123",
+                module_code=_MODULE_NOTE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="note_only_user", password="password123")
+            hdrs = auth_headers(token)
+            resp = client.post(
+                _UPLOAD_URL,
+                headers=hdrs,
+                files={"file": ("test.png", io.BytesIO(_MINIMAL_PNG), "image/png")},
+            )
+            assert resp.status_code == 403
     finally:
         asyncio.run(drop_schema())
         _cleanup_uploads()

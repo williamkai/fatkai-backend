@@ -1,21 +1,18 @@
 from datetime import datetime
-from typing import Literal
 from uuid import uuid4
 
-from pydantic import Field, field_validator
+from pydantic import Field
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceCategoryType
 from app.shared.types import ClientUuid
-
-CategoryTypeValue = Literal["income", "expense"]
 
 
 class CategoryCreate(AutoSchema):
     """[建立請求] 新增自訂收支分類"""
 
     name: str = Field(..., min_length=1, max_length=100, description="分類名稱", examples=["外食"])
-    category_type: CategoryTypeValue = Field(
+    category_type: FinanceCategoryType = Field(
         ...,
         description=f"分類類型 ({', '.join(t.value for t in FinanceCategoryType)})",
         examples=["expense"],
@@ -25,15 +22,6 @@ class CategoryCreate(AutoSchema):
     color: str | None = Field(None, max_length=30, description="顏色（Hex 或代碼）", examples=["#FF5733"])
     sort_order: int = Field(default=0, ge=0, description="排序權重（數字越小越前面）")
     client_uuid: ClientUuid = Field(default_factory=uuid4)
-
-    @field_validator("category_type")
-    @classmethod
-    def validate_category_type(cls, v: str) -> str:
-        valid = {t.value for t in FinanceCategoryType}
-        if v not in valid:
-            msg = f"category_type 必須為 {', '.join(sorted(valid))} 之一"
-            raise ValueError(msg)
-        return v
 
 
 class CategoryUpdate(AutoSchema):
@@ -66,6 +54,5 @@ class CategoryRead(AutoSchema):
     is_system: bool = Field(..., description="是否為系統預設分類（系統分類不可修改/刪除）")
     parent_id: int | None = Field(None, description="父層分類 ID")
     parent: CategoryBriefRead | None = Field(None, description="父層分類摘要")
-    children: list[CategoryBriefRead] = Field(default=[], description="子分類列表")
     created_at: datetime = Field(..., description="建立時間")
     updated_at: datetime = Field(..., description="最後更新時間")

@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Any, Literal
 
-from sqlalchemy import Select, and_, asc, desc, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.fitness.models import Exercise, WorkoutSet
@@ -127,6 +127,22 @@ class ExerciseRepository(BaseRepository[Exercise]):
         stmt = select(self.model).where(self.model.id == record_id).options(*exercise_scalar_opts())
         result = await self.db.execute(stmt)
         return result.scalars().first()
+
+    async def list_referenced_file_ids(self, file_ids: list[int]) -> set[int]:
+        """回傳被動作主圖引用的 image_file_id 子集（批次 reference projection）。"""
+        if not file_ids:
+            return set()
+        stmt = select(self.model.image_file_id).where(
+            self.model.image_file_id.in_(file_ids),
+            self.model.image_file_id.is_not(None),
+        )
+        result = await self.db.execute(stmt)
+        return {row for row in result.scalars().all() if row is not None}
+
+    @staticmethod
+    def file_bound_exists(file_id_column: Any) -> ColumnElement[bool]:
+        """動作主圖是否引用該 FileResource.id 的 EXISTS 條件。"""
+        return exists().where(Exercise.image_file_id == file_id_column)
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     def _get_forked_parent_ids(self, user_id: int) -> Select:

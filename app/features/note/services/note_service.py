@@ -10,14 +10,11 @@ from app.features.note.repositories import NoteFileAttachmentRepository, NoteRep
 from app.features.note.schemas.note_schema import (
     NoteCreate,
     NoteListRead,
-    NotePublicFileRead,
-    NotePublicListRead,
-    NotePublicRead,
-    NotePublicSearchParams,
     NoteRead,
     NoteSearchParams,
     NoteUpdate,
 )
+from app.features.note.utils.content_preview import build_content_preview, extract_cover_image_url
 from app.shared.base_schema import PageData
 from app.shared.constants import NoteVisibility
 from app.shared.security import TokenUser
@@ -28,7 +25,6 @@ _WRITABLE_VISIBILITY = frozenset(
         NoteVisibility.PUBLIC.value,
     }
 )
-_CONTENT_PREVIEW_MAX_LEN = 80
 
 
 class NoteService:
@@ -77,12 +73,9 @@ class NoteService:
             page=params.page,
             per_page=params.per_page,
         )
-        return PageData[NoteListRead](
-            items=[self._to_list_read(m) for m in page_note_data.items],
-            total=page_note_data.total,
-            page=page_note_data.page,
-            per_page=page_note_data.per_page,
-            total_pages=page_note_data.total_pages,
+        return PageData.from_pagination(
+            page_note_data,
+            [self._to_list_read(m) for m in page_note_data.items],
         )
 
     async def update_note(self, note_id: int, current_user: TokenUser, obj_in: NoteUpdate) -> NoteRead:
@@ -123,26 +116,6 @@ class NoteService:
         await self.session.commit()
         return True
 
-    async def list_public_notes(self, params: NotePublicSearchParams) -> PageData[NotePublicListRead]:
-        page_data = await self.note_repo.list_public_notes(
-            keyword=params.keyword,
-            page=params.page,
-            per_page=params.per_page,
-        )
-        return PageData[NotePublicListRead](
-            items=[self._to_public_list_read(m) for m in page_data.items],
-            total=page_data.total,
-            page=page_data.page,
-            per_page=page_data.per_page,
-            total_pages=page_data.total_pages,
-        )
-
-    async def get_public_note_by_id(self, note_id: int) -> NotePublicRead:
-        note = await self.note_repo.get_public_by_id(note_id)
-        if not note:
-            raise NotFoundError(message="找不到該筆記")
-        return self._to_public_read(note)
-
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod
     def _validate_writable_visibility(value: str) -> None:
@@ -150,73 +123,18 @@ class NoteService:
             raise BusinessError(message="visibility 僅支援 private 或 public")
 
     @staticmethod
-    def _author_nickname(note: Note) -> str | None:
-        """公開 API 僅回傳 profile 暱稱；未設定則 None（不暴露 username）。"""
-        user = getattr(note, "user", None)
-        if user is None:
-            return None
-        return user.nickname
-
-    @classmethod
-    def _to_public_read(cls, note: Note) -> NotePublicRead:
-        base = NoteRead.model_validate(note)
-        return NotePublicRead(
-            id=base.id,
-            title=base.title,
-            content=base.content,
-            tags=base.tags,
-            author_nickname=cls._author_nickname(note),
-            created_at=base.created_at,
-            updated_at=base.updated_at,
-            images=[NotePublicFileRead(url=img.url, file_type=img.file_type) for img in base.images],
-        )
-
-    @classmethod
-    def _to_list_read(cls, note: Note) -> NoteListRead:
+    def _to_list_read(note: Note) -> NoteListRead:
         content = note.content or ""
         return NoteListRead(
             id=note.id,
             title=note.title,
             tags=note.tags,
             visibility=note.visibility,
-            content_preview=cls._build_content_preview(content),
-            cover_image_url=cls._extract_cover_image_url(content),
+            content_preview=build_content_preview(content),
+            cover_image_url=extract_cover_image_url(content),
             created_at=note.created_at,
             updated_at=note.updated_at,
         )
-
-    @classmethod
-    def _to_public_list_read(cls, note: Note) -> NotePublicListRead:
-        base = cls._to_list_read(note)
-        return NotePublicListRead(
-            id=base.id,
-            title=base.title,
-            tags=base.tags,
-            visibility=base.visibility,
-            content_preview=base.content_preview,
-            cover_image_url=base.cover_image_url,
-            author_nickname=cls._author_nickname(note),
-            created_at=base.created_at,
-            updated_at=base.updated_at,
-        )
-
-    @staticmethod
-    def _build_content_preview(content: str) -> str:
-        """從 Markdown 內文提取純文字摘要。"""
-        if not content:
-            return ""
-        text = re.sub(r"!\[.*?\]\(.*?\)", "", content)
-        text = re.sub(r"\[.*?\]\(.*?\)", "", text)
-        text = re.sub(r"[#*`>_\-]", "", text)
-        return text.strip()[:_CONTENT_PREVIEW_MAX_LEN]
-
-    @staticmethod
-    def _extract_cover_image_url(content: str) -> str | None:
-        """解析內文第一張 Markdown 圖片 URL。"""
-        if not content:
-            return None
-        match = re.search(r"!\[.*?\]\((.*?)\)", content)
-        return match.group(1) if match else None
 
     async def _sync_note_content(self, note_id: int, owner_id: int, content: str) -> None:
         """依筆記內容同步附件；只納入筆記擁有者上傳的本站檔案。"""

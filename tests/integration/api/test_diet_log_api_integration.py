@@ -10,7 +10,7 @@ from app.core.config import settings
 from app.core.factory import create_app
 from app.database.postgres import AsyncSessionLocal, engine
 from app.models import FoodItem
-from app.shared.constants import ModuleCode
+from app.shared.constants import DIET_LOG_BATCH_MAX_ITEMS, ModuleCode
 
 from .helpers import auth_headers, create_schema, drop_schema, login, seed_user_with_module
 
@@ -123,5 +123,38 @@ def test_diet_log_crud_happy_path() -> None:
             body = resp.json()
             assert body["result"] is True
             assert body["data"] is True
+    finally:
+        asyncio.run(drop_schema())
+
+
+def test_diet_log_batch_given_over_max_items_will_return_422() -> None:
+    """M-R3-12：batch items 超過上限應回 422。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="diet_batch_limit",
+                email="diet_batch_limit@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="diet_batch_limit", password="password123")
+            hdrs = auth_headers(token)
+            items = [
+                {"food_item_id": 1, "serving_count": 1.0, "meal_type": "lunch"}
+                for _ in range(DIET_LOG_BATCH_MAX_ITEMS + 1)
+            ]
+            resp = client.post(f"{_BASE}/batch", headers=hdrs, json={"items": items})
+            assert resp.status_code == 422
     finally:
         asyncio.run(drop_schema())

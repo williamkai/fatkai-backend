@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.api.dependencies import ResendEmailSender
 from app.core.config import settings
 from app.core.factory import create_app
-from app.shared.constants import ModuleCode
+from app.shared.constants import WORKOUT_SETS_MAX_PER_SESSION, ModuleCode
 
 from .helpers import auth_headers, create_schema, drop_schema, login, seed_user_with_module
 
@@ -110,5 +110,39 @@ def test_workout_crud_happy_path() -> None:
             body = resp.json()
             assert body["result"] is True
             assert body["data"] is True
+    finally:
+        asyncio.run(drop_schema())
+
+
+def test_workout_create_given_over_max_sets_will_return_422() -> None:
+    """M-R3-12：create sets 超過上限應回 422。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="wk_sets_limit",
+                email="wk_sets_limit@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="wk_sets_limit", password="password123")
+            hdrs = auth_headers(token)
+            sets = [{"exercise_id": 1, "reps": 10, "weight": 50.0} for _ in range(WORKOUT_SETS_MAX_PER_SESSION + 1)]
+            resp = client.post(
+                _BASE + "/",
+                headers=hdrs,
+                json={"title": "過多組數", "start_time": _START_TIME, "sets": sets},
+            )
+            assert resp.status_code == 422
     finally:
         asyncio.run(drop_schema())

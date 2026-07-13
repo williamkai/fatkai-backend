@@ -2,7 +2,7 @@ from collections.abc import Sequence
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, noload, selectinload
+from sqlalchemy.orm import joinedload, noload
 
 from app.features.finance.models import FinanceCategory
 from app.features.finance.repositories._loaders import category_scalar_opts
@@ -169,7 +169,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
     def _read_opts() -> tuple:
         return (
             joinedload(FinanceCategory.parent).options(*category_scalar_opts()),
-            selectinload(FinanceCategory.children).options(*category_scalar_opts()),
+            noload(FinanceCategory.children),
             noload(FinanceCategory.user),
             noload(FinanceCategory.transactions),
             noload(FinanceCategory.budget_items),

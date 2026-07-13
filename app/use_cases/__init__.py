@@ -1,6 +1,9 @@
+from .admin import AdminPermissionChangeUseCase
 from .dashboard import GetDailyDashboardUseCase
+from .file import AdminFileUseCase
 from .health import BodyMetricUseCase
 from .insights import GetEnergyBalanceInsightsUseCase
+from .note import PublicNoteUseCase
 from .options import GetAppOptionsUseCase
 
 __all__ = [
@@ -8,4 +11,7 @@ __all__ = [
     "GetDailyDashboardUseCase",
     "GetEnergyBalanceInsightsUseCase",
     "BodyMetricUseCase",
+    "AdminPermissionChangeUseCase",
+    "AdminFileUseCase",
+    "PublicNoteUseCase",
 ]

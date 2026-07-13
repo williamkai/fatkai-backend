@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,6 +12,8 @@ from fastapi.testclient import TestClient
 from app.api.dependencies import ResendEmailSender
 from app.core.config import settings
 from app.core.factory import create_app
+from app.database.postgres import AsyncSessionLocal, engine
+from app.features.finance.repositories import FinanceAccountRepository, FinanceGoalRepository
 from app.shared.constants import ModuleCode
 
 from .helpers import auth_headers, create_schema, drop_schema, login, seed_user_with_module
@@ -80,6 +83,46 @@ def _transfer_parent_to_child(
         },
     )
     assert resp.status_code == 200
+
+
+@pytest.mark.integration
+def test_create_account_given_non_twd_currency_will_return_422() -> None:
+    """v1 僅支援 TWD：建立帳戶傳入其他幣別應回 422。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_currency_user",
+                email="finance_currency_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_currency_user", password="password123")
+            hdrs = auth_headers(token)
+
+            resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={
+                    "name": "美元帳戶",
+                    "account_type": "bank",
+                    "currency": "USD",
+                    "initial_balance": "0",
+                },
+            )
+            assert resp.status_code == 422
+    finally:
+        asyncio.run(drop_schema())
 
 
 @pytest.mark.integration
@@ -454,6 +497,148 @@ def test_close_account_given_top_level_balance_without_target_will_archive() -> 
 
 
 @pytest.mark.integration
+def test_close_account_given_linked_active_goal_will_hide_goal_from_dashboard() -> None:
+    """M-R3-05：封存帳戶時連動 soft delete 綁定的 active Goal。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_close_goal_active_user",
+                email="finance_close_goal_active_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_close_goal_active_user", password="password123")
+            hdrs = auth_headers(token)
+
+            account_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "旅遊專戶", "account_type": "bank", "initial_balance": "1000.00"},
+            )
+            assert account_resp.status_code == 200
+            account_id = account_resp.json()["data"]["id"]
+
+            goal_resp = client.post(
+                f"{_BASE}/goals/",
+                headers=hdrs,
+                json={
+                    "name": "出國基金",
+                    "target_amount": "5000.00",
+                    "linked_account_id": account_id,
+                },
+            )
+            assert goal_resp.status_code == 200
+            goal_id = goal_resp.json()["data"]["id"]
+            assert goal_resp.json()["data"]["status"] == "active"
+
+            dashboard_before = client.get(f"{_BASE}/dashboard/", headers=hdrs)
+            assert dashboard_before.status_code == 200
+            assert any(g["id"] == goal_id for g in dashboard_before.json()["data"]["active_goals"])
+
+            close_resp = client.post(
+                f"{_BASE}/accounts/{account_id}/close",
+                headers=hdrs,
+                json={},
+            )
+            assert close_resp.status_code == 200
+
+            dashboard_after = client.get(f"{_BASE}/dashboard/", headers=hdrs)
+            assert dashboard_after.status_code == 200
+            assert not any(g["id"] == goal_id for g in dashboard_after.json()["data"]["active_goals"])
+
+            goals_resp = client.get(f"{_BASE}/goals/", headers=hdrs, params={"status": "active"})
+            assert goals_resp.status_code == 200
+            assert not any(g["id"] == goal_id for g in goals_resp.json()["data"]["items"])
+
+            goal_get = client.get(f"{_BASE}/goals/{goal_id}", headers=hdrs)
+            assert goal_get.status_code == 404
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_close_account_given_linked_completed_goal_will_soft_delete_goal() -> None:
+    """M-R3-05：封存帳戶時連動 soft delete 綁定的 completed Goal。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_close_goal_completed_user",
+                email="finance_close_goal_completed_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_close_goal_completed_user", password="password123")
+            hdrs = auth_headers(token)
+
+            account_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "已達標專戶", "account_type": "bank", "initial_balance": "10000.00"},
+            )
+            assert account_resp.status_code == 200
+            account_id = account_resp.json()["data"]["id"]
+
+            goal_resp = client.post(
+                f"{_BASE}/goals/",
+                headers=hdrs,
+                json={
+                    "name": "已達標基金",
+                    "target_amount": "5000.00",
+                    "linked_account_id": account_id,
+                },
+            )
+            assert goal_resp.status_code == 200
+            goal_id = goal_resp.json()["data"]["id"]
+            assert goal_resp.json()["data"]["status"] == "completed"
+
+            completed_before = client.get(f"{_BASE}/goals/", headers=hdrs, params={"status": "completed"})
+            assert completed_before.status_code == 200
+            assert any(g["id"] == goal_id for g in completed_before.json()["data"]["items"])
+
+            close_resp = client.post(
+                f"{_BASE}/accounts/{account_id}/close",
+                headers=hdrs,
+                json={},
+            )
+            assert close_resp.status_code == 200
+
+            completed_after = client.get(f"{_BASE}/goals/", headers=hdrs, params={"status": "completed"})
+            assert completed_after.status_code == 200
+            assert not any(g["id"] == goal_id for g in completed_after.json()["data"]["items"])
+
+            patch_resp = client.patch(
+                f"{_BASE}/goals/{goal_id}",
+                headers=hdrs,
+                json={"name": "不應成功"},
+            )
+            assert patch_resp.status_code == 404
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
 def test_close_child_account_given_balance_will_auto_transfer_to_parent() -> None:
     """子帳封存時餘額自動轉回母帳。"""
     if settings.MODE != "testing":
@@ -546,6 +731,188 @@ def test_close_parent_account_given_active_child_will_reject() -> None:
                 json={},
             )
             assert close_resp.status_code == 400
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_close_parent_account_given_balance_active_child_and_transfer_will_reject_without_side_effects() -> None:
+    """H-R3-02：父帳有餘額、有子帳且指定轉入時須拒絕，且不得先轉帳再失敗。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_close_h_r3_02",
+                email="finance_close_h_r3_02@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_close_h_r3_02", password="password123")
+            hdrs = auth_headers(token)
+
+            parent_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "父帳", "account_type": "bank", "initial_balance": "1000.00"},
+            )
+            assert parent_resp.status_code == 200
+            parent_id = parent_resp.json()["data"]["id"]
+            parent_balance_before = float(parent_resp.json()["data"]["current_balance"])
+
+            target_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "主帳戶", "account_type": "bank", "initial_balance": "500.00"},
+            )
+            assert target_resp.status_code == 200
+            target_id = target_resp.json()["data"]["id"]
+            target_balance_before = float(target_resp.json()["data"]["current_balance"])
+
+            _create_child_account(client, hdrs, parent_id=parent_id, name="子帳")
+
+            close_resp = client.post(
+                f"{_BASE}/accounts/{parent_id}/close",
+                headers=hdrs,
+                json={"transfer_to_account_id": target_id},
+            )
+            assert close_resp.status_code == 400
+
+            parent_get = client.get(f"{_BASE}/accounts/{parent_id}", headers=hdrs)
+            assert parent_get.status_code == 200
+            assert float(parent_get.json()["data"]["current_balance"]) == pytest.approx(parent_balance_before)
+
+            target_get = client.get(f"{_BASE}/accounts/{target_id}", headers=hdrs)
+            assert target_get.status_code == 200
+            assert float(target_get.json()["data"]["current_balance"]) == pytest.approx(target_balance_before)
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_close_liability_given_transfer_to_asset_will_reject_without_side_effects() -> None:
+    """H-R3-03：負債封存不可轉入資產帳戶，且不得有 side effect。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_close_h_r3_03_asset",
+                email="finance_close_h_r3_03_asset@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_close_h_r3_03_asset", password="password123")
+            hdrs = auth_headers(token)
+
+            bank_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "活儲", "account_type": "bank", "initial_balance": "5000.00"},
+            )
+            assert bank_resp.status_code == 200
+            bank_id = bank_resp.json()["data"]["id"]
+            bank_balance_before = float(bank_resp.json()["data"]["current_balance"])
+
+            cc_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "測試信用卡", "account_type": "credit_card", "initial_balance": "1000.00"},
+            )
+            assert cc_resp.status_code == 200
+            cc_id = cc_resp.json()["data"]["id"]
+            cc_balance_before = float(cc_resp.json()["data"]["current_balance"])
+
+            close_resp = client.post(
+                f"{_BASE}/accounts/{cc_id}/close",
+                headers=hdrs,
+                json={"transfer_to_account_id": bank_id},
+            )
+            assert close_resp.status_code == 400
+
+            cc_get = client.get(f"{_BASE}/accounts/{cc_id}", headers=hdrs)
+            assert cc_get.status_code == 200
+            assert float(cc_get.json()["data"]["current_balance"]) == pytest.approx(cc_balance_before)
+
+            bank_get = client.get(f"{_BASE}/accounts/{bank_id}", headers=hdrs)
+            assert bank_get.status_code == 200
+            assert float(bank_get.json()["data"]["current_balance"]) == pytest.approx(bank_balance_before)
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_close_liability_given_transfer_to_liability_will_merge_then_archive() -> None:
+    """H-R3-03：負債封存合併至另一負債帳戶，欠款應移轉後再封存。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_close_h_r3_03_merge",
+                email="finance_close_h_r3_03_merge@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_close_h_r3_03_merge", password="password123")
+            hdrs = auth_headers(token)
+
+            loan_a_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "舊貸款", "account_type": "loan", "initial_balance": "1000.00"},
+            )
+            assert loan_a_resp.status_code == 200
+            loan_a_id = loan_a_resp.json()["data"]["id"]
+
+            loan_b_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "主貸款", "account_type": "loan", "initial_balance": "5000.00"},
+            )
+            assert loan_b_resp.status_code == 200
+            loan_b_id = loan_b_resp.json()["data"]["id"]
+
+            close_resp = client.post(
+                f"{_BASE}/accounts/{loan_a_id}/close",
+                headers=hdrs,
+                json={"transfer_to_account_id": loan_b_id},
+            )
+            assert close_resp.status_code == 200
+
+            loan_a_get = client.get(f"{_BASE}/accounts/{loan_a_id}", headers=hdrs)
+            assert loan_a_get.status_code == 404
+
+            loan_b_get = client.get(f"{_BASE}/accounts/{loan_b_id}", headers=hdrs)
+            assert loan_b_get.status_code == 200
+            assert float(loan_b_get.json()["data"]["current_balance"]) == pytest.approx(6000.0)
     finally:
         asyncio.run(drop_schema())
 
@@ -1156,6 +1523,74 @@ def test_transaction_category_type_mismatch_will_reject() -> None:
 
 
 @pytest.mark.integration
+def test_update_expense_given_explicit_null_category_will_return_422() -> None:
+    """M-R3-03：PATCH explicit null category_id 應 422，且原分類不變。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_m_r3_03_user",
+                email="finance_m_r3_03_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_m_r3_03_user", password="password123")
+            hdrs = auth_headers(token)
+            expense_category_id = _find_expense_category_id(client, hdrs)
+
+            account_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={
+                    "name": "活儲",
+                    "account_type": "bank",
+                    "initial_balance": "10000.00",
+                },
+            )
+            assert account_resp.status_code == 200
+            account_id = account_resp.json()["data"]["id"]
+
+            tx_at = datetime(2026, 7, 8, 12, 0, 0, tzinfo=UTC).isoformat()
+            create_resp = client.post(
+                f"{_BASE}/transactions/",
+                headers=hdrs,
+                json={
+                    "account_id": account_id,
+                    "category_id": expense_category_id,
+                    "transaction_type": "expense",
+                    "amount": "100.00",
+                    "transaction_at": tx_at,
+                },
+            )
+            assert create_resp.status_code == 200
+            tx_id = create_resp.json()["data"]["id"]
+            assert create_resp.json()["data"]["category_id"] == expense_category_id
+
+            patch_null_resp = client.patch(
+                f"{_BASE}/transactions/{tx_id}",
+                headers=hdrs,
+                json={"category_id": None},
+            )
+            assert patch_null_resp.status_code == 422
+
+            get_resp = client.get(f"{_BASE}/transactions/{tx_id}", headers=hdrs)
+            assert get_resp.status_code == 200
+            assert get_resp.json()["data"]["category_id"] == expense_category_id
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
 def test_transaction_list_given_inbound_transfer_will_include_in_destination_account_filter() -> None:
     """M-05：帳戶篩選應含 inbound transfer（transfer_account_id 匹配）。"""
     if settings.MODE != "testing":
@@ -1516,6 +1951,306 @@ def test_goal_create_given_duplicate_active_on_account_will_conflict() -> None:
 
 
 @pytest.mark.integration
+def test_goal_create_given_completed_on_account_will_conflict() -> None:
+    """M-R3-01：帳戶已有 completed 目標時，不可再建立未封存目標。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_goal_completed_dup_user",
+                email="finance_goal_completed_dup_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_goal_completed_dup_user", password="password123")
+            hdrs = auth_headers(token)
+
+            account_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "活儲", "account_type": "bank", "initial_balance": "10000.00"},
+            )
+            assert account_resp.status_code == 200
+            account_id = account_resp.json()["data"]["id"]
+
+            first_resp = client.post(
+                f"{_BASE}/goals/",
+                headers=hdrs,
+                json={
+                    "name": "旅遊基金",
+                    "target_amount": "10000.00",
+                    "linked_account_id": account_id,
+                },
+            )
+            assert first_resp.status_code == 200
+            assert first_resp.json()["data"]["status"] == "completed"
+
+            second_resp = client.post(
+                f"{_BASE}/goals/",
+                headers=hdrs,
+                json={
+                    "name": "買車基金",
+                    "target_amount": "50000.00",
+                    "linked_account_id": account_id,
+                },
+            )
+            assert second_resp.status_code == 409
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_goal_update_given_move_to_account_with_completed_will_conflict() -> None:
+    """M-R3-01：換綁到已有 completed 目標的帳戶應回 409。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_goal_move_conflict_user",
+                email="finance_goal_move_conflict_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_goal_move_conflict_user", password="password123")
+            hdrs = auth_headers(token)
+
+            completed_account_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "活儲", "account_type": "bank", "initial_balance": "10000.00"},
+            )
+            assert completed_account_resp.status_code == 200
+            completed_account_id = completed_account_resp.json()["data"]["id"]
+
+            completed_goal_resp = client.post(
+                f"{_BASE}/goals/",
+                headers=hdrs,
+                json={
+                    "name": "旅遊基金",
+                    "target_amount": "10000.00",
+                    "linked_account_id": completed_account_id,
+                },
+            )
+            assert completed_goal_resp.status_code == 200
+            assert completed_goal_resp.json()["data"]["status"] == "completed"
+
+            other_account_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "薪資戶", "account_type": "bank", "initial_balance": "3000.00"},
+            )
+            assert other_account_resp.status_code == 200
+            other_account_id = other_account_resp.json()["data"]["id"]
+
+            active_goal_resp = client.post(
+                f"{_BASE}/goals/",
+                headers=hdrs,
+                json={
+                    "name": "買車基金",
+                    "target_amount": "50000.00",
+                    "linked_account_id": other_account_id,
+                },
+            )
+            assert active_goal_resp.status_code == 200
+            active_goal_id = active_goal_resp.json()["data"]["id"]
+
+            move_resp = client.patch(
+                f"{_BASE}/goals/{active_goal_id}",
+                headers=hdrs,
+                json={"linked_account_id": completed_account_id},
+            )
+            assert move_resp.status_code == 409
+    finally:
+        asyncio.run(drop_schema())
+
+
+async def _seed_legacy_dual_goals_scenario(*, user_id: int) -> int:
+    """模擬升級前遺留：同帳戶同時存在 completed 與 active 目標。回傳 account_id。"""
+    async with AsyncSessionLocal() as session:
+        account_repo = FinanceAccountRepository(session)
+        account = await account_repo.create(
+            {
+                "user_id": user_id,
+                "name": "活儲",
+                "account_type": "bank",
+                "initial_balance": "10000.00",
+                "current_balance": "10000.00",
+                "client_uuid": uuid4(),
+            }
+        )
+        goal_repo = FinanceGoalRepository(session)
+        await goal_repo.create(
+            {
+                "user_id": user_id,
+                "name": "旅遊基金",
+                "target_amount": "10000.00",
+                "current_amount": "10000.00",
+                "linked_account_id": account.id,
+                "status": "completed",
+                "client_uuid": uuid4(),
+            }
+        )
+        await goal_repo.create(
+            {
+                "user_id": user_id,
+                "name": "買車基金",
+                "target_amount": "50000.00",
+                "current_amount": "10000.00",
+                "linked_account_id": account.id,
+                "status": "active",
+                "client_uuid": uuid4(),
+            }
+        )
+        await session.commit()
+        account_id = account.id
+    await engine.dispose()
+    return account_id
+
+
+@pytest.mark.integration
+def test_transaction_given_legacy_two_goals_will_reject_not_500() -> None:
+    """M-R3-01：legacy 雙目標狀態下，支出觸發 reactivation 應回 400 而非 500。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        user_id = asyncio.run(
+            seed_user_with_module(
+                username="finance_goal_legacy_sync_user",
+                email="finance_goal_legacy_sync_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+        account_id = asyncio.run(_seed_legacy_dual_goals_scenario(user_id=user_id))
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_goal_legacy_sync_user", password="password123")
+            hdrs = auth_headers(token)
+
+            expense_category_id = _find_expense_category_id(client, hdrs)
+            tx_resp = client.post(
+                f"{_BASE}/transactions/",
+                headers=hdrs,
+                json={
+                    "account_id": account_id,
+                    "category_id": expense_category_id,
+                    "transaction_type": "expense",
+                    "amount": "500.00",
+                    "transaction_at": datetime(2026, 7, 10, 8, 0, 0, tzinfo=UTC).isoformat(),
+                },
+            )
+            assert tx_resp.status_code == 400
+            assert tx_resp.status_code != 500
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_monthly_report_given_midnight_first_day_will_not_double_count() -> None:
+    """M-R3-02：月初零點交易只計入當月，不重複計入前一月。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_month_boundary_user",
+                email="finance_month_boundary_user@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_month_boundary_user", password="password123")
+            hdrs = auth_headers(token)
+            expense_category_id = _find_expense_category_id(client, hdrs)
+
+            account_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "活儲", "account_type": "bank", "initial_balance": "10000.00"},
+            )
+            assert account_resp.status_code == 200
+            account_id = account_resp.json()["data"]["id"]
+
+            july_tail_resp = client.post(
+                f"{_BASE}/transactions/",
+                headers=hdrs,
+                json={
+                    "account_id": account_id,
+                    "category_id": expense_category_id,
+                    "transaction_type": "expense",
+                    "amount": "500.00",
+                    "transaction_at": "2026-07-31T23:59:59+08:00",
+                },
+            )
+            assert july_tail_resp.status_code == 200
+
+            aug_midnight_resp = client.post(
+                f"{_BASE}/transactions/",
+                headers=hdrs,
+                json={
+                    "account_id": account_id,
+                    "category_id": expense_category_id,
+                    "transaction_type": "expense",
+                    "amount": "1000.00",
+                    "transaction_at": "2026-08-01T00:00:00+08:00",
+                },
+            )
+            assert aug_midnight_resp.status_code == 200
+
+            july_report = client.get(
+                f"{_BASE}/reports/monthly",
+                headers=hdrs,
+                params={"year": 2026, "month": 7},
+            )
+            assert july_report.status_code == 200
+            assert float(july_report.json()["data"]["total_expense"]) == pytest.approx(500.0)
+
+            aug_report = client.get(
+                f"{_BASE}/reports/monthly",
+                headers=hdrs,
+                params={"year": 2026, "month": 8},
+            )
+            assert aug_report.status_code == 200
+            assert float(aug_report.json()["data"]["total_expense"]) == pytest.approx(1000.0)
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
 def test_budget_summary_given_parent_category_will_include_child_expenses() -> None:
     """M-02：父分類預算應匯總子分類支出。"""
     if settings.MODE != "testing":
@@ -1747,6 +2482,103 @@ def test_update_category_rename_duplicate_will_reject() -> None:
 
 
 @pytest.mark.integration
+def test_system_parent_children_given_other_user_child_will_not_leak() -> None:
+    """H-R3-01：flat list 不得洩漏其他使用者的私人子分類；回應不含巢狀 children。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_h_r3_01_user_a",
+                email="finance_h_r3_01_user_a@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_h_r3_01_user_b",
+                email="finance_h_r3_01_user_b@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token_a = login(client, username="finance_h_r3_01_user_a", password="password123")
+            hdrs_a = auth_headers(token_a)
+            parent_id = _find_expense_category_id(client, hdrs_a)
+
+            child_resp = client.post(
+                f"{_BASE}/categories/",
+                headers=hdrs_a,
+                json={
+                    "name": "秘密外食",
+                    "category_type": "expense",
+                    "parent_id": parent_id,
+                },
+            )
+            assert child_resp.status_code == 200
+            child_id = child_resp.json()["data"]["id"]
+            assert "children" not in child_resp.json()["data"]
+
+            list_a_resp = client.get(
+                f"{_BASE}/categories/",
+                headers=hdrs_a,
+                params={"category_type": "expense", "per_page": 100},
+            )
+            assert list_a_resp.status_code == 200
+            items_a = list_a_resp.json()["data"]["items"]
+            child_row_a = next(c for c in items_a if c["id"] == child_id)
+            assert child_row_a["parent_id"] == parent_id
+            assert all("children" not in item for item in items_a)
+
+            get_a_resp = client.get(f"{_BASE}/categories/{parent_id}", headers=hdrs_a)
+            assert get_a_resp.status_code == 200
+            assert "children" not in get_a_resp.json()["data"]
+
+            client.cookies.clear()
+            token_b = login(client, username="finance_h_r3_01_user_b", password="password123")
+            hdrs_b = auth_headers(token_b)
+
+            list_resp = client.get(
+                f"{_BASE}/categories/",
+                headers=hdrs_b,
+                params={"category_type": "expense", "per_page": 100},
+            )
+            assert list_resp.status_code == 200
+            items_b = list_resp.json()["data"]["items"]
+            item_ids_b = {c["id"] for c in items_b}
+            assert child_id not in item_ids_b
+            assert not any(c["name"] == "秘密外食" for c in items_b)
+            parent_item = next(c for c in items_b if c["id"] == parent_id)
+            assert "children" not in parent_item
+
+            get_resp = client.get(f"{_BASE}/categories/{parent_id}", headers=hdrs_b)
+            assert get_resp.status_code == 200
+            assert "children" not in get_resp.json()["data"]
+
+            client.cookies.clear()
+            list_a_after_b_resp = client.get(
+                f"{_BASE}/categories/",
+                headers=hdrs_a,
+                params={"category_type": "expense", "per_page": 100},
+            )
+            assert list_a_after_b_resp.status_code == 200
+            items_a_after_b = list_a_after_b_resp.json()["data"]["items"]
+            assert child_id in {c["id"] for c in items_a_after_b}
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
 def test_account_hierarchy_given_parent_and_children_will_family_balance() -> None:
     """子帳戶：父帳自留餘額 + 子帳加總 = family_balance；戶內總額守恆。"""
     if settings.MODE != "testing":
@@ -1911,5 +2743,165 @@ def test_dashboard_net_worth_given_parent_children_will_use_family_balance() -> 
             dash = client.get(f"{_BASE}/dashboard/", headers=hdrs)
             assert dash.status_code == 200
             assert float(dash.json()["data"]["net_worth"]) == 7000.0
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_partition_account_given_allocate_will_create_child_and_transfer() -> None:
+    """原子分割：建子帳並撥款後父／子餘額正確。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_partition_ok",
+                email="finance_partition_ok@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_partition_ok", password="password123")
+            hdrs = auth_headers(token)
+
+            parent_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "活儲", "account_type": "bank", "initial_balance": "5000"},
+            )
+            assert parent_resp.status_code == 200
+            parent_id = parent_resp.json()["data"]["id"]
+
+            part_resp = client.post(
+                f"{_BASE}/accounts/{parent_id}/partition",
+                headers=hdrs,
+                json={"name": "旅遊基金", "allocate_amount": "2000"},
+            )
+            assert part_resp.status_code == 200
+            child = part_resp.json()["data"]
+            assert child["parent_id"] == parent_id
+            assert float(child["current_balance"]) == 2000.0
+            assert float(child["initial_balance"]) == 0.0
+
+            parent_get = client.get(f"{_BASE}/accounts/{parent_id}", headers=hdrs)
+            assert parent_get.status_code == 200
+            parent_data = parent_get.json()["data"]
+            assert float(parent_data["current_balance"]) == 3000.0
+            assert float(parent_data["family_balance"]) == 5000.0
+            assert parent_data["is_leaf"] is False
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_partition_account_given_over_allocate_will_reject_without_child() -> None:
+    """原子分割：撥款超過父餘額時失敗，且不留下子帳（同名可再建）。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_partition_over",
+                email="finance_partition_over@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_partition_over", password="password123")
+            hdrs = auth_headers(token)
+
+            parent_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "活儲", "account_type": "bank", "initial_balance": "1000"},
+            )
+            assert parent_resp.status_code == 200
+            parent_id = parent_resp.json()["data"]["id"]
+
+            fail_resp = client.post(
+                f"{_BASE}/accounts/{parent_id}/partition",
+                headers=hdrs,
+                json={"name": "超額子帳", "allocate_amount": "5000"},
+            )
+            assert fail_resp.status_code == 400
+
+            list_resp = client.get(f"{_BASE}/accounts/", headers=hdrs, params={"per_page": 100})
+            assert list_resp.status_code == 200
+            names = [a["name"] for a in list_resp.json()["data"]["items"]]
+            assert "超額子帳" not in names
+
+            retry_resp = client.post(
+                f"{_BASE}/accounts/{parent_id}/partition",
+                headers=hdrs,
+                json={"name": "超額子帳"},
+            )
+            assert retry_resp.status_code == 200
+            assert float(retry_resp.json()["data"]["current_balance"]) == 0.0
+    finally:
+        asyncio.run(drop_schema())
+
+
+@pytest.mark.integration
+def test_partition_account_given_no_allocate_will_create_empty_child() -> None:
+    """原子分割：未撥款時只建空子帳。"""
+    if settings.MODE != "testing":
+        pytest.skip("testing MODE only")
+
+    try:
+        asyncio.run(create_schema())
+        asyncio.run(
+            seed_user_with_module(
+                username="finance_partition_empty",
+                email="finance_partition_empty@example.com",
+                password="password123",
+                module_code=_MODULE,
+                grant_module=True,
+            )
+        )
+
+        app = create_app()
+        app.dependency_overrides[ResendEmailSender] = lambda: None
+
+        with TestClient(app) as client:
+            token = login(client, username="finance_partition_empty", password="password123")
+            hdrs = auth_headers(token)
+
+            parent_resp = client.post(
+                f"{_BASE}/accounts/",
+                headers=hdrs,
+                json={"name": "活儲", "account_type": "bank", "initial_balance": "3000"},
+            )
+            assert parent_resp.status_code == 200
+            parent_id = parent_resp.json()["data"]["id"]
+
+            part_resp = client.post(
+                f"{_BASE}/accounts/{parent_id}/partition",
+                headers=hdrs,
+                json={"name": "空子帳", "note": "僅建立"},
+            )
+            assert part_resp.status_code == 200
+            child = part_resp.json()["data"]
+            assert child["parent_id"] == parent_id
+            assert float(child["current_balance"]) == 0.0
+            assert child["note"] == "僅建立"
+
+            parent_get = client.get(f"{_BASE}/accounts/{parent_id}", headers=hdrs)
+            assert float(parent_get.json()["data"]["current_balance"]) == 3000.0
     finally:
         asyncio.run(drop_schema())

@@ -32,7 +32,8 @@ ACCOUNT_CREATE_DESC = """
 
 ## 子帳戶分割
 - 在原帳下建子帳，**不新建父帳、不改名**
-- 子帳 `initial_balance` 須為 `0`；從父帳撥款請另呼叫 `POST /transactions`（`transfer`）
+- 子帳 `initial_balance` 須為 `0`；從父帳撥款請另呼叫 `POST /transactions`（`transfer`），
+或使用原子端點 `POST /accounts/{id}/partition`
 - v1 不支援信用卡／貸款父子帳
 - 父帳與子帳皆可記帳
 
@@ -70,10 +71,15 @@ ACCOUNT_DELETE_DESC = """
 ## 功能說明
 封存帳戶（與 `POST /{id}/close` 同一流程；建議優先使用 `/close`）。
 
+## 規則
 - 設 `deleted_at`，自列表隱藏；歷史交易保留
-- 有未封存子帳時拒絕（須先結束子帳）
-- 子帳有餘額時會自動轉回母帳後再封存
-- 頂層／平鋪帳可不轉餘額直接封存（例如建錯帳）
+- 有未封存子帳 → 拒絕
+- 子帳且餘額 > 0 → 自動 transfer 至母帳，再封存（不必傳 `transfer_to_account_id`）
+- 頂層／平鋪資產：無 `transfer_to_account_id` → 直接封存（即使餘額 > 0）
+- 頂層／平鋪資產：有 `transfer_to_account_id` 且餘額 > 0 → 餘額轉出至目標帳戶後封存
+- 頂層／平鋪負債：
+有 `transfer_to_account_id` 且餘額 > 0 → 僅能指定**其他負債帳戶**合併欠款（轉帳方向：目標負債 → 待封存負債）
+- 頂層／平鋪負債：不可指定資產帳戶為 `transfer_to_account_id`；繳清欠款請先建立轉帳（付款帳戶 → 此帳戶）
 - 封存後可建立**同名**新帳戶（新 id、新餘額起算）
 """
 
@@ -85,9 +91,25 @@ ACCOUNT_CLOSE_DESC = """
 ## 規則
 - 有未封存子帳 → 拒絕
 - 子帳且餘額 > 0 → 自動 transfer 至母帳，再封存（不必傳 `transfer_to_account_id`）
-- 頂層／平鋪：無 `transfer_to_account_id` → 直接封存（即使餘額 > 0）
-- 頂層／平鋪：有 `transfer_to_account_id` 且餘額 > 0 → 先轉再封
+- 頂層／平鋪資產：無 `transfer_to_account_id` → 直接封存（即使餘額 > 0）
+- 頂層／平鋪資產：有 `transfer_to_account_id` 且餘額 > 0 → 餘額轉出至目標帳戶後封存
+- 頂層／平鋪負債：
+有 `transfer_to_account_id` 且餘額 > 0 → 僅能指定**其他負債帳戶**合併欠款（轉帳方向：目標負債 → 待封存負債）
+- 頂層／平鋪負債：不可指定資產帳戶為 `transfer_to_account_id`；繳清欠款請先建立轉帳（付款帳戶 → 此帳戶）
 - 封存後帳戶自列表隱藏，歷史交易保留
+"""
+
+ACCOUNT_PARTITION_SUMMARY = "分割子帳（原子）"
+ACCOUNT_PARTITION_DESC = """
+## 功能說明
+在指定父帳下建立子帳，可選從父帳撥款；**同一請求內一次 commit**（建子帳 + transfer）。
+
+## 規則
+- 子帳 `initial_balance` 固定為 `0`；繼承父帳類型／性質／幣別
+- `allocate_amount` 省略或 `0` → 只建空子帳
+- `allocate_amount > 0` → 父帳 → 子帳 transfer；餘額不足則整筆失敗、不留下子帳
+- v1 不支援信用卡／貸款父子帳；不可在子帳下再建子帳
+- 仍可分別呼叫 `POST /accounts/`（空子帳）與 `POST /transactions`（transfer）；UI 分割請走本端點
 """
 
 ACCOUNT_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)

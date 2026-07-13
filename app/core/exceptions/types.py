@@ -82,3 +82,11 @@ class ExternalServiceError(AppExceptionError):
 
 class EmailSendError(ExternalServiceError):
     code, message = "SYS_EMAIL_SEND_FAILED", "驗證信寄送失敗，請稍後再試"
+
+
+class ServiceUnavailableError(AppExceptionError):
+    status_code, code, message = 503, "SYS_UNAVAILABLE", "服務暫時無法使用，請稍後再試"
+
+
+class LogoutRevocationError(ServiceUnavailableError):
+    code, message = "AUTH_LOGOUT_REVOCATION_FAILED", "無法完成登出，請稍後再試"

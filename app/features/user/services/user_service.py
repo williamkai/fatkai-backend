@@ -35,7 +35,7 @@ def _merge_preferences(current: dict[str, Any], patch: dict[str, Any]) -> dict[s
 
 
 class UserService:
-    def __init__(  # noqa
+    def __init__(  # noqa: PLR0913
         self,
         session: AsyncSession,
         user_repo: UserRepository,

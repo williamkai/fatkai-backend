@@ -3,11 +3,15 @@ from fastapi import APIRouter, Request, Response
 from app.api.dependencies import (
     AuthServiceDep,
     EmailVerificationServiceDep,
+    GoogleOAuthAndroidRateLimitDep,
+    GoogleOAuthCallbackRateLimitDep,
+    GoogleOAuthLoginRateLimitDep,
     GoogleOAuthServiceDep,
     LoginRateLimitDep,
     ResendVerificationRateLimitDep,
     SocialLoginUseCaseDep,
     TurnstileServiceDep,
+    VerifyEmailUseCaseDep,
 )
 from app.api.v1.docs import auth_doc
 from app.core.config import settings
@@ -71,6 +75,7 @@ async def login(
 )
 async def google_login(
     google_service: GoogleOAuthServiceDep,
+    _: GoogleOAuthLoginRateLimitDep,
 ) -> ResponseSchema[GoogleLoginUrlResponse]:
     if not settings.OAUTH.google.client_id:
         raise ExternalServiceError(message="Google OAuth 尚未設定")
@@ -91,6 +96,7 @@ async def google_callback(
     response: Response,
     data: GoogleCallbackRequest,
     use_case: SocialLoginUseCaseDep,
+    _: GoogleOAuthCallbackRateLimitDep,
 ) -> ResponseSchema[Token]:
     token_data = await use_case.execute(provider="google", code=data.code, state=data.state)
     _set_auth_cookies(response, token_data.access_token, token_data.refresh_token)
@@ -107,6 +113,7 @@ async def google_callback(
 async def google_android_login(
     data: AndroidGoogleLoginRequest,
     use_case: SocialLoginUseCaseDep,
+    _: GoogleOAuthAndroidRateLimitDep,
 ) -> ResponseSchema[Token]:
     token_data = await use_case.execute_with_id_token(data.id_token)
     return ResponseSchema[Token](data=token_data)
@@ -172,10 +179,8 @@ async def logout(
     description=auth_doc.VERIFY_EMAIL_DESC,
     responses=auth_doc.VERIFY_EMAIL_RESPONSES,
 )
-async def verify_email(
-    data: VerifyEmailRequest, service: EmailVerificationServiceDep
-) -> ResponseSchema[dict[str, str]]:
-    result = await service.verify_email(data.token)
+async def verify_email(data: VerifyEmailRequest, use_case: VerifyEmailUseCaseDep) -> ResponseSchema[dict[str, str]]:
+    result = await use_case.execute(data.token)
     return ResponseSchema[dict[str, str]](data=result)
 
 

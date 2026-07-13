@@ -2,7 +2,7 @@
 from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
-from app.core.exceptions.types import AuthenticationError, ExternalServiceError, NotFoundError
+from app.core.exceptions.types import AuthenticationError, ExternalServiceError, LogoutRevocationError, NotFoundError
 
 # ==========================================
 # 1. Login (登入)
@@ -81,19 +81,24 @@ REFRESH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 LOGOUT_SUMMARY = "[公開] 使用者登出"
 LOGOUT_DESC = """
 ## 功能說明
-清除前端的 httpOnly Cookie，並將 access / refresh token 的 JTI 加入 Redis 黑名單使其立即失效。
+將 access / refresh token 的 JTI 加入 Redis 黑名單使其立即失效；**撤銷成功後**才清除 httpOnly Cookie。
 
-**不需要有效 token**：過期或無效的 token 仍會 best-effort 嘗試加入黑名單（解碼失敗則略過）。
+**不需要有效 token**：過期或無效的 token 解碼失敗則略過，不阻擋登出。
+
+**撤銷失敗**：Redis 寫入失敗（含短重試後仍失敗）回 503，Cookie **不會**被清除，客戶端應提示重試。
 
 ## 憑證來源
-- **Web**：從 Cookie 讀取 `access_token` / `refresh_token`；登出後清除 Cookie
+- **Web**：從 Cookie 讀取 `access_token` / `refresh_token`；登出成功後清除 Cookie
 - **Android**：可從 `Authorization: Bearer` 讀取 access token；`refresh_token` 建議放在 body（見 `LogoutInput`）
 """
 
-# AuthService.logout 為 best-effort，handler 恆回 200
 LOGOUT_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
-    VALIDATION_ERROR_422,
+    VALIDATION_ERROR_422
+    | doc_from_exc(
+        LogoutRevocationError,
+        description="撤銷失敗，Cookie 不會被清除",
+    ),
 )
 
 # ==========================================

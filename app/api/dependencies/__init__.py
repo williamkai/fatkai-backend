@@ -13,7 +13,16 @@ FastAPI 依賴注入統一入口。
 
 from .guards.auth import CurrentSuperUser, CurrentUser, OAuth2DualBearer, TokenDep, get_current_superuser
 from .guards.permissions import require_module
-from .guards.rate_limit import LoginRateLimitDep, RegisterRateLimitDep, ResendVerificationRateLimitDep
+from .guards.rate_limit import (
+    DietLogBatchRateLimitDep,
+    GoogleOAuthAndroidRateLimitDep,
+    GoogleOAuthCallbackRateLimitDep,
+    GoogleOAuthLoginRateLimitDep,
+    LoginRateLimitDep,
+    RegisterRateLimitDep,
+    ResendVerificationRateLimitDep,
+    WorkoutWriteRateLimitDep,
+)
 from .providers.core import DBSessionDep, RedisDep
 from .providers.services import (
     AdminServiceDep,
@@ -24,6 +33,11 @@ from .providers.services import (
     EmailVerificationServiceDep,
     ExerciseServiceDep,
     FileServiceDep,
+    FinanceAccountServiceDep,
+    FinanceBudgetServiceDep,
+    FinanceCategoryServiceDep,
+    FinanceGoalServiceDep,
+    FinanceTransactionServiceDep,
     FoodItemServiceDep,
     GoogleOAuthServiceDep,
     NoteServiceDep,
@@ -34,13 +48,21 @@ from .providers.services import (
     WorkoutServiceDep,
 )
 from .providers.use_cases import (
+    AdminFileUseCaseDep,
+    AdminPermissionChangeUseCaseDep,
     BodyMetricUseCaseDep,
+    CloseFinanceAccountUseCaseDep,
     GetAppOptionsUseCaseDep,
     GetDailyDashboardUseCaseDep,
     GetEnergyBalanceInsightsUseCaseDep,
+    GetFinanceDashboardUseCaseDep,
+    GetFinanceReportUseCaseDep,
     GetWorkoutDashboardUseCaseDep,
     GetWorkoutFilterMetadataUseCaseDep,
+    PartitionFinanceAccountUseCaseDep,
+    PublicNoteUseCaseDep,
     SocialLoginUseCaseDep,
+    VerifyEmailUseCaseDep,
 )
 
 __all__ = [
@@ -63,6 +85,11 @@ __all__ = [
     "LoginRateLimitDep",
     "RegisterRateLimitDep",
     "ResendVerificationRateLimitDep",
+    "GoogleOAuthLoginRateLimitDep",
+    "GoogleOAuthCallbackRateLimitDep",
+    "GoogleOAuthAndroidRateLimitDep",
+    "DietLogBatchRateLimitDep",
+    "WorkoutWriteRateLimitDep",
     # Permissions
     "require_module",
     # Services
@@ -77,12 +104,27 @@ __all__ = [
     "NoteServiceDep",
     "UserServiceDep",
     "WorkoutServiceDep",
+    # Finance Services
+    "FinanceAccountServiceDep",
+    "FinanceCategoryServiceDep",
+    "FinanceTransactionServiceDep",
+    "FinanceBudgetServiceDep",
+    "FinanceGoalServiceDep",
     # UseCase
+    "AdminFileUseCaseDep",
+    "AdminPermissionChangeUseCaseDep",
     "BodyMetricUseCaseDep",
     "GetAppOptionsUseCaseDep",
     "GetDailyDashboardUseCaseDep",
     "GetEnergyBalanceInsightsUseCaseDep",
     "GetWorkoutFilterMetadataUseCaseDep",
     "GetWorkoutDashboardUseCaseDep",
+    "PublicNoteUseCaseDep",
     "SocialLoginUseCaseDep",
+    "VerifyEmailUseCaseDep",
+    # Finance UseCase
+    "CloseFinanceAccountUseCaseDep",
+    "PartitionFinanceAccountUseCaseDep",
+    "GetFinanceDashboardUseCaseDep",
+    "GetFinanceReportUseCaseDep",
 ]

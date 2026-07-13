@@ -10,6 +10,7 @@ CATEGORY_LIST_DESC = """
 
 ## 階層結構
 分類最多兩層：頂層分類（`parent_id=null`）與子分類（`parent_id` 指向頂層）。
+回應為 **flat list**；請以 `parent_id` 組階層，**不回傳**巢狀 `children`。
 """
 
 CATEGORY_CREATE_SUMMARY = "新增自訂分類"
@@ -23,7 +24,7 @@ CATEGORY_CREATE_DESC = """
 """
 
 CATEGORY_GET_SUMMARY = "取得單一分類"
-CATEGORY_GET_DESC = "透過 `category_id` 取得分類詳細資訊（含子分類列表）。"
+CATEGORY_GET_DESC = "透過 `category_id` 取得分類詳細資訊（flat 格式，含 `parent_id` / `parent` 摘要）。"
 
 CATEGORY_UPDATE_SUMMARY = "修改自訂分類"
 CATEGORY_UPDATE_DESC = "僅可修改使用者自訂分類的名稱、圖示、顏色與排序。系統分類不可修改。"

@@ -2,15 +2,16 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, desc, or_, select, update
+from sqlalchemy import delete, desc, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload, selectinload
 
 from app.core.exceptions import NotFoundError
-from app.features.user.models import User, UserModuleAccess, UserProfile
+from app.features.user.models import User, UserModuleAccess, UserProfile, UserRole
 from app.features.user.repositories._loaders import user_scalar_opts
 from app.shared.base_repository import BaseRepository
+from app.shared.constants import RoleName
 from app.shared.types import PaginationResult
 
 
@@ -53,6 +54,17 @@ class UserRepository(BaseRepository[User]):
         result = await self.db.execute(stmt)
         return int(result.scalar_one())
 
+    async def count_active_admins(self) -> int:
+        """統計目前啟用中的管理員人數。"""
+        stmt = (
+            select(func.count())
+            .select_from(User)
+            .join(UserRole, User.role_id == UserRole.id)
+            .where(User.is_active.is_(True), UserRole.name == RoleName.ADMIN.value)
+        )
+        result = await self.db.execute(stmt)
+        return int(result.scalar_one())
+
     async def get_full_by_id(self, user_id: int) -> User:
         stmt = (
             select(self.model)
@@ -90,6 +102,16 @@ class UserRepository(BaseRepository[User]):
             raise NotFoundError(message="使用者不存在")
 
         return user
+
+    async def map_nicknames_by_user_ids(self, user_ids: list[int]) -> dict[int, str | None]:
+        """批次回傳 user_id → profile.nickname；無 profile／無暱稱則 value 為 None。"""
+        if not user_ids:
+            return {}
+        unique_ids = list(dict.fromkeys(user_ids))
+        stmt = select(UserProfile.user_id, UserProfile.nickname).where(UserProfile.user_id.in_(unique_ids))
+        result = await self.db.execute(stmt)
+        nickname_by_user_id = {user_id: nickname for user_id, nickname in result.all()}
+        return {user_id: nickname_by_user_id.get(user_id) for user_id in unique_ids}
 
     async def get_by_email(self, email: str) -> User | None:
         stmt = select(self.model).options(*user_scalar_opts()).where(self.model.email == email)

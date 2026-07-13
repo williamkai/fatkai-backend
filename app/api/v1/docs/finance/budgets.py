@@ -35,7 +35,11 @@ BUDGET_GET_SUMMARY = "取得單一預算"
 BUDGET_GET_DESC = "透過 `budget_id` 取得預算詳細資訊（含分類明細）。"
 
 BUDGET_UPDATE_SUMMARY = "修改預算"
-BUDGET_UPDATE_DESC = "修改預算名稱、起算日、總上限或啟用狀態。分類明細 (`items`) 請個別管理。"
+BUDGET_UPDATE_DESC = (
+    "修改預算名稱、起算日、總上限或啟用狀態。"
+    "傳入 `items` 時會全量替換分類明細（先刪後建）；省略 `items` 則不異動明細。"
+    "本 API 無個別 item 端點。"
+)
 
 BUDGET_DELETE_SUMMARY = "刪除預算"
 BUDGET_DELETE_DESC = "刪除預算及其所有分類明細。已發生的交易不受影響。"

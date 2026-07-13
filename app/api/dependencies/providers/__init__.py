@@ -29,6 +29,7 @@ from .services import (
     NoteServiceDep,
     TokenServiceDep,
     TurnstileServiceDep,
+    UserProvisioningServiceDep,
     UserServiceDep,
     WorkoutServiceDep,
 )
@@ -39,6 +40,7 @@ from .use_cases import (
     GetWorkoutDashboardUseCaseDep,
     GetWorkoutFilterMetadataUseCaseDep,
     SocialLoginUseCaseDep,
+    VerifyEmailUseCaseDep,
 )
 
 __all__ = [
@@ -66,6 +68,7 @@ __all__ = [
     "AdminServiceDep",
     "EmailVerificationServiceDep",
     "GoogleOAuthServiceDep",
+    "UserProvisioningServiceDep",
     "FoodItemServiceDep",
     "DietLogServiceDep",
     "ExerciseServiceDep",
@@ -79,4 +82,5 @@ __all__ = [
     "GetWorkoutDashboardUseCaseDep",
     "BodyMetricUseCaseDep",
     "SocialLoginUseCaseDep",
+    "VerifyEmailUseCaseDep",
 ]

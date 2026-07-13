@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from app.api.v1.docs.admin._shared import BASE_RESPONSES
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
-from app.core.exceptions.types import NotFoundError
+from app.core.exceptions.types import BusinessError, NotFoundError
 
 # =========================================
 # 使用者帳號管理 (User Management)
@@ -28,10 +28,18 @@ UPDATE_STATUS_DESC = """
 ## 可修改欄位
 - **is_active**: `true` (啟用) / `false` (停用/黑名單)。
 - **role_id**: 變更使用者角色權限 (例如升級為管理員)。
+
+## 限制
+- 不可停權或降權**最後一名**啟用中的管理員，以免系統無法自救。
 """
 UPDATE_STATUS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到使用者": "使用者不存在"}),
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到使用者": "使用者不存在"})
+    | doc_from_exc(
+        BusinessError,
+        description="業務規則拒絕",
+        examples={"最後一名管理員": "不可停權或降權最後一名啟用中的管理員"},
+    ),
 )

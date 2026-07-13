@@ -5,6 +5,7 @@ from .google_oauth_service import GoogleOAuthService
 from .permission_epoch_service import PermissionEpochService
 from .token_service import TokenService
 from .turnstile_service import TurnstileService
+from .user_provisioning_service import UserProvisioningService
 
 __all__ = [
     "AuthService",
@@ -14,4 +15,5 @@ __all__ = [
     "TokenService",
     "TurnstileService",
     "GoogleOAuthService",
+    "UserProvisioningService",
 ]

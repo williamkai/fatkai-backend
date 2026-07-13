@@ -55,6 +55,10 @@ CREATE_DESC = """
 - **若已刪除**：嘗試復活該私有動作。
 
 這確保了使用者的訓練紀錄**絕對不會**因為公開庫動作被修改或刪除而受到影響 (類似 Snapshot 概念)。
+
+## 限制
+- `sets` 最多 100 組（與 list API `per_page` max 對齊）；空陣列允許。
+- 本端點另有獨立 rate limit（預設 30 次／60 秒／IP）。
 """
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
@@ -81,6 +85,10 @@ UPDATE_DESC = """
 2. **全量替換**：若 Body 中**包含** `sets` 陣列，系統會**先刪除該場次舊有的所有組數**，再依照傳入的陣列重新建立。
 
 寫入時同樣支援「自動 Fork 機制」，確保私有化數據不被污染。
+
+## 限制
+- 若提供 `sets`，最多 100 組（與 list API `per_page` max 對齊）。
+- 本端點另有獨立 rate limit（預設 30 次／60 秒／IP）。
 """
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],

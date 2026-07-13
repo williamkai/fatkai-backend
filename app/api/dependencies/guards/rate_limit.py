@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -10,13 +11,18 @@ __all__ = [
     "LoginRateLimitDep",
     "RegisterRateLimitDep",
     "ResendVerificationRateLimitDep",
+    "GoogleOAuthLoginRateLimitDep",
+    "GoogleOAuthCallbackRateLimitDep",
+    "GoogleOAuthAndroidRateLimitDep",
+    "DietLogBatchRateLimitDep",
+    "WorkoutWriteRateLimitDep",
 ]
 
 
 _RATE_LIMIT = settings.RATE_LIMIT
 
 
-def _make_rate_limiter(times: int, seconds: int):
+def _make_rate_limiter(times: int, seconds: int) -> Callable[..., Awaitable[None]]:
     """Rate limit 依賴工廠，回傳可直接用於 Depends 的 async 函式。"""
 
     async def _check(request: Request, redis: RedisDep) -> None:
@@ -41,6 +47,56 @@ ResendVerificationRateLimitDep = Annotated[
         _make_rate_limiter(
             times=_RATE_LIMIT.resend_verification_times,
             seconds=_RATE_LIMIT.resend_verification_seconds,
+        )
+    ),
+]
+
+GoogleOAuthLoginRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.google_oauth_login_times,
+            seconds=_RATE_LIMIT.google_oauth_login_seconds,
+        )
+    ),
+]
+
+GoogleOAuthCallbackRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.google_oauth_callback_times,
+            seconds=_RATE_LIMIT.google_oauth_callback_seconds,
+        )
+    ),
+]
+
+GoogleOAuthAndroidRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.google_oauth_android_times,
+            seconds=_RATE_LIMIT.google_oauth_android_seconds,
+        )
+    ),
+]
+
+DietLogBatchRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.diet_log_batch_times,
+            seconds=_RATE_LIMIT.diet_log_batch_seconds,
+        )
+    ),
+]
+
+WorkoutWriteRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.workout_write_times,
+            seconds=_RATE_LIMIT.workout_write_seconds,
         )
     ),
 ]

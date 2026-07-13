@@ -86,7 +86,7 @@ _Avoid_: Post（文章）、Article（文章）、Journal（日誌）
 - **資產帳戶**（cash / bank / ewallet / savings / investment）：`current_balance` = 擁有多少錢；收入與轉入增加、支出與轉出減少。
 - **負債帳戶**（credit_card / loan）：`current_balance` = **欠款金額（正數）**；建立時 `initial_balance` = 期初欠款；刷卡消費（expense）增加欠款；自銀行轉帳繳卡（transfer 至信用卡）減少欠款。
 - **信用額度**（`credit_card_settings.credit_limit`）：僅供 UI 參考；可用額度 = `credit_limit − current_balance`（後端不強制驗證）。
-- **封存**：單一入口 `POST /accounts/{id}/close`（`DELETE` 同流程）。有未封存子帳才拒絕；子帳餘額自動轉回母帳；頂層／平鋪可帶餘額直接封存（亦可選轉入再封）。設 `deleted_at` 後自列表隱藏，歷史 Transaction 保留；可建立同名新帳戶（新 id）。
+- **封存**：單一入口 `POST /accounts/{id}/close`（`DELETE` 同流程）。有未封存子帳才拒絕；子帳餘額自動轉回母帳。頂層／平鋪資產：可選 `transfer_to_account_id` 將餘額轉出後封存，或不轉直接封存。頂層／平鋪負債：`transfer_to_account_id` **僅能**指向其他負債帳戶（合併欠款；transfer 方向為目標負債 → 待封存負債），**不可**指向資產；繳清欠款須先建立 transfer（付款帳戶 → 此帳戶）。設 `deleted_at` 後自列表隱藏，歷史 Transaction 保留；可建立同名新帳戶（新 id）。
 - **父子帳戶（v1）**：`parent_id` 指向父帳戶；僅**一層**子帳。父帳為**容器**（總覽）；`current_balance` = 父帳**自有餘額**（未分配池，由獨立交易維護）；`family_balance` = 自有餘額 + 直接子帳加總。父帳與子帳**皆可記帳／轉帳**。**目標綁定僅能選葉子帳戶**（無子帳的平鋪帳或子帳本身；有子帳的父帳容器不可綁）。
 - **葉子帳戶（Leaf Account）**：沒有子帳的帳戶列（`is_leaf=true`）。淨資產以頂層帳 `family_balance` 加總，子帳列跳過，避免父＋子 double count。
 
@@ -120,7 +120,7 @@ _實作備註_：Transaction `goal_id` 與 `PATCH /finance/goals/{id}/progress` 
 ## 架構邊界備忘
 
 - `app/shared/` 只放純工具（BaseRepository、AutoSchema、常數、security、型別）——**沒有業務邏輯**。若某段邏輯「很多地方都用到」，先問「這是 use_case 還是該複製」，不要自動放進 shared/。
-- Feature 內的純計算 helper 可放在 `feature/utils.py`（單一檔案），不需要 `utils/` 子目錄，且不應被其他 feature 引用。
+- Feature 內的純計算 helper 可放在 `feature/utils.py`（單一檔案）或 `feature/utils/` 子模組（多語意拆檔）；同 feature 內擇一組織即可。**硬約束**：不得被其他 feature 引用。跨 feature 協調走 `use_cases/`（use case 讀取某 feature 的 helper 合法）；真跨域共用再評估 `app/shared/`（先問「該複製還是 use case」，不要自動丟 shared）。
 - `app/features/<name>/use_cases/` = 單一 feature 內部的複雜多步驟邏輯
 - `app/use_cases/` = 需要跨多個 feature 的協調邏輯
 - `auth` 是唯一合法直接引用 `user` feature models/repos 的 feature；其他 feature 只用 `user_id: int` FK。

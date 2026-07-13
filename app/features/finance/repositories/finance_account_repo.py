@@ -70,6 +70,15 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def lock_accounts_for_update_ordered(self, user_id: int, account_ids: list[int]) -> dict[int, FinanceAccount]:
+        """依 account_id 升序 FOR UPDATE，避免 transfer 雙向死鎖。"""
+        locked: dict[int, FinanceAccount] = {}
+        for account_id in sorted(set(account_ids)):
+            account = await self.get_by_user_and_id_for_update(user_id, account_id)
+            if account is not None:
+                locked[account_id] = account
+        return locked
+
     async def name_exists(self, user_id: int, name: str, exclude_id: int | None = None) -> bool:
         """檢查同一使用者是否已有同名帳戶。"""
         stmt = select(FinanceAccount.id).where(

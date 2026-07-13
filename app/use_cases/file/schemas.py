@@ -1,0 +1,36 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import Field
+
+from app.shared.base_schema import AutoSchema
+
+FileBoundStatusValue = Literal["all", "bound", "orphan"]
+
+
+class FileAdminSearchParams(AutoSchema):
+    """Admin 檔案列表查詢參數（跨 feature 綁定狀態篩選）。"""
+
+    page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
+    per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
+    bound_status: FileBoundStatusValue = Field(
+        default="all",
+        description="綁定狀態篩選：all=全部、bound=已引用、orphan=孤兒",
+    )
+
+
+class FileResourceRead(AutoSchema):
+    """Admin 檔案清單聚合 DTO（含跨 feature is_bound）。"""
+
+    id: int = Field(..., description="檔案庫 ID")
+    url: str = Field(..., description="圖片網址")
+    filename: str | None = Field(None, description="原始檔名")
+    file_type: str | None = Field(None, description="MIME Type")
+    created_at: datetime = Field(..., description="上傳時間")
+    is_bound: bool = Field(..., description="是否被 note 附件表、food 或 exercise 引用（非孤兒）")
+
+
+class PurgeOrphansResponse(AutoSchema):
+    """清除孤兒檔案的回傳格式"""
+
+    deleted_count: int = Field(..., description="已刪除的孤兒檔案數量")

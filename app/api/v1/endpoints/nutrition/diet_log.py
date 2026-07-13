@@ -1,6 +1,12 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import CurrentUser, DietLogServiceDep, GetDailyDashboardUseCaseDep, require_module
+from app.api.dependencies import (
+    CurrentUser,
+    DietLogBatchRateLimitDep,
+    DietLogServiceDep,
+    GetDailyDashboardUseCaseDep,
+    require_module,
+)
 from app.api.v1.docs.nutrition import diet_log as diet_log_doc
 from app.features.nutrition.schemas.diet_log_schema import (
     DailySummary,
@@ -71,6 +77,7 @@ async def create_logs_batch(
     data: DietLogBatchCreate,
     service: DietLogServiceDep,
     current_user: CurrentUser,
+    _: DietLogBatchRateLimitDep,
 ) -> ResponseSchema[list[DietLogRead]]:
     new_logs = await service.create_logs_batch(user_id=current_user.user_id, obj_in=data.items)
     return ResponseSchema[list[DietLogRead]](data=new_logs)

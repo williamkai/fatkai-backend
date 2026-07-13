@@ -24,7 +24,10 @@ UPLOAD_DESC = """
 
 ## 參數限制
 - 檔案必須為圖片格式。
-- `resource_type` 用於標記此圖片關聯的業務模組 (例如: `note`, `exercise`, `food`)。
+
+## 模組權限
+- 須持有 **FILES** 模組（管理員免檢）。
+- 筆記貼圖為跨模組依賴：寫筆記要 NOTE，上傳圖片要 FILES；由前端揭露，不在此 endpoint 放寬為 NOTE。
 """
 # 包含 401, 403, 422 以及 格式錯誤的 400 (BusinessError)
 UPLOAD_RESPONSES: dict[int | str, dict[str, Any]] = cast(
@@ -56,7 +59,6 @@ Admin 分頁列出系統內上傳的圖片檔案，含綁定狀態。
 ## 欄位說明
 - `is_bound = true`：被筆記附件表、食物或運動項目引用
 - `is_bound = false`：孤兒檔案
-- `resource_type` / `resource_id` 為過渡期欄位，不代表綁定狀態；請以 `is_bound` 為準
 """
 LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],

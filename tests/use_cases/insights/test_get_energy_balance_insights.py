@@ -486,16 +486,15 @@ def test_build_tdee_calibration_given_weight_loss_will_compute_delta() -> None:
         locf=locf,
     )
     assert calibration is not None
-    span_calendar_days = (weight.last_body_date - weight.first_body_date).days + 1
-    total_target = 1800.0 * span_calendar_days
+    # 早晨量測：半開區間天數 = measured_span_days（不含 last_body 日）
+    span_days = weight.measured_span_days
+    total_target = 1800.0 * span_days
     _approx(
         calibration.formula_tdee_per_day,
-        round(total_target / weight.measured_span_days, 2),
+        round(total_target / span_days, 2),
         abs=0.01,
     )
-    expected_actual = (
-        1800.0 * span_calendar_days - float(weight.measured_change_kg) * KCAL_PER_KG_FAT
-    ) / weight.measured_span_days
+    expected_actual = (1800.0 * span_days - float(weight.measured_change_kg) * KCAL_PER_KG_FAT) / span_days
     _approx(calibration.actual_tdee_per_day, round(expected_actual, 2), abs=0.01)
     assert calibration.tdee_delta_per_day is not None
     assert calibration.actual_tdee_per_day is not None
@@ -509,17 +508,17 @@ def test_build_tdee_calibration_given_weight_loss_will_compute_delta() -> None:
 
 @pytest.mark.unit
 def test_summarize_measured_span_given_imputed_will_include_in_consumed_total() -> None:
-    """TDEE 校正攝取加總含 imputed；recorded_days 仍只數實記日。"""
+    """半開區間內 imputed 計入加總；last_body 日排除；recorded_days 只數實記日。"""
     weight = InsightsWeightSummary(
         first_body_date=date(2026, 3, 1),
-        last_body_date=date(2026, 3, 2),
+        last_body_date=date(2026, 3, 3),
         start_weight_kg=_d(70),
-        last_measured_weight_kg=_d("69.9"),
-        measured_change_kg=_d("-0.1"),
-        projected_weight_kg=_d("69.9"),
-        projected_change_kg=_d("-0.1"),
-        measured_span_days=1,
-        full_span_days=1,
+        last_measured_weight_kg=_d("69.8"),
+        measured_change_kg=_d("-0.2"),
+        projected_weight_kg=_d("69.8"),
+        projected_change_kg=_d("-0.2"),
+        measured_span_days=2,
+        full_span_days=2,
     )
     daily = [
         InsightsDailyPoint(
@@ -544,8 +543,22 @@ def test_summarize_measured_span_given_imputed_will_include_in_consumed_total() 
             target_body_record_date=date(2026, 3, 1),
             is_after_last_body=False,
             balance_kcal=_d(200),
-            weight_kg=_d("69.9"),
+            weight_kg=None,
             projected_weight_kg=_d("69.95"),
+            formula_tdee_kcal=_d(2000),
+            bmr_kcal=None,
+            calibrated_target_kcal=None,
+        ),
+        InsightsDailyPoint(
+            target_date=date(2026, 3, 3),
+            consumed_kcal=_d(2500),
+            consumed_source=ConsumedSource.IMPUTED,
+            target_kcal=_d(2000),
+            target_body_record_date=date(2026, 3, 1),
+            is_after_last_body=False,
+            balance_kcal=_d(500),
+            weight_kg=_d("69.8"),
+            projected_weight_kg=_d("69.8"),
             formula_tdee_kcal=_d(2000),
             bmr_kcal=None,
             calibrated_target_kcal=None,
@@ -553,6 +566,7 @@ def test_summarize_measured_span_given_imputed_will_include_in_consumed_total() 
     ]
     totals = _summarize_measured_span(daily, weight)
     assert totals is not None
+    # [3/1, 3/3) → 1800 + 2200；末日 2500 不計入
     assert totals.total_consumed_kcal == pytest.approx(4000.0)
     assert totals.recorded_days == 1
 

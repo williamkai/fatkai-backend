@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Query
 
-from app.api.dependencies import CurrentUser
-from app.api.dependencies.providers.services import FinanceGoalServiceDep
+from app.api.dependencies import CurrentUser, FinanceGoalServiceDep
 from app.api.v1.docs.finance import goals as finance_doc
 from app.features.finance.schemas.goal_schema import GoalCreate, GoalRead, GoalUpdate
 from app.shared.base_schema import PageResponseSchema, ResponseSchema

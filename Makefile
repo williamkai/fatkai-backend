@@ -1,4 +1,4 @@
-.PHONY: help run run-workers db-up db-down db-clean mig-gen mig-up mig-down mig-status lint format test test-services test-only test-cov clean
+.PHONY: help run run-workers db-up db-down db-clean mig-gen mig-up mig-down mig-status lint format typecheck test test-services test-only test-cov clean
 
 # ===== 0. 全域變數設定 =====
 ENV_FILE := .env
@@ -25,6 +25,7 @@ help:
 	@echo "-------------------------------------------------------------------"
 	@echo "🔎 [代碼品質]       make lint           (執行 Ruff 檢查與修復)"
 	@echo "                   make format         (執行 Ruff 格式化)"
+	@echo "                   make typecheck      (執行 Pyright 型別檢查)"
 	@echo "-------------------------------------------------------------------"
 	@echo "🧪 [測試]           make test           (執行所有測試)"
 	@echo "                   make test-services  (僅 Service 層單元測試 tests/services)"
@@ -89,6 +90,11 @@ lint:
 format:
 	$(UV_RUN) ruff format .
 	@echo "✨ 格式化完成。"
+
+typecheck:
+	@echo "🔎 正在執行 Pyright 型別檢查 (app)..."
+	@$(UV_RUN) pyright app
+	@echo "✅ 型別檢查通過。"
 
 # ===== 5. 自動化測試 (Pytest) =====
 test:
