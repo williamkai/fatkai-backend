@@ -17,26 +17,11 @@ class FileResourceRepository(BaseRepository[FileResource]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=FileResource, db=db)
 
-    async def get_by_urls(self, urls: list[str]) -> list[FileResource]:
-        """依 URL 清單查詢檔案記錄。"""
-        if not urls:
-            return []
-        result = await self.db.execute(select(self.model).where(self.model.url.in_(urls)))
-        return list(result.scalars().all())
-
     async def get_by_user_and_urls(self, user_id: int, urls: list[str]) -> list[FileResource]:
         """依 URL 清單查詢指定使用者上傳的檔案記錄。"""
         if not urls:
             return []
         stmt = select(self.model).where(self.model.user_id == user_id, self.model.url.in_(urls))
-        result = await self.db.execute(stmt)
-        return list(result.scalars().all())
-
-    async def get_all(self, user_id: int | None = None) -> list[FileResource]:
-        """取得檔案記錄。user_id=None 時回傳全部（admin 用），否則只回傳該使用者的。"""
-        stmt = select(self.model).order_by(self.model.created_at.desc())
-        if user_id is not None:
-            stmt = stmt.where(self.model.user_id == user_id)
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 

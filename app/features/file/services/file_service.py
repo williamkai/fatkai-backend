@@ -87,21 +87,6 @@ class FileService:
             return []
         return await self.file_resource_repo.get_by_user_and_urls(user_id=user_id, urls=urls)
 
-    async def purge_files_by_urls(self, urls: list[str]) -> list[str]:
-        """
-        刪除指定 URL 的 DB 記錄，回傳待清除的實體 URL 清單。
-        由呼叫方在 commit 後呼叫 delete_from_disk() 完成磁碟刪除，
-        確保 commit 失敗時不會出現 DB 有記錄、磁碟已刪的 broken URL 狀況。
-        """
-        if not urls:
-            return []
-        records = await self.file_resource_repo.get_by_urls(urls)
-        if not records:
-            return []
-        disk_urls = [r.url for r in records]  # 在 ORM 物件過期前提取
-        await self.file_resource_repo.delete_by_ids([r.id for r in records])
-        return disk_urls
-
     async def delete_from_disk(self, urls: list[str]) -> None:
         """在 commit 後呼叫，依 URL 清單刪除實體磁碟檔案（最壞情況為孤兒檔，可由 purge_orphans 清理）。"""
         for url in urls:
