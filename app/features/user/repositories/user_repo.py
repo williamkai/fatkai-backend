@@ -103,6 +103,16 @@ class UserRepository(BaseRepository[User]):
 
         return user
 
+    async def map_nicknames_by_user_ids(self, user_ids: list[int]) -> dict[int, str | None]:
+        """批次回傳 user_id → profile.nickname；無 profile／無暱稱則 value 為 None。"""
+        if not user_ids:
+            return {}
+        unique_ids = list(dict.fromkeys(user_ids))
+        stmt = select(UserProfile.user_id, UserProfile.nickname).where(UserProfile.user_id.in_(unique_ids))
+        result = await self.db.execute(stmt)
+        nickname_by_user_id = {user_id: nickname for user_id, nickname in result.all()}
+        return {user_id: nickname_by_user_id.get(user_id) for user_id in unique_ids}
+
     async def get_by_email(self, email: str) -> User | None:
         stmt = select(self.model).options(*user_scalar_opts()).where(self.model.email == email)
         result = await self.db.execute(stmt)

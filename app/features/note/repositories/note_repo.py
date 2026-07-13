@@ -1,10 +1,9 @@
 from sqlalchemy import cast, desc, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, noload, selectinload
+from sqlalchemy.orm import noload, selectinload
 
 from app.features.note.models import Note
-from app.features.user.models import User
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import NoteVisibility
 from app.shared.types import PaginationResult
@@ -64,7 +63,7 @@ class NoteRepository(BaseRepository[Note]):
         page: int = 1,
         per_page: int = 20,
     ) -> PaginationResult[Note]:
-        """公開筆記列表（僅 visibility=public）"""
+        """公開筆記列表（僅 visibility=public）；不載入 user（暱稱由 use case 批次投影）。"""
         stmt = (
             select(self.model)
             .options(*self._public_list_opts())
@@ -84,7 +83,7 @@ class NoteRepository(BaseRepository[Note]):
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def get_public_by_id(self, note_id: int) -> Note | None:
-        """取得單一公開筆記；非公開或不存在回傳 None"""
+        """取得單一公開筆記；非公開或不存在回傳 None。不載入 user。"""
         stmt = (
             select(self.model)
             .options(*self._public_read_opts())
@@ -95,17 +94,6 @@ class NoteRepository(BaseRepository[Note]):
         )
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
-
-    @staticmethod
-    def _note_author_opts() -> tuple:
-        """公開筆記 nested User：僅 profile。"""
-        return (
-            noload(User.role),
-            joinedload(User.profile),
-            noload(User.module_access),
-            noload(User.metric_logs),
-            noload(User.social_accounts),
-        )
 
     @staticmethod
     def _private_read_opts() -> tuple:
@@ -124,13 +112,13 @@ class NoteRepository(BaseRepository[Note]):
     @staticmethod
     def _public_list_opts() -> tuple:
         return (
-            joinedload(Note.user).options(*NoteRepository._note_author_opts()),
+            noload(Note.user),
             noload(Note.images),
         )
 
     @staticmethod
     def _public_read_opts() -> tuple:
         return (
-            joinedload(Note.user).options(*NoteRepository._note_author_opts()),
+            noload(Note.user),
             selectinload(Note.images),
         )

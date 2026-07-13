@@ -15,6 +15,7 @@ from app.use_cases import GetAppOptionsUseCase, GetDailyDashboardUseCase, GetEne
 from app.use_cases.admin import AdminPermissionChangeUseCase
 from app.use_cases.file import AdminFileUseCase
 from app.use_cases.health import BodyMetricUseCase
+from app.use_cases.note import PublicNoteUseCase
 
 from .core import DBSessionDep, RedisDep
 from .repos import (
@@ -26,6 +27,7 @@ from .repos import (
     FinanceTransactionRepoDep,
     FoodItemRepoDep,
     NoteFileAttachmentRepoDep,
+    NoteRepoDep,
     UserRepoDep,
     UserSocialAccountRepoDep,
     WorkoutSessionRepoDep,
@@ -59,6 +61,7 @@ __all__ = [
     "PartitionFinanceAccountUseCaseDep",
     "AdminPermissionChangeUseCaseDep",
     "AdminFileUseCaseDep",
+    "PublicNoteUseCaseDep",
 ]
 
 
@@ -272,3 +275,13 @@ def get_admin_file_use_case(
 
 
 AdminFileUseCaseDep = Annotated[AdminFileUseCase, Depends(get_admin_file_use_case)]
+
+
+def get_public_note_use_case(
+    note_repo: NoteRepoDep,
+    user_repo: UserRepoDep,
+) -> PublicNoteUseCase:
+    return PublicNoteUseCase(note_repo=note_repo, user_repo=user_repo)
+
+
+PublicNoteUseCaseDep = Annotated[PublicNoteUseCase, Depends(get_public_note_use_case)]
