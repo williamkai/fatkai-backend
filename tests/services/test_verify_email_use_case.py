@@ -1,0 +1,274 @@
+# tests/services/test_verify_email_use_case.py
+"""VerifyEmailUseCase 單元測試（Redis 以記憶體模擬、Repository 以 mock）。"""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+from typing import Any, cast
+from unittest.mock import AsyncMock
+
+import pytest
+from redis.asyncio import Redis
+
+from app.core.exceptions import AuthenticationError, ConflictError, DatabaseError, RoleMissingError
+from app.features.auth.services.pending_registration_store import PendingRegistrationStore
+from app.features.auth.services.user_provisioning_service import UserProvisioningService
+from app.features.auth.use_cases.verify_email_use_case import VerifyEmailUseCase
+from app.features.user.repositories import (
+    SystemModuleRepository,
+    UserModuleAccessRepository,
+    UserRepository,
+    UserRoleRepository,
+    UserSocialAccountRepository,
+)
+
+
+class _InMemoryRedis:
+    def __init__(self) -> None:
+        self._data: dict[str, str] = {}
+
+    def pipeline(self, transaction: bool = True) -> _RedisPipeline:
+        return _RedisPipeline(self)
+
+    async def get(self, key: str) -> str | None:
+        return self._data.get(key)
+
+    async def delete(self, key: str) -> int:
+        return 1 if self._data.pop(key, None) is not None else 0
+
+
+class _RedisPipeline:
+    def __init__(self, store: _InMemoryRedis) -> None:
+        self._store = store
+        self._ops: list[tuple[Any, ...]] = []
+
+    async def __aenter__(self) -> _RedisPipeline:
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: Any,
+    ) -> None:
+        return None
+
+    async def set(self, key: str, value: str, ex: int | None = None) -> None:
+        self._ops.append(("set", key, value))
+
+    async def delete(self, *keys: str) -> None:
+        for k in keys:
+            self._ops.append(("del", k))
+
+    async def execute(self) -> list[Any]:
+        results: list[Any] = []
+        for op in self._ops:
+            if op[0] == "set":
+                _, key, value = op
+                self._store._data[key] = value
+                results.append(True)
+            else:
+                _, key = op
+                n = 1 if self._store._data.pop(key, None) is not None else 0
+                results.append(n)
+        self._ops.clear()
+        return results
+
+
+def _use_case(
+    mock_db: AsyncMock,
+    *,
+    user_repo: AsyncMock,
+    redis: _InMemoryRedis,
+    role_repo: AsyncMock | None = None,
+    system_module_repo: AsyncMock | None = None,
+) -> VerifyEmailUseCase:
+    resolved_modules = system_module_repo or AsyncMock(spec=SystemModuleRepository)
+    if system_module_repo is None:
+        resolved_modules.get_active_by_codes = AsyncMock(return_value=[])
+    provisioning = UserProvisioningService(
+        session=mock_db,
+        user_repo=user_repo,
+        role_repo=role_repo or AsyncMock(spec=UserRoleRepository),
+        system_module_repo=resolved_modules,
+        user_module_access_repo=AsyncMock(spec=UserModuleAccessRepository),
+        social_repo=AsyncMock(spec=UserSocialAccountRepository),
+    )
+    return VerifyEmailUseCase(
+        session=mock_db,
+        user_repo=user_repo,
+        user_provisioning=provisioning,
+        pending_store=PendingRegistrationStore(cast(Redis, redis)),
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_invalid_token_will_raise_authentication_error(mock_db: AsyncMock) -> None:
+    use_case = _use_case(
+        mock_db,
+        user_repo=AsyncMock(spec=UserRepository),
+        redis=_InMemoryRedis(),
+    )
+
+    with pytest.raises(AuthenticationError, match="驗證連結無效或已過期"):
+        await use_case.execute("bad")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_no_default_role_will_raise_role_missing(mock_db: AsyncMock) -> None:
+    redis = _InMemoryRedis()
+    redis._data["pending_reg:t1"] = json.dumps(
+        {"email": "e@example.com", "username": "u1", "password_hash": "h"},
+    )
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_default_role = AsyncMock(return_value=None)
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_by_email = AsyncMock(return_value=None)
+    user_repo.get_by_username = AsyncMock(return_value=None)
+    use_case = _use_case(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis)
+
+    with pytest.raises(RoleMissingError, match="系統錯誤：找不到預設角色"):
+        await use_case.execute("t1")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_create_returns_none_will_raise_database_error(mock_db: AsyncMock) -> None:
+    redis = _InMemoryRedis()
+    redis._data["pending_reg:t2"] = json.dumps(
+        {"email": "e2@example.com", "username": "u2", "password_hash": "h2"},
+    )
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_default_role = AsyncMock(return_value=SimpleNamespace(id=1))
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.create = AsyncMock(return_value=None)
+    user_repo.get_by_email = AsyncMock(return_value=None)
+    user_repo.get_by_username = AsyncMock(return_value=None)
+    use_case = _use_case(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis)
+
+    with pytest.raises(DatabaseError, match="建立帳號失敗"):
+        await use_case.execute("t2")
+
+
+def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_database_error_unique_violation_will_raise_conflict(
+    mock_db: AsyncMock,
+) -> None:
+    redis = _InMemoryRedis()
+    redis._data["pending_reg:t_db_race"] = json.dumps(
+        {"email": "dbrace@example.com", "username": "dbraceuser", "password_hash": "h"},
+    )
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_default_role = AsyncMock(return_value=SimpleNamespace(id=1))
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_by_email = AsyncMock(return_value=None)
+    user_repo.get_by_username = AsyncMock(return_value=None)
+    user_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    use_case = _use_case(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis)
+
+    with pytest.raises(ConflictError, match="此使用者名稱或 Email 已被使用"):
+        await use_case.execute("t_db_race")
+
+    mock_db.rollback.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_database_error_and_email_exists_will_succeed_idempotently(
+    mock_db: AsyncMock,
+) -> None:
+    redis = _InMemoryRedis()
+    redis._data["pending_reg:t_idem"] = json.dumps(
+        {"email": "idem@example.com", "username": "idemuser", "password_hash": "h"},
+    )
+    redis._data["pending_reg_email:idem@example.com"] = "t_idem"
+    redis._data["pending_reg_username:idemuser"] = "t_idem"
+
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_default_role = AsyncMock(return_value=SimpleNamespace(id=1))
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_by_email = AsyncMock(side_effect=[None, SimpleNamespace(id=1)])
+    user_repo.get_by_username = AsyncMock(return_value=None)
+    user_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    use_case = _use_case(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis)
+
+    result = await use_case.execute("t_idem")
+
+    assert result == {"message": "驗證成功，請至登入頁面登入"}
+    mock_db.rollback.assert_awaited_once()
+    assert "pending_reg:t_idem" not in redis._data
+    assert "pending_reg_email:idem@example.com" not in redis._data
+    assert "pending_reg_username:idemuser" not in redis._data
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_database_error_and_username_taken_will_raise_conflict(
+    mock_db: AsyncMock,
+) -> None:
+    redis = _InMemoryRedis()
+    redis._data["pending_reg:t_user_race"] = json.dumps(
+        {"email": "newrace@example.com", "username": "takenuser", "password_hash": "h"},
+    )
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_default_role = AsyncMock(return_value=SimpleNamespace(id=1))
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_by_email = AsyncMock(return_value=None)
+    user_repo.get_by_username = AsyncMock(side_effect=[None, SimpleNamespace(id=99)])
+    user_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    use_case = _use_case(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis)
+
+    with pytest.raises(ConflictError, match="此使用者名稱已被使用"):
+        await use_case.execute("t_user_race")
+
+    mock_db.rollback.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_ok_will_commit_and_clear_redis(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "app.features.auth.services.user_provisioning_service.UserProfile",
+        SimpleNamespace,
+    )
+    mock_db.commit = AsyncMock()
+    redis = _InMemoryRedis()
+    redis._data["pending_reg:t3"] = json.dumps(
+        {"email": "ok@example.com", "username": "okuser", "password_hash": "h3"},
+    )
+    redis._data["pending_reg_email:ok@example.com"] = "t3"
+    redis._data["pending_reg_username:okuser"] = "t3"
+
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_default_role = AsyncMock(return_value=SimpleNamespace(id=42))
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.create = AsyncMock(return_value=SimpleNamespace(id=99))
+    user_repo.get_by_email = AsyncMock(return_value=None)
+    user_repo.get_by_username = AsyncMock(return_value=None)
+    use_case = _use_case(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis)
+
+    result = await use_case.execute("t3")
+
+    assert result == {"message": "驗證成功，請至登入頁面登入"}
+    mock_db.commit.assert_awaited_once()
+    user_repo.create.assert_awaited_once()
+    create_kw = user_repo.create.await_args[0][0]
+    assert create_kw["role_id"] == 42
+    assert create_kw["is_active"] is True
+    assert create_kw["email"] == "ok@example.com"
+    assert "pending_reg:t3" not in redis._data
+    assert "pending_reg_email:ok@example.com" not in redis._data
+    assert "pending_reg_username:okuser" not in redis._data

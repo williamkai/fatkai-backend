@@ -11,6 +11,7 @@ from app.api.dependencies import (
     ResendVerificationRateLimitDep,
     SocialLoginUseCaseDep,
     TurnstileServiceDep,
+    VerifyEmailUseCaseDep,
 )
 from app.api.v1.docs import auth_doc
 from app.core.config import settings
@@ -178,10 +179,8 @@ async def logout(
     description=auth_doc.VERIFY_EMAIL_DESC,
     responses=auth_doc.VERIFY_EMAIL_RESPONSES,
 )
-async def verify_email(
-    data: VerifyEmailRequest, service: EmailVerificationServiceDep
-) -> ResponseSchema[dict[str, str]]:
-    result = await service.verify_email(data.token)
+async def verify_email(data: VerifyEmailRequest, use_case: VerifyEmailUseCaseDep) -> ResponseSchema[dict[str, str]]:
+    result = await use_case.execute(data.token)
     return ResponseSchema[dict[str, str]](data=result)
 
 

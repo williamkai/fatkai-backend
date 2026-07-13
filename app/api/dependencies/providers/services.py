@@ -9,7 +9,9 @@ from app.features.auth.services import (
     PermissionEpochService,
     ResendEmailSender,
     TokenService,
+    UserProvisioningService,
 )
+from app.features.auth.services.pending_registration_store import PendingRegistrationStore
 from app.features.auth.services.turnstile_service import TurnstileService
 from app.features.file.services import FileService
 from app.features.finance.services import (
@@ -45,6 +47,7 @@ from .repos import (
     UserModuleAccessRepoDep,
     UserProfileRepoDep,
     UserRepoDep,
+    UserSocialAccountRepoDep,
     WorkoutSessionRepoDep,
     WorkoutSetRepoDep,
 )
@@ -61,6 +64,7 @@ __all__ = [
     "AdminServiceDep",
     "EmailVerificationServiceDep",
     "GoogleOAuthServiceDep",
+    "UserProvisioningServiceDep",
     # 飲食紀錄
     "FoodItemServiceDep",
     "DietLogServiceDep",
@@ -163,22 +167,35 @@ def get_admin_service(
 AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]
 
 
-def get_email_verification_service(  # noqa: PLR0913
+def get_user_provisioning_service(  # noqa: PLR0913
     session: DBSessionDep,
     user_repo: UserRepoDep,
     role_repo: RoleRepoDep,
     system_module_repo: SystemModuleRepoDep,
     user_module_access_repo: UserModuleAccessRepoDep,
-    redis: RedisDep,
-    email_sender: EmailSenderDep,
-) -> EmailVerificationService:
-    return EmailVerificationService(
+    social_repo: UserSocialAccountRepoDep,
+) -> UserProvisioningService:
+    return UserProvisioningService(
         session=session,
         user_repo=user_repo,
         role_repo=role_repo,
         system_module_repo=system_module_repo,
         user_module_access_repo=user_module_access_repo,
-        redis=redis,
+        social_repo=social_repo,
+    )
+
+
+UserProvisioningServiceDep = Annotated[UserProvisioningService, Depends(get_user_provisioning_service)]
+
+
+def get_email_verification_service(
+    user_repo: UserRepoDep,
+    redis: RedisDep,
+    email_sender: EmailSenderDep,
+) -> EmailVerificationService:
+    return EmailVerificationService(
+        user_repo=user_repo,
+        pending_store=PendingRegistrationStore(redis),
         email_sender=email_sender,
     )
 

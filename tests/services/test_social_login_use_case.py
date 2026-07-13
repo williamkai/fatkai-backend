@@ -9,15 +9,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.core.exceptions import AuthenticationError
-from app.features.auth.services import AuthService, GoogleOAuthService
+from app.features.auth.services import AuthService, GoogleOAuthService, UserProvisioningService
 from app.features.auth.use_cases.social_login_use_case import SocialLoginUseCase
-from app.features.user.repositories import (
-    SystemModuleRepository,
-    UserModuleAccessRepository,
-    UserRepository,
-    UserRoleRepository,
-    UserSocialAccountRepository,
-)
+from app.features.user.repositories import UserRepository, UserSocialAccountRepository
 from app.shared.types import OAuthUserInfo
 
 
@@ -40,10 +34,8 @@ def _build_use_case(
     use_case = SocialLoginUseCase(
         session=mock_db,
         user_repo=user_repo,
-        role_repo=AsyncMock(spec=UserRoleRepository),
         social_repo=social_repo,
-        system_module_repo=AsyncMock(spec=SystemModuleRepository),
-        user_module_access_repo=AsyncMock(spec=UserModuleAccessRepository),
+        user_provisioning=AsyncMock(spec=UserProvisioningService),
         auth_service=AsyncMock(spec=AuthService),
         google_service=AsyncMock(spec=GoogleOAuthService),
     )
@@ -80,4 +72,3 @@ async def test_find_or_create_user_given_inactive_existing_email_user_will_raise
         await use_case._find_or_create_user(_oauth_user_info())
 
     social_repo.create_social_account.assert_not_called()
-    mock_db.commit.assert_not_called()

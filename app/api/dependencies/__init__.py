@@ -60,6 +60,7 @@ from .providers.use_cases import (
     GetWorkoutFilterMetadataUseCaseDep,
     PartitionFinanceAccountUseCaseDep,
     SocialLoginUseCaseDep,
+    VerifyEmailUseCaseDep,
 )
 
 __all__ = [
@@ -116,6 +117,7 @@ __all__ = [
     "GetWorkoutFilterMetadataUseCaseDep",
     "GetWorkoutDashboardUseCaseDep",
     "SocialLoginUseCaseDep",
+    "VerifyEmailUseCaseDep",
     # Finance UseCase
     "CloseFinanceAccountUseCaseDep",
     "PartitionFinanceAccountUseCaseDep",

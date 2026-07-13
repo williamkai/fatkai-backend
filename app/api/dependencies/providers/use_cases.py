@@ -2,7 +2,8 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from app.features.auth.use_cases import SocialLoginUseCase
+from app.features.auth.services.pending_registration_store import PendingRegistrationStore
+from app.features.auth.use_cases import SocialLoginUseCase, VerifyEmailUseCase
 from app.features.finance.use_cases import (
     CloseFinanceAccountUseCase,
     GetFinanceDashboardUseCase,
@@ -14,15 +15,12 @@ from app.use_cases import GetAppOptionsUseCase, GetDailyDashboardUseCase, GetEne
 from app.use_cases.admin import AdminPermissionChangeUseCase
 from app.use_cases.health import BodyMetricUseCase
 
-from .core import DBSessionDep
+from .core import DBSessionDep, RedisDep
 from .repos import (
     BodyMetricRepoDep,
     DietLogRepoDep,
     FinanceCategoryRepoDep,
     FinanceTransactionRepoDep,
-    RoleRepoDep,
-    SystemModuleRepoDep,
-    UserModuleAccessRepoDep,
     UserRepoDep,
     UserSocialAccountRepoDep,
     WorkoutSessionRepoDep,
@@ -37,6 +35,7 @@ from .services import (
     FinanceTransactionServiceDep,
     GoogleOAuthServiceDep,
     PermissionEpochServiceDep,
+    UserProvisioningServiceDep,
 )
 
 __all__ = [
@@ -47,6 +46,7 @@ __all__ = [
     "GetWorkoutDashboardUseCaseDep",
     "BodyMetricUseCaseDep",
     "SocialLoginUseCaseDep",
+    "VerifyEmailUseCaseDep",
     "GetFinanceDashboardUseCaseDep",
     "GetFinanceReportUseCaseDep",
     "CloseFinanceAccountUseCaseDep",
@@ -128,29 +128,42 @@ def get_body_metric_use_case(
 BodyMetricUseCaseDep = Annotated[BodyMetricUseCase, Depends(get_body_metric_use_case)]
 
 
-def get_social_login_use_case(  # noqa
+def get_social_login_use_case(  # noqa: PLR0913
     session: DBSessionDep,
     user_repo: UserRepoDep,
-    role_repo: RoleRepoDep,
     social_repo: UserSocialAccountRepoDep,
-    system_module_repo: SystemModuleRepoDep,
-    user_module_access_repo: UserModuleAccessRepoDep,
+    user_provisioning: UserProvisioningServiceDep,
     auth_service: AuthServiceDep,
     google_service: GoogleOAuthServiceDep,
 ) -> SocialLoginUseCase:
     return SocialLoginUseCase(
         session=session,
         user_repo=user_repo,
-        role_repo=role_repo,
         social_repo=social_repo,
-        system_module_repo=system_module_repo,
-        user_module_access_repo=user_module_access_repo,
+        user_provisioning=user_provisioning,
         auth_service=auth_service,
         google_service=google_service,
     )
 
 
 SocialLoginUseCaseDep = Annotated[SocialLoginUseCase, Depends(get_social_login_use_case)]
+
+
+def get_verify_email_use_case(
+    session: DBSessionDep,
+    user_repo: UserRepoDep,
+    user_provisioning: UserProvisioningServiceDep,
+    redis: RedisDep,
+) -> VerifyEmailUseCase:
+    return VerifyEmailUseCase(
+        session=session,
+        user_repo=user_repo,
+        user_provisioning=user_provisioning,
+        pending_store=PendingRegistrationStore(redis),
+    )
+
+
+VerifyEmailUseCaseDep = Annotated[VerifyEmailUseCase, Depends(get_verify_email_use_case)]
 
 
 # ==========================================
