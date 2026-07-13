@@ -146,6 +146,21 @@ class WorkoutService:
             return existing_fork
 
         # 4. 資料複製處理 (Data Clone)
+        exercise_data = self._clone_exercise_fields(original_exercise, user_id)
+
+        # 5. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-12）
+        try:
+            async with self.session.begin_nested():
+                return await self.exercise_repo.create(exercise_data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                existing_fork = await self.exercise_repo.get_forked_item(user_id, original_exercise.id)
+                if existing_fork:
+                    return existing_fork
+            raise
+
+    def _clone_exercise_fields(self, original_exercise: Exercise, user_id: int) -> dict:
+        """複製原始動作欄位（排除 identity／稽核／可見性欄位），並覆蓋為新 fork 的業務欄位。"""
         mapper = inspect(Exercise)
         exclude_fields = {
             "id",
@@ -164,7 +179,6 @@ class WorkoutService:
             if column.key not in exclude_fields
         }
 
-        # 5. 覆蓋關鍵業務欄位
         exercise_data.update(
             {
                 "creator_id": user_id,
@@ -173,14 +187,4 @@ class WorkoutService:
                 "is_public": False,
             }
         )
-
-        # 6. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-12）
-        try:
-            async with self.session.begin_nested():
-                return await self.exercise_repo.create(exercise_data)
-        except DatabaseError as db_err:
-            if isinstance(db_err.__cause__, IntegrityError):
-                existing_fork = await self.exercise_repo.get_forked_item(user_id, original_exercise.id)
-                if existing_fork:
-                    return existing_fork
-            raise
+        return exercise_data

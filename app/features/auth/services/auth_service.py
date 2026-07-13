@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 
 from loguru import logger
 from redis.asyncio import Redis
@@ -11,7 +12,7 @@ from app.core.config import settings
 from app.core.exceptions import AuthenticationError, LogoutRevocationError, NotFoundError, TokenExpiredError
 from app.features.auth.schemas.auth_schema import LoginRequest, Token, UserInfo
 from app.features.auth.services.permission_epoch_service import PermissionEpochService
-from app.features.auth.services.token_service import TokenService
+from app.features.auth.services.token_service import TokenClaims, TokenService
 from app.features.user.models import User
 from app.features.user.repositories import UserRepository
 from app.shared.constants import TOKEN_BLACKLIST_PREFIX
@@ -58,10 +59,10 @@ class AuthService:
         DB 僅在 epoch Cache-Aside miss 時由 PermissionEpochService 查詢。
         """
         payload = self.token_service.decode_access_token(token)
-        user_id: int = payload["uid"]
-        user_uuid: str = payload["sub"]
-        jti: str = payload.get("jti", "")
-        token_epoch: int = int(payload.get("perm_epoch", 0))
+        user_id = payload["uid"]
+        user_uuid = payload["sub"]
+        jti = payload["jti"]
+        token_epoch = payload.get("perm_epoch", 0)
 
         is_blacklisted = await self.redis.exists(f"{TOKEN_BLACKLIST_PREFIX}{jti}")
         if is_blacklisted:
@@ -88,7 +89,7 @@ class AuthService:
 
         解碼失敗（過期/無效 token）略過；有 JTI 者須全部成功寫入黑名單後才算登出完成。
         """
-        tasks = [
+        tasks: list[tuple[str | None, Callable[[str], TokenClaims], int]] = [
             (access_token, self.token_service.decode_access_token, settings.JWT.access_token_expire_minutes * 60),
             (refresh_token, self.token_service.decode_refresh_token, settings.JWT.refresh_token_expire_days * 86400),
         ]

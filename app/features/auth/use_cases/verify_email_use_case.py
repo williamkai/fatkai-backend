@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AuthenticationError, ConflictError, DatabaseError
-from app.features.auth.services.pending_registration_store import PendingRegistrationStore
+from app.features.auth.services.pending_registration_store import PendingRegistrationData, PendingRegistrationStore
 from app.features.auth.services.user_provisioning_service import UserProvisioningService
 from app.features.user.repositories import UserRepository
 
@@ -36,14 +36,14 @@ class VerifyEmailUseCase:
         if not raw:
             raise AuthenticationError(message="驗證連結無效或已過期")
 
-        data: dict = json.loads(raw)
+        data: PendingRegistrationData = json.loads(raw)
 
         existing = await self.user_repo.get_by_email(data["email"])
         if existing:
             await self.pending_store.delete(token, data["email"], data.get("username"))
             return {"message": "驗證成功，請至登入頁面登入"}
 
-        if data.get("username") and await self.user_repo.get_by_username(data["username"]):
+        if (username := data["username"]) and await self.user_repo.get_by_username(username):
             raise ConflictError(message="此使用者名稱已被使用，請重新以其他名稱註冊")
 
         try:
@@ -59,13 +59,13 @@ class VerifyEmailUseCase:
         await self.pending_store.delete(token, data["email"], data.get("username"))
         return {"message": "驗證成功，請至登入頁面登入"}
 
-    async def _resolve_verify_unique_conflict(self, token: str, data: dict) -> dict[str, str]:
+    async def _resolve_verify_unique_conflict(self, token: str, data: PendingRegistrationData) -> dict[str, str]:
         """DB unique constraint 競態：rollback 後依 email/username 判定冪等成功或 ConflictError。"""
         await self.session.rollback()
         existing = await self.user_repo.get_by_email(data["email"])
         if existing:
             await self.pending_store.delete(token, data["email"], data.get("username"))
             return {"message": "驗證成功，請至登入頁面登入"}
-        if data.get("username") and await self.user_repo.get_by_username(data["username"]):
+        if (username := data["username"]) and await self.user_repo.get_by_username(username):
             raise ConflictError(message="此使用者名稱已被使用，請重新以其他名稱註冊")
         raise ConflictError(message="此使用者名稱或 Email 已被使用，請重新以其他資訊註冊")

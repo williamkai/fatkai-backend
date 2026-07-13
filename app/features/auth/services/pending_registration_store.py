@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import secrets
-from typing import Any
+from typing import TypedDict
 
 from redis.asyncio import Redis
 
@@ -18,6 +18,14 @@ _PREFIX = "pending_reg:"
 _EMAIL_PREFIX = "pending_reg_email:"
 _USERNAME_PREFIX = "pending_reg_username:"
 _TTL = settings.EMAIL_VERIFICATION_EXPIRE_HOURS * 3600
+
+
+class PendingRegistrationData(TypedDict):
+    """暫存於 Redis 的註冊資料（register／resend／verify 共用契約）。"""
+
+    email: str
+    username: str | None
+    password_hash: str
 
 
 class PendingRegistrationStore:
@@ -51,13 +59,13 @@ class PendingRegistrationStore:
     async def has_pending_username(self, username: str) -> bool:
         return bool(await self.redis.get(self.username_key(username)))
 
-    async def store(self, token: str, email: str, data: dict[str, Any]) -> None:
+    async def store(self, token: str, email: str, data: PendingRegistrationData) -> None:
         """同時寫入 token／email（＋ username）key，TTL 一致。"""
         async with self.redis.pipeline(transaction=True) as pipe:
             await pipe.set(self.token_key(token), json.dumps(data), ex=_TTL)
             await pipe.set(self.email_key(email), token, ex=_TTL)
-            if data.get("username"):
-                await pipe.set(self.username_key(data["username"]), token, ex=_TTL)
+            if username := data["username"]:
+                await pipe.set(self.username_key(username), token, ex=_TTL)
             await pipe.execute()
 
     async def delete(self, token: str, email: str, username: str | None = None) -> None:

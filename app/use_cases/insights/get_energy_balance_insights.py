@@ -48,6 +48,7 @@ from app.features.health.models import BodyMetricLog
 from app.features.health.repositories import BodyMetricLogRepository
 from app.features.health.utils import calorie_target_from_snapshot
 from app.features.nutrition.repositories import DietDailySummaryRow, DietLogRepository
+from app.features.user.models import UserProfile
 from app.features.user.repositories import UserRepository
 from app.shared.constants import KCAL_PER_KG_FAT, BodyGoalType
 from app.shared.numeric import decimal_round, to_decimal
@@ -127,6 +128,32 @@ class _ConsumedMaps:
     diet_imputed_days: int  # 以平均補值的曆日數（由 execute 從 daily 計數後填入）
 
 
+@dataclass(frozen=True, slots=True)
+class _DailySeriesResult:
+    """`_load_daily_series` 的輸出：逐日資料與摘要階段需要的中介狀態（內部用）。"""
+
+    daily: list[InsightsDailyPoint]
+    window: _EffectiveWindow
+    consumed_maps: _ConsumedMaps
+    locf: dict[date, _TargetSnapshot]
+    profile: UserProfile | None
+    goal_type: BodyGoalType
+
+
+@dataclass(frozen=True, slots=True)
+class _SummaryResult:
+    """`_summarize_daily_series` 的輸出：組裝最終回應所需的所有摘要區塊。"""
+
+    daily: list[InsightsDailyPoint]
+    meta: InsightsMeta
+    weight: InsightsWeightSummary | None
+    energy: InsightsEnergySummary | None
+    reference: InsightsReference | None
+    goal_progress: InsightsGoalProgress | None
+    tdee_calibration: InsightsTdeeCalibration | None
+    verdict: InsightsVerdict
+
+
 class GetEnergyBalanceInsightsUseCase:
     """熱量平衡綜合分析 Use Case。
 
@@ -158,6 +185,27 @@ class GetEnergyBalanceInsightsUseCase:
         輸入：user_id、查詢區間 start_date / end_date。
         輸出：完整 `EnergyBalanceInsightsResponse`。
         """
+        series = await self._load_daily_series(user_id, params)
+        summary = _summarize_daily_series(params, series)
+
+        # 組裝 API 回應
+        return EnergyBalanceInsightsResponse(
+            meta=summary.meta,
+            weight=summary.weight,
+            energy=summary.energy,
+            reference=summary.reference,
+            goal_progress=summary.goal_progress,
+            tdee_calibration=summary.tdee_calibration,
+            verdict=summary.verdict,
+            daily=summary.daily,
+        )
+
+    async def _load_daily_series(
+        self,
+        user_id: int,
+        params: EnergyBalanceInsightsParams,
+    ) -> _DailySeriesResult:
+        """步驟 1～6：讀使用者／體態／飲食，展開 LOCF 與逐日資料（`daily[]`）。"""
         # 步驟 1：讀使用者與 profile（goal_type、target_weight_kg 等）
         user = await self.user_repo.get_with_profile_by_id(user_id=user_id)
         profile = user.profile
@@ -193,50 +241,13 @@ class GetEnergyBalanceInsightsUseCase:
         diet_imputed_days = sum(1 for p in daily if p.consumed_source == ConsumedSource.IMPUTED)
         consumed_maps = dataclasses.replace(consumed_maps, diet_imputed_days=diet_imputed_days)
 
-        # 步驟 7～11：摘要區塊
-        energy = _summarize_energy(daily) if window.can_compute_energy else None
-        weight = _summarize_weight(window, daily, body_in_query)
-        reference = _summarize_reference(energy, weight) if energy else None
-        goal_progress = (
-            _build_goal_progress(
-                goal_type=goal_type,
-                target_weight_kg=to_decimal(profile.target_weight_kg),
-                weight=weight,
-                window=window,
-            )
-            if profile and profile.target_weight_kg is not None and weight
-            else None
-        )
-        tdee_calibration = _build_tdee_calibration(
+        return _DailySeriesResult(
+            daily=daily,
             window=window,
-            weight=weight,
-            daily=daily,
+            consumed_maps=consumed_maps,
             locf=locf,
-        )
-        if (
-            tdee_calibration is not None
-            and tdee_calibration.confidence != InsightsCalibrationConfidence.LOW
-            and tdee_calibration.calibrated_target_kcal is not None
-        ):
-            daily = _apply_calibrated_target_to_daily(daily, tdee_calibration.calibrated_target_kcal)
-        meta = _build_meta(params, window, consumed_maps, goal_type)
-        verdict = _build_verdict(
-            meta=meta,
-            energy=energy,
+            profile=profile,
             goal_type=goal_type,
-            tdee_calibration=tdee_calibration,
-        )
-
-        # 步驟 12：組裝 API 回應
-        return EnergyBalanceInsightsResponse(
-            meta=meta,
-            weight=weight,
-            energy=energy,
-            reference=reference,
-            goal_progress=goal_progress,
-            tdee_calibration=tdee_calibration,
-            verdict=verdict,
-            daily=daily,
         )
 
 
@@ -437,77 +448,133 @@ def _build_daily_points(
     body_by_date = {log.record_date: log for log in body_logs_in_query}
     start_weight: Decimal | None = to_decimal(body_logs_in_query[0].weight) if body_logs_in_query else None
     last_measured_weight: Decimal | None = to_decimal(body_logs_in_query[-1].weight) if body_logs_in_query else None
-    last_body_date = window.last_body_date
+    ctx = _DayContext(
+        consumed_maps=consumed_maps,
+        body_by_date=body_by_date,
+        window=window,
+        last_body_date=window.last_body_date,
+        start_weight=start_weight,
+        last_measured_weight=last_measured_weight,
+    )
 
     points: list[InsightsDailyPoint] = []
     cum_balance_vs_maintenance = Decimal("0")
     cum_balance_after_last_body = Decimal("0")
 
     for day in _iter_calendar_days(window.effective_start, window.effective_end):
-        snap = locf.get(day)
-        target_kcal = snap.target_kcal if snap else None
-        target_body_date = snap.target_body_record_date if snap else None
-
-        consumed_kcal: Decimal | None
-        consumed_source: ConsumedSource | None
-        if day in consumed_maps.consumed_by_date:
-            consumed_kcal = consumed_maps.consumed_by_date[day]
-            consumed_source = ConsumedSource.RECORDED
-        elif consumed_maps.avg_consumed_kcal is not None and target_kcal is not None:
-            consumed_kcal = consumed_maps.avg_consumed_kcal
-            consumed_source = ConsumedSource.IMPUTED
-        else:
-            consumed_kcal = None
-            consumed_source = None
-
-        formula_tdee_kcal = snap.formula_tdee_kcal if snap else None
-        bmr_kcal = snap.bmr_kcal if snap else None
-
-        balance_kcal: Decimal | None = None
-        if consumed_kcal is not None and target_kcal is not None:
-            balance_kcal = decimal_round(consumed_kcal - target_kcal, 2)
-
-        day_balance_vs_maintenance: Decimal | None = None
-        if consumed_kcal is not None and formula_tdee_kcal is not None:
-            day_balance_vs_maintenance = consumed_kcal - formula_tdee_kcal
-            cum_balance_vs_maintenance += day_balance_vs_maintenance
-            if last_body_date is not None and day > last_body_date:
-                cum_balance_after_last_body += day_balance_vs_maintenance
-
-        weight_kg = body_by_date[day].weight if day in body_by_date else None
-        projected_weight_kg: Decimal | None = None
-        if window.can_compute_energy:
-            if last_body_date is not None and day > last_body_date and last_measured_weight is not None:
-                projected_weight_kg = _projected_weight_from_balance(
-                    last_measured_weight,
-                    cum_balance_after_last_body,
-                )
-            elif start_weight is not None:
-                projected_weight_kg = _projected_weight_from_balance(
-                    start_weight,
-                    cum_balance_vs_maintenance,
-                )
-
-        is_after_last_body = last_body_date is not None and day > last_body_date
-
-        points.append(
-            InsightsDailyPoint(
-                target_date=day,
-                consumed_kcal=consumed_kcal,
-                consumed_source=consumed_source,
-                target_kcal=target_kcal,
-                target_body_record_date=target_body_date,
-                is_after_last_body=is_after_last_body,
-                balance_kcal=balance_kcal,
-                weight_kg=weight_kg,
-                projected_weight_kg=projected_weight_kg,
-                formula_tdee_kcal=formula_tdee_kcal,
-                bmr_kcal=bmr_kcal,
-                calibrated_target_kcal=None,
-            )
+        point, cum_balance_vs_maintenance, cum_balance_after_last_body = _compute_day_point(
+            day=day,
+            snap=locf.get(day),
+            ctx=ctx,
+            cum_balance_vs_maintenance=cum_balance_vs_maintenance,
+            cum_balance_after_last_body=cum_balance_after_last_body,
         )
+        points.append(point)
 
     return points
+
+
+@dataclass(frozen=True, slots=True)
+class _DayContext:
+    """`_build_daily_points` 迴圈期間不變的每日運算輸入（內部用，避免逐日重複傳一長串參數）。"""
+
+    consumed_maps: _ConsumedMaps
+    body_by_date: dict[date, BodyMetricLog]
+    window: _EffectiveWindow
+    last_body_date: date | None
+    start_weight: Decimal | None
+    last_measured_weight: Decimal | None
+
+
+def _resolve_day_consumed(
+    day: date,
+    snap: _TargetSnapshot | None,
+    consumed_maps: _ConsumedMaps,
+    target_kcal: Decimal | None,
+) -> tuple[Decimal | None, ConsumedSource | None]:
+    """決定當日 consumed_kcal 來源：有紀錄用紀錄；沒紀錄但可補值 → IMPUTED；否則 None。"""
+    if day in consumed_maps.consumed_by_date:
+        return consumed_maps.consumed_by_date[day], ConsumedSource.RECORDED
+    if consumed_maps.avg_consumed_kcal is not None and target_kcal is not None:
+        return consumed_maps.avg_consumed_kcal, ConsumedSource.IMPUTED
+    return None, None
+
+
+def _accumulate_day_balance(  # noqa: PLR0913
+    day: date,
+    consumed_kcal: Decimal | None,
+    formula_tdee_kcal: Decimal | None,
+    ctx: _DayContext,
+    cum_balance_vs_maintenance: Decimal,
+    cum_balance_after_last_body: Decimal,
+) -> tuple[Decimal | None, Decimal, Decimal]:
+    """更新累積熱量差，並算出當日 projected_weight_kg（體重推估曲線核心）。
+
+    輸出：(projected_weight_kg, 更新後 cum_balance_vs_maintenance, 更新後 cum_balance_after_last_body)。
+    """
+    last_body_date = ctx.last_body_date
+    if consumed_kcal is not None and formula_tdee_kcal is not None:
+        day_balance_vs_maintenance = consumed_kcal - formula_tdee_kcal
+        cum_balance_vs_maintenance += day_balance_vs_maintenance
+        if last_body_date is not None and day > last_body_date:
+            cum_balance_after_last_body += day_balance_vs_maintenance
+
+    projected_weight_kg: Decimal | None = None
+    if ctx.window.can_compute_energy:
+        if last_body_date is not None and day > last_body_date and ctx.last_measured_weight is not None:
+            projected_weight_kg = _projected_weight_from_balance(ctx.last_measured_weight, cum_balance_after_last_body)
+        elif ctx.start_weight is not None:
+            projected_weight_kg = _projected_weight_from_balance(ctx.start_weight, cum_balance_vs_maintenance)
+
+    return projected_weight_kg, cum_balance_vs_maintenance, cum_balance_after_last_body
+
+
+def _compute_day_point(
+    *,
+    day: date,
+    snap: _TargetSnapshot | None,
+    ctx: _DayContext,
+    cum_balance_vs_maintenance: Decimal,
+    cum_balance_after_last_body: Decimal,
+) -> tuple[InsightsDailyPoint, Decimal, Decimal]:
+    """算單一曆日的資料列（`_build_daily_points` 迴圈主體抽出）。
+
+    輸出：(當日資料列, 更新後的 cum_balance_vs_maintenance, 更新後的 cum_balance_after_last_body)。
+    兩個累積量由呼叫端逐日往下傳遞，供推估體重的錨定計算使用。
+    """
+    target_kcal = snap.target_kcal if snap else None
+    target_body_date = snap.target_body_record_date if snap else None
+    formula_tdee_kcal = snap.formula_tdee_kcal if snap else None
+    bmr_kcal = snap.bmr_kcal if snap else None
+
+    consumed_kcal, consumed_source = _resolve_day_consumed(day, snap, ctx.consumed_maps, target_kcal)
+
+    balance_kcal: Decimal | None = None
+    if consumed_kcal is not None and target_kcal is not None:
+        balance_kcal = decimal_round(consumed_kcal - target_kcal, 2)
+
+    projected_weight_kg, cum_balance_vs_maintenance, cum_balance_after_last_body = _accumulate_day_balance(
+        day, consumed_kcal, formula_tdee_kcal, ctx, cum_balance_vs_maintenance, cum_balance_after_last_body
+    )
+
+    weight_kg = ctx.body_by_date[day].weight if day in ctx.body_by_date else None
+    is_after_last_body = ctx.last_body_date is not None and day > ctx.last_body_date
+
+    point = InsightsDailyPoint(
+        target_date=day,
+        consumed_kcal=consumed_kcal,
+        consumed_source=consumed_source,
+        target_kcal=target_kcal,
+        target_body_record_date=target_body_date,
+        is_after_last_body=is_after_last_body,
+        balance_kcal=balance_kcal,
+        weight_kg=weight_kg,
+        projected_weight_kg=projected_weight_kg,
+        formula_tdee_kcal=formula_tdee_kcal,
+        bmr_kcal=bmr_kcal,
+        calibrated_target_kcal=None,
+    )
+    return point, cum_balance_vs_maintenance, cum_balance_after_last_body
 
 
 def _summarize_measured_span(
@@ -1173,3 +1240,48 @@ def _build_verdict(
         )
     verdict = _verdict_for_goal(goal_type, energy.adjusted.avg_balance_per_day)
     return _apply_tdee_verdict_code(verdict, tdee_calibration)
+
+
+def _summarize_daily_series(
+    params: EnergyBalanceInsightsParams,
+    series: _DailySeriesResult,
+) -> _SummaryResult:
+    """步驟 7～11：`execute` 的摘要階段——energy/weight/reference/goal_progress/tdee_calibration/verdict。"""
+    daily = series.daily
+    window = series.window
+    profile = series.profile
+    goal_type = series.goal_type
+
+    energy = _summarize_energy(daily) if window.can_compute_energy else None
+    weight = _summarize_weight(window, daily, window.body_logs_in_query)
+    reference = _summarize_reference(energy, weight) if energy else None
+    goal_progress = (
+        _build_goal_progress(
+            goal_type=goal_type,
+            target_weight_kg=to_decimal(profile.target_weight_kg),
+            weight=weight,
+            window=window,
+        )
+        if profile and profile.target_weight_kg is not None and weight
+        else None
+    )
+    tdee_calibration = _build_tdee_calibration(window=window, weight=weight, daily=daily, locf=series.locf)
+    if (
+        tdee_calibration is not None
+        and tdee_calibration.confidence != InsightsCalibrationConfidence.LOW
+        and tdee_calibration.calibrated_target_kcal is not None
+    ):
+        daily = _apply_calibrated_target_to_daily(daily, tdee_calibration.calibrated_target_kcal)
+    meta = _build_meta(params, window, series.consumed_maps, goal_type)
+    verdict = _build_verdict(meta=meta, energy=energy, goal_type=goal_type, tdee_calibration=tdee_calibration)
+
+    return _SummaryResult(
+        daily=daily,
+        meta=meta,
+        weight=weight,
+        energy=energy,
+        reference=reference,
+        goal_progress=goal_progress,
+        tdee_calibration=tdee_calibration,
+        verdict=verdict,
+    )

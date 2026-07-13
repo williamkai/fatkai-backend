@@ -1,5 +1,5 @@
 from datetime import timedelta
-from typing import Any
+from typing import Any, NotRequired, TypedDict, cast
 from uuid import UUID, uuid4
 
 import jwt
@@ -10,6 +10,28 @@ from app.shared.constants import TokenType
 from app.utils.date_utils import now_utc
 
 # 定義 Token 類型
+
+
+class TokenClaims(TypedDict):
+    """所有 token 共有的欄位（refresh token 僅含此結構）。"""
+
+    sub: str
+    uid: int
+    type: str
+    jti: str
+    exp: int
+
+
+class AccessTokenClaims(TokenClaims):
+    """Access token 額外附帶的權限欄位。
+
+    role／modules／perm_epoch 標為 NotRequired：舊版（欄位新增前簽發）token 可能缺此欄位，
+    解析端須以 .get() 搭配預設值處理，滾動部署期間才不會炸掉。
+    """
+
+    role: NotRequired[str]
+    modules: NotRequired[list[str]]
+    perm_epoch: NotRequired[int]
 
 
 class TokenService:
@@ -34,19 +56,19 @@ class TokenService:
         # refresh token 只存 uuid，換證時從 DB 重查最新權限
         return self._create_token(subject=subject, uid=uid, token_type=TokenType.REFRESH)
 
-    def decode_access_token(self, token: str) -> dict:
+    def decode_access_token(self, token: str) -> AccessTokenClaims:
         """
         解析 Access Token
         回傳: { "sub": uuid, "role": role_name, "modules": [...] }
         """
-        return self._decode(token, expected_type=TokenType.ACCESS)
+        return cast(AccessTokenClaims, self._decode(token, expected_type=TokenType.ACCESS))
 
-    def decode_refresh_token(self, token: str) -> dict:
+    def decode_refresh_token(self, token: str) -> TokenClaims:
         """
         解析 Refresh Token
         回傳: 回傳: { "sub": uuid, "uid": id }
         """
-        return self._decode(token, expected_type=TokenType.REFRESH)
+        return cast(TokenClaims, self._decode(token, expected_type=TokenType.REFRESH))
 
     def _create_token(  # noqa: PLR0913 (too many arguments)
         self,
@@ -79,7 +101,7 @@ class TokenService:
         secret = settings.SECRET_KEY.get_secret_value()
         return jwt.encode(to_encode, secret, algorithm=settings.JWT.algorithm)
 
-    def _decode(self, token: str, expected_type: TokenType) -> dict:
+    def _decode(self, token: str, expected_type: TokenType) -> dict[str, Any]:
         try:
             secret = settings.SECRET_KEY.get_secret_value()
             payload = jwt.decode(token, secret, algorithms=[settings.JWT.algorithm])

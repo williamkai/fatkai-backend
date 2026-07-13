@@ -6,7 +6,7 @@ import json
 from typing import Protocol
 
 from app.core.exceptions import BusinessError, ConflictError
-from app.features.auth.services.pending_registration_store import PendingRegistrationStore
+from app.features.auth.services.pending_registration_store import PendingRegistrationData, PendingRegistrationStore
 from app.features.user.repositories import UserRepository
 from app.features.user.schemas.user_schema import UserCreate
 from app.shared.security import hash_password
@@ -43,7 +43,7 @@ class EmailVerificationService:
             raise ConflictError(message="此使用者名稱已在等待驗證中，請稍後再試或使用其他名稱")
 
         token = self.pending_store.generate_token()
-        data = {
+        data: PendingRegistrationData = {
             "email": user_in.email,
             "username": user_in.username,
             "password_hash": hash_password(user_in.password),
@@ -76,7 +76,7 @@ class EmailVerificationService:
                 message="查無待驗證的註冊資料，請重新註冊",
             )
 
-        data: dict = json.loads(old_data_raw)
+        data: PendingRegistrationData = json.loads(old_data_raw)
 
         await self.pending_store.delete(old_token, email, data.get("username"))
 
