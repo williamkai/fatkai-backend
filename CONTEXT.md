@@ -120,7 +120,7 @@ _實作備註_：Transaction `goal_id` 與 `PATCH /finance/goals/{id}/progress` 
 ## 架構邊界備忘
 
 - `app/shared/` 只放純工具（BaseRepository、AutoSchema、常數、security、型別）——**沒有業務邏輯**。若某段邏輯「很多地方都用到」，先問「這是 use_case 還是該複製」，不要自動放進 shared/。
-- Feature 內的純計算 helper 可放在 `feature/utils.py`（單一檔案），不需要 `utils/` 子目錄，且不應被其他 feature 引用。
+- Feature 內的純計算 helper 可放在 `feature/utils.py`（單一檔案）或 `feature/utils/` 子模組（多語意拆檔）；同 feature 內擇一組織即可。**硬約束**：不得被其他 feature 引用。跨 feature 協調走 `use_cases/`（use case 讀取某 feature 的 helper 合法）；真跨域共用再評估 `app/shared/`（先問「該複製還是 use case」，不要自動丟 shared）。
 - `app/features/<name>/use_cases/` = 單一 feature 內部的複雜多步驟邏輯
 - `app/use_cases/` = 需要跨多個 feature 的協調邏輯
 - `auth` 是唯一合法直接引用 `user` feature models/repos 的 feature；其他 feature 只用 `user_id: int` FK。
