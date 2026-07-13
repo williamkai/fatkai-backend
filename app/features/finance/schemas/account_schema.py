@@ -3,15 +3,13 @@ from decimal import Decimal
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, model_validator
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
 from app.shared.numeric import ApiDecimal
 from app.shared.types import ClientUuid
 
-AccountTypeValue = Literal["cash", "bank", "ewallet", "credit_card", "loan", "investment", "savings"]
-AccountNatureValue = Literal["asset", "liability"]
 AccountCurrencyValue = Literal["TWD"]
 
 
@@ -38,13 +36,13 @@ class AccountCreate(AutoSchema):
     """[建立請求] 新增記帳帳戶"""
 
     name: str = Field(..., min_length=1, max_length=100, description="帳戶名稱", examples=["玉山活儲"])
-    account_type: AccountTypeValue = Field(
+    account_type: FinanceAccountType = Field(
         ...,
         description=f"帳戶類型 ({', '.join(t.value for t in FinanceAccountType)})",
         examples=["bank"],
     )
-    account_nature: AccountNatureValue = Field(
-        default=FinanceAccountNature.ASSET.value,
+    account_nature: FinanceAccountNature = Field(
+        default=FinanceAccountNature.ASSET,
         description=f"帳戶性質 ({', '.join(n.value for n in FinanceAccountNature)})",
         examples=["asset"],
     )
@@ -75,18 +73,9 @@ class AccountCreate(AutoSchema):
     @model_validator(mode="after")
     def validate_credit_card_settings_only_for_credit_card(self) -> AccountCreate:
         """非信用卡不得附帶 credit_card_settings（契約：僅 credit_card 可有設定）。"""
-        if self.credit_card_settings is not None and self.account_type != FinanceAccountType.CREDIT_CARD.value:
+        if self.credit_card_settings is not None and self.account_type != FinanceAccountType.CREDIT_CARD:
             raise ValueError("僅信用卡帳戶可提供 credit_card_settings")
         return self
-
-    @field_validator("account_type")
-    @classmethod
-    def validate_account_type(cls, v: str) -> str:
-        valid = {t.value for t in FinanceAccountType}
-        if v not in valid:
-            msg = f"account_type 必須為 {', '.join(sorted(valid))} 之一"
-            raise ValueError(msg)
-        return v
 
 
 class AccountUpdate(AutoSchema):

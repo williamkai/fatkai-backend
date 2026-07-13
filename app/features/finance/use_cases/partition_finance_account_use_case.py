@@ -7,14 +7,12 @@ from app.core.exceptions import BusinessError, NotFoundError
 from app.features.finance.schemas.account_schema import (
     AccountCreate,
     AccountCurrencyValue,
-    AccountNatureValue,
     AccountPartition,
     AccountRead,
-    AccountTypeValue,
 )
 from app.features.finance.schemas.transaction_schema import TransactionCreate
 from app.features.finance.services import FinanceAccountService, FinanceTransactionService
-from app.shared.constants import FinanceTransactionType
+from app.shared.constants import FinanceAccountNature, FinanceAccountType, FinanceTransactionType
 from app.utils.date_utils import now_utc
 
 
@@ -42,8 +40,8 @@ class PartitionFinanceAccountUseCase:
             user_id,
             AccountCreate(
                 name=obj_in.name,
-                account_type=cast(AccountTypeValue, parent.account_type),
-                account_nature=cast(AccountNatureValue, parent.account_nature),
+                account_type=FinanceAccountType(parent.account_type),
+                account_nature=FinanceAccountNature(parent.account_nature),
                 currency=cast(AccountCurrencyValue, parent.currency),
                 initial_balance=Decimal("0"),
                 parent_id=parent_id,
@@ -59,7 +57,7 @@ class PartitionFinanceAccountUseCase:
                     account_id=parent_id,
                     category_id=None,
                     transfer_account_id=child.id,
-                    transaction_type=FinanceTransactionType.TRANSFER.value,
+                    transaction_type=FinanceTransactionType.TRANSFER,
                     amount=allocate,
                     transaction_at=now_utc(),
                     merchant=None,

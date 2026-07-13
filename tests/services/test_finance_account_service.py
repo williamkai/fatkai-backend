@@ -193,8 +193,8 @@ async def test_create_account_given_non_credit_card_settings_bypass_will_raise_b
 
     obj_in = AccountCreate.model_construct(
         name="玉山銀行",
-        account_type=FinanceAccountType.BANK.value,
-        account_nature=FinanceAccountNature.ASSET.value,
+        account_type=FinanceAccountType.BANK,
+        account_nature=FinanceAccountNature.ASSET,
         currency="TWD",
         initial_balance=Decimal("0"),
         note=None,

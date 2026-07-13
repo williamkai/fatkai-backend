@@ -1,8 +1,7 @@
 from datetime import date, datetime
-from typing import Literal
 from uuid import uuid4
 
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from app.features.finance.schemas.account_schema import AccountBriefRead
 from app.features.finance.schemas.category_schema import CategoryBriefRead
@@ -10,8 +9,6 @@ from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceTransactionType
 from app.shared.numeric import ApiDecimal
 from app.shared.types import ClientUuid
-
-TransactionTypeValue = Literal["income", "expense", "transfer", "adjustment_add", "adjustment_sub"]
 
 
 class TransactionCreate(AutoSchema):
@@ -28,7 +25,7 @@ class TransactionCreate(AutoSchema):
     category_id: int | None = Field(
         None, description="收支分類 ID（income/expense 必填；transfer/adjustment_add/adjustment_sub 可為 null）"
     )
-    transaction_type: TransactionTypeValue = Field(
+    transaction_type: FinanceTransactionType = Field(
         ...,
         description=f"交易類型 ({', '.join(t.value for t in FinanceTransactionType)})",
         examples=["expense"],
@@ -43,24 +40,12 @@ class TransactionCreate(AutoSchema):
     )
     client_uuid: ClientUuid = Field(default_factory=uuid4)
 
-    @field_validator("transaction_type")
-    @classmethod
-    def validate_transaction_type(cls, v: str) -> str:
-        valid = {t.value for t in FinanceTransactionType}
-        if v not in valid:
-            msg = f"transaction_type 必須為 {', '.join(sorted(valid))} 之一"
-            raise ValueError(msg)
-        return v
-
     @model_validator(mode="after")
     def normalize_fields_by_transaction_type(self) -> TransactionCreate:
         """依交易類型正規化欄位：僅 transfer 允許 transfer_account_id（H-07）。"""
         tx_type = self.transaction_type
-        transfer = FinanceTransactionType.TRANSFER.value
-        income = FinanceTransactionType.INCOME.value
-        expense = FinanceTransactionType.EXPENSE.value
 
-        if tx_type == transfer:
+        if tx_type == FinanceTransactionType.TRANSFER:
             if self.transfer_account_id is None:
                 raise ValueError("transfer 類型必須指定 transfer_account_id")
             if self.transfer_account_id == self.account_id:
@@ -70,7 +55,7 @@ class TransactionCreate(AutoSchema):
 
         self.transfer_account_id = None
 
-        if tx_type in (income, expense) and self.category_id is None:
+        if tx_type in (FinanceTransactionType.INCOME, FinanceTransactionType.EXPENSE) and self.category_id is None:
             raise ValueError(f"{tx_type} 類型必須指定 category_id")
 
         return self
@@ -109,7 +94,7 @@ class TransactionListParams(AutoSchema):
 
     account_id: int | None = Field(None, description="依帳戶篩選")
     category_id: int | None = Field(None, description="依分類篩選")
-    transaction_type: TransactionTypeValue | None = Field(None, description="依交易類型篩選")
+    transaction_type: FinanceTransactionType | None = Field(None, description="依交易類型篩選")
     start_date: date | None = Field(None, description="開始日期（含，格式 YYYY-MM-DD）")
     end_date: date | None = Field(None, description="結束日期（含，格式 YYYY-MM-DD）")
     page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")

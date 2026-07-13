@@ -117,7 +117,7 @@ class CloseFinanceAccountUseCase:
                 account_id=from_account_id,
                 category_id=None,
                 transfer_account_id=to_account_id,
-                transaction_type=FinanceTransactionType.TRANSFER.value,
+                transaction_type=FinanceTransactionType.TRANSFER,
                 amount=amount,
                 transaction_at=now_utc(),
                 merchant=None,

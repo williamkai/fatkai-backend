@@ -1,16 +1,13 @@
 from datetime import date, datetime
-from typing import Literal
 from uuid import uuid4
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, model_validator
 
 from app.features.finance.schemas.category_schema import CategoryBriefRead
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceBudgetPeriodType
 from app.shared.numeric import ApiDecimal
 from app.shared.types import ClientUuid
-
-PeriodTypeValue = Literal["monthly", "yearly"]
 
 
 class BudgetItemCreate(AutoSchema):
@@ -24,8 +21,8 @@ class BudgetCreate(AutoSchema):
     """[建立請求] 新增預算"""
 
     name: str = Field(..., min_length=1, max_length=100, description="預算名稱", examples=["生活費預算"])
-    period_type: PeriodTypeValue = Field(
-        default=FinanceBudgetPeriodType.MONTHLY.value,
+    period_type: FinanceBudgetPeriodType = Field(
+        default=FinanceBudgetPeriodType.MONTHLY,
         description=(
             f"預算週期類型 ({', '.join(t.value for t in FinanceBudgetPeriodType)})；"
             "monthly: billing_start_day 為每月起算日 (1~31)；"
@@ -45,19 +42,10 @@ class BudgetCreate(AutoSchema):
     items: list[BudgetItemCreate] = Field(default=[], description="預算分類明細列表")
     client_uuid: ClientUuid = Field(default_factory=uuid4)
 
-    @field_validator("period_type")
-    @classmethod
-    def validate_period_type(cls, v: str) -> str:
-        valid = {t.value for t in FinanceBudgetPeriodType}
-        if v not in valid:
-            msg = f"period_type 必須為 {', '.join(sorted(valid))} 之一"
-            raise ValueError(msg)
-        return v
-
     @model_validator(mode="after")
     def validate_billing_start_day_for_period(self) -> BudgetCreate:
         """yearly 模式的 billing_start_day 代表起算月份，必須介於 1~12。"""
-        if self.period_type == FinanceBudgetPeriodType.YEARLY.value and self.billing_start_day > 12:
+        if self.period_type == FinanceBudgetPeriodType.YEARLY and self.billing_start_day > 12:
             raise ValueError("yearly 預算的 billing_start_day 代表起算月份，必須介於 1~12")
         return self
 
