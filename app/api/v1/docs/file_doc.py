@@ -24,7 +24,6 @@ UPLOAD_DESC = """
 
 ## 參數限制
 - 檔案必須為圖片格式。
-- `resource_type` 用於標記此圖片關聯的業務模組 (例如: `note`, `exercise`, `food`)。
 
 ## 模組權限
 - 須持有 **FILES** 模組（管理員免檢）。
@@ -60,7 +59,6 @@ Admin 分頁列出系統內上傳的圖片檔案，含綁定狀態。
 ## 欄位說明
 - `is_bound = true`：被筆記附件表、食物或運動項目引用
 - `is_bound = false`：孤兒檔案
-- `resource_type` / `resource_id` 為過渡期欄位，不代表綁定狀態；請以 `is_bound` 為準
 """
 LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],

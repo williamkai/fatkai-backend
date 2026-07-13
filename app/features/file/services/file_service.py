@@ -12,7 +12,7 @@ from app.features.file.models import FileResource
 from app.features.file.repositories import FileResourceRepository
 from app.features.file.schemas.file_schema import FileUploadResponse
 from app.features.file.utils.image_sniff import sniff_image_mime
-from app.shared.constants import ALLOWED_IMAGE_TYPES, UNBOUND_RESOURCE_ID, ResourceType
+from app.shared.constants import ALLOWED_IMAGE_TYPES
 
 UPLOAD_DIR = settings.UPLOAD_DIR
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
@@ -31,7 +31,7 @@ class FileService:
         self.session = session
         self.file_resource_repo = file_resource_repo
 
-    async def upload_file(self, user_id: int, file: UploadFile, resource_type: ResourceType) -> FileUploadResponse:
+    async def upload_file(self, user_id: int, file: UploadFile) -> FileUploadResponse:
         """處理檔案上傳並寫入資料庫"""
         self._ensure_upload_dir()
 
@@ -62,8 +62,6 @@ class FileService:
             "url": file_url,
             "filename": file.filename,
             "file_type": detected_mime,
-            "resource_type": resource_type,
-            "resource_id": UNBOUND_RESOURCE_ID,
         }
         try:
             file_obj = await self.file_resource_repo.create(file_data)
@@ -72,13 +70,6 @@ class FileService:
             await self.delete_from_disk([file_url])
             raise
         return FileUploadResponse.model_validate(file_obj)
-
-    async def bind_resources(self, user_id: int, urls: list[str], resource_type: str, resource_id: int) -> None:
-        """將上傳後暫存的圖片綁定到對應的資源。"""
-        if urls:
-            await self.file_resource_repo.bind_resources(
-                user_id=user_id, urls=urls, resource_type=resource_type, resource_id=resource_id
-            )
 
     async def get_owned_files_by_urls(self, user_id: int, urls: list[str]) -> list[FileResource]:
         """取得指定使用者上傳且 URL 符合的檔案。"""

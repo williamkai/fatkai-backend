@@ -281,14 +281,6 @@ class FinanceGoalStatus(StrEnum):
 # ──────────────────────────────────────────────
 
 
-class ResourceType(StrEnum):
-    """多型關聯的資源類型 (對應 file_resources.resource_type)"""
-
-    FOOD = "food"
-    NOTE = "note"
-    EXERCISE = "exercise"
-
-
 ALLOWED_IMAGE_TYPES: frozenset[str] = frozenset(
     {
         "image/jpeg",
@@ -297,8 +289,6 @@ ALLOWED_IMAGE_TYPES: frozenset[str] = frozenset(
         "image/webp",
     }
 )
-
-UNBOUND_RESOURCE_ID: int = 0  # 暫存檔案尚未綁定資源時的佔位值
 
 
 class BodyGoalType(StrEnum):

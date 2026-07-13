@@ -95,8 +95,6 @@ class AdminFileUseCase:
             url=record.url,
             filename=record.filename,
             file_type=record.file_type,
-            resource_type=record.resource_type,
-            resource_id=record.resource_id,
             created_at=record.created_at,
             is_bound=record.id in bound_ids,
         )

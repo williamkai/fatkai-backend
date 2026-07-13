@@ -53,7 +53,7 @@ async def upload_image(
     current_user: CurrentUser,
     data: FileUploadInput = Depends(),
 ) -> ResponseSchema[FileUploadResponse]:
-    result = await service.upload_file(user_id=current_user.user_id, file=data.file, resource_type=data.resource_type)
+    result = await service.upload_file(user_id=current_user.user_id, file=data.file)
     return ResponseSchema[FileUploadResponse](data=result)
 
 

@@ -1,8 +1,7 @@
-from fastapi import File, Form, UploadFile
+from fastapi import File, UploadFile
 from pydantic import Field
 
 from app.shared.base_schema import AutoSchema
-from app.shared.constants import ResourceType
 
 
 class FileUploadInput:
@@ -14,13 +13,8 @@ class FileUploadInput:
     def __init__(
         self,
         file: UploadFile = File(..., description="要上傳的圖片檔案"),
-        resource_type: ResourceType = Form(
-            ResourceType.NOTE,
-            description=f"檔案關聯的模組 ({', '.join(r.value for r in ResourceType)})",
-        ),
     ) -> None:
         self.file = file
-        self.resource_type = resource_type
 
 
 class FileUploadResponse(AutoSchema):

@@ -14,7 +14,6 @@ from app.core.config import settings
 from app.core.exceptions import BusinessError, DatabaseError, NotFoundError
 from app.features.file.repositories import FileResourceRepository
 from app.features.file.services import FileService
-from app.shared.constants import UNBOUND_RESOURCE_ID, ResourceType
 
 # 最小 JPEG 檔頭（通過 magic bytes sniff）
 _MIN_JPEG_BYTES = b"\xff\xd8\xff\xe0\x00\x10JFIF"
@@ -116,7 +115,7 @@ async def test_upload_file_given_disallowed_content_type_will_raise_business_err
     up.read = AsyncMock(return_value=b"x")
 
     with pytest.raises(BusinessError, match="不是有效的圖片格式"):
-        await svc.upload_file(1, up, ResourceType.NOTE)
+        await svc.upload_file(1, up)
 
     file_repo.create.assert_not_called()
 
@@ -139,7 +138,7 @@ async def test_upload_file_given_no_filename_will_raise_business_error(
     up.read = AsyncMock(return_value=b"x")
 
     with pytest.raises(BusinessError, match="缺少檔案名稱"):
-        await svc.upload_file(1, up, ResourceType.NOTE)
+        await svc.upload_file(1, up)
 
     file_repo.create.assert_not_called()
 
@@ -171,7 +170,7 @@ async def test_upload_file_given_ok_will_write_create_commit(
     up.filename = "orig.jpg"
     up.read = AsyncMock(return_value=_MIN_JPEG_BYTES)
 
-    result = await svc.upload_file(7, up, ResourceType.EXERCISE)
+    result = await svc.upload_file(7, up)
 
     stored = tmp_path / f"{fixed_uuid.hex}.jpg"
     assert stored.exists()
@@ -182,8 +181,6 @@ async def test_upload_file_given_ok_will_write_create_commit(
     assert payload["user_id"] == 7
     assert payload["filename"] == "orig.jpg"
     assert payload["file_type"] == "image/jpeg"
-    assert payload["resource_type"] == ResourceType.EXERCISE
-    assert payload["resource_id"] == UNBOUND_RESOURCE_ID
     assert payload["url"].endswith(f"/files/public/{fixed_uuid.hex}.jpg")
 
     mock_db.commit.assert_awaited_once()
@@ -216,7 +213,7 @@ async def test_upload_file_given_create_fails_will_unlink_disk_and_reraise(
     stored = tmp_path / f"{fixed_uuid.hex}.jpg"
 
     with pytest.raises(DatabaseError):
-        await svc.upload_file(7, up, ResourceType.NOTE)
+        await svc.upload_file(7, up)
 
     assert not stored.exists()
     mock_db.commit.assert_not_called()
@@ -252,7 +249,7 @@ async def test_upload_file_given_commit_fails_will_unlink_disk_and_reraise(
     stored = tmp_path / f"{fixed_uuid.hex}.jpg"
 
     with pytest.raises(RuntimeError, match="commit failed"):
-        await svc.upload_file(7, up, ResourceType.NOTE)
+        await svc.upload_file(7, up)
 
     assert not stored.exists()
     mock_db.commit.assert_awaited_once()
@@ -278,7 +275,7 @@ async def test_upload_file_given_oversized_file_will_raise_business_error(
     up.read = AsyncMock(return_value=b"x" * (MAX_FILE_SIZE + 1))
 
     with pytest.raises(BusinessError, match="檔案大小超過限制"):
-        await svc.upload_file(1, up, ResourceType.NOTE)
+        await svc.upload_file(1, up)
 
     file_repo.create.assert_not_called()
 
@@ -301,7 +298,7 @@ async def test_upload_file_given_fake_image_bytes_will_raise_business_error(
     up.read = AsyncMock(return_value=b"not-an-image")
 
     with pytest.raises(BusinessError, match="不是有效的圖片格式"):
-        await svc.upload_file(1, up, ResourceType.NOTE)
+        await svc.upload_file(1, up)
 
     file_repo.create.assert_not_called()
     assert list(tmp_path.iterdir()) == []
@@ -326,6 +323,6 @@ async def test_upload_file_given_mime_mismatch_will_raise_business_error(
     up.read = AsyncMock(return_value=png_header)
 
     with pytest.raises(BusinessError, match="與宣告的圖片格式不一致"):
-        await svc.upload_file(1, up, ResourceType.NOTE)
+        await svc.upload_file(1, up)
 
     file_repo.create.assert_not_called()

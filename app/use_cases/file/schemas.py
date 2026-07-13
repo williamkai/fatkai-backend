@@ -26,14 +26,6 @@ class FileResourceRead(AutoSchema):
     url: str = Field(..., description="圖片網址")
     filename: str | None = Field(None, description="原始檔名")
     file_type: str | None = Field(None, description="MIME Type")
-    resource_type: str = Field(
-        ...,
-        description="[Deprecated] 上傳時標記的模組類型 (note/food/exercise)，不代表綁定狀態",
-    )
-    resource_id: int = Field(
-        ...,
-        description="[Deprecated] 舊版多型關聯 ID，請改看 is_bound",
-    )
     created_at: datetime = Field(..., description="上傳時間")
     is_bound: bool = Field(..., description="是否被 note 附件表、food 或 exercise 引用（非孤兒）")
 

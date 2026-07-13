@@ -14,7 +14,6 @@ from app.features.file.services import FileService
 from app.features.fitness.repositories import ExerciseRepository
 from app.features.note.repositories import NoteFileAttachmentRepository
 from app.features.nutrition.repositories import FoodItemRepository
-from app.shared.constants import UNBOUND_RESOURCE_ID, ResourceType
 from app.shared.types import PaginationResult
 from app.use_cases.file import AdminFileUseCase
 from app.use_cases.file.schemas import FileAdminSearchParams
@@ -22,16 +21,12 @@ from app.use_cases.file.schemas import FileAdminSearchParams
 
 def _file_record(
     record_id: int,
-    *,
-    resource_id: int = UNBOUND_RESOURCE_ID,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         id=record_id,
         url=f"{settings.API_V1_STR}/files/public/{record_id}.jpg",
         filename=f"file{record_id}.jpg",
         file_type="image/jpeg",
-        resource_type=ResourceType.NOTE.value,
-        resource_id=resource_id,
         created_at=datetime(2026, 7, 1, tzinfo=UTC),
     )
 

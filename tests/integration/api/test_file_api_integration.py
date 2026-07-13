@@ -59,7 +59,6 @@ def test_file_upload_requires_module_403() -> None:
                 _UPLOAD_URL,
                 headers=hdrs,
                 files={"file": ("test.png", io.BytesIO(_MINIMAL_PNG), "image/png")},
-                data={"resource_type": "note"},
             )
             assert resp.status_code == 403
     finally:
@@ -94,7 +93,6 @@ def test_file_upload_happy_path() -> None:
                 _UPLOAD_URL,
                 headers=hdrs,
                 files={"file": ("test.png", io.BytesIO(_MINIMAL_PNG), "image/png")},
-                data={"resource_type": "note"},
             )
             assert resp.status_code == 200
             body = resp.json()
@@ -107,7 +105,7 @@ def test_file_upload_happy_path() -> None:
 
 
 def test_file_upload_note_with_only_note_module_will_403() -> None:
-    """僅持有 NOTE 時，resource_type=note 仍須 FILES，應 403。"""
+    """僅持有 NOTE 時，上傳圖片仍須 FILES，應 403。"""
     if settings.MODE != "testing":
         pytest.skip("testing MODE only")
 
@@ -133,7 +131,6 @@ def test_file_upload_note_with_only_note_module_will_403() -> None:
                 _UPLOAD_URL,
                 headers=hdrs,
                 files={"file": ("test.png", io.BytesIO(_MINIMAL_PNG), "image/png")},
-                data={"resource_type": "note"},
             )
             assert resp.status_code == 403
     finally:
