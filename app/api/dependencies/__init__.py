@@ -48,6 +48,7 @@ from .providers.services import (
     WorkoutServiceDep,
 )
 from .providers.use_cases import (
+    AdminFileUseCaseDep,
     AdminPermissionChangeUseCaseDep,
     BodyMetricUseCaseDep,
     CloseFinanceAccountUseCaseDep,
@@ -109,6 +110,7 @@ __all__ = [
     "FinanceBudgetServiceDep",
     "FinanceGoalServiceDep",
     # UseCase
+    "AdminFileUseCaseDep",
     "AdminPermissionChangeUseCaseDep",
     "BodyMetricUseCaseDep",
     "GetAppOptionsUseCaseDep",

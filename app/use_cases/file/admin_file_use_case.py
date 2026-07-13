@@ -1,0 +1,102 @@
+from sqlalchemy.sql.elements import ColumnElement
+
+from app.core.exceptions import AccessDeniedError, NotFoundError
+from app.features.file.models import FileResource
+from app.features.file.repositories import FileResourceRepository
+from app.features.file.services import FileService
+from app.features.fitness.repositories import ExerciseRepository
+from app.features.note.repositories import NoteFileAttachmentRepository
+from app.features.nutrition.repositories import FoodItemRepository
+from app.shared.base_schema import PageData
+from app.use_cases.file.schemas import FileAdminSearchParams, FileResourceRead
+
+
+class AdminFileUseCase:
+    """跨 feature 聚合檔案綁定／孤兒狀態；FileService 僅負責檔案生命週期。"""
+
+    def __init__(
+        self,
+        file_service: FileService,
+        file_resource_repo: FileResourceRepository,
+        note_attachment_repo: NoteFileAttachmentRepository,
+        food_item_repo: FoodItemRepository,
+        exercise_repo: ExerciseRepository,
+    ) -> None:
+        self.file_service = file_service
+        self.file_resource_repo = file_resource_repo
+        self.note_attachment_repo = note_attachment_repo
+        self.food_item_repo = food_item_repo
+        self.exercise_repo = exercise_repo
+
+    async def list_admin_files(self, params: FileAdminSearchParams) -> PageData[FileResourceRead]:
+        """Admin 檔案列表：分頁 + 綁定狀態篩選。"""
+        page_result = await self.file_resource_repo.paginate_admin_files(
+            page=params.page,
+            per_page=params.per_page,
+            bound_status=params.bound_status,
+            bound_exists=self._bound_exists_clauses(),
+            user_id=None,
+        )
+        records = list(page_result.items)
+        if params.bound_status == "bound":
+            bound_ids = {record.id for record in records}
+        elif params.bound_status == "orphan":
+            bound_ids = set()
+        else:
+            bound_ids = await self._collect_bound_ids([record.id for record in records])
+        return PageData.from_pagination(
+            page_result,
+            [self._to_read(record, bound_ids) for record in records],
+        )
+
+    async def delete_file(self, file_id: int, user_id: int | None = None) -> bool:
+        """刪除單一檔案（磁碟 + DB）。user_id=None 時不限所有權（admin 用）。"""
+        record = await self.file_resource_repo.get_by_id_and_user(file_id, user_id=user_id)
+        if not record:
+            raise NotFoundError(message="找不到該檔案，或無權限刪除")
+        bound_ids = await self._collect_bound_ids([record.id])
+        if record.id in bound_ids:
+            raise AccessDeniedError(message="此檔案仍被使用中，請先從內容中移除後再刪除")
+        await self.file_service.delete_file_records([record])
+        return True
+
+    async def purge_orphans(self, user_id: int | None = None) -> int:
+        """清除孤兒檔案。user_id=None 時清除所有用戶的孤兒（admin 用），回傳刪除數量。"""
+        orphans = await self.file_resource_repo.get_orphans(
+            bound_exists=self._bound_exists_clauses(),
+            user_id=user_id,
+        )
+        return await self.file_service.delete_file_records(orphans)
+
+    async def _collect_bound_ids(self, file_ids: list[int]) -> set[int]:
+        """聚合各 owning feature 的批次 reference projection。"""
+        if not file_ids:
+            return set()
+        bound: set[int] = set()
+        bound.update(await self.note_attachment_repo.list_referenced_file_ids(file_ids))
+        bound.update(await self.food_item_repo.list_referenced_file_ids(file_ids))
+        bound.update(await self.exercise_repo.list_referenced_file_ids(file_ids))
+        return bound
+
+    def _bound_exists_clauses(self) -> list[ColumnElement[bool]]:
+        """組裝 note／food／exercise 對 FileResource.id 的 EXISTS 條件。"""
+        file_id_col = FileResource.id
+        return [
+            self.note_attachment_repo.file_bound_exists(file_id_col),
+            self.food_item_repo.file_bound_exists(file_id_col),
+            self.exercise_repo.file_bound_exists(file_id_col),
+        ]
+
+    @staticmethod
+    def _to_read(record: FileResource, bound_ids: set[int]) -> FileResourceRead:
+        """組裝檔案列表 DTO；is_bound 由跨表引用查詢結果決定。"""
+        return FileResourceRead(
+            id=record.id,
+            url=record.url,
+            filename=record.filename,
+            file_type=record.file_type,
+            resource_type=record.resource_type,
+            resource_id=record.resource_id,
+            created_at=record.created_at,
+            is_bound=record.id in bound_ids,
+        )

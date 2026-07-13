@@ -1,13 +1,11 @@
+from collections.abc import Sequence
 from typing import cast
 
-from sqlalchemy import delete, exists, or_, select, update
+from sqlalchemy import ColumnElement, delete, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.file.models import FileResource
-from app.features.fitness.models.exercise import Exercise
-from app.features.note.models.note_file_attachment import NoteFileAttachment
-from app.features.nutrition.models.food_item import FoodItem
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import UNBOUND_RESOURCE_ID
 from app.shared.types import PaginationResult
@@ -31,52 +29,27 @@ class FileResourceRepository(BaseRepository[FileResource]):
         page: int,
         per_page: int,
         bound_status: str = "all",
+        bound_exists: Sequence[ColumnElement[bool]] = (),
         user_id: int | None = None,
     ) -> PaginationResult[FileResource]:
-        """Admin 檔案列表：分頁 + 綁定狀態篩選。"""
-        note_bound, food_bound, exercise_bound = self._bound_exists_subqueries()
+        """Admin 檔案列表：分頁 + 由呼叫端提供的綁定 EXISTS 條件篩選。"""
         stmt = select(self.model).order_by(self.model.created_at.desc())
         if user_id is not None:
             stmt = stmt.where(self.model.user_id == user_id)
-        if bound_status == "orphan":
-            stmt = stmt.where(~note_bound, ~food_bound, ~exercise_bound)
-        elif bound_status == "bound":
-            stmt = stmt.where(or_(note_bound, food_bound, exercise_bound))
+        if bound_status == "orphan" and bound_exists:
+            stmt = stmt.where(*(~clause for clause in bound_exists))
+        elif bound_status == "bound" and bound_exists:
+            stmt = stmt.where(or_(*bound_exists))
         return await self._paginate(stmt, page=page, per_page=per_page)
 
-    async def get_bound_file_ids(self, file_ids: list[int]) -> set[int]:
-        """回傳被 note_file_attachments / food_items / exercises 引用的 file id 集合。"""
-        if not file_ids:
-            return set()
-
-        bound: set[int] = set()
-
-        note_stmt = select(NoteFileAttachment.file_resource_id).where(NoteFileAttachment.file_resource_id.in_(file_ids))
-        note_result = await self.db.execute(note_stmt)
-        bound.update(note_result.scalars().all())
-
-        food_stmt = select(FoodItem.image_file_id).where(
-            FoodItem.image_file_id.in_(file_ids),
-            FoodItem.image_file_id.is_not(None),
-        )
-        food_result = await self.db.execute(food_stmt)
-        bound.update(row for row in food_result.scalars().all() if row is not None)
-
-        exercise_stmt = select(Exercise.image_file_id).where(
-            Exercise.image_file_id.in_(file_ids),
-            Exercise.image_file_id.is_not(None),
-        )
-        exercise_result = await self.db.execute(exercise_stmt)
-        bound.update(row for row in exercise_result.scalars().all() if row is not None)
-
-        return bound
-
-    async def get_orphans(self, user_id: int | None = None) -> list[FileResource]:
-        """取得孤兒（未被 note／food／exercise 引用）檔案記錄。user_id=None 時回傳全部（admin 用）。"""
-        note_bound, food_bound, exercise_bound = self._bound_exists_subqueries()
-        stmt = (
-            select(self.model).where(~note_bound, ~food_bound, ~exercise_bound).order_by(self.model.created_at.desc())
-        )
+    async def get_orphans(
+        self,
+        *,
+        bound_exists: Sequence[ColumnElement[bool]],
+        user_id: int | None = None,
+    ) -> list[FileResource]:
+        """取得未被任何 bound_exists 命中的孤兒檔案。user_id=None 時回傳全部（admin 用）。"""
+        stmt = select(self.model).where(*(~clause for clause in bound_exists)).order_by(self.model.created_at.desc())
         if user_id is not None:
             stmt = stmt.where(self.model.user_id == user_id)
         result = await self.db.execute(stmt)
@@ -137,10 +110,3 @@ class FileResourceRepository(BaseRepository[FileResource]):
         result = await self.db.execute(stmt)
         await self._save_to_db()
         return cast(CursorResult, result).rowcount
-
-    def _bound_exists_subqueries(self) -> tuple:
-        """三表引用 EXISTS 子查詢（note 附件 / food / exercise 圖片）。"""
-        note_bound = exists().where(NoteFileAttachment.file_resource_id == self.model.id)
-        food_bound = exists().where(FoodItem.image_file_id == self.model.id)
-        exercise_bound = exists().where(Exercise.image_file_id == self.model.id)
-        return note_bound, food_bound, exercise_bound

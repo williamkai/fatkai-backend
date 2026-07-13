@@ -13,14 +13,19 @@ from app.features.finance.use_cases import (
 from app.features.fitness.use_cases import GetWorkoutDashboardUseCase, GetWorkoutFilterMetadataUseCase
 from app.use_cases import GetAppOptionsUseCase, GetDailyDashboardUseCase, GetEnergyBalanceInsightsUseCase
 from app.use_cases.admin import AdminPermissionChangeUseCase
+from app.use_cases.file import AdminFileUseCase
 from app.use_cases.health import BodyMetricUseCase
 
 from .core import DBSessionDep, RedisDep
 from .repos import (
     BodyMetricRepoDep,
     DietLogRepoDep,
+    ExerciseRepoDep,
+    FileResourceRepoDep,
     FinanceCategoryRepoDep,
     FinanceTransactionRepoDep,
+    FoodItemRepoDep,
+    NoteFileAttachmentRepoDep,
     UserRepoDep,
     UserSocialAccountRepoDep,
     WorkoutSessionRepoDep,
@@ -29,6 +34,7 @@ from .services import (
     AdminServiceDep,
     AuthServiceDep,
     BodyMetricServiceDep,
+    FileServiceDep,
     FinanceAccountServiceDep,
     FinanceBudgetServiceDep,
     FinanceGoalServiceDep,
@@ -52,6 +58,7 @@ __all__ = [
     "CloseFinanceAccountUseCaseDep",
     "PartitionFinanceAccountUseCaseDep",
     "AdminPermissionChangeUseCaseDep",
+    "AdminFileUseCaseDep",
 ]
 
 
@@ -246,3 +253,22 @@ def get_admin_permission_change_use_case(
 
 
 AdminPermissionChangeUseCaseDep = Annotated[AdminPermissionChangeUseCase, Depends(get_admin_permission_change_use_case)]
+
+
+def get_admin_file_use_case(
+    file_service: FileServiceDep,
+    file_resource_repo: FileResourceRepoDep,
+    note_attachment_repo: NoteFileAttachmentRepoDep,
+    food_item_repo: FoodItemRepoDep,
+    exercise_repo: ExerciseRepoDep,
+) -> AdminFileUseCase:
+    return AdminFileUseCase(
+        file_service=file_service,
+        file_resource_repo=file_resource_repo,
+        note_attachment_repo=note_attachment_repo,
+        food_item_repo=food_item_repo,
+        exercise_repo=exercise_repo,
+    )
+
+
+AdminFileUseCaseDep = Annotated[AdminFileUseCase, Depends(get_admin_file_use_case)]
