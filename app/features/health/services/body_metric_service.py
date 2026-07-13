@@ -51,12 +51,9 @@ class BodyMetricService:
             start_date=params.start_date,
             end_date=params.end_date,
         )
-        return PageData[BodyMetricRead](
-            items=[BodyMetricRead.model_validate(m) for m in page_data_models.items],
-            total=page_data_models.total,
-            page=page_data_models.page,
-            per_page=page_data_models.per_page,
-            total_pages=page_data_models.total_pages,
+        return PageData.from_pagination(
+            page_data_models,
+            [BodyMetricRead.model_validate(m) for m in page_data_models.items],
         )
 
     async def get_latest_log(self, user_id: int, params: BodyMetricLatestParams) -> BodyMetricRead:

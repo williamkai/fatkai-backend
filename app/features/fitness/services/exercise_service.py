@@ -35,12 +35,9 @@ class ExerciseService:
             order=params.order,
         )
 
-        return PageData[ExerciseRead](
-            items=[ExerciseRead.model_validate(m) for m in page_exercise_data.items],
-            total=page_exercise_data.total,
-            page=page_exercise_data.page,
-            per_page=page_exercise_data.per_page,
-            total_pages=page_exercise_data.total_pages,
+        return PageData.from_pagination(
+            page_exercise_data,
+            [ExerciseRead.model_validate(m) for m in page_exercise_data.items],
         )
 
     async def get_exercise_by_id(self, exercise_id: int, current_user: TokenUser) -> ExerciseRead:

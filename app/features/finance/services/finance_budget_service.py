@@ -66,12 +66,9 @@ class FinanceBudgetService:
         result = await self.budget_repo.paginate_by_user(
             user_id=user_id, is_active=is_active, page=page, per_page=per_page
         )
-        return PageData[BudgetRead](
-            items=[BudgetRead.model_validate(b) for b in result.items],
-            total=result.total,
-            page=result.page,
-            per_page=result.per_page,
-            total_pages=result.total_pages,
+        return PageData.from_pagination(
+            result,
+            [BudgetRead.model_validate(b) for b in result.items],
         )
 
     async def get_budget(self, user_id: int, budget_id: int) -> BudgetRead:

@@ -70,12 +70,9 @@ class WorkoutService:
             end_date=params.end_date,
             keyword=params.keyword,
         )
-        return PageData[WorkoutSessionRead](
-            items=[WorkoutSessionRead.model_validate(m) for m in page_workout_session_data.items],
-            total=page_workout_session_data.total,
-            page=page_workout_session_data.page,
-            per_page=page_workout_session_data.per_page,
-            total_pages=page_workout_session_data.total_pages,
+        return PageData.from_pagination(
+            page_workout_session_data,
+            [WorkoutSessionRead.model_validate(m) for m in page_workout_session_data.items],
         )
 
     async def update_session(self, session_id: int, user_id: int, obj_in: WorkoutSessionUpdate) -> WorkoutSessionRead:

@@ -51,12 +51,9 @@ class AdminService:
             is_active=params.is_active,
             role_id=params.role_id,
         )
-        return PageData[UserReadAdmin](
-            items=[UserReadAdmin.model_validate(m) for m in page_data.items],
-            total=page_data.total,
-            page=page_data.page,
-            per_page=page_data.per_page,
-            total_pages=page_data.total_pages,
+        return PageData.from_pagination(
+            page_data,
+            [UserReadAdmin.model_validate(m) for m in page_data.items],
         )
 
     async def update_user_status(self, user_id: int, obj_in: UserUpdateAdmin) -> tuple[UserReadAdmin, int | None]:
@@ -198,13 +195,7 @@ class AdminService:
             per_page=params.per_page,
         )
         view_models = [UserModuleAccessRead.model_validate(m) for m in page_data_models.items]
-        return PageData[UserModuleAccessRead](
-            items=view_models,
-            total=page_data_models.total,
-            page=page_data_models.page,
-            per_page=page_data_models.per_page,
-            total_pages=page_data_models.total_pages,
-        )
+        return PageData.from_pagination(page_data_models, view_models)
 
     # =========================
     # User Role 管理

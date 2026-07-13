@@ -64,12 +64,9 @@ class DietLogService:
             end_date=params.end_date,
             meal_type=params.meal_type,
         )
-        return PageData[DietLogRead](
-            items=[DietLogRead.model_validate(m) for m in page_diet_log_data.items],
-            total=page_diet_log_data.total,
-            page=page_diet_log_data.page,
-            per_page=page_diet_log_data.per_page,
-            total_pages=page_diet_log_data.total_pages,
+        return PageData.from_pagination(
+            page_diet_log_data,
+            [DietLogRead.model_validate(m) for m in page_diet_log_data.items],
         )
 
     async def get_daily_summary(self, user_id: int, params: DietLogSummaryParams) -> PageData[DailySummary]:
@@ -81,13 +78,7 @@ class DietLogService:
             per_page=params.per_page,
         )
         summary_items = [DailySummary.model_validate(item) for item in raw_page_data.items]
-        return PageData[DailySummary](
-            items=summary_items,
-            total=raw_page_data.total,
-            page=raw_page_data.page,
-            per_page=raw_page_data.per_page,
-            total_pages=raw_page_data.total_pages,
-        )
+        return PageData.from_pagination(raw_page_data, summary_items)
 
     async def update_log(self, log_id: int, current_user: TokenUser, obj_in: DietLogUpdate) -> DietLogRead:
         """更新飲食紀錄 (支援自動重算營養素)"""

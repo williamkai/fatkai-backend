@@ -89,13 +89,7 @@ class FinanceAccountService:
         """分頁列出使用者的所有帳戶（含信用卡設定）。"""
         result = await self.account_repo.paginate_by_user(user_id=user_id, page=page, per_page=per_page)
         items = await self._to_reads(user_id, result.items)
-        return PageData[AccountRead](
-            items=items,
-            total=result.total,
-            page=result.page,
-            per_page=result.per_page,
-            total_pages=result.total_pages,
-        )
+        return PageData.from_pagination(result, items)
 
     async def get_account(self, user_id: int, account_id: int) -> AccountRead:
         """取得單一帳戶詳細資訊。"""

@@ -77,12 +77,9 @@ class NoteService:
             page=params.page,
             per_page=params.per_page,
         )
-        return PageData[NoteListRead](
-            items=[self._to_list_read(m) for m in page_note_data.items],
-            total=page_note_data.total,
-            page=page_note_data.page,
-            per_page=page_note_data.per_page,
-            total_pages=page_note_data.total_pages,
+        return PageData.from_pagination(
+            page_note_data,
+            [self._to_list_read(m) for m in page_note_data.items],
         )
 
     async def update_note(self, note_id: int, current_user: TokenUser, obj_in: NoteUpdate) -> NoteRead:
@@ -129,12 +126,9 @@ class NoteService:
             page=params.page,
             per_page=params.per_page,
         )
-        return PageData[NotePublicListRead](
-            items=[self._to_public_list_read(m) for m in page_data.items],
-            total=page_data.total,
-            page=page_data.page,
-            per_page=page_data.per_page,
-            total_pages=page_data.total_pages,
+        return PageData.from_pagination(
+            page_data,
+            [self._to_public_list_read(m) for m in page_data.items],
         )
 
     async def get_public_note_by_id(self, note_id: int) -> NotePublicRead:

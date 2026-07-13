@@ -33,12 +33,9 @@ class FoodItemService:
             sort_by=params.sort_by,
             order=params.order,
         )
-        return PageData[FoodRead](
-            items=[FoodRead.model_validate(m) for m in page_food_item_data.items],
-            total=page_food_item_data.total,
-            page=page_food_item_data.page,
-            per_page=page_food_item_data.per_page,
-            total_pages=page_food_item_data.total_pages,
+        return PageData.from_pagination(
+            page_food_item_data,
+            [FoodRead.model_validate(m) for m in page_food_item_data.items],
         )
 
     async def get_food_by_id(self, food_id: int, current_user: TokenUser) -> FoodRead:

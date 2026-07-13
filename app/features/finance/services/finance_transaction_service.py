@@ -88,12 +88,9 @@ class FinanceTransactionService:
             page=params.page,
             per_page=params.per_page,
         )
-        return PageData[TransactionRead](
-            items=[TransactionRead.model_validate(tx) for tx in page_data.items],
-            total=page_data.total,
-            page=page_data.page,
-            per_page=page_data.per_page,
-            total_pages=page_data.total_pages,
+        return PageData.from_pagination(
+            page_data,
+            [TransactionRead.model_validate(tx) for tx in page_data.items],
         )
 
     async def get_transaction(self, user_id: int, tx_id: int) -> TransactionRead:

@@ -64,12 +64,9 @@ class FinanceCategoryService:
         result = await self.category_repo.paginate_for_user(
             user_id=user_id, category_type=category_type, page=page, per_page=per_page
         )
-        return PageData[CategoryRead](
-            items=[CategoryRead.model_validate(c) for c in result.items],
-            total=result.total,
-            page=result.page,
-            per_page=result.per_page,
-            total_pages=result.total_pages,
+        return PageData.from_pagination(
+            result,
+            [CategoryRead.model_validate(c) for c in result.items],
         )
 
     async def get_category(self, user_id: int, category_id: int) -> CategoryRead:

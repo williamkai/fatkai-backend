@@ -125,12 +125,9 @@ class FileService:
             bound_ids = set()
         else:
             bound_ids = await self.file_resource_repo.get_bound_file_ids([record.id for record in records])
-        return PageData[FileResourceRead](
-            items=[self._to_read(record, bound_ids) for record in records],
-            total=page_result.total,
-            page=page_result.page,
-            per_page=page_result.per_page,
-            total_pages=page_result.total_pages,
+        return PageData.from_pagination(
+            page_result,
+            [self._to_read(record, bound_ids) for record in records],
         )
 
     async def delete_file(self, file_id: int, user_id: int | None = None) -> bool:
