@@ -72,6 +72,13 @@ class AccountCreate(AutoSchema):
             raise ValueError("子帳戶 initial_balance 須為 0，撥款請建立 transfer 交易")
         return self
 
+    @model_validator(mode="after")
+    def validate_credit_card_settings_only_for_credit_card(self) -> AccountCreate:
+        """非信用卡不得附帶 credit_card_settings（契約：僅 credit_card 可有設定）。"""
+        if self.credit_card_settings is not None and self.account_type != FinanceAccountType.CREDIT_CARD.value:
+            raise ValueError("僅信用卡帳戶可提供 credit_card_settings")
+        return self
+
     @field_validator("account_type")
     @classmethod
     def validate_account_type(cls, v: str) -> str:

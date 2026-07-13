@@ -61,8 +61,11 @@ class FinanceAccountService:
             data["account_nature"] = self._resolve_account_nature(data["account_type"])
             data["current_balance"] = data["initial_balance"]
 
-        if obj_in.parent_id is not None and obj_in.credit_card_settings:
-            raise BusinessError(message="子帳戶不支援信用卡設定")
+        if obj_in.credit_card_settings is not None:
+            if data["account_type"] != FinanceAccountType.CREDIT_CARD.value:
+                raise BusinessError(message="僅信用卡帳戶可提供 credit_card_settings")
+            if obj_in.parent_id is not None:
+                raise BusinessError(message="子帳戶不支援信用卡設定")
 
         try:
             account = await self.account_repo.create(data)
@@ -121,6 +124,9 @@ class FinanceAccountService:
                 raise
 
         if "credit_card_settings" in obj_in.model_fields_set:
+            is_credit_card = account.account_type == FinanceAccountType.CREDIT_CARD.value
+            if obj_in.credit_card_settings is not None and not is_credit_card:
+                raise BusinessError(message="僅信用卡帳戶可提供 credit_card_settings")
             if obj_in.credit_card_settings is None:
                 settings = await self.cc_settings_repo.get_by_account_id(account_id)
                 if settings:

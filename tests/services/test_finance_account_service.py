@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
@@ -165,3 +166,101 @@ async def test_update_account_given_integrity_error_will_raise_conflict(mock_db:
 
     with pytest.raises(ConflictError, match="已有名稱為"):
         await svc.update_account(user_id=1, account_id=10, obj_in=AccountUpdate(name="B"))
+
+
+@pytest.mark.unit
+def test_account_create_given_non_credit_card_with_settings_will_raise_validation_error() -> None:
+    """M-002：非信用卡附帶 credit_card_settings 時 schema 拒絕。"""
+    with pytest.raises(ValidationError, match="僅信用卡帳戶可提供 credit_card_settings"):
+        AccountCreate(
+            name="玉山銀行",
+            account_type=FinanceAccountType.BANK.value,
+            initial_balance=Decimal("0"),
+            credit_card_settings=CreditCardSettingsCreate(credit_limit=Decimal("50000")),
+        )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_account_given_non_credit_card_settings_bypass_will_raise_business_error(
+    mock_db: AsyncMock,
+) -> None:
+    """M-002：繞過 schema 時 service 仍拒絕非信用卡 + settings。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.name_exists = AsyncMock(return_value=False)
+    cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
+    svc = _svc(mock_db, account_repo, cc_settings_repo)
+
+    obj_in = AccountCreate.model_construct(
+        name="玉山銀行",
+        account_type=FinanceAccountType.BANK.value,
+        account_nature=FinanceAccountNature.ASSET.value,
+        currency="TWD",
+        initial_balance=Decimal("0"),
+        note=None,
+        parent_id=None,
+        credit_card_settings=CreditCardSettingsCreate(credit_limit=Decimal("50000")),
+        client_uuid=None,
+    )
+
+    with pytest.raises(BusinessError, match="僅信用卡帳戶可提供 credit_card_settings"):
+        await svc.create_account(user_id=1, obj_in=obj_in)
+
+    account_repo.create.assert_not_called()
+    cc_settings_repo.upsert_by_account_id.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_account_given_credit_card_with_settings_will_upsert(
+    mock_db: AsyncMock,
+) -> None:
+    """M-002：信用卡附帶 settings 時仍可建立並 upsert。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.name_exists = AsyncMock(return_value=False)
+    created = _account_ns(id=10, initial_balance=Decimal("0"), current_balance=Decimal("0"))
+    account_repo.create = AsyncMock(return_value=created)
+    account_repo.get_by_user_and_id = AsyncMock(return_value=created)
+    cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
+    cc_settings_repo.upsert_by_account_id = AsyncMock()
+
+    svc = _svc(mock_db, account_repo, cc_settings_repo)
+    obj_in = AccountCreate(
+        name="測試卡",
+        account_type=FinanceAccountType.CREDIT_CARD.value,
+        initial_balance=Decimal("0"),
+        credit_card_settings=CreditCardSettingsCreate(credit_limit=Decimal("50000")),
+    )
+    await svc.create_account(user_id=1, obj_in=obj_in)
+
+    cc_settings_repo.upsert_by_account_id.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_account_given_non_credit_card_with_settings_will_raise_business_error(
+    mock_db: AsyncMock,
+) -> None:
+    """M-002：非信用卡帳戶更新時不得寫入 credit_card_settings。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    bank = _account_ns(
+        id=10,
+        name="銀行",
+        account_type=FinanceAccountType.BANK.value,
+        account_nature=FinanceAccountNature.ASSET.value,
+    )
+    account_repo.get_by_user_and_id = AsyncMock(return_value=bank)
+    account_repo.name_exists = AsyncMock(return_value=False)
+    cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
+    svc = _svc(mock_db, account_repo, cc_settings_repo)
+
+    with pytest.raises(BusinessError, match="僅信用卡帳戶可提供 credit_card_settings"):
+        await svc.update_account(
+            user_id=1,
+            account_id=10,
+            obj_in=AccountUpdate(
+                credit_card_settings=CreditCardSettingsCreate(credit_limit=Decimal("30000")),
+            ),
+        )
+
+    cc_settings_repo.upsert_by_account_id.assert_not_called()
