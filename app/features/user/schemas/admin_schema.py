@@ -68,7 +68,7 @@ class UserReadAdmin(AutoSchema):
     role_name: str = Field(..., description="角色名稱")
 
     profile: UserProfileSimple | None = Field(None, description="個人檔案")
-    module_access: list[UserModuleAccessSimple] = Field(default=[], description="擁有的模組權限")
+    module_access: list[UserModuleAccessSimple] = Field(default_factory=list, description="擁有的模組權限")
 
 
 class SystemModuleUpdate(AutoSchema):
@@ -137,7 +137,7 @@ class UserRoleCreate(AutoSchema):
 
     name: RoleName = Field(..., description="角色代碼（v1 僅 admin 或 user）", examples=[RoleName.USER])
     display_name: str = Field(..., max_length=50, description="顯示名稱", examples=["一般會員"])
-    permissions: list[str] = Field(default=[], description="權限列表（v1 runtime 未用於授權）")
+    permissions: list[str] = Field(default_factory=list, description="權限列表（v1 runtime 未用於授權）")
     is_default: bool = Field(False, description="是否為新註冊用戶的預設角色")
 
 

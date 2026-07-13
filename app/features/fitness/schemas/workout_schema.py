@@ -113,7 +113,7 @@ class WorkoutSessionRead(AutoSchema):
     note: str | None = Field(None, description="訓練心得")
     start_time: datetime = Field(..., description="開始時間")
     end_time: datetime | None = Field(None, description="結束時間")
-    sets: list[WorkoutSetRead] = Field(default=[], description="訓練組數清單 (已包含動作名稱等詳細資訊)")
+    sets: list[WorkoutSetRead] = Field(default_factory=list, description="訓練組數清單 (已包含動作名稱等詳細資訊)")
 
     @computed_field  # type: ignore[prop-decorator]
     @property

@@ -39,7 +39,7 @@ class BudgetCreate(AutoSchema):
     )
     total_limit_amount: ApiDecimal | None = Field(None, gt=0, description="總預算上限（選填，不設定則只追蹤各分類）")
     is_active: bool = Field(default=True, description="是否啟用此預算")
-    items: list[BudgetItemCreate] = Field(default=[], description="預算分類明細列表")
+    items: list[BudgetItemCreate] = Field(default_factory=list, description="預算分類明細列表")
     client_uuid: ClientUuid = Field(default_factory=uuid4)
 
     @model_validator(mode="after")
@@ -81,7 +81,7 @@ class BudgetRead(AutoSchema):
     billing_start_day: int = Field(..., description="每期起算日")
     total_limit_amount: ApiDecimal | None = Field(None, description="總預算上限")
     is_active: bool = Field(..., description="是否啟用")
-    items: list[BudgetItemRead] = Field(default=[], description="分類預算明細")
+    items: list[BudgetItemRead] = Field(default_factory=list, description="分類預算明細")
     created_at: datetime = Field(..., description="建立時間")
     updated_at: datetime = Field(..., description="最後更新時間")
 
@@ -107,4 +107,4 @@ class BudgetSummaryRead(AutoSchema):
     total_spent: ApiDecimal = Field(..., description="本期總支出")
     total_remaining: ApiDecimal | None = Field(None, description="總剩餘額度（未設定上限則為 null）")
     is_over_total: bool = Field(..., description="是否已超過總預算")
-    items: list[BudgetItemSummaryRead] = Field(default=[], description="各分類執行明細")
+    items: list[BudgetItemSummaryRead] = Field(default_factory=list, description="各分類執行明細")

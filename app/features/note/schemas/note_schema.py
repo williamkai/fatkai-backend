@@ -39,7 +39,7 @@ class NoteCreate(AutoSchema):
 
     title: str = Field(..., max_length=200, description="筆記標題", examples=["FastAPI 學習筆記"])
     content: str = Field(..., description="筆記內容 (支援 Markdown 或 HTML 格式，可包含圖片 URL)")
-    tags: list[str] = Field(default=[], description="標籤列表", examples=[["python", "fastapi"]])
+    tags: list[str] = Field(default_factory=list, description="標籤列表", examples=[["python", "fastapi"]])
     visibility: NoteVisibilityValue = Field(
         default=NoteVisibility.PRIVATE.value,
         description="可見性：private（私人，預設）、public（全站公開意圖）",
@@ -123,7 +123,7 @@ class NotePublicRead(AutoSchema):
     author_nickname: str | None = Field(None, description="作者 profile 暱稱；未設定則為 null（公開 API 不回傳帳號）")
     created_at: datetime = Field(..., description="建立時間")
     updated_at: datetime = Field(..., description="最後更新時間")
-    images: list[NotePublicFileRead] = Field(default=[], description="關聯圖片資源")
+    images: list[NotePublicFileRead] = Field(default_factory=list, description="關聯圖片資源")
 
 
 class NoteRead(AutoSchema):
@@ -138,4 +138,4 @@ class NoteRead(AutoSchema):
     visibility: str = Field(..., description="可見性：private | profile | public")
     created_at: datetime = Field(..., description="建立時間")
     updated_at: datetime = Field(..., description="最後更新時間")
-    images: list[NoteFileRead] = Field(default=[], description="關聯圖片資源")
+    images: list[NoteFileRead] = Field(default_factory=list, description="關聯圖片資源")
