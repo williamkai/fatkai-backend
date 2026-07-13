@@ -1,5 +1,6 @@
 """nutrition request schema 專用 Decimal Annotated（精度契約；JSON 沿用 ApiDecimal）。"""
 
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Annotated
 
@@ -24,7 +25,7 @@ def _sanitize_required_nutrient(value: object) -> object:
     return value
 
 
-def _after_normalize_optional(places: int):
+def _after_normalize_optional(places: int) -> Callable[[Decimal | None], Decimal | None]:
     """產生 AfterValidator：None 保留，其餘 round 至 places。"""
 
     def _validator(value: Decimal | None) -> Decimal | None:

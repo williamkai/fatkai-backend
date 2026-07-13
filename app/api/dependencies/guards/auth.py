@@ -12,10 +12,10 @@ from app.shared.security import TokenUser
 class OAuth2DualBearer(HTTPBearer):
     """自定義雙模認證：優先讀取 Cookie，其次讀取 Header"""
 
-    def __init__(self, auto_error: bool = True):
+    def __init__(self, auto_error: bool = True) -> None:
         super().__init__(auto_error=auto_error)
 
-    async def __call__(self, request: Request) -> str | None:  # type: ignore
+    async def __call__(self, request: Request) -> str | None:  # type: ignore[override]
         # 1. 優先嘗試從 Cookie 獲取
         token = request.cookies.get("access_token")
         if token:

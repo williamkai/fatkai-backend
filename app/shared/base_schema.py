@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, SerializationInfo, SerializerFunctionWrapHandler, model_serializer
 
 from app.shared.types import PaginationResult
 
@@ -34,7 +34,13 @@ class AutoSchema(BaseModel):
     )
 
     @model_serializer(mode="wrap")
-    def _serialize_decimals_as_float(self, handler, info):
+    def _serialize_decimals_as_float(
+        self,
+        handler: SerializerFunctionWrapHandler,
+        info: SerializationInfo,
+    ):
+        # 不可標回傳型別：Pydantic 會用它推導 serialization JSON Schema，
+        # 標成 object/Any 會讓 OpenAPI 失去 properties（ApiDecimal → number 契約崩壞）。
         if info.mode == "json":
             return _decimal_to_json_number(self.model_dump(mode="python"))
         return handler(self)

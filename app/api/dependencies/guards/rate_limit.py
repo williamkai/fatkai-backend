@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -21,7 +22,7 @@ __all__ = [
 _RATE_LIMIT = settings.RATE_LIMIT
 
 
-def _make_rate_limiter(times: int, seconds: int):
+def _make_rate_limiter(times: int, seconds: int) -> Callable[..., Awaitable[None]]:
     """Rate limit 依賴工廠，回傳可直接用於 Depends 的 async 函式。"""
 
     async def _check(request: Request, redis: RedisDep) -> None:

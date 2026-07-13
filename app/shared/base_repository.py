@@ -15,7 +15,7 @@ from app.utils.date_utils import now_utc
 
 
 class BaseRepository[ModelType: Base]:
-    def __init__(self, model: type[ModelType], db: AsyncSession):
+    def __init__(self, model: type[ModelType], db: AsyncSession) -> None:
         self.model = model
         self.db = db
 
