@@ -15,10 +15,10 @@ Single source of truth for AI coding agents working in this repository. Keep rul
 
 | Tool | Entry point | Rule |
 |---|---|---|
-| Codex and other `AGENTS.md` agents | `AGENTS.md` | Read this file directly. |
-| Claude Code | `CLAUDE.md` | Imports this file; keep it as a thin adapter. |
-| Cursor | `AGENTS.md` and `.cursor/commands/*.md` | Reads this file directly; command files only register slash workflows. |
-| GitHub Copilot | `.github/copilot-instructions.md` | Keep only the pointer here and Copilot-specific review scope. |
+| Codex and other `AGENTS.md` agents | `AGENTS.md`, `.agents/skills/` | Read this file directly; load project skills on demand. |
+| Claude Code | `CLAUDE.md`, `.claude/commands/` | Imports this file; commands only activate shared workflows. |
+| Cursor | `AGENTS.md`, `.agents/skills/`, `.cursor/commands/*.md` | Shared skills and thin slash-command adapters. |
+| GitHub Copilot | `.github/copilot-instructions.md`, `.agents/skills/` | Keep only pointers and Copilot-specific scope outside shared skills. |
 
 Never duplicate shared rules in an adapter. Update this file or the canonical playbook once.
 
@@ -32,6 +32,7 @@ Never duplicate shared rules in an adapter. Update this file or the canonical pl
 | Unresolved review work | `docs/code-review/current.md` |
 | Commit messages | `docs/agent-playbooks/commit-message.md` |
 | Code review | `docs/agent-playbooks/review-process.md` |
+| Deep code review skill | `.agents/skills/deep-code-review/SKILL.md` |
 | Task modes | `docs/agent-playbooks/task-modes.md` |
 | Cursor slash commands | `.cursor/commands/` |
 | Copilot review scope | `.github/copilot-instructions.md` |
