@@ -1,7 +1,7 @@
-# Public FoodItem 採用 Wiki 模式編輯，不保留版本歷史
+# Edit Public FoodItems as a Wiki Without Version History
 
-任何持有 nutrition Module 的使用者皆可直接修改 Public FoodItem，系統僅記錄 `last_editor_id` 作為最低限度的稽核軌跡，不維護完整的編輯版本歷史。
+Any User with the nutrition Module may edit a Public FoodItem directly. The system records only `last_editor_id` as a minimal audit trail and does not maintain complete edit history.
 
-目前使用者規模極小，完整版本歷史屬過度設計。若公開食物資料遭到錯誤修改，可透過現有使用者的 Private Fork（`parent_id` 指向公開食物）查詢 Fork 中保存的歷史數值，再手動更正公開食物。`last_editor_id` 提供最基本的問責依據。
+The current User population is very small, so full version history would be over-engineering. If a Public FoodItem is edited incorrectly, existing Private Forks whose `parent_id` references it preserve historical values that can be inspected before manually correcting the public entry. `last_editor_id` provides basic accountability.
 
-若未來使用者規模顯著成長，需重新評估是否引入版本歷史或提案審核機制。
+Reconsider version history or a proposal-and-approval workflow if the User population grows substantially.

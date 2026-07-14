@@ -1,0 +1,356 @@
+# fatkai-api Agent Rules
+
+Single source of truth for AI coding agents working in this repository. Keep rules in English to reduce tokens. Traditional Chinese is reserved for required output and exact Chinese strings.
+
+## Critical Rules
+
+- **Domain language**: before changing code, read `CONTEXT.md` and relevant ADRs in `docs/adr/`. Use canonical terms exactly; do not invent synonyms.
+- **Response language**: always respond and write code comments in Traditional Chinese (繁體中文).
+- **Minimal edits**: change only task-relevant code. Never rewrite an entire file for a local change.
+- **Errors**: never swallow errors or return `None` to signal failure. Raise a typed `AppExceptionError`.
+- **Schema warning**: after modifying any Pydantic schema, end the response with exactly: "**⚠️ 警告：Schema 已異動，請確認前端 types 與解析邏輯！**"
+- **Code quality**: functions at most 50 lines; nested `if` at most 3 levels; every parameter and return value has a strict type hint.
+
+## Agent Tool Adapters
+
+| Tool | Entry point | Rule |
+|---|---|---|
+| Codex and other `AGENTS.md` agents | `AGENTS.md` | Read this file directly. |
+| Claude Code | `CLAUDE.md` | Imports this file; keep it as a thin adapter. |
+| Cursor | `AGENTS.md` and `.cursor/commands/*.md` | Reads this file directly; command files only register slash workflows. |
+| GitHub Copilot | `.github/copilot-instructions.md` | Keep only the pointer here and Copilot-specific review scope. |
+
+Never duplicate shared rules in an adapter. Update this file or the canonical playbook once.
+
+## Reference Index
+
+| Topic | Source |
+|---|---|
+| Domain language | `CONTEXT.md` |
+| Architecture decisions | `docs/adr/` |
+| Intentional implementation tradeoffs | `docs/decisions/known-design-decisions.md` |
+| Unresolved review work | `docs/code-review/current.md` |
+| Commit messages | `docs/agent-playbooks/commit-message.md` |
+| Code review | `docs/agent-playbooks/review-process.md` |
+| Task modes | `docs/agent-playbooks/task-modes.md` |
+| Cursor slash commands | `.cursor/commands/` |
+| Copilot review scope | `.github/copilot-instructions.md` |
+
+Documentation authority:
+
+1. Required: `CONTEXT.md`, this file, relevant ADRs, source code, and tests.
+2. Reference: known-design decisions and active review findings.
+3. Never read or edit `docs/my_note.md`; it is a personal note.
+
+ADRs explain architecture choices; known-design records implementation details that should not be re-fixed as bugs. Feature behavior is authoritative in `app/features/<name>/`, `app/use_cases/`, and `app/api/v1/docs/`. Every review finding must cite a `file:line` actually read.
+
+## Environment
+
+- Package manager: `uv`. Check `pyproject.toml` before using a third-party package.
+- Before adding a dependency, ask the user to run `uv add <pkg>` and wait for approval.
+- Run tests only through Makefile `make test*` targets. Never run `pytest`, `uv run pytest`, or manually source `.env.test`.
+- Infrastructure: PostgreSQL via asyncpg and SQLAlchemy async, Redis, Resend, Cloudflare Turnstile, and Sentry.
+- Redis is active for token blacklisting, permission epochs, rate limiting, OAuth / email verification state, and OTPs.
+
+## Architecture
+
+The project uses Feature-Oriented Architecture:
+
+```text
+HTTP Request
+  -> Endpoint
+    -> Service             # one-feature business logic
+    -> Use Case            # multi-step or cross-feature coordination
+      -> Repository        # SQL access; flush only
+        -> Model
+  <- ResponseSchema[T]
+```
+
+```text
+app/
+├── api/v1/endpoints/      # parse input, call Service / Use Case, wrap response
+├── api/v1/docs/           # OpenAPI copy
+├── api/dependencies/      # providers/ assembly and guards/ interception
+├── features/<feature>/    # models, repositories, schemas, services, optional use_cases
+├── features/file/         # Infrastructure Feature
+├── use_cases/<domain>/    # cross-feature coordination and aggregate DTOs
+├── shared/                # pure utilities only
+├── core/                  # config, exceptions, bootstrap, factory
+├── database/              # session, ORM base, Redis
+└── models/__init__.py     # imports all ORM models for Alembic
+```
+
+### Feature Boundaries
+
+| Layer | Cross-feature rule |
+|---|---|
+| Models | Foreign keys are allowed; use `TYPE_CHECKING` for type-only imports. |
+| Repositories | Avoid cross-feature references unless a JOIN is unavoidable. |
+| Services | Horizontal dependencies between business features are forbidden. |
+| Service to `file/` | Allowed; `file` is the only injectable Infrastructure Feature. |
+| Coordination | Use `features/<name>/use_cases/` within one feature and root `use_cases/` across features. |
+
+- `user` is the Shared Kernel because its entity is referenced by foreign keys.
+- `auth` may directly depend on `user`; no other feature may import User models or repositories.
+- `shared/` contains no business logic. Before moving reused logic there, decide whether it belongs in a Use Case or should remain duplicated.
+- A feature-only calculation helper may use either `feature/utils.py` or `feature/utils/`; another feature must not import it.
+
+### Schema Placement and Imports
+
+| Schema | Location |
+|---|---|
+| Single-feature CRUD DTO or query params | `features/<name>/schemas/` |
+| Cross-feature aggregate output | `use_cases/<domain>/schemas.py` |
+
+- A Use Case may import feature CRUD DTOs internally, but its aggregate result type belongs in the Use Case layer.
+- Feature `schemas/__init__.py` may contain only a module docstring. Unified `__all__` re-exports are forbidden.
+- Consumers import the concrete module: `from app.features.<name>.schemas.<file>_schema import X`.
+- `app/use_cases/__init__.py` may export Use Case classes, never schemas.
+- Schema classes inherit only `AutoSchema`. Use field-level `Annotated` aliases for single-field rounding or sanitization and `model_validator` for cross-field invariants or PATCH reshaping.
+
+Annotated alias placement:
+
+| Scope | Location |
+|---|---|
+| Two or more features | `app/shared/numeric.py` or `app/shared/types.py` |
+| Two or more schema files in one feature | private `schemas/_types.py` or `_decimal_types.py` |
+| One schema file, fewer than 3 short aliases | top of that schema module |
+
+Extract on the second consumer. `app/shared/numeric.py` owns generic Decimal helpers and `ApiDecimal`, not feature-specific precision aliases.
+
+## Transaction and Layer Rules
+
+One write API request has at most one final `commit()`:
+
+| Path | Commit owner |
+|---|---|
+| Endpoint to one public Service write | Service commits once at the end. |
+| Read or aggregate-only path | No explicit commit required. |
+| Multi-step write Use Case | Use Case commits once after all preflight and flush work. |
+| Repository | Never commits; flush only. |
+| `get_db()` finalizer | Safety net only; no-op after an explicit commit. |
+
+- A Use Case must not call multiple public Service write methods that each commit.
+- Multi-step writes perform all validation and pre-write checks before the first write.
+- Service / Use Case exceptions propagate so `get_db()` can roll back.
+
+### Models
+
+- Use SQLAlchemy 2.0 typed `Mapped` declarations.
+- Foreign keys and heavily filtered fields use `index=True`.
+- Prefer soft deletion with `deleted_at = now_utc()`.
+- Every relationship uses `lazy="raise"`; repositories load the required graph explicitly.
+- Cross-feature model type references use a `TYPE_CHECKING` guard.
+
+### Repositories
+
+- Inherit `BaseRepository[Model]`; repositories own SQL access only.
+- Build `conditions = [...]` and pass `stmt.where(*conditions)`.
+- Owner-scope every resource query; never fetch a User-owned row by id alone.
+- List APIs paginate; default 20 and maximum 100 unless a documented API contract differs.
+- Call `flush()`, never `commit()`.
+
+### Services
+
+- A Service owns business logic for one feature and injects only same-feature repositories.
+- The only cross-feature Service dependency allowed is `FileService`.
+- A public write method validates, delegates to an uncommitted path where composition is needed, commits once, and returns a DTO.
+- A private `_..._uncommitted` method contains the same business rules, flushes without committing, and returns an ORM object for Use Case composition.
+- Never duplicate business rules in a Use Case merely to bypass a Service commit.
+
+Class method order:
+
+1. `__init__`
+2. public methods
+3. private `_` methods at the bottom
+
+Classes with at most two methods may omit visual sectioning. Private static and class methods still belong at the bottom.
+
+### Use Cases
+
+- `features/<name>/use_cases/`: complex or multi-step orchestration inside one feature. A Service must not inject another business Service.
+- `app/use_cases/`: coordination across multiple features.
+- A write Use Case injects `AsyncSession`, completes preflight, calls `_..._uncommitted` Service methods, and commits exactly once.
+- A read Use Case may coordinate repositories and delegate to Services without committing.
+
+### Dependency Injection
+
+```text
+app/api/dependencies/
+├── __init__.py     # unified public re-export for endpoint imports
+├── providers/      # core, repositories, services, use cases
+└── guards/         # auth, permissions, rate limits
+```
+
+- Providers never import guards; guards may import providers.
+- Repository dependencies use the typed `get_repo(RepoClass)` factory.
+- Wire Service and Use Case constructors in their provider modules.
+- Endpoints import dependencies from `app.api.dependencies`, not provider internals.
+
+## Numeric Precision
+
+- Business writes, calculations, and aggregation use one Decimal path: `decimal_round(to_decimal(value), places)`.
+- `round_float`, `float_to_decimal`, and `float(x)` normalization are forbidden in business paths.
+- `AutoSchema` may serialize Decimal to JSON numbers; this is a transport concern.
+- Display-only percentages may convert to float at final output, but sums and accounting remain Decimal.
+
+Numeric constant placement:
+
+- One self-evident use of 0, 1, 2, or 3: inline it and document the matching database column when needed.
+- Two or more uses of one precision in a file: module-level `_FOO_PLACES`.
+- Generic cross-feature rounding: `app/shared/numeric.py`.
+- Shared by a second file in one feature: `features/<name>/constants.py`.
+
+## Date and Time
+
+Use only `app/utils/date_utils.py` entry points:
+
+| Meaning | Helper |
+|---|---|
+| Instant: timestamptz writes, JWT expiry, soft-delete time | `now_utc()` |
+| Calendar: record date, target date, today, age | `today_tpe()` |
+| Taipei month boundaries | `now_tpe()` |
+| User-selected date range | `datetime.combine(d, time.min, tzinfo=TPE_TZ)` |
+| SQL GROUP BY calendar date | `timestamptz_to_tpe_calendar_date()` |
+| API display string | `to_tpe_str()` |
+
+`datetime.now(UTC)`, `datetime.now(UTC).date()`, and `date.today()` are forbidden in business code.
+
+## Constants and Enums
+
+Decision order:
+
+1. Persisted enum: `app/shared/constants.py`.
+2. Shared by two or more features: `app/shared/constants.py`.
+3. API-only enum or Literal: owning feature or Use Case schema.
+4. Private Use Case magic number: `use_cases/<name>/constants.py`.
+
+- Never use magic strings in business logic.
+- Consider a `constants/` package only after one file exceeds 400 lines; preserve `from app.shared.constants import X` compatibility.
+
+## Endpoint and OpenAPI Rules
+
+- Endpoints parse validated Pydantic input, apply dependencies, call one Service / Use Case, and wrap `ResponseSchema[T]`.
+- Every endpoint injects `CurrentUser` by default; public means it does not inject `CurrentUser`.
+- `/admin/` routes inject `CurrentSuperUser`.
+- OpenAPI summary, description, and response dictionaries live in `app/api/v1/docs/`, not inline.
+- The docs directory mirrors endpoint domains. Domain `__init__.py` marks purpose only and does not aggregate constants.
+- Import docs directly by matching module, for example `from app.api.v1.docs.finance import accounts as finance_doc`.
+- Split a docs module after roughly 200 lines or when it covers multiple sub-routers; shared `BASE_RESPONSES` belongs in `_shared.py`.
+
+Endpoint comments use three semantic levels only:
+
+| Level | When | Format |
+|---|---|---|
+| Router | Multiple routers, mixed public routes, or special whole-file structure | 75-character three-line boundary |
+| Router | One guarded `APIRouter` | Omit; the router already states the guard |
+| Whole-file public router | Example: `note_public` | One line: `# Whole file Public; mounted at /v1/...` |
+| Group | Two or more semantic groups in one file | `# --- group name ---` |
+| Single line | Public, Turnstile, Cookie, or non-obvious behavior | One explanatory line |
+| Standard CRUD endpoint | Always | No three-line box; separate handlers with a blank line |
+
+- Do not duplicate OpenAPI summary or description in comments.
+- Do not use untitled separators, `====` boxes, route numbering, or per-CRUD boxes.
+- A handler body never repeats a public marker already shown above it.
+- Bottom-of-file private functions use the fixed boundary and retain docstrings for IDE hover.
+- Remove a top module docstring when it duplicates the Router-level comment.
+- Fixed boundary: `# ─────────────────────────────────────────────────────────────────────────────`
+
+## Security and Validation
+
+### Input
+
+- Every API input uses a Pydantic schema; never call `request.json()` directly.
+- Strings define `min_length` and `max_length`; emails use `EmailStr`.
+- Uploads enforce MIME types and `MAX_FILE_SIZE`.
+
+### Authentication and Authorization
+
+- Use `OAuth2DualBearer`: access-token Cookie first, then `Authorization: Bearer`. Never switch to `HTTPBearer` or read headers manually.
+- Module access comes from the token's `active_modules` claim and permission epoch; follow ADR-0001.
+- IDOR rule: never read or mutate a User-owned resource by id alone. Query with owner scope or verify `resource.user_id == current_user.user_id`; otherwise raise `AccessDeniedError`.
+
+### Database and Secrets
+
+- No raw SQL strings or f-string query construction.
+- Hash passwords with `security.hash_password()`.
+- Secrets come from `settings` and environment files; never hardcode them.
+- Never log passwords, JWTs, or PII. Log `user_id`.
+- Inside `except`, follow B904 and use `raise X from e` where wrapping an exception.
+
+## Performance and Concurrency
+
+- Never query in a loop. Use explicit joined-load for to-one and select-in-load for to-many relationships.
+- All list APIs paginate unless their documented contract explicitly returns a bounded static set.
+- Do not run concurrent queries through repositories sharing one `AsyncSession`; use sequential `await`.
+- `asyncio.gather()` is allowed only for independent operations that do not share a session, such as external HTTP or separate connections.
+- Offload non-critical email or statistics side effects to `BackgroundTasks`.
+
+## SQLAlchemy Async Loader Rules
+
+Every relationship uses `lazy="raise"`, so repositories decide the exact graph.
+
+General rules:
+
+- A loader is a function called at query time, such as `options(*self._read_opts())`.
+- Never pre-build module-level tuples such as `_OPTS = (noload(User.role), ...)`; this can trigger mapper configuration during import.
+- Repository loaders never change the repository rule of flush only, no commit.
+
+Placement by scope:
+
+| Scope | Placement and naming |
+|---|---|
+| Used by one repository | Private `@staticmethod _xxx_opts()` at the bottom of that repository class |
+| Shared by repositories in one feature | Feature `repositories/_loaders.py`, public module name such as `user_scalar_opts()` |
+| Similar need in another feature | Define a separate private loader in that repository |
+| Genuinely shared inside one feature | That feature's `_loaders.py`, with explicit justification |
+
+- A repository must never import another repository's loader.
+- Cross-feature repositories must not import a feature's internal loader. Define the graph required by their own query.
+- Duplication is preferable to coupling two query contracts that merely match today.
+- Loader names describe what loads, not the caller: `_full_opts`, `_profile_only_opts`, `_module_access_opts`, `_scalar_opts`.
+- `joinedload`: to-one; `selectinload`: to-many; `noload`: explicitly absent; `contains_eager`: a hand-written JOIN populates the relationship.
+
+Before changing a loader, ask whether it describes a stable shared business need or only coincidentally matches another graph.
+
+## Testing
+
+### Running Tests
+
+Use only these Makefile targets:
+
+| Purpose | Command |
+|---|---|
+| All tests | `make test` |
+| Service unit tests | `make test-services` |
+| One file or directory | `make test-only f=tests/path/to/test_file.py` |
+| Coverage | `make test-cov` |
+
+Never run raw pytest, `python -m pytest`, `uv run pytest`, manual `MODE=testing`, or manual `source .env.test`. Choose the appropriate Make target without asking which pytest command to use.
+
+### Test Tiers
+
+| Tier | Directory | Database |
+|---|---|---|
+| Unit | `tests/services/` | No; use `AsyncMock(spec=...)` |
+| Integration | `tests/integration/service/` | Real test database |
+| API E2E | `tests/integration/api/` | Real test database and TestClient |
+
+- `conftest.py` manages `create_all` and nested transactions.
+- Tests roll back after each case. Never call `session.commit()`; use `session.flush()`.
+- Create ORM model instances only through `tests/utility/factory.py`; override relevant fields and use factory defaults.
+- No shared state between tests and no bare `AsyncMock()` without `spec=`.
+- Name tests `test_<scenario>_given_<condition>_will_<expected_result>`.
+- Apply appropriate pytest markers such as `@pytest.mark.unit`.
+
+When the user requests tests through `/test`, follow `docs/agent-playbooks/task-modes.md`: propose tier and coverage first, wait for approval, then generate functions of at most 50 lines and verify through Make.
+
+## Task Playbooks
+
+Load playbooks only when relevant:
+
+- Named task modes: `docs/agent-playbooks/task-modes.md`
+- Commit-message requests: `docs/agent-playbooks/commit-message.md`
+- Code reviews and audits: `docs/agent-playbooks/review-process.md`
+
+Cursor slash-command files in `.cursor/commands/` are adapters only. Natural-language requests in other agents apply the same playbook behavior.

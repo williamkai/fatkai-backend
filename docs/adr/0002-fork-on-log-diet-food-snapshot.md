@@ -1,13 +1,13 @@
-# DietLog 永遠關聯 Private FoodItem（Fork-on-Log 模式）
+# DietLog Always References a Private FoodItem (Fork-on-Log)
 
-DietLog 建立時，若使用者指定的是 Public FoodItem，系統自動為該使用者建立一份 Private FoodItem（Fork），`parent_id` 指向來源公開食物，`is_public = false`。DietLog 最終關聯的永遠是這份 Fork，而非公開食物本身。Fork 對同一使用者是冪等的——若已存在則直接重用。
+When a DietLog is created from a Public FoodItem, the system automatically creates a Private FoodItem (Fork) for that User. Its `parent_id` references the public source and `is_public = false`. The DietLog ultimately references this Fork, never the Public FoodItem itself. A Fork is idempotent per User: an existing Fork is reused.
 
-這樣設計是因為 Public FoodItem 由社群共同維護，資料會隨時間修改（品牌成份調整、輸入錯誤修正）。若 DietLog 直接關聯公開食物，歷史紀錄的熱量計算會隨社群編輯而悄悄改變，破壞歷史紀錄的不變性。Private Fork 讓每位使用者擁有一份獨立副本，不受公開食物後續修改影響。
+Public FoodItems are maintained by the community and can change over time when ingredients change or input errors are corrected. If a DietLog referenced a Public FoodItem directly, historical calorie calculations would silently change after a community edit. A Private Fork gives each User an independent copy that later public edits cannot affect.
 
-DietLog 另外儲存 Snapshot 欄位（食物名稱、品牌、單位），確保即使 Fork 被使用者刪除，歷史計算資料仍完整，並讓批次熱量統計可免除 JOIN。
+DietLog also stores Snapshot fields such as the food name, brand, and unit. The Snapshot preserves historical calculation data even if the User deletes the Fork, and it allows batch calorie aggregation without a JOIN.
 
 ## Considered Options
 
-- **DietLog 直接關聯 Public FoodItem**：實作最簡單，但歷史記錄會因社群編輯而改變，破壞不變性。
-- **Fork-on-Log（採用）**：DietLog 永遠指向 Private Fork，公開食物修改不影響個人歷史，代價是每位用戶對每筆公開食物產生一份副本。
-- **DietLog 完全複製食物資料（無 FK）**：最強的不變性，但喪失「使用者可調整自己的 Fork」的彈性。
+- **Reference a Public FoodItem directly**: simplest implementation, but community edits would change historical records and violate immutability.
+- **Fork-on-Log (chosen)**: a DietLog always references a Private Fork, preserving personal history at the cost of one copy per User and Public FoodItem.
+- **Copy all food data into DietLog without a foreign key**: strongest immutability, but removes the flexibility for a User to adjust a personal Fork.

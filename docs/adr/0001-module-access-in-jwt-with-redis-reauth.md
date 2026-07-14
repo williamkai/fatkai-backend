@@ -1,19 +1,20 @@
-# Module 存取狀態放入 JWT，搭配 Redis permission epoch 實現即時撤銷
+# Store Module Access in JWT and Use a Redis Permission Epoch for Immediate Revocation
 
-使用者的已啟用 Module 清單（`active_modules`）與角色嵌入 JWT access token 的 payload，每次請求由 `require_module` guard 直接從 token 讀取，不查 DB。當管理員變更使用者的 Module、Role 或 `is_active` 後，`users.permission_epoch` 遞增並寫入 Redis `permission_epoch:{user_id}`；`get_current_user()` 比對 JWT 的 `perm_epoch` 與當前版本，不符則拒絕。舊 access token 不因 refresh 而恢復有效。
+The User's enabled Module list (`active_modules`) and Role are embedded in the JWT access-token payload. On each request, the `require_module` guard reads them directly from the token without querying the database. When an administrator changes a User's Module, Role, or `is_active` state, `users.permission_epoch` increments and Redis key `permission_epoch:{user_id}` is updated. `get_current_user()` compares the JWT `perm_epoch` with the current version and rejects a mismatch. Refreshing does not make an old access token valid again.
 
-**兩層撤銷機制（不可互換）**：
-- **JTI 黑名單**（`token_blacklist:{jti}`）：logout 或 refresh 輪轉後作廢單一張 token；不變更 `permission_epoch`。
-- **permission epoch**：管理員變更權限後作廢該使用者所有舊 `perm_epoch` token。
+**The two revocation mechanisms have distinct responsibilities**:
 
-驗證時採 Cache-Aside：Redis hit 只讀快取；miss 時以 `user_id` PK scalar 查 DB 並 `SETEX` 回填（TTL 2 小時）。權限變更 bump 後以 `SET` 覆寫 Redis（無 TTL）。
+- **JTI blacklist** (`token_blacklist:{jti}`): invalidates one token after logout or refresh rotation without changing `permission_epoch`.
+- **Permission epoch**: invalidates every token for that User carrying an old `perm_epoch` after an administrator changes permissions.
 
-選擇此方案而非「每次 request 查 DB」的原因：每個 API 端點都需要驗證模組存取，若查 DB 則所有 feature 的 endpoint 都必須引入 user 表查詢，形成跨 feature 的水平耦合，且增加每次請求的 DB 負擔。Redis epoch 快取的讀取成本遠低於 DB JOIN，且仍保證即時撤銷效果。
+Validation uses cache-aside. A Redis hit reads only the cache. On a miss, the system performs a scalar primary-key lookup by `user_id` and fills the cache with `SETEX` using a two-hour TTL. A permission bump overwrites Redis with `SET` and no TTL.
+
+This design avoids querying the database on every request. Every API endpoint needs Module access validation, so a database lookup would force every feature endpoint to depend on the User table and add database load to every request. A Redis epoch lookup costs much less than a database JOIN while still providing immediate revocation.
 
 ## Considered Options
 
-- **每次請求查 DB**：最簡單，但每個 endpoint 都要 join user 表，效能差且產生跨 feature 耦合。
-- **JWT + Redis permission epoch（採用）**：無 DB 查詢的模組驗證（多數請求 Redis hit），即時撤銷由 epoch 比對保障。
-- **Redis cache user permissions**：每次查 Redis 而非 DB，但仍需維護快取一致性，複雜度相當，不如直接放 JWT 省事。
-- **permission_reauth boolean flag（已廢棄）**：refresh 會清除 flag，導致舊 access token 恢復有效（H-02）。
-- **僅用 epoch、移除 JTI 黑名單（不採用）**：logout 無法立即作廢單張 access token，除非 bump epoch 踢掉全裝置。
+- **Query the database on every request**: simplest, but every endpoint must join the User table, which adds cross-feature coupling and poor performance.
+- **JWT plus Redis permission epoch (chosen)**: validates Modules without a database query on most requests and guarantees immediate revocation through epoch comparison.
+- **Cache User permissions in Redis**: avoids the database but still requires cache-consistency management and is no simpler than storing the values in the JWT.
+- **`permission_reauth` boolean flag (retired)**: refresh cleared the flag and incorrectly made an old access token valid again (H-02).
+- **Use only an epoch and remove the JTI blacklist (rejected)**: logout could not immediately invalidate one access token without bumping the epoch and signing out every device.

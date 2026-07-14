@@ -1,21 +1,21 @@
-# Finance 帳戶父子階層（父帳自留餘額 + 子帳戶）
+# Finance Account Hierarchy with Parent-Owned Balances and Child Accounts
 
-使用者可將一個邏輯銀行戶拆成「父帳戶（未分配池 + 總覽）」與多個「子帳戶」。父帳 `current_balance` 為**自有餘額**（獨立交易維護），**不是**子帳 rollup 快取。本戶總額 `family_balance = current_balance + Σ children.current_balance`。
+A User can divide one logical bank account into a parent Account, which provides an unallocated pool and summary, and multiple child Accounts. The parent's `current_balance` is its **own balance**, maintained by independent Transactions; it is not a cached rollup of child balances. The family's total is `family_balance = current_balance + sum(children.current_balance)`.
 
-## 核心規則
+## Core Rules
 
-- v1 僅**一層**：`finance_accounts.parent_id` 自關聯；子帳不可再有子帳。
-- **父帳與子帳皆可記帳**；父帳代表未分配資金池。
-- 建立子帳：`initial_balance` 須為 0；從父撥款請另建 `POST /transactions` transfer（戶內搬家，總額不變）。
-- **淨資產**：頂層帳戶用 `family_balance`；跳過子帳列（避免 double count）。
-- v1 不支援信用卡／貸款父子帳；既有平鋪帳戶 opt-in、不強制遷移。
-- **已有交易的帳戶可原地分割**（不封存、不新建父帳）。
+- v1 supports **one level only** through the self-referencing `finance_accounts.parent_id`; a child cannot have children.
+- **Both parent and child Accounts can receive Transactions**. The parent represents unallocated funds.
+- A new child must have `initial_balance = 0`. Allocate funds from the parent through a separate `POST /transactions` Transfer, which moves funds internally without changing the family total.
+- **Net worth** uses `family_balance` for top-level Accounts and skips child rows to avoid double counting.
+- v1 does not support parent/child credit-card or loan Accounts. Existing flat Accounts opt in and require no forced migration.
+- An Account with existing Transactions may be partitioned in place without closing it or creating a new parent.
 
 ## Considered Options
 
-以下為決策討論時的**備選方案紀錄**；「信封池／虛擬分割」**從未實作**，系統中不存在此功能。
+These options record the decision discussion. The envelope pool or virtual partition model **was never implemented** and does not exist in the system.
 
-- **父帳自留餘額 + 子帳（採用）**：重用 Transaction / Transfer；分割為戶內搬家。
-- **容器父帳 rollup（廢棄）**：父餘額覆寫為子加總，與父帳獨立記帳衝突。
-- **信封池（單一餘額 + 虛擬分割）**：需新表與新交易語意。
-- **僅 UI 分組**：無 DB 約束，無法保證 A = a1 + a2。
+- **Parent-owned balance plus child Accounts (chosen)**: reuses Transaction and Transfer semantics; partitioning is an internal Transfer.
+- **Container parent with rollup balance (rejected)**: overwrites the parent balance with the child sum and conflicts with independent Transactions on the parent.
+- **Envelope pool with one balance and virtual partitions**: requires new tables and new Transaction semantics.
+- **UI grouping only**: has no database constraint and cannot guarantee that A equals a1 plus a2.

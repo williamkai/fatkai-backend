@@ -1,143 +1,141 @@
 # Fatkai
 
-一個個人健康追蹤後端服務，讓使用者記錄飲食、體態、健身訓練與筆記。功能以模組為單位，需申請審核才能使用，避免共享資料（如食物資料庫）遭到濫用。
+A personal health tracking backend that lets users record nutrition, body metrics, workouts, and notes. Capabilities are enabled by Module and require an application and approval, which helps prevent abuse of shared data such as the food database.
 
-## Language
+## Domain Language
 
-### 身份與存取
+### Identity and Access
 
-> **`auth` vs `user` feature 邊界**：`auth` 負責身份建立與驗證流程（登入、登出、Token、註冊、OAuth、Email 驗證），`user` 負責已存在 User 的自我管理與管理員操作。`auth` 是唯一合法直接引用 `user` models 和 repositories 的 feature；其他 feature 只持有 `user_id: int` 作為 FK，不直接 import user 模型。
+> **`auth` vs. `user` feature boundary**: `auth` owns identity creation and verification flows (login, logout, tokens, registration, OAuth, and email verification). `user` owns self-management and administrator operations for an existing User. `auth` is the only feature allowed to reference `user` models and repositories directly; every other feature stores only `user_id: int` as a foreign key and does not import User models.
 
+**User**:
+A person who uses Fatkai and the account principal managed by the system. Each User has one Role and a set of enabled Modules.
+_Avoid_: Member, Account
 
+**Role**:
+A coarse-grained system identity. The only Roles are `admin` and `user`. An `admin` bypasses every Module check and can access all capabilities.
+_Avoid_: Permission group
 
-**User（使用者）**：
-使用 Fatkai 的人，同時也是被系統管理的帳號主體。每個 User 擁有一個 Role 和一組已啟用的 Module。
-_Avoid_: Member（成員）、Account（帳號）
+**Module**:
+A capability area that must be approved by an administrator before it is enabled, such as nutrition, fitness, health, or note. A regular User must apply for a Module and receive approval before using it. An `admin` is not restricted by Modules. The Module list is stored in the JWT `active_modules` claim and validated on every request.
+_Avoid_: Feature, Subscription, Plan
 
-**Role（角色）**：
-粗粒度的系統身份，只有 `admin`（管理員）和 `user`（一般使用者）兩種。`admin` 繞過所有 Module 檢查，直接擁有全部功能存取權。
-_Avoid_: Permission group（權限群組）
+**Permission Reauth**:
+When an administrator changes a User's Module, Role, or account status, `permission_epoch` increments. The User's access tokens carrying an older `perm_epoch` are rejected on their next request; the User must refresh or log in again to obtain a new token. Refreshing does not make an old access token valid again.
 
-**Module（模組）**：
-需要管理員審核才能啟用的功能區塊（例如 nutrition、fitness、health、note）。一般使用者需申請後由管理員批准，才能使用該 Module 的功能。`admin` 不受 Module 限制。Module 清單存在 JWT 的 `active_modules` claim 中，每次請求都即時驗證。
-_Avoid_: Feature（功能）、Subscription（訂閱）、Plan（方案）
-
-**Permission Reauth（換證通知）**：
-當管理員變更某 User 的 Module、Role 或帳號狀態後，`permission_epoch` 遞增。該 User 持有舊 `perm_epoch` 的 access token 下一個請求即被拒絕，必須 refresh 或重新登入取得新 token。refresh 不會讓舊 access token 恢復有效。
-
-**Token 撤銷（與 Permission Reauth 分工）**：
-- **JTI 黑名單**（`token_blacklist:{jti}`）：logout 或 refresh 輪轉後作廢「單一張」token；`permission_epoch` 不變。
-- **permission epoch**（`permission_epoch:{user_id}`）：權限版本變更後作廢「該使用者所有舊 perm_epoch」token。
+**Token revocation responsibilities**:
+- **JTI blacklist** (`token_blacklist:{jti}`): invalidates one token after logout or refresh rotation; `permission_epoch` does not change.
+- **Permission epoch** (`permission_epoch:{user_id}`): invalidates every token for that User carrying an older `perm_epoch` after a permission change.
 
 ---
 
-### 飲食（Nutrition）
+### Nutrition
 
-**FoodItem（食物）**：
-食物資料庫中的一筆食物資料，分為 Public FoodItem 和 Private FoodItem 兩種。
-_Avoid_: Food（食物）、FoodRecord（食物紀錄）
+**FoodItem**:
+One food entry in the food database. A FoodItem is either Public or Private.
+_Avoid_: Food, FoodRecord
 
-**Public FoodItem（公開食物）**：
-社群共同維護的食物資料，所有持有 nutrition Module 的使用者皆可新增或修改，以確保資料長期正確。
-_Avoid_: Shared food（共用食物）、Global food（全域食物）
+**Public FoodItem**:
+A community-maintained FoodItem. Any User with the nutrition Module can create or edit it so the data can remain accurate over time.
+_Avoid_: Shared food, Global food
 
-**Private FoodItem / Fork（私人食物 / 分支）**：
-從 Public FoodItem 自動衍生的個人副本。當 User 建立 DietLog 時，若參照的是 Public FoodItem，系統自動 fork 一份私人副本供該 DietLog 關聯。之後公開食物的修改不會影響此 Fork。
-_Avoid_: Copy（複製）、Clone（複製）
+**Private FoodItem / Fork**:
+A personal copy automatically derived from a Public FoodItem. When a User creates a DietLog that references a Public FoodItem, the system automatically creates a Private FoodItem Fork for that DietLog. Later edits to the Public FoodItem do not affect the Fork.
+_Avoid_: Copy, Clone
 
-**DietLog（飲食紀錄）**：
-使用者某一餐或某一時段的飲食記錄，永遠關聯至一筆 Private FoodItem（Fork），並帶有 Snapshot 欄位。
-_Avoid_: MealLog（餐點紀錄）、FoodRecord（食物紀錄）
+**DietLog**:
+A record of what a User consumed during a meal or time period. It always references a Private FoodItem (Fork) and stores Snapshot fields.
+_Avoid_: MealLog, FoodRecord
 
-**Snapshot（快照）**：
-DietLog 建立時，從所關聯 Fork 複製的食物名稱、品牌、單位等欄位。即使 Fork 日後被刪除，快照仍保留完整的歷史計算資料，並可加速批次熱量統計，免去 JOIN。
-_Avoid_: Denormalized fields（非正規化欄位）
+**Snapshot**:
+Food name, brand, unit, and related fields copied from the associated Fork when a DietLog is created. The Snapshot preserves complete historical calculation data even if the Fork is later deleted, and it allows batch calorie aggregation without a JOIN.
+_Avoid_: Denormalized fields
 
-**SearchScope（查詢範圍）**：
-查詢 FoodItem 時的模式：`ALL`（全部公開食物）、`MINE`（僅限我的私人食物）、`SMART`（優先顯示我的 Fork，再補公開食物；已有 Fork 的公開食物不重複顯示）。
-
----
-
-### 體態與運動
-
-**Body Metric（身體數據）**：
-靜態健康量測值，例如體重、BMI、TDEE、體脂率。歸屬於 `health` Module。
-_Avoid_: Health record（健康記錄）、Measurement（量測值）
-
-**Workout Log（訓練日誌）**：
-使用者某次運動訓練的動態記錄。歸屬於 `fitness` Module。
-_Avoid_: Exercise log（運動紀錄）、Training record（訓練紀錄）
+**SearchScope**:
+The FoodItem search mode: `ALL` (all Public FoodItems), `MINE` (only the User's Private FoodItems), or `SMART` (prefer the User's Forks, then add Public FoodItems without duplicating sources that already have a Fork).
 
 ---
 
-### 筆記（Note）
+### Body Metrics and Fitness
 
-**Note（筆記）**：
-使用者撰寫的個人文章或紀錄，可內嵌圖片，具有三種可見性：`private`（僅自己）、`profile`（在個人公開主頁上可見，待實作）、`public`（任何人皆可訪問）。
-_Avoid_: Post（文章）、Article（文章）、Journal（日誌）
+**Body Metric**:
+A static health measurement such as weight, BMI, TDEE, or body-fat percentage. It belongs to the `health` Module.
+_Avoid_: Health record, Measurement
 
----
-
-### 財務（Finance）
-
-**Account（帳戶）**：
-使用者的真實資金帳戶，例如現金、銀行帳戶、信用卡、電子錢包、貸款、投資帳戶。每位使用者可擁有多個 Account。帳戶依性質分為 Asset（資產）或 Liability（負債）。
-
-- **資產帳戶**（cash / bank / ewallet / savings / investment）：`current_balance` = 擁有多少錢；收入與轉入增加、支出與轉出減少。
-- **負債帳戶**（credit_card / loan）：`current_balance` = **欠款金額（正數）**；建立時 `initial_balance` = 期初欠款；刷卡消費（expense）增加欠款；自銀行轉帳繳卡（transfer 至信用卡）減少欠款。
-- **信用額度**（`credit_card_settings.credit_limit`）：僅供 UI 參考；可用額度 = `credit_limit − current_balance`（後端不強制驗證）。
-- **封存**：單一入口 `POST /accounts/{id}/close`（`DELETE` 同流程）。有未封存子帳才拒絕；子帳餘額自動轉回母帳。頂層／平鋪資產：可選 `transfer_to_account_id` 將餘額轉出後封存，或不轉直接封存。頂層／平鋪負債：`transfer_to_account_id` **僅能**指向其他負債帳戶（合併欠款；transfer 方向為目標負債 → 待封存負債），**不可**指向資產；繳清欠款須先建立 transfer（付款帳戶 → 此帳戶）。設 `deleted_at` 後自列表隱藏，歷史 Transaction 保留；可建立同名新帳戶（新 id）。
-- **父子帳戶（v1）**：`parent_id` 指向父帳戶；僅**一層**子帳。父帳為**容器**（總覽）；`current_balance` = 父帳**自有餘額**（未分配池，由獨立交易維護）；`family_balance` = 自有餘額 + 直接子帳加總。父帳與子帳**皆可記帳／轉帳**。**目標綁定僅能選葉子帳戶**（無子帳的平鋪帳或子帳本身；有子帳的父帳容器不可綁）。
-- **葉子帳戶（Leaf Account）**：沒有子帳的帳戶列（`is_leaf=true`）。淨資產以頂層帳 `family_balance` 加總，子帳列跳過，避免父＋子 double count。
-
-_Avoid_: Wallet（錢包）、Fund（資金）
-
-**Transaction（交易）**：
-一筆資金異動記錄，類型為 Income（收入）、Expense（支出）、Transfer（轉帳）或 Adjustment（餘額調整）。Transaction 關聯至一個 Account，並可帶有 Category 標籤。Transfer 以**單筆 Transaction** 記錄，`account_id` 為來源帳戶、`transfer_account_id` 為目的帳戶；計算帳戶餘額時需同時計入「此帳戶為目的帳戶」的 Transfer 金額。
-_Avoid_: Record（記錄）、Entry（分錄）
-
-**Category（分類）**：
-使用者自訂的收支分類，支援層級結構（父分類 / 子分類）。Budget 以 Category 為單位設定，計算時子分類的 Transaction 自動匯總至父分類。
-_Avoid_: Tag（標籤）、Type（類型）
-
-**Budget（預算）**：
-針對特定 Category 設定的週期性支出上限，週期為 Monthly（每月）或 Yearly（每年），可設定起算日。系統依 Transaction 累加金額與預算對比，提供超支警示。
-_Avoid_: Limit（限制）、Quota（配額）
-
-**Goal（財務目標）**：
-使用者設定的儲蓄或達成目標，具有目標金額與期限，狀態為 Active（進行中）、Completed（已完成）或 Archived（已封存）。目標**必須**綁定一個**葉子帳戶**（`linked_account_id` 必填）；進度直接採用綁定帳戶的 `current_balance`，`current_amount` 為快取值。典型用法：平鋪帳直接綁定，或先分割子帳再綁定專屬儲蓄桶。達標後可三種路徑：繼續累積（維持 completed）、調高目標金額（餘額不足時可回 active）、或手動結束封存（archived）。
-_實作備註_：Transaction `goal_id` 與 `PATCH /finance/goals/{id}/progress` 已廢止（2026-07-08）；詳見 `docs/decisions/known-design-decisions.md` §19。
+**Workout Log**:
+A dynamic record of one User workout. It belongs to the `fitness` Module.
+_Avoid_: Exercise log, Training record
 
 ---
 
-## 已標記模糊
+### Note
 
-~~**GoalType vs Goal（⚠️ 命名衝突，待解決）**~~ **✅ 已解決（2026-05-28）**：  
-`shared/constants.py` 的 `GoalType` 已改名為 `BodyGoalType`（`cut / maintain / bulk`），代表體態/飲食目標；Finance feature 的儲蓄目標保持 `FinanceGoal`。改名已同步至所有 model、schema、use_case 及測試，前端型別需同步調整。
-
----
-
-## 架構邊界備忘
-
-- `app/shared/` 只放純工具（BaseRepository、AutoSchema、常數、security、型別）——**沒有業務邏輯**。若某段邏輯「很多地方都用到」，先問「這是 use_case 還是該複製」，不要自動放進 shared/。
-- Feature 內的純計算 helper 可放在 `feature/utils.py`（單一檔案）或 `feature/utils/` 子模組（多語意拆檔）；同 feature 內擇一組織即可。**硬約束**：不得被其他 feature 引用。跨 feature 協調走 `use_cases/`（use case 讀取某 feature 的 helper 合法）；真跨域共用再評估 `app/shared/`（先問「該複製還是 use case」，不要自動丟 shared）。
-- `app/features/<name>/use_cases/` = 單一 feature 內部的複雜多步驟邏輯
-- `app/use_cases/` = 需要跨多個 feature 的協調邏輯
-- `auth` 是唯一合法直接引用 `user` feature models/repos 的 feature；其他 feature 只用 `user_id: int` FK。
-- `file` 是唯一的 Infrastructure Feature，任何 service 可注入 `FileService`。
+**Note**:
+A personal article or record written by a User. It can embed images and has three visibility levels: `private` (owner only), `profile` (visible on the future public profile), and `public` (accessible to anyone).
+_Avoid_: Post, Article, Journal
 
 ---
 
-## 範例對話
+### Finance
 
-> **開發者**：「我要讓使用者能查公開食物。」  
-> **領域專家**：「他有 nutrition Module 嗎？沒有的話查詢會被 Module guard 擋下。」
+**Account**:
+A User's real source of funds or debt, such as cash, a bank account, credit card, e-wallet, loan, or investment account. A User may own multiple Accounts. Each Account is an Asset or a Liability.
+
+- **Asset Account** (`cash`, `bank`, `ewallet`, `savings`, `investment`): `current_balance` is the amount owned; income and inbound transfers increase it, while expenses and outbound transfers decrease it.
+- **Liability Account** (`credit_card`, `loan`): `current_balance` is the amount owed, represented as a positive number. On creation, `initial_balance` is the opening debt. Credit-card expenses increase debt, while a transfer from a bank Account to the credit-card Account reduces debt.
+- **Credit limit** (`credit_card_settings.credit_limit`): display metadata for the UI only. Available credit is `credit_limit - current_balance`; the backend does not enforce the limit.
+- **Closing**: use the single entry point `POST /accounts/{id}/close` (`DELETE` follows the same flow). An Account with active children cannot be closed; a child Account's balance is automatically transferred back to its parent. A top-level or flat Asset may optionally transfer its balance to `transfer_to_account_id` before closing, or close without transferring. For a top-level or flat Liability, `transfer_to_account_id` may reference only another Liability Account to consolidate debt; the transfer direction is target Liability to closing Liability. It must not reference an Asset. Pay off debt first with a transfer from the payment Account to the Liability Account. After `deleted_at` is set, the Account is hidden from lists while historical Transactions remain; another Account may use the same name because it receives a new id.
+- **Parent and child Accounts (v1)**: `parent_id` references the parent, with only one child level supported. The parent is both a container and an unallocated balance pool. Its `current_balance` is its own balance maintained by independent Transactions, while `family_balance` is its own balance plus the sum of direct child balances. Both parent and child Accounts can receive Transactions and Transfers. A target may bind only to a Leaf Account: a flat Account without children or a child Account. A parent container with children cannot be bound.
+- **Leaf Account**: an Account row with no children (`is_leaf=true`). Net worth sums `family_balance` for top-level Accounts and skips child rows to avoid double counting.
+
+_Avoid_: Wallet, Fund
+
+**Transaction**:
+One change in funds. Its type is Income, Expense, Transfer, or Adjustment. A Transaction belongs to an Account and may carry a Category. A Transfer is represented by one Transaction: `account_id` is the source and `transfer_account_id` is the destination. Balance calculations must also include Transfers where the Account is the destination.
+_Avoid_: Record, Entry
+
+**Category**:
+A User-defined income or expense classification that supports a parent/child hierarchy. A Budget targets a Category; Transactions in child Categories roll up automatically when calculating the parent Category.
+_Avoid_: Tag, Type
+
+**Budget**:
+A recurring spending limit for a specific Category. Its period is Monthly or Yearly and may have a configured start day. The system compares accumulated Transaction amounts with the Budget and reports overspending.
+_Avoid_: Limit, Quota
+
+**Goal**:
+A savings or achievement target defined by a User, with a target amount, deadline, and status of Active, Completed, or Archived. A Goal **must** bind to one Leaf Account through the required `linked_account_id`. Progress comes directly from the Account's `current_balance`; `current_amount` is a cached value. Typical use: bind a flat Account directly, or partition a child Account and bind a dedicated savings bucket. After reaching the target, the User may keep accumulating while the Goal remains completed, increase the target amount (which can return it to active), or end tracking by archiving it.
+_Implementation note_: Transaction `goal_id` and `PATCH /finance/goals/{id}/progress` were retired on 2026-07-08. See section 19 of `docs/decisions/known-design-decisions.md`.
+
+---
+
+## Resolved Ambiguities
+
+~~**GoalType vs. Goal (naming conflict)**~~ **Resolved on 2026-05-28**:
+`GoalType` in `shared/constants.py` was renamed to `BodyGoalType` (`cut`, `maintain`, `bulk`) to represent body-composition and nutrition goals. The savings target in the Finance feature remains `FinanceGoal`. The rename was applied to every model, schema, use case, and test; frontend types must stay synchronized.
+
+---
+
+## Architecture Boundary Notes
+
+- `app/shared/` contains only pure utilities such as `BaseRepository`, `AutoSchema`, constants, security helpers, and types. It contains no business logic. When logic is used in many places, first decide whether it belongs in a use case or should remain duplicated; do not move it to `shared/` automatically.
+- A pure calculation helper within one feature may live in `feature/utils.py` for a single file or `feature/utils/` for multiple semantic modules. Choose one organization within that feature. Hard constraint: another feature must not import it. Cross-feature coordination belongs in `use_cases/`; a use case may legally read a feature helper. Only genuinely cross-domain utilities should be considered for `app/shared/`, after deciding whether duplication or a use case is more appropriate.
+- `app/features/<name>/use_cases/` contains complex multi-step logic within one feature.
+- `app/use_cases/` coordinates multiple features.
+- `auth` is the only feature allowed to reference `user` feature models and repositories directly. Every other feature uses only a `user_id: int` foreign key.
+- `file` is the only Infrastructure Feature, and any service may inject `FileService`.
+
+---
+
+## Example Conversations
+
+> **Developer**: "I want Users to search Public FoodItems."
+> **Domain expert**: "Does the User have the nutrition Module? Without it, the Module guard blocks the request."
 >
-> **開發者**：「用戶建飲食紀錄時，food_item_id 要指向哪一筆？」  
-> **領域專家**：「永遠指向 Private FoodItem（Fork）。如果使用者還沒有這筆公開食物的 Fork，先自動建一個。」
+> **Developer**: "Which food_item_id should a new DietLog reference?"
+> **Domain expert**: "Always a Private FoodItem (Fork). If the User does not have a Fork for that Public FoodItem yet, create one first."
 >
-> **開發者**：「Admin 需要申請 Module 才能用 nutrition 嗎？」  
-> **領域專家**：「不用，Role 是 admin 的話直接跳過所有 Module 檢查。」
+> **Developer**: "Does an Admin need to apply for the nutrition Module?"
+> **Domain expert**: "No. A User with the admin Role bypasses every Module check."
 >
-> **開發者**：「我撤銷了某個 User 的 fitness Module，他馬上就不能用了嗎？」  
-> **領域專家**：「是的，下一個請求就會因 permission epoch 過期被拒絕，他必須 refresh 或重新登入；即使 refresh 成功，舊 access token 仍無法使用。」
+> **Developer**: "I revoked a User's fitness Module. Does access stop immediately?"
+> **Domain expert**: "Yes. The next request rejects the stale permission epoch. The User must refresh or log in again, and the old access token remains invalid even after a successful refresh."
