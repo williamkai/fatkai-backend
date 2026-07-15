@@ -1,120 +1,205 @@
 from __future__ import annotations
 
-import asyncio
+from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from httpx import AsyncClient, Response
 
-from app.api.dependencies import ResendEmailSender
-from app.core.config import settings
-from app.core.factory import create_app
 from app.shared.constants import ModuleCode
+from tests.support.api_client import async_login, auth_headers
+from tests.utility.factory import ApiUserFactory
 
-from .helpers import auth_headers, create_schema, drop_schema, login, seed_user_with_module
+_BASE = "/v1/food-items"
+_FOOD_NAME = "交易式雞胸肉"
+_INITIAL_DESCRIPTION = "低脂高蛋白"
+_UPDATED_DESCRIPTION = "舒肥低脂高蛋白"
+_LIST_PARAMS = {"scope": "mine", "keyword": _FOOD_NAME, "sort_by": "created_at", "order": "asc"}
 
-_BASE = f"{settings.API_V1_STR}/food-items"
-_MODULE = ModuleCode.FOOD_LIB
-
-
-def test_food_item_requires_module_403() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
-
-    try:
-        asyncio.run(create_schema())
-        asyncio.run(
-            seed_user_with_module(
-                username="food_no_module",
-                email="food_no_module@example.com",
-                password="password123",
-                module_code=_MODULE,
-                grant_module=False,
-            )
-        )
-
-        app = create_app()
-        app.dependency_overrides[ResendEmailSender] = lambda: None
-
-        with TestClient(app) as client:
-            token = login(client, username="food_no_module", password="password123")
-            hdrs = auth_headers(token)
-            resp = client.get(_BASE + "/", headers=hdrs)
-            assert resp.status_code == 403
-    finally:
-        asyncio.run(drop_schema())
+pytestmark = [
+    pytest.mark.transactional,
+    pytest.mark.integration,
+    pytest.mark.api,
+    pytest.mark.db,
+    pytest.mark.redis,
+    pytest.mark.asyncio(loop_scope="session"),
+]
 
 
-def test_food_item_crud_happy_path() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
+async def test_search_food_items_given_user_without_food_library_module_will_return_access_denied(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    token = await async_login(async_client, credentials)
 
-    try:
-        asyncio.run(create_schema())
-        asyncio.run(
-            seed_user_with_module(
-                username="food_user",
-                email="food_user@example.com",
-                password="password123",
-                module_code=_MODULE,
-                grant_module=True,
-            )
-        )
+    response = await async_client.get(_BASE + "/", headers=auth_headers(token))
 
-        app = create_app()
-        app.dependency_overrides[ResendEmailSender] = lambda: None
+    assert response.status_code == 403
+    assert response.json() == {
+        "result": False,
+        "code": "AUTH_ACCESS_DENIED",
+        "message": "您沒有 FOOD_LIB 模組的權限",
+        "data": None,
+    }
 
-        with TestClient(app) as client:
-            token = login(client, username="food_user", password="password123")
-            hdrs = auth_headers(token)
 
-            # Create
-            resp = client.post(
-                _BASE + "/",
-                headers=hdrs,
-                json={
-                    "name": "雞胸肉",
-                    "calories": 165.0,
-                    "protein": 31.0,
-                    "fat": 3.6,
-                    "carbohydrates": 0.0,
-                    "brand": "新鮮",
-                    "serving_amount": 100.0,
-                    "serving_unit": "g",
-                },
-            )
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            food_id = body["data"]["id"]
-            assert body["data"]["name"] == "雞胸肉"
-            assert body["data"]["calories"] == 165.0
+async def test_food_item_lifecycle_given_user_with_food_library_module_will_persist_crud_changes(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    token = await async_login(async_client, credentials)
+    headers = auth_headers(token)
 
-            # List
-            resp = client.get(_BASE + "/", headers=hdrs)
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert len(body["data"]["items"]) >= 1
+    await _assert_food_item_list_is_empty(async_client, headers)
+    created = await _create_food_item(async_client, headers, creator_id=credentials.user_id)
+    food_id = created["id"]
+    await _assert_food_item_is_listed(async_client, headers, food_id, credentials.user_id)
+    await _assert_food_item_detail(async_client, headers, food_id, credentials.user_id, 165.0, _INITIAL_DESCRIPTION)
+    await _update_food_item(async_client, headers, food_id, credentials.user_id)
+    await _assert_food_item_detail(async_client, headers, food_id, credentials.user_id, 160.0, _UPDATED_DESCRIPTION)
+    await _delete_food_item(async_client, headers, food_id)
+    await _assert_food_item_is_missing(async_client, headers, food_id)
+    await _assert_food_item_list_is_empty(async_client, headers)
 
-            # Get by ID
-            resp = client.get(f"{_BASE}/{food_id}", headers=hdrs)
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert body["data"]["id"] == food_id
 
-            # Update
-            resp = client.patch(f"{_BASE}/{food_id}", headers=hdrs, json={"calories": 160.0})
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert body["data"]["calories"] == 160.0
+async def _assert_food_item_list_is_empty(client: AsyncClient, headers: dict[str, str]) -> None:
+    response = await client.get(_BASE + "/", headers=headers, params=_LIST_PARAMS)
+    assert _success_data(response) == {
+        "items": [],
+        "total": 0,
+        "page": 1,
+        "per_page": 20,
+        "total_pages": 0,
+    }
 
-            # Delete
-            resp = client.delete(f"{_BASE}/{food_id}", headers=hdrs)
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert body["data"] is True
-    finally:
-        asyncio.run(drop_schema())
+
+async def _create_food_item(
+    client: AsyncClient,
+    headers: dict[str, str],
+    *,
+    creator_id: int,
+) -> dict[str, Any]:
+    response = await client.post(
+        _BASE + "/",
+        headers=headers,
+        json={
+            "name": _FOOD_NAME,
+            "brand": "新鮮",
+            "description": _INITIAL_DESCRIPTION,
+            "serving_amount": 100.0,
+            "serving_unit": "g",
+            "total_servings": 2.0,
+            "calories": 165.0,
+            "protein": 31.0,
+            "fat": 3.6,
+            "carbohydrates": 0.0,
+            "sodium": 74.0,
+            "sugar": 0.0,
+            "fiber": 0.0,
+            "saturated_fat": 1.0,
+            "trans_fat": 0.0,
+        },
+    )
+    data = _success_data(response)
+    assert isinstance(data["id"], int) and data["id"] > 0
+    assert data == _food_item_contract(data["id"], creator_id, 165.0, _INITIAL_DESCRIPTION)
+    return data
+
+
+async def _assert_food_item_is_listed(
+    client: AsyncClient,
+    headers: dict[str, str],
+    food_id: int,
+    creator_id: int,
+) -> None:
+    response = await client.get(_BASE + "/", headers=headers, params=_LIST_PARAMS)
+    assert _success_data(response) == {
+        "items": [_food_item_contract(food_id, creator_id, 165.0, _INITIAL_DESCRIPTION)],
+        "total": 1,
+        "page": 1,
+        "per_page": 20,
+        "total_pages": 1,
+    }
+
+
+async def _assert_food_item_detail(
+    client: AsyncClient,
+    headers: dict[str, str],
+    food_id: int,
+    creator_id: int,
+    calories: float,
+    description: str,
+) -> None:
+    response = await client.get(f"{_BASE}/{food_id}", headers=headers)
+    assert _success_data(response) == _food_item_contract(food_id, creator_id, calories, description)
+
+
+async def _update_food_item(
+    client: AsyncClient,
+    headers: dict[str, str],
+    food_id: int,
+    creator_id: int,
+) -> None:
+    response = await client.patch(
+        f"{_BASE}/{food_id}",
+        headers=headers,
+        json={"calories": 160.0, "description": _UPDATED_DESCRIPTION},
+    )
+    assert _success_data(response) == _food_item_contract(food_id, creator_id, 160.0, _UPDATED_DESCRIPTION)
+
+
+async def _delete_food_item(client: AsyncClient, headers: dict[str, str], food_id: int) -> None:
+    response = await client.delete(f"{_BASE}/{food_id}", headers=headers)
+    assert response.status_code == 200
+    assert response.json() == {"result": True, "code": "SUCCESS", "message": "Success", "data": True}
+
+
+async def _assert_food_item_is_missing(client: AsyncClient, headers: dict[str, str], food_id: int) -> None:
+    response = await client.get(f"{_BASE}/{food_id}", headers=headers)
+    assert response.status_code == 404
+    assert response.json() == {
+        "result": False,
+        "code": "RES_NOT_FOUND",
+        "message": "找不到該食物項目",
+        "data": None,
+    }
+
+
+def _food_item_contract(
+    food_id: int,
+    creator_id: int,
+    calories: float,
+    description: str,
+) -> dict[str, Any]:
+    return {
+        "id": food_id,
+        "name": _FOOD_NAME,
+        "brand": "新鮮",
+        "description": description,
+        "serving_amount": 100.0,
+        "serving_unit": "g",
+        "total_servings": 2.0,
+        "calories": calories,
+        "protein": 31.0,
+        "fat": 3.6,
+        "carbohydrates": 0.0,
+        "saturated_fat": 1.0,
+        "trans_fat": 0.0,
+        "sugar": 0.0,
+        "fiber": 0.0,
+        "sodium": 74.0,
+        "is_public": True,
+        "creator_id": creator_id,
+        "parent_id": None,
+        "display_title": "新鮮 交易式雞胸肉",
+    }
+
+
+def _success_data(response: Response) -> dict[str, Any]:
+    assert response.status_code == 200
+    body = response.json()
+    data = body.get("data")
+    assert isinstance(data, dict)
+    assert body == {"result": True, "code": "SUCCESS", "message": "Success", "data": data}
+    return data

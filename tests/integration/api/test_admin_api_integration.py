@@ -1,651 +1,555 @@
 from __future__ import annotations
 
-import asyncio
-from uuid import uuid4
+from collections.abc import Mapping
+from typing import cast
 
 import pytest
-from fastapi.testclient import TestClient
+from httpx import AsyncClient, Response
 
 from app.core.config import settings
-from app.core.factory import create_app
-from app.database.base import Base
-from app.database.postgres import AsyncSessionLocal, engine
-from app.features.user.repositories import UserRepository, UserRoleRepository
-from app.models import SystemModule, UserModuleAccess
-from app.shared.constants import ModuleCode, RoleName
-from app.shared.security import hash_password
+from app.shared.constants import MODULE_CATALOG, ModuleAccessStatus, ModuleCode, RoleName
+from tests.support.api_client import async_bearer_login, async_login, auth_headers
+from tests.utility.factory import ApiUserCredentials, ApiUserFactory
+
+_ADMIN = f"{settings.API_V1_STR}/admin"
+_ROLES = f"{_ADMIN}/roles"
+_MODULES = f"{_ADMIN}/modules"
+_USERS = f"{_ADMIN}/users"
+
+pytestmark = [
+    pytest.mark.transactional,
+    pytest.mark.integration,
+    pytest.mark.api,
+    pytest.mark.db,
+    pytest.mark.redis,
+    pytest.mark.asyncio(loop_scope="session"),
+]
 
 
-def _auth_headers(access_token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {access_token}"}
+async def test_admin_roles_given_bootstrap_catalog_will_list_update_and_reject_invalid_changes(
+    async_client: AsyncClient,
+) -> None:
+    headers = await _admin_auth_headers(async_client)
+    roles = await _get_roles(async_client, headers)
+    user_role = _role_by_name(roles, RoleName.USER)
+    admin_role = _role_by_name(roles, RoleName.ADMIN)
+    _assert_role(user_role, name=RoleName.USER, display_name="一般會員", is_default=True)
+    _assert_role(admin_role, name=RoleName.ADMIN, display_name="超級管理員", is_default=False)
+
+    create_response = await async_client.post(
+        f"{_ROLES}/",
+        headers=headers,
+        json={"name": "editor_api", "display_name": "API 編輯者", "permissions": [], "is_default": False},
+    )
+    _assert_validation_error(create_response, location="name", field="name")
+
+    update_response = await async_client.patch(
+        f"{_ROLES}/{_required_int(user_role, 'id')}",
+        headers=headers,
+        json={"display_name": "一般會員（已更新）"},
+    )
+    _assert_role(_object_data(update_response), RoleName.USER, "一般會員（已更新）", True)
+    updated_user_role = _role_by_name(await _get_roles(async_client, headers), RoleName.USER)
+    _assert_role(updated_user_role, RoleName.USER, "一般會員（已更新）", True)
+
+    default_response = await async_client.patch(
+        f"{_ROLES}/{_required_int(admin_role, 'id')}",
+        headers=headers,
+        json={"is_default": True},
+    )
+    _assert_app_error(default_response, 400, "BIZ_RULE_VIOLATION", "admin 不可設為公開註冊預設角色")
+    unchanged_admin_role = _role_by_name(await _get_roles(async_client, headers), RoleName.ADMIN)
+    _assert_role(unchanged_admin_role, RoleName.ADMIN, "超級管理員", False)
 
 
-def _dispose_engine() -> None:
-    """在切換 asyncio event loop 前同步清除連線池，避免 asyncpg 跨 loop 錯誤。"""
-    engine.sync_engine.dispose()
+async def test_admin_module_access_given_regular_user_will_grant_list_revoke_and_log(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    headers = await _admin_auth_headers(async_client)
+    module_code = ModuleCode.EXERCISE_LIB
+    module = await _get_module(async_client, headers, module_code)
+    module_id = _required_int(module, "id")
+
+    granted = await _grant_access(async_client, headers, credentials, module_code)
+    _assert_access_record(granted, credentials, module_code, ModuleAccessStatus.ACTIVE, module_id)
+    records = await _get_user_accesses(async_client, headers, credentials.user_id)
+    _assert_access_set(records, credentials, {module_code: ModuleAccessStatus.ACTIVE})
+
+    revoked = await _revoke_access(async_client, headers, credentials, module_code)
+    _assert_access_record(revoked, credentials, module_code, ModuleAccessStatus.REVOKED, module_id)
+    records = await _get_user_accesses(async_client, headers, credentials.user_id)
+    _assert_access_set(records, credentials, {module_code: ModuleAccessStatus.REVOKED})
+
+    logs = await _get_access_logs(
+        async_client,
+        headers,
+        expected_total=1,
+        module_code=module_code,
+        status=ModuleAccessStatus.REVOKED,
+    )
+    _assert_access_set(logs, credentials, {module_code: ModuleAccessStatus.REVOKED})
 
 
-async def _create_schema() -> None:
-    await engine.dispose()
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    await engine.dispose()
+async def test_admin_users_given_regular_user_will_enforce_superuser_and_validate_status_patch(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    user_token = await async_login(async_client, credentials)
+    forbidden_response = await async_client.get(
+        f"{_USERS}/",
+        headers=auth_headers(user_token),
+        params={"keyword": credentials.username, "page": 1, "per_page": 20},
+    )
+    _assert_app_error(forbidden_response, 403, "AUTH_ACCESS_DENIED", "權限不足：需要管理員權限")
+
+    admin_headers = await _admin_auth_headers(async_client)
+    users = await _get_users(async_client, admin_headers, credentials.username)
+    _assert_admin_user(users[0], credentials, is_active=True)
+
+    patch_response = await async_client.patch(
+        f"{_USERS}/{credentials.user_id}/status",
+        headers=admin_headers,
+        json={"is_active": False},
+    )
+    _assert_admin_user(_object_data(patch_response), credentials, is_active=False)
+    updated_users = await _get_users(async_client, admin_headers, credentials.username)
+    _assert_admin_user(updated_users[0], credentials, is_active=False)
+
+    null_response = await async_client.patch(
+        f"{_USERS}/{credentials.user_id}/status",
+        headers=admin_headers,
+        json={"is_active": None},
+    )
+    _assert_validation_error(null_response, location="body", field="is_active")
 
 
-async def _drop_schema() -> None:
-    await engine.dispose()
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await engine.dispose()
+async def test_admin_module_catalog_given_bootstrap_module_will_reject_create_update_and_delete(
+    async_client: AsyncClient,
+) -> None:
+    headers = await _admin_auth_headers(async_client)
+    module_code = ModuleCode.DIET_LOG
+    module = await _get_module(async_client, headers, module_code)
+    module_id = _required_int(module, "id")
+
+    create_response = await async_client.post(
+        _MODULES,
+        headers=headers,
+        json={"code": module_code, "name": "API 測試模組", "description": None},
+    )
+    assert create_response.status_code == 405
+    assert create_response.json() == {"detail": "Method Not Allowed"}
+
+    patch_response = await async_client.patch(
+        f"{_MODULES}/{module_id}",
+        headers=headers,
+        json={"name": "API 測試模組 v2", "is_active": False},
+    )
+    _assert_module(_object_data(patch_response), module_id, module_code, "API 測試模組 v2", False)
+    updated_module = await _get_module(async_client, headers, module_code)
+    _assert_module(updated_module, module_id, module_code, "API 測試模組 v2", False)
+
+    missing_patch = await async_client.patch(
+        f"{_MODULES}/999999",
+        headers=headers,
+        json={"name": "nope"},
+    )
+    _assert_app_error(missing_patch, 404, "RES_NOT_FOUND", "找不到該模組")
+
+    delete_response = await async_client.delete(f"{_MODULES}/{module_id}", headers=headers)
+    assert _success_data(delete_response) is True
+    assert all(item["code"] != module_code.value for item in await _get_modules(async_client, headers))
+    missing_delete = await async_client.delete(f"{_MODULES}/{module_id}", headers=headers)
+    _assert_app_error(missing_delete, 404, "RES_NOT_FOUND", "找不到該模組")
 
 
-async def _prepare_admin_db() -> None:
-    """建立 schema、種入角色/超管，再清理 asyncpg 連線池。"""
-    await _create_schema()
-    await _seed_roles_and_admin()
-    await engine.dispose()
+async def test_admin_access_logs_given_mixed_statuses_will_filter_by_keyword_and_status(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    headers = await _admin_auth_headers(async_client)
+    active_code = ModuleCode.NOTE
+    revoked_code = ModuleCode.FILES
+
+    await _grant_access(async_client, headers, credentials, active_code)
+    active_logs = await _get_access_logs(
+        async_client,
+        headers,
+        expected_total=1,
+        keyword=credentials.username,
+        status=ModuleAccessStatus.ACTIVE,
+    )
+    _assert_access_set(active_logs, credentials, {active_code: ModuleAccessStatus.ACTIVE})
+
+    await _grant_access(async_client, headers, credentials, revoked_code)
+    records = await _get_user_accesses(async_client, headers, credentials.user_id)
+    _assert_access_set(
+        records,
+        credentials,
+        {active_code: ModuleAccessStatus.ACTIVE, revoked_code: ModuleAccessStatus.ACTIVE},
+    )
+    await _revoke_access(async_client, headers, credentials, revoked_code)
+    revoked_logs = await _get_access_logs(
+        async_client,
+        headers,
+        expected_total=1,
+        keyword=credentials.username,
+        status=ModuleAccessStatus.REVOKED,
+    )
+    _assert_access_set(revoked_logs, credentials, {revoked_code: ModuleAccessStatus.REVOKED})
 
 
-async def _prepare_admin_db_and_user(
-    *,
-    username: str,
-    email: str,
-    password: str,
-) -> int:
-    """建立 schema、種入角色/超管與一般使用者，回傳 user_id。"""
-    await _create_schema()
-    await _seed_roles_and_admin()
-    user_id = await _create_active_user(username=username, email=email, password=password)
-    await engine.dispose()
-    return user_id
-
-
-async def _seed_roles_and_admin() -> None:
-    async with AsyncSessionLocal() as session:
-        role_repo = UserRoleRepository(session)
-        admin_role = await role_repo.get_by_name("admin")
-        if not admin_role:
-            admin_role = await role_repo.create(
-                {
-                    "name": "admin",
-                    "display_name": "超級管理員",
-                    "permissions": ["all"],
-                    "is_default": False,
-                }
-            )
-
-        user_role = await role_repo.get_by_name("user")
-        if not user_role:
-            user_role = await role_repo.create(
-                {
-                    "name": "user",
-                    "display_name": "一般會員",
-                    "permissions": [],
-                    "is_default": True,
-                }
-            )
-
-        user_repo = UserRepository(session)
-        admin_email = settings.PROJECT.init_admin.email
-        admin_exists = await user_repo.get_by_email(admin_email)
-        if not admin_exists:
-            await user_repo.create(
-                {
-                    "username": settings.PROJECT.init_admin.username,
-                    "email": admin_email,
-                    "password_hash": hash_password(settings.PROJECT.init_admin.password),
-                    "is_active": True,
-                    "role_id": admin_role.id,
-                }
-            )
-
-        await session.commit()
-
-
-async def _create_active_user(*, username: str, email: str, password: str) -> int:
-    async with AsyncSessionLocal() as session:
-        role_repo = UserRoleRepository(session)
-        user_role = await role_repo.get_by_name("user")
-        assert user_role is not None
-
-        user_repo = UserRepository(session)
-        user = await user_repo.create(
-            {
-                "user_uuid": uuid4(),
-                "username": username,
-                "email": email,
-                "password_hash": hash_password(password),
-                "is_active": True,
-                "role_id": user_role.id,
-            }
-        )
-        await session.commit()
-        return user.id
-
-
-async def _prepare_admin_db_and_user_with_module_accesses(
-    *,
-    username: str,
-    email: str,
-    password: str,
-    module_access_statuses: list[dict[str, str]],
-) -> int:
-    """建立 schema/seed user，並直接插入 module access（含 pending/rejected）。"""
-    await _create_schema()
-    await _seed_roles_and_admin()
-    user_id = await _create_active_user(username=username, email=email, password=password)
-
-    async with AsyncSessionLocal() as session:
-        for spec in module_access_statuses:
-            module = SystemModule(
-                code=spec["code"],
-                name=spec.get("name", spec["code"]),
-                description=spec.get("description"),
-                is_active=True,
-            )
-            session.add(module)
-            await session.flush()
-
-            session.add(
-                UserModuleAccess(
-                    user_id=user_id,
-                    module_id=module.id,
-                    status=spec["status"],
-                )
-            )
-
-        await session.commit()
-
-    await engine.dispose()
-    return user_id
-
-
-def _login_as_admin(client: TestClient) -> str:
-    login_resp = client.post(
-        f"{settings.API_V1_STR}/auth/login",
-        json={
-            "username": settings.PROJECT.init_admin.username,
-            "password": settings.PROJECT.init_admin.password,
-            "turnstile_token": "dummy",
+async def test_admin_user_modules_given_pending_rejected_and_active_will_transition_each_status(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    pending_code = ModuleCode.BODY_METRIC
+    rejected_code = ModuleCode.WORKOUT_LOG
+    active_code = ModuleCode.NOTE
+    credentials = await api_user_factory.create(
+        module_accesses={
+            pending_code: ModuleAccessStatus.PENDING,
+            rejected_code: ModuleAccessStatus.REJECTED,
+            active_code: ModuleAccessStatus.ACTIVE,
+        }
+    )
+    headers = await _admin_auth_headers(async_client)
+    initial = await _get_user_accesses(async_client, headers, credentials.user_id)
+    _assert_access_set(
+        initial,
+        credentials,
+        {
+            pending_code: ModuleAccessStatus.PENDING,
+            rejected_code: ModuleAccessStatus.REJECTED,
+            active_code: ModuleAccessStatus.ACTIVE,
         },
     )
-    assert login_resp.status_code == 200
-    payload = login_resp.json()
-    assert payload["result"] is True
-    return payload["data"]["access_token"]
+
+    await _grant_access(async_client, headers, credentials, pending_code)
+    after_pending = await _get_user_accesses(async_client, headers, credentials.user_id)
+    _assert_record_status(after_pending, credentials, pending_code, ModuleAccessStatus.ACTIVE)
+    await _grant_access(async_client, headers, credentials, rejected_code)
+    after_rejected = await _get_user_accesses(async_client, headers, credentials.user_id)
+    _assert_record_status(after_rejected, credentials, rejected_code, ModuleAccessStatus.ACTIVE)
+    await _revoke_access(async_client, headers, credentials, active_code)
+    after_revoke = await _get_user_accesses(async_client, headers, credentials.user_id)
+    _assert_record_status(after_revoke, credentials, active_code, ModuleAccessStatus.REVOKED)
 
 
-def _override_email_sender_if_needed(app) -> None:
-    # 管理端流程不觸發寄信，無需 override
-    pass
-
-
-def _get_existing_module_id_by_code(client: TestClient, auth_headers: dict[str, str], *, code: str) -> int:
-    """取得 bootstrap 已建立的系統模組 ID（不重複建立）。"""
-    resp = client.get(f"{settings.API_V1_STR}/admin/modules/", headers=auth_headers)
-    assert resp.status_code == 200
-    modules = resp.json()["data"]
-    module = next((m for m in modules if m["code"] == code), None)
-    assert module is not None, f"Module {code} 不存在於 bootstrap 清單"
-    return module["id"]
-
-
-def test_admin_roles_http_happy_path() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
-
-    try:
-        _dispose_engine()
-        asyncio.run(_prepare_admin_db())
-        app = create_app()
-        _override_email_sender_if_needed(app)
-
-        with TestClient(app) as client:
-            access_token = _login_as_admin(client)
-            headers = _auth_headers(access_token)
-
-            create_resp = client.post(
-                f"{settings.API_V1_STR}/admin/roles/",
-                headers=headers,
-                json={"name": "editor_api", "display_name": "API 編輯者", "permissions": [], "is_default": False},
-            )
-            assert create_resp.status_code == 422
-
-            list_resp = client.get(f"{settings.API_V1_STR}/admin/roles/", headers=headers)
-            assert list_resp.status_code == 200
-            roles = list_resp.json()["data"]
-            user_role = next((r for r in roles if r["name"] == RoleName.USER), None)
-            assert user_role is not None
-
-            patch_resp = client.patch(
-                f"{settings.API_V1_STR}/admin/roles/{user_role['id']}",
-                headers=headers,
-                json={"display_name": "一般會員（已更新）"},
-            )
-            assert patch_resp.status_code == 200
-            assert patch_resp.json()["data"]["display_name"] == "一般會員（已更新）"
-
-            admin_role = next((r for r in roles if r["name"] == RoleName.ADMIN), None)
-            assert admin_role is not None
-            admin_default_resp = client.patch(
-                f"{settings.API_V1_STR}/admin/roles/{admin_role['id']}",
-                headers=headers,
-                json={"is_default": True},
-            )
-            assert admin_default_resp.status_code == 400
-    finally:
-        _dispose_engine()
-        asyncio.run(_drop_schema())
-
-
-def test_admin_modules_and_module_access_http_flow() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
-
-    try:
-        _dispose_engine()
-        user_id = asyncio.run(
-            _prepare_admin_db_and_user(
-                username="module_user_api",
-                email="module_user_api@example.com",
-                password="password123",
-            )
-        )
-
-        app = create_app()
-        _override_email_sender_if_needed(app)
-
-        with TestClient(app) as client:
-            access_token = _login_as_admin(client)
-            headers = _auth_headers(access_token)
-
-            module_code = ModuleCode.EXERCISE_LIB
-            # Bootstrap 已建立所有系統模組，直接取得現有模組 ID
-            module_id = _get_existing_module_id_by_code(client, headers, code=module_code)
-            assert module_id
-
-            # grant
-            grant_resp = client.post(
-                f"{settings.API_V1_STR}/admin/modules/users/{user_id}/modules/grant",
-                headers=headers,
-                json={"module_code": module_code},
-            )
-            assert grant_resp.status_code == 200
-            grant_body = grant_resp.json()
-            assert grant_body["result"] is True
-            assert grant_body["data"]["status"] == "active"
-
-            # get user modules
-            list_resp = client.get(
-                f"{settings.API_V1_STR}/admin/modules/users/{user_id}/modules",
-                headers=headers,
-            )
-            assert list_resp.status_code == 200
-            list_body = list_resp.json()
-            assert list_body["result"] is True
-            assert len(list_body["data"]) == 1
-            assert list_body["data"][0]["module_code"] == module_code
-            assert list_body["data"][0]["status"] == "active"
-
-            # revoke
-            revoke_resp = client.post(
-                f"{settings.API_V1_STR}/admin/modules/users/{user_id}/modules/revoke",
-                headers=headers,
-                json={"module_code": module_code},
-            )
-            assert revoke_resp.status_code == 200
-            revoke_body = revoke_resp.json()
-            assert revoke_body["result"] is True
-            assert revoke_body["data"]["status"] == "revoked"
-            assert revoke_body["data"]["admin_note"] == "管理員手動撤銷"
-
-            # search access logs（查 revoked）
-            search_resp = client.get(
-                f"{settings.API_V1_STR}/admin/modules/access-logs",
-                headers=headers,
-                params={"module_code": module_code, "status": "revoked", "page": 1, "per_page": 20},
-            )
-            assert search_resp.status_code == 200
-            search_body = search_resp.json()
-            assert search_body["result"] is True
-            assert search_body["data"]["total"] >= 1
-            assert len(search_body["data"]["items"]) == 1
-            assert search_body["data"]["items"][0]["status"] == "revoked"
-    finally:
-        _dispose_engine()
-        asyncio.run(_drop_schema())
-
-
-def _login_as_user(client: TestClient, *, username: str, password: str) -> str:
-    login_resp = client.post(
-        f"{settings.API_V1_STR}/auth/login",
-        json={"username": username, "password": password, "turnstile_token": "dummy"},
+async def _admin_auth_headers(client: AsyncClient) -> dict[str, str]:
+    token = await async_bearer_login(
+        client,
+        username=settings.PROJECT.init_admin.username,
+        password=settings.PROJECT.init_admin.password,
     )
-    assert login_resp.status_code == 200
-    payload = login_resp.json()
-    assert payload["result"] is True
-    return payload["data"]["access_token"]
+    return auth_headers(token)
 
 
-def test_admin_users_list_and_update_status_http_flow() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
-
-    username = "admin_user_api_editor"
-    email = "admin_user_api_editor@example.com"
-    password = "password123"
-
-    try:
-        _dispose_engine()
-        user_id = asyncio.run(
-            _prepare_admin_db_and_user(
-                username=username,
-                email=email,
-                password=password,
-            )
-        )
-
-        app = create_app()
-        _override_email_sender_if_needed(app)
-
-        with TestClient(app) as client:
-            admin_token = _login_as_admin(client)
-            admin_headers = _auth_headers(admin_token)
-
-            # 先用一般會員驗證「非超管」無法進入管理端
-            user_token = _login_as_user(client, username=username, password=password)
-            unauthorized_resp = client.get(
-                f"{settings.API_V1_STR}/admin/users/",
-                headers=_auth_headers(user_token),
-                params={"page": 1, "per_page": 20},
-            )
-            assert unauthorized_resp.status_code == 403
-            # Clear user cookies so admin_headers bearer token takes precedence
-            client.cookies.clear()
-
-            # list
-            list_resp = client.get(
-                f"{settings.API_V1_STR}/admin/users/",
-                headers=admin_headers,
-                params={"page": 1, "per_page": 20},
-            )
-            assert list_resp.status_code == 200
-            list_body = list_resp.json()
-            assert list_body["result"] is True
-            assert list_body["data"]["items"]
-
-            # patch status
-            patch_resp = client.patch(
-                f"{settings.API_V1_STR}/admin/users/{user_id}/status",
-                headers=admin_headers,
-                json={"is_active": False},
-            )
-            assert patch_resp.status_code == 200
-            patch_body = patch_resp.json()
-
-            null_patch_resp = client.patch(
-                f"{settings.API_V1_STR}/admin/users/{user_id}/status",
-                headers=admin_headers,
-                json={"is_active": None},
-            )
-            assert null_patch_resp.status_code == 422
-            assert patch_body["result"] is True
-            assert patch_body["data"]["is_active"] is False
-    finally:
-        _dispose_engine()
-        asyncio.run(_drop_schema())
+async def _get_roles(client: AsyncClient, headers: Mapping[str, str]) -> list[dict[str, object]]:
+    response = await client.get(f"{_ROLES}/", headers=headers)
+    return _object_list(_success_data(response))
 
 
-def test_admin_modules_crud_and_errors_http_flow() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
-
-    try:
-        _dispose_engine()
-        asyncio.run(_prepare_admin_db())
-        app = create_app()
-        _override_email_sender_if_needed(app)
-
-        with TestClient(app) as client:
-            access_token = _login_as_admin(client)
-            headers = _auth_headers(access_token)
-
-            module_code = ModuleCode.DIET_LOG
-
-            # Bootstrap 已建立所有系統模組；直接取得現有 module_id
-            module_id = _get_existing_module_id_by_code(client, headers, code=module_code)
-
-            # create API 已移除（catalog 由 ModuleCode + bootstrap 驅動）
-            create_resp = client.post(
-                f"{settings.API_V1_STR}/admin/modules/",
-                headers=headers,
-                json={"code": module_code, "name": "API 測試模組", "description": None},
-            )
-            assert create_resp.status_code == 405
-
-            # patch
-            patch_resp = client.patch(
-                f"{settings.API_V1_STR}/admin/modules/{module_id}",
-                headers=headers,
-                json={"name": "API 測試模組 v2", "is_active": False},
-            )
-            assert patch_resp.status_code == 200
-            patch_body = patch_resp.json()
-            assert patch_body["result"] is True
-            assert patch_body["data"]["name"] == "API 測試模組 v2"
-            assert patch_body["data"]["is_active"] is False
-
-            # patch not found
-            patch_404_resp = client.patch(
-                f"{settings.API_V1_STR}/admin/modules/999999",
-                headers=headers,
-                json={"name": "nope"},
-            )
-            assert patch_404_resp.status_code == 404
-            patch_404_body = patch_404_resp.json()
-            assert patch_404_body["result"] is False
-            assert patch_404_body["code"] == "RES_NOT_FOUND"
-
-            # delete
-            delete_resp = client.delete(f"{settings.API_V1_STR}/admin/modules/{module_id}", headers=headers)
-            assert delete_resp.status_code == 200
-            delete_body = delete_resp.json()
-            assert delete_body["result"] is True
-            assert delete_body["data"] is True
-
-            # delete not found
-            delete_404_resp = client.delete(f"{settings.API_V1_STR}/admin/modules/{module_id}", headers=headers)
-            assert delete_404_resp.status_code == 404
-    finally:
-        _dispose_engine()
-        asyncio.run(_drop_schema())
+async def _get_modules(client: AsyncClient, headers: Mapping[str, str]) -> list[dict[str, object]]:
+    response = await client.get(_MODULES, headers=headers)
+    return _object_list(_success_data(response))
 
 
-def test_admin_modules_access_logs_keyword_and_status_filter_http_flow() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
-
-    username = f"module_user_api_{uuid4().hex[:8]}"
-    email = f"{username}@example.com"
-    password = "password123"
-
-    try:
-        _dispose_engine()
-        user_id = asyncio.run(
-            _prepare_admin_db_and_user(
-                username=username,
-                email=email,
-                password=password,
-            )
-        )
-
-        app = create_app()
-        _override_email_sender_if_needed(app)
-
-        with TestClient(app) as client:
-            access_token = _login_as_admin(client)
-            headers = _auth_headers(access_token)
-
-            module_code_active = ModuleCode.NOTE
-            module_code_revoked = ModuleCode.FILES
-            # Bootstrap 已建立所有系統模組，無需再呼叫 create
-
-            # active record
-            grant_active_resp = client.post(
-                f"{settings.API_V1_STR}/admin/modules/users/{user_id}/modules/grant",
-                headers=headers,
-                json={"module_code": module_code_active},
-            )
-            assert grant_active_resp.status_code == 200
-
-            # revoked record (grant then revoke)
-            grant_revoked_resp = client.post(
-                f"{settings.API_V1_STR}/admin/modules/users/{user_id}/modules/grant",
-                headers=headers,
-                json={"module_code": module_code_revoked},
-            )
-            assert grant_revoked_resp.status_code == 200
-
-            revoke_resp = client.post(
-                f"{settings.API_V1_STR}/admin/modules/users/{user_id}/modules/revoke",
-                headers=headers,
-                json={"module_code": module_code_revoked},
-            )
-            assert revoke_resp.status_code == 200
-
-            # keyword + status=active
-            active_logs_resp = client.get(
-                f"{settings.API_V1_STR}/admin/modules/access-logs",
-                headers=headers,
-                params={
-                    "keyword": username,
-                    "status": "active",
-                    "page": 1,
-                    "per_page": 20,
-                },
-            )
-            assert active_logs_resp.status_code == 200
-            active_logs_body = active_logs_resp.json()
-            assert active_logs_body["result"] is True
-            assert len(active_logs_body["data"]["items"]) == 1
-            assert active_logs_body["data"]["items"][0]["module_code"] == module_code_active
-            assert active_logs_body["data"]["items"][0]["status"] == "active"
-
-            # keyword + status=revoked
-            revoked_logs_resp = client.get(
-                f"{settings.API_V1_STR}/admin/modules/access-logs",
-                headers=headers,
-                params={
-                    "keyword": username,
-                    "status": "revoked",
-                    "page": 1,
-                    "per_page": 20,
-                },
-            )
-            assert revoked_logs_resp.status_code == 200
-            revoked_logs_body = revoked_logs_resp.json()
-            assert revoked_logs_body["result"] is True
-            assert len(revoked_logs_body["data"]["items"]) == 1
-            assert revoked_logs_body["data"]["items"][0]["module_code"] == module_code_revoked
-            assert revoked_logs_body["data"]["items"][0]["status"] == "revoked"
-    finally:
-        _dispose_engine()
-        asyncio.run(_drop_schema())
+async def _get_module(
+    client: AsyncClient,
+    headers: Mapping[str, str],
+    module_code: ModuleCode,
+) -> dict[str, object]:
+    modules = await _get_modules(client, headers)
+    matches = [module for module in modules if module.get("code") == module_code.value]
+    assert len(matches) == 1
+    return matches[0]
 
 
-def test_admin_user_modules_pending_rejected_transition_http_flow() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
+async def _get_user_accesses(
+    client: AsyncClient,
+    headers: Mapping[str, str],
+    user_id: int,
+) -> list[dict[str, object]]:
+    response = await client.get(f"{_MODULES}/users/{user_id}/modules", headers=headers)
+    return _object_list(_success_data(response))
 
-    pending_username = f"pending_user_api_{uuid4().hex[:8]}"
-    email = f"{pending_username}@example.com"
-    password = "password123"
 
-    pending_module_code = ModuleCode.BODY_METRIC
-    rejected_module_code = ModuleCode.WORKOUT_LOG
-    active_module_code = ModuleCode.NOTE
+async def _grant_access(
+    client: AsyncClient,
+    headers: Mapping[str, str],
+    credentials: ApiUserCredentials,
+    module_code: ModuleCode,
+) -> dict[str, object]:
+    response = await client.post(
+        f"{_MODULES}/users/{credentials.user_id}/modules/grant",
+        headers=headers,
+        json={"module_code": module_code.value},
+    )
+    record = _object_data(response)
+    _assert_access_record(record, credentials, module_code, ModuleAccessStatus.ACTIVE)
+    return record
 
-    try:
-        _dispose_engine()
-        user_id = asyncio.run(
-            _prepare_admin_db_and_user_with_module_accesses(
-                username=pending_username,
-                email=email,
-                password=password,
-                module_access_statuses=[
-                    {"code": active_module_code, "name": "API Active 模組", "status": "active"},
-                    {"code": pending_module_code, "name": "API Pending 模組", "status": "pending"},
-                    {"code": rejected_module_code, "name": "API Rejected 模組", "status": "rejected"},
-                ],
-            )
-        )
 
-        app = create_app()
-        _override_email_sender_if_needed(app)
+async def _revoke_access(
+    client: AsyncClient,
+    headers: Mapping[str, str],
+    credentials: ApiUserCredentials,
+    module_code: ModuleCode,
+) -> dict[str, object]:
+    response = await client.post(
+        f"{_MODULES}/users/{credentials.user_id}/modules/revoke",
+        headers=headers,
+        json={"module_code": module_code.value},
+    )
+    record = _object_data(response)
+    _assert_access_record(record, credentials, module_code, ModuleAccessStatus.REVOKED)
+    return record
 
-        with TestClient(app) as client:
-            access_token = _login_as_admin(client)
-            headers = _auth_headers(access_token)
 
-            list_resp_1 = client.get(
-                f"{settings.API_V1_STR}/admin/modules/users/{user_id}/modules",
-                headers=headers,
-            )
-            assert list_resp_1.status_code == 200
-            list_body_1 = list_resp_1.json()
-            assert list_body_1["result"] is True
-            assert len(list_body_1["data"]) == 3
+async def _get_access_logs(
+    client: AsyncClient,
+    headers: Mapping[str, str],
+    *,
+    expected_total: int,
+    keyword: str | None = None,
+    module_code: ModuleCode | None = None,
+    status: ModuleAccessStatus | None = None,
+) -> list[dict[str, object]]:
+    params: dict[str, str | int] = {"page": 1, "per_page": 20}
+    if keyword is not None:
+        params["keyword"] = keyword
+    if module_code is not None:
+        params["module_code"] = module_code.value
+    if status is not None:
+        params["status"] = status.value
+    response = await client.get(f"{_MODULES}/access-logs", headers=headers, params=params)
+    return _page_items(response, expected_total=expected_total)
 
-            statuses_1 = {item["module_code"]: item["status"] for item in list_body_1["data"]}
-            assert statuses_1[pending_module_code] == "pending"
-            assert statuses_1[rejected_module_code] == "rejected"
-            assert statuses_1[active_module_code] == "active"
 
-            # grant pending/rejected -> active
-            grant_pending_resp = client.post(
-                f"{settings.API_V1_STR}/admin/modules/users/{user_id}/modules/grant",
-                headers=headers,
-                json={"module_code": pending_module_code},
-            )
-            assert grant_pending_resp.status_code == 200
+async def _get_users(
+    client: AsyncClient,
+    headers: Mapping[str, str],
+    keyword: str,
+) -> list[dict[str, object]]:
+    response = await client.get(
+        f"{_USERS}/",
+        headers=headers,
+        params={"keyword": keyword, "page": 1, "per_page": 20},
+    )
+    return _page_items(response, expected_total=1)
 
-            grant_rejected_resp = client.post(
-                f"{settings.API_V1_STR}/admin/modules/users/{user_id}/modules/grant",
-                headers=headers,
-                json={"module_code": rejected_module_code},
-            )
-            assert grant_rejected_resp.status_code == 200
 
-            list_resp_2 = client.get(
-                f"{settings.API_V1_STR}/admin/modules/users/{user_id}/modules",
-                headers=headers,
-            )
-            assert list_resp_2.status_code == 200
-            list_body_2 = list_resp_2.json()
-            assert list_body_2["result"] is True
+def _assert_role(
+    role: Mapping[str, object],
+    name: RoleName,
+    display_name: str,
+    is_default: bool,
+) -> None:
+    expected_permissions = ["all"] if name is RoleName.ADMIN else []
+    assert set(role) == {"id", "name", "display_name", "permissions", "is_default"}
+    assert isinstance(role.get("id"), int)
+    assert role.get("name") == name.value
+    assert role.get("display_name") == display_name
+    assert role.get("permissions") == expected_permissions
+    assert role.get("is_default") is is_default
 
-            statuses_2 = {item["module_code"]: item["status"] for item in list_body_2["data"]}
-            assert statuses_2[pending_module_code] == "active"
-            assert statuses_2[rejected_module_code] == "active"
 
-            # revoke active -> revoked
-            revoke_resp = client.post(
-                f"{settings.API_V1_STR}/admin/modules/users/{user_id}/modules/revoke",
-                headers=headers,
-                json={"module_code": active_module_code},
-            )
-            assert revoke_resp.status_code == 200
+def _assert_module(
+    module: Mapping[str, object],
+    module_id: int,
+    code: ModuleCode,
+    name: str,
+    is_active: bool,
+) -> None:
+    assert set(module) == {"id", "code", "name", "description", "is_active"}
+    assert module.get("id") == module_id
+    assert module.get("code") == code.value
+    assert module.get("name") == name
+    assert isinstance(module.get("description"), str)
+    assert module.get("is_active") is is_active
 
-            list_resp_3 = client.get(
-                f"{settings.API_V1_STR}/admin/modules/users/{user_id}/modules",
-                headers=headers,
-            )
-            assert list_resp_3.status_code == 200
-            list_body_3 = list_resp_3.json()
-            assert list_body_3["result"] is True
 
-            statuses_3 = {item["module_code"]: item["status"] for item in list_body_3["data"]}
-            assert statuses_3[active_module_code] == "revoked"
-    finally:
-        _dispose_engine()
-        asyncio.run(_drop_schema())
+def _assert_access_record(
+    record: Mapping[str, object],
+    credentials: ApiUserCredentials,
+    module_code: ModuleCode,
+    status: ModuleAccessStatus,
+    module_id: int | None = None,
+) -> None:
+    assert set(record) == {
+        "id",
+        "user_id",
+        "module_id",
+        "status",
+        "admin_note",
+        "created_at",
+        "updated_at",
+        "module_code",
+        "module_name",
+        "username",
+        "email",
+    }
+    assert isinstance(record.get("id"), int)
+    assert record.get("user_id") == credentials.user_id
+    if module_id is None:
+        assert isinstance(record.get("module_id"), int)
+    else:
+        assert record.get("module_id") == module_id
+    assert record.get("module_code") == module_code.value
+    assert record.get("module_name") == MODULE_CATALOG[module_code]["name"]
+    assert record.get("username") == credentials.username
+    assert record.get("email") == credentials.email
+    assert record.get("status") == status.value
+    expected_note = "管理員手動撤銷" if status is ModuleAccessStatus.REVOKED else None
+    assert record.get("admin_note") == expected_note
+    assert isinstance(record.get("created_at"), str)
+    assert isinstance(record.get("updated_at"), str)
+
+
+def _assert_access_set(
+    records: list[dict[str, object]],
+    credentials: ApiUserCredentials,
+    expected: Mapping[ModuleCode, ModuleAccessStatus],
+) -> None:
+    indexed = {_record_module_code(record): record for record in records}
+    assert set(indexed) == set(expected)
+    assert len(records) == len(expected)
+    for module_code, status in expected.items():
+        _assert_access_record(indexed[module_code], credentials, module_code, status)
+
+
+def _assert_record_status(
+    records: list[dict[str, object]],
+    credentials: ApiUserCredentials,
+    module_code: ModuleCode,
+    status: ModuleAccessStatus,
+) -> None:
+    indexed = {_record_module_code(record): record for record in records}
+    assert set(indexed) == {ModuleCode.BODY_METRIC, ModuleCode.WORKOUT_LOG, ModuleCode.NOTE}
+    _assert_access_record(indexed[module_code], credentials, module_code, status)
+
+
+def _assert_admin_user(
+    user: Mapping[str, object],
+    credentials: ApiUserCredentials,
+    *,
+    is_active: bool,
+) -> None:
+    assert set(user) == {
+        "id",
+        "user_uuid",
+        "username",
+        "email",
+        "is_active",
+        "created_at",
+        "role_id",
+        "role_name",
+        "profile",
+        "module_access",
+    }
+    assert user.get("id") == credentials.user_id
+    assert isinstance(user.get("user_uuid"), str)
+    assert user.get("username") == credentials.username
+    assert user.get("email") == credentials.email
+    assert user.get("is_active") is is_active
+    assert isinstance(user.get("created_at"), str)
+    assert isinstance(user.get("role_id"), int)
+    assert user.get("role_name") == RoleName.USER.value
+    assert user.get("profile") is None
+    assert user.get("module_access") == []
+
+
+def _role_by_name(roles: list[dict[str, object]], name: RoleName) -> dict[str, object]:
+    matches = [role for role in roles if role.get("name") == name.value]
+    assert len(matches) == 1
+    return matches[0]
+
+
+def _record_module_code(record: Mapping[str, object]) -> ModuleCode:
+    return ModuleCode(_required_str(record, "module_code"))
+
+
+def _object_data(response: Response) -> dict[str, object]:
+    data = _success_data(response)
+    assert isinstance(data, dict)
+    assert all(isinstance(key, str) for key in data)
+    return cast(dict[str, object], data)
+
+
+def _success_data(response: Response) -> object:
+    assert response.status_code == 200
+    body = _json_object(response)
+    data = body.get("data")
+    assert body == {"result": True, "code": "SUCCESS", "message": "Success", "data": data}
+    return data
+
+
+def _page_items(response: Response, *, expected_total: int) -> list[dict[str, object]]:
+    data = _success_data(response)
+    assert isinstance(data, dict)
+    items = _object_list(data.get("items"))
+    expected_pages = 0 if expected_total == 0 else 1
+    assert data == {
+        "items": items,
+        "total": expected_total,
+        "page": 1,
+        "per_page": 20,
+        "total_pages": expected_pages,
+    }
+    return items
+
+
+def _object_list(value: object) -> list[dict[str, object]]:
+    assert isinstance(value, list)
+    assert all(isinstance(item, dict) for item in value)
+    return cast(list[dict[str, object]], value)
+
+
+def _json_object(response: Response) -> dict[str, object]:
+    body: object = response.json()
+    assert isinstance(body, dict)
+    assert all(isinstance(key, str) for key in body)
+    return cast(dict[str, object], body)
+
+
+def _assert_app_error(response: Response, status_code: int, code: str, message: str) -> None:
+    assert response.status_code == status_code
+    assert _json_object(response) == {
+        "result": False,
+        "code": code,
+        "message": message,
+        "data": None,
+    }
+
+
+def _assert_validation_error(response: Response, *, location: str, field: str) -> None:
+    assert response.status_code == 422
+    body = _json_object(response)
+    data = body.get("data")
+    message = body.get("message")
+    assert isinstance(data, list) and data
+    assert isinstance(message, str) and message.startswith(f"參數驗證失敗: {location}:")
+    assert field in message
+    assert body == {
+        "result": False,
+        "code": "VALIDATION_ERROR",
+        "message": message,
+        "data": data,
+    }
+
+
+def _required_int(data: Mapping[str, object], key: str) -> int:
+    value = data.get(key)
+    assert isinstance(value, int)
+    return value
+
+
+def _required_str(data: Mapping[str, object], key: str) -> str:
+    value = data.get(key)
+    assert isinstance(value, str)
+    assert value
+    return value

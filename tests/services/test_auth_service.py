@@ -331,7 +331,7 @@ async def test_refresh_token_given_valid_user_will_return_new_tokens(
     assert result.access_token
     assert result.refresh_token
     payload = token_service.decode_access_token(result.access_token)
-    assert payload["perm_epoch"] == 2
+    assert payload.get("perm_epoch") == 2
     mock_redis.set.assert_awaited_once()
     call_kwargs = mock_redis.set.await_args.kwargs
     assert call_kwargs["nx"] is True
@@ -644,7 +644,7 @@ async def test_get_current_user_given_old_token_after_refresh_will_still_raise_t
     svc = _auth_service(mock_db, user_repo, token_service, mock_redis, epoch_svc)
     new_tokens = await svc.refresh_token(refresh)
     new_payload = token_service.decode_access_token(new_tokens.access_token)
-    assert new_payload["perm_epoch"] == 1
+    assert new_payload.get("perm_epoch") == 1
 
     with pytest.raises(TokenExpiredError, match="權限已變更"):
         await svc.get_current_user(old_access)

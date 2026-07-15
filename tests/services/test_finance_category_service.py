@@ -55,7 +55,10 @@ async def test_create_category_given_duplicate_name_will_raise_conflict(mock_db:
     svc = _svc(mock_db, category_repo)
 
     with pytest.raises(ConflictError, match="同層已存在"):
-        await svc.create_category(1, CategoryCreate(name="外食", category_type="expense"))
+        await svc.create_category(
+            1,
+            CategoryCreate.model_validate({"name": "外食", "category_type": "expense"}),
+        )
 
 
 @pytest.mark.unit
@@ -68,7 +71,10 @@ async def test_create_category_given_integrity_error_will_raise_conflict(mock_db
     svc = _svc(mock_db, category_repo)
 
     with pytest.raises(ConflictError, match="同層已存在"):
-        await svc.create_category(1, CategoryCreate(name="外食", category_type="expense"))
+        await svc.create_category(
+            1,
+            CategoryCreate.model_validate({"name": "外食", "category_type": "expense"}),
+        )
 
 
 @pytest.mark.unit
@@ -81,7 +87,7 @@ async def test_update_category_given_rename_duplicate_will_raise_conflict(mock_d
     svc = _svc(mock_db, category_repo)
 
     with pytest.raises(ConflictError, match="同層已存在"):
-        await svc.update_category(1, 10, CategoryUpdate(name="B"))
+        await svc.update_category(1, 10, CategoryUpdate.model_validate({"name": "B"}))
 
 
 @pytest.mark.unit
@@ -95,4 +101,4 @@ async def test_update_category_given_integrity_error_will_raise_conflict(mock_db
     svc = _svc(mock_db, category_repo)
 
     with pytest.raises(ConflictError, match="同層已存在"):
-        await svc.update_category(1, 10, CategoryUpdate(name="B"))
+        await svc.update_category(1, 10, CategoryUpdate.model_validate({"name": "B"}))

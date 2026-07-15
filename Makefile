@@ -1,11 +1,11 @@
-.PHONY: help run run-workers db-up db-down db-clean mig-gen mig-up mig-down mig-status lint format typecheck test test-services test-only test-cov clean
+.PHONY: help run run-workers db-up db-down db-clean mig-gen mig-up mig-down mig-status lint format typecheck test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
 
 # ===== 0. 全域變數設定 =====
 ENV_FILE := .env
 TEST_ENV_FILE := .env.test
 UV_RUN := uv run
 COMPOSE_DB := docker compose -f deploy/docker/docker-compose.db.yml --env-file $(ENV_FILE)
-
+TEST_ENV_SETUP := set -euo pipefail; test -f $(TEST_ENV_FILE); set -a; source $(TEST_ENV_FILE); set +a
 # 預設指令：顯示幫助選單
 help:
 	@echo "Fatkai API - 高效率開發指令集"
@@ -25,12 +25,16 @@ help:
 	@echo "-------------------------------------------------------------------"
 	@echo "🔎 [代碼品質]       make lint           (執行 Ruff 檢查與修復)"
 	@echo "                   make format         (執行 Ruff 格式化)"
-	@echo "                   make typecheck      (執行 Pyright 型別檢查)"
+	@echo "                   make typecheck      (檢查 app 與全部 tests)"
 	@echo "-------------------------------------------------------------------"
 	@echo "🧪 [測試]           make test           (執行所有測試)"
 	@echo "                   make test-services  (僅 Service 層單元測試 tests/services)"
-	@echo "                   make test-only f=X  (執行指定測試檔案)"
+	@echo "                   make test-integration (執行全部 integration tests)"
+	@echo "                   make test-api       (執行全部 API integration tests)"
+	@echo "                   make test-note-pilot (執行新版 Note API 試點)"
+	@echo "                   make test-only f=X  (僅單一檔案／node；目錄請用 portfolio target)"
 	@echo "                   make test-cov       (執行測試並產出覆蓋率報告)"
+	@echo "                   make show-cov       (顯示覆蓋率報告)"
 	@echo "-------------------------------------------------------------------"
 	@echo "🧹 [清理]          make clean          (清理快取、暫存檔與虛擬環境)"
 	@echo "==================================================================="
@@ -92,29 +96,51 @@ format:
 	@echo "✨ 格式化完成。"
 
 typecheck:
-	@echo "🔎 正在執行 Pyright 型別檢查 (app)..."
-	@$(UV_RUN) pyright app
+	@echo "🔎 正在執行 Pyright 型別檢查 (app + 全部 tests)..."
+	@$(UV_RUN) pyright app tests
 	@echo "✅ 型別檢查通過。"
 
 # ===== 5. 自動化測試 (Pytest) =====
 test:
 	@echo "🧪 正在載入 $(TEST_ENV_FILE) 並執行所有測試..."
-	@$(UV_RUN) bash -c 'set -a; source $(TEST_ENV_FILE); set +a; pytest -v'
+	@$(UV_RUN) bash -c '$(TEST_ENV_SETUP); pytest -q'
 
 test-services:
 	@echo "🧪 正在載入 $(TEST_ENV_FILE) 並執行 tests/services 單元測試..."
-	@$(UV_RUN) bash -c 'set -a; source $(TEST_ENV_FILE); set +a; pytest -v tests/services'
+	@$(UV_RUN) bash -c '$(TEST_ENV_SETUP); pytest -q tests/services'
+
+test-integration:
+	@echo "🧪 正在執行全部 integration 測試..."
+	@$(UV_RUN) bash -c '$(TEST_ENV_SETUP); pytest -q tests/integration'
+
+test-api:
+	@echo "🧪 正在執行全部 API integration 測試..."
+	@$(UV_RUN) bash -c '$(TEST_ENV_SETUP); pytest -q tests/integration/api'
+
+test-note-pilot:
+	@echo "🧪 正在執行 transactional harness 與 Note API 試點..."
+	@$(UV_RUN) bash -c '$(TEST_ENV_SETUP); pytest -q tests/integration/test_transactional_harness.py tests/integration/api/test_note_api_integration.py tests/integration/api/test_note_public_api_integration.py'
 
 test-only:
-	@if [ -z "$(f)" ]; then echo "❌ 請提供檔案路徑，例如: make test-only f=tests/services/test_auth_service.py"; exit 1; fi
+	@if [ -z "$(f)" ]; then echo "❌ 請提供單一測試檔案或 node id"; exit 1; fi
 	@echo "🧪 正在執行指定測試: $(f)"
-	@$(UV_RUN) bash -c "set -a; source $(TEST_ENV_FILE); set +a; pytest -v $(f)"
+	@$(UV_RUN) bash -c '$(TEST_ENV_SETUP); path="$${1%%::*}"; if [ ! -f "$$path" ]; then echo "❌ test-only 不接受目錄；請改用 make test-api 或 make test-integration"; exit 2; fi; pytest -q "$$1"' -- "$(f)"
 
 test-cov:
 	@echo "📊 正在執行所有測試並計算覆蓋率..."
-	@$(UV_RUN) bash -c 'set -a; source $(TEST_ENV_FILE); set +a; pytest --cov=app --cov-report=term-missing'
+	@$(UV_RUN) bash -c '$(TEST_ENV_SETUP); pytest --cov=app --cov-report=term-missing --cov-report=html'
 
-# ===== 6. 清理與維護 =====
+# ===== 6. 覆蓋率報告 =====
+
+
+show-cov:
+	@if [ -f htmlcov/index.html ]; then \
+		open htmlcov/index.html || xdg-open htmlcov/index.html; \
+	else \
+		echo "❌ 找不到覆蓋率報告，請先執行 make test-cov"; \
+	fi
+
+# ===== 7. 清理與維護 =====
 clean:
 	@echo "🧹 正在清理暫存檔案與環境..."
 	@find . -type d -name "__pycache__" -exec rm -rf {} +

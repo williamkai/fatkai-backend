@@ -3,11 +3,13 @@
 
 from decimal import Decimal
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import AsyncMock
 
 import pytest
 
 from app.core.exceptions import BusinessError
+from app.features.finance.models import FinanceTransaction
 from app.features.finance.repositories import FinanceAccountRepository
 from app.features.finance.services.finance_transaction_service import FinanceTransactionService
 from app.shared.constants import FinanceAccountNature, FinanceTransactionType
@@ -112,12 +114,15 @@ def test_assert_category_matches_transaction_given_match_will_pass() -> None:
     FinanceTransactionService._assert_category_matches_transaction("income", "income")
 
 
-def _transfer_tx(*, from_id: int, to_id: int, amount: Decimal) -> SimpleNamespace:
-    return SimpleNamespace(
-        transaction_type=FinanceTransactionType.TRANSFER.value,
-        account_id=from_id,
-        transfer_account_id=to_id,
-        amount=amount,
+def _transfer_tx(*, from_id: int, to_id: int, amount: Decimal) -> FinanceTransaction:
+    return cast(
+        FinanceTransaction,
+        SimpleNamespace(
+            transaction_type=FinanceTransactionType.TRANSFER.value,
+            account_id=from_id,
+            transfer_account_id=to_id,
+            amount=amount,
+        ),
     )
 
 

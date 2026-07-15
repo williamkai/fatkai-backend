@@ -1,121 +1,169 @@
 from __future__ import annotations
 
-import asyncio
+from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from httpx import AsyncClient, Response
 
-from app.api.dependencies import ResendEmailSender
-from app.core.config import settings
-from app.core.factory import create_app
 from app.shared.constants import ModuleCode
+from tests.support.api_client import async_login, auth_headers
+from tests.utility.factory import ApiUserFactory
 
-from .helpers import auth_headers, create_schema, drop_schema, login, seed_user_with_module
+_BASE = "/v1/notes"
 
-_BASE = f"{settings.API_V1_STR}/notes"
-_MODULE = ModuleCode.NOTE
-
-
-def test_note_requires_module_403() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
-
-    try:
-        asyncio.run(create_schema())
-        asyncio.run(
-            seed_user_with_module(
-                username="note_no_module",
-                email="note_no_module@example.com",
-                password="password123",
-                module_code=_MODULE,
-                grant_module=False,
-            )
-        )
-
-        app = create_app()
-        app.dependency_overrides[ResendEmailSender] = lambda: None
-
-        with TestClient(app) as client:
-            token = login(client, username="note_no_module", password="password123")
-            hdrs = auth_headers(token)
-            resp = client.get(_BASE + "/", headers=hdrs)
-            assert resp.status_code == 403
-    finally:
-        asyncio.run(drop_schema())
+pytestmark = [
+    pytest.mark.transactional,
+    pytest.mark.integration,
+    pytest.mark.api,
+    pytest.mark.db,
+    pytest.mark.redis,
+    pytest.mark.asyncio(loop_scope="session"),
+]
 
 
-def test_note_crud_happy_path() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
+async def test_search_notes_given_user_without_note_module_will_return_access_denied(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    token = await async_login(async_client, credentials)
 
-    try:
-        asyncio.run(create_schema())
-        asyncio.run(
-            seed_user_with_module(
-                username="note_user",
-                email="note_user@example.com",
-                password="password123",
-                module_code=_MODULE,
-                grant_module=True,
-            )
-        )
+    response = await async_client.get(_BASE + "/", headers=auth_headers(token))
 
-        app = create_app()
-        app.dependency_overrides[ResendEmailSender] = lambda: None
+    assert response.status_code == 403
+    assert response.json() == {
+        "result": False,
+        "code": "AUTH_ACCESS_DENIED",
+        "message": "您沒有 NOTE 模組的權限",
+        "data": None,
+    }
 
-        with TestClient(app) as client:
-            token = login(client, username="note_user", password="password123")
-            hdrs = auth_headers(token)
 
-            # Create
-            resp = client.post(
-                _BASE + "/",
-                headers=hdrs,
-                json={
-                    "title": "測試筆記",
-                    "content": "這是一篇測試筆記內容",
-                    "tags": ["test"],
-                    "visibility": "private",
-                },
-            )
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            note_id = body["data"]["id"]
-            assert body["data"]["title"] == "測試筆記"
-            assert body["data"]["visibility"] == "private"
+async def test_note_lifecycle_given_user_with_note_module_will_create_update_and_delete_note(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
+    token = await async_login(async_client, credentials)
+    headers = auth_headers(token)
 
-            # List
-            resp = client.get(_BASE + "/", headers=hdrs)
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert len(body["data"]["items"]) >= 1
+    await _assert_note_list_is_empty(async_client, headers)
+    created = await _create_note(async_client, headers)
+    note_id = created["id"]
+    await _assert_note_is_listed(async_client, headers, note_id)
+    await _assert_note_detail(async_client, headers, note_id)
+    await _update_note(async_client, headers, note_id)
+    await _assert_updated_note_detail(async_client, headers, note_id)
+    await _delete_note(async_client, headers, note_id)
+    await _assert_note_is_missing(async_client, headers, note_id)
+    await _assert_note_list_is_empty(async_client, headers)
 
-            # Get by ID
-            resp = client.get(f"{_BASE}/{note_id}", headers=hdrs)
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert body["data"]["id"] == note_id
 
-            # Update
-            resp = client.patch(
-                f"{_BASE}/{note_id}",
-                headers=hdrs,
-                json={"title": "更新筆記標題", "visibility": "public"},
-            )
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert body["data"]["title"] == "更新筆記標題"
-            assert body["data"]["visibility"] == "public"
+async def _assert_note_list_is_empty(client: AsyncClient, headers: dict[str, str]) -> None:
+    data = _success_data(await client.get(_BASE + "/", headers=headers))
+    assert data["total"] == 0
+    assert data["items"] == []
 
-            # Delete
-            resp = client.delete(f"{_BASE}/{note_id}", headers=hdrs)
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert body["data"] is True
-    finally:
-        asyncio.run(drop_schema())
+
+async def _create_note(client: AsyncClient, headers: dict[str, str]) -> dict[str, Any]:
+    response = await client.post(
+        _BASE + "/",
+        headers=headers,
+        json={
+            "title": "測試筆記",
+            "content": "這是一篇測試筆記內容",
+            "tags": ["test"],
+            "visibility": "private",
+        },
+    )
+    data = _success_data(response)
+    assert isinstance(data["id"], int) and data["id"] > 0
+    assert {key: data[key] for key in ("title", "content", "tags", "visibility", "images")} == {
+        "title": "測試筆記",
+        "content": "這是一篇測試筆記內容",
+        "tags": ["test"],
+        "visibility": "private",
+        "images": [],
+    }
+    assert "client_uuid" not in data
+    return data
+
+
+async def _assert_note_is_listed(client: AsyncClient, headers: dict[str, str], note_id: int) -> None:
+    data = _success_data(await client.get(_BASE + "/", headers=headers))
+    assert {key: data[key] for key in ("total", "page", "per_page", "total_pages")} == {
+        "total": 1,
+        "page": 1,
+        "per_page": 20,
+        "total_pages": 1,
+    }
+    item = data["items"][0]
+    assert item["id"] == note_id
+    assert item["content_preview"] == "這是一篇測試筆記內容"
+    assert item["cover_image_url"] is None
+    assert "content" not in item and "images" not in item
+
+
+async def _assert_note_detail(client: AsyncClient, headers: dict[str, str], note_id: int) -> None:
+    data = _success_data(await client.get(f"{_BASE}/{note_id}", headers=headers))
+    assert {key: data[key] for key in ("id", "title", "content", "tags", "visibility", "images")} == {
+        "id": note_id,
+        "title": "測試筆記",
+        "content": "這是一篇測試筆記內容",
+        "tags": ["test"],
+        "visibility": "private",
+        "images": [],
+    }
+
+
+async def _update_note(client: AsyncClient, headers: dict[str, str], note_id: int) -> None:
+    response = await client.patch(
+        f"{_BASE}/{note_id}",
+        headers=headers,
+        json={"title": "更新筆記標題", "visibility": "public"},
+    )
+    data = _success_data(response)
+    assert data["id"] == note_id
+    assert data["title"] == "更新筆記標題"
+    assert data["visibility"] == "public"
+    assert data["content"] == "這是一篇測試筆記內容"
+    assert data["tags"] == ["test"]
+
+
+async def _assert_updated_note_detail(client: AsyncClient, headers: dict[str, str], note_id: int) -> None:
+    data = _success_data(await client.get(f"{_BASE}/{note_id}", headers=headers))
+    assert {key: data[key] for key in ("id", "title", "content", "tags", "visibility", "images")} == {
+        "id": note_id,
+        "title": "更新筆記標題",
+        "content": "這是一篇測試筆記內容",
+        "tags": ["test"],
+        "visibility": "public",
+        "images": [],
+    }
+
+
+async def _delete_note(client: AsyncClient, headers: dict[str, str], note_id: int) -> None:
+    response = await client.delete(f"{_BASE}/{note_id}", headers=headers)
+    assert response.status_code == 200
+    assert response.json() == {"result": True, "code": "SUCCESS", "message": "Success", "data": True}
+
+
+async def _assert_note_is_missing(client: AsyncClient, headers: dict[str, str], note_id: int) -> None:
+    response = await client.get(f"{_BASE}/{note_id}", headers=headers)
+    assert response.status_code == 404
+    assert response.json() == {
+        "result": False,
+        "code": "RES_NOT_FOUND",
+        "message": "找不到該筆記",
+        "data": None,
+    }
+
+
+def _success_data(response: Response) -> dict[str, Any]:
+    assert response.status_code == 200
+    body = response.json()
+    assert body["result"] is True
+    assert body["code"] == "SUCCESS"
+    assert body["message"] == "Success"
+    assert isinstance(body["data"], dict)
+    return body["data"]

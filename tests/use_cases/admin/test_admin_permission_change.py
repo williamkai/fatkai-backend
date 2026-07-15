@@ -76,7 +76,10 @@ async def test_update_user_status_given_new_epoch_will_sync_redis() -> None:
     epoch_svc.set_redis_epoch = AsyncMock(return_value=None)
 
     uc = _use_case(admin_service=admin_svc, permission_epoch_service=epoch_svc)
-    out = await uc.update_user_status(1, UserUpdateAdmin(is_active=False))
+    out = await uc.update_user_status(
+        1,
+        UserUpdateAdmin.model_validate({"is_active": False}),
+    )
 
     assert out.is_active is False
     epoch_svc.set_redis_epoch.assert_awaited_once_with(1, 5)

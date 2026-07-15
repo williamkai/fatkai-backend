@@ -1,84 +1,211 @@
 from __future__ import annotations
 
-import asyncio
+from datetime import datetime
+from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from httpx import AsyncClient, Response
 
-from app.api.dependencies import ResendEmailSender
-from app.core.config import settings
-from app.core.factory import create_app
 from app.shared.constants import ModuleCode, NoteVisibility
+from tests.support.api_client import async_login, auth_headers
+from tests.utility.factory import ApiUserFactory, NoteFactory
 
-from .helpers import auth_headers, create_schema, drop_schema, login, seed_user_with_module
+_BASE = "/v1/notes/public"
+_PRIVATE_BASE = "/v1/notes"
+_AUTHOR_NICKNAME = "公開作者"
+_PUBLIC_CONTENT = "給訪客看的內容"
 
-_PRIVATE_BASE = f"{settings.API_V1_STR}/notes"
-_PUBLIC_BASE = f"{settings.API_V1_STR}/notes/public"
-_MODULE = ModuleCode.NOTE
+pytestmark = [
+    pytest.mark.transactional,
+    pytest.mark.integration,
+    pytest.mark.api,
+    pytest.mark.db,
+    pytest.mark.redis,
+    pytest.mark.asyncio(loop_scope="session"),
+]
 
 
-def test_public_note_list_and_get_without_auth() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
+async def test_list_public_notes_given_public_and_private_notes_will_return_only_public_summaries(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    note_factory: NoteFactory,
+) -> None:
+    public_id, private_id = await _create_public_note_scenario(api_user_factory, note_factory)
+    _assert_client_is_anonymous(async_client)
 
-    try:
-        asyncio.run(create_schema())
-        asyncio.run(
-            seed_user_with_module(
-                username="public_note_author",
-                email="public_note_author@example.com",
-                password="password123",
-                module_code=_MODULE,
-                grant_module=True,
-            )
+    data = _success_data(await async_client.get(_BASE + "/"))
+
+    assert {key: data[key] for key in ("total", "page", "per_page", "total_pages")} == {
+        "total": 1,
+        "page": 1,
+        "per_page": 20,
+        "total_pages": 1,
+    }
+    assert len(data["items"]) == 1
+    item = data["items"][0]
+    assert set(item) == {
+        "id",
+        "title",
+        "tags",
+        "visibility",
+        "content_preview",
+        "cover_image_url",
+        "author_nickname",
+        "created_at",
+        "updated_at",
+    }
+    assert {key: item[key] for key in set(item) - {"created_at", "updated_at"}} == {
+        "id": public_id,
+        "title": "公開測試文",
+        "tags": ["public"],
+        "visibility": "public",
+        "content_preview": _PUBLIC_CONTENT,
+        "cover_image_url": None,
+        "author_nickname": _AUTHOR_NICKNAME,
+    }
+    _assert_api_datetime(item["created_at"])
+    _assert_api_datetime(item["updated_at"])
+    assert private_id not in {note["id"] for note in data["items"]}
+
+
+async def test_get_public_note_given_public_and_private_notes_will_return_public_and_hide_private(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    note_factory: NoteFactory,
+) -> None:
+    public_id, private_id = await _create_public_note_scenario(api_user_factory, note_factory)
+    _assert_client_is_anonymous(async_client)
+
+    data = _success_data(await async_client.get(f"{_BASE}/{public_id}"))
+    assert set(data) == {
+        "id",
+        "title",
+        "content",
+        "tags",
+        "author_nickname",
+        "created_at",
+        "updated_at",
+        "images",
+    }
+    assert {key: data[key] for key in set(data) - {"created_at", "updated_at"}} == {
+        "id": public_id,
+        "title": "公開測試文",
+        "content": _PUBLIC_CONTENT,
+        "tags": ["public"],
+        "author_nickname": _AUTHOR_NICKNAME,
+        "images": [],
+    }
+    _assert_api_datetime(data["created_at"])
+    _assert_api_datetime(data["updated_at"])
+
+    private_response = await async_client.get(f"{_BASE}/{private_id}")
+    missing_response = await async_client.get(f"{_BASE}/2147483647")
+    assert private_response.status_code == 404
+    assert missing_response.status_code == 404
+    assert (
+        private_response.json()
+        == missing_response.json()
+        == {
+            "result": False,
+            "code": "RES_NOT_FOUND",
+            "message": "找不到該筆記",
+            "data": None,
+        }
+    )
+
+
+async def test_public_read_given_authenticated_api_writes_will_expose_only_public_note(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    author = await api_user_factory.create(
+        module_codes=frozenset({ModuleCode.NOTE}),
+        nickname=_AUTHOR_NICKNAME,
+    )
+    headers = auth_headers(await async_login(async_client, author))
+    public = await _create_note_via_api(
+        async_client,
+        headers,
+        title="API 公開文",
+        visibility=NoteVisibility.PUBLIC,
+    )
+    private = await _create_note_via_api(
+        async_client,
+        headers,
+        title="API 私人文",
+        visibility=NoteVisibility.PRIVATE,
+    )
+    _assert_client_is_anonymous(async_client)
+
+    items = _success_data(await async_client.get(_BASE + "/"))["items"]
+    public_detail = _success_data(await async_client.get(f"{_BASE}/{public['id']}"))
+    private_response = await async_client.get(f"{_BASE}/{private['id']}")
+
+    assert public["visibility"] == "public"
+    assert private["visibility"] == "private"
+    assert public["id"] in {item["id"] for item in items}
+    assert private["id"] not in {item["id"] for item in items}
+    assert public_detail["title"] == "API 公開文"
+    assert private_response.status_code == 404
+
+
+async def _create_note_via_api(
+    client: AsyncClient,
+    headers: dict[str, str],
+    *,
+    title: str,
+    visibility: NoteVisibility,
+) -> dict[str, Any]:
+    return _success_data(
+        await client.post(
+            _PRIVATE_BASE + "/",
+            headers=headers,
+            json={"title": title, "content": f"{title}內容", "tags": ["api"], "visibility": visibility.value},
         )
+    )
 
-        app = create_app()
-        app.dependency_overrides[ResendEmailSender] = lambda: None
 
-        with TestClient(app) as client:
-            token = login(client, username="public_note_author", password="password123")
-            hdrs = auth_headers(token)
+async def _create_public_note_scenario(
+    api_user_factory: ApiUserFactory,
+    note_factory: NoteFactory,
+) -> tuple[int, int]:
+    author = await api_user_factory.create(nickname=_AUTHOR_NICKNAME)
+    public_id = await note_factory.create(
+        user_id=author.user_id,
+        title="公開測試文",
+        content=_PUBLIC_CONTENT,
+        tags=["public"],
+        visibility=NoteVisibility.PUBLIC,
+    )
+    private_id = await note_factory.create(
+        user_id=author.user_id,
+        title="私人測試文",
+        content="不應被訪客讀到",
+        tags=[],
+        visibility=NoteVisibility.PRIVATE,
+    )
+    return public_id, private_id
 
-            create_resp = client.post(
-                _PRIVATE_BASE + "/",
-                headers=hdrs,
-                json={
-                    "title": "公開測試文",
-                    "content": "給訪客看的內容",
-                    "tags": ["public"],
-                    "visibility": NoteVisibility.PUBLIC.value,
-                },
-            )
-            assert create_resp.status_code == 200
-            public_id = create_resp.json()["data"]["id"]
 
-            private_resp = client.post(
-                _PRIVATE_BASE + "/",
-                headers=hdrs,
-                json={
-                    "title": "私人測試文",
-                    "content": "不應被訪客讀到",
-                    "tags": [],
-                    "visibility": NoteVisibility.PRIVATE.value,
-                },
-            )
-            assert private_resp.status_code == 200
-            private_id = private_resp.json()["data"]["id"]
+def _assert_client_is_anonymous(client: AsyncClient) -> None:
+    assert len(client.cookies) == 0
+    assert client.headers.get("authorization") is None
 
-            list_resp = client.get(_PUBLIC_BASE + "/")
-            assert list_resp.status_code == 200
-            list_body = list_resp.json()
-            assert list_body["result"] is True
-            public_ids = [item["id"] for item in list_body["data"]["items"]]
-            assert public_id in public_ids
-            assert private_id not in public_ids
 
-            get_resp = client.get(f"{_PUBLIC_BASE}/{public_id}")
-            assert get_resp.status_code == 200
-            assert get_resp.json()["data"]["title"] == "公開測試文"
+def _assert_api_datetime(value: object) -> None:
+    assert isinstance(value, str)
+    parsed = datetime.fromisoformat(value)
+    assert parsed.tzinfo is not None
+    assert parsed.utcoffset() is not None
 
-            private_get_resp = client.get(f"{_PUBLIC_BASE}/{private_id}")
-            assert private_get_resp.status_code == 404
-    finally:
-        asyncio.run(drop_schema())
+
+def _success_data(response: Response) -> dict[str, Any]:
+    assert response.status_code == 200
+    body = response.json()
+    assert {key: body[key] for key in ("result", "code", "message")} == {
+        "result": True,
+        "code": "SUCCESS",
+        "message": "Success",
+    }
+    assert isinstance(body["data"], dict)
+    return body["data"]

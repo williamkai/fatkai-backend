@@ -51,6 +51,18 @@ def _svc(
     return FinanceAccountService(mock_db, account_repo, cc_settings_repo)
 
 
+def _account_create(**data: object) -> AccountCreate:
+    return AccountCreate.model_validate(data)
+
+
+def _account_update(**data: object) -> AccountUpdate:
+    return AccountUpdate.model_validate(data)
+
+
+def _credit_card_settings(**data: object) -> CreditCardSettingsCreate:
+    return CreditCardSettingsCreate.model_validate(data)
+
+
 def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
     raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
 
@@ -66,7 +78,7 @@ async def test_create_account_given_credit_card_will_force_liability_nature(mock
     account_repo.get_by_user_and_id = AsyncMock(return_value=created)
 
     svc = _svc(mock_db, account_repo)
-    obj_in = AccountCreate(
+    obj_in = _account_create(
         name="測試卡",
         account_type=FinanceAccountType.CREDIT_CARD.value,
         account_nature=FinanceAccountNature.ASSET.value,
@@ -95,11 +107,11 @@ async def test_create_account_given_foreign_default_payment_account_will_raise_n
     cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
 
     svc = _svc(mock_db, account_repo, cc_settings_repo)
-    obj_in = AccountCreate(
+    obj_in = _account_create(
         name="測試卡",
         account_type=FinanceAccountType.CREDIT_CARD.value,
         initial_balance=Decimal("0"),
-        credit_card_settings=CreditCardSettingsCreate(default_payment_account_id=99),
+        credit_card_settings=_credit_card_settings(default_payment_account_id=99),
     )
 
     with pytest.raises(NotFoundError, match="找不到該帳戶"):
@@ -121,11 +133,11 @@ async def test_create_account_given_self_default_payment_account_will_raise_busi
     cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
 
     svc = _svc(mock_db, account_repo, cc_settings_repo)
-    obj_in = AccountCreate(
+    obj_in = _account_create(
         name="測試卡",
         account_type=FinanceAccountType.CREDIT_CARD.value,
         initial_balance=Decimal("0"),
-        credit_card_settings=CreditCardSettingsCreate(default_payment_account_id=10),
+        credit_card_settings=_credit_card_settings(default_payment_account_id=10),
     )
 
     with pytest.raises(BusinessError, match="預設繳款帳戶不可為信用卡本身"):
@@ -146,7 +158,7 @@ async def test_create_account_given_integrity_error_will_raise_conflict(mock_db:
     with pytest.raises(ConflictError, match="已有名稱為"):
         await svc.create_account(
             user_id=1,
-            obj_in=AccountCreate(
+            obj_in=_account_create(
                 name="重複帳戶",
                 account_type=FinanceAccountType.CASH.value,
                 initial_balance=Decimal("0"),
@@ -165,18 +177,18 @@ async def test_update_account_given_integrity_error_will_raise_conflict(mock_db:
     svc = _svc(mock_db, account_repo)
 
     with pytest.raises(ConflictError, match="已有名稱為"):
-        await svc.update_account(user_id=1, account_id=10, obj_in=AccountUpdate(name="B"))
+        await svc.update_account(user_id=1, account_id=10, obj_in=_account_update(name="B"))
 
 
 @pytest.mark.unit
 def test_account_create_given_non_credit_card_with_settings_will_raise_validation_error() -> None:
     """M-002：非信用卡附帶 credit_card_settings 時 schema 拒絕。"""
     with pytest.raises(ValidationError, match="僅信用卡帳戶可提供 credit_card_settings"):
-        AccountCreate(
+        _account_create(
             name="玉山銀行",
             account_type=FinanceAccountType.BANK.value,
             initial_balance=Decimal("0"),
-            credit_card_settings=CreditCardSettingsCreate(credit_limit=Decimal("50000")),
+            credit_card_settings=_credit_card_settings(credit_limit=Decimal("50000")),
         )
 
 
@@ -199,7 +211,7 @@ async def test_create_account_given_non_credit_card_settings_bypass_will_raise_b
         initial_balance=Decimal("0"),
         note=None,
         parent_id=None,
-        credit_card_settings=CreditCardSettingsCreate(credit_limit=Decimal("50000")),
+        credit_card_settings=_credit_card_settings(credit_limit=Decimal("50000")),
         client_uuid=None,
     )
 
@@ -225,11 +237,11 @@ async def test_create_account_given_credit_card_with_settings_will_upsert(
     cc_settings_repo.upsert_by_account_id = AsyncMock()
 
     svc = _svc(mock_db, account_repo, cc_settings_repo)
-    obj_in = AccountCreate(
+    obj_in = _account_create(
         name="測試卡",
         account_type=FinanceAccountType.CREDIT_CARD.value,
         initial_balance=Decimal("0"),
-        credit_card_settings=CreditCardSettingsCreate(credit_limit=Decimal("50000")),
+        credit_card_settings=_credit_card_settings(credit_limit=Decimal("50000")),
     )
     await svc.create_account(user_id=1, obj_in=obj_in)
 
@@ -258,8 +270,8 @@ async def test_update_account_given_non_credit_card_with_settings_will_raise_bus
         await svc.update_account(
             user_id=1,
             account_id=10,
-            obj_in=AccountUpdate(
-                credit_card_settings=CreditCardSettingsCreate(credit_limit=Decimal("30000")),
+            obj_in=_account_update(
+                credit_card_settings=_credit_card_settings(credit_limit=Decimal("30000")),
             ),
         )
 

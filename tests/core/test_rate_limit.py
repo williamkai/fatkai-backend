@@ -89,7 +89,9 @@ async def test_google_oauth_android_limiter_given_exceeded_will_raise() -> None:
         with pytest.raises(RateLimitError):
             await limiter(_http_request("/v1/auth/google/android"), redis)
         mock_check.assert_awaited_once()
-        assert mock_check.await_args.kwargs == {"times": 10, "seconds": 60}
+        call = mock_check.await_args
+        assert call is not None
+        assert call.kwargs == {"times": 10, "seconds": 60}
 
 
 @pytest.mark.unit
@@ -107,7 +109,9 @@ async def test_google_oauth_login_limiter_given_exceeded_will_raise() -> None:
         with pytest.raises(RateLimitError):
             await limiter(_http_request("/v1/auth/google/login"), redis)
         mock_check.assert_awaited_once()
-        assert mock_check.await_args.kwargs["times"] == 10
+        call = mock_check.await_args
+        assert call is not None
+        assert call.kwargs["times"] == 10
 
 
 @pytest.mark.unit

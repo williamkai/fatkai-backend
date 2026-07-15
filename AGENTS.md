@@ -28,6 +28,7 @@ Never duplicate shared rules in an adapter. Update this file or the canonical pl
 |---|---|
 | Domain language | `CONTEXT.md` |
 | Architecture decisions | `docs/adr/` |
+| Integration test architecture | `docs/testing/integration-test-architecture.md` |
 | Intentional implementation tradeoffs | `docs/decisions/known-design-decisions.md` |
 | Unresolved review work | `docs/code-review/current.md` |
 | Commit messages | `docs/agent-playbooks/commit-message.md` |
@@ -324,21 +325,29 @@ Use only these Makefile targets:
 |---|---|
 | All tests | `make test` |
 | Service unit tests | `make test-services` |
-| One file or directory | `make test-only f=tests/path/to/test_file.py` |
+| All integration tests | `make test-integration` |
+| API integration tests | `make test-api` |
+| Transactional Note pilot | `make test-note-pilot` |
+| One file or node id | `make test-only f=tests/path/to/test_file.py` |
 | Coverage | `make test-cov` |
 
-Never run raw pytest, `python -m pytest`, `uv run pytest`, manual `MODE=testing`, or manual `source .env.test`. Choose the appropriate Make target without asking which pytest command to use.
+Never run raw pytest, `python -m pytest`, `uv run pytest`, manual `MODE=testing`, or manual `source .env.test`. `test-only` accepts one file or node id; use the portfolio targets for directories.
 
 ### Test Tiers
 
 | Tier | Directory | Database |
 |---|---|---|
-| Unit | `tests/services/` | No; use `AsyncMock(spec=...)` |
-| Integration | `tests/integration/service/` | Real test database |
-| API E2E | `tests/integration/api/` | Real test database and TestClient |
+| Unit | `tests/services/`, `tests/core/` | No; use `AsyncMock(spec=...)` |
+| Integration | `tests/integration/service/` | Real test database; shared harness also owns test Redis lifecycle |
+| Infrastructure integration | `tests/integration/test_*.py` | Real resources declared by markers |
+| API E2E | `tests/integration/api/` | Real test database/Redis and HTTPX `AsyncClient` |
 
-- `conftest.py` manages `create_all` and nested transactions.
-- Tests roll back after each case. Never call `session.commit()`; use `session.flush()`.
+- `conftest.py` validates the exact test resources, holds a PostgreSQL advisory lock, migrates a clean schema to Alembic head once, and opens one outer transaction per integration test.
+- Application requests and factories may commit their savepoints; the outer transaction rolls the case back. Test bodies never call `session.commit()` directly.
+- Mark integration DB tests `transactional`; `Base.metadata.create_all()` and sync `TestClient` are forbidden.
+- `make typecheck` covers `app` and the complete `tests` tree; do not maintain a separate migrated-file manifest.
+- API integration tests use one real app lifespan and HTTPX `AsyncClient`; do not create an event loop or app per test.
+- The current shared integration harness starts the app lifespan and cleans dedicated Redis for every integration case; mark Service and infrastructure tests `redis` even when their assertions only target PostgreSQL.
 - Create ORM model instances only through `tests/utility/factory.py`; override relevant fields and use factory defaults.
 - No shared state between tests and no bare `AsyncMock()` without `spec=`.
 - Name tests `test_<scenario>_given_<condition>_will_<expected_result>`.

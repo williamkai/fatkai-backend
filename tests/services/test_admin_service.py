@@ -180,7 +180,7 @@ async def test_update_user_status_given_missing_user_will_raise_not_found(mock_d
     svc = _admin_service(mock_db, user_repo=user_repo)
 
     with pytest.raises(NotFoundError, match="使用者不存在"):
-        await svc.update_user_status(1, UserUpdateAdmin(is_active=False))
+        await svc.update_user_status(1, UserUpdateAdmin.model_validate({"is_active": False}))
 
 
 @pytest.mark.unit
@@ -196,7 +196,7 @@ async def test_update_user_status_given_last_admin_deactivate_will_raise_busines
 
     svc = _admin_service(mock_db, user_repo=user_repo)
     with pytest.raises(BusinessError, match="最後一名"):
-        await svc.update_user_status(1, UserUpdateAdmin(is_active=False))
+        await svc.update_user_status(1, UserUpdateAdmin.model_validate({"is_active": False}))
     user_repo.update.assert_not_awaited()
 
 
@@ -215,7 +215,7 @@ async def test_update_user_status_given_last_admin_demote_will_raise_business_er
 
     svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo)
     with pytest.raises(BusinessError, match="最後一名"):
-        await svc.update_user_status(1, UserUpdateAdmin(role_id=2))
+        await svc.update_user_status(1, UserUpdateAdmin.model_validate({"role_id": 2}))
     user_repo.update.assert_not_awaited()
 
 
@@ -232,7 +232,10 @@ async def test_update_user_status_given_two_admins_can_deactivate_one(mock_db: A
     user_repo.increment_permission_epoch = AsyncMock(return_value=1)
 
     svc = _admin_service(mock_db, user_repo=user_repo)
-    _out, new_epoch = await svc.update_user_status(1, UserUpdateAdmin(is_active=False))
+    _out, new_epoch = await svc.update_user_status(
+        1,
+        UserUpdateAdmin.model_validate({"is_active": False}),
+    )
     assert new_epoch == 1
     user_repo.update.assert_awaited_once()
 
@@ -610,7 +613,7 @@ async def test_update_role_given_admin_role_and_permissions_without_all_will_rai
     with pytest.raises(BusinessError, match="超級管理員"):
         await svc.update_role(
             1,
-            UserRoleUpdate(permissions=["read"]),
+            UserRoleUpdate.model_validate({"permissions": ["read"]}),
         )
 
 
@@ -627,7 +630,7 @@ async def test_update_role_given_non_admin_will_update_commit(mock_db: AsyncMock
     svc = _admin_service(mock_db, role_repo=role_repo)
     out = await svc.update_role(
         5,
-        UserRoleUpdate(display_name="新顯示"),
+        UserRoleUpdate.model_validate({"display_name": "新顯示"}),
     )
 
     mock_db.commit.assert_awaited_once()
@@ -702,7 +705,7 @@ async def test_update_user_status_given_custom_role_id_will_raise_business_error
 
     svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo)
     with pytest.raises(BusinessError, match="v1 僅支援 admin／user 角色"):
-        await svc.update_user_status(1, UserUpdateAdmin(role_id=9))
+        await svc.update_user_status(1, UserUpdateAdmin.model_validate({"role_id": 9}))
 
 
 @pytest.mark.unit
@@ -719,7 +722,7 @@ async def test_update_user_status_given_user_role_id_will_succeed(mock_db: Async
     user_repo.update = AsyncMock(return_value=user)
     user_repo.increment_permission_epoch = AsyncMock(return_value=1)
     svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo)
-    out, new_epoch = await svc.update_user_status(1, UserUpdateAdmin(role_id=2))
+    out, new_epoch = await svc.update_user_status(1, UserUpdateAdmin.model_validate({"role_id": 2}))
 
     assert out.role_id == 2
     assert new_epoch == 1
@@ -730,14 +733,14 @@ async def test_update_user_status_given_user_role_id_will_succeed(mock_db: Async
 def test_user_update_admin_given_explicit_null_is_active_will_raise_validation_error() -> None:
     """UserUpdateAdmin：explicit null is_active 應於 schema 層 422。"""
     with pytest.raises(ValidationError):
-        UserUpdateAdmin(is_active=None)
+        UserUpdateAdmin.model_validate({"is_active": None})
 
 
 @pytest.mark.unit
 def test_user_update_admin_given_explicit_null_role_id_will_raise_validation_error() -> None:
     """UserUpdateAdmin：explicit null role_id 應於 schema 層 422。"""
     with pytest.raises(ValidationError):
-        UserUpdateAdmin(role_id=None)
+        UserUpdateAdmin.model_validate({"role_id": None})
 
 
 @pytest.mark.unit
@@ -757,7 +760,7 @@ async def test_update_role_given_admin_set_default_will_raise_business_error(moc
 
     svc = _admin_service(mock_db, role_repo=role_repo)
     with pytest.raises(BusinessError, match="admin 不可設為公開註冊預設角色"):
-        await svc.update_role(1, UserRoleUpdate(is_default=True))
+        await svc.update_role(1, UserRoleUpdate.model_validate({"is_default": True}))
 
 
 @pytest.mark.unit
@@ -772,7 +775,7 @@ async def test_update_role_given_user_set_default_will_clear_flags_and_commit(mo
     role_repo.update = AsyncMock(return_value=updated)
 
     svc = _admin_service(mock_db, role_repo=role_repo)
-    out = await svc.update_role(2, UserRoleUpdate(is_default=True))
+    out = await svc.update_role(2, UserRoleUpdate.model_validate({"is_default": True}))
 
     role_repo.clear_default_flags.assert_awaited_once()
     mock_db.commit.assert_awaited_once()
@@ -816,7 +819,10 @@ async def test_update_user_status_with_is_active_change_will_bump_permission_epo
     user_repo.increment_permission_epoch = AsyncMock(return_value=1)
 
     svc = _admin_service(mock_db, user_repo=user_repo)
-    _out, new_epoch = await svc.update_user_status(1, UserUpdateAdmin(is_active=False))
+    _out, new_epoch = await svc.update_user_status(
+        1,
+        UserUpdateAdmin.model_validate({"is_active": False}),
+    )
 
     user_repo.increment_permission_epoch.assert_awaited_once_with(1)
     assert new_epoch == 1

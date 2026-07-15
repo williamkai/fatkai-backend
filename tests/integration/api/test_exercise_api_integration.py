@@ -1,110 +1,186 @@
 from __future__ import annotations
 
-import asyncio
+from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from httpx import AsyncClient, Response
 
-from app.api.dependencies import ResendEmailSender
-from app.core.config import settings
-from app.core.factory import create_app
 from app.shared.constants import ModuleCode
+from tests.support.api_client import async_login, auth_headers
+from tests.utility.factory import ApiUserFactory
 
-from .helpers import auth_headers, create_schema, drop_schema, login, seed_user_with_module
+_BASE = "/v1/exercises"
+_EXERCISE_NAME = "交易式槓鈴臥推"
+_LIST_PARAMS = {"scope": "mine", "keyword": _EXERCISE_NAME, "sort_by": "name", "order": "asc"}
 
-_BASE = f"{settings.API_V1_STR}/exercises"
-_MODULE = ModuleCode.EXERCISE_LIB
-
-
-def test_exercise_requires_module_403() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
-
-    try:
-        asyncio.run(create_schema())
-        asyncio.run(
-            seed_user_with_module(
-                username="ex_no_module",
-                email="ex_no_module@example.com",
-                password="password123",
-                module_code=_MODULE,
-                grant_module=False,
-            )
-        )
-
-        app = create_app()
-        app.dependency_overrides[ResendEmailSender] = lambda: None
-
-        with TestClient(app) as client:
-            token = login(client, username="ex_no_module", password="password123")
-            hdrs = auth_headers(token)
-            resp = client.get(_BASE + "/", headers=hdrs)
-            assert resp.status_code == 403
-    finally:
-        asyncio.run(drop_schema())
+pytestmark = [
+    pytest.mark.transactional,
+    pytest.mark.integration,
+    pytest.mark.api,
+    pytest.mark.db,
+    pytest.mark.redis,
+    pytest.mark.asyncio(loop_scope="session"),
+]
 
 
-def test_exercise_crud_happy_path() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
+async def test_search_exercises_given_user_without_exercise_library_module_will_return_access_denied(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    token = await async_login(async_client, credentials)
 
-    try:
-        asyncio.run(create_schema())
-        asyncio.run(
-            seed_user_with_module(
-                username="ex_user",
-                email="ex_user@example.com",
-                password="password123",
-                module_code=_MODULE,
-                grant_module=True,
-            )
-        )
+    response = await async_client.get(_BASE + "/", headers=auth_headers(token))
 
-        app = create_app()
-        app.dependency_overrides[ResendEmailSender] = lambda: None
+    assert response.status_code == 403
+    assert response.json() == {
+        "result": False,
+        "code": "AUTH_ACCESS_DENIED",
+        "message": "您沒有 EXERCISE_LIB 模組的權限",
+        "data": None,
+    }
 
-        with TestClient(app) as client:
-            token = login(client, username="ex_user", password="password123")
-            hdrs = auth_headers(token)
 
-            # Create
-            resp = client.post(
-                _BASE + "/",
-                headers=hdrs,
-                json={"name": "臥推", "part": "chest", "exercise_type": "strength", "description": "基本胸部訓練"},
-            )
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            exercise_id = body["data"]["id"]
-            assert body["data"]["name"] == "臥推"
+async def test_exercise_lifecycle_given_user_with_exercise_library_module_will_create_update_and_delete_exercise(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    token = await async_login(async_client, credentials)
+    headers = auth_headers(token)
 
-            # List
-            resp = client.get(_BASE + "/", headers=hdrs)
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert len(body["data"]["items"]) >= 1
+    await _assert_exercise_list_is_empty(async_client, headers)
+    created = await _create_exercise(async_client, headers, creator_id=credentials.user_id)
+    exercise_id = created["id"]
+    await _assert_exercise_is_listed(async_client, headers, exercise_id, credentials.user_id)
+    await _assert_exercise_detail(async_client, headers, exercise_id, credentials.user_id, "基礎胸部訓練")
+    await _update_exercise(async_client, headers, exercise_id, credentials.user_id)
+    await _assert_exercise_detail(async_client, headers, exercise_id, credentials.user_id, "更新後的動作說明")
+    await _delete_exercise(async_client, headers, exercise_id)
+    await _assert_exercise_is_missing(async_client, headers, exercise_id)
+    await _assert_exercise_list_is_empty(async_client, headers)
 
-            # Get by ID
-            resp = client.get(f"{_BASE}/{exercise_id}", headers=hdrs)
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert body["data"]["id"] == exercise_id
 
-            # Update
-            resp = client.patch(f"{_BASE}/{exercise_id}", headers=hdrs, json={"description": "更新描述"})
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert body["data"]["description"] == "更新描述"
+async def _assert_exercise_list_is_empty(client: AsyncClient, headers: dict[str, str]) -> None:
+    data = _success_data(await client.get(_BASE + "/", headers=headers, params=_LIST_PARAMS))
+    assert data == {"items": [], "total": 0, "page": 1, "per_page": 20, "total_pages": 0}
 
-            # Delete
-            resp = client.delete(f"{_BASE}/{exercise_id}", headers=hdrs)
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert body["data"] is True
-    finally:
-        asyncio.run(drop_schema())
+
+async def _create_exercise(client: AsyncClient, headers: dict[str, str], *, creator_id: int) -> dict[str, Any]:
+    response = await client.post(
+        _BASE + "/",
+        headers=headers,
+        json={
+            "name": _EXERCISE_NAME,
+            "part": "胸",
+            "exercise_type": "槓鈴",
+            "description": "基礎胸部訓練",
+        },
+    )
+    data = _success_data(response)
+    assert isinstance(data["id"], int) and data["id"] > 0
+    _assert_exercise_contract(data, exercise_id=data["id"], creator_id=creator_id, description="基礎胸部訓練")
+    return data
+
+
+async def _assert_exercise_is_listed(
+    client: AsyncClient,
+    headers: dict[str, str],
+    exercise_id: int,
+    creator_id: int,
+) -> None:
+    data = _success_data(await client.get(_BASE + "/", headers=headers, params=_LIST_PARAMS))
+    assert {key: data[key] for key in ("total", "page", "per_page", "total_pages")} == {
+        "total": 1,
+        "page": 1,
+        "per_page": 20,
+        "total_pages": 1,
+    }
+    assert len(data["items"]) == 1
+    _assert_exercise_contract(
+        data["items"][0],
+        exercise_id=exercise_id,
+        creator_id=creator_id,
+        description="基礎胸部訓練",
+    )
+
+
+async def _assert_exercise_detail(
+    client: AsyncClient,
+    headers: dict[str, str],
+    exercise_id: int,
+    creator_id: int,
+    description: str,
+) -> None:
+    response = await client.get(f"{_BASE}/{exercise_id}", headers=headers)
+    _assert_exercise_contract(
+        _success_data(response),
+        exercise_id=exercise_id,
+        creator_id=creator_id,
+        description=description,
+    )
+
+
+async def _update_exercise(
+    client: AsyncClient,
+    headers: dict[str, str],
+    exercise_id: int,
+    creator_id: int,
+) -> None:
+    response = await client.patch(
+        f"{_BASE}/{exercise_id}",
+        headers=headers,
+        json={"description": "更新後的動作說明"},
+    )
+    _assert_exercise_contract(
+        _success_data(response),
+        exercise_id=exercise_id,
+        creator_id=creator_id,
+        description="更新後的動作說明",
+    )
+
+
+async def _delete_exercise(client: AsyncClient, headers: dict[str, str], exercise_id: int) -> None:
+    response = await client.delete(f"{_BASE}/{exercise_id}", headers=headers)
+    assert response.status_code == 200
+    assert response.json() == {"result": True, "code": "SUCCESS", "message": "Success", "data": True}
+
+
+async def _assert_exercise_is_missing(client: AsyncClient, headers: dict[str, str], exercise_id: int) -> None:
+    response = await client.get(f"{_BASE}/{exercise_id}", headers=headers)
+    assert response.status_code == 404
+    assert response.json() == {
+        "result": False,
+        "code": "RES_NOT_FOUND",
+        "message": "找不到該動作項目",
+        "data": None,
+    }
+
+
+def _assert_exercise_contract(
+    data: dict[str, Any],
+    *,
+    exercise_id: int,
+    creator_id: int,
+    description: str,
+) -> None:
+    assert data == {
+        "id": exercise_id,
+        "name": _EXERCISE_NAME,
+        "part": "胸",
+        "exercise_type": "槓鈴",
+        "description": description,
+        "is_public": True,
+        "creator_id": creator_id,
+        "parent_id": None,
+    }
+
+
+def _success_data(response: Response) -> dict[str, Any]:
+    assert response.status_code == 200
+    body = response.json()
+    assert body["result"] is True
+    assert body["code"] == "SUCCESS"
+    assert body["message"] == "Success"
+    assert isinstance(body["data"], dict)
+    return body["data"]

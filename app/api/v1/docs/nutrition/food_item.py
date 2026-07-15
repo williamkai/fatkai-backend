@@ -41,7 +41,8 @@ CREATE_SUMMARY = "建立新食物"
 CREATE_DESC = """
 ## 功能說明
 建立一筆新的食物資料。
-該食物預設為 **私有 (Private)**，僅建立者可見。
+新建食物為 **公開 (Public)** 社群資料，具有飲食模組的使用者皆可搜尋與協作編輯。
+DietLog 使用公開食物時，系統才會建立該使用者的私有 Fork，以保存歷史營養快照。
 
 ## 參數限制
 - `serving_amount` (份量) 與 `total_servings` (總份數) 必須大於 0。

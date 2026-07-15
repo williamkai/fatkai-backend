@@ -1,0 +1,190 @@
+from __future__ import annotations
+
+import pytest
+from httpx import AsyncClient
+
+from tests.integration.api.finance_test_support import (
+    create_account,
+    create_child_account,
+    create_finance_api,
+    create_goal,
+    create_transaction,
+    expense_category_id,
+    resource_id,
+    response_items,
+    response_object,
+)
+from tests.utility.factory import ApiUserFactory
+
+pytestmark = [
+    pytest.mark.transactional,
+    pytest.mark.integration,
+    pytest.mark.api,
+    pytest.mark.db,
+    pytest.mark.redis,
+    pytest.mark.asyncio(loop_scope="session"),
+]
+
+
+async def test_linked_goal_status_sync_given_balance_change_will_match_filters(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(await create_account(api, name="儲蓄帳戶", initial_balance="8000.00"))
+    created = await create_goal(api, account_id=account_id, name="買車基金", target_amount="5000.00")
+    goal_id = resource_id(created)
+    completed = response_items(await api.get("/goals/", params={"status": "completed"}))
+
+    patched = response_object(await api.patch(f"/goals/{goal_id}", json={"target_amount": "10000.00"}))
+    persisted = response_object(await api.get(f"/goals/{goal_id}"))
+    active = response_items(await api.get("/goals/", params={"status": "active"}))
+    dashboard = response_object(await api.get("/dashboard/"))
+
+    assert created["status"] == "completed"
+    assert goal_id in {item["id"] for item in completed}
+    assert patched["status"] == "active"
+    assert persisted["status"] == "active"
+    assert goal_id in {item["id"] for item in active}
+    assert goal_id in {item["id"] for item in dashboard["active_goals"]}
+
+
+async def test_soft_delete_goal_given_linked_account_will_hide_from_list(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(await create_account(api, name="薪資戶", initial_balance="10000.00"))
+    goal_id = resource_id(await create_goal(api, account_id=account_id, name="出國基金", target_amount="50000"))
+    category_id = await expense_category_id(api)
+    transaction = await create_transaction(
+        api,
+        account_id=account_id,
+        category_id=category_id,
+        transaction_type="expense",
+        amount="500.00",
+        transaction_at="2026-07-07T12:00:00+00:00",
+    )
+    transaction_id = resource_id(transaction)
+
+    delete_response = await api.delete(f"/goals/{goal_id}")
+    goals = response_items(await api.get("/goals/"))
+
+    assert delete_response.status_code == 200
+    assert goal_id not in {item["id"] for item in goals}
+    assert (await api.get(f"/goals/{goal_id}")).status_code == 404
+    assert (await api.get(f"/transactions/{transaction_id}")).status_code == 200
+
+
+async def test_linked_goal_given_balance_drop_will_revert_to_active(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = await expense_category_id(api)
+    account_id = resource_id(await create_account(api, name="薪資戶", initial_balance="20000.00"))
+    goal = await create_goal(api, account_id=account_id, name="出國基金", target_amount="5000.00")
+    goal_id = resource_id(goal)
+    transaction = await create_transaction(
+        api,
+        account_id=account_id,
+        category_id=category_id,
+        transaction_type="expense",
+        amount="16000.00",
+        transaction_at="2026-07-08T16:00:00+00:00",
+    )
+    active = response_object(await api.get(f"/goals/{goal_id}"))
+
+    delete_response = await api.delete(f"/transactions/{resource_id(transaction)}")
+    completed_again = response_object(await api.get(f"/goals/{goal_id}"))
+
+    assert goal["status"] == "completed"
+    _assert_goal_progress(active, status="active", amount=4000.0)
+    assert delete_response.status_code == 200
+    _assert_goal_progress(completed_again, status="completed", amount=20000.0)
+
+
+async def test_goal_create_given_parent_container_account_will_reject(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    parent_id = resource_id(await create_account(api, name="活儲", initial_balance="5000"))
+    await create_child_account(api, parent_id=parent_id, name="旅遊子帳")
+
+    response = await api.post(
+        "/goals/",
+        json={"name": "錯誤綁定", "target_amount": "1000.00", "linked_account_id": parent_id},
+    )
+
+    assert response.status_code == 400
+    assert "父帳容器不可綁定目標" in response.json()["message"]
+    assert response_items(await api.get("/goals/")) == []
+
+
+async def test_goal_create_given_duplicate_active_on_account_will_conflict(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(await create_account(api, name="儲蓄", initial_balance="1000"))
+    first = await create_goal(api, account_id=account_id, name="目標甲", target_amount="5000.00")
+
+    duplicate = await api.post(
+        "/goals/",
+        json={"name": "目標乙", "target_amount": "8000.00", "linked_account_id": account_id},
+    )
+    goals = response_items(await api.get("/goals/"))
+
+    assert duplicate.status_code == 409
+    assert {item["id"] for item in goals} == {resource_id(first)}
+    assert goals[0]["status"] == "active"
+
+
+async def test_goal_create_given_completed_on_account_will_conflict(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(await create_account(api, name="活儲", initial_balance="10000.00"))
+    first = await create_goal(api, account_id=account_id, name="旅遊基金", target_amount="10000.00")
+
+    second = await api.post(
+        "/goals/",
+        json={"name": "買車基金", "target_amount": "50000.00", "linked_account_id": account_id},
+    )
+    completed = response_items(await api.get("/goals/", params={"status": "completed"}))
+
+    assert first["status"] == "completed"
+    assert second.status_code == 409
+    assert {item["id"] for item in completed} == {resource_id(first)}
+
+
+async def test_goal_update_given_move_to_account_with_completed_will_conflict(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    completed_account_id = resource_id(await create_account(api, name="活儲", initial_balance="10000.00"))
+    completed_goal = await create_goal(
+        api,
+        account_id=completed_account_id,
+        name="旅遊基金",
+        target_amount="10000.00",
+    )
+    other_account_id = resource_id(await create_account(api, name="薪資戶", initial_balance="3000.00"))
+    active_goal = await create_goal(api, account_id=other_account_id, name="買車基金", target_amount="50000.00")
+    active_goal_id = resource_id(active_goal)
+
+    response = await api.patch(f"/goals/{active_goal_id}", json={"linked_account_id": completed_account_id})
+    persisted = response_object(await api.get(f"/goals/{active_goal_id}"))
+
+    assert completed_goal["status"] == "completed"
+    assert response.status_code == 409
+    assert persisted["linked_account_id"] == other_account_id
+    assert persisted["status"] == "active"
+
+
+def _assert_goal_progress(goal: dict[str, object], *, status: str, amount: float) -> None:
+    assert goal["status"] == status
+    assert float(str(goal["current_amount"])) == pytest.approx(amount)
