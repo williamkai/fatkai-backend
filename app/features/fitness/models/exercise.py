@@ -71,3 +71,10 @@ class Exercise(Base, TimestampMixin, SoftDeleteMixin):
     creator: Mapped[User | None] = relationship(foreign_keys=[creator_id], lazy="raise")
     last_editor: Mapped[User | None] = relationship(foreign_keys=[last_editor_id], lazy="raise")
     image_file: Mapped[FileResource | None] = relationship(foreign_keys=[image_file_id], lazy="raise")
+
+    @property
+    def image_url(self) -> str | None:
+        """回傳已載入代表圖片的公開網址。"""
+        if self.image_file_id is None:
+            return None
+        return self.image_file.url if self.image_file else None

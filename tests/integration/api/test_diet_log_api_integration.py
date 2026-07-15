@@ -323,6 +323,7 @@ def _food_contract(
         "is_public": is_public,
         "creator_id": creator_id,
         "parent_id": parent_id,
+        "image_url": None,
         "display_title": f"{_FOOD_BRAND} {_FOOD_NAME}",
     }
 

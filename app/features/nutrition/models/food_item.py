@@ -97,3 +97,10 @@ class FoodItem(Base, TimestampMixin):
         back_populates="parent", cascade="save-update, merge", lazy="raise"
     )
     image_file: Mapped[FileResource | None] = relationship(foreign_keys=[image_file_id], lazy="raise")
+
+    @property
+    def image_url(self) -> str | None:
+        """回傳已載入代表圖片的公開網址。"""
+        if self.image_file_id is None:
+            return None
+        return self.image_file.url if self.image_file else None

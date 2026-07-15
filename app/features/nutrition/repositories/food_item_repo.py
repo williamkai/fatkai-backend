@@ -1,8 +1,9 @@
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
-from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, or_, select
+from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import noload
+from sqlalchemy.orm import joinedload, noload
 
 from app.features.nutrition.models import FoodItem
 from app.shared.base_repository import BaseRepository
@@ -15,8 +16,14 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         super().__init__(model=FoodItem, db=db)
 
     async def get_by_id(self, record_id: int) -> FoodItem | None:
-        """覆寫：FoodRead 僅用 scalar 欄位，不預載任何 relationship。"""
+        """覆寫：寫入與 Fork 路徑僅載入 scalar 欄位。"""
         stmt = select(self.model).where(self.model.id == record_id).options(*self._scalar_opts())
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_read_by_id(self, record_id: int) -> FoodItem | None:
+        """FoodRead 查詢預載代表圖片。"""
+        stmt = select(self.model).where(self.model.id == record_id).options(*self._read_opts())
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -54,7 +61,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         if sort_by != "updated_at":
             stmt = stmt.order_by(desc(self.model.updated_at))
 
-        stmt = stmt.options(*self._scalar_opts())
+        stmt = stmt.options(*self._read_opts())
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def is_food_exists(self, name: str, brand: str | None, user_id: int) -> bool:
@@ -99,6 +106,21 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         )
         result = await self.db.execute(stmt)
         return {row for row in result.scalars().all() if row is not None}
+
+    async def assign_image_to_empty_forks(self, public_food_id: int, image_file_id: int) -> int:
+        """將 Public FoodItem 代表圖片批次指派給圖片為空的直接 Fork。"""
+        stmt = (
+            update(self.model)
+            .where(
+                self.model.parent_id == public_food_id,
+                self.model.is_public.is_(False),
+                self.model.image_file_id.is_(None),
+            )
+            .values(image_file_id=image_file_id)
+        )
+        result = cast(CursorResult, await self.db.execute(stmt))
+        await self._save_to_db()
+        return result.rowcount
 
     @staticmethod
     def file_bound_exists(file_id_column: Any) -> ColumnElement[bool]:
@@ -148,11 +170,22 @@ class FoodItemRepository(BaseRepository[FoodItem]):
 
     @staticmethod
     def _scalar_opts() -> tuple:
-        """FoodRead 僅用 scalar 欄位，不預載 creator / images 等 relationship。"""
+        """FoodItem 完全不載入 relationship。"""
         return (
             noload(FoodItem.creator),
             noload(FoodItem.last_editor),
             noload(FoodItem.parent),
             noload(FoodItem.derived_items),
             noload(FoodItem.image_file),
+        )
+
+    @staticmethod
+    def _read_opts() -> tuple:
+        """FoodRead 預載代表圖片，其餘 relationship 明確不載入。"""
+        return (
+            noload(FoodItem.creator),
+            noload(FoodItem.last_editor),
+            noload(FoodItem.parent),
+            noload(FoodItem.derived_items),
+            joinedload(FoodItem.image_file),
         )

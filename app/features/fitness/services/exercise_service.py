@@ -121,7 +121,7 @@ class ExerciseService:
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _get_authorized_exercise(self, exercise_id: int, current_user: TokenUser) -> Exercise:
         """[內部共用] 取得動作 ORM 實例並驗證權限"""
-        exercise = await self.exercise_repo.get_by_id(record_id=exercise_id)
+        exercise = await self.exercise_repo.get_read_by_id(record_id=exercise_id)
         if not exercise:
             raise NotFoundError(message="找不到該動作項目")
 

@@ -101,7 +101,7 @@ class FoodItemService:
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _get_authorized_food(self, food_id: int, current_user: TokenUser) -> FoodItem:
         """[內部共用] 取得食物 ORM 實例並驗證權限"""
-        food = await self.food_item_repo.get_by_id(record_id=food_id)
+        food = await self.food_item_repo.get_read_by_id(record_id=food_id)
         if not food:
             raise NotFoundError(message="找不到該食物項目")
 

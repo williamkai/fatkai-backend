@@ -1,7 +1,9 @@
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
-from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, func, or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload, noload
 
 from app.features.fitness.models import Exercise, WorkoutSet
 from app.features.fitness.repositories._loaders import exercise_scalar_opts
@@ -15,11 +17,21 @@ class ExerciseRepository(BaseRepository[Exercise]):
         super().__init__(model=Exercise, db=db)
 
     async def get_by_id(self, record_id: int) -> Exercise | None:
-        """覆寫：ExerciseRead 僅用 scalar 欄位，不預載 relationship。"""
+        """覆寫：寫入與 Fork 路徑僅載入 scalar 欄位。"""
         stmt = (
             select(self.model)
             .where(self.model.id == record_id, self.model.deleted_at.is_(None))
             .options(*exercise_scalar_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_read_by_id(self, record_id: int) -> Exercise | None:
+        """ExerciseRead 查詢預載代表圖片。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.id == record_id, self.model.deleted_at.is_(None))
+            .options(*self._read_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -64,7 +76,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
 
         if sort_by != "updated_at":
             stmt = stmt.order_by(desc(self.model.updated_at))
-        stmt = stmt.options(*exercise_scalar_opts())
+        stmt = stmt.options(*self._read_opts())
         return await self._paginate(stmt, page, per_page)
 
     async def is_exercise_exists(self, name: str, part: str | None, user_id: int) -> bool:
@@ -139,6 +151,21 @@ class ExerciseRepository(BaseRepository[Exercise]):
         result = await self.db.execute(stmt)
         return {row for row in result.scalars().all() if row is not None}
 
+    async def assign_image_to_empty_forks(self, public_exercise_id: int, image_file_id: int) -> int:
+        """將 Public Exercise 代表圖片批次指派給圖片為空的直接 Fork。"""
+        stmt = (
+            update(self.model)
+            .where(
+                self.model.parent_id == public_exercise_id,
+                self.model.is_public.is_(False),
+                self.model.image_file_id.is_(None),
+            )
+            .values(image_file_id=image_file_id)
+        )
+        result = cast(CursorResult, await self.db.execute(stmt))
+        await self._save_to_db()
+        return result.rowcount
+
     @staticmethod
     def file_bound_exists(file_id_column: Any) -> ColumnElement[bool]:
         """動作主圖是否引用該 FileResource.id 的 EXISTS 條件。"""
@@ -171,3 +198,14 @@ class ExerciseRepository(BaseRepository[Exercise]):
     def _filter_all_scope(self, stmt: Select, user_id: int) -> Select:
         """All Scope: 全部公開 + 全部我的"""
         return stmt.where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))
+
+    @staticmethod
+    def _read_opts() -> tuple:
+        """ExerciseRead 預載代表圖片，其餘 relationship 明確不載入。"""
+        return (
+            noload(Exercise.parent),
+            noload(Exercise.creator),
+            noload(Exercise.last_editor),
+            noload(Exercise.children),
+            joinedload(Exercise.image_file),
+        )

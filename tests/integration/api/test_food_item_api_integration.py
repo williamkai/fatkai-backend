@@ -192,6 +192,7 @@ def _food_item_contract(
         "is_public": True,
         "creator_id": creator_id,
         "parent_id": None,
+        "image_url": None,
         "display_title": "新鮮 交易式雞胸肉",
     }
 

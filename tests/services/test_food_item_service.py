@@ -98,7 +98,7 @@ def _svc(mock_db: AsyncMock, food_repo: AsyncMock) -> FoodItemService:
 async def test_get_food_by_id_given_not_found_will_raise_not_found(mock_db: AsyncMock) -> None:
     """get_food_by_id：Repository 無資料時拋 NotFoundError。"""
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=None)
+    food_repo.get_read_by_id = AsyncMock(return_value=None)
     svc = _svc(mock_db, food_repo)
 
     with pytest.raises(NotFoundError, match="找不到該食物"):
@@ -111,7 +111,7 @@ async def test_get_food_by_id_given_private_other_user_will_raise_access_denied(
     """get_food_by_id：私人食物且非建立者、非 admin 時拋 AccessDeniedError。"""
     food = _food_row(id=1, is_public=False, creator_id=2)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_read_by_id = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_repo)
 
     with pytest.raises(AccessDeniedError, match="無權查看"):
@@ -124,7 +124,7 @@ async def test_get_food_by_id_given_private_creator_will_return_read(mock_db: As
     """get_food_by_id：建立者可讀自己的私人食物。"""
     food = _food_row(id=3, is_public=False, creator_id=5, name="私藏")
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_read_by_id = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_repo)
 
     result = await svc.get_food_by_id(3, _token(5))
@@ -138,7 +138,7 @@ async def test_get_food_by_id_given_private_admin_will_return_read(mock_db: Asyn
     """get_food_by_id：admin 可讀他人私人食物。"""
     food = _food_row(id=4, is_public=False, creator_id=2)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_read_by_id = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_repo)
 
     result = await svc.get_food_by_id(4, _token(9, admin=True))
@@ -151,7 +151,7 @@ async def test_get_food_by_id_given_public_will_return_read(mock_db: AsyncMock) 
     """get_food_by_id：公開食物任何登入使用者皆可讀。"""
     food = _food_row(id=6, is_public=True, creator_id=99)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_read_by_id = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_repo)
 
     result = await svc.get_food_by_id(6, _token(1))
@@ -262,7 +262,7 @@ async def test_update_food_given_no_effective_change_will_skip_commit(mock_db: A
     mock_db.commit = AsyncMock()
     food = _food_row(id=1, name="蛋", brand="品牌")
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_read_by_id = AsyncMock(return_value=food)
     food_repo.update_instance = AsyncMock()
     svc = _svc(mock_db, food_repo)
 
@@ -281,7 +281,7 @@ async def test_update_food_given_change_will_update_last_editor_and_commit(mock_
     food = _food_row(id=2, name="舊名", brand="X")
     updated = _food_row(id=2, name="新名", brand="X")
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_read_by_id = AsyncMock(return_value=food)
     food_repo.update_instance = AsyncMock(return_value=updated)
     svc = _svc(mock_db, food_repo)
 

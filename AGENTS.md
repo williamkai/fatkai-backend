@@ -22,6 +22,20 @@ Single source of truth for AI coding agents working in this repository. Keep rul
 
 Never duplicate shared rules in an adapter. Update this file or the canonical playbook once.
 
+## Agent skills
+
+### Issue tracker
+
+Issues and PRDs are tracked in GitHub Issues. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Triage uses the canonical default label vocabulary. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+This is a single-context repository with root `CONTEXT.md` and `docs/adr/`. See `docs/agents/domain.md`.
+
 ## Reference Index
 
 | Topic | Source |

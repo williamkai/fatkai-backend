@@ -54,7 +54,7 @@ def _svc(mock_db: AsyncMock, exercise_repo: AsyncMock) -> ExerciseService:
 async def test_get_exercise_by_id_given_not_found_will_raise_not_found(mock_db: AsyncMock) -> None:
     """get_exercise_by_id：Repository 無資料時拋 NotFoundError。"""
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=None)
+    exercise_repo.get_read_by_id = AsyncMock(return_value=None)
     svc = _svc(mock_db, exercise_repo)
 
     with pytest.raises(NotFoundError, match="找不到該動作"):
@@ -67,7 +67,7 @@ async def test_get_exercise_by_id_given_private_other_user_will_raise_access_den
     """get_exercise_by_id：私人動作且非建立者、非 admin 時拋 AccessDeniedError。"""
     ex = _exercise_row(id=1, is_public=False, creator_id=2)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=ex)
+    exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     svc = _svc(mock_db, exercise_repo)
 
     with pytest.raises(AccessDeniedError, match="無權查看"):
@@ -80,7 +80,7 @@ async def test_get_exercise_by_id_given_private_creator_will_return_read(mock_db
     """get_exercise_by_id：建立者可讀取自己的私人動作。"""
     ex = _exercise_row(id=3, is_public=False, creator_id=5)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=ex)
+    exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     svc = _svc(mock_db, exercise_repo)
 
     result = await svc.get_exercise_by_id(3, _token(5))
@@ -94,7 +94,7 @@ async def test_get_exercise_by_id_given_private_admin_will_return_read(mock_db: 
     """get_exercise_by_id：admin 可讀取他人私人動作。"""
     ex = _exercise_row(id=4, is_public=False, creator_id=2)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=ex)
+    exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     svc = _svc(mock_db, exercise_repo)
 
     result = await svc.get_exercise_by_id(4, _token(9, admin=True))
@@ -107,7 +107,7 @@ async def test_get_exercise_by_id_given_public_will_return_read(mock_db: AsyncMo
     """get_exercise_by_id：公開動作任何登入使用者皆可讀。"""
     ex = _exercise_row(id=6, is_public=True, creator_id=99)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=ex)
+    exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     svc = _svc(mock_db, exercise_repo)
 
     result = await svc.get_exercise_by_id(6, _token(1))
@@ -219,7 +219,7 @@ async def test_update_exercise_given_no_effective_change_will_skip_commit(mock_d
     mock_db.commit = AsyncMock()
     ex = _exercise_row(id=1, name="深蹲", part="腿")
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=ex)
+    exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     exercise_repo.update = AsyncMock()
     svc = _svc(mock_db, exercise_repo)
 
@@ -238,7 +238,7 @@ async def test_update_exercise_given_change_will_update_last_editor_and_commit(m
     ex = _exercise_row(id=2, name="舊名", part="胸")
     updated = _exercise_row(id=2, name="新名", part="胸")
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=ex)
+    exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     exercise_repo.update = AsyncMock(return_value=updated)
     svc = _svc(mock_db, exercise_repo)
 
@@ -268,7 +268,7 @@ async def test_delete_exercise_given_not_creator_nor_admin_will_raise_access_den
     """delete_exercise：非建立者且非 admin 不可刪除。"""
     ex = _exercise_row(id=7, creator_id=2)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=ex)
+    exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     svc = _svc(mock_db, exercise_repo)
 
     with pytest.raises(AccessDeniedError, match="無權刪除"):
@@ -327,7 +327,7 @@ async def test_delete_exercise_given_admin_can_delete_others(mock_db: AsyncMock)
     mock_db.commit = AsyncMock()
     ex = _exercise_row(id=13, creator_id=2)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=ex)
+    exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     exercise_repo.has_dependencies = AsyncMock(return_value=False)
     exercise_repo.delete = AsyncMock()
     svc = _svc(mock_db, exercise_repo)
@@ -344,7 +344,7 @@ async def test_update_exercise_given_repo_returns_none_will_raise_not_found(mock
     """update_exercise：repo.update() 回傳 None（並行軟刪除競態）時應拋 NotFoundError。"""
     ex = _exercise_row(id=7, creator_id=1)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=ex)
+    exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     exercise_repo.update = AsyncMock(return_value=None)  # 模擬競態：更新後查不到
     svc = _svc(mock_db, exercise_repo)
 

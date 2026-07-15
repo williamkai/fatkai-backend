@@ -53,3 +53,10 @@ class ExerciseRead(AutoSchema):
     is_public: bool = Field(..., description="是否公開至全域動作庫")
     creator_id: int | None = Field(None, description="建立者 ID")
     parent_id: int | None = Field(None, description="來源動作 ID (若此動作是 Fork 來的)")
+    image_url: str | None = Field(None, description="代表圖片網址")
+
+
+class ExerciseImageSyncResult(AutoSchema):
+    """Public Exercise 代表圖片同步結果。"""
+
+    updated_count: int = Field(..., ge=0, description="本次補上代表圖片的 Private Fork 數量")

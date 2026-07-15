@@ -98,8 +98,15 @@ class FoodRead(AutoSchema):
     is_public: bool = Field(..., description="是否公開至全域食物庫")
     creator_id: int | None = Field(None, description="建立者 ID")
     parent_id: int | None = Field(None, description="來源食物 ID (Fork 而來)")
+    image_url: str | None = Field(None, description="代表圖片網址")
 
     @computed_field
     def display_title(self) -> str:
         brand_str = f"{self.brand} " if self.brand else ""
         return f"{brand_str}{self.name}"
+
+
+class FoodImageSyncResult(AutoSchema):
+    """Public FoodItem 代表圖片同步結果。"""
+
+    updated_count: int = Field(..., ge=0, description="本次補上代表圖片的 Private Fork 數量")

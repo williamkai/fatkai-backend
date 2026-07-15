@@ -221,9 +221,7 @@ class DietLogService:
             }
         )
 
-        # 注意：你的 Model 沒有 images 的欄位複製邏輯
-        # Fork 出來的食物預設不會有圖片 (因為圖片是另外一張表 FileResource)
-        # 這符合通常的設計 (Snapshot 不一定要佔用圖片空間，或者之後再處理)
+        # image_file_id 刻意隨 Public FoodItem 複製，讓新 Fork 直接共用同一個 FileResource。
 
         # 6. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-11）
         try:

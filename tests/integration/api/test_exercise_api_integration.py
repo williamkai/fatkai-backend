@@ -173,6 +173,7 @@ def _assert_exercise_contract(
         "is_public": True,
         "creator_id": creator_id,
         "parent_id": None,
+        "image_url": None,
     }
 
 
