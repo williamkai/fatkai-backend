@@ -9,7 +9,12 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError, NotFoundError
 from app.features.fitness.repositories import ExerciseRepository
-from app.features.fitness.schemas.exercise_schema import ExerciseCreate, ExerciseSearchParams, ExerciseUpdate
+from app.features.fitness.schemas.exercise_schema import (
+    AdminExerciseSearchParams,
+    ExerciseCreate,
+    ExerciseSearchParams,
+    ExerciseUpdate,
+)
 from app.features.fitness.services import ExerciseService
 from app.shared.constants import RoleName, SearchScope
 from app.shared.security import TokenUser
@@ -154,6 +159,40 @@ async def test_search_exercises_given_repo_page_will_map_to_page_data(mock_db: A
     assert result.total == 1
     assert result.items[0].id == 10
     assert result.items[0].name == "臥推"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_search_exercises_for_admin_given_filters_will_map_page_data(mock_db: AsyncMock) -> None:
+    """Admin 查詢：傳遞全域篩選並轉換分頁結果。"""
+    row = _exercise_row(id=11, name="羅馬尼亞硬舉", is_public=False, creator_id=8)
+    page = PaginationResult(items=[row], total=1, page=2, per_page=10, total_pages=1)
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.search_exercises_for_admin = AsyncMock(return_value=page)
+    svc = _svc(mock_db, exercise_repo)
+    params = AdminExerciseSearchParams(
+        keyword="硬舉",
+        is_public=False,
+        creator_id=8,
+        page=2,
+        per_page=10,
+        sort_by="name",
+        order="asc",
+    )
+
+    result = await svc.search_exercises_for_admin(params)
+
+    exercise_repo.search_exercises_for_admin.assert_awaited_once_with(
+        keyword="硬舉",
+        is_public=False,
+        creator_id=8,
+        page=2,
+        per_page=10,
+        sort_by="name",
+        order="asc",
+    )
+    assert result.items[0].id == 11
+    assert result.total == 1
 
 
 @pytest.mark.unit

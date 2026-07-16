@@ -79,6 +79,39 @@ class ExerciseRepository(BaseRepository[Exercise]):
         stmt = stmt.options(*self._read_opts())
         return await self._paginate(stmt, page, per_page)
 
+    async def search_exercises_for_admin(  # noqa: PLR0913
+        self,
+        keyword: str | None = None,
+        is_public: bool | None = None,
+        creator_id: int | None = None,
+        page: int = 1,
+        per_page: int = 20,
+        sort_by: Literal["updated_at", "created_at", "name", "part", "exercise_type"] = "updated_at",
+        order: Literal["asc", "desc"] = "desc",
+    ) -> PaginationResult[Exercise]:
+        conditions: list[ColumnElement[bool]] = [self.model.deleted_at.is_(None)]
+        if is_public is not None:
+            conditions.append(self.model.is_public.is_(is_public))
+        if creator_id is not None:
+            conditions.append(self.model.creator_id == creator_id)
+        if keyword:
+            pattern = f"%{keyword}%"
+            conditions.append(
+                or_(
+                    self.model.name.ilike(pattern),
+                    self.model.part.ilike(pattern),
+                    self.model.exercise_type.ilike(pattern),
+                )
+            )
+
+        sort_column = getattr(self.model, sort_by, self.model.updated_at)
+        sort_func = desc if order == "desc" else asc
+        stmt = select(self.model).where(*conditions).order_by(sort_func(sort_column))
+        if sort_by != "updated_at":
+            stmt = stmt.order_by(desc(self.model.updated_at))
+        stmt = stmt.order_by(desc(self.model.id)).options(*self._read_opts())
+        return await self._paginate(stmt, page, per_page)
+
     async def is_exercise_exists(self, name: str, part: str | None, user_id: int) -> bool:
         """檢查 root 動作是否已存在；語意對齊 uq_exercise_root_active 的 COALESCE(part, '')。"""
         normalized_part = part or ""

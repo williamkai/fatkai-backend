@@ -5,6 +5,7 @@ from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError,
 from app.features.fitness.models import Exercise
 from app.features.fitness.repositories import ExerciseRepository
 from app.features.fitness.schemas.exercise_schema import (
+    AdminExerciseSearchParams,
     ExerciseCreate,
     ExerciseRead,
     ExerciseSearchParams,
@@ -38,6 +39,21 @@ class ExerciseService:
         return PageData.from_pagination(
             page_exercise_data,
             [ExerciseRead.model_validate(m) for m in page_exercise_data.items],
+        )
+
+    async def search_exercises_for_admin(self, params: AdminExerciseSearchParams) -> PageData[ExerciseRead]:
+        page_exercise_data = await self.exercise_repo.search_exercises_for_admin(
+            keyword=params.keyword,
+            is_public=params.is_public,
+            creator_id=params.creator_id,
+            page=params.page,
+            per_page=params.per_page,
+            sort_by=params.sort_by,
+            order=params.order,
+        )
+        return PageData.from_pagination(
+            page_exercise_data,
+            [ExerciseRead.model_validate(exercise) for exercise in page_exercise_data.items],
         )
 
     async def get_exercise_by_id(self, exercise_id: int, current_user: TokenUser) -> ExerciseRead:

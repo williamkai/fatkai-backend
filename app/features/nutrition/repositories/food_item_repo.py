@@ -64,6 +64,38 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         stmt = stmt.options(*self._read_opts())
         return await self._paginate(stmt, page=page, per_page=per_page)
 
+    async def search_food_items_for_admin(  # noqa: PLR0913
+        self,
+        keyword: str | None = None,
+        is_public: bool | None = None,
+        creator_id: int | None = None,
+        page: int = 1,
+        per_page: int = 20,
+        sort_by: Literal[
+            "name", "updated_at", "created_at", "calories", "protein", "fat", "carbohydrates"
+        ] = "updated_at",
+        order: Literal["asc", "desc"] = "desc",
+    ) -> PaginationResult[FoodItem]:
+        """Admin 查詢全部 FoodItem，不套用一般 User 的 owner scope。"""
+        conditions: list[ColumnElement[bool]] = []
+        if keyword:
+            pattern = f"%{keyword}%"
+            conditions.append(or_(self.model.name.ilike(pattern), self.model.brand.ilike(pattern)))
+        if is_public is not None:
+            conditions.append(self.model.is_public.is_(is_public))
+        if creator_id is not None:
+            conditions.append(self.model.creator_id == creator_id)
+
+        sort_column = getattr(self.model, sort_by)
+        sort_func = desc if order == "desc" else asc
+        stmt = (
+            select(self.model)
+            .where(*conditions)
+            .order_by(sort_func(sort_column), sort_func(self.model.id))
+            .options(*self._read_opts())
+        )
+        return await self._paginate(stmt, page=page, per_page=per_page)
+
     async def is_food_exists(self, name: str, brand: str | None, user_id: int) -> bool:
         """檢查名稱與品牌是否重複"""
         stmt = select(self.model.id).where(

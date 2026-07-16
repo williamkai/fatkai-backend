@@ -10,7 +10,12 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError, NotFoundError
 from app.features.nutrition.repositories import FoodItemRepository
-from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodSearchParams, FoodUpdate
+from app.features.nutrition.schemas.food_item_schema import (
+    AdminFoodSearchParams,
+    FoodCreate,
+    FoodSearchParams,
+    FoodUpdate,
+)
 from app.features.nutrition.services import FoodItemService
 from app.shared.constants import RoleName, SearchScope
 from app.shared.security import TokenUser
@@ -198,6 +203,40 @@ async def test_search_foods_given_repo_page_will_map_to_page_data(mock_db: Async
     assert result.total == 1
     assert result.items[0].id == 10
     assert result.items[0].name == "豆腐"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_search_food_items_for_admin_given_filters_will_map_page_data(mock_db: AsyncMock) -> None:
+    """Admin 查詢：傳遞全域篩選並將 Repository 分頁結果轉成 FoodRead。"""
+    row = _food_row(id=11, name="私人豆腐", is_public=False, creator_id=9)
+    page = PaginationResult(items=[row], total=1, page=2, per_page=10, total_pages=1)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.search_food_items_for_admin = AsyncMock(return_value=page)
+    svc = _svc(mock_db, food_repo)
+    params = AdminFoodSearchParams(
+        keyword="豆腐",
+        is_public=False,
+        creator_id=9,
+        page=2,
+        per_page=10,
+        sort_by="name",
+        order="asc",
+    )
+
+    result = await svc.search_food_items_for_admin(params)
+
+    food_repo.search_food_items_for_admin.assert_awaited_once_with(
+        keyword="豆腐",
+        is_public=False,
+        creator_id=9,
+        page=2,
+        per_page=10,
+        sort_by="name",
+        order="asc",
+    )
+    assert result.total == 1
+    assert result.items[0].id == 11
 
 
 @pytest.mark.unit

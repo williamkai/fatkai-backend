@@ -32,6 +32,25 @@ class FoodSearchParams(AutoSchema):
     order: Literal["asc", "desc"] = Field(default="desc", description="排序方向")
 
 
+class AdminFoodSearchParams(AutoSchema):
+    """[Admin 搜尋參數] 查詢全部 Public 與 Private FoodItem。"""
+
+    keyword: str | None = Field(
+        default=None,
+        min_length=0,
+        max_length=100,
+        description="搜尋食物名稱與品牌",
+    )
+    is_public: bool | None = Field(default=None, description="公開狀態；未提供時查詢全部")
+    creator_id: int | None = Field(default=None, ge=1, description="建立者 User ID")
+    page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
+    per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
+    sort_by: Literal["name", "updated_at", "created_at", "calories", "protein", "fat", "carbohydrates"] = Field(
+        default="updated_at", description="排序基準欄位"
+    )
+    order: Literal["asc", "desc"] = Field(default="desc", description="排序方向")
+
+
 class FoodCreate(AutoSchema):
     """[建立請求] 新增食物資料"""
 

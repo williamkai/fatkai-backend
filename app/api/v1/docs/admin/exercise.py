@@ -4,6 +4,18 @@ from app.api.v1.docs.admin._shared import BASE_RESPONSES
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.core.exceptions import BusinessError, NotFoundError
 
+LIST_SUMMARY = "[Admin] 列出全域 Exercise"
+LIST_DESC = """
+分頁列出全域 Exercise，包含 Public Exercise 與所有 User 的 Private Fork。
+
+可使用 `is_public` 篩選公開狀態、`creator_id` 篩選建立者，或以 `keyword`
+搜尋名稱、訓練部位與動作類型。未提供篩選條件時回傳全部未刪除資料。
+"""
+LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    BASE_RESPONSES | VALIDATION_ERROR_422,
+)
+
 PATCH_IMAGE_SUMMARY = "[Admin] 設定 Public Exercise 代表圖片"
 PATCH_IMAGE_DESC = """
 上傳並設定 Public Exercise 的代表圖片。本操作只管理公開資源本身，不同步既有 Private Fork。

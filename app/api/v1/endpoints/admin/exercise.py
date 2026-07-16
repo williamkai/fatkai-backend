@@ -1,12 +1,31 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import CurrentSuperUser, ManagePublicExerciseImageUseCaseDep
+from app.api.dependencies import CurrentSuperUser, ExerciseServiceDep, ManagePublicExerciseImageUseCaseDep
 from app.api.v1.docs.admin import exercise as admin_doc
 from app.features.file.schemas.file_schema import FileUploadInput, FileUploadResponse
-from app.features.fitness.schemas.exercise_schema import ExerciseImageSyncResult
-from app.shared.base_schema import ResponseSchema
+from app.features.fitness.schemas.exercise_schema import (
+    AdminExerciseSearchParams,
+    ExerciseImageSyncResult,
+    ExerciseRead,
+)
+from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
 router = APIRouter()
+
+
+@router.get(
+    "/",
+    response_model=PageResponseSchema[ExerciseRead],
+    summary=admin_doc.LIST_SUMMARY,
+    description=admin_doc.LIST_DESC,
+    responses=admin_doc.LIST_RESPONSES,
+)
+async def list_exercises(
+    service: ExerciseServiceDep,
+    params: AdminExerciseSearchParams = Depends(),
+) -> PageResponseSchema[ExerciseRead]:
+    result = await service.search_exercises_for_admin(params)
+    return PageResponseSchema[ExerciseRead](data=result)
 
 
 @router.patch(

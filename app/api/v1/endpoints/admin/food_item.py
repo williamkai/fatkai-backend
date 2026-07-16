@@ -1,12 +1,27 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import CurrentSuperUser, ManagePublicFoodItemImageUseCaseDep
+from app.api.dependencies import CurrentSuperUser, FoodItemServiceDep, ManagePublicFoodItemImageUseCaseDep
 from app.api.v1.docs.admin import food_item as admin_doc
 from app.features.file.schemas.file_schema import FileUploadInput, FileUploadResponse
-from app.features.nutrition.schemas.food_item_schema import FoodImageSyncResult
-from app.shared.base_schema import ResponseSchema
+from app.features.nutrition.schemas.food_item_schema import AdminFoodSearchParams, FoodImageSyncResult, FoodRead
+from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
 router = APIRouter()
+
+
+@router.get(
+    "/",
+    response_model=PageResponseSchema[FoodRead],
+    summary=admin_doc.LIST_SUMMARY,
+    description=admin_doc.LIST_DESC,
+    responses=admin_doc.LIST_RESPONSES,
+)
+async def list_food_items(
+    service: FoodItemServiceDep,
+    params: AdminFoodSearchParams = Depends(),
+) -> PageResponseSchema[FoodRead]:
+    result = await service.search_food_items_for_admin(params)
+    return PageResponseSchema[FoodRead](data=result)
 
 
 @router.patch(

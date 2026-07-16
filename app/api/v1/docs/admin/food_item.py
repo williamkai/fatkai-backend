@@ -4,6 +4,17 @@ from app.api.v1.docs.admin._shared import BASE_RESPONSES
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.core.exceptions import BusinessError, NotFoundError
 
+LIST_SUMMARY = "[Admin] 查詢 FoodItem 列表"
+LIST_DESC = """
+查詢全部 Public 與 Private FoodItem，可依關鍵字、公開狀態及建立者 User ID 篩選。
+
+未提供 `is_public` 時同時回傳 Public 與 Private FoodItem；所有篩選皆於資料庫分頁前套用。
+"""
+LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    BASE_RESPONSES | VALIDATION_ERROR_422,
+)
+
 PATCH_IMAGE_SUMMARY = "[Admin] 設定 Public FoodItem 代表圖片"
 PATCH_IMAGE_DESC = """
 上傳並設定 Public FoodItem 的代表圖片。本操作只管理公開資源本身，不同步既有 Private Fork。

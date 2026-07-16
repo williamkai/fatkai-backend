@@ -4,7 +4,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError, NotFoundError
 from app.features.nutrition.models import FoodItem
 from app.features.nutrition.repositories import FoodItemRepository
-from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
+from app.features.nutrition.schemas.food_item_schema import (
+    AdminFoodSearchParams,
+    FoodCreate,
+    FoodRead,
+    FoodSearchParams,
+    FoodUpdate,
+)
 from app.shared.base_schema import PageData
 from app.shared.numeric import normalize_food_nutrients
 from app.shared.security import TokenUser
@@ -36,6 +42,22 @@ class FoodItemService:
         return PageData.from_pagination(
             page_food_item_data,
             [FoodRead.model_validate(m) for m in page_food_item_data.items],
+        )
+
+    async def search_food_items_for_admin(self, params: AdminFoodSearchParams) -> PageData[FoodRead]:
+        """查詢 Admin 可管理的全部 Public 與 Private FoodItem。"""
+        page_data = await self.food_item_repo.search_food_items_for_admin(
+            keyword=params.keyword,
+            is_public=params.is_public,
+            creator_id=params.creator_id,
+            page=params.page,
+            per_page=params.per_page,
+            sort_by=params.sort_by,
+            order=params.order,
+        )
+        return PageData.from_pagination(
+            page_data,
+            [FoodRead.model_validate(food_item) for food_item in page_data.items],
         )
 
     async def get_food_by_id(self, food_id: int, current_user: TokenUser) -> FoodRead:
