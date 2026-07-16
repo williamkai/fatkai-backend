@@ -110,8 +110,31 @@ def test_validate_resources_given_non_test_database_will_reject() -> None:
 
 
 @pytest.mark.unit
-def test_validate_resources_given_expected_identity_will_pass() -> None:
+def test_validate_resources_given_non_testing_mode_will_reject() -> None:
+    identity = _safe_identity(mode="development")
+
+    with pytest.raises(UnsafeTestResourceError, match="mode"):
+        validate_test_resource_identity(identity)
+
+
+@pytest.mark.unit
+def test_validate_resources_given_company_test_identity_will_pass() -> None:
     validate_test_resource_identity(_safe_identity())
+
+
+@pytest.mark.unit
+def test_validate_resources_given_home_test_identity_will_pass() -> None:
+    identity = TestResourceIdentity(
+        mode="testing",
+        postgres_host="localhost",
+        postgres_port=5432,
+        postgres_database="testdb",
+        redis_host="localhost",
+        redis_port=6380,
+        redis_database=0,
+    )
+
+    validate_test_resource_identity(identity)
 
 
 @pytest.mark.unit
@@ -119,6 +142,22 @@ def test_validate_resources_given_non_test_redis_will_reject() -> None:
     identity = _safe_identity(redis_port=6379)
 
     with pytest.raises(UnsafeTestResourceError, match="redis_port"):
+        validate_test_resource_identity(identity)
+
+
+@pytest.mark.unit
+def test_validate_resources_given_remote_postgres_host_will_reject() -> None:
+    identity = _safe_identity(postgres_host="database.internal")
+
+    with pytest.raises(UnsafeTestResourceError, match="postgres_host"):
+        validate_test_resource_identity(identity)
+
+
+@pytest.mark.unit
+def test_validate_resources_given_remote_redis_host_will_reject() -> None:
+    identity = _safe_identity(redis_host="redis.internal")
+
+    with pytest.raises(UnsafeTestResourceError, match="redis_host"):
         validate_test_resource_identity(identity)
 
 
@@ -159,13 +198,19 @@ def test_transactional_fixture_given_marker_will_pass() -> None:
     )
 
 
-def _safe_identity(*, redis_port: int = 6381) -> TestResourceIdentity:
+def _safe_identity(
+    *,
+    mode: str = "testing",
+    postgres_host: str = "127.0.0.1",
+    redis_host: str = "127.0.0.1",
+    redis_port: int = 6381,
+) -> TestResourceIdentity:
     return TestResourceIdentity(
-        mode="testing",
-        postgres_host="127.0.0.1",
+        mode=mode,
+        postgres_host=postgres_host,
         postgres_port=5435,
         postgres_database="global_test_db",
-        redis_host="127.0.0.1",
+        redis_host=redis_host,
         redis_port=redis_port,
         redis_database=0,
     )

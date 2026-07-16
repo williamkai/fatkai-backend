@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from sqlalchemy import func, inspect, select
 from sqlalchemy.engine import Connection
 
+from app.core.config import settings
 from app.database.base import Base
 from app.database.postgres import AsyncSessionLocal, engine
 from app.database.redis import redis_manager
@@ -102,7 +103,7 @@ async def test_redis_cleanup_given_transactional_test_without_async_client_will_
 async def test_lock_given_transactional_session_will_reject_second_connection(
     transactional_app: FastAPI,
 ) -> None:
-    lock_key = build_advisory_lock_key("global_test_db")
+    lock_key = build_advisory_lock_key(settings.DATABASE.postgres.db_name)
 
     async with engine.connect() as independent_connection:
         acquired = await independent_connection.scalar(select(func.pg_try_advisory_lock(lock_key)))

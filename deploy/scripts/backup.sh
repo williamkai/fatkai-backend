@@ -105,13 +105,13 @@ echo "✅ 上傳完成"
 mv "${STAGE_DIR}/last_success" "${LAST_SUCCESS_PATH}"
 
 # 7. 僅清理本地舊備份；Google Drive 由管理者定期清理
-echo "🧹 清理 ${RETAIN_DAYS} 天前的備份..."
+echo "🧹 清理已達 ${RETAIN_DAYS} × 24 小時的本機備份..."
 find "${BACKUP_DIR}" -maxdepth 1 -type f \
   \( \
     -name "fatkai_db_*.sql.gz" -o \
     -name "fatkai_uploads_*.tar" -o \
     -name "fatkai_backup_*.sha256" \
   \) \
-  -mtime "+${RETAIN_DAYS}" -delete
+  ! -newermt "${RETAIN_DAYS} days ago" -delete
 
 echo "=== 備份結束：$(date) ==="

@@ -38,27 +38,46 @@ class TestResourceIdentity:
     redis_database: int
 
 
-_ALLOWED_IDENTITY = TestResourceIdentity(
-    mode="testing",
-    postgres_host="127.0.0.1",
-    postgres_port=5435,
-    postgres_database="global_test_db",
-    redis_host="127.0.0.1",
-    redis_port=6381,
-    redis_database=0,
-)
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_DEFAULT_REDIS_PORT = 6379
 
 
 def validate_test_resource_identity(identity: TestResourceIdentity) -> None:
-    """在任何破壞性清理前，精確驗證專用測試資源。"""
-    mismatches = [
-        field_name
-        for field_name in identity.__dataclass_fields__
-        if getattr(identity, field_name) != getattr(_ALLOWED_IDENTITY, field_name)
-    ]
+    """在任何破壞性清理前，驗證設定指向本機專用測試資源。"""
+    mismatches = _unsafe_identity_fields(identity)
     if mismatches:
         details = ", ".join(mismatches)
         raise UnsafeTestResourceError(f"PostgreSQL 或 Redis 測試資源不安全：{details}")
+
+
+def _unsafe_identity_fields(identity: TestResourceIdentity) -> list[str]:
+    checks = (
+        ("mode", identity.mode == "testing"),
+        ("postgres_host", _is_loopback_host(identity.postgres_host)),
+        ("postgres_port", _is_valid_port(identity.postgres_port)),
+        ("postgres_database", _is_test_database(identity.postgres_database)),
+        ("redis_host", _is_loopback_host(identity.redis_host)),
+        (
+            "redis_port",
+            _is_valid_port(identity.redis_port) and identity.redis_port != _DEFAULT_REDIS_PORT,
+        ),
+        ("redis_database", identity.redis_database >= 0),
+    )
+    return [field_name for field_name, is_safe in checks if not is_safe]
+
+
+def _is_loopback_host(host: str) -> bool:
+    normalized = host.strip().lower().rstrip(".").strip("[]")
+    return normalized in _LOOPBACK_HOSTS
+
+
+def _is_valid_port(port: int) -> bool:
+    return 1 <= port <= 65535
+
+
+def _is_test_database(database: str) -> bool:
+    normalized = database.strip().lower()
+    return normalized.startswith("test") or "_test" in normalized or "-test" in normalized
 
 
 def resource_identity_from_settings(settings: Settings) -> TestResourceIdentity:

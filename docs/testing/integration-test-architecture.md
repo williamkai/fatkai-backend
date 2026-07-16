@@ -28,7 +28,7 @@
 
 ```text
 Make target 載入 .env.test
-  -> 精確比對 PostgreSQL / Redis 測試資源身分
+  -> 驗證 testing mode 與本機專用 PostgreSQL / Redis 測試資源
   -> 連線後再次確認 current_database()
   -> 取得 session-level PostgreSQL advisory lock
   -> 重建 public schema
@@ -61,9 +61,11 @@ API integration 應保留真實 endpoint、Service、Repository、PostgreSQL 與
 
 ## 共用測試資源的限制
 
-目前 PostgreSQL 與 Redis 都是專用測試 container，但整個專案共用同一組 endpoint。安全策略如下：
+目前 PostgreSQL 與 Redis 都是專用測試資源，但公司與家用環境可使用不同的本機 port。安全策略如下：
 
-- 設定必須精確符合程式碼 allowlist；只有 `MODE=testing` 不足以允許破壞性清理。
+- `MODE` 必須是 `testing`，PostgreSQL 與 Redis host 必須是 loopback；只有 `MODE=testing` 不足以允許破壞性清理。
+- PostgreSQL database 名稱必須明確包含測試用途，例如 `testdb` 或 `global_test_db`；port 由 `.env.test` 決定。
+- Redis 必須使用非預設 `6379` 的專用測試 port；實際 port 由 `.env.test` 決定。
 - schema reset 前會驗證 PostgreSQL 實際回報的 database 名稱。
 - advisory lock 讓兩個 pytest process 無法同時操作共用 database。
 - Alembic worker 被取消時，主 coroutine 會等背景 thread 收斂後才釋放鎖。

@@ -357,7 +357,7 @@ Never run raw pytest, `python -m pytest`, `uv run pytest`, manual `MODE=testing`
 | Infrastructure integration | `tests/integration/test_*.py` | Real resources declared by markers |
 | API E2E | `tests/integration/api/` | Real test database/Redis and HTTPX `AsyncClient` |
 
-- `conftest.py` validates the exact test resources, holds a PostgreSQL advisory lock, migrates a clean schema to Alembic head once, and opens one outer transaction per integration test.
+- `conftest.py` validates testing mode and dedicated loopback test resources, holds a PostgreSQL advisory lock, migrates a clean schema to Alembic head once, and opens one outer transaction per integration test.
 - Application requests and factories may commit their savepoints; the outer transaction rolls the case back. Test bodies never call `session.commit()` directly.
 - Mark integration DB tests `transactional`; `Base.metadata.create_all()` and sync `TestClient` are forbidden.
 - `make typecheck` covers `app` and the complete `tests` tree; do not maintain a separate migrated-file manifest.
