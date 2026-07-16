@@ -1,11 +1,11 @@
 # fatkai-api Agent Rules
 
-Single source of truth for AI coding agents working in this repository. Keep rules in English to reduce tokens. Traditional Chinese is reserved for required output and exact Chinese strings.
+Single source of truth for AI coding agents working in this repository. Keep agent-facing rules, skills, playbooks, and template instructions in English to reduce tokens. Use Traditional Chinese for user-facing output and required Chinese strings.
 
 ## Critical Rules
 
 - **Domain language**: before changing code, read `CONTEXT.md` and relevant ADRs in `docs/adr/`. Use canonical terms exactly; do not invent synonyms.
-- **Response language**: always respond and write code comments in Traditional Chinese (繁體中文).
+- **Language boundary**: always respond and write code comments in Traditional Chinese (繁體中文). User-facing reports, including the entire `docs/code-review/current.md`, must also use Traditional Chinese. Preserve code identifiers, paths, commands, finding IDs, lens codes, enum values, canonical Domain terms, and third-party product names as written.
 - **Minimal edits**: change only task-relevant code. Never rewrite an entire file for a local change.
 - **Errors**: never swallow errors or return `None` to signal failure. Raise a typed `AppExceptionError`.
 - **Schema warning**: after modifying any Pydantic schema, end the response with exactly: "**⚠️ 警告：Schema 已異動，請確認前端 types 與解析邏輯！**"
