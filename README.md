@@ -166,6 +166,7 @@ Tests must run through the `make test*` targets; do not invoke pytest directly. 
 | Canonical domain language | [`CONTEXT.md`](CONTEXT.md) |
 | Architecture decisions | [`docs/adr/`](docs/adr/) |
 | Known implementation tradeoffs | [`known-design-decisions.md`](docs/decisions/known-design-decisions.md) |
+| Production backup and restore | [`backup-and-restore.md`](docs/operations/backup-and-restore.md) |
 | Active review continuation | [`docs/code-review/current.md`](docs/code-review/current.md) |
 | OpenAPI contract text | `app/api/v1/docs/` and the running `/docs` UI |
 

@@ -10,7 +10,7 @@ from app.core.exceptions.types import BusinessError, NotFoundError
 # =========================================
 #  List API (列出所有檔案)
 # =========================================
-LIST_SUMMARY = "列出所有上傳檔案（分頁）"
+LIST_SUMMARY = "[Admin] 列出所有上傳檔案（分頁）"
 LIST_DESC = """
 ## 功能說明
 Admin 分頁列出系統內上傳的圖片檔案，含綁定狀態。
@@ -34,7 +34,7 @@ LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 # =========================================
 #  Delete API (刪除單一檔案)
 # =========================================
-DELETE_SUMMARY = "刪除單一檔案"
+DELETE_SUMMARY = "[Admin] 刪除單一檔案"
 DELETE_DESC = """
 ## 功能說明
 刪除指定 ID 的圖片檔案（磁碟 + 資料庫）。
@@ -58,7 +58,7 @@ DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 # =========================================
 #  Purge Orphans API (清除孤兒檔案)
 # =========================================
-PURGE_ORPHANS_SUMMARY = "清除所有孤兒檔案"
+PURGE_ORPHANS_SUMMARY = "[Admin] 清除所有孤兒檔案"
 PURGE_ORPHANS_DESC = """
 ## 功能說明
 一次刪除目前使用者所有**未被使用**的孤兒圖片（磁碟 + 資料庫）。
