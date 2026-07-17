@@ -294,6 +294,6 @@ ALLOWED_IMAGE_TYPES: frozenset[str] = frozenset(
 class BodyGoalType(StrEnum):
     """飲食目標類型 (對應 user_profiles.goal_type / body_metric_logs.goal_type)"""
 
-    CUT = "cut"  # 減脂：熱量缺口為負
-    MAINTAIN = "maintain"  # 維持：熱量缺口為 0
-    BULK = "bulk"  # 增肌：熱量缺口為正
+    CUT = "cut"  # 長期目標為減脂
+    MAINTAIN = "maintain"  # 長期目標為體重維持
+    BULK = "bulk"  # 長期目標為增肌

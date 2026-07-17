@@ -64,8 +64,10 @@ class UserProfileUpdate(AutoSchema):
     )
     calorie_offset: int | None = Field(
         None,
-        description="熱量缺口 (kcal)，負值=減重 / 0=維持 / 正值=增重",
-        examples=[-200, 0, 300],
+        ge=-2000,
+        le=2000,
+        description="每日熱量調整值 (kcal)，負值=減少、0=不調整、正值=增加",
+        examples=[-250, 0, 300],
     )
     target_weight_kg: float | None = Field(
         None,
