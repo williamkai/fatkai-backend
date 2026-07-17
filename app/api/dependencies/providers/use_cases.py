@@ -253,10 +253,12 @@ PartitionFinanceAccountUseCaseDep = Annotated[
 
 
 def get_admin_permission_change_use_case(
+    session: DBSessionDep,
     admin_service: AdminServiceDep,
     permission_epoch_service: PermissionEpochServiceDep,
 ) -> AdminPermissionChangeUseCase:
     return AdminPermissionChangeUseCase(
+        session=session,
         admin_service=admin_service,
         permission_epoch_service=permission_epoch_service,
     )

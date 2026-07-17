@@ -8,7 +8,7 @@ from httpx import AsyncClient, Response
 
 from app.core.config import settings
 from app.shared.constants import MODULE_CATALOG, ModuleAccessStatus, ModuleCode, RoleName
-from tests.support.api_client import async_bearer_login, async_login, auth_headers
+from tests.support.api_client import async_cookie_login, async_login, auth_headers
 from tests.utility.factory import ApiUserCredentials, ApiUserFactory
 
 _ADMIN = f"{settings.API_V1_STR}/admin"
@@ -240,7 +240,7 @@ async def test_admin_user_modules_given_pending_rejected_and_active_will_transit
 
 
 async def _admin_auth_headers(client: AsyncClient) -> dict[str, str]:
-    token = await async_bearer_login(
+    token = await async_cookie_login(
         client,
         username=settings.PROJECT.init_admin.username,
         password=settings.PROJECT.init_admin.password,

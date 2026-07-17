@@ -51,7 +51,7 @@ async def test_check_rate_limit_given_exceeded_will_raise() -> None:
 
     with pytest.raises(RateLimitError):
         await check_rate_limit(
-            _http_request("/v1/auth/google/android"),
+            _http_request("/v1/auth/google/login"),
             redis,
             times=10,
             seconds=60,
@@ -72,26 +72,6 @@ async def test_check_rate_limit_given_redis_error_will_fail_closed() -> None:
             times=10,
             seconds=60,
         )
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_google_oauth_android_limiter_given_exceeded_will_raise() -> None:
-    """M-R3-07：Android OAuth limiter 超過門檻時拋 RateLimitError。"""
-    from app.api.dependencies.guards.rate_limit import _make_rate_limiter
-
-    limiter = _make_rate_limiter(times=10, seconds=60)
-    redis = MagicMock()
-    with patch(
-        "app.api.dependencies.guards.rate_limit.check_rate_limit",
-        AsyncMock(side_effect=RateLimitError()),
-    ) as mock_check:
-        with pytest.raises(RateLimitError):
-            await limiter(_http_request("/v1/auth/google/android"), redis)
-        mock_check.assert_awaited_once()
-        call = mock_check.await_args
-        assert call is not None
-        assert call.kwargs == {"times": 10, "seconds": 60}
 
 
 @pytest.mark.unit

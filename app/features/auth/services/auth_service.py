@@ -10,9 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions import AuthenticationError, LogoutRevocationError, NotFoundError, TokenExpiredError
-from app.features.auth.schemas.auth_schema import LoginRequest, Token, UserInfo
+from app.features.auth.schemas.auth_schema import LoginRequest, UserInfo
 from app.features.auth.services.permission_epoch_service import PermissionEpochService
 from app.features.auth.services.token_service import TokenClaims, TokenService
+from app.features.auth.types import AuthTokens
 from app.features.user.models import User
 from app.features.user.repositories import UserRepository
 from app.shared.constants import TOKEN_BLACKLIST_PREFIX
@@ -38,7 +39,7 @@ class AuthService:
         self.redis = redis
         self.permission_epoch_service = permission_epoch_service
 
-    async def login(self, data: LoginRequest) -> Token:
+    async def login(self, data: LoginRequest) -> AuthTokens:
         user = await self.user_repo.get_by_username(data.username)
 
         if not user or not user.password_hash or not verify_password(data.password, user.password_hash):
@@ -80,7 +81,7 @@ class AuthService:
             active_modules=payload.get("modules", []),
         )
 
-    async def logout(self, access_token: str | None = None, refresh_token: str | None = None) -> None:
+    async def logout(self, refresh_token: str, access_token: str | None = None) -> None:
         """解碼 token 取 JTI，各自加入 Redis 黑名單；撤銷失敗則拋 LogoutRevocationError。
 
         TTL 與 token 本身的有效期一致：
@@ -89,6 +90,8 @@ class AuthService:
 
         解碼失敗（過期/無效 token）略過；有 JTI 者須全部成功寫入黑名單後才算登出完成。
         """
+        if not refresh_token:
+            raise AuthenticationError(message="缺少 refresh_token Cookie")
         tasks: list[tuple[str | None, Callable[[str], TokenClaims], int]] = [
             (access_token, self.token_service.decode_access_token, settings.JWT.access_token_expire_minutes * 60),
             (refresh_token, self.token_service.decode_refresh_token, settings.JWT.refresh_token_expire_days * 86400),
@@ -104,7 +107,7 @@ class AuthService:
             if jti:
                 await self._blacklist_jti_with_retry(jti, ttl)
 
-    async def refresh_token(self, refresh_token: str) -> Token:
+    async def refresh_token(self, refresh_token: str) -> AuthTokens:
         """
         換證：從 DB 重查最新權限，簽發新 token 對（新 JTI，舊黑名單不受影響）。
         以 Redis SET NX 原子佔用舊 refresh JTI，避免併發換證同時通過檢查（M-06）。
@@ -138,7 +141,7 @@ class AuthService:
 
         return self.build_token_for_user(user)
 
-    def build_token_for_user(self, user: User) -> Token:
+    def build_token_for_user(self, user: User) -> AuthTokens:
         """
         統一的 token 簽發邏輯，login 跟 refresh_token 都用這個
         """
@@ -164,10 +167,9 @@ class AuthService:
             uid=user.id,
         )
 
-        return Token(
+        return AuthTokens(
             access_token=access_token,
             refresh_token=refresh_token,
-            token_type="bearer",  # noqa:S106
             user=user_info,
         )
 

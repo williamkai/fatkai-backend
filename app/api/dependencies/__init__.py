@@ -11,11 +11,10 @@ FastAPI 依賴注入統一入口。
 - Endpoint / Test 優先從本 package 匯入，避免散落子路徑
 """
 
-from .guards.auth import CurrentSuperUser, CurrentUser, OAuth2DualBearer, TokenDep, get_current_superuser
+from .guards.auth import AccessTokenCookie, CurrentSuperUser, CurrentUser, TokenDep, get_current_superuser
 from .guards.permissions import require_module
 from .guards.rate_limit import (
     DietLogBatchRateLimitDep,
-    GoogleOAuthAndroidRateLimitDep,
     GoogleOAuthCallbackRateLimitDep,
     GoogleOAuthLoginRateLimitDep,
     LoginRateLimitDep,
@@ -77,7 +76,7 @@ __all__ = [
     "CurrentSuperUser",
     "CurrentUser",
     "TokenDep",
-    "OAuth2DualBearer",
+    "AccessTokenCookie",
     "get_current_superuser",
     "ResendEmailSender",
     # Core
@@ -89,7 +88,6 @@ __all__ = [
     "ResendVerificationRateLimitDep",
     "GoogleOAuthLoginRateLimitDep",
     "GoogleOAuthCallbackRateLimitDep",
-    "GoogleOAuthAndroidRateLimitDep",
     "DietLogBatchRateLimitDep",
     "WorkoutWriteRateLimitDep",
     # Permissions

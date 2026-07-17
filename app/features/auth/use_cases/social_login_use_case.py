@@ -3,7 +3,7 @@ app/features/auth/use_cases/social_login_use_case.py
 
 職責：
   接收 provider + code + state，路由到對應的 OAuth service 取得 OAuthUserInfo，
-  再決定要找哪個 user 或建立新 user，最後組好 Token 回傳。
+  再決定要找哪個 user 或建立新 user，最後組好後端內部 token pair。
 
 流程：
   1. 根據 provider 呼叫對應 service.handle_callback() 取得 OAuthUserInfo
@@ -12,7 +12,7 @@ app/features/auth/use_cases/social_login_use_case.py
   3. 沒有 → 查 users.email
      → email 已存在 → 綁定到既有 user，補建 social_account 記錄
   4. 都沒有 → 建立全新 user（password_hash=None）+ social_account
-  5. 呼叫 auth_service.build_token_for_user(user) 組 Token
+  5. 呼叫 auth_service.build_token_for_user(user) 組內部 token pair
 """
 
 from __future__ import annotations
@@ -20,8 +20,8 @@ from __future__ import annotations
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AuthenticationError, DatabaseError, ExternalServiceError
-from app.features.auth.schemas.auth_schema import Token
 from app.features.auth.services import AuthService, GoogleOAuthService, UserProvisioningService
+from app.features.auth.types import AuthTokens
 from app.features.user.models import User
 from app.features.user.repositories import UserRepository, UserSocialAccountRepository
 from app.shared.types import OAuthUserInfo
@@ -44,7 +44,7 @@ class SocialLoginUseCase:
         self.auth_service = auth_service
         self.google_service = google_service
 
-    async def execute(self, provider: str, code: str, state: str) -> Token:
+    async def execute(self, provider: str, code: str, state: str) -> AuthTokens:
         if provider == "google":
             user_info = await self.google_service.handle_callback(code=code, state=state)
         else:
@@ -53,16 +53,6 @@ class SocialLoginUseCase:
         user = await self._find_or_create_user(user_info)
         # get_full_by_id 確保 role + module_access 都 eager loaded，
         # build_token_for_user 才不會觸發 lazy load 報錯
-        full_user = await self.user_repo.get_full_by_id(user.id)
-        return self.auth_service.build_token_for_user(full_user)
-
-    async def execute_with_id_token(self, id_token: str) -> Token:
-        """
-        Android Google Sign-In 流程：
-        接收 Google Sign-In SDK 產生的 id_token，驗證後走 find-or-create user。
-        """
-        user_info = await self.google_service.verify_android_id_token(id_token)
-        user = await self._find_or_create_user(user_info)
         full_user = await self.user_repo.get_full_by_id(user.id)
         return self.auth_service.build_token_for_user(full_user)
 

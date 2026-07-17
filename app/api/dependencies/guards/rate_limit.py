@@ -13,7 +13,6 @@ __all__ = [
     "ResendVerificationRateLimitDep",
     "GoogleOAuthLoginRateLimitDep",
     "GoogleOAuthCallbackRateLimitDep",
-    "GoogleOAuthAndroidRateLimitDep",
     "DietLogBatchRateLimitDep",
     "WorkoutWriteRateLimitDep",
 ]
@@ -67,16 +66,6 @@ GoogleOAuthCallbackRateLimitDep = Annotated[
         _make_rate_limiter(
             times=_RATE_LIMIT.google_oauth_callback_times,
             seconds=_RATE_LIMIT.google_oauth_callback_seconds,
-        )
-    ),
-]
-
-GoogleOAuthAndroidRateLimitDep = Annotated[
-    None,
-    Depends(
-        _make_rate_limiter(
-            times=_RATE_LIMIT.google_oauth_android_times,
-            seconds=_RATE_LIMIT.google_oauth_android_seconds,
         )
     ),
 ]

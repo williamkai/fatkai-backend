@@ -1,12 +1,11 @@
-# tests/use_cases/admin/test_admin_permission_change.py
-"""AdminPermissionChangeUseCase 單元測試（驗證 Redis epoch 同步協調）。"""
-
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions.types import EpochSyncError
 from app.features.auth.services.permission_epoch_service import PermissionEpochService
 from app.features.user.schemas.admin_schema import ModuleAccessInput, UserUpdateAdmin
 from app.features.user.services.admin_service import AdminService
@@ -51,101 +50,67 @@ def _fake_module_access_row(**overrides: object) -> SimpleNamespace:
 
 def _use_case(
     *,
+    session: AsyncMock | None = None,
     admin_service: AsyncMock | None = None,
     permission_epoch_service: AsyncMock | None = None,
 ) -> AdminPermissionChangeUseCase:
-    epoch_svc = (
-        permission_epoch_service if permission_epoch_service is not None else AsyncMock(spec=PermissionEpochService)
-    )
-    if not isinstance(epoch_svc.set_redis_epoch, AsyncMock):
-        epoch_svc.set_redis_epoch = AsyncMock(return_value=None)
     return AdminPermissionChangeUseCase(
+        session=session if session is not None else AsyncMock(spec=AsyncSession),
         admin_service=admin_service if admin_service is not None else AsyncMock(spec=AdminService),
-        permission_epoch_service=epoch_svc,
+        permission_epoch_service=(
+            permission_epoch_service if permission_epoch_service is not None else AsyncMock(spec=PermissionEpochService)
+        ),
     )
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_given_new_epoch_will_sync_redis() -> None:
-    """update_user_status：AdminService 回傳 new_epoch 時應寫入 Redis。"""
+async def test_update_user_status_given_new_epoch_will_prepublish_before_commit() -> None:
+    session = AsyncMock(spec=AsyncSession)
     user = _fake_user_read_admin(is_active=False)
-    admin_svc = AsyncMock(spec=AdminService)
-    admin_svc.update_user_status = AsyncMock(return_value=(user, 5))
-    epoch_svc = AsyncMock(spec=PermissionEpochService)
-    epoch_svc.set_redis_epoch = AsyncMock(return_value=None)
+    admin_service = AsyncMock(spec=AdminService)
+    admin_service._update_user_status_uncommitted = AsyncMock(return_value=(user, 5))
+    epoch_service = AsyncMock(spec=PermissionEpochService)
+    epoch_service.prepublish_epoch = AsyncMock(return_value=None)
+    use_case = _use_case(session=session, admin_service=admin_service, permission_epoch_service=epoch_service)
 
-    uc = _use_case(admin_service=admin_svc, permission_epoch_service=epoch_svc)
-    out = await uc.update_user_status(
-        1,
-        UserUpdateAdmin.model_validate({"is_active": False}),
-    )
+    result = await use_case.update_user_status(1, UserUpdateAdmin.model_validate({"is_active": False}))
 
-    assert out.is_active is False
-    epoch_svc.set_redis_epoch.assert_awaited_once_with(1, 5)
+    assert result.is_active is False
+    epoch_service.prepublish_epoch.assert_awaited_once_with(1, 5)
+    session.commit.assert_awaited_once()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_given_no_epoch_will_skip_redis() -> None:
-    """update_user_status：無 epoch bump 時不應呼叫 set_redis_epoch。"""
-    user = _fake_user_read_admin()
-    admin_svc = AsyncMock(spec=AdminService)
-    admin_svc.update_user_status = AsyncMock(return_value=(user, None))
-    epoch_svc = AsyncMock(spec=PermissionEpochService)
-    epoch_svc.set_redis_epoch = AsyncMock(return_value=None)
-
-    uc = _use_case(admin_service=admin_svc, permission_epoch_service=epoch_svc)
-    await uc.update_user_status(1, UserUpdateAdmin.model_validate({}))
-
-    epoch_svc.set_redis_epoch.assert_not_awaited()
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_grant_module_access_given_new_epoch_will_sync_redis() -> None:
-    """grant_module_access：成功授權且 bump epoch 時應寫入 Redis。"""
+async def test_grant_module_access_given_existing_epoch_will_repair_redis_and_commit() -> None:
+    session = AsyncMock(spec=AsyncSession)
     row = _fake_module_access_row()
-    admin_svc = AsyncMock(spec=AdminService)
-    admin_svc.grant_module_access = AsyncMock(return_value=(row, 2))
-    epoch_svc = AsyncMock(spec=PermissionEpochService)
-    epoch_svc.set_redis_epoch = AsyncMock(return_value=None)
+    admin_service = AsyncMock(spec=AdminService)
+    admin_service._grant_module_access_uncommitted = AsyncMock(return_value=(row, 2))
+    epoch_service = AsyncMock(spec=PermissionEpochService)
+    epoch_service.prepublish_epoch = AsyncMock(return_value=None)
+    use_case = _use_case(session=session, admin_service=admin_service, permission_epoch_service=epoch_service)
 
-    uc = _use_case(admin_service=admin_svc, permission_epoch_service=epoch_svc)
-    out = await uc.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+    result = await use_case.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
-    assert out.module_id == 10
-    epoch_svc.set_redis_epoch.assert_awaited_once_with(1, 2)
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_grant_module_access_given_no_epoch_will_skip_redis() -> None:
-    """grant_module_access：已是 ACTIVE 時不 bump，不應寫入 Redis。"""
-    row = _fake_module_access_row()
-    admin_svc = AsyncMock(spec=AdminService)
-    admin_svc.grant_module_access = AsyncMock(return_value=(row, None))
-    epoch_svc = AsyncMock(spec=PermissionEpochService)
-    epoch_svc.set_redis_epoch = AsyncMock(return_value=None)
-
-    uc = _use_case(admin_service=admin_svc, permission_epoch_service=epoch_svc)
-    await uc.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
-
-    epoch_svc.set_redis_epoch.assert_not_awaited()
+    assert result.module_id == 10
+    epoch_service.prepublish_epoch.assert_awaited_once_with(1, 2)
+    session.commit.assert_awaited_once()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_revoke_module_access_given_new_epoch_will_sync_redis() -> None:
-    """revoke_module_access：成功撤銷且 bump epoch 時應寫入 Redis。"""
+async def test_revoke_module_access_given_prepublish_failure_will_not_commit() -> None:
+    session = AsyncMock(spec=AsyncSession)
     row = _fake_module_access_row(status=ModuleAccessStatus.REVOKED)
-    admin_svc = AsyncMock(spec=AdminService)
-    admin_svc.revoke_module_access = AsyncMock(return_value=(row, 3))
-    epoch_svc = AsyncMock(spec=PermissionEpochService)
-    epoch_svc.set_redis_epoch = AsyncMock(return_value=None)
+    admin_service = AsyncMock(spec=AdminService)
+    admin_service._revoke_module_access_uncommitted = AsyncMock(return_value=(row, 3))
+    epoch_service = AsyncMock(spec=PermissionEpochService)
+    epoch_service.prepublish_epoch = AsyncMock(side_effect=EpochSyncError())
+    use_case = _use_case(session=session, admin_service=admin_service, permission_epoch_service=epoch_service)
 
-    uc = _use_case(admin_service=admin_svc, permission_epoch_service=epoch_svc)
-    out = await uc.revoke_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+    with pytest.raises(EpochSyncError):
+        await use_case.revoke_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
-    assert out.status == ModuleAccessStatus.REVOKED
-    epoch_svc.set_redis_epoch.assert_awaited_once_with(1, 3)
+    session.commit.assert_not_awaited()

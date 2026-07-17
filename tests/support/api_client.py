@@ -1,4 +1,4 @@
-from httpx import AsyncClient, Response
+from httpx import AsyncClient
 
 from app.core.exceptions import AppExceptionError
 from tests.utility.factory import ApiUserCredentials
@@ -13,51 +13,26 @@ class ApiTestSetupError(AppExceptionError):
 
 
 def auth_headers(access_token: str) -> dict[str, str]:
-    """建立 Android／非 Cookie client 使用的 Bearer header。"""
-    return {"Authorization": f"Bearer {access_token}"}
+    """以 Cookie 模擬已登入的 Web Session，不使用 Bearer header。"""
+    return {"Cookie": f"access_token={access_token}"}
 
 
 async def async_login(client: AsyncClient, credentials: ApiUserCredentials) -> str:
-    """以 factory credentials 取得 Bearer 測試 token。"""
-    return await async_bearer_login(
-        client,
-        username=credentials.username,
-        password=credentials.password,
-    )
-
-
-async def async_bearer_login(
-    client: AsyncClient,
-    *,
-    username: str,
-    password: str,
-) -> str:
-    """透過公開 login 取得 token，並清除 Cookie 以驗證 Bearer fallback。"""
-    response = await client.post(
-        "/v1/auth/login",
-        json={
-            "username": username,
-            "password": password,
-            "turnstile_token": "dummy",
-        },
-    )
-    if response.status_code != 200:
-        raise ApiTestSetupError(f"測試使用者登入失敗：status={response.status_code}")
-    access_token = _extract_access_token(response)
-    if not isinstance(access_token, str) or not access_token:
-        raise ApiTestSetupError("登入回應未包含 access_token")
+    """登入、取出 access token，並清除 jar 以供顯式 Cookie header 測試使用。"""
+    access_token = await async_cookie_login(client, username=credentials.username, password=credentials.password)
     client.cookies.clear()
     return access_token
 
 
-def _extract_access_token(response: Response) -> object:
-    try:
-        body = response.json()
-    except ValueError as e:
-        raise ApiTestSetupError("登入回應不是有效 JSON") from e
-    if not isinstance(body, dict):
-        raise ApiTestSetupError("登入回應不是有效 envelope")
-    data = body.get("data")
-    if not isinstance(data, dict):
-        raise ApiTestSetupError("登入回應未包含 access_token")
-    return data.get("access_token")
+async def async_cookie_login(client: AsyncClient, *, username: str, password: str) -> str:
+    """透過公開 login 建立 Cookie Session。"""
+    response = await client.post(
+        "/v1/auth/login",
+        json={"username": username, "password": password, "turnstile_token": "dummy"},
+    )
+    if response.status_code != 200:
+        raise ApiTestSetupError(f"測試使用者登入失敗：status={response.status_code}")
+    access_token = client.cookies.get("access_token")
+    if not access_token:
+        raise ApiTestSetupError("登入後未取得 access_token Cookie")
+    return access_token

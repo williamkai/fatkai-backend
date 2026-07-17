@@ -40,13 +40,6 @@ class CapturedEmailSender(ResendEmailSender):
         self.captured.append(CapturedEmail(to_email=to_email, verify_link=verify_link))
 
 
-@dataclass(frozen=True, slots=True)
-class TokenPair:
-    access_token: str
-    refresh_token: str
-    token_type: str
-
-
 @pytest_asyncio.fixture(loop_scope="session")
 async def auth_client(async_client: AsyncClient) -> AsyncIterator[AsyncClient]:
     """隔離 session-scoped client 的驗證 Cookie。"""
@@ -76,7 +69,7 @@ async def captured_email_sender(transactional_app: FastAPI) -> AsyncIterator[Cap
             transactional_app.dependency_overrides[ResendEmailSender] = previous_override
 
 
-async def test_register_verify_login_refresh_given_valid_registration_will_succeed(
+async def test_register_verify_login_refresh_logout_given_valid_registration_will_keep_tokens_in_cookies(
     auth_client: AsyncClient,
     captured_email_sender: CapturedEmailSender,
 ) -> None:
@@ -92,11 +85,32 @@ async def test_register_verify_login_refresh_given_valid_registration_will_succe
     )
 
     _assert_verification_succeeds(await _verify(auth_client, verification_token))
-    login_tokens = _assert_token_pair(await _login(auth_client, username="api_user_1"))
-    refresh_tokens = _assert_token_pair(await _refresh(auth_client, login_tokens.refresh_token))
+    _assert_session_response(await _login(auth_client, username="api_user_1"))
+    first_access = _required_cookie(auth_client, "access_token")
+    first_refresh = _required_cookie(auth_client, "refresh_token")
 
-    assert refresh_tokens.access_token != login_tokens.access_token
-    assert refresh_tokens.refresh_token != login_tokens.refresh_token
+    _assert_session_response(await _refresh(auth_client))
+    refreshed_access = _required_cookie(auth_client, "access_token")
+    refreshed_refresh = _required_cookie(auth_client, "refresh_token")
+    assert refreshed_access != first_access
+    assert refreshed_refresh != first_refresh
+
+    logout_response = await auth_client.post(f"{_BASE}/auth/logout")
+    assert _success_data(logout_response) == {"message": "已成功登出"}
+    assert auth_client.cookies.get("access_token") is None
+    assert auth_client.cookies.get("refresh_token") is None
+    revoked = await auth_client.get(f"{_BASE}/users/me", headers={"Cookie": f"access_token={refreshed_access}"})
+    assert revoked.status_code == 401
+
+
+async def test_refresh_given_json_token_without_cookie_will_reject_it(auth_client: AsyncClient) -> None:
+    response = await auth_client.post(
+        f"{_BASE}/auth/refresh",
+        json={"refresh_token": "body-token-must-be-ignored"},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["message"] == "缺少 refresh_token Cookie"
 
 
 async def test_resend_verification_given_pending_registration_will_revoke_old_token(
@@ -116,7 +130,7 @@ async def test_resend_verification_given_pending_registration_will_revoke_old_to
     assert new_token != old_token
     _assert_verification_fails(await _verify(auth_client, old_token))
     _assert_verification_succeeds(await _verify(auth_client, new_token))
-    _assert_token_pair(await _login(auth_client, username="api_user_2"))
+    _assert_session_response(await _login(auth_client, username="api_user_2"))
 
 
 async def _register(
@@ -196,22 +210,26 @@ async def _login(client: AsyncClient, *, username: str) -> Response:
     )
 
 
-async def _refresh(client: AsyncClient, refresh_token: str) -> Response:
-    return await client.post(
-        f"{_BASE}/auth/refresh",
-        json={"refresh_token": refresh_token},
-    )
+async def _refresh(client: AsyncClient) -> Response:
+    return await client.post(f"{_BASE}/auth/refresh")
 
 
-def _assert_token_pair(response: Response) -> TokenPair:
+def _assert_session_response(response: Response) -> None:
     data = _success_data(response)
-    token_type = _required_str(data, "token_type")
-    assert token_type == "bearer"
-    return TokenPair(
-        access_token=_required_str(data, "access_token"),
-        refresh_token=_required_str(data, "refresh_token"),
-        token_type=token_type,
-    )
+    assert set(data) == {"user"}
+    user = data["user"]
+    assert isinstance(user, dict)
+    assert "access_token" not in user
+    assert "refresh_token" not in user
+    set_cookies = "\n".join(response.headers.get_list("set-cookie")).lower()
+    assert "httponly" in set_cookies
+    assert "samesite=lax" in set_cookies
+
+
+def _required_cookie(client: AsyncClient, key: str) -> str:
+    value = client.cookies.get(key)
+    assert value
+    return value
 
 
 def _extract_token_from_verify_link(verify_link: str) -> str:

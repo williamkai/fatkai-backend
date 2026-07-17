@@ -9,7 +9,7 @@ from httpx import AsyncClient, Response
 
 from app.core.config import settings
 from app.shared.constants import ModuleCode
-from tests.support.api_client import async_bearer_login, async_login, auth_headers
+from tests.support.api_client import async_cookie_login, async_login, auth_headers
 from tests.utility.factory import ApiUserCredentials, ApiUserFactory
 
 _BASE = "/v1/users"
@@ -52,7 +52,7 @@ async def test_user_endpoints_given_missing_credentials_will_return_authenticati
     assert response.json() == {
         "result": False,
         "code": "AUTH_FAILED",
-        "message": "未提供認證憑證 (請檢查 Cookie 或 Authorization Header)",
+        "message": "未提供認證 Cookie",
         "data": None,
     }
 
@@ -121,7 +121,7 @@ async def test_food_lib_application_given_admin_grant_will_require_reauth_and_ac
     await _apply_food_lib(async_client, user_headers)
     await _assert_food_lib_status(async_client, user_headers, expected="pending")
 
-    admin_token = await async_bearer_login(
+    admin_token = await async_cookie_login(
         async_client,
         username=settings.PROJECT.init_admin.username,
         password=settings.PROJECT.init_admin.password,
@@ -211,25 +211,26 @@ async def _login_with_refresh(client: AsyncClient, credentials: ApiUserCredentia
             "turnstile_token": "dummy",
         },
     )
-    tokens = _token_pair(response)
+    _success_object(response)
+    tokens = _cookie_pair(client)
     client.cookies.clear()
     return tokens
 
 
 async def _refresh_tokens(client: AsyncClient, refresh_token: str) -> TokenPair:
-    response = await client.post("/v1/auth/refresh", json={"refresh_token": refresh_token})
-    tokens = _token_pair(response)
+    response = await client.post("/v1/auth/refresh", headers={"Cookie": f"refresh_token={refresh_token}"})
+    _success_object(response)
+    tokens = _cookie_pair(client)
     client.cookies.clear()
     return tokens
 
 
-def _token_pair(response: Response) -> TokenPair:
-    data = _success_object(response)
-    assert data.get("token_type") == "bearer"
-    return TokenPair(
-        access_token=_required_str(data, "access_token"),
-        refresh_token=_required_str(data, "refresh_token"),
-    )
+def _cookie_pair(client: AsyncClient) -> TokenPair:
+    access_token = client.cookies.get("access_token")
+    refresh_token = client.cookies.get("refresh_token")
+    assert access_token
+    assert refresh_token
+    return TokenPair(access_token=access_token, refresh_token=refresh_token)
 
 
 def _profile(response: Response) -> dict[str, object]:

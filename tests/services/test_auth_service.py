@@ -143,7 +143,6 @@ async def test_login_given_valid_credentials_will_return_token_pair(
     result = await svc.login(data)
     assert result.access_token
     assert result.refresh_token
-    assert result.token_type == "bearer"
     assert result.user.username == "fatkai"
     assert result.user.id == 1
 
@@ -381,35 +380,19 @@ async def test_logout_will_set_redis_blacklist_with_correct_ttl(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_logout_without_refresh_jti_only_blacklists_access_token(
+async def test_logout_given_missing_refresh_token_will_fail_closed(
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
 ) -> None:
-    """logout：refresh_token 為 None 時只寫 access JTI 的黑名單（無 refresh Cookie）。"""
-    from app.core.config import settings
-
+    """logout：缺少 refresh token 時不得宣告完整登出。"""
     user_repo = AsyncMock(spec=UserRepository)
     mock_redis.setex = AsyncMock(return_value=True)
-    token_service = TokenService()
-    user = _fake_user()
-    access_token = token_service.create_access_token(
-        subject=user.user_uuid,
-        role=str(user.role_name),
-        modules=user.active_modules,
-        uid=user.id,
-        perm_epoch=user.permission_epoch,
-    )
-    access_jti = token_service.decode_access_token(access_token)["jti"]
+    service = _auth_service(mock_db, user_repo, TokenService(), mock_redis)
 
-    svc = _auth_service(mock_db, user_repo, token_service, mock_redis)
-    await svc.logout(access_token=access_token, refresh_token=None)
+    with pytest.raises(AuthenticationError, match="缺少 refresh_token Cookie"):
+        await service.logout(refresh_token="", access_token="access-token")
 
-    expected_access_ttl = settings.JWT.access_token_expire_minutes * 60
-    mock_redis.setex.assert_awaited_once_with(
-        f"{_BLACKLIST_PREFIX}{access_jti}",
-        expected_access_ttl,
-        "1",
-    )
+    mock_redis.setex.assert_not_awaited()
 
 
 @pytest.mark.unit
@@ -423,17 +406,9 @@ async def test_logout_given_redis_transient_error_will_retry_and_succeed(
     mock_redis.setex = AsyncMock(side_effect=[RedisError("conn"), RedisError("conn"), True])
     token_service = TokenService()
     user = _fake_user()
-    access_token = token_service.create_access_token(
-        subject=user.user_uuid,
-        role=str(user.role_name),
-        modules=user.active_modules,
-        uid=user.id,
-        perm_epoch=user.permission_epoch,
-    )
-
     svc = _auth_service(mock_db, user_repo, token_service, mock_redis)
     with patch("app.features.auth.services.auth_service.asyncio.sleep", new_callable=AsyncMock):
-        await svc.logout(access_token=access_token, refresh_token=None)
+        await svc.logout(refresh_token=token_service.create_refresh_token(subject=user.user_uuid, uid=user.id))
 
     assert mock_redis.setex.await_count == 3
 
@@ -449,20 +424,12 @@ async def test_logout_given_redis_persistent_error_will_raise_logout_revocation_
     mock_redis.setex = AsyncMock(side_effect=RedisError("conn"))
     token_service = TokenService()
     user = _fake_user()
-    access_token = token_service.create_access_token(
-        subject=user.user_uuid,
-        role=str(user.role_name),
-        modules=user.active_modules,
-        uid=user.id,
-        perm_epoch=user.permission_epoch,
-    )
-
     svc = _auth_service(mock_db, user_repo, token_service, mock_redis)
     with (
         patch("app.features.auth.services.auth_service.asyncio.sleep", new_callable=AsyncMock),
         pytest.raises(LogoutRevocationError),
     ):
-        await svc.logout(access_token=access_token, refresh_token=None)
+        await svc.logout(refresh_token=token_service.create_refresh_token(subject=user.user_uuid, uid=user.id))
 
     assert mock_redis.setex.await_count == 3
 
@@ -511,7 +478,7 @@ async def test_logout_given_invalid_token_will_skip_blacklist(
     token_service = TokenService()
 
     svc = _auth_service(mock_db, user_repo, token_service, mock_redis)
-    await svc.logout(access_token="not-a-valid-jwt", refresh_token=None)
+    await svc.logout(refresh_token="not-a-valid-jwt")
 
     mock_redis.setex.assert_not_awaited()
 

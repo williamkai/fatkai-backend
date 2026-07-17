@@ -1,10 +1,26 @@
-# Support Cookie and Authorization Header Authentication
+# Use HttpOnly Cookie Authentication for the Web Client
 
-On each request, `OAuth2DualBearer` tries credentials in this order: 1) the `access_token` Cookie, 2) the `Authorization: Bearer` header, and 3) if only the `refresh_token` Cookie exists, return a refresh-required error. The Web client uses Cookies, while the Android application uses the header; the two modes do not conflict.
+FATKAI has one supported client family: the Web application and its future PWA.
+Authentication tokens are stored only in HttpOnly Cookies. `AccessTokenCookie`
+reads the `access_token` Cookie for every protected request; it never accepts an
+`Authorization` header. When only the `refresh_token` Cookie remains, the guard
+returns a refresh-required error.
 
-Cookie-first is used because the Web application is the primary client and an `HttpOnly` Cookie reduces token exposure to XSS. Android cannot use the Web Cookie flow, so it falls back to the header. If the product becomes mobile-only, the Cookie path can be removed; if it becomes Web-only, the header path can be removed.
+Login, Google OAuth callback, and refresh set the access and refresh Cookies and
+return only session metadata. The JSON request and response contracts never carry
+JWTs. Logout reads both Cookies, blacklists their JTIs, and clears both Cookies
+only after revocation succeeds.
+
+The former Android header transport and Android Google Sign-In endpoint were
+removed. If a native client is introduced again, it must receive a separately
+designed authentication contract rather than restoring token JSON to the Web API.
 
 ## Consequences
 
-- Protected endpoints require no changes because the dependency-injection layer handles both modes transparently.
-- When a `refresh_token` Cookie exists without an `access_token` Cookie, treat it as an expired Web token rather than missing authentication and return a clear refresh instruction.
+- The frontend uses `credentials: "include"`; it does not store JWTs or send an
+  `Authorization` header.
+- HttpOnly Cookies prevent in-page script from extracting a refresh token. XSS can
+  still act as the current session, so CSP and input/output safety remain necessary.
+- `SameSite=Lax` is appropriate while the frontend and API are same-site. A future
+  cross-site deployment requires `SameSite=None; Secure` and an explicit CSRF
+  design before changing the Cookie settings.

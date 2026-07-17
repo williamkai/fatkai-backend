@@ -32,7 +32,7 @@ async def test_get_options_given_missing_credentials_will_return_authentication_
     assert response.json() == {
         "result": False,
         "code": "AUTH_FAILED",
-        "message": "未提供認證憑證 (請檢查 Cookie 或 Authorization Header)",
+        "message": "未提供認證 Cookie",
         "data": None,
     }
 

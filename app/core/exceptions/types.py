@@ -90,3 +90,7 @@ class ServiceUnavailableError(AppExceptionError):
 
 class LogoutRevocationError(ServiceUnavailableError):
     code, message = "AUTH_LOGOUT_REVOCATION_FAILED", "無法完成登出，請稍後再試"
+
+
+class EpochSyncError(ServiceUnavailableError):
+    code, message = "AUTH_EPOCH_SYNC_FAILED", "權限狀態快取同步失敗，請稍後再試"

@@ -8,7 +8,7 @@ from httpx import AsyncClient, Response
 
 from app.core.config import settings
 from app.shared.constants import ModuleCode
-from tests.support.api_client import async_bearer_login, async_login, auth_headers
+from tests.support.api_client import async_cookie_login, async_login, auth_headers
 from tests.utility.factory import ApiUserFactory
 
 _FOOD_ITEMS = "/v1/food-items"
@@ -260,7 +260,7 @@ async def test_sync_exercise_image_given_empty_private_fork_will_assign_public_f
 
 
 async def _admin_headers(client: AsyncClient) -> dict[str, str]:
-    token = await async_bearer_login(
+    token = await async_cookie_login(
         client,
         username=settings.PROJECT.init_admin.username,
         password=settings.PROJECT.init_admin.password,

@@ -1,10 +1,9 @@
-# tests/services/test_permission_epoch_service.py
-"""PermissionEpochService 單元測試（Cache-Aside 與 bump 後 Redis 寫入）。"""
-
+import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
 
+from app.core.exceptions.types import EpochSyncError
 from app.features.auth.services.permission_epoch_service import PermissionEpochService
 from app.features.user.repositories import UserRepository
 from app.shared.constants import PERMISSION_EPOCH_CACHE_TTL_SECONDS, PERMISSION_EPOCH_PREFIX
@@ -12,107 +11,134 @@ from app.shared.constants import PERMISSION_EPOCH_CACHE_TTL_SECONDS, PERMISSION_
 _USER_ID = 1
 
 
+class EpochRedisDouble:
+    def __init__(self, *, pause_backfill: bool = False, pause_epoch: int | None = None) -> None:
+        self.values: dict[str, str] = {}
+        self.pause_backfill = pause_backfill
+        self.pause_epoch = pause_epoch
+        self.started = asyncio.Event()
+        self.resume = asyncio.Event()
+
+    async def get(self, key: str) -> bytes | None:
+        value = self.values.get(key)
+        return value.encode() if value is not None else None
+
+    async def set(self, *, name: str, value: str, ex: int, nx: bool) -> bool:
+        if self.pause_backfill:
+            self.started.set()
+            await self.resume.wait()
+        if nx and name in self.values:
+            return False
+        self.values[name] = value
+        return True
+
+    async def execute_command(self, _command: str, _script: str, _keys: int, key: str, epoch: str, _ttl: str) -> int:
+        if self.pause_epoch == int(epoch):
+            self.started.set()
+            await self.resume.wait()
+        current = int(self.values[key]) if key in self.values else None
+        if current is None or int(epoch) > current:
+            self.values[key] = epoch
+            return 1
+        return 0
+
+
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_current_for_validation_given_redis_hit_will_not_query_db(
-    mock_redis: AsyncMock,
-) -> None:
-    """get_current_for_validation：Redis hit 時直接回傳，不查 DB。"""
+async def test_get_current_for_validation_given_redis_hit_will_not_query_db(mock_redis: AsyncMock) -> None:
     user_repo = AsyncMock(spec=UserRepository)
     mock_redis.get = AsyncMock(return_value=b"3")
-    svc = PermissionEpochService(user_repo=user_repo, redis=mock_redis)
+    service = PermissionEpochService(user_repo=user_repo, redis=mock_redis)
 
-    epoch = await svc.get_current_for_validation(_USER_ID)
-
-    assert epoch == 3
+    assert await service.get_current_for_validation(_USER_ID) == 3
     user_repo.get_permission_epoch_by_id.assert_not_awaited()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_current_for_validation_given_redis_miss_will_query_db_and_backfill(
-    mock_redis: AsyncMock,
-) -> None:
-    """get_current_for_validation：Redis miss 時以 user_id PK 查 DB 並 SETEX 回填。"""
+async def test_get_current_for_validation_given_redis_miss_will_backfill_with_set_nx(mock_redis: AsyncMock) -> None:
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_permission_epoch_by_id = AsyncMock(return_value=5)
     mock_redis.get = AsyncMock(return_value=None)
-    mock_redis.setex = AsyncMock(return_value=True)
-    svc = PermissionEpochService(user_repo=user_repo, redis=mock_redis)
-
-    epoch = await svc.get_current_for_validation(_USER_ID)
-
-    assert epoch == 5
-    user_repo.get_permission_epoch_by_id.assert_awaited_once_with(_USER_ID)
-    mock_redis.setex.assert_awaited_once_with(
-        f"{PERMISSION_EPOCH_PREFIX}{_USER_ID}",
-        PERMISSION_EPOCH_CACHE_TTL_SECONDS,
-        "5",
-    )
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_set_redis_epoch_will_overwrite_without_ttl(mock_redis: AsyncMock) -> None:
-    """set_redis_epoch：權限 bump 後以 SET 覆寫 Redis（無 TTL）。"""
-    user_repo = AsyncMock(spec=UserRepository)
     mock_redis.set = AsyncMock(return_value=True)
-    svc = PermissionEpochService(user_repo=user_repo, redis=mock_redis)
+    service = PermissionEpochService(user_repo=user_repo, redis=mock_redis)
 
-    await svc.set_redis_epoch(_USER_ID, 7)
-
-    mock_redis.set.assert_awaited_once_with(f"{PERMISSION_EPOCH_PREFIX}{_USER_ID}", "7")
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_set_redis_epoch_given_transient_failure_will_retry(mock_redis: AsyncMock) -> None:
-    """set_redis_epoch：短暫失敗時重試，成功則不刪除快取。"""
-    user_repo = AsyncMock(spec=UserRepository)
-    mock_redis.set = AsyncMock(side_effect=[ConnectionError("redis down"), True])
-    svc = PermissionEpochService(user_repo=user_repo, redis=mock_redis)
-
-    await svc.set_redis_epoch(_USER_ID, 7)
-
-    assert mock_redis.set.await_count == 2
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_set_redis_epoch_given_all_retries_fail_will_delete_cache_key(mock_redis: AsyncMock) -> None:
-    """set_redis_epoch：SET 全部失敗時刪除 stale key（M-08）。"""
-    user_repo = AsyncMock(spec=UserRepository)
-    mock_redis.set = AsyncMock(side_effect=ConnectionError("redis down"))
-    mock_redis.delete = AsyncMock(return_value=1)
-    svc = PermissionEpochService(user_repo=user_repo, redis=mock_redis)
-
-    await svc.set_redis_epoch(_USER_ID, 7)
-
-    assert mock_redis.set.await_count == 3
-    mock_redis.delete.assert_awaited_once_with(f"{PERMISSION_EPOCH_PREFIX}{_USER_ID}")
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_set_redis_epoch_given_set_fails_then_validation_will_query_db(
-    mock_redis: AsyncMock,
-) -> None:
-    """SET 失敗刪 key 後，get_current_for_validation 應 fallback DB 取得新 epoch。"""
-    user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_permission_epoch_by_id = AsyncMock(return_value=8)
-    mock_redis.set = AsyncMock(side_effect=ConnectionError("redis down"))
-    mock_redis.delete = AsyncMock(return_value=1)
-    mock_redis.get = AsyncMock(return_value=None)
-    mock_redis.setex = AsyncMock(return_value=True)
-    svc = PermissionEpochService(user_repo=user_repo, redis=mock_redis)
-
-    await svc.set_redis_epoch(_USER_ID, 8)
-    epoch = await svc.get_current_for_validation(_USER_ID)
-
-    assert epoch == 8
-    user_repo.get_permission_epoch_by_id.assert_awaited_once_with(_USER_ID)
-    mock_redis.setex.assert_awaited_once_with(
-        f"{PERMISSION_EPOCH_PREFIX}{_USER_ID}",
-        PERMISSION_EPOCH_CACHE_TTL_SECONDS,
-        "8",
+    assert await service.get_current_for_validation(_USER_ID) == 5
+    mock_redis.set.assert_awaited_once_with(
+        name=f"{PERMISSION_EPOCH_PREFIX}{_USER_ID}",
+        value="5",
+        ex=PERMISSION_EPOCH_CACHE_TTL_SECONDS,
+        nx=True,
     )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_prepublish_epoch_given_newer_epoch_will_use_atomic_max_with_ttl(mock_redis: AsyncMock) -> None:
+    user_repo = AsyncMock(spec=UserRepository)
+    mock_redis.execute_command = AsyncMock(return_value=1)
+    service = PermissionEpochService(user_repo=user_repo, redis=mock_redis)
+
+    await service.prepublish_epoch(_USER_ID, 7)
+
+    args = mock_redis.execute_command.await_args.args
+    assert args[:3] == ("EVAL", args[1], 1)
+    assert args[2:] == (1, f"{PERMISSION_EPOCH_PREFIX}{_USER_ID}", "7", "60")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_prepublish_epoch_given_transient_failure_will_retry(mock_redis: AsyncMock) -> None:
+    user_repo = AsyncMock(spec=UserRepository)
+    mock_redis.execute_command = AsyncMock(side_effect=[ConnectionError("redis down"), 1])
+    service = PermissionEpochService(user_repo=user_repo, redis=mock_redis)
+
+    await service.prepublish_epoch(_USER_ID, 7)
+
+    assert mock_redis.execute_command.await_count == 2
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_prepublish_epoch_given_all_retries_fail_will_raise_epoch_sync_error(mock_redis: AsyncMock) -> None:
+    user_repo = AsyncMock(spec=UserRepository)
+    mock_redis.execute_command = AsyncMock(side_effect=ConnectionError("redis down"))
+    service = PermissionEpochService(user_repo=user_repo, redis=mock_redis)
+
+    with pytest.raises(EpochSyncError):
+        await service.prepublish_epoch(_USER_ID, 7)
+
+    assert mock_redis.execute_command.await_count == 3
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_current_for_validation_given_bump_before_backfill_will_return_newer_epoch() -> None:
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_permission_epoch_by_id = AsyncMock(return_value=7)
+    redis = EpochRedisDouble(pause_backfill=True)
+    service = PermissionEpochService(user_repo=user_repo, redis=redis)  # type: ignore[arg-type]
+
+    validation = asyncio.create_task(service.get_current_for_validation(_USER_ID))
+    await redis.started.wait()
+    await service.prepublish_epoch(_USER_ID, 8)
+    redis.resume.set()
+
+    assert await validation == 8
+    assert redis.values[f"{PERMISSION_EPOCH_PREFIX}{_USER_ID}"] == "8"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_prepublish_epoch_given_reverse_completion_will_preserve_highest_epoch() -> None:
+    user_repo = AsyncMock(spec=UserRepository)
+    redis = EpochRedisDouble(pause_epoch=8)
+    service = PermissionEpochService(user_repo=user_repo, redis=redis)  # type: ignore[arg-type]
+
+    older = asyncio.create_task(service.prepublish_epoch(_USER_ID, 8))
+    await redis.started.wait()
+    await service.prepublish_epoch(_USER_ID, 9)
+    redis.resume.set()
+    await older
+
+    assert redis.values[f"{PERMISSION_EPOCH_PREFIX}{_USER_ID}"] == "9"

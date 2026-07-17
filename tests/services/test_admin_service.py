@@ -43,6 +43,7 @@ def _fake_user_read_admin(**overrides: object) -> SimpleNamespace:
         "created_at": _FIXED_DT,
         "role_id": 2,
         "role_name": "user",
+        "permission_epoch": 0,
         "profile": None,
         "module_access": [],
     }
@@ -374,7 +375,7 @@ async def test_grant_module_access_given_no_user_will_raise_not_found(mock_db: A
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_grant_module_access_given_existing_active_will_return_without_create(mock_db: AsyncMock) -> None:
-    """grant_module_access：授權已是 ACTIVE 時應直接回傳，不 create、不 commit。"""
+    """grant_module_access：授權已是 ACTIVE 時應回傳現有 epoch 並完成交易。"""
     module = _fake_system_module()
     existing = _fake_module_access_row(status=ModuleAccessStatus.ACTIVE)
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
@@ -393,7 +394,7 @@ async def test_grant_module_access_given_existing_active_will_return_without_cre
     out, _new_epoch = await svc.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
     umar.create.assert_not_awaited()
-    mock_db.commit.assert_not_awaited()
+    mock_db.commit.assert_awaited_once()
     assert out.status == ModuleAccessStatus.ACTIVE
 
 
