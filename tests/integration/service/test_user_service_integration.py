@@ -14,6 +14,8 @@ from app.features.user.repositories import (
     UserRepository,
     UserRoleRepository,
 )
+from app.features.user.schemas.admin_schema import ModuleAccessInput
+from app.features.user.services import AdminService
 from app.features.user.services.user_service import UserService
 from app.shared.constants import ModuleAccessStatus, ModuleCode
 from tests.support.integration_database import AsyncSessionFactory
@@ -37,6 +39,17 @@ def _user_service(session: AsyncSession) -> UserService:
         UserProfileRepository(session),
         SystemModuleRepository(session),
         UserModuleAccessRepository(session),
+    )
+
+
+def _admin_service(session: AsyncSession) -> AdminService:
+    """以單一 AsyncSession 建立 Module grant 所需的 AdminService。"""
+    return AdminService(
+        session,
+        SystemModuleRepository(session),
+        UserModuleAccessRepository(session),
+        UserRepository(session),
+        UserRoleRepository(session),
     )
 
 
@@ -83,3 +96,38 @@ async def test_apply_module_given_diet_log_will_create_pending_record(
 
     assert record is not None
     assert record.status == ModuleAccessStatus.PENDING.value
+
+
+async def test_reapply_module_given_admin_grant_after_stale_read_will_keep_active(
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """舊狀態的重新申請不得覆寫後續已提交的 Admin grant。"""
+    credentials = await api_user_factory.create(module_accesses={ModuleCode.DIET_LOG: ModuleAccessStatus.REJECTED})
+
+    async with transactional_session_factory() as session:
+        module = await SystemModuleRepository(session).get_by_code(ModuleCode.DIET_LOG)
+        assert module is not None
+        stale_record = await UserModuleAccessRepository(session).get_record(credentials.user_id, module.id)
+        assert stale_record is not None
+        stale_status = ModuleAccessStatus(stale_record.status)
+
+    async with transactional_session_factory() as session:
+        granted, _ = await _admin_service(session).grant_module_access(
+            credentials.user_id,
+            ModuleAccessInput(module_code=ModuleCode.DIET_LOG),
+        )
+        assert granted.status == ModuleAccessStatus.ACTIVE
+
+    async with transactional_session_factory() as session:
+        repo = UserModuleAccessRepository(session)
+        reapplied = await repo.reapply_if_status_unchanged(
+            user_id=credentials.user_id,
+            module_id=module.id,
+            expected_status=stale_status,
+        )
+        current = await repo.get_record(credentials.user_id, module.id)
+
+    assert reapplied is False
+    assert current is not None
+    assert current.status == ModuleAccessStatus.ACTIVE.value

@@ -304,7 +304,7 @@ async def test_apply_module_given_active_status_will_return_without_mutation(moc
     result = await svc.apply_module(1, ModuleCode.DIET_LOG)
 
     umar.create.assert_not_awaited()
-    umar.update.assert_not_awaited()
+    umar.reapply_if_status_unchanged.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
     assert result.status == ModuleAccessStatus.ACTIVE
     assert "無需重複申請" in result.detail
@@ -325,7 +325,7 @@ async def test_apply_module_given_pending_status_will_return_without_mutation(mo
     result = await svc.apply_module(1, ModuleCode.DIET_LOG)
 
     umar.create.assert_not_awaited()
-    umar.update.assert_not_awaited()
+    umar.reapply_if_status_unchanged.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
     assert result.status == ModuleAccessStatus.PENDING
     assert "審核中" in result.detail
@@ -342,19 +342,46 @@ async def test_apply_module_given_rejected_will_reapply_as_pending(mock_db: Asyn
     system_module_repo.get_by_code = AsyncMock(return_value=module)
     umar = AsyncMock(spec=UserModuleAccessRepository)
     umar.get_record = AsyncMock(return_value=existing)
-    umar.update = AsyncMock()
+    umar.reapply_if_status_unchanged = AsyncMock(return_value=True)
     svc = _svc(mock_db, system_module_repo=system_module_repo, user_module_access_repo=umar)
 
     result = await svc.apply_module(1, ModuleCode.DIET_LOG)
 
     umar.create.assert_not_awaited()
-    umar.update.assert_awaited_once_with(
-        88,
-        {"status": ModuleAccessStatus.PENDING, "admin_note": None},
+    umar.reapply_if_status_unchanged.assert_awaited_once_with(
+        user_id=1,
+        module_id=10,
+        expected_status=ModuleAccessStatus.REJECTED,
     )
     mock_db.commit.assert_awaited_once()
     assert result.status == ModuleAccessStatus.PENDING
     assert "重新送出" in result.detail
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_apply_module_given_concurrent_admin_grant_will_keep_active(mock_db: AsyncMock) -> None:
+    """apply_module：條件更新失敗時重新讀取，不覆寫 Admin 已核准的 ACTIVE。"""
+    module = SimpleNamespace(id=10, is_active=True, code=ModuleCode.DIET_LOG)
+    existing = SimpleNamespace(id=88, status=ModuleAccessStatus.REJECTED)
+    system_module_repo = AsyncMock(spec=SystemModuleRepository)
+    system_module_repo.get_by_code = AsyncMock(return_value=module)
+    umar = AsyncMock(spec=UserModuleAccessRepository)
+    umar.get_record = AsyncMock(return_value=existing)
+    umar.reapply_if_status_unchanged = AsyncMock(return_value=False)
+
+    async def refresh_as_active(instance: SimpleNamespace) -> None:
+        instance.status = ModuleAccessStatus.ACTIVE
+
+    umar.refresh = AsyncMock(side_effect=refresh_as_active)
+    svc = _svc(mock_db, system_module_repo=system_module_repo, user_module_access_repo=umar)
+
+    result = await svc.apply_module(1, ModuleCode.DIET_LOG)
+
+    umar.refresh.assert_awaited_once_with(existing)
+    mock_db.commit.assert_not_awaited()
+    assert result.status == ModuleAccessStatus.ACTIVE
+    assert "無需重複申請" in result.detail
 
 
 @pytest.mark.unit
