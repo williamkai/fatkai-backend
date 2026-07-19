@@ -5,6 +5,8 @@ from uuid import uuid4
 
 from pydantic import Field, model_validator
 
+from app.features.finance.schemas._decimal_types import FinanceAmount
+from app.features.finance.schemas._validators import reject_explicit_null_fields
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
 from app.shared.numeric import ApiDecimal
@@ -16,7 +18,7 @@ AccountCurrencyValue = Literal["TWD"]
 class CreditCardSettingsCreate(AutoSchema):
     """[子組件] 信用卡帳戶專屬設定（建立 / 更新時可選填）"""
 
-    credit_limit: ApiDecimal | None = Field(None, ge=0, description="信用額度")
+    credit_limit: FinanceAmount | None = Field(None, ge=0, description="信用額度")
     billing_day: int | None = Field(None, ge=1, le=31, description="每月結帳日 (1~31)")
     payment_due_day: int | None = Field(None, ge=1, le=31, description="每月繳款截止日 (1~31)")
     default_payment_account_id: int | None = Field(None, description="預設繳款帳戶 ID")
@@ -51,7 +53,7 @@ class AccountCreate(AutoSchema):
         description="幣別；v1 僅支援 TWD，多幣別與匯率為未來功能",
         examples=["TWD"],
     )
-    initial_balance: ApiDecimal = Field(
+    initial_balance: FinanceAmount = Field(
         default=Decimal("0.00"),
         ge=0,
         description="初始餘額（資產帳戶為期初餘額；信用卡／貸款為期初欠款，正數）",
@@ -87,6 +89,11 @@ class AccountUpdate(AutoSchema):
         None, description="信用卡設定（傳 null 清除，傳物件則整體覆蓋）"
     )
 
+    @model_validator(mode="after")
+    def reject_required_field_nulls(self) -> AccountUpdate:
+        reject_explicit_null_fields(self, ("name",))
+        return self
+
 
 class AccountClose(AutoSchema):
     """[封存請求] 封存帳戶；頂層可選轉入後再封，子帳餘額自動回母。"""
@@ -107,7 +114,7 @@ class AccountPartition(AutoSchema):
 
     name: str = Field(..., min_length=1, max_length=100, description="子帳名稱", examples=["旅遊基金"])
     note: str | None = Field(None, max_length=500, description="備註")
-    allocate_amount: ApiDecimal | None = Field(
+    allocate_amount: FinanceAmount | None = Field(
         default=None,
         ge=0,
         description="選填；> 0 時於同一交易內從父帳 transfer 至新子帳",

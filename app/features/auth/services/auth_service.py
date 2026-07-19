@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from typing import NoReturn
 
 from loguru import logger
 from redis.asyncio import Redis
@@ -9,7 +10,13 @@ from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import AuthenticationError, LogoutRevocationError, NotFoundError, TokenExpiredError
+from app.core.exceptions import (
+    AuthenticationError,
+    LogoutRevocationError,
+    NotFoundError,
+    RedisUnavailableError,
+    TokenExpiredError,
+)
 from app.features.auth.schemas.auth_schema import LoginRequest, UserInfo
 from app.features.auth.services.permission_epoch_service import PermissionEpochService
 from app.features.auth.services.token_service import TokenClaims, TokenService
@@ -65,11 +72,13 @@ class AuthService:
         jti = payload["jti"]
         token_epoch = payload.get("perm_epoch", 0)
 
-        is_blacklisted = await self.redis.exists(f"{TOKEN_BLACKLIST_PREFIX}{jti}")
-        if is_blacklisted:
-            raise TokenExpiredError(message="憑證已失效，請重新登入")
-
-        current_epoch = await self.permission_epoch_service.get_current_for_validation(user_id)
+        try:
+            is_blacklisted = await self.redis.exists(f"{TOKEN_BLACKLIST_PREFIX}{jti}")
+            if is_blacklisted:
+                raise TokenExpiredError(message="憑證已失效，請重新登入")
+            current_epoch = await self.permission_epoch_service.get_current_for_validation(user_id)
+        except RedisError as exc:
+            self._raise_redis_unavailable("access_validation", exc)
         if token_epoch < current_epoch:
             raise TokenExpiredError(message="權限已變更，請重新換證")
 
@@ -122,12 +131,15 @@ class AuthService:
         if remaining_ttl <= 0:
             raise TokenExpiredError(message="憑證已過期，請重新登入")
 
-        claimed = await self.redis.set(
-            f"{TOKEN_BLACKLIST_PREFIX}{refresh_jti}",
-            "1",
-            nx=True,
-            ex=remaining_ttl,
-        )
+        try:
+            claimed = await self.redis.set(
+                f"{TOKEN_BLACKLIST_PREFIX}{refresh_jti}",
+                "1",
+                nx=True,
+                ex=remaining_ttl,
+            )
+        except RedisError as exc:
+            self._raise_redis_unavailable("refresh_claim", exc)
         if not claimed:
             raise AuthenticationError(message="已登出，請重新登入")
 
@@ -185,5 +197,13 @@ class AuthService:
                 last_error = exc
                 if attempt < _LOGOUT_REVOKE_MAX_ATTEMPTS - 1:
                     await asyncio.sleep(_LOGOUT_REVOKE_RETRY_DELAY_SECONDS)
-        logger.warning(f"logout：JTI 黑名單寫入失敗 jti={jti}: {last_error}")
+        logger.bind(
+            operation="logout_revoke",
+            redis_exception=type(last_error).__name__,
+        ).warning("Redis 撤銷寫入失敗")
         raise LogoutRevocationError() from last_error
+
+    @staticmethod
+    def _raise_redis_unavailable(operation: str, error: RedisError) -> NoReturn:
+        logger.bind(operation=operation, redis_exception=type(error).__name__).warning("Redis 操作失敗")
+        raise RedisUnavailableError() from error

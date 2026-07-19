@@ -14,7 +14,7 @@ from app.features.note.schemas.note_schema import (
     NoteSearchParams,
     NoteUpdate,
 )
-from app.features.note.utils.content_preview import build_content_preview, extract_cover_image_url
+from app.features.note.utils.content_preview import build_note_content_summary
 from app.shared.base_schema import PageData
 from app.shared.constants import NoteVisibility
 from app.shared.security import TokenUser
@@ -51,17 +51,18 @@ class NoteService:
             owner_id=user_id,
             content=note.content,
         )
-        await self.session.commit()
         fresh = await self.note_repo.get_by_id(note.id)
         if not fresh:
             raise NotFoundError(message="找不到該筆記")
-        return NoteRead.model_validate(fresh)
+        result = NoteRead.model_validate(fresh)
+        await self.session.commit()
+        return result
 
     async def get_note_by_id(self, note_id: int, current_user: TokenUser) -> NoteRead:
         note = await self.note_repo.get_by_id(note_id)
         if not note:
             raise NotFoundError(message="找不到該筆記")
-        if note.user_id != current_user.user_id and not current_user.is_admin:
+        if note.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權查看此筆記")
         return NoteRead.model_validate(note)
 
@@ -82,7 +83,7 @@ class NoteService:
         old_note = await self.note_repo.get_by_id(note_id)
         if not old_note:
             raise NotFoundError(message="找不到該筆記")
-        if old_note.user_id != current_user.user_id and not current_user.is_admin:
+        if old_note.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權修改此筆記")
 
         update_data = obj_in.model_dump(exclude_unset=True)
@@ -99,20 +100,23 @@ class NoteService:
                 content=updated_note.content or "",
             )
 
-        await self.session.commit()
         fresh = await self.note_repo.get_by_id(updated_note.id)
         if not fresh:
             raise NotFoundError(message="更新失敗，該筆記可能已被刪除")
-        return NoteRead.model_validate(fresh)
+        result = NoteRead.model_validate(fresh)
+        await self.session.commit()
+        return result
 
     async def delete_note(self, note_id: int, current_user: TokenUser) -> bool:
         note = await self.note_repo.get_by_id(note_id)
         if not note:
             raise NotFoundError(message="找不到該筆記")
-        if note.user_id != current_user.user_id and not current_user.is_admin:
+        if note.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權刪除此筆記")
 
-        await self.note_repo.delete(note.id)
+        deleted = await self.note_repo.delete(note.id)
+        if not deleted:
+            raise NotFoundError(message="找不到該筆記")
         await self.session.commit()
         return True
 
@@ -125,13 +129,14 @@ class NoteService:
     @staticmethod
     def _to_list_read(note: Note) -> NoteListRead:
         content = note.content or ""
+        summary = build_note_content_summary(content)
         return NoteListRead(
             id=note.id,
             title=note.title,
             tags=note.tags,
             visibility=note.visibility,
-            content_preview=build_content_preview(content),
-            cover_image_url=extract_cover_image_url(content),
+            content_preview=summary.content_preview,
+            cover_image_url=summary.cover_image_url,
             created_at=note.created_at,
             updated_at=note.updated_at,
         )

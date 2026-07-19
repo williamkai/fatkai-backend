@@ -23,7 +23,11 @@ if TYPE_CHECKING:
 class FinanceBudget(Base, TimestampMixin, SyncUUIDMixin):
     __tablename__ = "finance_budgets"
     __table_args__ = (
-        CheckConstraint("billing_start_day BETWEEN 1 AND 31", name="ck_finance_budget_billing_start_day"),
+        CheckConstraint(
+            "(period_type = 'monthly' AND billing_start_day BETWEEN 1 AND 31) OR "
+            "(period_type = 'yearly' AND billing_start_day BETWEEN 1 AND 12)",
+            name="ck_finance_budget_period_start",
+        ),
         Index("ix_finance_budget_user_active", "user_id", "is_active"),
         {"comment": "記帳預算模板表"},
     )
@@ -48,7 +52,7 @@ class FinanceBudget(Base, TimestampMixin, SyncUUIDMixin):
         default=1,
         server_default="1",
         nullable=False,
-        comment="每期起算日（1~31，例如 2 代表每月 2 號起算）",
+        comment="每期起算值（monthly為日期1~31；yearly為月份1~12）",
     )
     total_limit_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True, comment="總預算上限")
     is_active: Mapped[bool] = mapped_column(

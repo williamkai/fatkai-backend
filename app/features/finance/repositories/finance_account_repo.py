@@ -66,6 +66,7 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
             )
             .options(*self._scalar_opts())
             .with_for_update(of=FinanceAccount)
+            .execution_options(populate_existing=True)
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()

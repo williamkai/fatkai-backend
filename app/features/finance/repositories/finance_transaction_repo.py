@@ -71,6 +71,22 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_by_user_and_id_for_update(self, user_id: int, tx_id: int) -> FinanceTransaction | None:
+        """取得owner-scoped active Transaction並鎖列，等待後覆蓋identity map舊值。"""
+        stmt = (
+            select(FinanceTransaction)
+            .where(
+                FinanceTransaction.id == tx_id,
+                FinanceTransaction.user_id == user_id,
+                FinanceTransaction.deleted_at.is_(None),
+            )
+            .options(*self._read_opts())
+            .with_for_update(of=FinanceTransaction)
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_recent_by_user(self, user_id: int, limit: int = 5) -> list[FinanceTransaction]:
         """Dashboard 用：取得最近 N 筆交易。"""
         stmt = (

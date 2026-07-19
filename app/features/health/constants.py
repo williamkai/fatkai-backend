@@ -1,0 +1,8 @@
+from decimal import Decimal
+
+BODY_METRIC_MAX_DIGITS = 6
+BODY_METRIC_PLACES = 2
+BODY_METRIC_MAX = Decimal("9999.99")
+
+METABOLIC_MAX = Decimal("999999.99")
+TARGET_CALORIES_MAX = Decimal("99999999")

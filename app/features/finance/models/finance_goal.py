@@ -25,10 +25,12 @@ class FinanceGoal(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __table_args__ = (
         Index("ix_finance_goal_user_status", "user_id", "status"),
         Index(
-            "uq_finance_goal_active_linked_account",
+            "uq_finance_goal_non_archived_linked_account",
             "linked_account_id",
             unique=True,
-            postgresql_where=text("status = 'active' AND deleted_at IS NULL AND linked_account_id IS NOT NULL"),
+            postgresql_where=text(
+                "status IN ('active', 'completed') AND deleted_at IS NULL AND linked_account_id IS NOT NULL"
+            ),
         ),
         {"comment": "財務目標表"},
     )

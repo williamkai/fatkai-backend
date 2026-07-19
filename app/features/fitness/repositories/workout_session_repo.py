@@ -49,6 +49,18 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_session_with_details_for_update(self, session_id: int, user_id: int) -> WorkoutSession | None:
+        """鎖定owner-scoped Session並載入fresh aggregate。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.id == session_id, self.model.user_id == user_id)
+            .with_for_update()
+            .options(*self._session_detail_opts())
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_filter_metadata(
         self, user_id: int, start_date: date, end_date: date
     ) -> list[WorkoutFilterMetadataRow]:
@@ -114,7 +126,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         session_titles: list[str] | None = None,
         exercise_parts: list[str] | None = None,
         exercise_ids: list[int] | None = None,
-        min_weight_thresholds: dict[int, float] | None = None,
+        min_weight_thresholds: dict[int, Decimal] | None = None,
     ) -> list[WorkoutDashboardRow]:
         """獲取儀表板所需的扁平訓練細節資料 (純資料庫操作，無外部 Schema 依賴)"""
 
@@ -152,9 +164,9 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         if min_weight_thresholds:
             threshold_conditions = []
             for ex_id, min_w in min_weight_thresholds.items():
-                threshold_conditions.append(and_(Exercise.id == int(ex_id), WorkoutSet.weight >= min_w))
+                threshold_conditions.append(and_(Exercise.id == ex_id, WorkoutSet.weight >= min_w))
 
-            configured_ex_ids = [int(ex_id) for ex_id in min_weight_thresholds]
+            configured_ex_ids = list(min_weight_thresholds)
             unconfigured_condition = Exercise.id.not_in(configured_ex_ids)
 
             stmt = stmt.where(or_(*threshold_conditions, unconfigured_condition))

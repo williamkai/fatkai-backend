@@ -22,7 +22,7 @@ class ManagePublicExerciseImageUseCase:
 
     async def patch_image(self, exercise_id: int, admin_user_id: int, file: UploadFile) -> FileUploadResponse:
         """設定 Public Exercise 的代表圖片，不同步既有 Fork。"""
-        exercise = await self._get_public_root(exercise_id)
+        exercise = await self._get_public_root_for_update(exercise_id)
         if exercise.image_file_id is None:
             return await self._attach_new_image(exercise, admin_user_id, file)
         return await self._replace_image(exercise.image_file_id, file)
@@ -45,25 +45,37 @@ class ManagePublicExerciseImageUseCase:
         file_record = await self.file_service._upload_file_uncommitted(user_id=admin_user_id, file=file)
         try:
             await self.exercise_repo.update_instance(exercise, {"image_file_id": file_record.id})
+        except BaseException:
+            await self.file_service.cleanup_uncommitted_files([file_record.url])
+            raise
+        try:
             await self.session.commit()
         except Exception:
-            await self.file_service.delete_from_disk([file_record.url])
+            await self.file_service.cleanup_uncommitted_files([file_record.url])
             raise
         return FileUploadResponse.model_validate(file_record)
 
     async def _replace_image(self, file_id: int, file: UploadFile) -> FileUploadResponse:
-        file_record = await self.file_service.get_file_by_id(file_id)
+        file_record = await self.file_service.get_file_by_id_for_update(file_id)
         previous_url = await self.file_service._replace_file_uncommitted(file_record, file)
         try:
             await self.session.commit()
         except Exception:
-            await self.file_service.delete_from_disk([file_record.url])
+            await self.file_service.cleanup_uncommitted_files([file_record.url])
             raise
         await self.file_service.delete_from_disk([previous_url])
         return FileUploadResponse.model_validate(file_record)
 
+    async def _get_public_root_for_update(self, exercise_id: int) -> Exercise:
+        exercise = await self.exercise_repo.get_by_id_for_update(exercise_id)
+        return self._validate_public_root(exercise)
+
     async def _get_public_root(self, exercise_id: int) -> Exercise:
         exercise = await self.exercise_repo.get_by_id(exercise_id)
+        return self._validate_public_root(exercise)
+
+    @staticmethod
+    def _validate_public_root(exercise: Exercise | None) -> Exercise:
         if not exercise:
             raise NotFoundError(message="找不到該動作項目")
         if not exercise.is_public or exercise.parent_id is not None:

@@ -1,8 +1,21 @@
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import AnyHttpUrl, BaseModel, EmailStr, Field, PostgresDsn, SecretStr, computed_field, model_validator
+from pydantic import (
+    AnyHttpUrl,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    PostgresDsn,
+    SecretStr,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.shared.password import validate_bcrypt_password_bytes
 
 
 class ServerConfig(BaseModel):
@@ -38,6 +51,9 @@ class RedisConfig(BaseModel):
     port: int
     password: str | None = None
     db: int = 0
+    socket_connect_timeout_seconds: float = Field(default=1.0, gt=0, le=10)
+    socket_timeout_seconds: float = Field(default=1.0, gt=0, le=30)
+    health_check_interval_seconds: int = Field(default=30, ge=0, le=300)
 
     @computed_field
     @property
@@ -54,7 +70,15 @@ class DatabaseConfig(BaseModel):
 class AdminConfig(BaseModel):
     username: str
     email: EmailStr
-    password: str
+    password: SecretStr
+
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_bytes(cls, value: SecretStr) -> SecretStr:
+        validate_bcrypt_password_bytes(value.get_secret_value())
+        return value
 
 
 class ProjectConfig(BaseModel):
@@ -86,6 +110,8 @@ class RateLimitConfig(BaseModel):
     register_seconds: int = 60
     resend_verification_times: int = 3
     resend_verification_seconds: int = 60
+    verify_email_times: int = 10
+    verify_email_seconds: int = 60
     google_oauth_login_times: int = 10
     google_oauth_login_seconds: int = 60
     google_oauth_callback_times: int = 10
@@ -94,6 +120,8 @@ class RateLimitConfig(BaseModel):
     diet_log_batch_seconds: int = 60
     workout_write_times: int = 30
     workout_write_seconds: int = 60
+    public_note_read_times: int = 20
+    public_note_read_seconds: int = 60
 
 
 class GoogleOAuthConfig(BaseModel):
@@ -159,6 +187,8 @@ class Settings(BaseSettings):
                     register_seconds=60,
                     resend_verification_times=10000,
                     resend_verification_seconds=60,
+                    verify_email_times=10000,
+                    verify_email_seconds=60,
                     google_oauth_login_times=10000,
                     google_oauth_login_seconds=60,
                     google_oauth_callback_times=10000,
@@ -167,6 +197,8 @@ class Settings(BaseSettings):
                     diet_log_batch_seconds=60,
                     workout_write_times=10000,
                     workout_write_seconds=60,
+                    public_note_read_times=10000,
+                    public_note_read_seconds=60,
                 ),
             )
             return self

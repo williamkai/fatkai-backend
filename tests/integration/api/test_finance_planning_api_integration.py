@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+from datetime import date, datetime, time, timedelta
+
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 
+from app.features.finance.models import FinanceBudget
+from app.utils.date_utils import TPE_TZ
 from tests.integration.api.finance_test_support import (
     FinanceApi,
     create_account,
@@ -15,6 +21,7 @@ from tests.integration.api.finance_test_support import (
     response_items,
     response_object,
 )
+from tests.support.integration_database import AsyncSessionFactory
 from tests.utility.factory import ApiUserFactory
 
 pytestmark = [
@@ -38,13 +45,16 @@ async def test_budget_summary_given_parent_category_will_include_child_expenses(
     )
     budget_id = resource_id(await create_budget(api, name="生活費", category_id=parent_category_id))
     account_id = resource_id(await create_account(api, name="活儲", initial_balance="10000.00"))
+    current_period = response_object(await api.get(f"/budgets/{budget_id}/summary"))
+    period_start = date.fromisoformat(str(current_period["period_start"]))
+    transaction_at = datetime.combine(period_start, time(hour=12), tzinfo=TPE_TZ).isoformat()
     await create_transaction(
         api,
         account_id=account_id,
         category_id=child_category_id,
         transaction_type="expense",
         amount="800.00",
-        transaction_at="2026-07-08T17:00:00+00:00",
+        transaction_at=transaction_at,
     )
 
     summary = response_object(await api.get(f"/budgets/{budget_id}/summary"))
@@ -55,6 +65,44 @@ async def test_budget_summary_given_parent_category_will_include_child_expenses(
     assert parent_item["is_over_budget"] is False
     assert float(summary["total_spent"]) == pytest.approx(800.0)
     assert float(persisted_budget["items"][0]["limit_amount"]) == pytest.approx(5000.0)
+
+
+async def test_budget_summaries_given_period_boundary_will_use_half_open_interval(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = await expense_category_id(api)
+    budget_id = resource_id(await create_budget(api, name="邊界預算", category_id=category_id))
+    account_id = resource_id(await create_account(api, name="邊界帳戶", initial_balance="2000.00"))
+    initial_summary = response_object(await api.get(f"/budgets/{budget_id}/summary"))
+    period_end = date.fromisoformat(str(initial_summary["period_end"]))
+    last_instant = datetime.combine(period_end, time.max, tzinfo=TPE_TZ)
+    next_midnight = datetime.combine(period_end + timedelta(days=1), time.min, tzinfo=TPE_TZ)
+    await create_transaction(
+        api,
+        account_id=account_id,
+        category_id=category_id,
+        transaction_type="expense",
+        amount="100.00",
+        transaction_at=last_instant.isoformat(),
+    )
+    await create_transaction(
+        api,
+        account_id=account_id,
+        category_id=category_id,
+        transaction_type="expense",
+        amount="900.00",
+        transaction_at=next_midnight.isoformat(),
+    )
+
+    single = response_object(await api.get(f"/budgets/{budget_id}/summary"))
+    summaries = (await api.get("/budgets/summaries")).json()["data"]
+    all_summary = next(item for item in summaries if item["budget"]["id"] == budget_id)
+    dashboard = response_object(await api.get("/dashboard/"))
+    dashboard_summary = next(item for item in dashboard["active_budgets"] if item["budget"]["id"] == budget_id)
+
+    assert [float(item["total_spent"]) for item in (single, all_summary, dashboard_summary)] == [100.0] * 3
 
 
 async def test_budget_given_parent_and_child_items_will_reject(
@@ -80,6 +128,136 @@ async def test_budget_given_parent_and_child_items_will_reject(
 
     assert response.status_code == 400
     assert response_items(await api.get("/budgets/")) == []
+
+
+async def test_budget_create_given_duplicate_item_categories_will_reject_before_write(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = await expense_category_id(api)
+    response = await api.post(
+        "/budgets/",
+        json={
+            "name": "重複分類預算",
+            "items": [
+                {"category_id": category_id, "limit_amount": "100.00"},
+                {"category_id": category_id, "limit_amount": "200.00"},
+            ],
+        },
+    )
+
+    assert response.status_code == 422
+    assert "同一預算不可重複設定相同分類" in response.json()["message"]
+    assert response_items(await api.get("/budgets/")) == []
+
+
+async def test_budget_update_given_duplicate_item_categories_will_preserve_original_items(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = await expense_category_id(api)
+    budget_id = resource_id(await create_budget(api, name="原始預算", category_id=category_id))
+    response = await api.patch(
+        f"/budgets/{budget_id}",
+        json={
+            "name": "不應寫入的名稱",
+            "items": [
+                {"category_id": category_id, "limit_amount": "100.00"},
+                {"category_id": category_id, "limit_amount": "200.00"},
+            ],
+        },
+    )
+    persisted = response_object(await api.get(f"/budgets/{budget_id}"))
+
+    assert response.status_code == 422
+    assert "同一預算不可重複設定相同分類" in response.json()["message"]
+    assert persisted["name"] == "原始預算"
+    assert [(item["category_id"], float(item["limit_amount"])) for item in persisted["items"]] == [
+        (category_id, 5000.0)
+    ]
+
+
+async def test_budget_update_given_period_type_will_enforce_billing_start_range(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = await expense_category_id(api)
+    yearly = response_object(
+        await api.post(
+            "/budgets/",
+            json={
+                "name": "年度預算",
+                "period_type": "yearly",
+                "billing_start_day": 1,
+                "items": [{"category_id": category_id, "limit_amount": "5000.00"}],
+            },
+        )
+    )
+    valid = await api.patch(f"/budgets/{yearly['id']}", json={"billing_start_day": 12})
+    invalid_13 = await api.patch(
+        f"/budgets/{yearly['id']}",
+        json={"name": "不應寫入", "billing_start_day": 13},
+    )
+    invalid_31 = await api.patch(f"/budgets/{yearly['id']}", json={"billing_start_day": 31})
+    persisted_yearly = response_object(await api.get(f"/budgets/{yearly['id']}"))
+    monthly_id = resource_id(await create_budget(api, name="月預算", category_id=category_id))
+    monthly = response_object(await api.patch(f"/budgets/{monthly_id}", json={"billing_start_day": 31}))
+
+    assert valid.status_code == 200
+    assert invalid_13.status_code == invalid_31.status_code == 400
+    assert persisted_yearly["name"] == "年度預算" and persisted_yearly["billing_start_day"] == 12
+    assert monthly["billing_start_day"] == 31
+
+
+async def test_budget_storage_given_invalid_yearly_billing_month_will_reject(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = await expense_category_id(api)
+    yearly = response_object(
+        await api.post(
+            "/budgets/",
+            json={
+                "name": "DB年度預算",
+                "period_type": "yearly",
+                "billing_start_day": 12,
+                "items": [{"category_id": category_id, "limit_amount": "100.00"}],
+            },
+        )
+    )
+
+    async with transactional_session_factory() as session:
+        with pytest.raises(IntegrityError):
+            await session.execute(
+                update(FinanceBudget).where(FinanceBudget.id == yearly["id"]).values(billing_start_day=13)
+            )
+
+    persisted = response_object(await api.get(f"/budgets/{yearly['id']}"))
+    assert persisted["billing_start_day"] == 12
+
+
+async def test_budget_update_given_full_replace_will_persist_exact_items(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    parent_id = await expense_category_id(api)
+    child_id = resource_id(await create_category(api, name="午餐", category_type="expense", parent_id=parent_id))
+    budget_id = resource_id(await create_budget(api, name="生活費", category_id=parent_id))
+
+    response = await api.patch(
+        f"/budgets/{budget_id}",
+        json={"items": [{"category_id": child_id, "limit_amount": "1200.00"}]},
+    )
+    persisted = response_object(await api.get(f"/budgets/{budget_id}"))
+
+    assert response.status_code == 200
+    assert [(item["category_id"], float(item["limit_amount"])) for item in persisted["items"]] == [(child_id, 1200.0)]
 
 
 async def test_create_category_duplicate_root_name_will_reject(

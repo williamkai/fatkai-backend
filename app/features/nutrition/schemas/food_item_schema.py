@@ -1,7 +1,7 @@
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import Field, computed_field
+from pydantic import Field, computed_field, model_validator
 
 from app.features.nutrition.schemas._decimal_types import (
     CaloriesApiDecimal,
@@ -11,6 +11,7 @@ from app.features.nutrition.schemas._decimal_types import (
     ServingApiDecimal,
     SodiumApiDecimal,
 )
+from app.features.nutrition.schemas._validators import reject_explicit_null_fields
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import SearchScope
 from app.shared.numeric import ApiDecimal
@@ -22,7 +23,10 @@ class FoodSearchParams(AutoSchema):
     keyword: str | None = Field(default=None, description="搜尋食物名稱與品牌")
     scope: SearchScope = Field(
         default=SearchScope.ALL,
-        description=f"搜尋範圍策略 ({', '.join(s.value for s in SearchScope)})",
+        description=(
+            "搜尋範圍策略（預設 all）：all=所有 Public、mine=自己的 Private、"
+            "smart=自己的 Private 加上尚未 Fork 的 Public"
+        ),
     )
     page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
     per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
@@ -93,6 +97,23 @@ class FoodUpdate(AutoSchema):
     fiber: MacroApiDecimal | None = Field(None, ge=0, description="膳食纖維 (g)")
     saturated_fat: MacroApiDecimal | None = Field(None, ge=0, description="飽和脂肪 (g)")
     trans_fat: MacroApiDecimal | None = Field(None, ge=0, description="反式脂肪 (g)")
+
+    @model_validator(mode="after")
+    def reject_required_field_nulls(self) -> FoodUpdate:
+        reject_explicit_null_fields(
+            self,
+            (
+                "name",
+                "serving_amount",
+                "serving_unit",
+                "total_servings",
+                "calories",
+                "protein",
+                "fat",
+                "carbohydrates",
+            ),
+        )
+        return self
 
 
 class FoodRead(AutoSchema):

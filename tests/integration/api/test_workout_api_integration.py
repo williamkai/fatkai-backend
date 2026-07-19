@@ -98,9 +98,163 @@ async def test_create_workout_log_given_sets_exceed_limit_will_return_validation
     }
 
 
+async def test_workout_write_openapi_given_shared_rate_budget_will_document_429(
+    async_client: AsyncClient,
+) -> None:
+    response = await async_client.get("/openapi.json")
+
+    assert response.status_code == 200
+    paths = response.json()["paths"]
+    assert "429" in paths[_BASE + "/"]["post"]["responses"]
+    assert "429" in paths[_BASE + "/{session_id}"]["patch"]["responses"]
+
+
+async def test_workout_numeric_boundary_given_decimal_weight_will_persist_filter_and_reject_overflow(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(
+        module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG})
+    )
+    headers = auth_headers(await async_login(async_client, credentials))
+    exercise_id = await _create_numeric_test_exercise(async_client, headers)
+
+    created = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=headers,
+            json={
+                "title": "Decimal邊界訓練",
+                "start_time": _START_TIME,
+                "sets": [{"exercise_id": exercise_id, "weight": "22.55", "reps": 8, "rpe": "8.55"}],
+            },
+        )
+    )
+    assert created["sets"][0]["weight"] == 22.55
+    assert created["sets"][0]["rpe"] == 8.6
+    private_exercise_id = created["sets"][0]["exercise_id"]
+
+    included = await _get_numeric_dashboard(async_client, headers, private_exercise_id, "22.55")
+    excluded = await _get_numeric_dashboard(async_client, headers, private_exercise_id, "22.56")
+    assert included["parts_progress"][0]["exercises"][0]["daily_records"][0]["sets"][0]["weight"] == 22.55
+    assert excluded["parts_progress"] == []
+
+    overflow = await async_client.post(
+        _BASE + "/",
+        headers=headers,
+        json={
+            "title": "超界訓練",
+            "start_time": _START_TIME,
+            "sets": [{"exercise_id": exercise_id, "weight": "999999.995", "reps": 1}],
+        },
+    )
+    assert overflow.status_code == 422
+    assert overflow.json()["code"] == "VALIDATION_ERROR"
+
+
+async def test_update_workout_given_null_fields_will_reject_start_time_and_clear_nullable(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.WORKOUT_LOG}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    workout = await _create_workout_log(async_client, headers, credentials.user_id)
+
+    rejected = await async_client.patch(
+        f"{_BASE}/{workout['id']}",
+        headers=headers,
+        json={"start_time": None},
+    )
+    assert rejected.status_code == 422
+    assert rejected.json()["code"] == "VALIDATION_ERROR"
+
+    cleared = _success_data(
+        await async_client.patch(
+            f"{_BASE}/{workout['id']}",
+            headers=headers,
+            json={"title": None, "note": None, "end_time": None, "sets": None},
+        )
+    )
+    assert cleared["start_time"] == _START_TIME_RESPONSE
+    assert (cleared["title"], cleared["note"], cleared["end_time"]) == (None, None, None)
+    assert cleared["sets"] == [] and cleared["duration_minutes"] is None
+
+
+async def test_workout_time_range_given_before_equal_and_single_field_patch_will_preserve_invariant(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.WORKOUT_LOG}))
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    invalid_create = await async_client.post(
+        _BASE + "/",
+        headers=headers,
+        json={"start_time": "2026-06-15T02:00:00Z", "end_time": "2026-06-15T01:59:59Z"},
+    )
+    assert invalid_create.status_code == 422
+
+    created = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=headers,
+            json={"start_time": "2026-06-15T02:00:00Z", "end_time": "2026-06-15T02:00:00Z"},
+        )
+    )
+    session_id = created["id"]
+    assert created["duration_minutes"] == 0
+
+    invalid_end = await async_client.patch(
+        f"{_BASE}/{session_id}", headers=headers, json={"end_time": "2026-06-15T01:59:59Z"}
+    )
+    assert invalid_end.status_code == 400
+
+    valid_end = _success_data(
+        await async_client.patch(f"{_BASE}/{session_id}", headers=headers, json={"end_time": "2026-06-15T03:00:00Z"})
+    )
+    assert valid_end["duration_minutes"] == 60
+
+    invalid_start = await async_client.patch(
+        f"{_BASE}/{session_id}", headers=headers, json={"start_time": "2026-06-15T03:00:01Z"}
+    )
+    assert invalid_start.status_code == 400
+    persisted = _success_data(await async_client.get(f"{_BASE}/{session_id}", headers=headers))
+    assert persisted["start_time"] == "2026-06-15T02:00:00Z"
+    assert persisted["end_time"] == "2026-06-15T03:00:00Z"
+
+
 async def _assert_workout_log_list_is_empty(client: AsyncClient, headers: dict[str, str]) -> None:
     data = _success_data(await client.get(_BASE + "/", headers=headers))
     assert data == {"items": [], "total": 0, "page": 1, "per_page": 20, "total_pages": 0}
+
+
+async def _create_numeric_test_exercise(client: AsyncClient, headers: dict[str, str]) -> int:
+    response = await client.post(
+        "/v1/exercises/",
+        headers=headers,
+        json={"name": "Decimal測試動作", "part": "胸", "exercise_type": "槓鈴"},
+    )
+    exercise_id = _success_data(response)["id"]
+    assert isinstance(exercise_id, int)
+    return exercise_id
+
+
+async def _get_numeric_dashboard(
+    client: AsyncClient,
+    headers: dict[str, str],
+    exercise_id: int,
+    threshold: str,
+) -> dict[str, Any]:
+    response = await client.post(
+        _BASE + "/dashboard",
+        headers=headers,
+        json={
+            "start_date": "2026-06-15",
+            "end_date": "2026-06-15",
+            "min_weight_thresholds": {str(exercise_id): threshold},
+        },
+    )
+    return _success_data(response)
 
 
 async def _create_workout_log(

@@ -104,6 +104,31 @@ async def test_linked_goal_given_balance_drop_will_revert_to_active(
     _assert_goal_progress(completed_again, status="completed", amount=20000.0)
 
 
+async def test_goal_progress_given_negative_asset_balance_will_clamp_percentage_only(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = await expense_category_id(api)
+    account_id = resource_id(await create_account(api, name="負餘額帳戶", initial_balance="0.00"))
+    goal_id = resource_id(await create_goal(api, account_id=account_id, name="存款目標", target_amount="1000.00"))
+    await create_transaction(
+        api,
+        account_id=account_id,
+        category_id=category_id,
+        transaction_type="expense",
+        amount="100.00",
+    )
+
+    single = response_object(await api.get(f"/goals/{goal_id}"))
+    listed = next(item for item in response_items(await api.get("/goals/")) if item["id"] == goal_id)
+    dashboard = response_object(await api.get("/dashboard/"))
+    dashboard_goal = next(item for item in dashboard["active_goals"] if item["id"] == goal_id)
+
+    assert [float(str(item["current_amount"])) for item in (single, listed, dashboard_goal)] == [-100.0] * 3
+    assert [item["progress_percentage"] for item in (single, listed, dashboard_goal)] == [0.0] * 3
+
+
 async def test_goal_create_given_parent_container_account_will_reject(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -183,6 +208,30 @@ async def test_goal_update_given_move_to_account_with_completed_will_conflict(
     assert response.status_code == 409
     assert persisted["linked_account_id"] == other_account_id
     assert persisted["status"] == "active"
+
+
+async def test_goal_update_given_unarchive_into_occupied_account_will_conflict(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(await create_account(api, name="共同專戶", initial_balance="10000.00"))
+    archived_goal = await create_goal(api, account_id=account_id, name="舊目標", target_amount="1000.00")
+    archived_goal_id = resource_id(archived_goal)
+    archived = response_object(await api.patch(f"/goals/{archived_goal_id}", json={"status": "archived"}))
+    current_goal = await create_goal(api, account_id=account_id, name="目前目標", target_amount="5000.00")
+
+    response = await api.patch(f"/goals/{archived_goal_id}", json={"status": "completed"})
+    persisted = response_object(await api.get(f"/goals/{archived_goal_id}"))
+
+    assert archived["status"] == "archived"
+    assert current_goal["status"] == "completed"
+    assert response.status_code == 409
+    assert persisted["status"] == "archived"
+    assert {item["id"] for item in response_items(await api.get("/goals/"))} == {
+        archived_goal_id,
+        resource_id(current_goal),
+    }
 
 
 def _assert_goal_progress(goal: dict[str, object], *, status: str, amount: float) -> None:

@@ -294,6 +294,25 @@ async def test_credit_card_settings_given_foreign_payment_account_will_reject(
     assert (await attacker.get(f"/accounts/{victim_id}")).status_code == 404
 
 
+async def test_credit_card_settings_given_first_and_later_patch_will_atomically_upsert_latest(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    card_id = resource_id(
+        await create_account(api, name="原子Upsert信用卡", account_type="credit_card", initial_balance="0")
+    )
+
+    first = await _patch_card_settings(api, card_id, credit_limit="30000", billing_day=5, payment_due_day=20)
+    second = await _patch_card_settings(api, card_id, credit_limit="50000", billing_day=8, payment_due_day=25)
+    persisted = await get_account(api, card_id)
+
+    assert [first.status_code, second.status_code] == [200, 200]
+    settings = persisted["credit_card_settings"]
+    assert float(settings["credit_limit"]) == pytest.approx(50000.0)
+    assert (settings["billing_day"], settings["payment_due_day"]) == (8, 25)
+
+
 async def test_account_hierarchy_given_parent_and_children_will_family_balance(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -404,6 +423,39 @@ async def test_partition_account_given_no_allocate_will_create_empty_child(
     _assert_family_balances(parent, own=3000.0, children=0.0, family=3000.0)
 
 
+@pytest.mark.parametrize(
+    ("initial_balance", "target_amount", "expected_status"),
+    [("1000.00", "5000.00", "active"), ("5000.00", "1000.00", "completed")],
+)
+async def test_child_creation_given_parent_has_non_archived_goal_will_preserve_leaf_account(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    initial_balance: str,
+    target_amount: str,
+    expected_status: str,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    parent_id = resource_id(await create_account(api, name="目標專戶", initial_balance=initial_balance))
+    goal = await create_goal(api, account_id=parent_id, name="唯一目標", target_amount=target_amount)
+
+    direct = await api.post(
+        "/accounts/",
+        json={"name": "直接子帳", "account_type": "bank", "initial_balance": "0", "parent_id": parent_id},
+    )
+    partition = await api.post(
+        f"/accounts/{parent_id}/partition",
+        json={"name": "分割子帳", "allocate_amount": "100"},
+    )
+
+    assert goal["status"] == expected_status
+    assert [direct.status_code, partition.status_code] == [400, 400]
+    assert "已有未封存的財務目標" in direct.json()["message"]
+    assert "已有未封存的財務目標" in partition.json()["message"]
+    accounts = response_items(await api.get("/accounts/", params={"per_page": 100}))
+    assert {item["id"] for item in accounts} == {parent_id}
+    assert response_items(await api.get("/transactions/")) == []
+
+
 async def _close_account(
     api: FinanceApi,
     account_id: int,
@@ -432,6 +484,26 @@ async def _patch_payment_account(api: FinanceApi, card_id: int, payment_id: int)
     return await api.patch(
         f"/accounts/{card_id}",
         json={"credit_card_settings": {"default_payment_account_id": payment_id}},
+    )
+
+
+async def _patch_card_settings(
+    api: FinanceApi,
+    card_id: int,
+    *,
+    credit_limit: str,
+    billing_day: int,
+    payment_due_day: int,
+) -> Response:
+    return await api.patch(
+        f"/accounts/{card_id}",
+        json={
+            "credit_card_settings": {
+                "credit_limit": credit_limit,
+                "billing_day": billing_day,
+                "payment_due_day": payment_due_day,
+            }
+        },
     )
 
 

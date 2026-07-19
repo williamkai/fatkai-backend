@@ -63,6 +63,25 @@ async def test_execute_given_empty_rows_will_return_empty_parts() -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_execute_given_decimal_weight_threshold_will_forward_without_float_conversion() -> None:
+    repo = AsyncMock(spec=WorkoutSessionRepository)
+    repo.get_dashboard_flat_data = AsyncMock(return_value=[])
+    svc = GetWorkoutDashboardUseCase(repo)
+    params = WorkoutAggregationParams.model_validate(
+        {
+            "start_date": "2026-01-01",
+            "end_date": "2026-01-31",
+            "min_weight_thresholds": {"1": "22.55"},
+        }
+    )
+
+    await svc.execute(user_id=1, params=params)
+
+    assert repo.get_dashboard_flat_data.await_args.kwargs["min_weight_thresholds"] == {1: Decimal("22.55")}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_execute_given_single_row_will_build_correct_structure() -> None:
     """execute：單筆資料應正確對應到 part → exercise → daily_record → set。"""
     svc = _svc([_row(weight=Decimal("80.0"), reps=10)])

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import PublicNoteUseCaseDep
+from app.api.dependencies import PublicNoteReadRateLimitDep, PublicNoteUseCaseDep
 from app.api.v1.docs.note import note_public as note_public_doc
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.use_cases.note.schemas import NotePublicListRead, NotePublicRead, NotePublicSearchParams
@@ -19,6 +19,7 @@ router = APIRouter()
 )
 async def list_public_notes(
     use_case: PublicNoteUseCaseDep,
+    _: PublicNoteReadRateLimitDep,
     params: NotePublicSearchParams = Depends(),
 ) -> PageResponseSchema[NotePublicListRead]:
     result = await use_case.list_public_notes(params=params)
@@ -35,6 +36,7 @@ async def list_public_notes(
 async def get_public_note(
     note_id: int,
     use_case: PublicNoteUseCaseDep,
+    _: PublicNoteReadRateLimitDep,
 ) -> ResponseSchema[NotePublicRead]:
     note = await use_case.get_public_note_by_id(note_id=note_id)
     return ResponseSchema[NotePublicRead](data=note)

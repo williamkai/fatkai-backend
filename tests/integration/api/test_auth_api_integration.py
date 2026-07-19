@@ -113,6 +113,52 @@ async def test_refresh_given_json_token_without_cookie_will_reject_it(auth_clien
     assert response.json()["message"] == "缺少 refresh_token Cookie"
 
 
+@pytest.mark.parametrize(
+    "token",
+    ["A" * 42, "A" * 44, "A" * 42 + "=", "A" * 42 + "/"],
+)
+async def test_verify_email_given_invalid_token_shape_will_reject_before_token_lookup(
+    auth_client: AsyncClient,
+    token: str,
+) -> None:
+    response = await _verify(auth_client, token)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+
+
+async def test_verify_email_openapi_given_public_bounds_will_document_413_and_429(auth_client: AsyncClient) -> None:
+    response = await auth_client.get("/openapi.json")
+
+    assert response.status_code == 200
+    responses = response.json()["paths"][f"{_BASE}/auth/verify-email"]["post"]["responses"]
+    assert {"413", "429", "422"}.issubset(responses)
+
+
+async def test_password_endpoints_given_73_utf8_bytes_will_reject_without_500(auth_client: AsyncClient) -> None:
+    password = "Aa1" + "密" * 22 + "xxxx"
+    requests = [
+        (
+            f"{_BASE}/users/register",
+            {
+                "username": "too_long_password",
+                "email": "too-long-password@example.com",
+                "password": password,
+                "turnstile_token": "dummy",
+            },
+        ),
+        (
+            f"{_BASE}/auth/login",
+            {"username": "api_user_1", "password": password, "turnstile_token": "dummy"},
+        ),
+    ]
+
+    for url, payload in requests:
+        response = await auth_client.post(url, json=payload)
+        assert response.status_code == 422
+        assert response.json()["code"] == "VALIDATION_ERROR"
+
+
 async def test_resend_verification_given_pending_registration_will_revoke_old_token(
     auth_client: AsyncClient,
     captured_email_sender: CapturedEmailSender,

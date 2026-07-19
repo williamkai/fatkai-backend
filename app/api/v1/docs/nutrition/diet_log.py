@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.api.v1.docs.nutrition._shared import BASE_RESPONSES
-from app.core.exceptions.types import AccessDeniedError, NotFoundError
+from app.core.exceptions.types import AccessDeniedError, NotFoundError, RateLimitError
 
 # =========================================
 # 1. 查詢與列表 (Search)
@@ -96,7 +96,10 @@ CREATE_BATCH_DESC = """
 - `items` 最少 1 筆、最多 100 筆（與 list API `per_page` max 對齊）。
 - 本端點另有獨立 rate limit（預設 30 次／60 秒／IP）。
 """
-CREATE_BATCH_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], CREATE_RESPONSES)
+CREATE_BATCH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    CREATE_RESPONSES | doc_from_exc(RateLimitError, description="批次飲食紀錄寫入次數超過限制"),
+)
 
 
 # =========================================

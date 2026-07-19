@@ -18,8 +18,10 @@ from .guards.rate_limit import (
     GoogleOAuthCallbackRateLimitDep,
     GoogleOAuthLoginRateLimitDep,
     LoginRateLimitDep,
+    PublicNoteReadRateLimitDep,
     RegisterRateLimitDep,
     ResendVerificationRateLimitDep,
+    VerifyEmailRateLimitDep,
     WorkoutWriteRateLimitDep,
 )
 from .providers.core import DBSessionDep, RedisDep
@@ -86,10 +88,12 @@ __all__ = [
     "LoginRateLimitDep",
     "RegisterRateLimitDep",
     "ResendVerificationRateLimitDep",
+    "VerifyEmailRateLimitDep",
     "GoogleOAuthLoginRateLimitDep",
     "GoogleOAuthCallbackRateLimitDep",
     "DietLogBatchRateLimitDep",
     "WorkoutWriteRateLimitDep",
+    "PublicNoteReadRateLimitDep",
     # Permissions
     "require_module",
     # Services

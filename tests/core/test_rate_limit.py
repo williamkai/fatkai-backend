@@ -1,9 +1,12 @@
 """Rate limit 核心與 OAuth 端點整合測試。"""
 
+from typing import get_args
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import Request
+from fastapi.params import Depends as DependsParam
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.core.exceptions.types import RateLimitError
 from app.core.setup.rate_limit import check_rate_limit
@@ -12,11 +15,13 @@ from app.core.setup.rate_limit import check_rate_limit
 class _FakePipeline:
     def __init__(self, count: int) -> None:
         self._count = count
+        self.key: str | None = None
 
     def zremrangebyscore(self, *_args: object, **_kwargs: object) -> _FakePipeline:
         return self
 
-    def zadd(self, *_args: object, **_kwargs: object) -> _FakePipeline:
+    def zadd(self, key: str, *_args: object, **_kwargs: object) -> _FakePipeline:
+        self.key = key
         return self
 
     def zcard(self, *_args: object, **_kwargs: object) -> _FakePipeline:
@@ -72,6 +77,60 @@ async def test_check_rate_limit_given_redis_error_will_fail_closed() -> None:
             times=10,
             seconds=60,
         )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_check_rate_limit_given_redis_timeout_will_fail_closed_with_429() -> None:
+    redis = MagicMock()
+    redis.pipeline = MagicMock(side_effect=RedisTimeoutError("stalled"))
+
+    with pytest.raises(RateLimitError) as caught:
+        await check_rate_limit(
+            _http_request("/v1/workout-logs/1"),
+            redis,
+            times=30,
+            seconds=60,
+        )
+
+    assert caught.value.status_code == 429
+    assert isinstance(caught.value.__cause__, RedisTimeoutError)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_check_rate_limit_given_logical_bucket_will_ignore_dynamic_path() -> None:
+    """同一高成本surface的不同resource ID必須共用bucket。"""
+    pipeline = _FakePipeline(1)
+    redis = MagicMock()
+    redis.pipeline = MagicMock(return_value=pipeline)
+
+    await check_rate_limit(
+        _http_request("/v1/notes/public/123"),
+        redis,
+        times=20,
+        seconds=60,
+        bucket="public_note_read",
+    )
+
+    assert pipeline.key == "rate_limit:public_note_read:127.0.0.1"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_verify_email_rate_dependency_given_request_will_use_shared_bucket() -> None:
+    from app.api.dependencies.guards.rate_limit import VerifyEmailRateLimitDep
+
+    dependency = next(item for item in get_args(VerifyEmailRateLimitDep) if isinstance(item, DependsParam))
+    limiter = dependency.dependency
+    assert limiter is not None
+    pipeline = _FakePipeline(1)
+    redis = MagicMock()
+    redis.pipeline = MagicMock(return_value=pipeline)
+
+    await limiter(_http_request("/v1/auth/verify-email"), redis)
+
+    assert pipeline.key == "rate_limit:verify_email:127.0.0.1"
 
 
 @pytest.mark.unit
@@ -134,3 +193,23 @@ async def test_workout_write_limiter_given_exceeded_will_raise() -> None:
         with pytest.raises(RateLimitError):
             await limiter(_http_request("/v1/workout-logs/"), redis)
         mock_check.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_workout_write_rate_dependency_given_dynamic_ids_will_share_post_bucket() -> None:
+    from app.api.dependencies.guards.rate_limit import WorkoutWriteRateLimitDep
+
+    dependency = next(item for item in get_args(WorkoutWriteRateLimitDep) if isinstance(item, DependsParam))
+    limiter = dependency.dependency
+    assert limiter is not None
+    keys: list[str | None] = []
+
+    for path in ("/v1/workout-logs/", "/v1/workout-logs/1", "/v1/workout-logs/999"):
+        pipeline = _FakePipeline(1)
+        redis = MagicMock()
+        redis.pipeline = MagicMock(return_value=pipeline)
+        await limiter(_http_request(path), redis)
+        keys.append(pipeline.key)
+
+    assert keys == ["rate_limit:workout_write:127.0.0.1"] * 3

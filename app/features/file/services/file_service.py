@@ -1,3 +1,4 @@
+import unicodedata
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass
@@ -5,10 +6,12 @@ from pathlib import Path
 
 import anyio
 from fastapi import UploadFile
+from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import BusinessError, NotFoundError
+from app.core.exceptions import BusinessError, FileStorageError, NotFoundError
+from app.features.file.constants import ORIGINAL_FILENAME_MAX_LENGTH
 from app.features.file.models import FileResource
 from app.features.file.repositories import FileResourceRepository
 from app.features.file.schemas.file_schema import FileUploadResponse
@@ -45,16 +48,20 @@ class FileService:
         try:
             await self.session.commit()
         except Exception:
-            await self.delete_from_disk([file_obj.url])
+            await self._cleanup_urls_best_effort([file_obj.url], operation="upload_commit")
             raise
         return FileUploadResponse.model_validate(file_obj)
 
-    async def get_file_by_id(self, file_id: int) -> FileResource:
-        """取得指定檔案；供跨 Feature Use Case 組合圖片生命週期。"""
-        record = await self.file_resource_repo.get_by_id_and_user(file_id)
+    async def get_file_by_id_for_update(self, file_id: int) -> FileResource:
+        """鎖定指定檔案；供跨Feature write Use Case組合圖片生命週期。"""
+        record = await self.file_resource_repo.get_by_id_for_update(file_id)
         if not record:
             raise NotFoundError(message="找不到該圖片檔案")
         return record
+
+    async def cleanup_uncommitted_files(self, urls: list[str]) -> None:
+        """補償未commit檔案；清理失敗不得遮蔽原交易錯誤。"""
+        await self._cleanup_urls_best_effort(urls, operation="uncommitted_file")
 
     async def _upload_file_uncommitted(self, user_id: int, file: UploadFile) -> FileResource:
         """驗證並寫入圖片與 FileResource，只 flush 不 commit。"""
@@ -67,8 +74,8 @@ class FileService:
         }
         try:
             return await self.file_resource_repo.create(file_data)
-        except Exception:
-            await self.delete_from_disk([stored.url])
+        except BaseException:
+            await self._cleanup_urls_best_effort([stored.url], operation="upload_create")
             raise
 
     async def _replace_file_uncommitted(self, record: FileResource, file: UploadFile) -> str:
@@ -80,8 +87,8 @@ class FileService:
                 record,
                 {"url": stored.url, "filename": stored.filename, "file_type": stored.file_type},
             )
-        except Exception:
-            await self.delete_from_disk([stored.url])
+        except BaseException:
+            await self._cleanup_urls_best_effort([stored.url], operation="file_replace")
             raise
         return previous_url
 
@@ -134,10 +141,12 @@ class FileService:
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _store_upload(self, file: UploadFile) -> _StoredFile:
         """驗證圖片並以新 UUID 寫入磁碟。"""
+        original_filename = self._validate_original_filename(file.filename)
         self._ensure_upload_dir()
-        if not file.filename:
-            raise BusinessError(message="無效的檔案，缺少檔案名稱")
-        content = await file.read()
+        try:
+            content = await file.read()
+        except OSError as exc:
+            raise FileStorageError() from exc
         if len(content) > MAX_FILE_SIZE:
             raise BusinessError(message=f"檔案大小超過限制（最大 {MAX_FILE_SIZE // 1024 // 1024} MB）")
         detected_mime = sniff_image_mime(content)
@@ -148,14 +157,57 @@ class FileService:
         unique_filename = f"{uuid.uuid4().hex}{_CONTENT_TYPE_EXT[detected_mime]}"
         await self._write_bytes(UPLOAD_DIR / unique_filename, content)
         url = f"{settings.API_V1_STR}/files/public/{unique_filename}"
-        return _StoredFile(url=url, filename=file.filename, file_type=detected_mime)
+        return _StoredFile(url=url, filename=original_filename, file_type=detected_mime)
+
+    @staticmethod
+    def _validate_original_filename(filename: str | None) -> str:
+        if not filename or not filename.strip():
+            raise BusinessError(message="無效的檔案，缺少檔案名稱")
+        if len(filename) > ORIGINAL_FILENAME_MAX_LENGTH:
+            raise BusinessError(message=f"檔案名稱不可超過{ORIGINAL_FILENAME_MAX_LENGTH}字元")
+        if any(unicodedata.category(char) == "Cc" for char in filename):
+            raise BusinessError(message="檔案名稱不可包含控制字元")
+        return filename
 
     @staticmethod
     def _ensure_upload_dir() -> None:
         """確保上傳目錄存在（lazy 建立，避免 import 副作用）"""
-        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        try:
+            UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise FileStorageError() from exc
 
     @staticmethod
     async def _write_bytes(file_path: Path, content: bytes) -> None:
-        async with await anyio.open_file(file_path, "wb") as f:
-            await f.write(content)
+        temp_path = file_path.with_name(f".{file_path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            async with await anyio.open_file(temp_path, "xb") as file_handle:
+                written = await file_handle.write(content)
+                if written != len(content):
+                    raise OSError("incomplete file write")
+                await file_handle.flush()
+            await anyio.Path(temp_path).replace(file_path)
+        except BaseException as error:
+            await FileService._cleanup_path_best_effort(temp_path, operation="upload_temp")
+            if isinstance(error, OSError):
+                raise FileStorageError() from error
+            raise
+
+    @staticmethod
+    async def _cleanup_urls_best_effort(urls: list[str], *, operation: str) -> None:
+        for url in urls:
+            filename = url.rsplit("/", 1)[-1]
+            await FileService._cleanup_path_best_effort(UPLOAD_DIR / filename, operation=operation)
+
+    @staticmethod
+    async def _cleanup_path_best_effort(file_path: Path, *, operation: str) -> None:
+        try:
+            with anyio.CancelScope(shield=True):
+                await anyio.Path(file_path).unlink()
+        except FileNotFoundError:
+            return
+        except Exception as cleanup_error:
+            logger.bind(
+                operation=operation,
+                file_exception=type(cleanup_error).__name__,
+            ).warning("檔案補償清理失敗")

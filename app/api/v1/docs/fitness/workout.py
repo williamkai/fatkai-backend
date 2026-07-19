@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.api.v1.docs.fitness._shared import BASE_RESPONSES
-from app.core.exceptions.types import AccessDeniedError, NotFoundError
+from app.core.exceptions.types import AccessDeniedError, BusinessError, NotFoundError, RateLimitError
 
 # =========================================
 #  Search API (查詢與列表)
@@ -58,12 +58,13 @@ CREATE_DESC = """
 
 ## 限制
 - `sets` 最多 100 組（與 list API `per_page` max 對齊）；空陣列允許。
-- 本端點另有獨立 rate limit（預設 30 次／60 秒／IP）。
+- POST與所有PATCH共用`workout_write` rate limit（預設總計30次／60秒／IP）。
 """
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
+    | doc_from_exc(RateLimitError, description="Workout寫入次數超過共享限制")
     | doc_from_exc(AccessDeniedError, description="動作權限不足", examples={"使用動作權限不足": "您無權使用此私人動作"})
     | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"}),
 )
@@ -86,17 +87,23 @@ UPDATE_DESC = """
 
 ## 限制
 - 若提供 `sets`，最多 100 組（與 list API `per_page` max 對齊）。
-- 本端點另有獨立 rate limit（預設 30 次／60 秒／IP）。
+- POST與所有PATCH共用`workout_write` rate limit（預設總計30次／60秒／IP）；更換`session_id`不會重置budget。
 """
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
+    | doc_from_exc(RateLimitError, description="Workout寫入次數超過共享限制")
     | doc_from_exc(AccessDeniedError, description="動作權限不足", examples={"使用動作權限不足": "您無權使用此私人動作"})
     | doc_from_exc(
         NotFoundError,
         description="資源不存在",
         examples={"找不到紀錄": "找不到該訓練紀錄", "找不到動作": "找不到該動作項目"},
+    )
+    | doc_from_exc(
+        BusinessError,
+        description="時間區間無效",
+        examples={"結束早於開始": "結束時間不可早於開始時間"},
     ),
 )
 

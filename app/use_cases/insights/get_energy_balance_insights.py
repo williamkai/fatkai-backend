@@ -42,7 +42,7 @@ from __future__ import annotations
 import dataclasses
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
 
 from app.features.health.models import BodyMetricLog
 from app.features.health.repositories import BodyMetricLogRepository
@@ -74,7 +74,7 @@ from app.use_cases.insights.schemas import (
     InsightsWeightSummary,
 )
 
-TDEE_CALIBRATION_DELTA_THRESHOLD = 200
+TDEE_CALIBRATION_DELTA_THRESHOLD = Decimal("200")
 GOAL_PROJECTION_MAX_CALENDAR_DAYS = 180
 
 
@@ -82,10 +82,10 @@ GOAL_PROJECTION_MAX_CALENDAR_DAYS = 180
 class _MeasuredSpanTotals:
     """實測體重半開區間 [first_body, last_body) 內的加總，供 TDEE 校正（假設早晨量測）。"""
 
-    total_consumed_kcal: float
-    total_target_kcal: float
+    total_consumed_kcal: Decimal
+    total_target_kcal: Decimal
     recorded_days: int
-    offset_per_day: float | None
+    offset_per_day: Decimal | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -608,13 +608,13 @@ def _summarize_measured_span(
     if recorded_days == 0:
         return None
 
-    offset_per_day: float | None = None
+    offset_per_day: Decimal | None = None
     if offset_values:
-        offset_per_day = float(decimal_round(sum(offset_values, Decimal("0")) / len(offset_values), 2))
+        offset_per_day = decimal_round(sum(offset_values, Decimal("0")) / len(offset_values), 2)
 
     return _MeasuredSpanTotals(
-        total_consumed_kcal=float(total_consumed),
-        total_target_kcal=float(total_target),
+        total_consumed_kcal=total_consumed,
+        total_target_kcal=total_target,
         recorded_days=recorded_days,
         offset_per_day=offset_per_day,
     )
@@ -634,7 +634,7 @@ def _calibration_confidence(recorded_days: int, measured_span_days: int) -> Insi
 
 def _calibration_note_code(
     confidence: InsightsCalibrationConfidence,
-    tdee_delta: float | None,
+    tdee_delta: Decimal | None,
 ) -> InsightsTdeeCalibrationCode:
     if confidence == InsightsCalibrationConfidence.LOW:
         return InsightsTdeeCalibrationCode.LOW_CONFIDENCE
@@ -664,8 +664,8 @@ def _build_tdee_calibration(
 
     measured_span_days = weight.measured_span_days
     span_days_dec = Decimal(measured_span_days)
-    formula_tdee_per_day = decimal_round(to_decimal(span_totals.total_target_kcal) / span_days_dec, 2)
-    actual_expenditure = to_decimal(span_totals.total_consumed_kcal) - (
+    formula_tdee_per_day = decimal_round(span_totals.total_target_kcal / span_days_dec, 2)
+    actual_expenditure = span_totals.total_consumed_kcal - (
         to_decimal(weight.measured_change_kg) * Decimal(str(KCAL_PER_KG_FAT))
     )
     actual_tdee_per_day = decimal_round(actual_expenditure / span_days_dec, 2)
@@ -675,7 +675,7 @@ def _build_tdee_calibration(
     calibrated_target_kcal: Decimal | None = None
     if span_totals.offset_per_day is not None:
         calibrated_target_kcal = decimal_round(
-            actual_tdee_per_day + to_decimal(span_totals.offset_per_day),
+            actual_tdee_per_day + span_totals.offset_per_day,
             2,
         )
 
@@ -691,7 +691,7 @@ def _build_tdee_calibration(
         calibrated_target_kcal=calibrated_target_kcal,
         locf_bmr_kcal=locf_bmr_kcal,
         confidence=confidence,
-        calibration_note_code=_calibration_note_code(confidence, float(tdee_delta)),
+        calibration_note_code=_calibration_note_code(confidence, tdee_delta),
     )
 
 
@@ -1019,7 +1019,7 @@ def _build_goal_progress(
             )
         )
 
-    eta_weeks_weight = _eta_weeks(
+    eta_duration_weight = _eta_duration_weeks(
         goal_type,
         remaining,
         rate_weight,
@@ -1027,7 +1027,7 @@ def _build_goal_progress(
         weight.projected_weight_kg,
         target_weight_kg,
     )
-    eta_weeks_energy = _eta_weeks(
+    eta_duration_energy = _eta_duration_weeks(
         goal_type,
         remaining,
         rate_energy,
@@ -1035,8 +1035,10 @@ def _build_goal_progress(
         weight.projected_weight_kg,
         target_weight_kg,
     )
-    eta_date_from_weight = _eta_date(window.effective_end, eta_weeks_weight)
-    eta_date_from_energy = _eta_date(window.effective_end, eta_weeks_energy)
+    eta_weeks_weight = _display_eta_weeks(eta_duration_weight)
+    eta_weeks_energy = _display_eta_weeks(eta_duration_energy)
+    eta_date_from_weight = _eta_date(window.effective_end, eta_duration_weight)
+    eta_date_from_energy = _eta_date(window.effective_end, eta_duration_energy)
     projection_extension = _build_goal_projection_extension(
         goal_type=goal_type,
         target_weight_kg=target_weight_kg,
@@ -1124,15 +1126,15 @@ def _effective_rate_toward_goal_kg_per_week(
     return abs(rate_kg_per_week) if going_toward else None
 
 
-def _eta_weeks(  # noqa: PLR0913
+def _eta_duration_weeks(  # noqa: PLR0913
     goal_type: BodyGoalType,
     remaining_kg: Decimal | float,
     rate_kg_per_week: float | None,
     goal_status: InsightsGoalStatus,
     projected_weight_kg: Decimal | float,
     target_weight_kg: Decimal | float,
-) -> float | None:
-    """預估還需幾週達標：remaining / 朝向目標的有效週變化率；已達標或方向錯誤則 None。"""
+) -> Decimal | None:
+    """以未四捨五入週數表示達標所需duration；已達標或方向錯誤則None。"""
     remaining = to_decimal(remaining_kg)
     if goal_status == InsightsGoalStatus.REACHED:
         return None
@@ -1148,29 +1150,58 @@ def _eta_weeks(  # noqa: PLR0913
     )
     if effective_rate is None:
         return None
-    return float(decimal_round(remaining / to_decimal(effective_rate), 2))
+    return remaining / to_decimal(effective_rate)
 
 
-def _eta_date(effective_end: date, eta_weeks: float | None) -> date | None:
-    """由有效區間迄日加上預估週數，換算預計達標日期。"""
-    if eta_weeks is None:
+def _display_eta_weeks(eta_duration_weeks: Decimal | None) -> float | None:
+    """將精確duration轉為API顯示用兩位週數。"""
+    if eta_duration_weeks is None:
         return None
-    return effective_end + timedelta(days=int(eta_weeks * 7))
+    return float(decimal_round(eta_duration_weeks, 2))
+
+
+def _eta_weeks(  # noqa: PLR0913
+    goal_type: BodyGoalType,
+    remaining_kg: Decimal | float,
+    rate_kg_per_week: float | None,
+    goal_status: InsightsGoalStatus,
+    projected_weight_kg: Decimal | float,
+    target_weight_kg: Decimal | float,
+) -> float | None:
+    """預估還需幾週達標，供API顯示為兩位小數。"""
+    duration = _eta_duration_weeks(
+        goal_type,
+        remaining_kg,
+        rate_kg_per_week,
+        goal_status,
+        projected_weight_kg,
+        target_weight_kg,
+    )
+    return _display_eta_weeks(duration)
+
+
+def _eta_date(effective_end: date, eta_duration_weeks: Decimal | None) -> date | None:
+    """以精確duration向上取第一個可達標曆日。"""
+    if eta_duration_weeks is None:
+        return None
+    duration_days = eta_duration_weeks * Decimal(7)
+    calendar_days = int(duration_days.to_integral_value(rounding=ROUND_CEILING))
+    return effective_end + timedelta(days=calendar_days)
 
 
 def _verdict_for_goal(goal_type: BodyGoalType, avg_balance: Decimal) -> InsightsVerdict:
     """依飲食目標與區間平均熱量差（adjusted 軌）判定 on_track / off_track / mixed。
 
-    規則初版：cut 希望平均 balance<0；bulk 希望>0；maintain 希望接近 0。
+    計畫遵從：cut符合或低於target；bulk符合或高於target；maintain接近target。
     前端依 status + code 顯示文案。
     """
     rules: dict[BodyGoalType, list[tuple[bool, InsightsVerdictStatus, InsightsVerdictCode]]] = {
         BodyGoalType.CUT: [
-            (avg_balance < 0, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.CUT_DEFICIT_OK),
+            (avg_balance <= 0, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.CUT_DEFICIT_OK),
             (avg_balance > Decimal(50), InsightsVerdictStatus.OFF_TRACK, InsightsVerdictCode.CUT_SURPLUS),
         ],
         BodyGoalType.BULK: [
-            (avg_balance > 0, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.BULK_SURPLUS_OK),
+            (avg_balance >= 0, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.BULK_SURPLUS_OK),
             (avg_balance < Decimal(-50), InsightsVerdictStatus.OFF_TRACK, InsightsVerdictCode.BULK_DEFICIT),
         ],
         BodyGoalType.MAINTAIN: [
@@ -1204,12 +1235,12 @@ def _apply_tdee_verdict_code(
     delta = tdee_calibration.tdee_delta_per_day
     if delta is None:
         return verdict
-    if delta > Decimal(TDEE_CALIBRATION_DELTA_THRESHOLD):
+    if delta > TDEE_CALIBRATION_DELTA_THRESHOLD:
         return InsightsVerdict(
             status=verdict.status,
             code=InsightsVerdictCode.TDEE_HIGHER_THAN_FORMULA,
         )
-    if delta < Decimal(-TDEE_CALIBRATION_DELTA_THRESHOLD):
+    if delta < -TDEE_CALIBRATION_DELTA_THRESHOLD:
         return InsightsVerdict(
             status=verdict.status,
             code=InsightsVerdictCode.TDEE_LOWER_THAN_FORMULA,
@@ -1258,7 +1289,7 @@ def _summarize_daily_series(
     goal_progress = (
         _build_goal_progress(
             goal_type=goal_type,
-            target_weight_kg=to_decimal(profile.target_weight_kg),
+            target_weight_kg=profile.target_weight_kg,
             weight=weight,
             window=window,
         )

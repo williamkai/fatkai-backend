@@ -19,11 +19,11 @@ SEARCH_DESC = """
 ## 篩選參數說明
 - **關鍵字** (`keyword`)：同時搜尋「動作名稱」與「訓練部位」。
 - **搜尋範圍** (`scope`)：
-    - `smart` (預設)：智慧搜尋。顯示我的動作 + 公開動作 (自動過濾掉我已 Fork 的原始公開版)。
-    - `mine`：只搜尋我自己建立或 Fork 的動作。
-    - `all`：搜尋全部 (我的 + 公開)。
+    - `all` (預設)：搜尋所有 Public Exercise。
+    - `mine`：只搜尋自己的 Private Exercise（包含 Fork）。
+    - `smart`：顯示自己的 Private Exercise，加上尚未 Fork 的 Public Exercise，避免同一來源重複。
 - **排序** (`sort_by`)：
-    - 支援 `updated_at`, `created_at`, `name`, `part`, `type` (動作類型)。
+    - 支援 `updated_at`, `created_at`, `name`, `part`, `exercise_type` (動作類型)。
     - 預設依 `updated_at` 排序。
 
 ## 分頁說明
@@ -114,7 +114,12 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
             "修改權限不足": "您無權修改此動作 (非建立者)",
         },
     )
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"}),
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"})
+    | doc_from_exc(
+        ConflictError,
+        description="更新失敗 (資料衝突)",
+        examples={"動作已存在": "相同名稱與部位的動作已存在，請勿重複建立。"},
+    ),
 )
 
 

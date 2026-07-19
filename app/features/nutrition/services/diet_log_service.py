@@ -7,7 +7,8 @@ from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, DatabaseError, NotFoundError
+from app.core.exceptions import AccessDeniedError, BusinessError, DatabaseError, NotFoundError
+from app.features.nutrition.constants import LOGGED_NUTRIENT_MAXIMUMS
 from app.features.nutrition.models import DietLog, FoodItem
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
 from app.features.nutrition.schemas.diet_log_schema import (
@@ -24,6 +25,7 @@ from app.features.nutrition.schemas.diet_log_schema import (
     DietLogSummaryParams,
     DietLogUpdate,
 )
+from app.features.nutrition.utils import nutrition_numeric_fits
 from app.shared.base_schema import PageData
 from app.shared.numeric import PLACES_SERVING, decimal_round, round_logged_nutrients, to_decimal
 from app.shared.security import TokenUser
@@ -86,7 +88,7 @@ class DietLogService:
         if not log:
             raise NotFoundError(message="找不到該飲食紀錄")
 
-        if log.user_id != current_user.user_id and not current_user.is_admin:
+        if log.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權修改此紀錄")
 
         update_data = obj_in.model_dump(exclude_unset=True)
@@ -102,7 +104,7 @@ class DietLogService:
                 update_data.update(nutrients)
             elif log.serving_count:
                 ratio = new_count / to_decimal(log.serving_count)
-                scaled = round_logged_nutrients(
+                scaled = self._round_and_validate_logged_nutrients(
                     {
                         "logged_calories": to_decimal(log.logged_calories) * ratio,
                         "logged_protein": to_decimal(log.logged_protein) * ratio,
@@ -113,6 +115,8 @@ class DietLogService:
                 )
                 update_data.update(scaled)
         updated = await self.diet_log_repo.update(log_id, update_data)
+        if updated is None:
+            raise NotFoundError(message="找不到該飲食紀錄")
         await self.session.commit()
         return DietLogRead.model_validate(updated)
 
@@ -121,10 +125,12 @@ class DietLogService:
         if not log:
             raise NotFoundError(message="找不到該飲食紀錄")
 
-        if log.user_id != current_user.user_id and not current_user.is_admin:
+        if log.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權刪除此紀錄")
 
-        await self.diet_log_repo.delete(log_id)
+        deleted = await self.diet_log_repo.delete(log_id)
+        if not deleted:
+            raise NotFoundError(message="找不到該飲食紀錄")
         await self.session.commit()
         return True
 
@@ -160,7 +166,7 @@ class DietLogService:
         if not food:
             raise NotFoundError(message="找不到該食物項目")
 
-        if not food.is_public and food.creator_id != current_user.user_id and not current_user.is_admin:
+        if not food.is_public and food.creator_id != current_user.user_id:
             raise AccessDeniedError(message="您無權查看或修改此私人食物")
 
         return food
@@ -175,7 +181,16 @@ class DietLogService:
             "logged_carbs": to_decimal(food.carbohydrates) * count,
             "logged_sodium": to_decimal(food.sodium or 0) * count,
         }
-        return round_logged_nutrients(raw)
+        return self._round_and_validate_logged_nutrients(raw)
+
+    @staticmethod
+    def _round_and_validate_logged_nutrients(raw: dict[str, Decimal]) -> dict[str, Decimal]:
+        """依欄位 scale round，並在寫入 DietLog Snapshot 前檢查 capacity。"""
+        rounded = round_logged_nutrients(raw)
+        for field, value in rounded.items():
+            if not nutrition_numeric_fits(value, LOGGED_NUTRIENT_MAXIMUMS[field]):
+                raise BusinessError(message="攝取份數使營養素總量超出可儲存範圍，請調整份數")
+        return rounded
 
     async def _fork_food(self, food_id: int, user_id: int) -> FoodItem:
         """

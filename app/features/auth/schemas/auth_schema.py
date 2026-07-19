@@ -1,14 +1,21 @@
 from pydantic import EmailStr, Field
 
+from app.features.auth.constants import EMAIL_VERIFICATION_TOKEN_LENGTH, EMAIL_VERIFICATION_TOKEN_PATTERN
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import RoleName
+from app.shared.types import BcryptPassword
 
 
 class LoginRequest(AutoSchema):
     """[登入請求] 用戶端發送帳號密碼進行驗證。"""
 
     username: str = Field(..., description="使用者帳號 (Username)", examples=["fatkai"], min_length=3)
-    password: str = Field(..., description="登入密碼", examples=["password123"], min_length=6)
+    password: BcryptPassword = Field(
+        ...,
+        description="登入密碼（UTF-8編碼最多72 bytes）",
+        examples=["password123"],
+        min_length=6,
+    )
     turnstile_token: str = Field(
         ...,
         min_length=1,
@@ -38,7 +45,13 @@ class AuthSessionRead(AutoSchema):
 class VerifyEmailRequest(AutoSchema):
     """[Email 驗證] 用戶點擊驗證信後，前端把 token 送到此 API。"""
 
-    token: str = Field(..., description="Email 驗證 token", min_length=20)
+    token: str = Field(
+        ...,
+        description="43字元base64url Email驗證token",
+        min_length=EMAIL_VERIFICATION_TOKEN_LENGTH,
+        max_length=EMAIL_VERIFICATION_TOKEN_LENGTH,
+        pattern=EMAIL_VERIFICATION_TOKEN_PATTERN,
+    )
 
 
 class ResendVerificationRequest(AutoSchema):

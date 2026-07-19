@@ -11,7 +11,11 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
-from app.features.finance.repositories import FinanceAccountRepository, FinanceCreditCardSettingsRepository
+from app.features.finance.repositories import (
+    FinanceAccountRepository,
+    FinanceCreditCardSettingsRepository,
+    FinanceGoalRepository,
+)
 from app.features.finance.schemas.account_schema import AccountCreate, AccountUpdate, CreditCardSettingsCreate
 from app.features.finance.services.finance_account_service import FinanceAccountService
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
@@ -43,12 +47,18 @@ def _mock_read_helpers(account_repo: AsyncMock) -> None:
 
 
 def _svc(
-    mock_db: AsyncMock, account_repo: AsyncMock, cc_settings_repo: AsyncMock | None = None
+    mock_db: AsyncMock,
+    account_repo: AsyncMock,
+    cc_settings_repo: AsyncMock | None = None,
+    goal_repo: AsyncMock | None = None,
 ) -> FinanceAccountService:
     _mock_read_helpers(account_repo)
     if cc_settings_repo is None:
         cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
-    return FinanceAccountService(mock_db, account_repo, cc_settings_repo)
+    if goal_repo is None:
+        goal_repo = AsyncMock(spec=FinanceGoalRepository)
+        goal_repo.exists_non_archived_for_linked_account = AsyncMock(return_value=False)
+    return FinanceAccountService(mock_db, account_repo, cc_settings_repo, goal_repo)
 
 
 def _account_create(**data: object) -> AccountCreate:
@@ -91,6 +101,57 @@ async def test_create_account_given_credit_card_will_force_liability_nature(mock
     create_data = account_repo.create.call_args[0][0]
     assert create_data["account_nature"] == FinanceAccountNature.LIABILITY.value
     assert result.account_nature == FinanceAccountNature.LIABILITY.value
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_child_given_parent_has_non_archived_goal_will_raise_business_error(mock_db: AsyncMock) -> None:
+    """有未封存 Goal 的 Account 必須維持 Leaf，且驗證期間鎖定 parent row。"""
+    parent = _account_ns(
+        id=7,
+        account_type=FinanceAccountType.BANK.value,
+        account_nature=FinanceAccountNature.ASSET.value,
+    )
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.name_exists = AsyncMock(return_value=False)
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=parent)
+    goal_repo = AsyncMock(spec=FinanceGoalRepository)
+    goal_repo.exists_non_archived_for_linked_account = AsyncMock(return_value=True)
+    svc = _svc(mock_db, account_repo, goal_repo=goal_repo)
+
+    with pytest.raises(BusinessError, match="已有未封存的財務目標"):
+        await svc.create_account(
+            user_id=1,
+            obj_in=_account_create(
+                name="違規子帳",
+                account_type=FinanceAccountType.BANK.value,
+                initial_balance=Decimal("0"),
+                parent_id=7,
+            ),
+        )
+
+    account_repo.get_by_user_and_id_for_update.assert_awaited_once_with(1, 7)
+    goal_repo.exists_non_archived_for_linked_account.assert_awaited_once_with(1, 7)
+    account_repo.create.assert_not_called()
+    mock_db.commit.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_assert_account_closeable_given_related_accounts_will_lock_complete_graph(mock_db: AsyncMock) -> None:
+    """Account close先鎖closing／parent／transfer target，再檢查children。"""
+    closing = _account_ns(id=9, account_type=FinanceAccountType.BANK.value)
+    related = _account_ns(id=3, account_type=FinanceAccountType.BANK.value)
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={3: related, 9: closing})
+    account_repo.count_active_children = AsyncMock(return_value=0)
+    service = _svc(mock_db, account_repo)
+
+    result = await service._assert_account_closeable(user_id=2, account_id=9, related_account_ids=[3])
+
+    assert result is closing
+    account_repo.lock_accounts_for_update_ordered.assert_awaited_once_with(2, [9, 3])
+    account_repo.count_active_children.assert_awaited_once_with(2, 9)
 
 
 @pytest.mark.unit

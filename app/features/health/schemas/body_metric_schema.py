@@ -1,8 +1,9 @@
 from datetime import date
 from uuid import uuid4
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from app.features.health.schemas._decimal_types import BodyMetricApiDecimal
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import ActivityLevel, BodyGoalType
 from app.shared.numeric import ApiDecimal
@@ -36,9 +37,9 @@ class BodyMetricCreate(AutoSchema):
     """
 
     record_date: date | None = Field(None, description="測量日期 (未填則預設為台北曆日今日)")
-    weight: ApiDecimal = Field(..., gt=0, description="體重 (kg)", examples=[70.50])
-    height: ApiDecimal | None = Field(None, gt=0, description="身高 (cm)", examples=[175.00])
-    body_fat: ApiDecimal | None = Field(None, ge=0, le=100, description="體脂率 (%)", examples=[15.50])
+    weight: BodyMetricApiDecimal = Field(..., gt=0, description="體重 (kg)", examples=[70.50])
+    height: BodyMetricApiDecimal | None = Field(None, gt=0, description="身高 (cm)", examples=[175.00])
+    body_fat: BodyMetricApiDecimal | None = Field(None, ge=0, le=100, description="體脂率 (%)", examples=[15.50])
     activity_level: ActivityLevel | None = Field(
         None,
         description="活動量等級",
@@ -53,10 +54,16 @@ class BodyMetricUpdate(AutoSchema):
     測量日（record_date）建立後不可變更；更新體重或活動量時，系統會自動重算 BMR 與 TDEE。
     """
 
-    weight: ApiDecimal | None = Field(None, gt=0, description="體重 (kg)")
-    height: ApiDecimal | None = Field(None, gt=0, description="身高 (cm)")
-    body_fat: ApiDecimal | None = Field(None, ge=0, le=100, description="體脂率 (%)")
+    weight: BodyMetricApiDecimal | None = Field(None, gt=0, description="體重 (kg)")
+    height: BodyMetricApiDecimal | None = Field(None, gt=0, description="身高 (cm)")
+    body_fat: BodyMetricApiDecimal | None = Field(None, ge=0, le=100, description="體脂率 (%)")
     activity_level: ActivityLevel | None = Field(None, description="活動量等級")
+
+    @model_validator(mode="after")
+    def reject_required_field_nulls(self) -> BodyMetricUpdate:
+        if "weight" in self.model_fields_set and self.weight is None:
+            raise ValueError("weight 不可設為 null")
+        return self
 
 
 class BodyMetricRead(AutoSchema):

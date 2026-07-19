@@ -6,10 +6,12 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient, Response
+from sqlalchemy import func, select
 
+from app.core.config import settings
 from app.features.nutrition.models import DietLog, FoodItem
 from app.shared.constants import DIET_LOG_BATCH_MAX_ITEMS, ModuleCode
-from tests.support.api_client import async_login, auth_headers
+from tests.support.api_client import async_cookie_login, async_login, auth_headers
 from tests.support.integration_database import AsyncSessionFactory
 from tests.utility.factory import ApiUserFactory
 
@@ -95,6 +97,30 @@ async def test_diet_log_lifecycle_given_public_food_item_will_persist_fork_snaps
     await _assert_deleted_log_and_retained_fork(transactional_session_factory, log_id, fork_id, public_food_id)
 
 
+async def test_private_nutrition_resources_given_admin_uses_regular_routes_will_preserve_owner_boundary(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    owner_headers = auth_headers(await async_login(async_client, credentials))
+    public_food_id = await _create_public_food(async_client, owner_headers, credentials.user_id)
+    log_id, fork_id = await _create_diet_log(async_client, owner_headers, public_food_id)
+    admin_headers = await _admin_headers(async_client)
+
+    food_read = await async_client.get(f"{_FOOD_BASE}/{fork_id}", headers=admin_headers)
+    food_update = await async_client.patch(
+        f"{_FOOD_BASE}/{fork_id}", headers=admin_headers, json={"name": "管理員改寫"}
+    )
+    food_delete = await async_client.delete(f"{_FOOD_BASE}/{fork_id}", headers=admin_headers)
+    log_update = await async_client.patch(f"{_BASE}/{log_id}", headers=admin_headers, json={"serving_count": 2.0})
+    log_delete = await async_client.delete(f"{_BASE}/{log_id}", headers=admin_headers)
+
+    statuses = [food_read, food_update, food_delete, log_update, log_delete]
+    assert [response.status_code for response in statuses] == [403, 403, 403, 403, 403]
+    await _assert_private_fork_contract(async_client, owner_headers, fork_id, public_food_id, credentials.user_id)
+    await _assert_diet_log_is_listed(async_client, owner_headers, log_id, fork_id, 1.5, "lunch", "午餐")
+
+
 async def test_create_diet_logs_batch_given_items_over_limit_will_return_validation_error(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -125,6 +151,56 @@ async def test_create_diet_logs_batch_given_items_over_limit_will_return_validat
     assert body["data"][0]["loc"] == ["body", "items"]
     assert body["data"][0]["type"] == "too_long"
     assert body["data"][0]["ctx"]["max_length"] == DIET_LOG_BATCH_MAX_ITEMS
+
+
+async def test_create_diet_logs_batch_given_nutrient_product_overflow_will_rollback_entire_batch(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    food_payload = {**_PUBLIC_FOOD_PAYLOAD, "calories": "999999999.9"}
+    food_id = _success_data(await async_client.post(_FOOD_BASE + "/", headers=headers, json=food_payload))["id"]
+    item = {"food_item_id": food_id, "meal_type": "lunch", "record_at": _RECORD_AT}
+
+    response = await async_client.post(
+        _BASE + "/batch",
+        headers=headers,
+        json={"items": [{**item, "serving_count": 1}, {**item, "serving_count": 2}]},
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "result": False,
+        "code": "BIZ_RULE_VIOLATION",
+        "message": "攝取份數使營養素總量超出可儲存範圍，請調整份數",
+        "data": None,
+    }
+    await _assert_numeric_overflow_batch_rolled_back(transactional_session_factory, credentials.user_id, food_id)
+
+
+async def test_update_diet_log_given_null_fields_will_reject_required_and_omit_serving_count(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
+    log_id, fork_id = await _create_diet_log(async_client, headers, public_food_id)
+
+    for field_name in ("meal_type", "record_at"):
+        response = await async_client.patch(f"{_BASE}/{log_id}", headers=headers, json={field_name: None})
+        assert response.status_code == 422
+        assert response.json()["code"] == "VALIDATION_ERROR"
+
+    unchanged = _success_data(
+        await async_client.patch(f"{_BASE}/{log_id}", headers=headers, json={"serving_count": None})
+    )
+    assert unchanged["serving_count"] == 1.5
+    assert unchanged["meal_type"] == "lunch"
+    await _assert_database_state(transactional_session_factory, log_id, fork_id, public_food_id, 1.5, "lunch")
 
 
 async def _assert_diet_log_list_is_empty(client: AsyncClient, headers: dict[str, str]) -> None:
@@ -310,6 +386,21 @@ async def _assert_deleted_log_and_retained_fork(
     )
 
 
+async def _assert_numeric_overflow_batch_rolled_back(
+    session_factory: AsyncSessionFactory,
+    user_id: int,
+    public_food_id: int,
+) -> None:
+    async with session_factory() as session:
+        log_count = await session.scalar(select(func.count()).select_from(DietLog).where(DietLog.user_id == user_id))
+        fork_count = await session.scalar(
+            select(func.count()).select_from(FoodItem).where(FoodItem.parent_id == public_food_id)
+        )
+
+    assert log_count == 0
+    assert fork_count == 0
+
+
 def _food_contract(
     food_id: int,
     creator_id: int,
@@ -361,3 +452,12 @@ def _success_data(response: Response) -> dict[str, Any]:
     assert isinstance(data, dict)
     assert body == {"result": True, "code": "SUCCESS", "message": "Success", "data": data}
     return data
+
+
+async def _admin_headers(client: AsyncClient) -> dict[str, str]:
+    token = await async_cookie_login(
+        client,
+        username=settings.PROJECT.init_admin.username,
+        password=settings.PROJECT.init_admin.password.get_secret_value(),
+    )
+    return auth_headers(token)

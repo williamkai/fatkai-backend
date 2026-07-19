@@ -26,6 +26,18 @@ class ExerciseRepository(BaseRepository[Exercise]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_by_id_for_update(self, record_id: int) -> Exercise | None:
+        """鎖定active Exercise並強制重讀最新scalar state。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.id == record_id, self.model.deleted_at.is_(None))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+            .options(*exercise_scalar_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_read_by_id(self, record_id: int) -> Exercise | None:
         """ExerciseRead 查詢預載代表圖片。"""
         stmt = (
@@ -54,7 +66,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         elif scope == SearchScope.SMART:
             stmt = self._filter_smart_scope(stmt, user_id)
         else:
-            stmt = self._filter_all_scope(stmt, user_id)
+            stmt = self._filter_all_scope(stmt)
 
         if keyword:
             pattern = f"%{keyword}%"
@@ -112,17 +124,26 @@ class ExerciseRepository(BaseRepository[Exercise]):
         stmt = stmt.order_by(desc(self.model.id)).options(*self._read_opts())
         return await self._paginate(stmt, page, per_page)
 
-    async def is_exercise_exists(self, name: str, part: str | None, user_id: int) -> bool:
+    async def is_exercise_exists(
+        self,
+        name: str,
+        part: str | None,
+        user_id: int,
+        exclude_id: int | None = None,
+    ) -> bool:
         """檢查 root 動作是否已存在；語意對齊 uq_exercise_root_active 的 COALESCE(part, '')。"""
         normalized_part = part or ""
-        stmt = select(self.model.id).where(
+        conditions = [
             self.model.name == name,
             self.model.creator_id == user_id,
             self.model.parent_id.is_(None),
             self.model.deleted_at.is_(None),
             func.coalesce(self.model.part, "") == normalized_part,
-        )
+        ]
+        if exclude_id is not None:
+            conditions.append(self.model.id != exclude_id)
 
+        stmt = select(self.model.id).where(*conditions)
         result = await self.db.execute(stmt)
         return result.scalars().first() is not None
 
@@ -134,6 +155,22 @@ class ExerciseRepository(BaseRepository[Exercise]):
                 self.model.parent_id == original_exercise_id,
                 self.model.deleted_at.is_(None),
             )
+            .options(*exercise_scalar_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_forked_item_for_update(self, user_id: int, original_exercise_id: int) -> Exercise | None:
+        """鎖定User對Public Exercise的active Fork，供Workout寫入排序。"""
+        stmt = (
+            select(self.model)
+            .where(
+                self.model.creator_id == user_id,
+                self.model.parent_id == original_exercise_id,
+                self.model.deleted_at.is_(None),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
             .options(*exercise_scalar_opts())
         )
         result = await self.db.execute(stmt)
@@ -220,17 +257,15 @@ class ExerciseRepository(BaseRepository[Exercise]):
         return stmt.where(or_(my_private, valid_public))
 
     def _filter_mine_scope(self, stmt: Select, user_id: int) -> Select:
-        """Mine Scope: 僅限我的，但若公開版被我Fork，隱藏公開版"""
-        forked_subquery = self._get_forked_parent_ids(user_id)
-        base_condition = self.model.creator_id == user_id
-        smart_filter = or_(
-            self.model.is_public.is_(False), and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
+        """Mine Scope: 只顯示該User的Private Exercise。"""
+        return stmt.where(
+            self.model.creator_id == user_id,
+            self.model.is_public.is_(False),
         )
-        return stmt.where(and_(base_condition, smart_filter))
 
-    def _filter_all_scope(self, stmt: Select, user_id: int) -> Select:
-        """All Scope: 全部公開 + 全部我的"""
-        return stmt.where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))
+    def _filter_all_scope(self, stmt: Select) -> Select:
+        """All Scope: 只顯示所有Public Exercise。"""
+        return stmt.where(self.model.is_public.is_(True))
 
     @staticmethod
     def _read_opts() -> tuple:

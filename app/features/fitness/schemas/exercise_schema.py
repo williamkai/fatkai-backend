@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import SearchScope
@@ -12,7 +12,10 @@ class ExerciseSearchParams(AutoSchema):
     keyword: str | None = Field(default=None, description="關鍵字搜尋 (會同時匹配名稱與部位)")
     scope: SearchScope = Field(
         default=SearchScope.ALL,
-        description=f"搜尋範圍策略 ({', '.join(s.value for s in SearchScope)})",
+        description=(
+            "搜尋範圍策略（預設 all）：all=所有 Public、mine=自己的 Private、"
+            "smart=自己的 Private 加上尚未 Fork 的 Public"
+        ),
     )
     page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
     per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
@@ -59,6 +62,12 @@ class ExerciseUpdate(AutoSchema):
     part: str | None = Field(None, max_length=50, description="訓練部位")
     exercise_type: str | None = Field(None, max_length=50, description="動作類型")
     description: str | None = Field(None, description="動作說明或備註")
+
+    @model_validator(mode="after")
+    def reject_required_field_nulls(self) -> ExerciseUpdate:
+        if "name" in self.model_fields_set and self.name is None:
+            raise ValueError("name 不可設為 null")
+        return self
 
 
 class ExerciseRead(AutoSchema):

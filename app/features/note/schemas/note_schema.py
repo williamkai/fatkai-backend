@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import NoteVisibility
@@ -49,6 +49,13 @@ class NoteUpdate(AutoSchema):
         default=None,
         description="可見性：private、public",
     )
+
+    @model_validator(mode="after")
+    def reject_required_field_nulls(self) -> NoteUpdate:
+        for field_name in ("title", "content", "visibility"):
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"{field_name} 不可設為 null")
+        return self
 
 
 class NoteFileRead(AutoSchema):

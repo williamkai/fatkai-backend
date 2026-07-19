@@ -22,7 +22,7 @@ class ManagePublicFoodItemImageUseCase:
 
     async def patch_image(self, food_id: int, admin_user_id: int, file: UploadFile) -> FileUploadResponse:
         """設定 Public FoodItem 的代表圖片，不同步既有 Fork。"""
-        food = await self._get_public_root(food_id)
+        food = await self._get_public_root_for_update(food_id)
         if food.image_file_id is None:
             return await self._attach_new_image(food, admin_user_id, file)
         return await self._replace_image(food.image_file_id, file)
@@ -45,25 +45,37 @@ class ManagePublicFoodItemImageUseCase:
         file_record = await self.file_service._upload_file_uncommitted(user_id=admin_user_id, file=file)
         try:
             await self.food_item_repo.update_instance(food, {"image_file_id": file_record.id})
+        except BaseException:
+            await self.file_service.cleanup_uncommitted_files([file_record.url])
+            raise
+        try:
             await self.session.commit()
         except Exception:
-            await self.file_service.delete_from_disk([file_record.url])
+            await self.file_service.cleanup_uncommitted_files([file_record.url])
             raise
         return FileUploadResponse.model_validate(file_record)
 
     async def _replace_image(self, file_id: int, file: UploadFile) -> FileUploadResponse:
-        file_record = await self.file_service.get_file_by_id(file_id)
+        file_record = await self.file_service.get_file_by_id_for_update(file_id)
         previous_url = await self.file_service._replace_file_uncommitted(file_record, file)
         try:
             await self.session.commit()
         except Exception:
-            await self.file_service.delete_from_disk([file_record.url])
+            await self.file_service.cleanup_uncommitted_files([file_record.url])
             raise
         await self.file_service.delete_from_disk([previous_url])
         return FileUploadResponse.model_validate(file_record)
 
+    async def _get_public_root_for_update(self, food_id: int) -> FoodItem:
+        food = await self.food_item_repo.get_by_id_for_update(food_id)
+        return self._validate_public_root(food)
+
     async def _get_public_root(self, food_id: int) -> FoodItem:
         food = await self.food_item_repo.get_by_id(food_id)
+        return self._validate_public_root(food)
+
+    @staticmethod
+    def _validate_public_root(food: FoodItem | None) -> FoodItem:
         if not food:
             raise NotFoundError(message="找不到該食物項目")
         if not food.is_public or food.parent_id is not None:

@@ -31,24 +31,25 @@ def _safe_date(year: int, month: int, day: int) -> date:
     return date(year, month, min(day, max_day))
 
 
+def _shift_month(year: int, month: int, offset: int) -> tuple[int, int]:
+    """將年月平移指定月份數。"""
+    year_delta, zero_based_month = divmod(month - 1 + offset, 12)
+    return year + year_delta, zero_based_month + 1
+
+
 def _monthly_period(billing_start_day: int, today: date) -> tuple[date, date]:
     """計算月週期起訖日。"""
     day = max(1, min(billing_start_day, 31))
+    current_candidate = _safe_date(today.year, today.month, day)
 
-    if today.day >= day:
-        period_start = _safe_date(today.year, today.month, day)
+    if current_candidate <= today:
+        period_start = current_candidate
     else:
-        if today.month == 1:
-            prev_year, prev_month = today.year - 1, 12
-        else:
-            prev_year, prev_month = today.year, today.month - 1
+        prev_year, prev_month = _shift_month(today.year, today.month, -1)
         period_start = _safe_date(prev_year, prev_month, day)
 
-    if period_start.month == 12:
-        next_start = _safe_date(period_start.year + 1, 1, day)
-    else:
-        next_start = _safe_date(period_start.year, period_start.month + 1, day)
-
+    next_year, next_month = _shift_month(period_start.year, period_start.month, 1)
+    next_start = _safe_date(next_year, next_month, day)
     period_end = next_start - timedelta(days=1)
     return period_start, period_end
 

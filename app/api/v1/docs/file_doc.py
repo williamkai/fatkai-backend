@@ -24,6 +24,7 @@ UPLOAD_DESC = """
 
 ## 參數限制
 - 檔案必須為圖片格式。
+- 原始檔名必須為1至255字元，且不得包含控制字元；驗證失敗時不會寫入磁碟或資料庫。
 
 ## 模組權限
 - 須持有 **FILES** 模組（管理員免檢）。
@@ -36,7 +37,12 @@ UPLOAD_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | PERMISSION_ERROR_403
     | VALIDATION_ERROR_422
     | doc_from_exc(
-        BusinessError, description="業務邏輯錯誤", examples={"格式不符": "僅支援上傳圖片格式 (JPG, PNG, GIF, WEBP)"}
+        BusinessError,
+        description="檔名、大小或圖片格式不符",
+        examples={
+            "檔名過長": "檔案名稱不可超過255字元",
+            "格式不符": "僅支援上傳圖片格式 (JPG, PNG, GIF, WEBP)",
+        },
     ),
 )
 

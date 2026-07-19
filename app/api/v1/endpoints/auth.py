@@ -10,6 +10,7 @@ from app.api.dependencies import (
     ResendVerificationRateLimitDep,
     SocialLoginUseCaseDep,
     TurnstileServiceDep,
+    VerifyEmailRateLimitDep,
     VerifyEmailUseCaseDep,
 )
 from app.api.v1.docs import auth_doc
@@ -140,7 +141,11 @@ async def logout(
     description=auth_doc.VERIFY_EMAIL_DESC,
     responses=auth_doc.VERIFY_EMAIL_RESPONSES,
 )
-async def verify_email(data: VerifyEmailRequest, use_case: VerifyEmailUseCaseDep) -> ResponseSchema[dict[str, str]]:
+async def verify_email(
+    data: VerifyEmailRequest,
+    use_case: VerifyEmailUseCaseDep,
+    _: VerifyEmailRateLimitDep,
+) -> ResponseSchema[dict[str, str]]:
     result = await use_case.execute(data.token)
     return ResponseSchema[dict[str, str]](data=result)
 

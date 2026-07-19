@@ -1,7 +1,13 @@
 from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
-from app.core.exceptions.types import AuthenticationError, ExternalServiceError, LogoutRevocationError, NotFoundError
+from app.core.exceptions.types import (
+    AuthenticationError,
+    ExternalServiceError,
+    LogoutRevocationError,
+    NotFoundError,
+    RateLimitError,
+)
 
 LOGIN_SUMMARY = "[公開] 使用者登入"
 LOGIN_DESC = """
@@ -60,7 +66,8 @@ LOGOUT_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 VERIFY_EMAIL_SUMMARY = "[一般] 驗證信箱"
 VERIFY_EMAIL_DESC = """
 ## 功能說明
-使用者點擊驗證信後，前端會把驗證 token 傳到此 API；系統會將對應帳號標記為啟用。
+使用者點擊驗證信後，前端會把系統產生的43字元base64url token傳到此API；系統會將對應帳號標記為啟用。
+Production proxy對一般request body設1 MB上限；超過時會在FastAPI解析JSON前回413。
 """
 VERIFY_EMAIL_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
@@ -70,7 +77,9 @@ VERIFY_EMAIL_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         description="驗證失敗（token 無效、過期、已使用或已撤銷）",
         examples={"token 無效": "驗證 token 無效", "已使用": "此驗證連結已使用"},
     )
-    | doc_from_exc(NotFoundError, description="系統設定錯誤", examples={"缺少設定": "系統設定錯誤：缺少 FRONTEND_URL"}),
+    | doc_from_exc(NotFoundError, description="系統設定錯誤", examples={"缺少設定": "系統設定錯誤：缺少 FRONTEND_URL"})
+    | doc_from_exc(RateLimitError, description="驗證嘗試次數超過限制")
+    | {413: {"description": "Request body超過production proxy的1 MB上限"}},
 )
 
 RESEND_VERIFICATION_SUMMARY = "[一般] 重送驗證信"

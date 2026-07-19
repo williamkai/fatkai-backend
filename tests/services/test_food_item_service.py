@@ -139,15 +139,15 @@ async def test_get_food_by_id_given_private_creator_will_return_read(mock_db: As
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_food_by_id_given_private_admin_will_return_read(mock_db: AsyncMock) -> None:
-    """get_food_by_id：admin 可讀他人私人食物。"""
+async def test_get_food_by_id_given_private_other_user_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    """普通 Food API 不因 Admin 身分放寬私人食物 owner scope。"""
     food = _food_row(id=4, is_public=False, creator_id=2)
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_read_by_id = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_repo)
 
-    result = await svc.get_food_by_id(4, _token(9, admin=True))
-    assert result.id == 4
+    with pytest.raises(AccessDeniedError, match="無權查看"):
+        await svc.get_food_by_id(4, _token(9, admin=True))
 
 
 @pytest.mark.unit
@@ -321,6 +321,7 @@ async def test_update_food_given_change_will_update_last_editor_and_commit(mock_
     updated = _food_row(id=2, name="新名", brand="X")
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_read_by_id = AsyncMock(return_value=food)
+    food_repo.is_food_exists = AsyncMock(return_value=False)
     food_repo.update_instance = AsyncMock(return_value=updated)
     svc = _svc(mock_db, food_repo)
 
@@ -333,6 +334,41 @@ async def test_update_food_given_change_will_update_last_editor_and_commit(mock_
     )
     mock_db.commit.assert_awaited_once()
     assert result.name == "新名"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_food_given_duplicate_root_key_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """Wiki編輯仍以原creator scope檢查root name／brand衝突。"""
+    food = _food_row(id=2, name="舊名", brand="X", creator_id=3)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_read_by_id = AsyncMock(return_value=food)
+    food_repo.is_food_exists = AsyncMock(return_value=True)
+    svc = _svc(mock_db, food_repo)
+
+    with pytest.raises(ConflictError, match="重複建立"):
+        await svc.update_food(2, _token(8), FoodUpdate.model_validate({"name": "重複名"}))
+
+    food_repo.is_food_exists.assert_awaited_once_with("重複名", "X", 3, exclude_id=2)
+    food_repo.update_instance.assert_not_called()
+    mock_db.commit.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_food_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """Fast check後的競態UNIQUE衝突仍穩定轉成409。"""
+    food = _food_row(id=2, name="舊名", brand="X", creator_id=3)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_read_by_id = AsyncMock(return_value=food)
+    food_repo.is_food_exists = AsyncMock(return_value=False)
+    food_repo.update_instance = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, food_repo)
+
+    with pytest.raises(ConflictError, match="重複建立"):
+        await svc.update_food(2, _token(8), FoodUpdate.model_validate({"name": "競態名"}))
+
+    mock_db.commit.assert_not_called()
 
 
 @pytest.mark.unit
@@ -380,8 +416,8 @@ async def test_delete_food_given_creator_will_delete_and_commit(mock_db: AsyncMo
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_food_given_admin_can_delete_others(mock_db: AsyncMock) -> None:
-    """delete_food：admin 可刪除他人建立之食物。"""
+async def test_delete_food_given_other_user_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    """普通 Food API 不允許 Admin 刪除他人建立的食物。"""
     mock_db.commit = AsyncMock()
     food = _food_row(id=12, creator_id=2)
     food_repo = AsyncMock(spec=FoodItemRepository)
@@ -389,7 +425,8 @@ async def test_delete_food_given_admin_can_delete_others(mock_db: AsyncMock) -> 
     food_repo.delete = AsyncMock()
     svc = _svc(mock_db, food_repo)
 
-    ok = await svc.delete_food(12, _token(99, admin=True))
+    with pytest.raises(AccessDeniedError, match="無權刪除"):
+        await svc.delete_food(12, _token(99, admin=True))
 
-    assert ok is True
-    food_repo.delete.assert_awaited_once_with(12)
+    food_repo.delete.assert_not_called()
+    mock_db.commit.assert_not_called()

@@ -7,6 +7,7 @@ from typing import cast
 import pytest
 from httpx import AsyncClient, Response
 
+from app.features.file.constants import ORIGINAL_FILENAME_MAX_LENGTH
 from app.features.file.models import FileResource
 from app.shared.constants import ModuleCode
 from tests.support.api_client import async_login, auth_headers
@@ -88,11 +89,31 @@ async def test_file_upload_given_user_with_only_note_module_will_return_access_d
     assert not any(upload_dir.iterdir())
 
 
-async def _upload_png(client: AsyncClient, token: str) -> Response:
+async def test_file_upload_given_filename_boundary_will_accept_255_and_reject_256_without_residue(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FILES}))
+    token = await async_login(async_client, credentials)
+    valid_name = "a" * (ORIGINAL_FILENAME_MAX_LENGTH - 4) + ".png"
+
+    valid_response = await _upload_png(async_client, token, filename=valid_name)
+    assert valid_response.status_code == 200
+    assert valid_response.json()["data"]["filename"] == valid_name
+    stored_files = set(upload_dir.iterdir())
+
+    invalid_response = await _upload_png(async_client, token, filename="a" * (ORIGINAL_FILENAME_MAX_LENGTH + 1))
+    assert invalid_response.status_code == 400
+    assert invalid_response.json()["message"] == "檔案名稱不可超過255字元"
+    assert set(upload_dir.iterdir()) == stored_files
+
+
+async def _upload_png(client: AsyncClient, token: str, *, filename: str = "test.png") -> Response:
     return await client.post(
         _UPLOAD_URL,
         headers=auth_headers(token),
-        files={"file": ("test.png", _MINIMAL_PNG, "image/png")},
+        files={"file": (filename, _MINIMAL_PNG, "image/png")},
     )
 
 

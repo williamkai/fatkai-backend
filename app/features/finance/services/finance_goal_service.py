@@ -1,4 +1,5 @@
 from decimal import Decimal
+from typing import Any, cast
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +11,13 @@ from app.features.finance.schemas.goal_schema import GoalCreate, GoalRead, GoalU
 from app.features.finance.utils.linked_goal_sync import build_linked_goal_sync_update
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceGoalStatus
+
+_NON_ARCHIVED_GOAL_STATUSES = frozenset(
+    {
+        FinanceGoalStatus.ACTIVE.value,
+        FinanceGoalStatus.COMPLETED.value,
+    }
+)
 
 
 class FinanceGoalService:
@@ -63,30 +71,33 @@ class FinanceGoalService:
 
     async def update_goal(self, user_id: int, goal_id: int, obj_in: GoalUpdate) -> GoalRead:
         """修改財務目標資訊（進度由綁定帳戶餘額決定）。"""
-        goal = await self._get_authorized_goal(user_id, goal_id)
-        update_data = obj_in.model_dump(exclude_unset=True)
-        if "linked_account_id" in update_data:
-            await self._assert_account_bindable_for_goal(user_id, update_data["linked_account_id"])
-            if update_data["linked_account_id"] != goal.linked_account_id:
-                await self._assert_no_non_archived_goal_on_account(
-                    user_id,
-                    update_data["linked_account_id"],
-                    exclude_goal_id=goal.id,
-                )
+        goal, target_account, update_data = await self._lock_goal_update_context(user_id, goal_id, obj_in)
+        target_account_id = target_account.id
+        target_status = cast(str, update_data.get("status", goal.status))
+        changes_account = target_account_id != goal.linked_account_id
+        occupies_account_slot = target_status in _NON_ARCHIVED_GOAL_STATUSES
+        unarchives_goal = goal.status == FinanceGoalStatus.ARCHIVED.value and occupies_account_slot
+        if changes_account or unarchives_goal:
+            await self._assert_account_is_leaf(user_id, target_account)
+        if occupies_account_slot and (changes_account or unarchives_goal):
+            await self._assert_no_non_archived_goal_on_account(
+                user_id,
+                target_account_id,
+                exclude_goal_id=goal.id,
+            )
         if update_data:
             try:
-                await self.goal_repo.update(goal.id, update_data)
+                goal = await self.goal_repo.update_instance(goal, update_data)
             except DatabaseError as db_err:
                 if isinstance(db_err.__cause__, IntegrityError):
                     raise ConflictError(message="此帳戶已有未封存的財務目標，請先封存後再操作") from db_err
                 raise
-        updated = await self.goal_repo.get_by_user_and_id(user_id, goal_id)
-        if updated is None:
-            raise NotFoundError(message="找不到該財務目標")
-        await self._persist_linked_goal_sync(user_id, updated)
+        await self._persist_linked_goal_sync(goal, target_account)
         await self.session.commit()
         refreshed = await self.goal_repo.get_by_user_and_id(user_id, goal_id)
-        return await self._to_read(refreshed)  # type: ignore[arg-type]
+        if refreshed is None:
+            raise NotFoundError(message="找不到該財務目標")
+        return await self._to_read(refreshed)
 
     async def delete_goal(self, user_id: int, goal_id: int) -> bool:
         """刪除財務目標（軟刪除）。"""
@@ -102,7 +113,7 @@ class FinanceGoalService:
 
     async def _soft_delete_linked_goals_uncommitted(self, user_id: int, account_id: int) -> None:
         """連動軟刪綁定帳戶的未封存目標；僅 flush，不 commit。供封存帳戶 use case 組合。"""
-        goals = await self.goal_repo.list_active_or_completed_linked_to_account(user_id, account_id)
+        goals = await self.goal_repo.list_active_or_completed_linked_to_account_for_update(user_id, account_id)
         for goal in goals:
             await self.goal_repo.soft_delete(goal.id)
 
@@ -115,13 +126,42 @@ class FinanceGoalService:
 
     async def _assert_account_bindable_for_goal(self, user_id: int, account_id: int) -> FinanceAccount:
         """驗證帳戶可作為財務目標綁定（葉子帳戶、未封存）。"""
-        account = await self.account_repo.get_by_user_and_id(user_id, account_id)
+        account = await self.account_repo.get_by_user_and_id_for_update(user_id, account_id)
         if not account or account.deleted_at is not None:
             raise NotFoundError(message="找不到指定的綁定帳戶")
+        await self._assert_account_is_leaf(user_id, account)
+        return account
+
+    async def _assert_account_is_leaf(self, user_id: int, account: FinanceAccount) -> None:
+        """對已鎖定Account重驗Leaf不變量。"""
         container_parent_ids = await self.account_repo.parent_ids_with_children(user_id)
         if account.id in container_parent_ids:
             raise BusinessError(message="有子帳的父帳容器不可綁定目標，請選擇葉子帳戶")
-        return account
+
+    async def _lock_goal_update_context(
+        self,
+        user_id: int,
+        goal_id: int,
+        obj_in: GoalUpdate,
+    ) -> tuple[FinanceGoal, FinanceAccount, dict[str, Any]]:
+        """依Account→Goal順序取得fresh update context。"""
+        candidate = await self._get_authorized_goal(user_id, goal_id)
+        update_data = obj_in.model_dump(exclude_unset=True)
+        requested_id = cast(int | None, update_data.get("linked_account_id"))
+        account_ids = [candidate.linked_account_id]
+        if requested_id is not None:
+            account_ids.append(requested_id)
+        locked_accounts = await self.account_repo.lock_accounts_for_update_ordered(user_id, account_ids)
+        goal = await self.goal_repo.get_by_user_and_id_for_update(user_id, goal_id)
+        if goal is None:
+            raise NotFoundError(message="找不到該財務目標")
+        if goal.linked_account_id not in locked_accounts:
+            raise ConflictError(message="財務目標已被其他請求修改，請重試")
+        target_id = cast(int, update_data.get("linked_account_id", goal.linked_account_id))
+        target_account = locked_accounts.get(target_id)
+        if target_account is None:
+            raise NotFoundError(message="找不到指定的綁定帳戶")
+        return goal, target_account, update_data
 
     async def _assert_no_non_archived_goal_on_account(
         self,
@@ -148,10 +188,9 @@ class FinanceGoalService:
                 read = read.model_copy(update={"status": FinanceGoalStatus.ACTIVE.value})
         return read
 
-    async def _persist_linked_goal_sync(self, user_id: int, goal: FinanceGoal) -> None:
+    async def _persist_linked_goal_sync(self, goal: FinanceGoal, account: FinanceAccount) -> None:
         """將綁定帳戶餘額與衍生 status 寫入 DB。"""
-        account = await self.account_repo.get_by_user_and_id(user_id, goal.linked_account_id)
-        if account is None or account.deleted_at is not None:
+        if account.deleted_at is not None:
             raise BusinessError(message="綁定帳戶不存在或已封存")
         sync_data = build_linked_goal_sync_update(
             current_balance=account.current_balance,

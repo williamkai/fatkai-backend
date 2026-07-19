@@ -1,8 +1,10 @@
+from datetime import datetime
+
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, DatabaseError, NotFoundError
+from app.core.exceptions import AccessDeniedError, BusinessError, DatabaseError, NotFoundError
 from app.features.fitness.models import Exercise
 from app.features.fitness.repositories import ExerciseRepository, WorkoutSessionRepository, WorkoutSetRepository
 from app.features.fitness.schemas.workout_schema import (
@@ -44,12 +46,12 @@ class WorkoutService:
             self._normalize_set_data(set_data)
 
             await self.workout_set_repo.create(set_data)
-        await self.session.commit()
         workout_session_obj = await self.workout_session_repo.get_session_with_details(new_session.id, user_id)
         if not workout_session_obj:
             raise NotFoundError(message="找不到該健身紀錄")
-
-        return WorkoutSessionRead.model_validate(workout_session_obj)
+        result = WorkoutSessionRead.model_validate(workout_session_obj)
+        await self.session.commit()
+        return result
 
     async def get_session(self, session_id: int, user_id: int) -> WorkoutSessionRead:
         session = await self.workout_session_repo.get_session_with_details(session_id, user_id)
@@ -76,10 +78,14 @@ class WorkoutService:
         )
 
     async def update_session(self, session_id: int, user_id: int, obj_in: WorkoutSessionUpdate) -> WorkoutSessionRead:
-        session = await self.workout_session_repo.get_session_with_details(session_id, user_id)
+        session = await self.workout_session_repo.get_session_with_details_for_update(session_id, user_id)
         if not session:
             raise NotFoundError(message="找不到該訓練紀錄")
         update_data = obj_in.model_dump(exclude_unset=True, exclude={"sets"})
+        self._validate_time_range(
+            update_data.get("start_time", session.start_time),
+            update_data.get("end_time", session.end_time),
+        )
 
         if update_data:
             await self.workout_session_repo.update_instance(session, update_data)
@@ -100,18 +106,20 @@ class WorkoutService:
                 set_data["set_order"] = index
                 self._normalize_set_data(set_data)
                 await self.workout_set_repo.create(set_data)
-        await self.session.commit()
-
         updated_session = await self.workout_session_repo.get_session_with_details(session_id, user_id)
         if not updated_session:
             raise NotFoundError(message="更新後無法獲取紀錄")
-        return WorkoutSessionRead.model_validate(updated_session)
+        result = WorkoutSessionRead.model_validate(updated_session)
+        await self.session.commit()
+        return result
 
     async def delete_session(self, session_id: int, user_id: int) -> bool:
         session = await self.workout_session_repo.get_session_with_details(session_id, user_id)
         if not session:
             raise NotFoundError(message="找不到該訓練紀錄")
-        await self.workout_session_repo.delete(session.id)
+        deleted = await self.workout_session_repo.delete(session.id)
+        if not deleted:
+            raise NotFoundError(message="找不到該訓練紀錄")
         await self.session.commit()
         return True
 
@@ -122,13 +130,18 @@ class WorkoutService:
         if set_data.get("rpe") is not None:
             set_data["rpe"] = decimal_round(to_decimal(set_data["rpe"]), 1)
 
+    @staticmethod
+    def _validate_time_range(start_time: datetime, end_time: datetime | None) -> None:
+        if end_time is not None and end_time < start_time:
+            raise BusinessError(message="結束時間不可早於開始時間")
+
     async def _fork_exercise(self, exercise_id: int, user_id: int) -> Exercise:
         """
         [業務邏輯] 準備將動作加入訓練紀錄前的處理 (Fork 機制)
         與 Food 模組對齊：不處理原始項目的軟刪除復活（前端不可能傳入已刪除的 ID）。
         """
-        # 1. 取得原始動作 (只抓存活狀態)
-        original_exercise = await self.exercise_repo.get_by_id(record_id=exercise_id)
+        # 1. 鎖定原始動作，與刪除共用排序以避免FK競態
+        original_exercise = await self.exercise_repo.get_by_id_for_update(record_id=exercise_id)
         if not original_exercise:
             raise NotFoundError(message="找不到該動作項目")
 
@@ -141,7 +154,7 @@ class WorkoutService:
             raise AccessDeniedError(message="您無權使用此私人動作")
 
         # 3. 邏輯判斷：檢查是否已經 Fork 過這個原始動作 (只抓存活狀態)
-        existing_fork = await self.exercise_repo.get_forked_item(user_id, original_exercise.id)
+        existing_fork = await self.exercise_repo.get_forked_item_for_update(user_id, original_exercise.id)
         if existing_fork:
             return existing_fork
 
@@ -154,7 +167,7 @@ class WorkoutService:
                 return await self.exercise_repo.create(exercise_data)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
-                existing_fork = await self.exercise_repo.get_forked_item(user_id, original_exercise.id)
+                existing_fork = await self.exercise_repo.get_forked_item_for_update(user_id, original_exercise.id)
                 if existing_fork:
                     return existing_fork
             raise

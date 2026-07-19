@@ -16,6 +16,11 @@ class RedisManager:
             settings.DATABASE.redis.url,
             max_connections=20,
             decode_responses=True,
+            socket_connect_timeout=settings.DATABASE.redis.socket_connect_timeout_seconds,
+            socket_timeout=settings.DATABASE.redis.socket_timeout_seconds,
+            socket_keepalive=True,
+            retry_on_timeout=False,
+            health_check_interval=settings.DATABASE.redis.health_check_interval_seconds,
         )
 
     async def close(self) -> None:
@@ -34,11 +39,13 @@ class RedisManager:
         """啟動時測試 Redis 連線"""
         try:
             async with self.get_client() as client:
-                await client.execute_command("PING")
+                response = await client.execute_command("PING")
+                if response is not True and response != "PONG":
+                    raise DatabaseError(message="Redis 健康檢查失敗")
         except DatabaseError:
             raise
         except Exception as e:
-            raise DatabaseError(message=f"Redis 連線失敗: {str(e)}") from e
+            raise DatabaseError(message="Redis 連線失敗") from e
 
 
 redis_manager = RedisManager()

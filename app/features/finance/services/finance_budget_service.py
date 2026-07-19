@@ -4,7 +4,7 @@
 期間邊界見 utils.budget_period.get_current_period。
 """
 
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -83,7 +83,8 @@ class FinanceBudgetService:
 
     async def update_budget(self, user_id: int, budget_id: int, obj_in: BudgetUpdate) -> BudgetRead:
         """修改預算基本資訊；傳入 items 時全量替換分類明細。"""
-        budget = await self._get_authorized_budget(user_id, budget_id)
+        budget = await self._get_authorized_budget_for_update(user_id, budget_id)
+        self._assert_billing_start_day_for_period(budget.period_type, obj_in.billing_start_day)
         update_data = obj_in.model_dump(exclude_unset=True, exclude={"items"})
         if update_data:
             await self.budget_repo.update(budget.id, update_data)
@@ -99,7 +100,7 @@ class FinanceBudgetService:
 
     async def delete_budget(self, user_id: int, budget_id: int) -> bool:
         """刪除預算（分類明細一併刪除）。"""
-        budget = await self._get_authorized_budget(user_id, budget_id)
+        budget = await self._get_authorized_budget_for_update(user_id, budget_id)
         await self.budget_repo.delete_items_by_budget(budget.id)
         await self.budget_repo.delete(budget.id)
         await self.session.commit()
@@ -147,14 +148,21 @@ class FinanceBudgetService:
             raise NotFoundError(message="找不到該預算")
         return budget
 
+    async def _get_authorized_budget_for_update(self, user_id: int, budget_id: int) -> FinanceBudget:
+        """取得owner-scoped Budget row lock，供全量替換與刪除序列化。"""
+        budget = await self.budget_repo.get_by_user_and_id_for_update(user_id=user_id, budget_id=budget_id)
+        if not budget:
+            raise NotFoundError(message="找不到該預算")
+        return budget
+
     async def _build_summary(self, user_id: int, budget: FinanceBudget) -> BudgetSummaryRead:
         """計算本期已用 / 剩餘摘要（一次 GROUP BY 批次查詢取代 N 次單筆）。"""
         period_type = FinanceBudgetPeriodType(budget.period_type)
         period_start, period_end = get_current_period(period_type, budget.billing_start_day)
 
-        # 以台北時區曆日邊界計算期間，避免 naive datetime 被 asyncpg 視為 UTC
+        # 以台北時區的半開曆日區間查詢，避免漏掉 period_end 的最後一個 microsecond
         start_dt = datetime.combine(period_start, time.min, tzinfo=TPE_TZ)
-        end_dt = datetime.combine(period_end, time.max, tzinfo=TPE_TZ)
+        end_dt = datetime.combine(period_end + timedelta(days=1), time.min, tzinfo=TPE_TZ)
 
         budget_read = BudgetRead.model_validate(budget)
         category_ids = [item.category_id for item in budget_read.items]
@@ -212,3 +220,13 @@ class FinanceBudgetService:
         """預算 item 僅允許支出分類。"""
         if category_type != FinanceCategoryType.EXPENSE.value:
             raise BusinessError(message="預算僅能綁定支出分類")
+
+    @staticmethod
+    def _assert_billing_start_day_for_period(period_type: str, billing_start_day: int | None) -> None:
+        """yearly 預算的起算值必須是月份1至12。"""
+        if (
+            billing_start_day is not None
+            and period_type == FinanceBudgetPeriodType.YEARLY.value
+            and billing_start_day > 12
+        ):
+            raise BusinessError(message="yearly 預算的 billing_start_day 代表起算月份，必須介於 1~12")

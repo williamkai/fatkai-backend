@@ -27,9 +27,15 @@ class CloseFinanceAccountUseCase:
         self.goal_service = goal_service
 
     async def execute(self, user_id: int, account_id: int, obj_in: AccountClose) -> bool:
-        account = await self.account_service._assert_account_closeable(user_id, account_id)
-        balance = Decimal(str(account.current_balance))
         transfer_to = obj_in.transfer_to_account_id
+        candidate = await self.account_service._get_authorized_account(user_id, account_id)
+        related_account_ids = [value for value in (candidate.parent_id, transfer_to) if value is not None]
+        account = await self.account_service._assert_account_closeable(
+            user_id,
+            account_id,
+            related_account_ids=related_account_ids,
+        )
+        balance = Decimal(str(account.current_balance))
 
         if account.parent_id is not None:
             await self._transfer_child_balance_if_needed(

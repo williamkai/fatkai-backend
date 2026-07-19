@@ -1,11 +1,8 @@
-# app/api/v1/docs/file_doc.py
 from typing import Any, cast
 
-from app.api.v1.docs.base_doc import (
-    AUTH_ERROR_401,
-    doc_from_exc,
-)
-from app.core.exceptions.types import BusinessError, NotFoundError
+from app.api.v1.docs.admin._shared import BASE_RESPONSES
+from app.api.v1.docs.base_doc import doc_from_exc
+from app.core.exceptions import AccessDeniedError, NotFoundError
 
 # =========================================
 #  List API (列出所有檔案)
@@ -28,7 +25,7 @@ Admin 分頁列出系統內上傳的圖片檔案，含綁定狀態。
 """
 LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
-    AUTH_ERROR_401,
+    BASE_RESPONSES,
 )
 
 # =========================================
@@ -37,21 +34,23 @@ LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 DELETE_SUMMARY = "[Admin] 刪除單一檔案"
 DELETE_DESC = """
 ## 功能說明
-刪除指定 ID 的圖片檔案（磁碟 + 資料庫）。
+Admin 刪除系統內指定 ID 的圖片檔案（磁碟 + 資料庫），不限上傳者。
 
 ## 限制
-- 只能刪除自己上傳的檔案
 - 只能刪除**未被使用**的檔案（`is_bound = false`）
 - 若圖片仍嵌入在筆記或其他資源中，請先將圖片從內容移除後再刪除
 """
 DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
-    AUTH_ERROR_401
+    BASE_RESPONSES
     | doc_from_exc(NotFoundError, description="找不到檔案", examples={"找不到": "找不到該檔案，或無權限刪除"})
     | doc_from_exc(
-        BusinessError,
-        description="檔案仍在使用中",
-        examples={"使用中": "此檔案仍被使用中，請先從內容中移除後再刪除"},
+        AccessDeniedError,
+        description="需要Admin權限，或檔案仍在使用中",
+        examples={
+            "非Admin": "權限不足：需要管理員權限",
+            "使用中": "此檔案仍被使用中，請先從內容中移除後再刪除",
+        },
     ),
 )
 
@@ -61,7 +60,7 @@ DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 PURGE_ORPHANS_SUMMARY = "[Admin] 清除所有孤兒檔案"
 PURGE_ORPHANS_DESC = """
 ## 功能說明
-一次刪除目前使用者所有**未被使用**的孤兒圖片（磁碟 + 資料庫）。
+Admin 一次刪除系統內所有 User 的**未被使用**孤兒圖片（磁碟 + 資料庫）。
 
 孤兒定義：未被 `note_file_attachments`、食物 `image_file_id`、運動 `image_file_id` 任一引用。
 
@@ -73,5 +72,5 @@ PURGE_ORPHANS_DESC = """
 """
 PURGE_ORPHANS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
-    AUTH_ERROR_401,
+    BASE_RESPONSES,
 )

@@ -65,17 +65,46 @@ async def test_target_weight_given_profile_patches_will_persist_validate_and_cle
     token = await async_login(async_client, credentials)
     headers = auth_headers(token)
 
-    updated = await async_client.patch(_ME, headers=headers, json={"target_weight_kg": 72.5})
-    assert _profile(updated).get("target_weight_kg") == 72.5
-    await _assert_target_weight(async_client, headers, expected=72.5)
+    updated = await async_client.patch(_ME, headers=headers, json={"target_weight_kg": "72.555"})
+    assert _profile(updated).get("target_weight_kg") == 72.56
+    await _assert_target_weight(async_client, headers, expected=72.56)
 
     invalid = await async_client.patch(_ME, headers=headers, json={"target_weight_kg": 10})
     _assert_validation_error(invalid)
-    await _assert_target_weight(async_client, headers, expected=72.5)
+    await _assert_target_weight(async_client, headers, expected=72.56)
 
     cleared = await async_client.patch(_ME, headers=headers, json={"target_weight_kg": None})
     assert _profile(cleared).get("target_weight_kg") is None
     await _assert_target_weight(async_client, headers, expected=None)
+
+
+async def test_profile_patch_given_null_fields_will_reject_required_and_clear_nullable(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    headers = auth_headers(await async_login(async_client, credentials))
+    initial = {
+        "nickname": "凱",
+        "purpose": "測試",
+        "gender": "M",
+        "birthday": "1995-05-20",
+        "avatar_url": "https://example.com/avatar.png",
+        "target_weight_kg": 70,
+    }
+    assert _profile(await async_client.patch(_ME, headers=headers, json=initial)).get("nickname") == "凱"
+
+    for field_name in ("carbs_ratio", "protein_ratio", "fat_ratio", "goal_type", "calorie_offset"):
+        response = await async_client.patch(_ME, headers=headers, json={field_name: None})
+        _assert_validation_error(response)
+
+    nullable_fields = ("nickname", "purpose", "gender", "birthday", "avatar_url", "target_weight_kg")
+    cleared = _profile(
+        await async_client.patch(_ME, headers=headers, json={field_name: None for field_name in nullable_fields})
+    )
+    assert all(cleared.get(field_name) is None for field_name in nullable_fields)
+    assert (cleared.get("carbs_ratio"), cleared.get("protein_ratio"), cleared.get("fat_ratio")) == (50, 20, 30)
+    assert (cleared.get("goal_type"), cleared.get("calorie_offset")) == ("maintain", 0)
 
 
 async def test_preferences_given_profile_patches_will_survive_nickname_update_and_validate_limit(
@@ -124,7 +153,7 @@ async def test_food_lib_application_given_admin_grant_will_require_reauth_and_ac
     admin_token = await async_cookie_login(
         async_client,
         username=settings.PROJECT.init_admin.username,
-        password=settings.PROJECT.init_admin.password,
+        password=settings.PROJECT.init_admin.password.get_secret_value(),
     )
     await _grant_food_lib(async_client, auth_headers(admin_token), credentials.user_id)
 

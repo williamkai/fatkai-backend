@@ -19,6 +19,20 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_by_user_and_id_for_update(self, user_id: int, record_id: int) -> BodyMetricLog | None:
+        """依owner鎖定BodyMetric row，供PATCH以fresh state合併衍生欄位。"""
+        stmt = (
+            select(self.model)
+            .where(
+                self.model.user_id == user_id,
+                self.model.id == record_id,
+            )
+            .options(*self._read_opts())
+            .with_for_update(of=self.model)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def search_logs(
         self,
         user_id: int,

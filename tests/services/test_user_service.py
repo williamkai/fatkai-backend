@@ -1,6 +1,8 @@
 # tests/services/test_user_service.py
 """UserService 單元測試（Repository 以 mock、ORM 以 SimpleNamespace 模擬）。"""
 
+from datetime import timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID
@@ -20,6 +22,7 @@ from app.features.user.schemas.user_schema import UserProfileUpdate
 from app.features.user.services import UserService
 from app.features.user.services.user_service import _merge_preferences
 from app.shared.constants import ModuleAccessStatus, ModuleCode, RoleName
+from app.utils.date_utils import today_tpe
 
 _TEST_USER_UUID = UUID("00000000-0000-0000-0000-000000000001")
 
@@ -132,12 +135,12 @@ async def test_update_me_given_target_weight_kg_will_pass_to_update_profile(mock
     user_repo.update_profile = AsyncMock(return_value=_user_read_source())
     svc = _svc(mock_db, user_repo=user_repo)
 
-    body = UserProfileUpdate.model_validate({"target_weight_kg": 72.5})
+    body = UserProfileUpdate.model_validate({"target_weight_kg": "72.555"})
     await svc.update_me(1, body)
 
     user_repo.update_profile.assert_awaited_once_with(
         user_id=1,
-        profile_data={"target_weight_kg": 72.5},
+        profile_data={"target_weight_kg": Decimal("72.56")},
     )
     mock_db.commit.assert_awaited_once()
 
@@ -149,6 +152,18 @@ def test_user_profile_update_given_target_weight_below_min_will_raise_validation
 
     with pytest.raises(ValidationError):
         UserProfileUpdate.model_validate({"target_weight_kg": 10})
+
+
+@pytest.mark.unit
+def test_user_profile_update_given_future_birthday_will_reject_but_today_is_valid() -> None:
+    from pydantic import ValidationError
+
+    today = today_tpe()
+
+    with pytest.raises(ValidationError, match="生日不可晚於今日"):
+        UserProfileUpdate.model_validate({"birthday": today + timedelta(days=1)})
+
+    assert UserProfileUpdate.model_validate({"birthday": today}).birthday == today
 
 
 @pytest.mark.unit

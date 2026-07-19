@@ -13,7 +13,7 @@ _BASE = "/v1/food-items"
 _FOOD_NAME = "交易式雞胸肉"
 _INITIAL_DESCRIPTION = "低脂高蛋白"
 _UPDATED_DESCRIPTION = "舒肥低脂高蛋白"
-_LIST_PARAMS = {"scope": "mine", "keyword": _FOOD_NAME, "sort_by": "created_at", "order": "asc"}
+_LIST_PARAMS = {"scope": "all", "keyword": _FOOD_NAME, "sort_by": "created_at", "order": "asc"}
 
 pytestmark = [
     pytest.mark.transactional,
@@ -63,6 +63,195 @@ async def test_food_item_lifecycle_given_user_with_food_library_module_will_pers
     await _assert_food_item_list_is_empty(async_client, headers)
 
 
+async def test_create_food_item_given_calories_beyond_numeric_capacity_will_return_validation_error(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    response = await async_client.post(
+        _BASE + "/",
+        headers=headers,
+        json={
+            "name": "超出Numeric範圍的食物",
+            "calories": "1000000000",
+            "protein": 0,
+            "fat": 0,
+            "carbohydrates": 0,
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+
+
+async def test_update_food_item_given_null_fields_will_reject_required_and_clear_nullable(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    created = await _create_food_item(async_client, headers, creator_id=credentials.user_id)
+    food_id = created["id"]
+    required_fields = [
+        "name",
+        "serving_amount",
+        "serving_unit",
+        "total_servings",
+        "calories",
+        "protein",
+        "fat",
+        "carbohydrates",
+    ]
+
+    for field_name in required_fields:
+        response = await async_client.patch(f"{_BASE}/{food_id}", headers=headers, json={field_name: None})
+        assert response.status_code == 422
+        assert response.json()["code"] == "VALIDATION_ERROR"
+
+    cleared = _success_data(
+        await async_client.patch(
+            f"{_BASE}/{food_id}",
+            headers=headers,
+            json={"brand": None, "description": None, "sodium": None},
+        )
+    )
+    assert cleared["name"] == _FOOD_NAME
+    assert cleared["calories"] == 165.0
+    assert (cleared["brand"], cleared["description"], cleared["sodium"]) == (None, None, None)
+
+
+async def test_update_food_item_given_duplicate_root_key_will_return_conflict(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    first = await _create_collision_food(async_client, headers, name="Food PATCH碰撞甲")
+    second = await _create_collision_food(async_client, headers, name="Food PATCH碰撞乙")
+
+    response = await async_client.patch(
+        f"{_BASE}/{second['id']}",
+        headers=headers,
+        json={"name": first["name"]},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "RES_CONFLICT"
+    rows = [
+        _success_data(await async_client.get(f"{_BASE}/{food_id}", headers=headers))
+        for food_id in (first["id"], second["id"])
+    ]
+    assert [row["name"] for row in rows] == ["Food PATCH碰撞甲", "Food PATCH碰撞乙"]
+
+
+async def test_food_search_scope_given_public_and_private_fork_will_match_canonical_sets(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    owner = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB, ModuleCode.DIET_LOG}))
+    other = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    owner_headers = auth_headers(await async_login(async_client, owner))
+    other_headers = auth_headers(await async_login(async_client, other))
+    own_public_id = await _create_scope_food(async_client, owner_headers, "Scope契約食物自建")
+    source_id = await _create_scope_food(async_client, other_headers, "Scope契約食物來源")
+    log = _success_data(
+        await async_client.post(
+            "/v1/diet-logs/",
+            headers=owner_headers,
+            json={
+                "food_item_id": source_id,
+                "serving_count": 1,
+                "meal_type": "lunch",
+                "record_at": "2026-07-19T12:00:00+08:00",
+            },
+        )
+    )
+    fork_id = log["food_item_id"]
+
+    all_ids = await _search_food_scope(async_client, owner_headers, "all")
+    mine_ids = await _search_food_scope(async_client, owner_headers, "mine")
+    smart_ids = await _search_food_scope(async_client, owner_headers, "smart")
+    omitted_ids = await _search_food_scope(async_client, owner_headers, None)
+
+    assert all_ids == omitted_ids == {own_public_id, source_id}
+    assert mine_ids == {fork_id}
+    assert smart_ids == {own_public_id, fork_id}
+
+
+async def test_food_update_given_public_and_private_will_apply_wiki_and_owner_permissions(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    collaborator = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB, ModuleCode.DIET_LOG}))
+    creator_headers = auth_headers(await async_login(async_client, creator))
+    collaborator_headers = auth_headers(await async_login(async_client, collaborator))
+    public_id = await _create_scope_food(async_client, creator_headers, "Wiki契約食物")
+    log = _success_data(
+        await async_client.post(
+            "/v1/diet-logs/",
+            headers=collaborator_headers,
+            json={
+                "food_item_id": public_id,
+                "serving_count": 1,
+                "meal_type": "lunch",
+                "record_at": "2026-07-19T12:00:00+08:00",
+            },
+        )
+    )
+    fork_id = log["food_item_id"]
+
+    public_update = _success_data(
+        await async_client.patch(
+            f"{_BASE}/{public_id}", headers=collaborator_headers, json={"description": "Wiki協作更新"}
+        )
+    )
+    private_denied = await async_client.patch(
+        f"{_BASE}/{fork_id}", headers=creator_headers, json={"description": "不應寫入"}
+    )
+    private_update = _success_data(
+        await async_client.patch(f"{_BASE}/{fork_id}", headers=collaborator_headers, json={"description": "私人更新"})
+    )
+
+    assert public_update["creator_id"] == creator.user_id and public_update["description"] == "Wiki協作更新"
+    assert private_denied.status_code == 403
+    assert private_update["creator_id"] == collaborator.user_id and private_update["description"] == "私人更新"
+
+
+async def test_food_update_openapi_will_document_wiki_and_automatic_fork_contract(async_client: AsyncClient) -> None:
+    description = (await async_client.get("/openapi.json")).json()["paths"][f"{_BASE}/{{food_id}}"]["patch"][
+        "description"
+    ]
+
+    assert "Wiki 協作模式" in description
+    assert "Private FoodItem / Fork" in description
+    assert "建立 DietLog 時自動產生" in description
+    assert "應先執行 Fork 操作" not in description
+
+
+async def _create_scope_food(client: AsyncClient, headers: dict[str, str], name: str) -> int:
+    data = _success_data(
+        await client.post(
+            _BASE + "/",
+            headers=headers,
+            json={"name": name, "calories": 1, "protein": 1, "fat": 1, "carbohydrates": 1},
+        )
+    )
+    food_id = data["id"]
+    assert isinstance(food_id, int)
+    return food_id
+
+
+async def _search_food_scope(client: AsyncClient, headers: dict[str, str], scope: str | None) -> set[int]:
+    params = {"keyword": "Scope契約食物", "sort_by": "created_at", "order": "asc"}
+    if scope is not None:
+        params["scope"] = scope
+    data = _success_data(await client.get(_BASE + "/", headers=headers, params=params))
+    return {item["id"] for item in data["items"]}
+
+
 async def _assert_food_item_list_is_empty(client: AsyncClient, headers: dict[str, str]) -> None:
     response = await client.get(_BASE + "/", headers=headers, params=_LIST_PARAMS)
     assert _success_data(response) == {
@@ -105,6 +294,22 @@ async def _create_food_item(
     assert isinstance(data["id"], int) and data["id"] > 0
     assert data == _food_item_contract(data["id"], creator_id, 165.0, _INITIAL_DESCRIPTION)
     return data
+
+
+async def _create_collision_food(client: AsyncClient, headers: dict[str, str], *, name: str) -> dict[str, Any]:
+    response = await client.post(
+        _BASE + "/",
+        headers=headers,
+        json={
+            "name": name,
+            "brand": "Food PATCH碰撞品牌",
+            "calories": 1,
+            "protein": 1,
+            "fat": 1,
+            "carbohydrates": 1,
+        },
+    )
+    return _success_data(response)
 
 
 async def _assert_food_item_is_listed(

@@ -6,7 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.finance.models import FinanceAccount
-from app.features.finance.repositories import FinanceAccountRepository, FinanceCreditCardSettingsRepository
+from app.features.finance.repositories import (
+    FinanceAccountRepository,
+    FinanceCreditCardSettingsRepository,
+    FinanceGoalRepository,
+)
 from app.features.finance.schemas.account_schema import (
     AccountBriefRead,
     AccountCreate,
@@ -26,10 +30,12 @@ class FinanceAccountService:
         session: AsyncSession,
         account_repo: FinanceAccountRepository,
         cc_settings_repo: FinanceCreditCardSettingsRepository,
+        goal_repo: FinanceGoalRepository,
     ) -> None:
         self.session = session
         self.account_repo = account_repo
         self.cc_settings_repo = cc_settings_repo
+        self.goal_repo = goal_repo
 
     async def create_account(self, user_id: int, obj_in: AccountCreate) -> AccountRead:
         """建立新帳戶，含信用卡設定 1:1 建立；子帳戶餘額須為 0，撥款請另建 transfer。"""
@@ -164,9 +170,20 @@ class FinanceAccountService:
 
         return account
 
-    async def _assert_account_closeable(self, user_id: int, account_id: int) -> FinanceAccount:
-        """preflight：授權 + 無未封存子帳。供封存 Use Case 在副作用前呼叫。"""
-        account = await self._get_authorized_account(user_id, account_id)
+    async def _assert_account_closeable(
+        self,
+        user_id: int,
+        account_id: int,
+        related_account_ids: list[int] | None = None,
+    ) -> FinanceAccount:
+        """鎖定完整close graph後重驗授權與未封存子帳。"""
+        account_ids = [account_id, *(related_account_ids or [])]
+        locked = await self.account_repo.lock_accounts_for_update_ordered(user_id, account_ids)
+        account = locked.get(account_id)
+        if account is None:
+            raise NotFoundError(message="找不到該帳戶")
+        if set(account_ids).difference(locked):
+            raise NotFoundError(message="找不到封存流程的關聯帳戶")
         child_count = await self.account_repo.count_active_children(user_id, account_id)
         if child_count > 0:
             raise BusinessError(message="此帳戶仍有子帳戶，請先封存子帳戶後再封存父帳戶")
@@ -185,13 +202,15 @@ class FinanceAccountService:
 
     async def _validate_parent_for_child_create(self, user_id: int, parent_id: int) -> FinanceAccount:
         """建立子帳前驗證父帳資格。"""
-        parent = await self.account_repo.get_by_user_and_id(user_id, parent_id)
+        parent = await self.account_repo.get_by_user_and_id_for_update(user_id, parent_id)
         if not parent:
             raise NotFoundError(message="找不到父層帳戶")
         if parent.parent_id is not None:
             raise BusinessError(message="僅支援一層子帳戶，不可在子帳下再建子帳")
         if parent.account_type in _LIABILITY_ACCOUNT_TYPES:
             raise BusinessError(message="信用卡／貸款帳戶不支援建立子帳戶")
+        if await self.goal_repo.exists_non_archived_for_linked_account(user_id, parent_id):
+            raise BusinessError(message="此帳戶已有未封存的財務目標，無法再建立子帳戶")
         return parent
 
     async def _validate_default_payment_account(

@@ -75,7 +75,11 @@ class PermissionEpochService:
                 if attempt < _REDIS_EPOCH_WRITE_MAX_ATTEMPTS - 1:
                     await asyncio.sleep(_REDIS_EPOCH_WRITE_RETRY_DELAY_SECONDS)
 
-        logger.warning(f"permission_epoch Redis 寫入失敗 user_id={user_id}: {last_exc}")
+        logger.bind(
+            operation="permission_epoch_publish",
+            user_id=user_id,
+            redis_exception=type(last_exc).__name__,
+        ).warning("permission_epoch Redis 寫入失敗")
         raise EpochSyncError() from last_exc
 
     @staticmethod

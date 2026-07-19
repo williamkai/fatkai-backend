@@ -136,10 +136,11 @@ GetWorkoutDashboardUseCaseDep = Annotated[GetWorkoutDashboardUseCase, Depends(ge
 
 
 def get_body_metric_use_case(
+    session: DBSessionDep,
     user_repo: UserRepoDep,
     body_metric_service: BodyMetricServiceDep,
 ) -> BodyMetricUseCase:
-    return BodyMetricUseCase(user_repo=user_repo, body_metric_service=body_metric_service)
+    return BodyMetricUseCase(session=session, user_repo=user_repo, body_metric_service=body_metric_service)
 
 
 BodyMetricUseCaseDep = Annotated[BodyMetricUseCase, Depends(get_body_metric_use_case)]

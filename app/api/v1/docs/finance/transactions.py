@@ -1,7 +1,12 @@
 from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422
-from app.api.v1.docs.finance._shared import BASE_RESPONSES, NOT_FOUND_RESPONSES
+from app.api.v1.docs.finance._shared import (
+    BASE_RESPONSES,
+    BUSINESS_ERROR_RESPONSES,
+    CONFLICT_ERROR_RESPONSES,
+    NOT_FOUND_RESPONSES,
+)
 
 TX_LIST_SUMMARY = "列出交易記錄"
 TX_LIST_DESC = """
@@ -48,3 +53,7 @@ TX_DELETE_DESC = """
 
 TX_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
 TX_ITEM_RESPONSES = NOT_FOUND_RESPONSES
+TX_WRITE_RESPONSES = cast(
+    dict[int | str, dict[str, Any]],
+    NOT_FOUND_RESPONSES | BUSINESS_ERROR_RESPONSES | CONFLICT_ERROR_RESPONSES,
+)

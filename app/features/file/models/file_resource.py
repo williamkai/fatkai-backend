@@ -4,6 +4,7 @@ from sqlalchemy import ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base, TimestampMixin
+from app.features.file.constants import ORIGINAL_FILENAME_MAX_LENGTH
 
 
 class FileResource(Base, TimestampMixin):
@@ -18,5 +19,9 @@ class FileResource(Base, TimestampMixin):
         comment="上傳者ID",
     )
     url: Mapped[str] = mapped_column(String(2048), nullable=False, comment="檔案連結 (S3/Local Path)")
-    filename: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="原始檔名")
+    filename: Mapped[str | None] = mapped_column(
+        String(ORIGINAL_FILENAME_MAX_LENGTH),
+        nullable=True,
+        comment="原始檔名",
+    )
     file_type: Mapped[str | None] = mapped_column(String(50), nullable=True, comment="MIME Type (image/jpeg...)")

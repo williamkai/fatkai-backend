@@ -22,6 +22,17 @@ class FileResourceRepository(BaseRepository[FileResource]):
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 
+    async def get_by_id_for_update(self, file_id: int) -> FileResource | None:
+        """鎖定FileResource並強制重讀最新scalar state。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.id == file_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def paginate_admin_files(
         self,
         *,

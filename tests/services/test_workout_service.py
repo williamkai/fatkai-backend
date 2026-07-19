@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import DatabaseError, NotFoundError
+from app.core.exceptions import BusinessError, DatabaseError, NotFoundError
 from app.features.fitness.repositories import (
     ExerciseRepository,
     WorkoutSessionRepository,
@@ -133,8 +133,8 @@ async def test_create_session_given_sets_will_fork_commit_and_return_read(mock_d
     workout_session_repo.get_session_with_details = AsyncMock(return_value=final_detail)
 
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=orig)
-    exercise_repo.get_forked_item = AsyncMock(return_value=None)
+    exercise_repo.get_by_id_for_update = AsyncMock(return_value=orig)
+    exercise_repo.get_forked_item_for_update = AsyncMock(return_value=None)
     exercise_repo.create = AsyncMock(return_value=forked)
 
     workout_set_repo = AsyncMock(spec=WorkoutSetRepository)
@@ -176,15 +176,15 @@ async def test_fork_exercise_given_integrity_error_will_return_existing_fork(moc
     public = _exercise_ns(id=5, is_public=True, creator_id=2)
     forked = _exercise_ns(id=50, is_public=False, creator_id=7)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=public)
-    exercise_repo.get_forked_item = AsyncMock(side_effect=[None, forked])
+    exercise_repo.get_by_id_for_update = AsyncMock(return_value=public)
+    exercise_repo.get_forked_item_for_update = AsyncMock(side_effect=[None, forked])
     exercise_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
     svc = _svc(mock_db, exercise_repo=exercise_repo)
 
     got = await svc._fork_exercise(exercise_id=5, user_id=7)
 
     assert got.id == 50
-    assert exercise_repo.get_forked_item.await_count == 2
+    assert exercise_repo.get_forked_item_for_update.await_count == 2
 
 
 @pytest.mark.unit
@@ -199,7 +199,7 @@ async def test_create_session_given_private_own_exercise_will_not_fork_new(mock_
     workout_session_repo.get_session_with_details = AsyncMock(return_value=_session_read_ns(session_id=2, user_id=7))
 
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=mine)
+    exercise_repo.get_by_id_for_update = AsyncMock(return_value=mine)
 
     workout_set_repo = AsyncMock(spec=WorkoutSetRepository)
     svc = _svc(
@@ -220,7 +220,7 @@ async def test_create_session_given_private_own_exercise_will_not_fork_new(mock_
     )
     await svc.create_session(7, body)
 
-    exercise_repo.get_forked_item.assert_not_awaited()
+    exercise_repo.get_forked_item_for_update.assert_not_awaited()
     exercise_repo.create.assert_not_awaited()
     call_kw = workout_set_repo.create.await_args[0][0]
     assert call_kw["exercise_id"] == 3
@@ -239,8 +239,8 @@ async def test_create_session_given_existing_fork_will_reuse_fork(mock_db: Async
     workout_session_repo.get_session_with_details = AsyncMock(return_value=_session_read_ns(session_id=3, user_id=7))
 
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=public)
-    exercise_repo.get_forked_item = AsyncMock(return_value=forked)
+    exercise_repo.get_by_id_for_update = AsyncMock(return_value=public)
+    exercise_repo.get_forked_item_for_update = AsyncMock(return_value=forked)
 
     workout_set_repo = AsyncMock(spec=WorkoutSetRepository)
     svc = _svc(
@@ -273,7 +273,7 @@ async def test_create_session_given_exercise_missing_will_raise_not_found(mock_d
     workout_session_repo.create = AsyncMock(return_value=SimpleNamespace(id=9, user_id=1))
 
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=None)
+    exercise_repo.get_by_id_for_update = AsyncMock(return_value=None)
 
     svc = _svc(mock_db, workout_session_repo=workout_session_repo, exercise_repo=exercise_repo)
 
@@ -301,7 +301,7 @@ async def test_create_session_given_final_fetch_none_will_raise_not_found(mock_d
     workout_session_repo.get_session_with_details = AsyncMock(return_value=None)
 
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=ex)
+    exercise_repo.get_by_id_for_update = AsyncMock(return_value=ex)
 
     svc = _svc(mock_db, workout_session_repo=workout_session_repo, exercise_repo=exercise_repo)
 
@@ -316,6 +316,8 @@ async def test_create_session_given_final_fetch_none_will_raise_not_found(mock_d
     )
     with pytest.raises(NotFoundError, match="找不到該健身紀錄"):
         await svc.create_session(7, body)
+
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.unit
@@ -349,7 +351,7 @@ async def test_search_sessions_given_repo_page_will_map_to_page_data(mock_db: As
 async def test_update_session_given_missing_will_raise_not_found(mock_db: AsyncMock) -> None:
     """update_session：場次不存在時拋 NotFoundError。"""
     workout_session_repo = AsyncMock(spec=WorkoutSessionRepository)
-    workout_session_repo.get_session_with_details = AsyncMock(return_value=None)
+    workout_session_repo.get_session_with_details_for_update = AsyncMock(return_value=None)
     svc = _svc(mock_db, workout_session_repo=workout_session_repo)
 
     obj_in = WorkoutSessionUpdate.model_validate({"title": "改"})
@@ -364,10 +366,10 @@ async def test_update_session_given_title_only_will_update_instance(mock_db: Asy
     mock_db.commit = AsyncMock()
     session_obj = _session_read_ns(session_id=1)
     workout_session_repo = AsyncMock(spec=WorkoutSessionRepository)
-    workout_session_repo.get_session_with_details = AsyncMock(return_value=session_obj)
+    workout_session_repo.get_session_with_details_for_update = AsyncMock(return_value=session_obj)
     workout_session_repo.update_instance = AsyncMock()
     updated = _session_read_ns(session_id=1, title="新標")
-    workout_session_repo.get_session_with_details = AsyncMock(side_effect=[session_obj, updated])
+    workout_session_repo.get_session_with_details = AsyncMock(return_value=updated)
 
     svc = _svc(mock_db, workout_session_repo=workout_session_repo)
 
@@ -381,6 +383,41 @@ async def test_update_session_given_title_only_will_update_instance(mock_db: Asy
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_update_session_given_end_before_persisted_start_will_reject_before_write(mock_db: AsyncMock) -> None:
+    """update_session：只改end也必須與locked start合併驗證。"""
+    session_obj = _session_read_ns(session_id=2)
+    workout_session_repo = AsyncMock(spec=WorkoutSessionRepository)
+    workout_session_repo.get_session_with_details_for_update = AsyncMock(return_value=session_obj)
+    svc = _svc(mock_db, workout_session_repo=workout_session_repo)
+
+    obj_in = WorkoutSessionUpdate.model_validate({"end_time": "2026-01-10T09:59:59Z"})
+    with pytest.raises(BusinessError, match="結束時間不可早於開始時間"):
+        await svc.update_session(2, 1, obj_in)
+
+    workout_session_repo.update_instance.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_session_given_start_after_persisted_end_will_reject_before_write(mock_db: AsyncMock) -> None:
+    """update_session：只改start也必須與locked end合併驗證。"""
+    session_obj = _session_read_ns(session_id=3)
+    session_obj.end_time = datetime(2026, 1, 10, 11, 0, 0, tzinfo=UTC)
+    workout_session_repo = AsyncMock(spec=WorkoutSessionRepository)
+    workout_session_repo.get_session_with_details_for_update = AsyncMock(return_value=session_obj)
+    svc = _svc(mock_db, workout_session_repo=workout_session_repo)
+
+    obj_in = WorkoutSessionUpdate.model_validate({"start_time": "2026-01-10T11:00:01Z"})
+    with pytest.raises(BusinessError, match="結束時間不可早於開始時間"):
+        await svc.update_session(3, 1, obj_in)
+
+    workout_session_repo.update_instance.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_update_session_given_sets_will_delete_and_recreate(mock_db: AsyncMock) -> None:
     """update_session：提供 sets 時先 delete_by_session_id 再依序 create（含 Fork）。"""
     mock_db.commit = AsyncMock()
@@ -389,10 +426,11 @@ async def test_update_session_given_sets_will_delete_and_recreate(mock_db: Async
     final = _session_read_ns(session_id=8)
 
     workout_session_repo = AsyncMock(spec=WorkoutSessionRepository)
-    workout_session_repo.get_session_with_details = AsyncMock(side_effect=[session_obj, final])
+    workout_session_repo.get_session_with_details_for_update = AsyncMock(return_value=session_obj)
+    workout_session_repo.get_session_with_details = AsyncMock(return_value=final)
 
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id = AsyncMock(return_value=ex)
+    exercise_repo.get_by_id_for_update = AsyncMock(return_value=ex)
 
     workout_set_repo = AsyncMock(spec=WorkoutSetRepository)
     workout_set_repo.delete_by_session_id = AsyncMock()
@@ -426,7 +464,8 @@ async def test_update_session_given_refetch_none_will_raise_not_found(mock_db: A
     mock_db.commit = AsyncMock()
     session_obj = _session_read_ns(session_id=1)
     workout_session_repo = AsyncMock(spec=WorkoutSessionRepository)
-    workout_session_repo.get_session_with_details = AsyncMock(side_effect=[session_obj, None])
+    workout_session_repo.get_session_with_details_for_update = AsyncMock(return_value=session_obj)
+    workout_session_repo.get_session_with_details = AsyncMock(return_value=None)
     workout_session_repo.update_instance = AsyncMock()
 
     svc = _svc(mock_db, workout_session_repo=workout_session_repo)
@@ -434,6 +473,8 @@ async def test_update_session_given_refetch_none_will_raise_not_found(mock_db: A
     obj_in = WorkoutSessionUpdate.model_validate({"note": "心得"})
     with pytest.raises(NotFoundError, match="更新後無法獲取紀錄"):
         await svc.update_session(1, 1, obj_in)
+
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.unit
@@ -456,7 +497,7 @@ async def test_delete_session_given_ok_will_delete_and_commit(mock_db: AsyncMock
     session_obj = _session_read_ns(session_id=12)
     workout_session_repo = AsyncMock(spec=WorkoutSessionRepository)
     workout_session_repo.get_session_with_details = AsyncMock(return_value=session_obj)
-    workout_session_repo.delete = AsyncMock()
+    workout_session_repo.delete = AsyncMock(return_value=True)
 
     svc = _svc(mock_db, workout_session_repo=workout_session_repo)
 
@@ -465,3 +506,19 @@ async def test_delete_session_given_ok_will_delete_and_commit(mock_db: AsyncMock
     assert ok is True
     workout_session_repo.delete.assert_awaited_once_with(12)
     mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_session_given_repo_returns_false_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """delete_session：刪除目標在競態中消失時不得 commit。"""
+    session_obj = _session_read_ns(session_id=13)
+    workout_session_repo = AsyncMock(spec=WorkoutSessionRepository)
+    workout_session_repo.get_session_with_details = AsyncMock(return_value=session_obj)
+    workout_session_repo.delete = AsyncMock(return_value=False)
+    svc = _svc(mock_db, workout_session_repo=workout_session_repo)
+
+    with pytest.raises(NotFoundError, match="找不到該訓練紀錄"):
+        await svc.delete_session(13, 1)
+
+    mock_db.commit.assert_not_awaited()

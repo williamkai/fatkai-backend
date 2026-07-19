@@ -210,6 +210,33 @@ async def test_patch_exercise_image_given_public_exercise_will_upload_and_displa
     assert detail["image_url"] == image_url
 
 
+async def test_patch_exercise_image_given_existing_image_will_preserve_id_without_disk_orphan(
+    async_client: AsyncClient,
+    upload_dir: Path,
+) -> None:
+    headers = await _admin_headers(async_client)
+    created = _object_data(
+        await async_client.post(
+            _EXERCISES + "/",
+            headers=headers,
+            json={"name": "Admin 替換硬舉", "part": "背", "exercise_type": "槓鈴"},
+        )
+    )
+    exercise_id = cast(int, created["id"])
+    endpoint = f"{_ADMIN_EXERCISES}/{exercise_id}/image"
+    first = _object_data(
+        await async_client.patch(endpoint, headers=headers, files={"file": ("first.png", _MINIMAL_PNG, "image/png")})
+    )
+
+    second = _object_data(
+        await async_client.patch(endpoint, headers=headers, files={"file": ("second.png", _MINIMAL_PNG, "image/png")})
+    )
+
+    assert second["id"] == first["id"]
+    assert second["url"] != first["url"]
+    assert {path.name for path in upload_dir.iterdir()} == {cast(str, second["url"]).rsplit("/", 1)[-1]}
+
+
 async def test_sync_exercise_image_given_empty_private_fork_will_assign_public_file_resource(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -263,7 +290,7 @@ async def _admin_headers(client: AsyncClient) -> dict[str, str]:
     token = await async_cookie_login(
         client,
         username=settings.PROJECT.init_admin.username,
-        password=settings.PROJECT.init_admin.password,
+        password=settings.PROJECT.init_admin.password.get_secret_value(),
     )
     return auth_headers(token)
 

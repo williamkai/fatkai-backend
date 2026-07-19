@@ -362,7 +362,7 @@ async def _admin_headers(client: AsyncClient) -> dict[str, str]:
     token = await async_cookie_login(
         client,
         username=settings.PROJECT.init_admin.username,
-        password=settings.PROJECT.init_admin.password,
+        password=settings.PROJECT.init_admin.password.get_secret_value(),
     )
     return auth_headers(token)
 

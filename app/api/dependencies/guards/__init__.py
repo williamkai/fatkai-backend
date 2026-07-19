@@ -5,8 +5,10 @@ from .rate_limit import (
     GoogleOAuthCallbackRateLimitDep,
     GoogleOAuthLoginRateLimitDep,
     LoginRateLimitDep,
+    PublicNoteReadRateLimitDep,
     RegisterRateLimitDep,
     ResendVerificationRateLimitDep,
+    VerifyEmailRateLimitDep,
     WorkoutWriteRateLimitDep,
 )
 
@@ -21,8 +23,10 @@ __all__ = [
     "LoginRateLimitDep",
     "RegisterRateLimitDep",
     "ResendVerificationRateLimitDep",
+    "VerifyEmailRateLimitDep",
     "GoogleOAuthLoginRateLimitDep",
     "GoogleOAuthCallbackRateLimitDep",
     "DietLogBatchRateLimitDep",
     "WorkoutWriteRateLimitDep",
+    "PublicNoteReadRateLimitDep",
 ]

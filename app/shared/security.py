@@ -1,7 +1,9 @@
 import bcrypt
 from pydantic import BaseModel
 
+from app.core.exceptions import AuthenticationError, PasswordTooLongError
 from app.shared.constants import RoleName
+from app.shared.password import validate_bcrypt_password_bytes
 
 
 class TokenUser(BaseModel):
@@ -24,8 +26,16 @@ class TokenUser(BaseModel):
 
 
 def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt(rounds=12)).decode("utf-8")
+    try:
+        password_bytes = validate_bcrypt_password_bytes(password).encode("utf-8")
+        return bcrypt.hashpw(password_bytes, bcrypt.gensalt(rounds=12)).decode("utf-8")
+    except ValueError as exc:
+        raise PasswordTooLongError() from exc
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+    try:
+        password_bytes = validate_bcrypt_password_bytes(plain_password).encode("utf-8")
+        return bcrypt.checkpw(password_bytes, hashed_password.encode("utf-8"))
+    except ValueError as exc:
+        raise AuthenticationError(message="帳號或密碼錯誤") from exc

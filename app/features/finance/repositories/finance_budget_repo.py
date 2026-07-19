@@ -57,6 +57,21 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_by_user_and_id_for_update(self, user_id: int, budget_id: int) -> FinanceBudget | None:
+        """取得owner-scoped Budget row lock，等待後覆蓋identity map舊值。"""
+        stmt = (
+            select(FinanceBudget)
+            .where(
+                FinanceBudget.id == budget_id,
+                FinanceBudget.user_id == user_id,
+            )
+            .options(*self._read_opts())
+            .with_for_update(of=FinanceBudget)
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def create_item(self, budget_id: int, category_id: int, limit_amount: Decimal) -> FinanceBudgetItem:
         """新增預算分類明細。"""
         item = FinanceBudgetItem(

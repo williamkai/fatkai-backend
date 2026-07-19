@@ -1,17 +1,20 @@
 # tests/services/test_file_service.py
 """FileService 單元測試（上傳以 tmp_path／mock 隔離；路徑安全與讀檔）。"""
 
+import asyncio
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import anyio
 import pytest
 from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import BusinessError, DatabaseError, NotFoundError
+from app.core.exceptions import BusinessError, DatabaseError, FileStorageError, NotFoundError
+from app.features.file.constants import ORIGINAL_FILENAME_MAX_LENGTH
 from app.features.file.repositories import FileResourceRepository
 from app.features.file.services import FileService
 
@@ -145,6 +148,78 @@ async def test_upload_file_given_no_filename_will_raise_business_error(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_upload_file_given_255_char_filename_will_persist(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    filename = "a" * (ORIGINAL_FILENAME_MAX_LENGTH - 4) + ".jpg"
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.create = AsyncMock(
+        side_effect=lambda data: SimpleNamespace(id=1, url=data["url"], filename=data["filename"])
+    )
+    service = FileService(mock_db, file_repo)
+    upload = AsyncMock(spec=UploadFile)
+    upload.content_type = "image/jpeg"
+    upload.filename = filename
+    upload.read = AsyncMock(return_value=_MIN_JPEG_BYTES)
+
+    result = await service.upload_file(1, upload)
+
+    assert result.filename == filename
+    assert result.filename is not None
+    assert len(result.filename) == ORIGINAL_FILENAME_MAX_LENGTH
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_upload_file_given_256_char_filename_will_reject_before_io(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    upload_dir = tmp_path / "uploads"
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", upload_dir)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    service = FileService(mock_db, file_repo)
+    upload = AsyncMock(spec=UploadFile)
+    upload.filename = "a" * (ORIGINAL_FILENAME_MAX_LENGTH + 1)
+
+    with pytest.raises(BusinessError, match="不可超過255字元"):
+        await service.upload_file(1, upload)
+
+    upload.read.assert_not_awaited()
+    file_repo.create.assert_not_awaited()
+    assert not upload_dir.exists()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("control", ["\x00", "\n", "\x7f", "\u0085"])
+async def test_upload_file_given_control_character_filename_will_reject_before_io(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    control: str,
+) -> None:
+    upload_dir = tmp_path / "uploads"
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", upload_dir)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    service = FileService(mock_db, file_repo)
+    upload = AsyncMock(spec=UploadFile)
+    upload.filename = f"bad{control}name.jpg"
+
+    with pytest.raises(BusinessError, match="不可包含控制字元"):
+        await service.upload_file(1, upload)
+
+    upload.read.assert_not_awaited()
+    file_repo.create.assert_not_awaited()
+    assert not upload_dir.exists()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_upload_file_given_ok_will_write_create_commit(
     mock_db: AsyncMock,
     monkeypatch: pytest.MonkeyPatch,
@@ -175,6 +250,7 @@ async def test_upload_file_given_ok_will_write_create_commit(
     stored = tmp_path / f"{fixed_uuid.hex}.jpg"
     assert stored.exists()
     assert stored.read_bytes() == _MIN_JPEG_BYTES
+    assert set(tmp_path.iterdir()) == {stored}
 
     file_repo.create.assert_awaited_once()
     payload = file_repo.create.await_args[0][0]
@@ -253,6 +329,127 @@ async def test_upload_file_given_commit_fails_will_unlink_disk_and_reraise(
 
     assert not stored.exists()
     mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_write_bytes_given_partial_write_failure_will_remove_temp_and_raise_typed_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "final.jpg"
+    original_write = anyio.AsyncFile.write
+
+    async def partial_write(file_handle: anyio.AsyncFile[bytes], content: bytes) -> int:
+        await original_write(file_handle, content[:3])
+        raise OSError("disk full")
+
+    monkeypatch.setattr(anyio.AsyncFile, "write", partial_write)
+
+    with pytest.raises(FileStorageError) as exc_info:
+        await FileService._write_bytes(target, _MIN_JPEG_BYTES)
+
+    assert isinstance(exc_info.value.__cause__, OSError)
+    assert not target.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_write_bytes_given_task_cancellation_will_remove_partial_temp(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "final.jpg"
+    started = asyncio.Event()
+    blocked = asyncio.Event()
+    original_write = anyio.AsyncFile.write
+
+    async def blocking_write(file_handle: anyio.AsyncFile[bytes], content: bytes) -> int:
+        await original_write(file_handle, content[:3])
+        started.set()
+        await blocked.wait()
+        return len(content)
+
+    monkeypatch.setattr(anyio.AsyncFile, "write", blocking_write)
+    task = asyncio.create_task(FileService._write_bytes(target, _MIN_JPEG_BYTES))
+    await asyncio.wait_for(started.wait(), timeout=1)
+    task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert not target.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_write_bytes_given_atomic_replace_failure_will_remove_temp_and_raise_typed_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "final.jpg"
+    replace = AsyncMock(side_effect=OSError("rename failed"))
+    monkeypatch.setattr(anyio.Path, "replace", replace)
+
+    with pytest.raises(FileStorageError) as exc_info:
+        await FileService._write_bytes(target, _MIN_JPEG_BYTES)
+
+    assert isinstance(exc_info.value.__cause__, OSError)
+    replace.assert_awaited_once()
+    assert not target.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_upload_file_given_cleanup_failure_will_preserve_primary_database_error(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
+    monkeypatch.setattr("app.features.file.services.file_service.uuid.uuid4", lambda: fixed_uuid)
+    monkeypatch.setattr(anyio.Path, "unlink", AsyncMock(side_effect=PermissionError("denied")))
+    primary_error = DatabaseError()
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.create = AsyncMock(side_effect=primary_error)
+    service = FileService(mock_db, file_repo)
+    upload = AsyncMock(spec=UploadFile)
+    upload.content_type = "image/jpeg"
+    upload.filename = "orig.jpg"
+    upload.read = AsyncMock(return_value=_MIN_JPEG_BYTES)
+
+    with pytest.raises(DatabaseError) as exc_info:
+        await service.upload_file(7, upload)
+
+    assert exc_info.value is primary_error
+    assert (tmp_path / f"{fixed_uuid.hex}.jpg").exists()
+    mock_db.commit.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_upload_file_given_read_io_failure_will_raise_typed_error_before_database(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    service = FileService(mock_db, file_repo)
+    upload = AsyncMock(spec=UploadFile)
+    upload.filename = "orig.jpg"
+    upload.read = AsyncMock(side_effect=OSError("read failed"))
+
+    with pytest.raises(FileStorageError) as exc_info:
+        await service.upload_file(7, upload)
+
+    assert isinstance(exc_info.value.__cause__, OSError)
+    file_repo.create.assert_not_called()
+    mock_db.commit.assert_not_called()
 
 
 @pytest.mark.unit

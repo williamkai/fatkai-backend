@@ -4,6 +4,7 @@ from uuid import uuid4
 from pydantic import Field, computed_field, model_validator
 
 from app.features.nutrition.schemas._decimal_types import ServingApiDecimal
+from app.features.nutrition.schemas._validators import reject_explicit_null_fields
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import DIET_LOG_BATCH_MAX_ITEMS, MealType
 from app.shared.numeric import ApiDecimal
@@ -127,6 +128,11 @@ class DietLogUpdate(AutoSchema):
         if cleaned.get("serving_count") is None:
             cleaned.pop("serving_count", None)
         return cleaned
+
+    @model_validator(mode="after")
+    def reject_required_field_nulls(self) -> DietLogUpdate:
+        reject_explicit_null_fields(self, ("meal_type", "record_at"))
+        return self
 
 
 class DietLogAnalyticsParams(AutoSchema):

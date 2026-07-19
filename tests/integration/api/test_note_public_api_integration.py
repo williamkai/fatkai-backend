@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from time import perf_counter
 from typing import Any
 
 import pytest
@@ -147,6 +148,44 @@ async def test_public_read_given_authenticated_api_writes_will_expose_only_publi
     assert private["id"] not in {item["id"] for item in items}
     assert public_detail["title"] == "API 公開文"
     assert private_response.status_code == 404
+
+
+async def test_public_list_given_unclosed_image_markers_will_return_within_budget(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    note_factory: NoteFactory,
+) -> None:
+    author = await api_user_factory.create(nickname=_AUTHOR_NICKNAME)
+    note_id = await note_factory.create(
+        user_id=author.user_id,
+        title="線性摘要測試",
+        content="![" * 16_384,
+        tags=[],
+        visibility=NoteVisibility.PUBLIC,
+    )
+    _assert_client_is_anonymous(async_client)
+
+    started = perf_counter()
+    data = _success_data(await async_client.get(_BASE + "/"))
+    elapsed = perf_counter() - started
+
+    assert elapsed < 2.0
+    assert data["items"][0]["id"] == note_id
+    assert len(data["items"][0]["content_preview"]) == 80
+
+
+async def test_public_list_given_oversized_keyword_will_return_422(async_client: AsyncClient) -> None:
+    response = await async_client.get(_BASE + "/", params={"keyword": "x" * 201})
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+
+
+async def test_public_note_openapi_will_document_shared_rate_limit(async_client: AsyncClient) -> None:
+    schema = (await async_client.get("/openapi.json")).json()
+
+    assert "429" in schema["paths"][_BASE + "/"]["get"]["responses"]
+    assert "429" in schema["paths"][_BASE + "/{note_id}"]["get"]["responses"]
 
 
 async def _create_note_via_api(

@@ -34,7 +34,7 @@ async def list_transactions(
     response_model=ResponseSchema[TransactionRead],
     summary=finance_doc.TX_CREATE_SUMMARY,
     description=finance_doc.TX_CREATE_DESC,
-    responses=finance_doc.TX_RESPONSES,
+    responses=finance_doc.TX_WRITE_RESPONSES,
 )
 async def create_transaction(
     data: TransactionCreate,
@@ -66,7 +66,7 @@ async def get_transaction(
     response_model=ResponseSchema[TransactionRead],
     summary=finance_doc.TX_UPDATE_SUMMARY,
     description=finance_doc.TX_UPDATE_DESC,
-    responses=finance_doc.TX_ITEM_RESPONSES,
+    responses=finance_doc.TX_WRITE_RESPONSES,
 )
 async def update_transaction(
     tx_id: int,
@@ -83,7 +83,7 @@ async def update_transaction(
     response_model=ResponseSchema[bool],
     summary=finance_doc.TX_DELETE_SUMMARY,
     description=finance_doc.TX_DELETE_DESC,
-    responses=finance_doc.TX_ITEM_RESPONSES,
+    responses=finance_doc.TX_WRITE_RESPONSES,
 )
 async def delete_transaction(
     tx_id: int,

@@ -6,8 +6,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from redis.exceptions import RedisError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
-from app.core.exceptions import AuthenticationError, LogoutRevocationError, NotFoundError, TokenExpiredError
+from app.core.exceptions import (
+    AuthenticationError,
+    LogoutRevocationError,
+    NotFoundError,
+    RedisUnavailableError,
+    TokenExpiredError,
+)
 from app.features.auth.schemas.auth_schema import LoginRequest
 from app.features.auth.services import AuthService, TokenService
 from app.features.auth.services.permission_epoch_service import PermissionEpochService
@@ -255,6 +262,48 @@ async def test_get_current_user_given_valid_token_will_return_token_user(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_get_current_user_given_redis_timeout_will_fail_closed_with_503(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    user_repo = AsyncMock(spec=UserRepository)
+    token_service = TokenService()
+    epoch_service = _mock_epoch_service()
+    raw = token_service.create_access_token(subject=_USER_UUID, role="user", modules=[], uid=1, perm_epoch=0)
+    mock_redis.exists = AsyncMock(side_effect=RedisTimeoutError("stalled"))
+    service = _auth_service(mock_db, user_repo, token_service, mock_redis, epoch_service)
+
+    with pytest.raises(RedisUnavailableError) as caught:
+        await service.get_current_user(raw)
+
+    assert caught.value.status_code == 503
+    assert isinstance(caught.value.__cause__, RedisTimeoutError)
+    epoch_service.get_current_for_validation.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_current_user_given_epoch_cache_timeout_will_fail_closed_with_503(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    user_repo = AsyncMock(spec=UserRepository)
+    token_service = TokenService()
+    epoch_service = _mock_epoch_service()
+    epoch_service.get_current_for_validation = AsyncMock(side_effect=RedisTimeoutError("stalled"))
+    raw = token_service.create_access_token(subject=_USER_UUID, role="user", modules=[], uid=1, perm_epoch=0)
+    mock_redis.exists = AsyncMock(return_value=0)
+    service = _auth_service(mock_db, user_repo, token_service, mock_redis, epoch_service)
+
+    with pytest.raises(RedisUnavailableError) as caught:
+        await service.get_current_user(raw)
+
+    assert caught.value.status_code == 503
+    assert isinstance(caught.value.__cause__, RedisTimeoutError)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_refresh_token_given_invalid_refresh_token_will_raise_authentication_error(
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
@@ -335,6 +384,26 @@ async def test_refresh_token_given_valid_user_will_return_new_tokens(
     call_kwargs = mock_redis.set.await_args.kwargs
     assert call_kwargs["nx"] is True
     assert mock_redis.set.await_args.args[0] == f"{_BLACKLIST_PREFIX}{refresh_jti}"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_refresh_token_given_redis_timeout_will_fail_closed_with_503(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    user_repo = AsyncMock(spec=UserRepository)
+    token_service = TokenService()
+    refresh = token_service.create_refresh_token(subject=_USER_UUID, uid=1)
+    mock_redis.set = AsyncMock(side_effect=RedisTimeoutError("stalled"))
+    service = _auth_service(mock_db, user_repo, token_service, mock_redis)
+
+    with pytest.raises(RedisUnavailableError) as caught:
+        await service.refresh_token(refresh)
+
+    assert caught.value.status_code == 503
+    assert isinstance(caught.value.__cause__, RedisTimeoutError)
+    user_repo.get_by_uuid.assert_not_awaited()
 
 
 # =====================================================================

@@ -36,6 +36,7 @@ def _note_row(
         user_id=user_id,
         title=title,
         content=content,
+        content_excerpt=content,
         tags=tags if tags is not None else [],
         visibility=visibility,
         created_at=_dt(),

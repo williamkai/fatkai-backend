@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import JSON, Boolean, Index, Integer, String
+from sqlalchemy import JSON, Boolean, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base, TimestampMixin
@@ -10,6 +10,12 @@ class UserRole(Base, TimestampMixin):
     __tablename__ = "user_roles"
     __table_args__ = (
         Index("ix_user_roles_is_default", "is_default"),
+        Index(
+            "uq_user_roles_one_default",
+            "is_default",
+            unique=True,
+            postgresql_where=text("is_default IS TRUE"),
+        ),
         {"comment": "角色定義表 (RBAC核心)"},
     )
 

@@ -21,6 +21,18 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_by_id_for_update(self, record_id: int) -> FoodItem | None:
+        """鎖定FoodItem並強制重讀最新scalar state。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.id == record_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+            .options(*self._scalar_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_read_by_id(self, record_id: int) -> FoodItem | None:
         """FoodRead 查詢預載代表圖片。"""
         stmt = select(self.model).where(self.model.id == record_id).options(*self._read_opts())
@@ -45,7 +57,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         elif scope == SearchScope.SMART:
             stmt = self._filter_smart_scope(stmt, user_id)
         else:
-            stmt = self._filter_all_scope(stmt, user_id)
+            stmt = self._filter_all_scope(stmt)
 
         if keyword:
             pattern = f"%{keyword}%"
@@ -96,16 +108,25 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         )
         return await self._paginate(stmt, page=page, per_page=per_page)
 
-    async def is_food_exists(self, name: str, brand: str | None, user_id: int) -> bool:
+    async def is_food_exists(
+        self,
+        name: str,
+        brand: str | None,
+        user_id: int,
+        *,
+        exclude_id: int | None = None,
+    ) -> bool:
         """檢查名稱與品牌是否重複"""
-        stmt = select(self.model.id).where(
+        conditions = [
             self.model.name == name,
             self.model.creator_id == user_id,
             self.model.parent_id.is_(None),
-        )
+            self.model.brand == brand if brand else self.model.brand.is_(None),
+        ]
+        if exclude_id is not None:
+            conditions.append(self.model.id != exclude_id)
 
-        stmt = stmt.where(self.model.brand == brand) if brand else stmt.where(self.model.brand.is_(None))
-
+        stmt = select(self.model.id).where(*conditions)
         result = await self.db.execute(stmt)
         return result.scalars().first() is not None
 
@@ -180,25 +201,15 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         return stmt.where(or_(my_private, valid_public))
 
     def _filter_mine_scope(self, stmt: Select, user_id: int) -> Select:
-        """
-        Mine Scope (只看我的):
-        嚴格限制 creator_id 為我。
-        並且：如果我自己 Fork 了自己的公開食物，只顯示 Fork 後的私人版，隱藏原本的公開版。
-        """
-        forked_subquery = self._get_forked_parent_ids(user_id)
-        base_condition = self.model.creator_id == user_id
-        smart_filter = or_(
-            self.model.is_public.is_(False), and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
+        """Mine Scope: 只顯示該User的Private FoodItem。"""
+        return stmt.where(
+            self.model.creator_id == user_id,
+            self.model.is_public.is_(False),
         )
 
-        return stmt.where(and_(base_condition, smart_filter))
-
-    def _filter_all_scope(self, stmt: Select, user_id: int) -> Select:
-        """
-        All Scope (全部):
-        顯示所有公開 + 所有我的。不過濾重複 (Fork 關係)。
-        """
-        return stmt.where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))
+    def _filter_all_scope(self, stmt: Select) -> Select:
+        """All Scope: 只顯示所有Public FoodItem。"""
+        return stmt.where(self.model.is_public.is_(True))
 
     @staticmethod
     def _scalar_opts() -> tuple:

@@ -11,7 +11,7 @@ from tests.utility.factory import ApiUserFactory
 
 _BASE = "/v1/exercises"
 _EXERCISE_NAME = "交易式槓鈴臥推"
-_LIST_PARAMS = {"scope": "mine", "keyword": _EXERCISE_NAME, "sort_by": "name", "order": "asc"}
+_LIST_PARAMS = {"scope": "all", "keyword": _EXERCISE_NAME, "sort_by": "name", "order": "asc"}
 
 pytestmark = [
     pytest.mark.transactional,
@@ -59,6 +59,129 @@ async def test_exercise_lifecycle_given_user_with_exercise_library_module_will_c
     await _delete_exercise(async_client, headers, exercise_id)
     await _assert_exercise_is_missing(async_client, headers, exercise_id)
     await _assert_exercise_list_is_empty(async_client, headers)
+
+
+async def test_update_exercise_given_null_fields_will_reject_name_and_clear_nullable(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    exercise = await _create_exercise(async_client, headers, creator_id=credentials.user_id)
+
+    rejected = await async_client.patch(f"{_BASE}/{exercise['id']}", headers=headers, json={"name": None})
+    assert rejected.status_code == 422
+    assert rejected.json()["code"] == "VALIDATION_ERROR"
+
+    cleared = _success_data(
+        await async_client.patch(
+            f"{_BASE}/{exercise['id']}",
+            headers=headers,
+            json={"part": None, "exercise_type": None, "description": None},
+        )
+    )
+    assert cleared["name"] == _EXERCISE_NAME
+    assert (cleared["part"], cleared["exercise_type"], cleared["description"]) == (None, None, None)
+
+
+async def test_update_exercise_given_duplicate_root_key_will_return_conflict(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    first = await _create_collision_exercise(async_client, headers, name="Exercise PATCH碰撞甲")
+    second = await _create_collision_exercise(async_client, headers, name="Exercise PATCH碰撞乙")
+
+    response = await async_client.patch(
+        f"{_BASE}/{second['id']}",
+        headers=headers,
+        json={"name": first["name"]},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "RES_CONFLICT"
+    rows = [
+        _success_data(await async_client.get(f"{_BASE}/{exercise_id}", headers=headers))
+        for exercise_id in (first["id"], second["id"])
+    ]
+    assert [row["name"] for row in rows] == ["Exercise PATCH碰撞甲", "Exercise PATCH碰撞乙"]
+
+
+async def test_exercise_search_scope_given_public_and_private_fork_will_match_canonical_sets(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    owner = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG}))
+    other = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    owner_headers = auth_headers(await async_login(async_client, owner))
+    other_headers = auth_headers(await async_login(async_client, other))
+    own_public_id = await _create_scope_exercise(async_client, owner_headers, "Scope契約動作自建")
+    source_id = await _create_scope_exercise(async_client, other_headers, "Scope契約動作來源")
+    workout = _success_data(
+        await async_client.post(
+            "/v1/workout-logs/",
+            headers=owner_headers,
+            json={
+                "title": "Scope契約訓練",
+                "start_time": "2026-07-19T12:00:00+08:00",
+                "sets": [{"exercise_id": source_id, "reps": 10}],
+            },
+        )
+    )
+    fork_id = workout["sets"][0]["exercise_id"]
+
+    all_ids = await _search_exercise_scope(async_client, owner_headers, "all")
+    mine_ids = await _search_exercise_scope(async_client, owner_headers, "mine")
+    smart_ids = await _search_exercise_scope(async_client, owner_headers, "smart")
+    omitted_ids = await _search_exercise_scope(async_client, owner_headers, None)
+
+    assert all_ids == omitted_ids == {own_public_id, source_id}
+    assert mine_ids == {fork_id}
+    assert smart_ids == {own_public_id, fork_id}
+
+
+async def test_catalog_search_openapi_will_document_runtime_scope_and_exercise_sort(async_client: AsyncClient) -> None:
+    paths = (await async_client.get("/openapi.json")).json()["paths"]
+    food_description = paths["/v1/food-items/"]["get"]["description"]
+    exercise_description = paths["/v1/exercises/"]["get"]["description"]
+
+    assert "`all` (預設)" in food_description and "`mine`" in food_description
+    assert "`all` (預設)" in exercise_description and "`mine`" in exercise_description
+    assert "`exercise_type`" in exercise_description
+    assert "`type` (動作類型)" not in exercise_description
+    assert "409" in paths["/v1/exercises/{exercise_id}"]["patch"]["responses"]
+
+
+async def _create_collision_exercise(client: AsyncClient, headers: dict[str, str], name: str) -> dict[str, Any]:
+    return _success_data(
+        await client.post(
+            _BASE + "/",
+            headers=headers,
+            json={"name": name, "part": "碰撞部位", "exercise_type": "碰撞類型"},
+        )
+    )
+
+
+async def _create_scope_exercise(client: AsyncClient, headers: dict[str, str], name: str) -> int:
+    data = _success_data(
+        await client.post(
+            _BASE + "/",
+            headers=headers,
+            json={"name": name, "part": "Scope部位", "exercise_type": "Scope類型"},
+        )
+    )
+    exercise_id = data["id"]
+    assert isinstance(exercise_id, int)
+    return exercise_id
+
+
+async def _search_exercise_scope(client: AsyncClient, headers: dict[str, str], scope: str | None) -> set[int]:
+    params = {"keyword": "Scope契約動作", "sort_by": "exercise_type", "order": "asc"}
+    if scope is not None:
+        params["scope"] = scope
+    data = _success_data(await client.get(_BASE + "/", headers=headers, params=params))
+    return {item["id"] for item in data["items"]}
 
 
 async def _assert_exercise_list_is_empty(client: AsyncClient, headers: dict[str, str]) -> None:
