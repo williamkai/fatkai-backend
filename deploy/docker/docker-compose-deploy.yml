@@ -109,7 +109,7 @@ services:
       - ../../backup:/backup
       - ../../uploads:/uploads:ro
       - /home/william/secrets:/secrets:ro
-      - /home/william/secrets/rclone.conf:/root/.config/rclone/rclone.conf
+      - /home/william/secrets/rclone:/root/.config/rclone
     depends_on:
       db:
         condition: service_healthy
