@@ -1,22 +1,71 @@
 """筆記內容摘要／封面圖解析（私人列表與公開 use case 共用）。"""
 
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from typing import Literal
 
 from app.features.note.constants import (
     NOTE_CONTENT_PREVIEW_MAX_CHARS,
     NOTE_COVER_IMAGE_URL_MAX_CHARS,
+    NOTE_LIST_CONTENT_SCAN_MAX_CHARS,
 )
 
 _MARKDOWN_SYNTAX = frozenset("#*`>_-")
 _ScannerState = Literal["normal", "label", "expect_url", "url"]
 _CandidateKind = Literal["image", "link"]
+_HIDDEN_HTML_TAGS = frozenset({"script", "style", "template"})
+_BLOCK_HTML_TAGS = frozenset({"br", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "p", "tr"})
 
 
 @dataclass(frozen=True, slots=True)
 class NoteContentSummary:
     content_preview: str
     cover_image_url: str | None
+
+
+class _VisibleHtmlParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._chars: list[str] = []
+        self._hidden_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        del attrs
+        if tag in _HIDDEN_HTML_TAGS:
+            self._hidden_depth += 1
+        elif tag in _BLOCK_HTML_TAGS:
+            self._add_separator()
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        del attrs
+        if tag in _BLOCK_HTML_TAGS:
+            self._add_separator()
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _HIDDEN_HTML_TAGS:
+            self._hidden_depth = max(0, self._hidden_depth - 1)
+        elif tag in _BLOCK_HTML_TAGS:
+            self._add_separator()
+
+    def handle_data(self, data: str) -> None:
+        if self._hidden_depth == 0:
+            self._add_text(data)
+
+    def render(self) -> str:
+        return "".join(self._chars).strip()
+
+    def _add_text(self, value: str) -> None:
+        for char in value:
+            normalized = " " if char.isspace() else char
+            if normalized == " " and (not self._chars or self._chars[-1] == " "):
+                continue
+            if len(self._chars) >= NOTE_LIST_CONTENT_SCAN_MAX_CHARS:
+                return
+            self._chars.append(normalized)
+
+    def _add_separator(self) -> None:
+        if self._chars and self._chars[-1] != " ":
+            self._chars.append(" ")
 
 
 class _PreviewBuffer:
@@ -139,10 +188,13 @@ class _ContentSummaryScanner:
 
 
 def build_note_content_summary(content: str) -> NoteContentSummary:
-    """單次線性掃描產生列表摘要與第一張Markdown圖片URL。"""
+    """有界解析HTML可見文字，再產生Markdown摘要與第一張圖片URL。"""
     if not content:
         return NoteContentSummary(content_preview="", cover_image_url=None)
-    return _ContentSummaryScanner().scan(content)
+    parser = _VisibleHtmlParser()
+    parser.feed(content[:NOTE_LIST_CONTENT_SCAN_MAX_CHARS])
+    parser.close()
+    return _ContentSummaryScanner().scan(parser.render())
 
 
 def build_content_preview(content: str) -> str:

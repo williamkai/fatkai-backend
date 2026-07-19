@@ -185,31 +185,6 @@ class ExerciseRepository(BaseRepository[Exercise]):
         result = await self.db.execute(stmt)
         return result.scalars().first() is not None
 
-    async def get_forked_item_include_deleted(self, user_id: int, original_exercise_id: int) -> Exercise | None:
-        """
-        [特殊查詢] 找尋是否已分支過（包含已軟刪除的紀錄）
-        用途：避免重複分支，若發現已刪除的舊分支，應將其復活。
-        """
-        stmt = (
-            select(self.model)
-            .where(
-                self.model.creator_id == user_id,
-                self.model.parent_id == original_exercise_id,
-            )
-            .options(*exercise_scalar_opts())
-        )
-        result = await self.db.execute(stmt)
-        return result.scalars().first()
-
-    async def get_by_id_include_deleted(self, record_id: int) -> Exercise | None:
-        """
-        [救援用] 取得動作資料 (無視軟刪除狀態)
-        用途：當使用者嘗試使用一個「已刪除」的私人動作時，我們需要先撈出來才能復活它。
-        """
-        stmt = select(self.model).where(self.model.id == record_id).options(*exercise_scalar_opts())
-        result = await self.db.execute(stmt)
-        return result.scalars().first()
-
     async def list_referenced_file_ids(self, file_ids: list[int]) -> set[int]:
         """回傳被動作主圖引用的 image_file_id 子集（批次 reference projection）。"""
         if not file_ids:

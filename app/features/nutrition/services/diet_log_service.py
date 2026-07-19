@@ -1,5 +1,6 @@
 from calendar import monthrange
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 
@@ -281,28 +282,22 @@ class DietLogService:
     def _build_range_meta(self, start: date, end: date, logged_day_count: int) -> DietLogAnalyticsRangeMeta:
         """根據查詢區間與實際記錄天數，組出覆蓋率 meta。"""
         calendar_day_count = (end - start).days + 1
-        log_coverage_ratio = round(logged_day_count / calendar_day_count, 2) if calendar_day_count > 0 else None
         return DietLogAnalyticsRangeMeta(
             start_date=start,
             end_date=end,
             calendar_day_count=calendar_day_count,
             logged_day_count=logged_day_count,
-            log_coverage_ratio=log_coverage_ratio,
+            log_coverage_ratio=self._coverage_ratio(logged_day_count, calendar_day_count),
         )
 
     def _build_stats(self, daily: list[DietLogAnalyticsDailyRow]) -> DietLogAnalyticsStats:
         """計算區間內各營養素每記錄日平均。"""
-        n = len(daily)
-
-        def avg(field: str) -> float:
-            return round(sum(getattr(d, field) for d in daily) / n, 2)
-
         return DietLogAnalyticsStats(
-            avg_calories_per_logged_day=avg("total_calories"),
-            avg_protein_per_logged_day=avg("total_protein"),
-            avg_fat_per_logged_day=avg("total_fat"),
-            avg_carbohydrates_per_logged_day=avg("total_carbohydrates"),
-            avg_sodium_per_logged_day=avg("total_sodium"),
+            avg_calories_per_logged_day=self._average(daily, lambda row: row.total_calories),
+            avg_protein_per_logged_day=self._average(daily, lambda row: row.total_protein),
+            avg_fat_per_logged_day=self._average(daily, lambda row: row.total_fat),
+            avg_carbohydrates_per_logged_day=self._average(daily, lambda row: row.total_carbohydrates),
+            avg_sodium_per_logged_day=self._average(daily, lambda row: row.total_sodium),
         )
 
     def _build_by_month(
@@ -319,25 +314,35 @@ class DietLogService:
             cal_days = self._calendar_days_in_month_overlap(start, end, year, month)
             ld = len(month_days)
 
-            def month_avg(
-                field: str,
-                _days: list[DietLogAnalyticsDailyRow] = month_days,
-                _n: int = ld,
-            ) -> float | None:
-                return round(sum(getattr(x, field) for x in _days) / _n, 2) if _n else None
-
             buckets.append(
                 DietLogAnalyticsMonthBucket(
                     year=year,
                     month=month,
                     calendar_day_count=cal_days,
                     logged_day_count=ld,
-                    log_coverage_ratio=round(ld / cal_days, 2) if cal_days > 0 else None,
-                    avg_calories_per_logged_day=month_avg("total_calories"),
-                    avg_protein_per_logged_day=month_avg("total_protein"),
-                    avg_fat_per_logged_day=month_avg("total_fat"),
-                    avg_carbohydrates_per_logged_day=month_avg("total_carbohydrates"),
-                    avg_sodium_per_logged_day=month_avg("total_sodium"),
+                    log_coverage_ratio=self._coverage_ratio(ld, cal_days),
+                    avg_calories_per_logged_day=self._average(month_days, lambda row: row.total_calories),
+                    avg_protein_per_logged_day=self._average(month_days, lambda row: row.total_protein),
+                    avg_fat_per_logged_day=self._average(month_days, lambda row: row.total_fat),
+                    avg_carbohydrates_per_logged_day=self._average(month_days, lambda row: row.total_carbohydrates),
+                    avg_sodium_per_logged_day=self._average(month_days, lambda row: row.total_sodium),
                 )
             )
         return buckets
+
+    @staticmethod
+    def _average(
+        daily: list[DietLogAnalyticsDailyRow],
+        selector: Callable[[DietLogAnalyticsDailyRow], Decimal],
+    ) -> Decimal | None:
+        if not daily:
+            return None
+        total = sum((to_decimal(selector(row)) for row in daily), Decimal("0"))
+        return decimal_round(total / Decimal(len(daily)), 2)
+
+    @staticmethod
+    def _coverage_ratio(logged_days: int, calendar_days: int) -> float | None:
+        if calendar_days <= 0:
+            return None
+        ratio = decimal_round(Decimal(logged_days) / Decimal(calendar_days), 2)
+        return float(ratio)

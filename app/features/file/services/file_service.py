@@ -92,11 +92,11 @@ class FileService:
             raise
         return previous_url
 
-    async def get_owned_files_by_urls(self, user_id: int, urls: list[str]) -> list[FileResource]:
-        """取得指定使用者上傳且 URL 符合的檔案。"""
+    async def get_owned_files_by_urls_for_update(self, user_id: int, urls: list[str]) -> list[FileResource]:
+        """依ID升冪鎖定指定使用者上傳且URL符合的檔案。"""
         if not urls:
             return []
-        return await self.file_resource_repo.get_by_user_and_urls(user_id=user_id, urls=urls)
+        return await self.file_resource_repo.get_by_user_and_urls_for_update(user_id=user_id, urls=urls)
 
     async def delete_file_records(self, records: list[FileResource]) -> int:
         """刪除已確認可清的檔案記錄（DB + 磁碟）。呼叫端須已完成綁定檢查；回傳刪除筆數。"""

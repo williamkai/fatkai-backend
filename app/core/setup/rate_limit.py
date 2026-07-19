@@ -61,12 +61,15 @@ async def check_rate_limit(
         # 設定 key 過期時間，避免殘留
         pipe.expire(key, seconds + 1)
         results = await pipe.execute()
-    except Exception as e:
+    except Exception as error:
         # Fail-closed：Redis 異常時拒絕請求
-        logger.error(f"[RATE_LIMIT] Redis error for key={key}: {e}")
-        raise RateLimitError() from e
+        logger.bind(
+            scope=scope_name,
+            exception_type=type(error).__name__,
+        ).error("[RATE_LIMIT] Redis operation failed")
+        raise RateLimitError() from error
 
     count: int = results[2]
     if count > times:
-        logger.warning(f"[RATE_LIMIT] Exceeded: ip={ip} scope={scope_name} count={count}/{times}")
+        logger.bind(scope=scope_name, count=count, limit=times).warning("[RATE_LIMIT] Request budget exceeded")
         raise RateLimitError()

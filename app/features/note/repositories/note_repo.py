@@ -71,7 +71,10 @@ class NoteRepository(BaseRepository[Note]):
         if tag:
             stmt = stmt.where(self.model.tags.op("@>")(cast([tag], JSONB)))
 
-        stmt = stmt.options(*self._list_opts()).order_by(desc(self.model.updated_at))
+        stmt = stmt.options(*self._list_opts()).order_by(
+            desc(self.model.updated_at),
+            desc(self.model.id),
+        )
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def list_public_notes(
@@ -101,7 +104,7 @@ class NoteRepository(BaseRepository[Note]):
                 )
             )
 
-        stmt = stmt.order_by(desc(self.model.updated_at))
+        stmt = stmt.order_by(desc(self.model.updated_at), desc(self.model.id))
         raw = await self.get_with_pagination_query(stmt, page=page, per_page=per_page, as_mapping=True)
         return PaginationResult[PublicNoteListProjection](
             items=[self._to_public_list_projection(row) for row in raw["items"]],

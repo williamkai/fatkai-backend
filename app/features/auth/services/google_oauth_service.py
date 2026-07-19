@@ -8,10 +8,11 @@ import secrets
 
 import httpx
 from authlib.integrations.httpx_client import AsyncOAuth2Client
+from loguru import logger
 from redis.asyncio import Redis
 
 from app.core.config import settings
-from app.core.exceptions import AuthenticationError, ExternalServiceError
+from app.core.exceptions import AuthenticationError, GoogleOAuthUnavailableError
 from app.shared.types import OAuthUserInfo
 
 # ── Google 端點 ───────────────────────────────────────────────────────────────
@@ -92,8 +93,9 @@ class GoogleOAuthService:
                 code=code,
                 code_verifier=code_verifier,
             )
-        except Exception as e:
-            raise ExternalServiceError(message=f"Google token exchange 失敗: {e}") from e
+        except Exception as error:
+            self._log_upstream_failure("token_exchange", error)
+            raise GoogleOAuthUnavailableError() from error
         finally:
             await oauth_client.aclose()  # type: ignore[attr-defined]
 
@@ -107,11 +109,15 @@ class GoogleOAuthService:
                     headers={"Authorization": f"Bearer {access_token}"},
                     timeout=10,
                 )
-        except Exception as e:
-            raise ExternalServiceError(message=f"Google userinfo 請求失敗: {e}") from e
+        except Exception as error:
+            self._log_upstream_failure("userinfo", error)
+            raise GoogleOAuthUnavailableError() from error
 
         if resp.status_code != 200:
-            raise ExternalServiceError(message=f"無法取得 Google 使用者資訊: {resp.text}")
+            logger.bind(provider="google", operation="userinfo", upstream_status=resp.status_code).warning(
+                "Google OAuth upstream request failed"
+            )
+            raise GoogleOAuthUnavailableError()
 
         data = resp.json()
 
@@ -128,6 +134,14 @@ class GoogleOAuthService:
         )
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _log_upstream_failure(operation: str, error: Exception) -> None:
+        logger.bind(
+            provider="google",
+            operation=operation,
+            exception_type=type(error).__name__,
+        ).warning("Google OAuth upstream request failed")
+
     async def _pop_code_verifier(self, state: str) -> str:
         """
         從 Redis 取出 code_verifier 並刪除（用過即廢，防重放）。

@@ -15,6 +15,7 @@ from app.core.exceptions.types import AccessDeniedError, BusinessError, Database
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
 from app.features.nutrition.schemas.diet_log_schema import (
     DailySummary,
+    DietLogAnalyticsDailyRow,
     DietLogCreate,
     DietLogSearchParams,
     DietLogSummaryParams,
@@ -97,6 +98,17 @@ def _daily_summary_row(**kwargs: object) -> SimpleNamespace:
     return SimpleNamespace(**base)
 
 
+def _analytics_daily(target_date: date, value: Decimal) -> DietLogAnalyticsDailyRow:
+    return DietLogAnalyticsDailyRow(
+        target_date=target_date,
+        total_calories=value,
+        total_protein=value,
+        total_fat=value,
+        total_carbohydrates=value,
+        total_sodium=value,
+    )
+
+
 def _stub_begin_nested(mock_db: AsyncMock) -> None:
     """模擬 SAVEPOINT，供 _fork_food 的 begin_nested 路徑使用。"""
     nested = AsyncMock()
@@ -155,6 +167,45 @@ def test_calculate_nutrients_given_product_beyond_capacity_will_raise_business_e
 
     with pytest.raises(BusinessError, match="超出可儲存範圍"):
         svc._calculate_nutrients(Decimal("2"), food)
+
+
+@pytest.mark.unit
+def test_build_stats_given_positive_tie_will_round_all_fields_half_up(mock_db: AsyncMock) -> None:
+    svc = _svc(mock_db)
+
+    stats = svc._build_stats([_analytics_daily(date(2026, 4, 1), Decimal("0.025"))])
+
+    assert stats.avg_calories_per_logged_day == Decimal("0.03")
+    assert stats.avg_protein_per_logged_day == Decimal("0.03")
+    assert stats.avg_fat_per_logged_day == Decimal("0.03")
+    assert stats.avg_carbohydrates_per_logged_day == Decimal("0.03")
+    assert stats.avg_sodium_per_logged_day == Decimal("0.03")
+
+
+@pytest.mark.unit
+def test_build_stats_given_negative_tie_will_round_away_from_zero(mock_db: AsyncMock) -> None:
+    svc = _svc(mock_db)
+
+    stats = svc._build_stats([_analytics_daily(date(2026, 4, 1), Decimal("-0.025"))])
+
+    assert stats.avg_calories_per_logged_day == Decimal("-0.03")
+
+
+@pytest.mark.unit
+def test_build_month_given_third_average_will_use_decimal_half_up(mock_db: AsyncMock) -> None:
+    svc = _svc(mock_db)
+    daily = [
+        _analytics_daily(date(2026, 4, 1), Decimal("0")),
+        _analytics_daily(date(2026, 4, 2), Decimal("0")),
+        _analytics_daily(date(2026, 4, 3), Decimal("1")),
+    ]
+
+    buckets = svc._build_by_month(date(2026, 4, 1), date(2026, 4, 3), daily)
+
+    assert buckets[0].avg_calories_per_logged_day == Decimal("0.33")
+    assert buckets[0].avg_sodium_per_logged_day == Decimal("0.33")
+    assert buckets[0].log_coverage_ratio == 1.0
+    assert isinstance(buckets[0].model_dump(mode="json")["avg_calories_per_logged_day"], float)
 
 
 @pytest.mark.unit

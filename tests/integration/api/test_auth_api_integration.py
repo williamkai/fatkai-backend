@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
-from typing import cast
+from typing import Never, cast
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -11,7 +11,9 @@ from fastapi import FastAPI
 from httpx import AsyncClient, Response
 
 from app.api.dependencies import ResendEmailSender
+from app.api.dependencies.providers.use_cases import get_social_login_use_case
 from app.core.config import settings
+from app.core.exceptions import GoogleOAuthUnavailableError
 
 _BASE = settings.API_V1_STR
 _PASSWORD = "Password123"
@@ -38,6 +40,15 @@ class CapturedEmailSender(ResendEmailSender):
 
     async def send_verification_email(self, to_email: str, verify_link: str) -> None:
         self.captured.append(CapturedEmail(to_email=to_email, verify_link=verify_link))
+
+
+class _FailingSocialLoginUseCase:
+    async def execute(self, provider: str, code: str, state: str) -> Never:
+        raise GoogleOAuthUnavailableError() from RuntimeError("UPSTREAM_DETAIL_CANARY")
+
+
+def _provide_failing_social_login() -> _FailingSocialLoginUseCase:
+    return _FailingSocialLoginUseCase()
 
 
 @pytest_asyncio.fixture(loop_scope="session")
@@ -111,6 +122,33 @@ async def test_refresh_given_json_token_without_cookie_will_reject_it(auth_clien
 
     assert response.status_code == 401
     assert response.json()["message"] == "缺少 refresh_token Cookie"
+
+
+async def test_google_callback_given_upstream_failure_will_return_stable_redacted_503(
+    auth_client: AsyncClient,
+    transactional_app: FastAPI,
+) -> None:
+    previous_override = transactional_app.dependency_overrides.get(get_social_login_use_case)
+    transactional_app.dependency_overrides[get_social_login_use_case] = _provide_failing_social_login
+    try:
+        response = await auth_client.post(
+            f"{_BASE}/auth/google/callback",
+            json={"code": "test-code", "state": "test-state"},
+        )
+    finally:
+        if previous_override is None:
+            transactional_app.dependency_overrides.pop(get_social_login_use_case, None)
+        else:
+            transactional_app.dependency_overrides[get_social_login_use_case] = previous_override
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "AUTH_GOOGLE_UNAVAILABLE"
+    assert response.json()["message"] == "Google 登入服務暫時無法使用，請稍後再試"
+    assert "UPSTREAM_DETAIL_CANARY" not in response.text
+    schema = (await auth_client.get("/openapi.json")).json()
+    callback_responses = schema["paths"][f"{_BASE}/auth/google/callback"]["post"]["responses"]
+    assert "503" in callback_responses
+    assert "500" not in callback_responses
 
 
 @pytest.mark.parametrize(

@@ -16,12 +16,14 @@ def _row(
     exercise_id: int = 1,
     exercise_name: str = "深蹲",
     exercise_part: str | None = "腿",
+    exercise_type: str | None = "槓鈴",
 ) -> WorkoutFilterMetadataRow:
     return WorkoutFilterMetadataRow(
         title=title,
         exercise_id=exercise_id,
         exercise_name=exercise_name,
         exercise_part=exercise_part,
+        exercise_type=exercise_type,
     )
 
 
@@ -117,3 +119,13 @@ async def test_execute_given_multiple_exercises_will_sort_by_id() -> None:
     ]
     result = await _svc(rows).execute(user_id=1, start_date=_DATE, end_date=_DATE)
     assert [ex.id for ex in result.exercises] == [1, 2, 3]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_exercise_type_will_return_value_in_metadata() -> None:
+    rows = [_row(exercise_type="啞鈴"), _row(exercise_id=2, exercise_name="徒手蹲", exercise_type=None)]
+
+    result = await _svc(rows).execute(user_id=1, start_date=_DATE, end_date=_DATE)
+
+    assert [(item.id, item.exercise_type) for item in result.exercises] == [(1, "啞鈴"), (2, None)]

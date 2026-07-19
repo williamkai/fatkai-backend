@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -7,9 +8,9 @@ import pytest
 from httpx import AsyncClient, Response
 
 from app.core.config import settings
-from app.shared.constants import ModuleCode
+from app.shared.constants import ModuleCode, NoteVisibility
 from tests.support.api_client import async_cookie_login, async_login, auth_headers
-from tests.utility.factory import ApiUserFactory
+from tests.utility.factory import ApiUserFactory, NoteFactory
 
 _BASE = "/v1/notes"
 _MINIMAL_PNG = (
@@ -137,6 +138,62 @@ async def test_update_note_given_null_fields_will_reject_required_without_changi
     cleared = _success_data(await async_client.patch(f"{_BASE}/{created['id']}", headers=headers, json={"tags": None}))
     assert cleared["tags"] is None and cleared["images"] == persisted["images"]
     assert any(upload_dir.iterdir())
+
+
+async def test_search_notes_given_equal_updated_at_will_paginate_by_descending_id(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    note_factory: NoteFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    tied_at = datetime(2026, 7, 19, tzinfo=UTC)
+    created_ids = [
+        await note_factory.create(
+            user_id=credentials.user_id,
+            title=f"同時筆記{index}",
+            content="固定內容",
+            tags=[],
+            visibility=NoteVisibility.PRIVATE,
+            updated_at=tied_at,
+        )
+        for index in range(3)
+    ]
+
+    page_ids = []
+    for page in (1, 2, 3):
+        response = await async_client.get(_BASE + "/", headers=headers, params={"page": page, "per_page": 1})
+        page_ids.append(_success_data(response)["items"][0]["id"])
+
+    assert page_ids == sorted(created_ids, reverse=True)
+    assert len(set(page_ids)) == 3
+
+
+async def test_note_write_given_attachment_urls_exceed_limit_will_return_422_without_changes(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    oversized_content = " ".join(f"/v1/files/public/image-{index}.png" for index in range(101))
+
+    rejected_create = await async_client.post(
+        _BASE + "/",
+        headers=headers,
+        json={"title": "附件超限", "content": oversized_content},
+    )
+    assert rejected_create.status_code == 422
+    await _assert_note_list_is_empty(async_client, headers)
+
+    created = await _create_note(async_client, headers)
+    rejected_update = await async_client.patch(
+        f"{_BASE}/{created['id']}",
+        headers=headers,
+        json={"title": "不應寫入", "content": oversized_content},
+    )
+    assert rejected_update.status_code == 422
+    persisted = _success_data(await async_client.get(f"{_BASE}/{created['id']}", headers=headers))
+    assert (persisted["title"], persisted["content"]) == ("測試筆記", "這是一篇測試筆記內容")
 
 
 async def _assert_note_list_is_empty(client: AsyncClient, headers: dict[str, str]) -> None:

@@ -2,8 +2,10 @@ from datetime import datetime
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
+from app.features.note.constants import NOTE_ATTACHMENT_MAX_ITEMS
+from app.features.note.utils.file_urls import ensure_note_attachment_limit
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import NoteVisibility
 from app.shared.types import ClientUuid
@@ -28,13 +30,21 @@ class NoteCreate(AutoSchema):
     """
 
     title: str = Field(..., max_length=200, description="筆記標題", examples=["FastAPI 學習筆記"])
-    content: str = Field(..., description="筆記內容 (支援 Markdown 或 HTML 格式，可包含圖片 URL)")
+    content: str = Field(
+        ...,
+        description=(f"筆記內容 (支援 Markdown 或 HTML 格式；最多引用 {NOTE_ATTACHMENT_MAX_ITEMS} 個唯一本站檔案 URL)"),
+    )
     tags: list[str] = Field(default_factory=list, description="標籤列表", examples=[["python", "fastapi"]])
     visibility: NoteVisibilityValue = Field(
         default=NoteVisibility.PRIVATE.value,
         description="可見性：private（私人，預設）、public（全站公開意圖）",
     )
     client_uuid: ClientUuid = Field(default_factory=uuid4)
+
+    @field_validator("content")
+    @classmethod
+    def validate_attachment_limit(cls, value: str) -> str:
+        return ensure_note_attachment_limit(value)
 
 
 class NoteUpdate(AutoSchema):
@@ -43,12 +53,20 @@ class NoteUpdate(AutoSchema):
     """
 
     title: str | None = Field(None, max_length=200, description="筆記標題")
-    content: str | None = Field(None, description="筆記內容 (若修改內容，系統會自動同步圖片附件關聯)")
+    content: str | None = Field(
+        None,
+        description=(f"筆記內容 (若修改內容，系統會自動同步最多 {NOTE_ATTACHMENT_MAX_ITEMS} 個唯一本站檔案 URL)"),
+    )
     tags: list[str] | None = Field(None, description="標籤列表 (全量覆蓋)")
     visibility: NoteVisibilityValue | None = Field(
         default=None,
         description="可見性：private、public",
     )
+
+    @field_validator("content")
+    @classmethod
+    def validate_attachment_limit(cls, value: str | None) -> str | None:
+        return ensure_note_attachment_limit(value) if value is not None else None
 
     @model_validator(mode="after")
     def reject_required_field_nulls(self) -> NoteUpdate:

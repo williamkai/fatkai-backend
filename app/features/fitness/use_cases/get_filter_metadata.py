@@ -27,6 +27,7 @@ class GetWorkoutFilterMetadataUseCase:
                     id=row.exercise_id,
                     name=row.exercise_name,
                     part=row.exercise_part,
+                    exercise_type=row.exercise_type,
                 )
 
         return WorkoutFilterMetadataResponse(

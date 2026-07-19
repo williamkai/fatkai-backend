@@ -58,6 +58,7 @@ CREATE_DESC = """
 
 ## 限制
 - `sets` 最多 100 組（與 list API `per_page` max 對齊）；空陣列允許。
+- `sets`陣列順序是唯一排序來源；write schema不接受`set_order`，response才回傳後端產生的1..N。
 - POST與所有PATCH共用`workout_write` rate limit（預設總計30次／60秒／IP）。
 """
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
@@ -87,6 +88,7 @@ UPDATE_DESC = """
 
 ## 限制
 - 若提供 `sets`，最多 100 組（與 list API `per_page` max 對齊）。
+- `sets`陣列順序是唯一排序來源；write schema不接受`set_order`。
 - POST與所有PATCH共用`workout_write` rate limit（預設總計30次／60秒／IP）；更換`session_id`不會重置budget。
 """
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
@@ -162,6 +164,10 @@ DASHBOARD_DESC = """
 2. **動作 (Exercise)**：如「槓鈴臥推」、「深蹲」。
 3. **單日聚合 (Daily Record)**：包含該動作當日的「最高重量」、「總容量」、「平均重量」與「有效總組數」。
 4. **組數明細 (Sets)**：當日實際執行的每一組細節與 RPE。
+
+## Filter 限制
+- `session_titles`、`exercise_parts`、`exercise_ids`與`min_weight_thresholds`各自最多100項。
+- 三個陣列會依首次出現順序去重；超過上限的唯一項目在查詢前回422。
 """
 DASHBOARD_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422

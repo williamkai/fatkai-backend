@@ -20,6 +20,7 @@ class WorkoutFilterMetadataRow:
     exercise_id: int
     exercise_name: str
     exercise_part: str | None
+    exercise_type: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +74,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
                 Exercise.id.label("exercise_id"),
                 Exercise.name.label("exercise_name"),
                 Exercise.part.label("exercise_part"),
+                Exercise.exercise_type.label("exercise_type"),
             )
             .join(WorkoutSet, self.model.id == WorkoutSet.session_id)
             .join(Exercise, WorkoutSet.exercise_id == Exercise.id)
@@ -90,6 +92,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
                 exercise_id=row.exercise_id,
                 exercise_name=row.exercise_name,
                 exercise_part=row.exercise_part,
+                exercise_type=row.exercise_type,
             )
             for row in result.fetchall()
         ]
@@ -115,7 +118,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
             pattern = f"%{keyword}%"
             stmt = stmt.where(or_(self.model.title.ilike(pattern), self.model.note.ilike(pattern)))
 
-        stmt = stmt.order_by(desc(self.model.start_time))
+        stmt = stmt.order_by(desc(self.model.start_time), desc(self.model.id))
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def get_dashboard_flat_data(  # noqa: PLR0913

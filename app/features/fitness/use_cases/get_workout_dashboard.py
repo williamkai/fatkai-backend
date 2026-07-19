@@ -13,6 +13,7 @@ from app.features.fitness.schemas.workout_schema import (
 from app.shared.numeric import decimal_round
 
 _GroupedData = defaultdict[str, defaultdict[int, dict]]
+_DASHBOARD_DECIMAL_PLACES = 2
 
 
 class GetWorkoutDashboardUseCase:
@@ -78,9 +79,9 @@ class GetWorkoutDashboardUseCase:
                     daily_records.append(
                         DailyExerciseRecord(
                             record_date=rec_date,
-                            max_weight=decimal_round(max_weight, 1),
-                            total_volume=decimal_round(total_volume, 1),
-                            avg_weight=decimal_round(avg_weight, 1),
+                            max_weight=decimal_round(max_weight, _DASHBOARD_DECIMAL_PLACES),
+                            total_volume=decimal_round(total_volume, _DASHBOARD_DECIMAL_PLACES),
+                            avg_weight=decimal_round(avg_weight, _DASHBOARD_DECIMAL_PLACES),
                             total_sets=len(sets),
                             sets=sets,
                         )

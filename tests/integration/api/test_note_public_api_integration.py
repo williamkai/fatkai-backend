@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from time import perf_counter
 from typing import Any
 
@@ -181,11 +181,59 @@ async def test_public_list_given_oversized_keyword_will_return_422(async_client:
     assert response.json()["code"] == "VALIDATION_ERROR"
 
 
+async def test_public_list_given_equal_updated_at_will_paginate_by_descending_id(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    note_factory: NoteFactory,
+) -> None:
+    author = await api_user_factory.create(nickname=_AUTHOR_NICKNAME)
+    tied_at = datetime(2026, 7, 19, tzinfo=UTC)
+    created_ids = [
+        await note_factory.create(
+            user_id=author.user_id,
+            title=f"公開同時筆記{index}",
+            content="固定公開內容",
+            tags=[],
+            visibility=NoteVisibility.PUBLIC,
+            updated_at=tied_at,
+        )
+        for index in range(3)
+    ]
+    _assert_client_is_anonymous(async_client)
+
+    page_ids = []
+    for page in (1, 2, 3):
+        response = await async_client.get(_BASE + "/", params={"page": page, "per_page": 1})
+        page_ids.append(_success_data(response)["items"][0]["id"])
+
+    assert page_ids == sorted(created_ids, reverse=True)
+    assert len(set(page_ids)) == 3
+
+
 async def test_public_note_openapi_will_document_shared_rate_limit(async_client: AsyncClient) -> None:
     schema = (await async_client.get("/openapi.json")).json()
 
     assert "429" in schema["paths"][_BASE + "/"]["get"]["responses"]
     assert "429" in schema["paths"][_BASE + "/{note_id}"]["get"]["responses"]
+    create_description = schema["paths"][_PRIVATE_BASE + "/"]["post"]["description"]
+    assert "公開列表 API 尚未實作" not in create_description
+    assert "GET /notes/public/" in create_description
+
+
+async def test_public_list_given_slashless_or_slashed_path_will_remain_public(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    anonymous = [await async_client.get(_BASE), await async_client.get(_BASE + "/")]
+    credentials = await api_user_factory.create()
+    headers = auth_headers(await async_login(async_client, credentials))
+    authenticated = [
+        await async_client.get(_BASE, headers=headers),
+        await async_client.get(_BASE + "/", headers=headers),
+    ]
+
+    assert [response.status_code for response in anonymous + authenticated] == [200, 200, 200, 200]
+    assert all(response.json()["code"] == "SUCCESS" for response in anonymous + authenticated)
 
 
 async def _create_note_via_api(

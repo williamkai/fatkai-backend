@@ -10,6 +10,7 @@ from app.use_cases.note.schemas import NotePublicListRead, NotePublicRead, NoteP
 router = APIRouter()
 
 
+@router.get("", response_model=PageResponseSchema[NotePublicListRead], include_in_schema=False)
 @router.get(
     "/",
     response_model=PageResponseSchema[NotePublicListRead],

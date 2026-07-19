@@ -1,5 +1,6 @@
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -70,9 +71,10 @@ def build_note(
     content: str,
     tags: list[str] | None,
     visibility: NoteVisibility,
+    updated_at: datetime | None = None,
 ) -> Note:
     """建立尚未加入 Session 的 Note。"""
-    return Note(
+    note = Note(
         client_uuid=uuid4(),
         user_id=user_id,
         title=title,
@@ -80,6 +82,9 @@ def build_note(
         tags=tags,
         visibility=visibility.value,
     )
+    if updated_at is not None:
+        note.updated_at = updated_at
+    return note
 
 
 class ApiUserFactory:
@@ -172,6 +177,7 @@ class NoteFactory:
         content: str,
         tags: list[str] | None,
         visibility: NoteVisibility,
+        updated_at: datetime | None = None,
     ) -> int:
         async with self._session_factory() as session:
             note = build_note(
@@ -180,6 +186,7 @@ class NoteFactory:
                 content=content,
                 tags=tags,
                 visibility=visibility,
+                updated_at=updated_at,
             )
             session.add(note)
             await session.flush()

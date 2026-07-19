@@ -14,7 +14,6 @@ _START = datetime(2024, 1, 15, 9, 0, 0, tzinfo=UTC)
 
 
 class _WorkoutSet(TypedDict):
-    set_order: int | None
     exercise_id: int
     reps: int
     weight: Decimal
@@ -24,7 +23,6 @@ class _WorkoutSet(TypedDict):
 
 def _workout_set() -> _WorkoutSet:
     return {
-        "set_order": None,
         "exercise_id": 1,
         "reps": 10,
         "weight": Decimal("50.0"),

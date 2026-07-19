@@ -4,6 +4,7 @@ from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.core.exceptions.types import (
     AuthenticationError,
     ExternalServiceError,
+    GoogleOAuthUnavailableError,
     LogoutRevocationError,
     NotFoundError,
     RateLimitError,
@@ -123,11 +124,8 @@ GOOGLE_CALLBACK_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         examples={"state 無效": "OAuth state 無效或已過期，請重新登入", "Email 未驗證": "Google 帳號的 Email 尚未驗證"},
     )
     | doc_from_exc(
-        ExternalServiceError,
+        GoogleOAuthUnavailableError,
         description="Google 外部 API 請求失敗",
-        examples={
-            "token exchange": "Google token exchange 失敗: ...",
-            "userinfo 請求": "Google userinfo 請求失敗: ...",
-        },
+        examples={"Google 服務暫時無法使用": "Google 登入服務暫時無法使用，請稍後再試"},
     ),
 )

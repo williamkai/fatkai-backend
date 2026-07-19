@@ -92,6 +92,10 @@ class ServiceUnavailableError(AppExceptionError):
     status_code, code, message = 503, "SYS_UNAVAILABLE", "服務暫時無法使用，請稍後再試"
 
 
+class GoogleOAuthUnavailableError(ServiceUnavailableError):
+    code, message = "AUTH_GOOGLE_UNAVAILABLE", "Google 登入服務暫時無法使用，請稍後再試"
+
+
 class RedisUnavailableError(ServiceUnavailableError):
     code, message = "SYS_REDIS_UNAVAILABLE", "服務狀態暫時無法確認，請稍後再試"
 

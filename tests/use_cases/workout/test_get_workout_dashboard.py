@@ -125,6 +125,44 @@ async def test_execute_given_multiple_sets_on_same_day_will_aggregate_stats() ->
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("rows", "expected_max", "expected_volume", "expected_average"),
+    (
+        ([_row(weight=Decimal("0.04"), reps=1)], Decimal("0.04"), Decimal("0.04"), Decimal("0.04")),
+        (
+            [_row(weight=Decimal("22.55"), reps=1), _row(weight=Decimal("1.00"), reps=1, set_order=2)],
+            Decimal("22.55"),
+            Decimal("23.55"),
+            Decimal("11.78"),
+        ),
+        (
+            [
+                _row(weight=Decimal("1.00"), reps=1),
+                _row(weight=Decimal("2.00"), reps=1, set_order=2),
+                _row(weight=Decimal("2.00"), reps=1, set_order=3),
+            ],
+            Decimal("2.00"),
+            Decimal("5.00"),
+            Decimal("1.67"),
+        ),
+    ),
+)
+async def test_execute_given_two_decimal_weights_will_preserve_aggregate_precision(
+    rows: list[WorkoutDashboardRow],
+    expected_max: Decimal,
+    expected_volume: Decimal,
+    expected_average: Decimal,
+) -> None:
+    result = await _svc(rows).execute(user_id=1, params=_params())
+
+    record = result.parts_progress[0].exercises[0].daily_records[0]
+    assert record.max_weight == expected_max
+    assert record.total_volume == expected_volume
+    assert record.avg_weight == expected_average
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_execute_given_null_part_will_group_as_other() -> None:
     """execute：exercise_part 為 None 的動作應歸入「其他」分組。"""
     svc = _svc([_row(exercise_part=None)])

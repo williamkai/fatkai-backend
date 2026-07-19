@@ -3,8 +3,8 @@ from fastapi import APIRouter
 from app.api.v1.endpoints.note import note, note_public
 
 note_router = APIRouter()
-note_router.include_router(note.router, prefix="/notes", tags=["Notes"])
 note_router.include_router(note_public.router, prefix="/notes/public", tags=["Notes (Public)"])
+note_router.include_router(note.router, prefix="/notes", tags=["Notes"])
 
 
 def register_routes(api_router: APIRouter) -> None:

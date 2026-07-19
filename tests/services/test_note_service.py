@@ -91,6 +91,20 @@ def test_build_content_preview_given_empty_will_return_empty() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    (
+        ("<p>Hello &amp; <strong>world</strong></p>", "Hello & world"),
+        ("<p>可見</p><script>alert('x')</script><style>.x{}</style><p>文字</p>", "可見 文字"),
+        ("<p>未閉合 <b>標籤", "未閉合 標籤"),
+        ("**Markdown** <em>與 HTML</em>", "Markdown 與 HTML"),
+    ),
+)
+def test_build_content_preview_given_html_will_return_visible_plain_text(content: str, expected: str) -> None:
+    assert build_content_preview(content) == expected
+
+
+@pytest.mark.unit
 def test_extract_cover_image_url_given_markdown_image_will_return_first_url() -> None:
     """extract_cover_image_url：解析第一張 Markdown 圖片 URL。"""
     content = "前言 ![cover](https://cdn.example/cover.png) ![other](https://cdn.example/other.png)"
@@ -156,7 +170,7 @@ async def test_sync_note_content_given_owned_files_will_sync_ids_by_content_orde
     attachment_repo = AsyncMock(spec=NoteFileAttachmentRepository)
     attachment_repo.list_by_note_id = AsyncMock(return_value=[])
     file_svc = AsyncMock(spec=FileService)
-    file_svc.get_owned_files_by_urls = AsyncMock(
+    file_svc.get_owned_files_by_urls_for_update = AsyncMock(
         return_value=[
             SimpleNamespace(id=1, url=first_url),
             SimpleNamespace(id=2, url=second_url),
@@ -166,7 +180,7 @@ async def test_sync_note_content_given_owned_files_will_sync_ids_by_content_orde
 
     await svc._sync_note_content(note_id=10, owner_id=4, content=content)
 
-    file_svc.get_owned_files_by_urls.assert_awaited_once_with(user_id=4, urls=[second_url, first_url])
+    file_svc.get_owned_files_by_urls_for_update.assert_awaited_once_with(user_id=4, urls=[second_url, first_url])
     attachment_repo.delete_by_note_id_and_file_ids.assert_awaited_once_with(note_id=10, file_ids=set())
     new_items = attachment_repo.save_changes.await_args.args[0]
     assert [(item.file_resource_id, item.sort_order) for item in new_items] == [(2, 0), (1, 1)]
@@ -182,12 +196,12 @@ async def test_sync_note_content_given_other_user_file_url_will_not_attach() -> 
     attachment_repo = AsyncMock(spec=NoteFileAttachmentRepository)
     attachment_repo.list_by_note_id = AsyncMock(return_value=[])
     file_svc = AsyncMock(spec=FileService)
-    file_svc.get_owned_files_by_urls = AsyncMock(return_value=[])
+    file_svc.get_owned_files_by_urls_for_update = AsyncMock(return_value=[])
     svc = _svc(mock_db, AsyncMock(spec=NoteRepository), attachment_repo=attachment_repo, file_svc=file_svc)
 
     await svc._sync_note_content(note_id=15, owner_id=4, content=f"![i]({img_url})")
 
-    file_svc.get_owned_files_by_urls.assert_awaited_once_with(user_id=4, urls=[img_url])
+    file_svc.get_owned_files_by_urls_for_update.assert_awaited_once_with(user_id=4, urls=[img_url])
     attachment_repo.delete_by_note_id_and_file_ids.assert_awaited_once_with(note_id=15, file_ids=set())
     attachment_repo.save_changes.assert_awaited_once_with([])
 
@@ -205,7 +219,7 @@ async def test_sync_note_content_given_existing_attachments_will_delete_missing_
     attachment_repo = AsyncMock(spec=NoteFileAttachmentRepository)
     attachment_repo.list_by_note_id = AsyncMock(return_value=[existing_keep, existing_remove])
     file_svc = AsyncMock(spec=FileService)
-    file_svc.get_owned_files_by_urls = AsyncMock(
+    file_svc.get_owned_files_by_urls_for_update = AsyncMock(
         return_value=[
             SimpleNamespace(id=1, url=first_url),
             SimpleNamespace(id=2, url=second_url),

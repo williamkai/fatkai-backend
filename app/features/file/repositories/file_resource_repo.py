@@ -14,11 +14,31 @@ class FileResourceRepository(BaseRepository[FileResource]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=FileResource, db=db)
 
-    async def get_by_user_and_urls(self, user_id: int, urls: list[str]) -> list[FileResource]:
-        """依 URL 清單查詢指定使用者上傳的檔案記錄。"""
+    async def get_by_user_and_urls_for_update(self, user_id: int, urls: list[str]) -> list[FileResource]:
+        """依ID升冪鎖定指定使用者與URL的FileResource。"""
         if not urls:
             return []
-        stmt = select(self.model).where(self.model.user_id == user_id, self.model.url.in_(urls))
+        stmt = (
+            select(self.model)
+            .where(self.model.user_id == user_id, self.model.url.in_(urls))
+            .order_by(self.model.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
+
+    async def get_by_ids_for_update(self, file_ids: list[int]) -> list[FileResource]:
+        """依ID升冪鎖定仍存在的FileResource。"""
+        if not file_ids:
+            return []
+        stmt = (
+            select(self.model)
+            .where(self.model.id.in_(file_ids))
+            .order_by(self.model.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 
@@ -64,14 +84,6 @@ class FileResourceRepository(BaseRepository[FileResource]):
             stmt = stmt.where(self.model.user_id == user_id)
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
-
-    async def get_by_id_and_user(self, file_id: int, user_id: int | None = None) -> FileResource | None:
-        """依 ID 查詢；user_id=None 時不限所有權（admin 用）。"""
-        stmt = select(self.model).where(self.model.id == file_id)
-        if user_id is not None:
-            stmt = stmt.where(self.model.user_id == user_id)
-        result = await self.db.execute(stmt)
-        return result.scalars().first()
 
     async def delete_by_ids(self, ids: list[int]) -> int:
         """依 ID 清單刪除檔案記錄，回傳刪除筆數。"""

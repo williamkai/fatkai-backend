@@ -6,6 +6,7 @@ from pydantic import Field, model_validator
 from app.features.health.schemas._decimal_types import BodyMetricApiDecimal
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import ActivityLevel, BodyGoalType
+from app.shared.date_range import validate_date_range_order
 from app.shared.numeric import ApiDecimal
 from app.shared.types import ClientUuid
 
@@ -17,6 +18,11 @@ class BodyMetricSearchParams(AutoSchema):
     end_date: date | None = Field(default=None, title="結束日期", description="格式: YYYY-MM-DD")
     page: int = Field(default=1, ge=1, title="頁碼")
     per_page: int = Field(default=20, ge=1, le=100, title="每頁筆數")
+
+    @model_validator(mode="after")
+    def validate_date_range(self) -> BodyMetricSearchParams:
+        validate_date_range_order(self.start_date, self.end_date)
+        return self
 
 
 class BodyMetricLatestParams(AutoSchema):

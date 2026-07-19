@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import Request
 from fastapi.params import Depends as DependsParam
+from loguru import logger
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.core.exceptions.types import RateLimitError
@@ -34,12 +35,12 @@ class _FakePipeline:
         return [0, True, self._count, True]
 
 
-def _http_request(path: str) -> Request:
+def _http_request(path: str, client_ip: str = "127.0.0.1") -> Request:
     scope = {
         "type": "http",
         "path": path,
         "headers": [],
-        "client": ("127.0.0.1", 50000),
+        "client": (client_ip, 50000),
         "method": "POST",
         "server": ("testserver", 80),
         "scheme": "http",
@@ -95,6 +96,42 @@ async def test_check_rate_limit_given_redis_timeout_will_fail_closed_with_429() 
 
     assert caught.value.status_code == 429
     assert isinstance(caught.value.__cause__, RedisTimeoutError)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_check_rate_limit_given_exceeded_will_not_log_raw_client_ip() -> None:
+    canary_ip = "198.51.100.77"
+    messages: list[str] = []
+    sink_id = logger.add(lambda message: messages.append(str(message)), format="{message} {extra}")
+    redis = MagicMock()
+    redis.pipeline = MagicMock(return_value=_FakePipeline(11))
+
+    try:
+        with pytest.raises(RateLimitError):
+            await check_rate_limit(_http_request("/v1/auth/google/login", canary_ip), redis, times=10, seconds=60)
+    finally:
+        logger.remove(sink_id)
+
+    assert canary_ip not in "".join(messages)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_check_rate_limit_given_redis_error_will_not_log_raw_client_ip() -> None:
+    canary_ip = "203.0.113.88"
+    messages: list[str] = []
+    sink_id = logger.add(lambda message: messages.append(str(message)), format="{message} {extra}")
+    redis = MagicMock()
+    redis.pipeline = MagicMock(side_effect=RuntimeError("redis down"))
+
+    try:
+        with pytest.raises(RateLimitError):
+            await check_rate_limit(_http_request("/v1/auth/google/login", canary_ip), redis, times=10, seconds=60)
+    finally:
+        logger.remove(sink_id)
+
+    assert canary_ip not in "".join(messages)
 
 
 @pytest.mark.unit

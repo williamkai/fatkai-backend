@@ -107,6 +107,30 @@ async def test_workout_write_openapi_given_shared_rate_budget_will_document_429(
     paths = response.json()["paths"]
     assert "429" in paths[_BASE + "/"]["post"]["responses"]
     assert "429" in paths[_BASE + "/{session_id}"]["patch"]["responses"]
+    schemas = response.json()["components"]["schemas"]
+    assert "set_order" not in schemas["WorkoutSetCreate"]["properties"]
+    assert "set_order" in schemas["WorkoutSetRead"]["properties"]
+
+
+async def test_workout_dashboard_given_oversized_filter_will_return_422_before_query(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.WORKOUT_LOG}))
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    response = await async_client.post(
+        _BASE + "/dashboard",
+        headers=headers,
+        json={
+            "start_date": "2026-07-01",
+            "end_date": "2026-07-31",
+            "exercise_ids": list(range(1, 102)),
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
 
 
 async def test_workout_numeric_boundary_given_decimal_weight_will_persist_filter_and_reject_overflow(
@@ -134,9 +158,29 @@ async def test_workout_numeric_boundary_given_decimal_weight_will_persist_filter
     assert created["sets"][0]["rpe"] == 8.6
     private_exercise_id = created["sets"][0]["exercise_id"]
 
+    metadata = _success_data(
+        await async_client.get(
+            _BASE + "/filters/metadata",
+            headers=headers,
+            params={"start_date": "2026-06-15", "end_date": "2026-06-15"},
+        )
+    )
+    assert metadata["exercises"] == [
+        {
+            "id": private_exercise_id,
+            "name": "Decimal測試動作",
+            "part": "胸",
+            "exercise_type": "槓鈴",
+        }
+    ]
+
     included = await _get_numeric_dashboard(async_client, headers, private_exercise_id, "22.55")
     excluded = await _get_numeric_dashboard(async_client, headers, private_exercise_id, "22.56")
     assert included["parts_progress"][0]["exercises"][0]["daily_records"][0]["sets"][0]["weight"] == 22.55
+    daily_record = included["parts_progress"][0]["exercises"][0]["daily_records"][0]
+    assert daily_record["max_weight"] == 22.55
+    assert daily_record["avg_weight"] == 22.55
+    assert daily_record["total_volume"] == 180.4
     assert excluded["parts_progress"] == []
 
     overflow = await async_client.post(
@@ -221,6 +265,30 @@ async def test_workout_time_range_given_before_equal_and_single_field_patch_will
     persisted = _success_data(await async_client.get(f"{_BASE}/{session_id}", headers=headers))
     assert persisted["start_time"] == "2026-06-15T02:00:00Z"
     assert persisted["end_time"] == "2026-06-15T03:00:00Z"
+
+
+async def test_search_workout_logs_given_equal_start_time_will_paginate_by_descending_id(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.WORKOUT_LOG}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    created_ids = []
+    for title in ("同時訓練一", "同時訓練二", "同時訓練三"):
+        response = await async_client.post(
+            _BASE + "/",
+            headers=headers,
+            json={"title": title, "start_time": _START_TIME},
+        )
+        created_ids.append(_success_data(response)["id"])
+
+    page_ids = []
+    for page in (1, 2, 3):
+        response = await async_client.get(_BASE + "/", headers=headers, params={"page": page, "per_page": 1})
+        page_ids.append(_success_data(response)["items"][0]["id"])
+
+    assert page_ids == sorted(created_ids, reverse=True)
+    assert len(set(page_ids)) == 3
 
 
 async def _assert_workout_log_list_is_empty(client: AsyncClient, headers: dict[str, str]) -> None:

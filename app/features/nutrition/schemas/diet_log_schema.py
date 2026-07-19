@@ -7,6 +7,7 @@ from app.features.nutrition.schemas._decimal_types import ServingApiDecimal
 from app.features.nutrition.schemas._validators import reject_explicit_null_fields
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import DIET_LOG_BATCH_MAX_ITEMS, MealType
+from app.shared.date_range import validate_date_range_order
 from app.shared.numeric import ApiDecimal
 from app.shared.types import ClientUuid
 
@@ -50,6 +51,11 @@ class DietLogSearchParams(AutoSchema):
     page: int = Field(default=1, ge=1, title="頁碼")
     per_page: int = Field(default=20, ge=1, le=100, title="每頁筆數")
 
+    @model_validator(mode="after")
+    def validate_date_range(self) -> DietLogSearchParams:
+        validate_date_range_order(self.start_date, self.end_date)
+        return self
+
 
 class DietLogSummaryParams(AutoSchema):
     """[統計參數封裝] 取得飲食統計數據"""
@@ -58,6 +64,11 @@ class DietLogSummaryParams(AutoSchema):
     end_date: date = Field(..., title="結束日期", description="統計結束日 (YYYY-MM-DD)")
     page: int = Field(default=1, ge=1, title="頁碼")
     per_page: int = Field(default=20, ge=1, le=100, title="每頁筆數")
+
+    @model_validator(mode="after")
+    def validate_date_range(self) -> DietLogSummaryParams:
+        validate_date_range_order(self.start_date, self.end_date)
+        return self
 
 
 class DietLogDashboardParams(AutoSchema):
@@ -143,8 +154,7 @@ class DietLogAnalyticsParams(AutoSchema):
 
     @model_validator(mode="after")
     def validate_date_range(self) -> DietLogAnalyticsParams:
-        if self.end_date < self.start_date:
-            raise ValueError("end_date 不可早於 start_date")
+        validate_date_range_order(self.start_date, self.end_date)
         # 曆日數（含首尾）
         span_days = (self.end_date - self.start_date).days + 1
         if span_days > 365:
@@ -184,13 +194,13 @@ class DietLogAnalyticsStats(AutoSchema):
     平均類分母一律為「查詢區間內、有紀錄的曆日數」；無紀錄日時各平均為 null。
     """
 
-    avg_calories_per_logged_day: float | None = Field(
+    avg_calories_per_logged_day: ApiDecimal | None = Field(
         default=None, description="整段區間：有紀錄日的平均熱量 (kcal/天)"
     )
-    avg_protein_per_logged_day: float | None = Field(default=None, description="有紀錄日的平均蛋白質 (g/天)")
-    avg_fat_per_logged_day: float | None = Field(default=None, description="有紀錄日的平均脂肪 (g/天)")
-    avg_carbohydrates_per_logged_day: float | None = Field(default=None, description="有紀錄日的平均碳水 (g/天)")
-    avg_sodium_per_logged_day: float | None = Field(default=None, description="有紀錄日的平均鈉 (mg/天)")
+    avg_protein_per_logged_day: ApiDecimal | None = Field(default=None, description="有紀錄日的平均蛋白質 (g/天)")
+    avg_fat_per_logged_day: ApiDecimal | None = Field(default=None, description="有紀錄日的平均脂肪 (g/天)")
+    avg_carbohydrates_per_logged_day: ApiDecimal | None = Field(default=None, description="有紀錄日的平均碳水 (g/天)")
+    avg_sodium_per_logged_day: ApiDecimal | None = Field(default=None, description="有紀錄日的平均鈉 (mg/天)")
 
 
 class DietLogAnalyticsMonthBucket(AutoSchema):
@@ -209,13 +219,13 @@ class DietLogAnalyticsMonthBucket(AutoSchema):
         description="logged_day_count / calendar_day_count；無曆日時為 null",
     )
 
-    avg_calories_per_logged_day: float | None = Field(
+    avg_calories_per_logged_day: ApiDecimal | None = Field(
         None, description="該月：有紀錄日的平均熱量 (kcal/天)；該月無紀錄日時為 null"
     )
-    avg_protein_per_logged_day: float | None = Field(None, description="該月：有紀錄日的平均蛋白質 (g/天)")
-    avg_fat_per_logged_day: float | None = Field(None, description="該月：有紀錄日的平均脂肪 (g/天)")
-    avg_carbohydrates_per_logged_day: float | None = Field(None, description="該月：有紀錄日的平均碳水 (g/天)")
-    avg_sodium_per_logged_day: float | None = Field(None, description="該月：有紀錄日的平均鈉 (mg/天)")
+    avg_protein_per_logged_day: ApiDecimal | None = Field(None, description="該月：有紀錄日的平均蛋白質 (g/天)")
+    avg_fat_per_logged_day: ApiDecimal | None = Field(None, description="該月：有紀錄日的平均脂肪 (g/天)")
+    avg_carbohydrates_per_logged_day: ApiDecimal | None = Field(None, description="該月：有紀錄日的平均碳水 (g/天)")
+    avg_sodium_per_logged_day: ApiDecimal | None = Field(None, description="該月：有紀錄日的平均鈉 (mg/天)")
 
 
 class DietLogAnalyticsResponse(AutoSchema):
