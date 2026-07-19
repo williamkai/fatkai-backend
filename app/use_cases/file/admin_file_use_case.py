@@ -8,7 +8,9 @@ from app.features.fitness.repositories import ExerciseRepository
 from app.features.note.repositories import NoteFileAttachmentRepository
 from app.features.nutrition.repositories import FoodItemRepository
 from app.shared.base_schema import PageData
+from app.use_cases.file.constants import ORPHAN_PURGE_GRACE
 from app.use_cases.file.schemas import FileAdminSearchParams, FileResourceRead
+from app.utils.date_utils import now_utc
 
 
 class AdminFileUseCase:
@@ -61,9 +63,11 @@ class AdminFileUseCase:
         return True
 
     async def purge_orphans(self, user_id: int | None = None) -> int:
-        """清除孤兒檔案。user_id=None 時清除所有用戶的孤兒（admin 用），回傳刪除數量。"""
+        """清除超過grace的孤兒檔案；user_id=None時清除全站。"""
+        created_before = now_utc() - ORPHAN_PURGE_GRACE
         orphans = await self.file_resource_repo.get_orphans(
             bound_exists=self._bound_exists_clauses(),
+            created_before=created_before,
             user_id=user_id,
         )
         locked_orphans = await self._lock_still_unbound_records(orphans)

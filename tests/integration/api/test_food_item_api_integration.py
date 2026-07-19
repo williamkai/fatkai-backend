@@ -126,24 +126,78 @@ async def test_update_food_item_given_duplicate_root_key_will_return_conflict(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
-    headers = auth_headers(await async_login(async_client, credentials))
-    first = await _create_collision_food(async_client, headers, name="Food PATCH碰撞甲")
-    second = await _create_collision_food(async_client, headers, name="Food PATCH碰撞乙")
+    first_user = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    second_user = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    first_headers = auth_headers(await async_login(async_client, first_user))
+    second_headers = auth_headers(await async_login(async_client, second_user))
+    first = await _create_collision_food(async_client, first_headers, name="Food Global PATCH甲")
+    second = await _create_collision_food(async_client, second_headers, name="Food Global PATCH乙")
 
     response = await async_client.patch(
         f"{_BASE}/{second['id']}",
-        headers=headers,
-        json={"name": first["name"]},
+        headers=second_headers,
+        json={"name": "food global patch甲", "brand": "food patch碰撞品牌"},
     )
 
     assert response.status_code == 409
     assert response.json()["code"] == "RES_CONFLICT"
     rows = [
-        _success_data(await async_client.get(f"{_BASE}/{food_id}", headers=headers))
-        for food_id in (first["id"], second["id"])
+        _success_data(await async_client.get(f"{_BASE}/{first['id']}", headers=first_headers)),
+        _success_data(await async_client.get(f"{_BASE}/{second['id']}", headers=second_headers)),
     ]
-    assert [row["name"] for row in rows] == ["Food PATCH碰撞甲", "Food PATCH碰撞乙"]
+    assert [row["name"] for row in rows] == ["Food Global PATCH甲", "Food Global PATCH乙"]
+
+
+async def test_create_food_item_given_other_creator_same_public_identity_will_return_conflict(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    first_user = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    second_user = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    first_headers = auth_headers(await async_login(async_client, first_user))
+    second_headers = auth_headers(await async_login(async_client, second_user))
+    await _create_collision_food(async_client, first_headers, name="Global Public Food")
+
+    response = await async_client.post(
+        _BASE + "/",
+        headers=second_headers,
+        json=_collision_food_payload("global public food", brand="food patch碰撞品牌"),
+    )
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "RES_CONFLICT"
+
+
+async def test_delete_public_food_given_existing_fork_will_tombstone_source_and_preserve_lineage(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    consumer = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB, ModuleCode.DIET_LOG}))
+    creator_headers = auth_headers(await async_login(async_client, creator))
+    consumer_headers = auth_headers(await async_login(async_client, consumer))
+    source = await _create_collision_food(async_client, creator_headers, name="Tombstone Public Food")
+    log = _success_data(
+        await async_client.post(
+            "/v1/diet-logs/",
+            headers=consumer_headers,
+            json={"food_item_id": source["id"], "serving_count": 1, "meal_type": "lunch"},
+        )
+    )
+
+    await _delete_food_item(async_client, creator_headers, source["id"])
+
+    await _assert_food_item_is_missing(async_client, creator_headers, source["id"])
+    fork = _success_data(await async_client.get(f"{_BASE}/{log['food_item_id']}", headers=consumer_headers))
+    assert (fork["is_public"], fork["parent_id"]) == (False, source["id"])
+    replacement = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=consumer_headers,
+            json=_collision_food_payload("tombstone public food", brand="food patch碰撞品牌"),
+        )
+    )
+    assert replacement["id"] != source["id"]
 
 
 async def test_food_search_scope_given_public_and_private_fork_will_match_canonical_sets(
@@ -297,19 +351,12 @@ async def _create_food_item(
 
 
 async def _create_collision_food(client: AsyncClient, headers: dict[str, str], *, name: str) -> dict[str, Any]:
-    response = await client.post(
-        _BASE + "/",
-        headers=headers,
-        json={
-            "name": name,
-            "brand": "Food PATCH碰撞品牌",
-            "calories": 1,
-            "protein": 1,
-            "fat": 1,
-            "carbohydrates": 1,
-        },
-    )
+    response = await client.post(_BASE + "/", headers=headers, json=_collision_food_payload(name))
     return _success_data(response)
+
+
+def _collision_food_payload(name: str, *, brand: str = "Food PATCH碰撞品牌") -> dict[str, object]:
+    return {"name": name, "brand": brand, "calories": 1, "protein": 1, "fat": 1, "carbohydrates": 1}
 
 
 async def _assert_food_item_is_listed(

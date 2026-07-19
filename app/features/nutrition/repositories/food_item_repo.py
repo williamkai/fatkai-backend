@@ -1,6 +1,6 @@
 from typing import Any, Literal, cast
 
-from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, or_, select, update
+from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload
@@ -17,7 +17,11 @@ class FoodItemRepository(BaseRepository[FoodItem]):
 
     async def get_by_id(self, record_id: int) -> FoodItem | None:
         """覆寫：寫入與 Fork 路徑僅載入 scalar 欄位。"""
-        stmt = select(self.model).where(self.model.id == record_id).options(*self._scalar_opts())
+        stmt = (
+            select(self.model)
+            .where(self.model.id == record_id, self.model.deleted_at.is_(None))
+            .options(*self._scalar_opts())
+        )
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -25,7 +29,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         """鎖定FoodItem並強制重讀最新scalar state。"""
         stmt = (
             select(self.model)
-            .where(self.model.id == record_id)
+            .where(self.model.id == record_id, self.model.deleted_at.is_(None))
             .with_for_update()
             .execution_options(populate_existing=True)
             .options(*self._scalar_opts())
@@ -35,7 +39,11 @@ class FoodItemRepository(BaseRepository[FoodItem]):
 
     async def get_read_by_id(self, record_id: int) -> FoodItem | None:
         """FoodRead 查詢預載代表圖片。"""
-        stmt = select(self.model).where(self.model.id == record_id).options(*self._read_opts())
+        stmt = (
+            select(self.model)
+            .where(self.model.id == record_id, self.model.deleted_at.is_(None))
+            .options(*self._read_opts())
+        )
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -50,7 +58,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         order: Literal["asc", "desc"] = "desc",
     ) -> PaginationResult[FoodItem]:
 
-        stmt = select(self.model)
+        stmt = select(self.model).where(self.model.deleted_at.is_(None))
 
         if scope == SearchScope.MINE:
             stmt = self._filter_mine_scope(stmt, user_id)
@@ -89,7 +97,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         order: Literal["asc", "desc"] = "desc",
     ) -> PaginationResult[FoodItem]:
         """Admin 查詢全部 FoodItem，不套用一般 User 的 owner scope。"""
-        conditions: list[ColumnElement[bool]] = []
+        conditions: list[ColumnElement[bool]] = [self.model.deleted_at.is_(None)]
         if keyword:
             pattern = f"%{keyword}%"
             conditions.append(or_(self.model.name.ilike(pattern), self.model.brand.ilike(pattern)))
@@ -112,16 +120,16 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         self,
         name: str,
         brand: str | None,
-        user_id: int,
         *,
         exclude_id: int | None = None,
     ) -> bool:
-        """檢查名稱與品牌是否重複"""
+        """檢查全站active Public root的名稱與品牌是否重複。"""
         conditions = [
-            self.model.name == name,
-            self.model.creator_id == user_id,
+            func.lower(self.model.name) == name.lower(),
+            func.lower(func.coalesce(self.model.brand, "")) == (brand or "").lower(),
             self.model.parent_id.is_(None),
-            self.model.brand == brand if brand else self.model.brand.is_(None),
+            self.model.is_public.is_(True),
+            self.model.deleted_at.is_(None),
         ]
         if exclude_id is not None:
             conditions.append(self.model.id != exclude_id)
@@ -138,16 +146,25 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         這個查詢依然會因為 original_food_id 找到它，避免重複 Fork。
         這是正確的 Snapshot 行為。
 
-        Note: FoodItem 目前無 SoftDeleteMixin，若未來新增軟刪除需補上
-        `self.model.deleted_at.is_(None)` 過濾條件（參考 ExerciseRepository.get_forked_item）。
+        只重用active Fork；tombstone Public source本身不會走到此查詢。
         """
         stmt = (
             select(self.model)
-            .where(self.model.creator_id == user_id, self.model.parent_id == original_food_id)
+            .where(
+                self.model.creator_id == user_id,
+                self.model.parent_id == original_food_id,
+                self.model.deleted_at.is_(None),
+            )
             .options(*self._scalar_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
+
+    async def has_forks(self, public_food_id: int) -> bool:
+        """Public FoodItem是否仍被任何Private Fork保留lineage。"""
+        stmt = select(exists().where(self.model.parent_id == public_food_id))
+        result = await self.db.execute(stmt)
+        return bool(result.scalar())
 
     async def list_referenced_file_ids(self, file_ids: list[int]) -> set[int]:
         """回傳被食物主圖引用的 image_file_id 子集（批次 reference projection）。"""
@@ -168,6 +185,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
                 self.model.parent_id == public_food_id,
                 self.model.is_public.is_(False),
                 self.model.image_file_id.is_(None),
+                self.model.deleted_at.is_(None),
             )
             .values(image_file_id=image_file_id)
         )
@@ -186,7 +204,11 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         取得「我已經 Fork 過」的來源食物 ID 列表 (Subquery)
         對應舊版: _get_forked_public_ids
         """
-        return select(self.model.parent_id).where(self.model.creator_id == user_id, self.model.parent_id.is_not(None))
+        return select(self.model.parent_id).where(
+            self.model.creator_id == user_id,
+            self.model.parent_id.is_not(None),
+            self.model.deleted_at.is_(None),
+        )
 
     def _filter_smart_scope(self, stmt: Select, user_id: int) -> Select:
         """

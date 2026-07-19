@@ -63,7 +63,7 @@ class ExerciseService:
         return ExerciseRead.model_validate(exercise)
 
     async def create_exercise(self, user_id: int, obj_in: ExerciseCreate) -> ExerciseRead:
-        if await self.exercise_repo.is_exercise_exists(name=obj_in.name, part=obj_in.part, user_id=user_id):
+        if await self.exercise_repo.is_exercise_exists(name=obj_in.name, part=obj_in.part):
             raise ConflictError(message=_DUPLICATE_EXERCISE_MESSAGE)
 
         data = obj_in.model_dump()
@@ -98,12 +98,10 @@ class ExerciseService:
 
         if (
             ("name" in actual_updates or "part" in actual_updates)
-            and exercise.parent_id is None
-            and exercise.creator_id is not None
+            and exercise.is_public
             and await self.exercise_repo.is_exercise_exists(
                 actual_updates.get("name", exercise.name),
                 actual_updates.get("part", exercise.part),
-                exercise.creator_id,
                 exclude_id=exercise_id,
             )
         ):

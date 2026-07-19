@@ -303,7 +303,7 @@ async def test_update_exercise_given_duplicate_root_key_will_raise_conflict(mock
     with pytest.raises(ConflictError, match="重複建立"):
         await svc.update_exercise(2, _token(8), ExerciseUpdate.model_validate({"name": "重複名"}))
 
-    exercise_repo.is_exercise_exists.assert_awaited_once_with("重複名", "胸", 3, exclude_id=2)
+    exercise_repo.is_exercise_exists.assert_awaited_once_with("重複名", "胸", exclude_id=2)
     exercise_repo.update.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
 

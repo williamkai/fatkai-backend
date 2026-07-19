@@ -141,3 +141,19 @@ async def close_account(
 ) -> ResponseSchema[bool]:
     result = await use_case.execute(user_id=current_user.user_id, account_id=account_id, obj_in=data)
     return ResponseSchema[bool](data=result)
+
+
+@router.post(
+    "/{account_id}/reactivate",
+    response_model=ResponseSchema[AccountRead],
+    summary=finance_doc.ACCOUNT_REACTIVATE_SUMMARY,
+    description=finance_doc.ACCOUNT_REACTIVATE_DESC,
+    responses=finance_doc.ACCOUNT_WRITE_RESPONSES,
+)
+async def reactivate_account(
+    account_id: int,
+    service: FinanceAccountServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[AccountRead]:
+    result = await service.reactivate_account(user_id=current_user.user_id, account_id=account_id)
+    return ResponseSchema[AccountRead](data=result)

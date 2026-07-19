@@ -36,7 +36,12 @@ CATEGORY_UPDATE_SUMMARY = "修改自訂分類"
 CATEGORY_UPDATE_DESC = "僅可修改使用者自訂分類的名稱、圖示、顏色與排序。系統分類不可修改。"
 
 CATEGORY_DELETE_SUMMARY = "刪除自訂分類"
-CATEGORY_DELETE_DESC = "刪除使用者自訂分類。系統分類不可刪除。"
+CATEGORY_DELETE_DESC = """
+刪除未被使用的自訂分類。系統分類不可刪除。
+
+只要分類仍有子分類、Transaction 或 BudgetItem 引用，就會回傳 `409 Conflict`；
+本操作不會提升子分類、把歷史 Transaction 改成未分類，或連帶刪除 BudgetItem。
+"""
 
 CATEGORY_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
 CATEGORY_CREATE_RESPONSES = cast(
@@ -50,5 +55,5 @@ CATEGORY_UPDATE_RESPONSES = cast(
 )
 CATEGORY_DELETE_RESPONSES = cast(
     dict[int | str, dict[str, Any]],
-    NOT_FOUND_RESPONSES | SYSTEM_RESOURCE_ERROR_RESPONSES,
+    NOT_FOUND_RESPONSES | SYSTEM_RESOURCE_ERROR_RESPONSES | CONFLICT_ERROR_RESPONSES,
 )

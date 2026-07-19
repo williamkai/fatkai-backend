@@ -41,11 +41,11 @@ CREATE_SUMMARY = "建立新動作"
 CREATE_DESC = """
 ## 功能說明
 建立一筆新的健身動作。
-預設為 **公開 (Public)**，所有使用者皆可見，旨在建立共享動作庫。
+建立結果固定為 **Public Exercise**，供具 `EXERCISE_LIB` Module 的使用者共同維護。
 
 ## 分支機制 (Fork)
-若使用者需要針對公開動作進行客製化（例如修改名稱、備註），系統會在「加入訓練」或「修改」時自動建立一個
-**私有 (Private)** 的分支版本。
+只有建立 Workout Log 並引用 Public Exercise 時，系統才會自動建立或重用該User的
+**Private Exercise Fork**。直接 PATCH Public Exercise 是 Wiki 編輯，不會建立 Fork。
 
 ## 參數限制
 - `name` (名稱) 為必填。
@@ -97,8 +97,10 @@ GET_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 UPDATE_SUMMARY = "修改動作資訊"
 UPDATE_DESC = """
 ## 功能說明
-更新既有的動作資料。
-注意：僅能修改**自己建立**的動作。若嘗試修改公開庫的原始動作，應先執行 Fork 操作。
+Public Exercise 採 Wiki 協作模式：任何具 `EXERCISE_LIB` Module 的User都能直接修改，
+系統更新 `last_editor_id`，但不會轉移 `creator_id` 或建立 Fork。
+
+Private Exercise 只能由其owner修改；其他User無法讀取或修改。
 """
 
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
@@ -111,7 +113,7 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         examples={
             "模組未開通": "權限不足 (禁止存取)",
             "查看權限不足": "您無權查看此私人動作",
-            "修改權限不足": "您無權修改此動作 (非建立者)",
+            "私人動作權限不足": "您無權查看或修改此私人動作",
         },
     )
     | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"})
@@ -133,7 +135,7 @@ DELETE_DESC = """
 1. **未被使用** (誤建)：執行實體刪除 (Hard Delete)，釋放資料庫空間。
 2. **已被使用** (有訓練紀錄)：執行軟刪除 (Soft Delete)，保護使用者的歷史紀錄不致崩潰。
 
-僅能刪除**自己建立**的動作。
+只有建立者或Admin能刪除；Wiki編輯權不包含刪除權。
 """
 
 DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(

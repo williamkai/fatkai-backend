@@ -349,7 +349,7 @@ async def test_update_food_given_duplicate_root_key_will_raise_conflict(mock_db:
     with pytest.raises(ConflictError, match="重複建立"):
         await svc.update_food(2, _token(8), FoodUpdate.model_validate({"name": "重複名"}))
 
-    food_repo.is_food_exists.assert_awaited_once_with("重複名", "X", 3, exclude_id=2)
+    food_repo.is_food_exists.assert_awaited_once_with("重複名", "X", exclude_id=2)
     food_repo.update_instance.assert_not_called()
     mock_db.commit.assert_not_called()
 
@@ -376,7 +376,7 @@ async def test_update_food_given_integrity_error_will_raise_conflict(mock_db: As
 async def test_delete_food_given_missing_will_raise_not_found(mock_db: AsyncMock) -> None:
     """delete_food：食物不存在時拋 NotFoundError。"""
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=None)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=None)
     svc = _svc(mock_db, food_repo)
 
     with pytest.raises(NotFoundError, match="找不到該食物"):
@@ -389,7 +389,7 @@ async def test_delete_food_given_not_creator_nor_admin_will_raise_access_denied(
     """delete_food：非建立者且非 admin 不可刪除。"""
     food = _food_row(id=7, creator_id=2)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_repo)
 
     with pytest.raises(AccessDeniedError, match="無權刪除"):
@@ -403,8 +403,9 @@ async def test_delete_food_given_creator_will_delete_and_commit(mock_db: AsyncMo
     mock_db.commit = AsyncMock()
     food = _food_row(id=11, creator_id=1)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
-    food_repo.delete = AsyncMock()
+    food_repo.get_by_id_for_update = AsyncMock(return_value=food)
+    food_repo.has_forks = AsyncMock(return_value=False)
+    food_repo.delete = AsyncMock(return_value=True)
     svc = _svc(mock_db, food_repo)
 
     ok = await svc.delete_food(11, _token(1))
@@ -416,17 +417,64 @@ async def test_delete_food_given_creator_will_delete_and_commit(mock_db: AsyncMo
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_food_given_other_user_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
-    """普通 Food API 不允許 Admin 刪除他人建立的食物。"""
+async def test_delete_food_given_admin_and_other_users_food_will_raise_access_denied(
+    mock_db: AsyncMock,
+) -> None:
+    """普通 Food API 不允許 Admin 刪除其他使用者建立的 FoodItem。"""
     mock_db.commit = AsyncMock()
+
     food = _food_row(id=12, creator_id=2)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=food)
+    svc = _svc(mock_db, food_repo)
+
+    with pytest.raises(AccessDeniedError, match="無權刪除此食物"):
+        await svc.delete_food(12, _token(99, admin=True))
+
+    food_repo.has_forks.assert_not_awaited()
+    food_repo.delete.assert_not_awaited()
+    food_repo.soft_delete.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_food_given_creator_and_unused_public_will_hard_delete(
+    mock_db: AsyncMock,
+) -> None:
+    """建立者可hard delete尚未產生Fork的Public FoodItem。"""
+    mock_db.commit = AsyncMock()
+
+    food = _food_row(id=12, creator_id=2)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=food)
+    food_repo.has_forks = AsyncMock(return_value=False)
+    food_repo.delete = AsyncMock(return_value=True)
+    svc = _svc(mock_db, food_repo)
+
+    assert await svc.delete_food(12, _token(2)) is True
+
+    food_repo.has_forks.assert_awaited_once_with(12)
+    food_repo.delete.assert_awaited_once_with(12)
+    food_repo.soft_delete.assert_not_awaited()
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_food_given_public_with_fork_will_soft_delete_and_preserve_source(mock_db: AsyncMock) -> None:
+    """已有Fork的Public FoodItem只建立tombstone，不執行hard delete。"""
+    mock_db.commit = AsyncMock()
+    food = _food_row(id=13, creator_id=1)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=food)
+    food_repo.has_forks = AsyncMock(return_value=True)
+    food_repo.soft_delete = AsyncMock(return_value=True)
     food_repo.delete = AsyncMock()
     svc = _svc(mock_db, food_repo)
 
-    with pytest.raises(AccessDeniedError, match="無權刪除"):
-        await svc.delete_food(12, _token(99, admin=True))
+    assert await svc.delete_food(13, _token(1)) is True
 
+    food_repo.soft_delete.assert_awaited_once_with(13)
     food_repo.delete.assert_not_called()
-    mock_db.commit.assert_not_called()
+    mock_db.commit.assert_awaited_once()

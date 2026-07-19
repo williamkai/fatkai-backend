@@ -40,7 +40,7 @@ A community-maintained FoodItem. Any User with the nutrition Module can create o
 _Avoid_: Shared food, Global food
 
 **Private FoodItem / Fork**:
-A personal copy automatically derived from a Public FoodItem. When a User creates a DietLog that references a Public FoodItem, the system automatically creates a Private FoodItem Fork for that DietLog. Later edits to the Public FoodItem do not affect the Fork.
+A personal copy automatically derived from a Public FoodItem. When a User creates a DietLog that references a Public FoodItem, the system automatically creates a Private FoodItem Fork for that DietLog. Later edits to the Public FoodItem's scalar and nutritional fields do not affect the Fork; the Catalog Representative Image is the explicit shared-live exception.
 _Avoid_: Copy, Clone
 
 **DietLog**:
@@ -66,6 +66,18 @@ _Avoid_: Health record, Measurement
 A dynamic record of one User workout. It belongs to the `fitness` Module.
 _Avoid_: Exercise log, Training record
 
+**Public Exercise**:
+A community-maintained Exercise. Any User with the `EXERCISE_LIB` Module may edit it directly; the edit updates `last_editor_id` without changing `creator_id`. Only its creator or an Admin may delete it.
+_Avoid_: Shared Exercise, Global Exercise
+
+**Private Exercise / Fork**:
+A personal Exercise automatically derived from a Public Exercise when a User creates a Workout Log. PATCH of a Public Exercise remains a Wiki edit and never creates a Fork. A Workout Log references the User's Private Exercise Fork, reusing an existing active Fork for the same Public source.
+_Avoid_: Copy, Clone
+
+**Catalog Representative Image**:
+The Admin-managed image for a Public FoodItem or Public Exercise. It is a shared live asset, not part of a Fork's immutable Snapshot. A Fork linked to the same `FileResource` immediately sees Admin replacements; an older Fork with no image remains empty until Admin explicitly runs the matching `sync-forks` operation.
+_Avoid_: Image Snapshot, Personal Fork Image
+
 ---
 
 ### Note
@@ -84,7 +96,7 @@ A User's real source of funds or debt, such as cash, a bank account, credit card
 - **Asset Account** (`cash`, `bank`, `ewallet`, `savings`, `investment`): `current_balance` is the amount owned; income and inbound transfers increase it, while expenses and outbound transfers decrease it.
 - **Liability Account** (`credit_card`, `loan`): `current_balance` is the amount owed, represented as a positive number. On creation, `initial_balance` is the opening debt. Credit-card expenses increase debt, while a transfer from a bank Account to the credit-card Account reduces debt.
 - **Credit limit** (`credit_card_settings.credit_limit`): display metadata for the UI only. Available credit is `credit_limit - current_balance`; the backend does not enforce the limit.
-- **Closing**: use the single entry point `POST /accounts/{id}/close` (`DELETE` follows the same flow). An Account with active children cannot be closed; a child Account's balance is automatically transferred back to its parent. A top-level or flat Asset may optionally transfer its balance to `transfer_to_account_id` before closing, or close without transferring. For a top-level or flat Liability, `transfer_to_account_id` may reference only another Liability Account to consolidate debt; the transfer direction is target Liability to closing Liability. It must not reference an Asset. Pay off debt first with a transfer from the payment Account to the Liability Account. After `deleted_at` is set, the Account is hidden from lists while historical Transactions remain; another Account may use the same name because it receives a new id.
+- **Closing**: use the single entry point `POST /accounts/{id}/close` (`DELETE` follows the same flow). An Account with active children cannot be closed; a child Account's balance is automatically transferred back to its parent. A top-level or flat Asset may optionally transfer its balance to `transfer_to_account_id` before closing, or close without transferring. For a top-level or flat Liability, `transfer_to_account_id` may reference only another Liability Account to consolidate debt; the transfer direction is target Liability to closing Liability. It must not reference an Asset. Pay off debt first with a transfer from the payment Account to the Liability Account. After `deleted_at` is set, the Account is hidden from lists while historical Transactions remain; another Account may use the same name because it receives a new id. A historical Transaction is immutable while any participating Account is archived. The User must explicitly reactivate every participating archived Account before PATCH or DELETE; every balance mutation locks the complete owner-scoped Account graph and rejects the whole operation with Conflict if any Account is unavailable.
 - **Parent and child Accounts (v1)**: `parent_id` references the parent, with only one child level supported. The parent is both a container and an unallocated balance pool. Its `current_balance` is its own balance maintained by independent Transactions, while `family_balance` is its own balance plus the sum of direct child balances. Both parent and child Accounts can receive Transactions and Transfers. A target may bind only to a Leaf Account: a flat Account without children or a child Account. A parent container with children cannot be bound.
 - **Leaf Account**: an Account row with no children (`is_leaf=true`). Net worth sums `family_balance` for top-level Accounts and skips child rows to avoid double counting.
 

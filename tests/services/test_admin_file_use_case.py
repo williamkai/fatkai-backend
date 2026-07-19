@@ -1,9 +1,9 @@
 # tests/services/test_admin_file_use_case.py
 """AdminFileUseCase 單元測試（綁定／孤兒聚合與刪除守衛）。"""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -236,9 +236,12 @@ async def test_purge_orphans_will_lock_then_recheck_and_delete_only_still_unboun
         exercise_repo=exercise_repo,
     )
 
-    result = await uc.purge_orphans()
+    frozen_now = datetime(2026, 7, 2, 1, tzinfo=UTC)
+    with patch("app.use_cases.file.admin_file_use_case.now_utc", return_value=frozen_now):
+        result = await uc.purge_orphans()
 
     assert result == 1
     assert events == ["lock", "check"]
+    assert file_repo.get_orphans.await_args.kwargs["created_before"] == frozen_now - timedelta(hours=24)
     file_repo.get_by_ids_for_update.assert_awaited_once_with([1, 2])
     file_service.delete_file_records.assert_awaited_once_with([first])

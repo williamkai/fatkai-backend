@@ -70,7 +70,7 @@ class FoodItemService:
 
     async def create_food(self, user_id: int, obj_in: FoodCreate) -> FoodRead:
         """建立食物"""
-        if await self.food_item_repo.is_food_exists(obj_in.name, obj_in.brand, user_id):
+        if await self.food_item_repo.is_food_exists(obj_in.name, obj_in.brand):
             raise ConflictError(message=_DUPLICATE_FOOD_MESSAGE)
 
         data = obj_in.model_dump()
@@ -107,12 +107,10 @@ class FoodItemService:
 
         if (
             ("name" in actual_updates or "brand" in actual_updates)
-            and food_item.parent_id is None
-            and food_item.creator_id is not None
+            and food_item.is_public
             and await self.food_item_repo.is_food_exists(
                 actual_updates.get("name", food_item.name),
                 actual_updates.get("brand", food_item.brand),
-                food_item.creator_id,
                 exclude_id=food_id,
             )
         ):
@@ -129,14 +127,19 @@ class FoodItemService:
         return FoodRead.model_validate(updated_food)
 
     async def delete_food(self, food_id: int, current_user: TokenUser) -> bool:
-        food = await self.food_item_repo.get_by_id(food_id)
+        food = await self.food_item_repo.get_by_id_for_update(food_id)
         if not food:
             raise NotFoundError(message="找不到該食物項目")
 
         if food.creator_id != current_user.user_id:
             raise AccessDeniedError(message="您無權刪除此食物")
 
-        await self.food_item_repo.delete(food_id)
+        if food.is_public and await self.food_item_repo.has_forks(food_id):
+            deleted = await self.food_item_repo.soft_delete(food_id)
+        else:
+            deleted = await self.food_item_repo.delete(food_id)
+        if not deleted:
+            raise NotFoundError(message="找不到該食物項目")
         await self.session.commit()
         return True
 

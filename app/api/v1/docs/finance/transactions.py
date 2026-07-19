@@ -42,6 +42,7 @@ TX_UPDATE_DESC = """
 
 ## 限制
 `account_id` / `transfer_account_id` / `transaction_type` 建立後不可修改。若需更改，請刪除後重建。
+只要任一參與帳戶已封存，歷史交易仍可讀取，但不可修改；請先明確重新啟用全部參與帳戶。
 """
 
 TX_DELETE_SUMMARY = "刪除交易"
@@ -49,6 +50,7 @@ TX_DELETE_DESC = """
 ## 功能說明
 軟刪除交易並回滾帳戶餘額（所有類型皆可完整回滾，包含 `adjustment_add` / `adjustment_sub`）。
 綁定帳戶的財務目標進度將隨帳戶餘額同步更新。
+只要任一參與帳戶已封存，歷史交易仍可讀取，但不可刪除；請先明確重新啟用全部參與帳戶。
 """
 
 TX_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)

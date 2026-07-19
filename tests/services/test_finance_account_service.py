@@ -36,6 +36,7 @@ def _account_ns(**overrides: object) -> SimpleNamespace:
         "parent_id": None,
         "created_at": now,
         "updated_at": now,
+        "deleted_at": None,
     }
     base.update(overrides)
     return SimpleNamespace(**base)
@@ -152,6 +153,23 @@ async def test_assert_account_closeable_given_related_accounts_will_lock_complet
     assert result is closing
     account_repo.lock_accounts_for_update_ordered.assert_awaited_once_with(2, [9, 3])
     account_repo.count_active_children.assert_awaited_once_with(2, 9)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_reactivate_account_given_archived_parent_will_raise_conflict(mock_db: AsyncMock) -> None:
+    child = _account_ns(id=9, parent_id=3, deleted_at=datetime.now(UTC))
+    parent = _account_ns(id=3, deleted_at=datetime.now(UTC))
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.get_by_user_and_id_including_archived = AsyncMock(return_value=child)
+    account_repo.lock_accounts_including_archived_for_update_ordered = AsyncMock(return_value={3: parent, 9: child})
+    service = _svc(mock_db, account_repo)
+
+    with pytest.raises(ConflictError, match="先重新啟用此帳戶的父帳戶"):
+        await service.reactivate_account(user_id=2, account_id=9)
+
+    account_repo.update_instance.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.unit

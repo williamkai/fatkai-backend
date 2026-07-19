@@ -107,6 +107,37 @@ class FinanceAccountService:
         await self.session.commit()
         return True
 
+    async def reactivate_account(self, user_id: int, account_id: int) -> AccountRead:
+        """明確重新啟用已封存Account；不自動恢復歷史Goal。"""
+        candidate = await self.account_repo.get_by_user_and_id_including_archived(user_id, account_id)
+        if candidate is None:
+            raise NotFoundError(message="找不到該帳戶")
+        account_ids = [account_id, *([candidate.parent_id] if candidate.parent_id is not None else [])]
+        locked = await self.account_repo.lock_accounts_including_archived_for_update_ordered(user_id, account_ids)
+        account = locked.get(account_id)
+        if account is None:
+            raise NotFoundError(message="找不到該帳戶")
+        if account.deleted_at is None:
+            raise ConflictError(message="此帳戶目前未封存")
+        if account.parent_id is not None:
+            parent = locked.get(account.parent_id)
+            if parent is None or parent.deleted_at is not None:
+                raise ConflictError(message="請先重新啟用此帳戶的父帳戶")
+        if await self.account_repo.name_exists(user_id, account.name, exclude_id=account.id):
+            raise ConflictError(message=self._duplicate_name_message(account.name))
+        try:
+            await self.account_repo.update_instance(account, {"deleted_at": None})
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                raise ConflictError(message=self._duplicate_name_message(account.name)) from db_err
+            raise
+        reactivated = await self.account_repo.get_by_user_and_id(user_id, account_id)
+        if reactivated is None:
+            raise NotFoundError(message="找不到該帳戶")
+        result = await self._to_read(user_id, reactivated)
+        await self.session.commit()
+        return result
+
     async def get_all_accounts_map(self, user_id: int) -> dict[int, FinanceAccount]:
         """Dashboard 用：取得使用者所有帳戶，以 id 為鍵的 dict。"""
         accounts = await self.account_repo.list_by_user(user_id=user_id)

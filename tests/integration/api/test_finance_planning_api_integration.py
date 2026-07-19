@@ -320,5 +320,110 @@ async def test_system_parent_children_given_other_user_child_will_not_leak(
     assert child_id in {item["id"] for item in owner_rows_after_other_request}
 
 
+async def test_delete_category_given_unused_custom_leaf_will_hard_delete(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = resource_id(await create_category(api, name="可刪分類", category_type="expense"))
+
+    response = await api.delete(f"/categories/{category_id}")
+
+    assert response.status_code == 200
+    assert response.json()["data"] is True
+    assert (await api.get(f"/categories/{category_id}")).status_code == 404
+
+
+async def test_delete_category_given_child_will_conflict_and_preserve_hierarchy(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    parent_id = resource_id(await create_category(api, name="父分類", category_type="expense"))
+    child_id = resource_id(await create_category(api, name="子分類", category_type="expense", parent_id=parent_id))
+
+    response = await api.delete(f"/categories/{parent_id}")
+    parent = response_object(await api.get(f"/categories/{parent_id}"))
+    child = response_object(await api.get(f"/categories/{child_id}"))
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "RES_CONFLICT"
+    assert parent["id"] == parent_id
+    assert child["parent_id"] == parent_id
+
+
+async def test_delete_category_given_transaction_reference_will_conflict_and_preserve_rows(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = resource_id(await create_category(api, name="交易分類", category_type="expense"))
+    account_id = resource_id(await create_account(api, name="交易帳戶", initial_balance="1000.00"))
+    transaction = await create_transaction(
+        api,
+        account_id=account_id,
+        category_id=category_id,
+        transaction_type="expense",
+        amount="100.00",
+    )
+
+    response = await api.delete(f"/categories/{category_id}")
+    persisted_tx = response_object(await api.get(f"/transactions/{transaction['id']}"))
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "RES_CONFLICT"
+    assert (await api.get(f"/categories/{category_id}")).status_code == 200
+    assert persisted_tx["category_id"] == category_id
+
+
+async def test_delete_category_given_budget_item_reference_will_conflict_and_preserve_rows(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = resource_id(await create_category(api, name="預算分類", category_type="expense"))
+    budget_id = resource_id(await create_budget(api, name="保留預算", category_id=category_id))
+
+    response = await api.delete(f"/categories/{category_id}")
+    budget = response_object(await api.get(f"/budgets/{budget_id}"))
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "RES_CONFLICT"
+    assert (await api.get(f"/categories/{category_id}")).status_code == 200
+    assert [item["category_id"] for item in budget["items"]] == [category_id]
+
+
+async def test_delete_category_given_legal_same_name_hierarchy_will_conflict_without_db_error(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    root_foo_id = resource_id(await create_category(api, name="Foo", category_type="expense"))
+    parent_id = resource_id(await create_category(api, name="P", category_type="expense"))
+    child_foo_id = resource_id(await create_category(api, name="Foo", category_type="expense", parent_id=parent_id))
+
+    response = await api.delete(f"/categories/{parent_id}")
+    categories = {item["id"]: item for item in await _expense_categories(api)}
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "RES_CONFLICT"
+    assert {root_foo_id, parent_id, child_foo_id}.issubset(categories)
+    assert categories[child_foo_id]["parent_id"] == parent_id
+
+
+async def test_delete_category_given_system_category_will_remain_forbidden(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = await expense_category_id(api)
+
+    response = await api.delete(f"/categories/{category_id}")
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "AUTH_ACCESS_DENIED"
+    assert (await api.get(f"/categories/{category_id}")).status_code == 200
+
+
 async def _expense_categories(api: FinanceApi) -> list[dict[str, object]]:
     return response_items(await api.get("/categories/", params={"category_type": "expense", "per_page": 100}))

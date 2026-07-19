@@ -88,24 +88,79 @@ async def test_update_exercise_given_duplicate_root_key_will_return_conflict(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
-    headers = auth_headers(await async_login(async_client, credentials))
-    first = await _create_collision_exercise(async_client, headers, name="Exercise PATCH碰撞甲")
-    second = await _create_collision_exercise(async_client, headers, name="Exercise PATCH碰撞乙")
+    first_user = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    second_user = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    first_headers = auth_headers(await async_login(async_client, first_user))
+    second_headers = auth_headers(await async_login(async_client, second_user))
+    first = await _create_collision_exercise(async_client, first_headers, name="Exercise Global PATCH甲")
+    second = await _create_collision_exercise(async_client, second_headers, name="Exercise Global PATCH乙")
 
     response = await async_client.patch(
         f"{_BASE}/{second['id']}",
-        headers=headers,
-        json={"name": first["name"]},
+        headers=second_headers,
+        json={"name": "exercise global patch甲", "part": "碰撞部位"},
     )
 
     assert response.status_code == 409
     assert response.json()["code"] == "RES_CONFLICT"
     rows = [
-        _success_data(await async_client.get(f"{_BASE}/{exercise_id}", headers=headers))
-        for exercise_id in (first["id"], second["id"])
+        _success_data(await async_client.get(f"{_BASE}/{first['id']}", headers=first_headers)),
+        _success_data(await async_client.get(f"{_BASE}/{second['id']}", headers=second_headers)),
     ]
-    assert [row["name"] for row in rows] == ["Exercise PATCH碰撞甲", "Exercise PATCH碰撞乙"]
+    assert [row["name"] for row in rows] == ["Exercise Global PATCH甲", "Exercise Global PATCH乙"]
+
+
+async def test_create_exercise_given_other_creator_same_public_identity_will_return_conflict(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    first_user = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    second_user = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    first_headers = auth_headers(await async_login(async_client, first_user))
+    second_headers = auth_headers(await async_login(async_client, second_user))
+    await _create_collision_exercise(async_client, first_headers, name="Global Public Exercise")
+
+    response = await async_client.post(
+        _BASE + "/",
+        headers=second_headers,
+        json={"name": "global public exercise", "part": "碰撞部位", "exercise_type": "另一類型"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "RES_CONFLICT"
+
+
+async def test_delete_public_exercise_given_existing_fork_will_tombstone_source_and_preserve_lineage(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    consumer = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG}))
+    creator_headers = auth_headers(await async_login(async_client, creator))
+    consumer_headers = auth_headers(await async_login(async_client, consumer))
+    source = await _create_collision_exercise(async_client, creator_headers, name="Tombstone Public Exercise")
+    workout = _success_data(
+        await async_client.post(
+            "/v1/workout-logs/",
+            headers=consumer_headers,
+            json={"start_time": "2026-07-19T12:00:00+08:00", "sets": [{"exercise_id": source["id"], "reps": 8}]},
+        )
+    )
+
+    await _delete_exercise(async_client, creator_headers, source["id"])
+
+    await _assert_exercise_is_missing(async_client, creator_headers, source["id"])
+    fork_id = workout["sets"][0]["exercise_id"]
+    fork = _success_data(await async_client.get(f"{_BASE}/{fork_id}", headers=consumer_headers))
+    assert (fork["is_public"], fork["parent_id"]) == (False, source["id"])
+    replacement = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=consumer_headers,
+            json={"name": "tombstone public exercise", "part": "碰撞部位", "exercise_type": "替代類型"},
+        )
+    )
+    assert replacement["id"] != source["id"]
 
 
 async def test_exercise_search_scope_given_public_and_private_fork_will_match_canonical_sets(
@@ -141,15 +196,55 @@ async def test_exercise_search_scope_given_public_and_private_fork_will_match_ca
     assert smart_ids == {own_public_id, fork_id}
 
 
+async def test_public_exercise_given_other_user_will_wiki_edit_but_not_delete_and_workout_will_fork(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    editor = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG}))
+    creator_headers = auth_headers(await async_login(async_client, creator))
+    editor_headers = auth_headers(await async_login(async_client, editor))
+    source_id = await _create_scope_exercise(async_client, creator_headers, "Wiki協作動作")
+
+    edited = _success_data(
+        await async_client.patch(
+            f"{_BASE}/{source_id}",
+            headers=editor_headers,
+            json={"description": "由其他User共同維護"},
+        )
+    )
+    rejected_delete = await async_client.delete(f"{_BASE}/{source_id}", headers=editor_headers)
+    workout = _success_data(
+        await async_client.post(
+            "/v1/workout-logs/",
+            headers=editor_headers,
+            json={"start_time": "2026-07-19T12:00:00+08:00", "sets": [{"exercise_id": source_id, "reps": 8}]},
+        )
+    )
+    fork_id = workout["sets"][0]["exercise_id"]
+    fork = _success_data(await async_client.get(f"{_BASE}/{fork_id}", headers=editor_headers))
+
+    assert (edited["id"], edited["creator_id"], edited["parent_id"]) == (source_id, creator.user_id, None)
+    assert edited["description"] == "由其他User共同維護"
+    assert rejected_delete.status_code == 403
+    assert rejected_delete.json()["code"] == "AUTH_ACCESS_DENIED"
+    assert fork["is_public"] is False
+    assert (fork["creator_id"], fork["parent_id"]) == (editor.user_id, source_id)
+
+
 async def test_catalog_search_openapi_will_document_runtime_scope_and_exercise_sort(async_client: AsyncClient) -> None:
     paths = (await async_client.get("/openapi.json")).json()["paths"]
     food_description = paths["/v1/food-items/"]["get"]["description"]
     exercise_description = paths["/v1/exercises/"]["get"]["description"]
+    exercise_create = paths["/v1/exercises/"]["post"]["description"]
+    exercise_update = paths["/v1/exercises/{exercise_id}"]["patch"]["description"]
 
     assert "`all` (預設)" in food_description and "`mine`" in food_description
     assert "`all` (預設)" in exercise_description and "`mine`" in exercise_description
     assert "`exercise_type`" in exercise_description
     assert "`type` (動作類型)" not in exercise_description
+    assert "建立 Workout Log" in exercise_create and "修改時" not in exercise_create
+    assert "Wiki" in exercise_update and "僅能修改" not in exercise_update
     assert "409" in paths["/v1/exercises/{exercise_id}"]["patch"]["responses"]
 
 

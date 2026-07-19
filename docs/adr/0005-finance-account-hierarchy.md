@@ -10,6 +10,7 @@ A User can divide one logical bank account into a parent Account, which provides
 - **Net worth** uses `family_balance` for top-level Accounts and skips child rows to avoid double counting.
 - v1 does not support parent/child credit-card or loan Accounts. Existing flat Accounts opt in and require no forced migration.
 - An Account with existing Transactions may be partitioned in place without closing it or creating a new parent.
+- Historical Transactions remain readable after closing, but are immutable while any participating Account is archived. Mutation requires explicitly reactivating every participating Account first and locking the complete owner-scoped Account graph.
 
 ## Considered Options
 

@@ -284,7 +284,7 @@ async def test_get_authorized_food_given_private_other_user_will_raise_access_de
 async def test_fork_food_given_original_missing_will_raise_not_found(mock_db: AsyncMock) -> None:
     """_fork_food：原始食物不存在時拋 NotFoundError。"""
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=None)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=None)
     svc = _svc(mock_db, food_item_repo=food_repo)
 
     with pytest.raises(NotFoundError, match="找不到該食物"):
@@ -297,7 +297,7 @@ async def test_fork_food_given_private_own_will_return_same_instance(mock_db: As
     """_fork_food：已是本人私有食物時直接回傳，不另建 Fork。"""
     mine = _food_item(id=5, is_public=False, creator_id=1)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=mine)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=mine)
     svc = _svc(mock_db, food_item_repo=food_repo)
 
     got = await svc._fork_food(food_id=5, user_id=1)
@@ -313,7 +313,7 @@ async def test_fork_food_given_private_other_user_will_raise_access_denied(mock_
     """_fork_food：他人私人食物時拋 AccessDeniedError（IDOR 防護）。"""
     others_private = _food_item(id=5, is_public=False, creator_id=99)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=others_private)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=others_private)
     svc = _svc(mock_db, food_item_repo=food_repo)
 
     with pytest.raises(AccessDeniedError, match="您無權使用此私人食物"):
@@ -330,7 +330,7 @@ async def test_fork_food_given_existing_fork_will_return_fork(mock_db: AsyncMock
     public_src = _food_item(id=10, is_public=True, creator_id=999)
     forked = _food_item(id=20, parent_id=10, is_public=False, creator_id=1)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=public_src)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=public_src)
     food_repo.get_forked_item = AsyncMock(return_value=forked)
     svc = _svc(mock_db, food_item_repo=food_repo)
 
@@ -347,7 +347,7 @@ async def test_fork_food_given_public_no_fork_yet_will_clone_and_create(mock_db:
     public_src = _food_item(id=10, is_public=True, creator_id=999)
     new_fork = _food_item(id=30, parent_id=10, is_public=False, creator_id=1)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=public_src)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=public_src)
     food_repo.get_forked_item = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=new_fork)
     svc = _svc(mock_db, food_item_repo=food_repo)
@@ -373,7 +373,7 @@ async def test_fork_food_given_integrity_error_will_return_existing_fork(mock_db
     public_src = _food_item(id=10, is_public=True, creator_id=999)
     forked = _food_item(id=20, parent_id=10, is_public=False, creator_id=1)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=public_src)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=public_src)
     food_repo.get_forked_item = AsyncMock(side_effect=[None, forked])
     food_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
     svc = _svc(mock_db, food_item_repo=food_repo)
@@ -403,7 +403,7 @@ async def test_prepare_log_data_uses_rounded_serving_count_for_nutrients(mock_db
         return _diet_log_row(id=1, food_item_id=20)
 
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
+    food_repo.get_by_id_for_update = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
     food_repo.get_forked_item = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=forked)
     diet_repo = AsyncMock(spec=DietLogRepository)
@@ -444,7 +444,7 @@ async def test_create_log_will_fork_prepare_commit_and_return_read(mock_db: Asyn
     )
     created_log = _diet_log_row(id=1, food_item_id=20)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
+    food_repo.get_by_id_for_update = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
     food_repo.get_forked_item = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=forked)
     diet_repo = AsyncMock(spec=DietLogRepository)
@@ -465,7 +465,7 @@ async def test_create_logs_batch_will_commit_once(mock_db: AsyncMock) -> None:
     """create_logs_batch：多筆 _prepare_log_data 後只 commit 一次。"""
     forked = _food_item(id=20)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
+    food_repo.get_by_id_for_update = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
     food_repo.get_forked_item = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=forked)
     diet_repo = AsyncMock(spec=DietLogRepository)

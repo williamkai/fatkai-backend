@@ -37,6 +37,34 @@ def upload_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+@pytest.mark.parametrize(
+    ("image_path", "sync_path"),
+    [
+        (
+            "/v1/admin/food-items/{food_id}/image",
+            "/v1/admin/food-items/{food_id}/image/sync-forks",
+        ),
+        (
+            "/v1/admin/exercises/{exercise_id}/image",
+            "/v1/admin/exercises/{exercise_id}/image/sync-forks",
+        ),
+    ],
+)
+async def test_admin_catalog_image_openapi_given_shared_asset_will_document_live_reference(
+    async_client: AsyncClient,
+    image_path: str,
+    sync_path: str,
+) -> None:
+    paths = (await async_client.get("/openapi.json")).json()["paths"]
+
+    patch_description = paths[image_path]["patch"]["description"]
+    assert "shared live image" in patch_description
+    assert "FileResource ID" in patch_description
+    sync_description = paths[sync_path]["post"]["description"]
+    assert "仍為空白" in sync_description
+    assert "最新圖片" in sync_description
+
+
 async def test_patch_food_image_given_public_food_item_will_upload_and_display_image(
     async_client: AsyncClient,
     upload_dir: Path,
@@ -159,6 +187,34 @@ async def test_create_food_fork_given_public_image_will_copy_file_resource_witho
     )
     assert synced == {"updated_count": 0}
     assert any(upload_dir.iterdir())
+
+
+async def test_replace_food_image_given_shared_fork_will_show_latest_admin_asset(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    admin_headers = await _admin_headers(async_client)
+    public = _object_data(await async_client.post(_FOOD_ITEMS + "/", headers=admin_headers, json=_food_payload()))
+    food_id = cast(int, public["id"])
+    image_endpoint = f"{_ADMIN_FOOD_ITEMS}/{food_id}/image"
+    first = await _patch_image(async_client, image_endpoint, admin_headers, "food-first.png")
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    user_headers = auth_headers(await async_login(async_client, credentials))
+    log = _object_data(
+        await async_client.post(
+            "/v1/diet-logs/",
+            headers=user_headers,
+            json={"food_item_id": food_id, "serving_count": 1, "meal_type": "lunch"},
+        )
+    )
+
+    second = await _patch_image(async_client, image_endpoint, admin_headers, "food-second.png")
+    fork = _object_data(await async_client.get(f"{_FOOD_ITEMS}/{log['food_item_id']}", headers=user_headers))
+
+    assert first["id"] == second["id"]
+    assert first["url"] != second["url"] == fork["image_url"]
+    assert {path.name for path in upload_dir.iterdir()} == {cast(str, second["url"]).rsplit("/", 1)[-1]}
 
 
 async def test_patch_food_image_given_regular_user_will_return_access_denied_without_writing_file(
@@ -286,6 +342,43 @@ async def test_sync_exercise_image_given_empty_private_fork_will_assign_public_f
     assert any(upload_dir.iterdir())
 
 
+async def test_replace_exercise_image_given_shared_fork_will_show_latest_admin_asset(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    admin_headers = await _admin_headers(async_client)
+    public = _object_data(
+        await async_client.post(
+            _EXERCISES + "/",
+            headers=admin_headers,
+            json={"name": "Admin shared image動作", "part": "背", "exercise_type": "槓鈴"},
+        )
+    )
+    exercise_id = cast(int, public["id"])
+    image_endpoint = f"{_ADMIN_EXERCISES}/{exercise_id}/image"
+    first = await _patch_image(async_client, image_endpoint, admin_headers, "exercise-first.png")
+    credentials = await api_user_factory.create(
+        module_codes=frozenset({ModuleCode.WORKOUT_LOG, ModuleCode.EXERCISE_LIB})
+    )
+    user_headers = auth_headers(await async_login(async_client, credentials))
+    workout = _object_data(
+        await async_client.post(
+            "/v1/workout-logs/",
+            headers=user_headers,
+            json={"start_time": "2026-07-19T01:00:00Z", "sets": [{"exercise_id": exercise_id, "reps": 5}]},
+        )
+    )
+    fork_id = cast(int, cast(list[dict[str, Any]], workout["sets"])[0]["exercise_id"])
+
+    second = await _patch_image(async_client, image_endpoint, admin_headers, "exercise-second.png")
+    fork = _object_data(await async_client.get(f"{_EXERCISES}/{fork_id}", headers=user_headers))
+
+    assert first["id"] == second["id"]
+    assert first["url"] != second["url"] == fork["image_url"]
+    assert {path.name for path in upload_dir.iterdir()} == {cast(str, second["url"]).rsplit("/", 1)[-1]}
+
+
 async def _admin_headers(client: AsyncClient) -> dict[str, str]:
     token = await async_cookie_login(
         client,
@@ -293,6 +386,21 @@ async def _admin_headers(client: AsyncClient) -> dict[str, str]:
         password=settings.PROJECT.init_admin.password.get_secret_value(),
     )
     return auth_headers(token)
+
+
+async def _patch_image(
+    client: AsyncClient,
+    endpoint: str,
+    headers: dict[str, str],
+    filename: str,
+) -> dict[str, Any]:
+    return _object_data(
+        await client.patch(
+            endpoint,
+            headers=headers,
+            files={"file": (filename, _MINIMAL_PNG, "image/png")},
+        )
+    )
 
 
 def _food_payload() -> dict[str, object]:

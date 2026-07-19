@@ -198,7 +198,7 @@ class DietLogService:
         [業務邏輯] 準備將食物加入飲食紀錄前的處理 (Fork 機制)
         """
         # 1. 取得原始食物
-        original_food = await self.food_item_repo.get_by_id(record_id=food_id)
+        original_food = await self.food_item_repo.get_by_id_for_update(record_id=food_id)
         if not original_food:
             raise NotFoundError(message="找不到該食物項目")
         # 2. 私人食物：非建立者拒絕（IDOR 防護）；本人的直接回傳（已 Fork 或自建）
@@ -218,7 +218,16 @@ class DietLogService:
         mapper = inspect(FoodItem)
 
         # 這些欄位絕對不能複製，必須重設或忽略
-        exclude_fields = {"id", "creator_id", "last_editor_id", "parent_id", "is_public", "created_at", "updated_at"}
+        exclude_fields = {
+            "id",
+            "creator_id",
+            "last_editor_id",
+            "parent_id",
+            "is_public",
+            "created_at",
+            "updated_at",
+            "deleted_at",
+        }
 
         # 開始複製：只複製存在於 Table 的欄位
         food_data = {}

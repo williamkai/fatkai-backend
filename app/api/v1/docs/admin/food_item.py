@@ -17,9 +17,11 @@ LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 
 PATCH_IMAGE_SUMMARY = "[Admin] 設定 Public FoodItem 代表圖片"
 PATCH_IMAGE_DESC = """
-上傳並設定 Public FoodItem 的代表圖片。本操作只管理公開資源本身，不同步既有 Private Fork。
+上傳並設定 Public FoodItem 的Admin-managed shared live image。
 
-若公開資源已有代表圖片，系統會保留 FileResource ID 並替換實體圖片。
+- 首次設定只指派Public root；既有空白Fork仍為空白，直到Admin執行`sync-forks`。
+- 替換既有圖片時保留FileResource ID；已引用同一FileResource的Fork會立即看到新圖片。
+- 本操作不會批次改寫Fork的`image_file_id`。
 """
 PATCH_IMAGE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
@@ -35,9 +37,10 @@ PATCH_IMAGE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 
 SYNC_IMAGE_SUMMARY = "[Admin] 同步 Public FoodItem 代表圖片至空白 Fork"
 SYNC_IMAGE_DESC = """
-把 Public FoodItem 的代表圖片批次指派給 `image_file_id IS NULL` 的既有 Private Fork。
+把 Public FoodItem 的shared live image批次指派給 `image_file_id IS NULL` 的既有 Private Fork。
 
-已有圖片的 Private Fork 不會被修改；重複執行時只會處理仍為空白的 Fork。
+已有圖片的 Private Fork 不會被重新指派；重複執行時只會處理仍為空白的 Fork。
+完成指派後，未來Admin替換同一FileResource時，該Fork會立即看到最新圖片。
 """
 SYNC_IMAGE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],

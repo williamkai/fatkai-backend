@@ -60,9 +60,12 @@ DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 PURGE_ORPHANS_SUMMARY = "[Admin] 清除所有孤兒檔案"
 PURGE_ORPHANS_DESC = """
 ## 功能說明
-Admin 一次刪除系統內所有 User 的**未被使用**孤兒圖片（磁碟 + 資料庫）。
+Admin 一次刪除系統內所有 User 中，建立時間已**嚴格超過 24 小時**的未使用孤兒圖片（磁碟 + 資料庫）。
 
 孤兒定義：未被 `note_file_attachments`、食物 `image_file_id`、運動 `image_file_id` 任一引用。
+
+剛好 24 小時或較新的檔案不會被批次清除，讓上傳後的內容儲存流程有固定 grace period。
+若要立即刪除誤傳且未被引用的檔案，請使用單一檔案刪除 API。
 
 ## 使用情境
 - 上傳後卻未嵌入任何內容的圖片

@@ -128,17 +128,16 @@ class ExerciseRepository(BaseRepository[Exercise]):
         self,
         name: str,
         part: str | None,
-        user_id: int,
         exclude_id: int | None = None,
     ) -> bool:
-        """檢查 root 動作是否已存在；語意對齊 uq_exercise_root_active 的 COALESCE(part, '')。"""
+        """檢查全站active Public root；語意對齊global expression unique index。"""
         normalized_part = part or ""
         conditions = [
-            self.model.name == name,
-            self.model.creator_id == user_id,
+            func.lower(self.model.name) == name.lower(),
+            func.lower(func.coalesce(self.model.part, "")) == normalized_part.lower(),
             self.model.parent_id.is_(None),
+            self.model.is_public.is_(True),
             self.model.deleted_at.is_(None),
-            func.coalesce(self.model.part, "") == normalized_part,
         ]
         if exclude_id is not None:
             conditions.append(self.model.id != exclude_id)
@@ -177,13 +176,15 @@ class ExerciseRepository(BaseRepository[Exercise]):
         return result.scalars().first()
 
     async def has_dependencies(self, exercise_id: int) -> bool:
-        """
-        檢查此動作是否被任何 WorkoutSet 關聯。
-        利用 limit(1) 優化查詢效能，只要找到一筆就回傳 True。
-        """
-        stmt = select(WorkoutSet.id).where(WorkoutSet.exercise_id == exercise_id).limit(1)
+        """檢查直接WorkoutSet或Private Fork lineage引用。"""
+        stmt = select(
+            or_(
+                exists().where(WorkoutSet.exercise_id == exercise_id),
+                exists().where(self.model.parent_id == exercise_id),
+            )
+        )
         result = await self.db.execute(stmt)
-        return result.scalars().first() is not None
+        return bool(result.scalar())
 
     async def list_referenced_file_ids(self, file_ids: list[int]) -> set[int]:
         """回傳被動作主圖引用的 image_file_id 子集（批次 reference projection）。"""
@@ -204,6 +205,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
                 self.model.parent_id == public_exercise_id,
                 self.model.is_public.is_(False),
                 self.model.image_file_id.is_(None),
+                self.model.deleted_at.is_(None),
             )
             .values(image_file_id=image_file_id)
         )

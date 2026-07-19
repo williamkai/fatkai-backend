@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.core.exceptions import BusinessError
-from app.features.finance.models import FinanceTransaction
+from app.core.exceptions import BusinessError, ConflictError
+from app.features.finance.models import FinanceAccount, FinanceTransaction
 from app.features.finance.repositories import FinanceAccountRepository, FinanceTransactionRepository
 from app.features.finance.schemas.transaction_schema import TransactionCreate
 from app.features.finance.services.finance_transaction_service import FinanceTransactionService
@@ -23,13 +23,16 @@ def _account(
     nature: str = FinanceAccountNature.ASSET.value,
     balance: Decimal = Decimal("1000"),
     parent_id: int | None = None,
-) -> SimpleNamespace:
-    return SimpleNamespace(
-        id=account_id,
-        account_nature=nature,
-        current_balance=balance,
-        parent_id=parent_id,
-        currency="TWD",
+) -> FinanceAccount:
+    return cast(
+        FinanceAccount,
+        SimpleNamespace(
+            id=account_id,
+            account_nature=nature,
+            current_balance=balance,
+            parent_id=parent_id,
+            currency="TWD",
+        ),
     )
 
 
@@ -58,7 +61,7 @@ async def test_delta_balance_given_liability_expense_delta_will_increase_debt() 
     account_repo.update_instance = AsyncMock()
 
     svc = _svc(account_repo)
-    await svc._delta_balance(1, 1, Decimal("-500"))
+    await svc._delta_balance(cc, Decimal("-500"))
 
     assert account_repo.update_instance.call_args[0][1]["current_balance"] == Decimal("1500")
 
@@ -72,7 +75,7 @@ async def test_stored_balance_delta_given_numeric_overflow_will_reject_before_up
     service = _svc(account_repo)
 
     with pytest.raises(BusinessError, match="超出可儲存範圍"):
-        await service._delta_stored_balance(1, 1, Decimal("0.01"))
+        await service._delta_stored_balance(account, Decimal("0.01"))
 
     account_repo.update_instance.assert_not_called()
 
@@ -88,9 +91,8 @@ async def test_transfer_given_target_numeric_overflow_will_preflight_both_sides_
 
     with pytest.raises(BusinessError, match="超出可儲存範圍"):
         await service._apply_transfer_balance(
-            7,
-            from_account_id=1,
-            to_account_id=2,
+            from_account=source,
+            to_account=target,
             amount=Decimal("0.01"),
         )
 
@@ -127,6 +129,31 @@ async def test_validate_create_given_transfer_will_lock_complete_account_graph()
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_validate_create_given_missing_participant_will_raise_conflict_before_write() -> None:
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    source = _account(account_id=20)
+    account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={20: source})
+    service = _svc(account_repo)
+    obj_in = TransactionCreate(
+        account_id=20,
+        category_id=None,
+        transfer_account_id=10,
+        transaction_type=FinanceTransactionType.TRANSFER,
+        amount=Decimal("100"),
+        transaction_at=now_utc(),
+        merchant=None,
+        description=None,
+        note=None,
+    )
+
+    with pytest.raises(ConflictError, match="不存在或已封存"):
+        await service._validate_create(user_id=3, obj_in=obj_in)
+
+    account_repo.update_instance.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_get_authorized_tx_for_update_given_active_transaction_will_use_row_lock() -> None:
     """PATCH／DELETE共用owner-scoped active Transaction row lock。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
@@ -147,7 +174,7 @@ async def test_delete_transaction_given_active_transaction_will_lock_row_before_
     """DELETE必須從row lock取得回沖依據，不能使用一般read。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     account = _account()
-    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=account)
+    account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={1: account})
     account_repo.get_by_user_and_id = AsyncMock(return_value=account)
     transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
     tx = cast(
@@ -175,6 +202,26 @@ async def test_delete_transaction_given_active_transaction_will_lock_row_before_
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_delete_transfer_given_missing_participant_will_reject_before_any_balance_write() -> None:
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    source = _account(account_id=1)
+    account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={1: source})
+    transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
+    tx = _transfer_tx(from_id=1, to_id=2, amount=Decimal("100"))
+    tx.id = 8
+    transaction_repo.get_by_user_and_id_for_update = AsyncMock(return_value=tx)
+    service = _svc(account_repo, transaction_repo)
+
+    with pytest.raises(ConflictError, match="不存在或已封存"):
+        await service.delete_transaction(user_id=4, tx_id=8)
+
+    account_repo.update_instance.assert_not_awaited()
+    transaction_repo.soft_delete.assert_not_awaited()
+    cast(AsyncMock, service.session.commit).assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_delta_balance_given_liability_transfer_in_delta_will_reduce_debt() -> None:
     """轉帳至信用卡（繳款）的 raw delta 為正時，欠款應減少。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
@@ -183,7 +230,7 @@ async def test_delta_balance_given_liability_transfer_in_delta_will_reduce_debt(
     account_repo.update_instance = AsyncMock()
 
     svc = _svc(account_repo)
-    await svc._delta_balance(1, 2, Decimal("500"))
+    await svc._delta_balance(cc, Decimal("500"))
 
     assert account_repo.update_instance.call_args[0][1]["current_balance"] == Decimal("2500")
 
@@ -198,7 +245,7 @@ async def test_delta_balance_given_asset_expense_delta_will_decrease_balance() -
     account_repo.update_instance = AsyncMock()
 
     svc = _svc(account_repo)
-    await svc._delta_balance(1, 1, Decimal("-200"))
+    await svc._delta_balance(bank, Decimal("-200"))
 
     assert account_repo.update_instance.call_args[0][1]["current_balance"] == Decimal("800")
 
@@ -214,7 +261,7 @@ async def test_delta_balance_given_liability_overpay_will_raise_business_error()
 
     svc = _svc(account_repo)
     with pytest.raises(BusinessError, match="欠款低於零"):
-        await svc._delta_balance(1, 1, Decimal("1500"))
+        await svc._delta_balance(cc, Decimal("1500"))
 
     account_repo.update_instance.assert_not_called()
 
@@ -246,8 +293,8 @@ def _transfer_tx(*, from_id: int, to_id: int, amount: Decimal) -> FinanceTransac
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_apply_balance_given_transfer_will_lock_accounts_in_sorted_order() -> None:
-    """M-R3-06：transfer 應依 account_id 升序批次鎖定，避免雙向死鎖。"""
+async def test_lock_transaction_accounts_given_transfer_will_use_complete_ordered_graph() -> None:
+    """Transaction mutation依account_id升序批次鎖定完整graph。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     bank_from = _account(account_id=20, balance=Decimal("5000"))
     bank_to = _account(account_id=10, balance=Decimal("10000"))
@@ -255,8 +302,10 @@ async def test_apply_balance_given_transfer_will_lock_accounts_in_sorted_order()
     account_repo.update_instance = AsyncMock()
 
     svc = _svc(account_repo)
-    await svc._apply_balance(1, _transfer_tx(from_id=20, to_id=10, amount=Decimal("500")), multiplier=1)
+    tx = _transfer_tx(from_id=20, to_id=10, amount=Decimal("500"))
+    locked = await svc._lock_transaction_accounts(1, tx)
 
+    assert locked == {10: bank_to, 20: bank_from}
     account_repo.lock_accounts_for_update_ordered.assert_awaited_once_with(1, [20, 10])
     account_repo.get_by_user_and_id_for_update.assert_not_called()
 
@@ -272,7 +321,11 @@ async def test_apply_balance_given_transfer_will_apply_correct_deltas() -> None:
     account_repo.update_instance = AsyncMock()
 
     svc = _svc(account_repo)
-    await svc._apply_balance(1, _transfer_tx(from_id=10, to_id=20, amount=Decimal("1000")), multiplier=1)
+    await svc._apply_balance(
+        _transfer_tx(from_id=10, to_id=20, amount=Decimal("1000")),
+        multiplier=1,
+        locked_accounts={10: bank_from, 20: bank_to},
+    )
 
     assert account_repo.update_instance.await_count == 2
     from_update = account_repo.update_instance.await_args_list[0][0][1]["current_balance"]

@@ -33,6 +33,8 @@ from app.shared.base_schema import PageData
 from app.shared.constants import FinanceAccountNature, FinanceGoalStatus, FinanceTransactionType
 from app.utils.date_utils import TPE_TZ
 
+_TRANSACTION_ACCOUNT_CONFLICT = "交易涉及的帳戶不存在或已封存，請先重新啟用所有帳戶"
+
 
 class FinanceTransactionService:
     """記帳核心 Service；所有寫入路徑在同一 session 內 commit。"""
@@ -90,6 +92,7 @@ class FinanceTransactionService:
         account_id / transfer_account_id / transaction_type 不可修改。
         """
         tx = await self._get_authorized_tx_for_update(user_id, tx_id)
+        locked_accounts = await self._lock_transaction_accounts(user_id, tx)
         update_data = obj_in.model_dump(exclude_unset=True)
 
         if "category_id" in update_data and update_data["category_id"] is not None:
@@ -98,12 +101,12 @@ class FinanceTransactionService:
                 raise NotFoundError(message="找不到分類")
             self._assert_category_matches_transaction(tx.transaction_type, category.category_type)
 
-        await self._apply_balance(user_id, tx, multiplier=-1)
+        await self._apply_balance(tx, multiplier=-1, locked_accounts=locked_accounts)
 
         await self.transaction_repo.update(tx_id, update_data)
 
         tx_after = await self._get_authorized_tx(user_id, tx_id)
-        await self._apply_balance(user_id, tx_after, multiplier=1)
+        await self._apply_balance(tx_after, multiplier=1, locked_accounts=locked_accounts)
         await self._sync_linked_goal_status(user_id, tx_after.account_id)
         if tx_after.transfer_account_id is not None:
             await self._sync_linked_goal_status(user_id, tx_after.transfer_account_id)
@@ -115,8 +118,9 @@ class FinanceTransactionService:
     async def delete_transaction(self, user_id: int, tx_id: int) -> bool:
         """刪除交易並回滾帳戶餘額 / 綁定目標進度。"""
         tx = await self._get_authorized_tx_for_update(user_id, tx_id)
+        locked_accounts = await self._lock_transaction_accounts(user_id, tx)
 
-        await self._apply_balance(user_id, tx, multiplier=-1)
+        await self._apply_balance(tx, multiplier=-1, locked_accounts=locked_accounts)
         await self._sync_linked_goal_status(user_id, tx.account_id)
         if tx.transfer_account_id is not None:
             await self._sync_linked_goal_status(user_id, tx.transfer_account_id)
@@ -127,13 +131,13 @@ class FinanceTransactionService:
 
     async def _create_transaction_uncommitted(self, user_id: int, obj_in: TransactionCreate) -> FinanceTransaction:
         """建立交易並更新餘額／目標；僅 flush，不 commit。供多步驟 Use Case 組合。"""
-        await self._validate_create(user_id, obj_in)
+        locked_accounts = await self._validate_create(user_id, obj_in)
 
         data = obj_in.model_dump()
         data["user_id"] = user_id
         tx = await self.transaction_repo.create(data)
 
-        await self._apply_balance(user_id, tx, multiplier=1)
+        await self._apply_balance(tx, multiplier=1, locked_accounts=locked_accounts)
         await self._sync_linked_goal_status(user_id, tx.account_id)
         if tx.transfer_account_id is not None:
             await self._sync_linked_goal_status(user_id, tx.transfer_account_id)
@@ -162,14 +166,11 @@ class FinanceTransactionService:
             account_ids.append(target_account_id)
 
         locked = await self.account_repo.lock_accounts_for_update_ordered(user_id, account_ids)
-        account = locked.get(obj_in.account_id)
-        if account is None:
-            raise NotFoundError(message="找不到帳戶")
+        self._assert_complete_account_graph(account_ids, locked)
+        account = locked[obj_in.account_id]
 
         if target_account_id is not None:
-            to_account = locked.get(target_account_id)
-            if not to_account:
-                raise NotFoundError(message="找不到轉帳目標帳戶")
+            to_account = locked[target_account_id]
             if account.currency != to_account.currency:
                 raise BusinessError(message="轉帳來源與目標帳戶幣別須相同")
 
@@ -182,61 +183,57 @@ class FinanceTransactionService:
             self._assert_category_matches_transaction(obj_in.transaction_type, category.category_type)
         return locked
 
-    async def _apply_balance(self, user_id: int, tx: FinanceTransaction, multiplier: int) -> None:
+    async def _apply_balance(
+        self,
+        tx: FinanceTransaction,
+        multiplier: int,
+        locked_accounts: dict[int, FinanceAccount],
+    ) -> None:
         """依交易類型調整帳戶餘額（multiplier=1 為套用；-1 為回滾）。"""
         tx_type = tx.transaction_type
         amount = tx.amount * multiplier
+        account = locked_accounts[tx.account_id]
 
         if tx_type == FinanceTransactionType.INCOME.value:
-            await self._delta_balance(user_id, tx.account_id, amount)
+            await self._delta_balance(account, amount)
 
         elif tx_type == FinanceTransactionType.EXPENSE.value:
-            await self._delta_balance(user_id, tx.account_id, -amount)
+            await self._delta_balance(account, -amount)
 
         elif tx_type == FinanceTransactionType.TRANSFER.value:
             if tx.transfer_account_id is not None:
                 await self._apply_transfer_balance(
-                    user_id,
-                    from_account_id=tx.account_id,
-                    to_account_id=tx.transfer_account_id,
+                    from_account=account,
+                    to_account=locked_accounts[tx.transfer_account_id],
                     amount=amount,
                 )
 
         elif tx_type == FinanceTransactionType.ADJUSTMENT_ADD.value:
-            await self._delta_stored_balance(user_id, tx.account_id, amount)
+            await self._delta_stored_balance(account, amount)
 
         elif tx_type == FinanceTransactionType.ADJUSTMENT_SUB.value:
-            await self._delta_stored_balance(user_id, tx.account_id, -amount)
+            await self._delta_stored_balance(account, -amount)
 
-    async def _delta_balance(self, user_id: int, account_id: int, delta: Decimal) -> None:
-        """以增量方式更新帳戶 current_balance（SELECT FOR UPDATE 防並發競態）。"""
-        account = await self.account_repo.get_by_user_and_id_for_update(user_id, account_id)
-        if account:
-            await self._apply_delta_to_locked_account(account, delta)
+    async def _delta_balance(self, account: FinanceAccount, delta: Decimal) -> None:
+        """更新已由完整graph preflight鎖定的Account餘額。"""
+        await self._apply_delta_to_locked_account(account, delta)
 
-    async def _delta_stored_balance(self, user_id: int, account_id: int, delta: Decimal) -> None:
-        """Adjustment直接增減stored balance，不依Account nature反轉。"""
-        account = await self.account_repo.get_by_user_and_id_for_update(user_id, account_id)
-        if account:
-            await self._apply_stored_delta_to_locked_account(account, delta)
+    async def _delta_stored_balance(self, account: FinanceAccount, delta: Decimal) -> None:
+        """直接更新已鎖定Account的stored balance，不依Account nature反轉。"""
+        await self._apply_stored_delta_to_locked_account(account, delta)
 
     async def _apply_transfer_balance(
         self,
-        user_id: int,
         *,
-        from_account_id: int,
-        to_account_id: int,
+        from_account: FinanceAccount,
+        to_account: FinanceAccount,
         amount: Decimal,
     ) -> None:
-        """轉帳餘額更新：先依 account_id 升序鎖定雙帳戶，再套用方向性 delta。"""
-        locked = await self.account_repo.lock_accounts_for_update_ordered(user_id, [from_account_id, to_account_id])
-        from_account = locked.get(from_account_id)
-        to_account = locked.get(to_account_id)
-        updates: list[tuple[FinanceAccount, Decimal]] = []
-        if from_account:
-            updates.append((from_account, self._checked_cashflow_balance(from_account, -amount)))
-        if to_account:
-            updates.append((to_account, self._checked_cashflow_balance(to_account, amount)))
+        """對完整preflight已鎖定的雙Account套用轉帳delta。"""
+        updates = [
+            (from_account, self._checked_cashflow_balance(from_account, -amount)),
+            (to_account, self._checked_cashflow_balance(to_account, amount)),
+        ]
         for account, new_balance in updates:
             await self.account_repo.update_instance(account, {"current_balance": new_balance})
 
@@ -308,6 +305,31 @@ class FinanceTransactionService:
         if not tx:
             raise NotFoundError(message="找不到該交易記錄")
         return tx
+
+    async def _lock_transaction_accounts(
+        self,
+        user_id: int,
+        tx: FinanceTransaction,
+    ) -> dict[int, FinanceAccount]:
+        account_ids = self._transaction_account_ids(tx)
+        locked = await self.account_repo.lock_accounts_for_update_ordered(user_id, account_ids)
+        self._assert_complete_account_graph(account_ids, locked)
+        return locked
+
+    @staticmethod
+    def _transaction_account_ids(tx: FinanceTransaction) -> list[int]:
+        account_ids = [tx.account_id]
+        if tx.transfer_account_id is not None:
+            account_ids.append(tx.transfer_account_id)
+        return account_ids
+
+    @staticmethod
+    def _assert_complete_account_graph(
+        account_ids: list[int],
+        locked: dict[int, FinanceAccount],
+    ) -> None:
+        if set(account_ids).difference(locked):
+            raise ConflictError(message=_TRANSACTION_ACCOUNT_CONFLICT)
 
     @staticmethod
     def _assert_category_matches_transaction(transaction_type: str, category_type: str) -> None:

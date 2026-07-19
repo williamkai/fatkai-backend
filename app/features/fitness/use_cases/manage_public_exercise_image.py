@@ -21,7 +21,7 @@ class ManagePublicExerciseImageUseCase:
         self.file_service = file_service
 
     async def patch_image(self, exercise_id: int, admin_user_id: int, file: UploadFile) -> FileUploadResponse:
-        """設定 Public Exercise 的代表圖片，不同步既有 Fork。"""
+        """設定shared live image，不重新指派既有Fork的image_file_id。"""
         exercise = await self._get_public_root_for_update(exercise_id)
         if exercise.image_file_id is None:
             return await self._attach_new_image(exercise, admin_user_id, file)

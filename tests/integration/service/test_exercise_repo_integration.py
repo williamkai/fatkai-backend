@@ -50,9 +50,9 @@ async def test_is_exercise_exists_given_named_part_will_not_match_empty_part_slo
     async with transactional_session_factory() as session:
         repository = ExerciseRepository(session)
         await _create_root_exercise(session, repository, user_id=credentials.user_id, name="划船", part="背")
-        assert await repository.is_exercise_exists("划船", "背", credentials.user_id) is True
-        assert await repository.is_exercise_exists("划船", None, credentials.user_id) is False
-        assert await repository.is_exercise_exists("划船", "", credentials.user_id) is False
+        assert await repository.is_exercise_exists("划船", "背") is True
+        assert await repository.is_exercise_exists("划船", None) is False
+        assert await repository.is_exercise_exists("划船", "") is False
 
 
 async def test_is_exercise_exists_given_empty_part_slot_will_match_null_and_blank(
@@ -65,9 +65,9 @@ async def test_is_exercise_exists_given_empty_part_slot_will_match_null_and_blan
     async with transactional_session_factory() as session:
         repository = ExerciseRepository(session)
         await _create_root_exercise(session, repository, user_id=credentials.user_id, name="波比跳", part=None)
-        assert await repository.is_exercise_exists("波比跳", None, credentials.user_id) is True
-        assert await repository.is_exercise_exists("波比跳", "", credentials.user_id) is True
-        assert await repository.is_exercise_exists("波比跳", "全身", credentials.user_id) is False
+        assert await repository.is_exercise_exists("波比跳", None) is True
+        assert await repository.is_exercise_exists("波比跳", "") is True
+        assert await repository.is_exercise_exists("波比跳", "全身") is False
 
 
 async def test_is_exercise_exists_given_different_parts_will_not_conflict(
@@ -80,4 +80,4 @@ async def test_is_exercise_exists_given_different_parts_will_not_conflict(
     async with transactional_session_factory() as session:
         repository = ExerciseRepository(session)
         await _create_root_exercise(session, repository, user_id=credentials.user_id, name="划船", part=None)
-        assert await repository.is_exercise_exists("划船", "背", credentials.user_id) is False
+        assert await repository.is_exercise_exists("划船", "背") is False

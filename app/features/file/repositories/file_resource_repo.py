@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from datetime import datetime
 from typing import cast
 
 from sqlalchemy import ColumnElement, delete, or_, select
@@ -76,12 +77,14 @@ class FileResourceRepository(BaseRepository[FileResource]):
         self,
         *,
         bound_exists: Sequence[ColumnElement[bool]],
+        created_before: datetime,
         user_id: int | None = None,
     ) -> list[FileResource]:
-        """取得未被任何 bound_exists 命中的孤兒檔案。user_id=None 時回傳全部（admin 用）。"""
-        stmt = select(self.model).where(*(~clause for clause in bound_exists)).order_by(self.model.created_at.desc())
+        """取得嚴格早於cutoff且未被引用的FileResource。"""
+        conditions = [self.model.created_at < created_before, *(~clause for clause in bound_exists)]
         if user_id is not None:
-            stmt = stmt.where(self.model.user_id == user_id)
+            conditions.append(self.model.user_id == user_id)
+        stmt = select(self.model).where(*conditions).order_by(self.model.created_at.desc())
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 

@@ -93,6 +93,84 @@ async def test_close_account_given_top_level_with_target_will_transfer_then_arch
     assert transfer_rows[0]["transaction_type"] == "transfer"
 
 
+async def test_close_transfer_given_source_archived_will_reject_patch_without_partial_balance_change(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    source_id = resource_id(await create_account(api, name="PATCH 封存來源", initial_balance="3000.00"))
+    target_id = resource_id(await create_account(api, name="PATCH 封存目標", initial_balance="1000.00"))
+    await _close_account(api, source_id, transfer_to_account_id=target_id)
+    transaction = response_items(await api.get("/transactions/", params={"account_id": target_id}))[0]
+
+    response = await api.patch(f"/transactions/{resource_id(transaction)}", json={"amount": "2000.00"})
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "RES_CONFLICT"
+    assert "不存在或已封存" in response.json()["message"]
+    assert response_object(await api.get(f"/transactions/{resource_id(transaction)}"))["amount"] == 3000.0
+    assert float((await get_account(api, target_id))["current_balance"]) == pytest.approx(4000.0)
+    assert (await api.get(f"/accounts/{source_id}")).status_code == 404
+
+
+async def test_close_transfer_given_source_archived_will_reject_delete_without_single_side_rollback(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    source_id = resource_id(await create_account(api, name="DELETE 封存來源", initial_balance="3000.00"))
+    target_id = resource_id(await create_account(api, name="DELETE 封存目標", initial_balance="1000.00"))
+    await _close_account(api, source_id, transfer_to_account_id=target_id)
+    transaction = response_items(await api.get("/transactions/", params={"account_id": target_id}))[0]
+
+    response = await api.delete(f"/transactions/{resource_id(transaction)}")
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "RES_CONFLICT"
+    assert "不存在或已封存" in response.json()["message"]
+    assert (await api.get(f"/transactions/{resource_id(transaction)}")).status_code == 200
+    assert float((await get_account(api, target_id))["current_balance"]) == pytest.approx(4000.0)
+    assert (await api.get(f"/accounts/{source_id}")).status_code == 404
+
+
+async def test_reactivate_account_given_close_transfer_will_allow_transaction_delete(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    source_id = resource_id(await create_account(api, name="重新啟用來源", initial_balance="3000.00"))
+    target_id = resource_id(await create_account(api, name="重新啟用目標", initial_balance="1000.00"))
+    await _close_account(api, source_id, transfer_to_account_id=target_id)
+    transaction = response_items(await api.get("/transactions/", params={"account_id": target_id}))[0]
+
+    reactivated = await api.post(f"/accounts/{source_id}/reactivate", json={})
+    deleted = await api.delete(f"/transactions/{resource_id(transaction)}")
+
+    assert reactivated.status_code == 200
+    assert deleted.status_code == 200
+    assert float((await get_account(api, source_id))["current_balance"]) == pytest.approx(3000.0)
+    assert float((await get_account(api, target_id))["current_balance"]) == pytest.approx(1000.0)
+    assert (await api.get(f"/transactions/{resource_id(transaction)}")).status_code == 404
+
+
+async def test_reactivate_account_given_active_same_name_will_return_conflict(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    archived_id = resource_id(await create_account(api, name="重複名稱", initial_balance="1000.00"))
+    await _close_account(api, archived_id)
+    active = await create_account(api, name="重複名稱", initial_balance="2000.00")
+
+    response = await api.post(f"/accounts/{archived_id}/reactivate", json={})
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "RES_CONFLICT"
+    assert resource_id(active) != archived_id
+    assert float((await get_account(api, resource_id(active)))["current_balance"]) == pytest.approx(2000.0)
+    assert (await api.get(f"/accounts/{archived_id}")).status_code == 404
+
+
 async def test_close_account_given_top_level_balance_without_target_will_archive(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
