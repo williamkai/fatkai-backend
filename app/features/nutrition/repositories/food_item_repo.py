@@ -1,8 +1,9 @@
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
-from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, or_, select
+from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, func, or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import noload
+from sqlalchemy.orm import joinedload, noload
 
 from app.features.nutrition.models import FoodItem
 from app.shared.base_repository import BaseRepository
@@ -15,8 +16,34 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         super().__init__(model=FoodItem, db=db)
 
     async def get_by_id(self, record_id: int) -> FoodItem | None:
-        """覆寫：FoodRead 僅用 scalar 欄位，不預載任何 relationship。"""
-        stmt = select(self.model).where(self.model.id == record_id).options(*self._scalar_opts())
+        """覆寫：寫入與 Fork 路徑僅載入 scalar 欄位。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.id == record_id, self.model.deleted_at.is_(None))
+            .options(*self._scalar_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_by_id_for_update(self, record_id: int) -> FoodItem | None:
+        """鎖定FoodItem並強制重讀最新scalar state。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.id == record_id, self.model.deleted_at.is_(None))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+            .options(*self._scalar_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_read_by_id(self, record_id: int) -> FoodItem | None:
+        """FoodRead 查詢預載代表圖片。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.id == record_id, self.model.deleted_at.is_(None))
+            .options(*self._read_opts())
+        )
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -31,14 +58,14 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         order: Literal["asc", "desc"] = "desc",
     ) -> PaginationResult[FoodItem]:
 
-        stmt = select(self.model)
+        stmt = select(self.model).where(self.model.deleted_at.is_(None))
 
         if scope == SearchScope.MINE:
             stmt = self._filter_mine_scope(stmt, user_id)
         elif scope == SearchScope.SMART:
             stmt = self._filter_smart_scope(stmt, user_id)
         else:
-            stmt = self._filter_all_scope(stmt, user_id)
+            stmt = self._filter_all_scope(stmt)
 
         if keyword:
             pattern = f"%{keyword}%"
@@ -54,19 +81,60 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         if sort_by != "updated_at":
             stmt = stmt.order_by(desc(self.model.updated_at))
 
-        stmt = stmt.options(*self._scalar_opts())
+        stmt = stmt.options(*self._read_opts())
         return await self._paginate(stmt, page=page, per_page=per_page)
 
-    async def is_food_exists(self, name: str, brand: str | None, user_id: int) -> bool:
-        """檢查名稱與品牌是否重複"""
-        stmt = select(self.model.id).where(
-            self.model.name == name,
-            self.model.creator_id == user_id,
-            self.model.parent_id.is_(None),
+    async def search_food_items_for_admin(  # noqa: PLR0913
+        self,
+        keyword: str | None = None,
+        is_public: bool | None = None,
+        creator_id: int | None = None,
+        page: int = 1,
+        per_page: int = 20,
+        sort_by: Literal[
+            "name", "updated_at", "created_at", "calories", "protein", "fat", "carbohydrates"
+        ] = "updated_at",
+        order: Literal["asc", "desc"] = "desc",
+    ) -> PaginationResult[FoodItem]:
+        """Admin 查詢全部 FoodItem，不套用一般 User 的 owner scope。"""
+        conditions: list[ColumnElement[bool]] = [self.model.deleted_at.is_(None)]
+        if keyword:
+            pattern = f"%{keyword}%"
+            conditions.append(or_(self.model.name.ilike(pattern), self.model.brand.ilike(pattern)))
+        if is_public is not None:
+            conditions.append(self.model.is_public.is_(is_public))
+        if creator_id is not None:
+            conditions.append(self.model.creator_id == creator_id)
+
+        sort_column = getattr(self.model, sort_by)
+        sort_func = desc if order == "desc" else asc
+        stmt = (
+            select(self.model)
+            .where(*conditions)
+            .order_by(sort_func(sort_column), sort_func(self.model.id))
+            .options(*self._read_opts())
         )
+        return await self._paginate(stmt, page=page, per_page=per_page)
 
-        stmt = stmt.where(self.model.brand == brand) if brand else stmt.where(self.model.brand.is_(None))
+    async def is_food_exists(
+        self,
+        name: str,
+        brand: str | None,
+        *,
+        exclude_id: int | None = None,
+    ) -> bool:
+        """檢查全站active Public root的名稱與品牌是否重複。"""
+        conditions = [
+            func.lower(self.model.name) == name.lower(),
+            func.lower(func.coalesce(self.model.brand, "")) == (brand or "").lower(),
+            self.model.parent_id.is_(None),
+            self.model.is_public.is_(True),
+            self.model.deleted_at.is_(None),
+        ]
+        if exclude_id is not None:
+            conditions.append(self.model.id != exclude_id)
 
+        stmt = select(self.model.id).where(*conditions)
         result = await self.db.execute(stmt)
         return result.scalars().first() is not None
 
@@ -78,16 +146,25 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         這個查詢依然會因為 original_food_id 找到它，避免重複 Fork。
         這是正確的 Snapshot 行為。
 
-        Note: FoodItem 目前無 SoftDeleteMixin，若未來新增軟刪除需補上
-        `self.model.deleted_at.is_(None)` 過濾條件（參考 ExerciseRepository.get_forked_item）。
+        只重用active Fork；tombstone Public source本身不會走到此查詢。
         """
         stmt = (
             select(self.model)
-            .where(self.model.creator_id == user_id, self.model.parent_id == original_food_id)
+            .where(
+                self.model.creator_id == user_id,
+                self.model.parent_id == original_food_id,
+                self.model.deleted_at.is_(None),
+            )
             .options(*self._scalar_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
+
+    async def has_forks(self, public_food_id: int) -> bool:
+        """Public FoodItem是否仍被任何Private Fork保留lineage。"""
+        stmt = select(exists().where(self.model.parent_id == public_food_id))
+        result = await self.db.execute(stmt)
+        return bool(result.scalar())
 
     async def list_referenced_file_ids(self, file_ids: list[int]) -> set[int]:
         """回傳被食物主圖引用的 image_file_id 子集（批次 reference projection）。"""
@@ -100,6 +177,22 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         result = await self.db.execute(stmt)
         return {row for row in result.scalars().all() if row is not None}
 
+    async def assign_image_to_empty_forks(self, public_food_id: int, image_file_id: int) -> int:
+        """將 Public FoodItem 代表圖片批次指派給圖片為空的直接 Fork。"""
+        stmt = (
+            update(self.model)
+            .where(
+                self.model.parent_id == public_food_id,
+                self.model.is_public.is_(False),
+                self.model.image_file_id.is_(None),
+                self.model.deleted_at.is_(None),
+            )
+            .values(image_file_id=image_file_id)
+        )
+        result = cast(CursorResult, await self.db.execute(stmt))
+        await self._save_to_db()
+        return result.rowcount
+
     @staticmethod
     def file_bound_exists(file_id_column: Any) -> ColumnElement[bool]:
         """食物主圖是否引用該 FileResource.id 的 EXISTS 條件。"""
@@ -111,7 +204,11 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         取得「我已經 Fork 過」的來源食物 ID 列表 (Subquery)
         對應舊版: _get_forked_public_ids
         """
-        return select(self.model.parent_id).where(self.model.creator_id == user_id, self.model.parent_id.is_not(None))
+        return select(self.model.parent_id).where(
+            self.model.creator_id == user_id,
+            self.model.parent_id.is_not(None),
+            self.model.deleted_at.is_(None),
+        )
 
     def _filter_smart_scope(self, stmt: Select, user_id: int) -> Select:
         """
@@ -126,33 +223,34 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         return stmt.where(or_(my_private, valid_public))
 
     def _filter_mine_scope(self, stmt: Select, user_id: int) -> Select:
-        """
-        Mine Scope (只看我的):
-        嚴格限制 creator_id 為我。
-        並且：如果我自己 Fork 了自己的公開食物，只顯示 Fork 後的私人版，隱藏原本的公開版。
-        """
-        forked_subquery = self._get_forked_parent_ids(user_id)
-        base_condition = self.model.creator_id == user_id
-        smart_filter = or_(
-            self.model.is_public.is_(False), and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
+        """Mine Scope: 只顯示該User的Private FoodItem。"""
+        return stmt.where(
+            self.model.creator_id == user_id,
+            self.model.is_public.is_(False),
         )
 
-        return stmt.where(and_(base_condition, smart_filter))
-
-    def _filter_all_scope(self, stmt: Select, user_id: int) -> Select:
-        """
-        All Scope (全部):
-        顯示所有公開 + 所有我的。不過濾重複 (Fork 關係)。
-        """
-        return stmt.where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))
+    def _filter_all_scope(self, stmt: Select) -> Select:
+        """All Scope: 只顯示所有Public FoodItem。"""
+        return stmt.where(self.model.is_public.is_(True))
 
     @staticmethod
     def _scalar_opts() -> tuple:
-        """FoodRead 僅用 scalar 欄位，不預載 creator / images 等 relationship。"""
+        """FoodItem 完全不載入 relationship。"""
         return (
             noload(FoodItem.creator),
             noload(FoodItem.last_editor),
             noload(FoodItem.parent),
             noload(FoodItem.derived_items),
             noload(FoodItem.image_file),
+        )
+
+    @staticmethod
+    def _read_opts() -> tuple:
+        """FoodRead 預載代表圖片，其餘 relationship 明確不載入。"""
+        return (
+            noload(FoodItem.creator),
+            noload(FoodItem.last_editor),
+            noload(FoodItem.parent),
+            noload(FoodItem.derived_items),
+            joinedload(FoodItem.image_file),
         )

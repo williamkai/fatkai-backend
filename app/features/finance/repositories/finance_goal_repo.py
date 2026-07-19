@@ -65,6 +65,22 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_by_user_and_id_for_update(self, user_id: int, goal_id: int) -> FinanceGoal | None:
+        """取得owner-scoped active Goal row lock，等待後覆蓋identity map舊值。"""
+        stmt = (
+            select(FinanceGoal)
+            .where(
+                FinanceGoal.id == goal_id,
+                FinanceGoal.user_id == user_id,
+                FinanceGoal.deleted_at.is_(None),
+            )
+            .options(*self._read_opts())
+            .with_for_update(of=FinanceGoal)
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def list_active_linked_to_account(self, user_id: int, account_id: int) -> Sequence[FinanceGoal]:
         """取得連結到指定帳戶的所有進行中目標（交易寫入路徑用）。"""
         stmt = (
@@ -80,8 +96,12 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
         result = await self.db.execute(stmt)
         return result.scalars().unique().all()
 
-    async def list_active_or_completed_linked_to_account(self, user_id: int, account_id: int) -> Sequence[FinanceGoal]:
-        """取得連結到指定帳戶的所有進行中或已完成目標（雙向 status 同步用）。"""
+    async def list_active_or_completed_linked_to_account_for_update(
+        self,
+        user_id: int,
+        account_id: int,
+    ) -> Sequence[FinanceGoal]:
+        """鎖定指定Account的未封存Goal，供同步或軟刪write path使用。"""
         stmt = (
             select(FinanceGoal)
             .where(
@@ -91,6 +111,8 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
                 FinanceGoal.deleted_at.is_(None),
             )
             .options(*self._scalar_opts())
+            .with_for_update(of=FinanceGoal)
+            .execution_options(populate_existing=True)
         )
         result = await self.db.execute(stmt)
         return result.scalars().unique().all()

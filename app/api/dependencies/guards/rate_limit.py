@@ -11,22 +11,28 @@ __all__ = [
     "LoginRateLimitDep",
     "RegisterRateLimitDep",
     "ResendVerificationRateLimitDep",
+    "VerifyEmailRateLimitDep",
     "GoogleOAuthLoginRateLimitDep",
     "GoogleOAuthCallbackRateLimitDep",
-    "GoogleOAuthAndroidRateLimitDep",
     "DietLogBatchRateLimitDep",
     "WorkoutWriteRateLimitDep",
+    "PublicNoteReadRateLimitDep",
 ]
 
 
 _RATE_LIMIT = settings.RATE_LIMIT
 
 
-def _make_rate_limiter(times: int, seconds: int) -> Callable[..., Awaitable[None]]:
+def _make_rate_limiter(
+    times: int,
+    seconds: int,
+    *,
+    bucket: str | None = None,
+) -> Callable[..., Awaitable[None]]:
     """Rate limit 依賴工廠，回傳可直接用於 Depends 的 async 函式。"""
 
     async def _check(request: Request, redis: RedisDep) -> None:
-        await check_rate_limit(request, redis, times=times, seconds=seconds)
+        await check_rate_limit(request, redis, times=times, seconds=seconds, bucket=bucket)
 
     return _check
 
@@ -51,6 +57,17 @@ ResendVerificationRateLimitDep = Annotated[
     ),
 ]
 
+VerifyEmailRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.verify_email_times,
+            seconds=_RATE_LIMIT.verify_email_seconds,
+            bucket="verify_email",
+        )
+    ),
+]
+
 GoogleOAuthLoginRateLimitDep = Annotated[
     None,
     Depends(
@@ -71,16 +88,6 @@ GoogleOAuthCallbackRateLimitDep = Annotated[
     ),
 ]
 
-GoogleOAuthAndroidRateLimitDep = Annotated[
-    None,
-    Depends(
-        _make_rate_limiter(
-            times=_RATE_LIMIT.google_oauth_android_times,
-            seconds=_RATE_LIMIT.google_oauth_android_seconds,
-        )
-    ),
-]
-
 DietLogBatchRateLimitDep = Annotated[
     None,
     Depends(
@@ -97,6 +104,18 @@ WorkoutWriteRateLimitDep = Annotated[
         _make_rate_limiter(
             times=_RATE_LIMIT.workout_write_times,
             seconds=_RATE_LIMIT.workout_write_seconds,
+            bucket="workout_write",
+        )
+    ),
+]
+
+PublicNoteReadRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.public_note_read_times,
+            seconds=_RATE_LIMIT.public_note_read_seconds,
+            bucket="public_note_read",
         )
     ),
 ]

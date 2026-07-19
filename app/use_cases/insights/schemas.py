@@ -66,10 +66,10 @@ class InsightsVerdictStatus(StrEnum):
 class InsightsVerdictCode(StrEnum):
     """區間總評細因代碼（供前端文案對照；與 status 搭配使用）。"""
 
-    CUT_DEFICIT_OK = "CUT_DEFICIT_OK"  # 減脂：平均熱量差為赤字（低於目標）
+    CUT_DEFICIT_OK = "CUT_DEFICIT_OK"  # 減脂：符合或低於飲食計畫目標
     CUT_SURPLUS = "CUT_SURPLUS"  # 減脂：平均熱量差明顯盈餘（高於目標）
     CUT_NEAR_MAINTENANCE = "CUT_NEAR_MAINTENANCE"  # 減脂：灰區，赤字不足但未嚴重盈餘
-    BULK_SURPLUS_OK = "BULK_SURPLUS_OK"  # 增重：平均熱量差為盈餘
+    BULK_SURPLUS_OK = "BULK_SURPLUS_OK"  # 增重：符合或高於飲食計畫目標
     BULK_DEFICIT = "BULK_DEFICIT"  # 增重：平均熱量差明顯赤字
     BULK_NEAR_MAINTENANCE = "BULK_NEAR_MAINTENANCE"  # 增重：灰區，盈餘不足但未嚴重赤字
     MAINTAIN_BALANCED = "MAINTAIN_BALANCED"  # 維持：平均熱量差接近平衡
@@ -387,11 +387,11 @@ class InsightsGoalProgress(AutoSchema):
     )
     eta_date_from_weight: date | None = Field(
         None,
-        description="effective_end + eta_weeks_from_weight×7 日；無 ETA 時為 null",
+        description="依精確duration自effective_end向上取第一個可達曆日；無ETA時為null",
     )
     eta_date_from_energy: date | None = Field(
         None,
-        description="effective_end + eta_weeks_from_energy×7 日；無 ETA 時為 null",
+        description="同上，但使用未四捨五入的energy rate duration；無ETA時為null",
     )
     projection_extension: list[InsightsGoalProjectionPoint] = Field(
         default_factory=list,

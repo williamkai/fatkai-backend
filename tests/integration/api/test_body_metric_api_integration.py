@@ -1,106 +1,432 @@
 from __future__ import annotations
 
-import asyncio
+from datetime import timedelta
+from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from httpx import AsyncClient, Response
 
-from app.api.dependencies import ResendEmailSender
-from app.core.config import settings
-from app.core.factory import create_app
 from app.shared.constants import ModuleCode
+from app.utils.date_utils import today_tpe
+from tests.support.api_client import async_login, auth_headers
+from tests.utility.factory import ApiUserFactory
 
-from .helpers import auth_headers, create_schema, drop_schema, login, seed_user_with_module
+_BASE = "/v1/body-metrics"
+_RECORD_DATE = "2026-06-01"
 
-_BASE = f"{settings.API_V1_STR}/body-metrics"
-_MODULE = ModuleCode.BODY_METRIC
+pytestmark = [
+    pytest.mark.transactional,
+    pytest.mark.integration,
+    pytest.mark.api,
+    pytest.mark.db,
+    pytest.mark.redis,
+    pytest.mark.asyncio(loop_scope="session"),
+]
 
 
-def test_body_metric_requires_module_403() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
+async def test_search_body_metrics_given_user_without_body_metric_module_will_return_access_denied(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    token = await async_login(async_client, credentials)
 
-    try:
-        asyncio.run(create_schema())
-        asyncio.run(
-            seed_user_with_module(
-                username="bm_no_module",
-                email="bm_no_module@example.com",
-                password="password123",
-                module_code=_MODULE,
-                grant_module=False,
-            )
+    response = await async_client.get(_BASE + "/", headers=auth_headers(token))
+
+    assert response.status_code == 403
+    assert response.json() == {
+        "result": False,
+        "code": "AUTH_ACCESS_DENIED",
+        "message": "您沒有 BODY_METRIC 模組的權限",
+        "data": None,
+    }
+
+
+async def test_body_metric_lifecycle_given_user_with_body_metric_module_will_create_update_and_delete_log(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
+    token = await async_login(async_client, credentials)
+    headers = auth_headers(token)
+
+    await _assert_body_metric_list_is_empty(async_client, headers)
+    created = await _create_body_metric(async_client, headers)
+    log_id = created["id"]
+    await _assert_body_metric_is_listed(async_client, headers, log_id, expected_weight=70.5)
+    await _assert_latest_body_metric(async_client, headers, log_id, expected_weight=70.5)
+    await _update_body_metric(async_client, headers, log_id)
+    await _assert_latest_body_metric(async_client, headers, log_id, expected_weight=71.0)
+    await _delete_body_metric(async_client, headers, log_id)
+    await _assert_latest_body_metric_is_missing(async_client, headers)
+    await _assert_body_metric_list_is_empty(async_client, headers)
+
+
+async def test_create_body_metric_given_duplicate_date_will_return_conflict_and_preserve_original(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    original = await _create_body_metric(async_client, headers)
+
+    duplicate = await async_client.post(
+        _BASE + "/",
+        headers=headers,
+        json={"record_date": _RECORD_DATE, "weight": 88},
+    )
+
+    assert duplicate.status_code == 409
+    assert duplicate.json() == {
+        "result": False,
+        "code": "RES_CONFLICT",
+        "message": "該日期已存在身體數據紀錄，請使用更新功能。",
+        "data": None,
+    }
+    listed = _success_data(await async_client.get(_BASE + "/", headers=headers))
+    assert listed["total"] == 1
+    assert listed["items"][0]["id"] == original["id"]
+    assert listed["items"][0]["weight"] == 70.5
+
+
+async def test_body_metric_write_given_numeric_capacity_boundary_will_round_and_reject_overflow(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    created = await async_client.post(
+        _BASE + "/",
+        headers=headers,
+        json={"record_date": _RECORD_DATE, "weight": "9999.994"},
+    )
+    data = _success_data(created)
+    assert data["weight"] == 9999.99
+
+    overflow = await async_client.patch(
+        f"{_BASE}/{data['id']}",
+        headers=headers,
+        json={"weight": "9999.995"},
+    )
+    assert overflow.status_code == 422
+    assert overflow.json()["code"] == "VALIDATION_ERROR"
+
+    latest = await async_client.get(_BASE + "/latest", headers=headers, params={"as_of_date": _RECORD_DATE})
+    assert _success_data(latest)["weight"] == 9999.99
+
+
+async def test_update_body_metric_given_null_fields_will_reject_weight_and_clear_nullable(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    created = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=headers,
+            json={
+                "record_date": _RECORD_DATE,
+                "weight": 70.5,
+                "height": 175,
+                "body_fat": 15,
+                "activity_level": "moderate",
+            },
         )
+    )
 
-        app = create_app()
-        app.dependency_overrides[ResendEmailSender] = lambda: None
+    rejected = await async_client.patch(f"{_BASE}/{created['id']}", headers=headers, json={"weight": None})
+    assert rejected.status_code == 422
+    assert rejected.json()["code"] == "VALIDATION_ERROR"
 
-        with TestClient(app) as client:
-            token = login(client, username="bm_no_module", password="password123")
-            hdrs = auth_headers(token)
-            resp = client.get(_BASE + "/", headers=hdrs)
-            assert resp.status_code == 403
-    finally:
-        asyncio.run(drop_schema())
-
-
-def test_body_metric_crud_happy_path() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
-
-    try:
-        asyncio.run(create_schema())
-        asyncio.run(
-            seed_user_with_module(
-                username="bm_user",
-                email="bm_user@example.com",
-                password="password123",
-                module_code=_MODULE,
-                grant_module=True,
-            )
+    cleared = _success_data(
+        await async_client.patch(
+            f"{_BASE}/{created['id']}",
+            headers=headers,
+            json={"height": None, "body_fat": None, "activity_level": None},
         )
+    )
+    assert cleared["weight"] == 70.5
+    assert (cleared["height"], cleared["body_fat"], cleared["activity_level"]) == (None, None, None)
+    assert (cleared["bmr"], cleared["tdee"], cleared["target_calories"]) == (None, None, None)
 
-        app = create_app()
-        app.dependency_overrides[ResendEmailSender] = lambda: None
 
-        with TestClient(app) as client:
-            token = login(client, username="bm_user", password="password123")
-            hdrs = auth_headers(token)
+async def test_latest_body_metric_given_omitted_date_will_not_read_future_snapshot(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    today = today_tpe()
+    record_dates = (today - timedelta(days=1), today, today + timedelta(days=1))
 
-            # Create
-            resp = client.post(_BASE + "/", headers=hdrs, json={"weight": 70.5, "height": 175.0, "body_fat": 15.0})
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            record_id = body["data"]["id"]
-            assert body["data"]["weight"] == 70.5
+    for record_date, weight in zip(record_dates, (69, 70, 71), strict=True):
+        response = await async_client.post(
+            _BASE + "/",
+            headers=headers,
+            json={"record_date": record_date.isoformat(), "weight": weight},
+        )
+        assert response.status_code == 200
 
-            # List
-            resp = client.get(_BASE + "/", headers=hdrs)
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert len(body["data"]["items"]) >= 1
+    omitted = _success_data(await async_client.get(_BASE + "/latest", headers=headers))
+    explicit_today = _success_data(
+        await async_client.get(_BASE + "/latest", headers=headers, params={"as_of_date": today.isoformat()})
+    )
+    explicit_future = _success_data(
+        await async_client.get(
+            _BASE + "/latest",
+            headers=headers,
+            params={"as_of_date": record_dates[2].isoformat()},
+        )
+    )
 
-            # Latest
-            resp = client.get(_BASE + "/latest", headers=hdrs)
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert body["data"]["weight"] == 70.5
+    assert omitted["record_date"] == today.isoformat()
+    assert omitted == explicit_today
+    assert explicit_future["record_date"] == record_dates[2].isoformat()
 
-            # Update
-            resp = client.patch(f"{_BASE}/{record_id}", headers=hdrs, json={"weight": 71.0})
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert body["data"]["weight"] == 71.0
 
-            # Delete
-            resp = client.delete(f"{_BASE}/{record_id}", headers=hdrs)
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert body["data"] is True
-    finally:
-        asyncio.run(drop_schema())
+async def test_patch_body_metric_given_independent_fields_will_preserve_union_and_recalculate(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(
+        module_codes=frozenset({ModuleCode.BODY_METRIC}),
+        nickname="體態測試",
+    )
+    headers = auth_headers(await async_login(async_client, credentials))
+    profile = await async_client.patch(
+        "/v1/users/me",
+        headers=headers,
+        json={"gender": "M", "birthday": "1990-01-01"},
+    )
+    assert profile.status_code == 200
+    created = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=headers,
+            json={
+                "record_date": _RECORD_DATE,
+                "weight": 70,
+                "height": 175,
+                "activity_level": "moderate",
+            },
+        )
+    )
+
+    weight_updated = _success_data(
+        await async_client.patch(f"{_BASE}/{created['id']}", headers=headers, json={"weight": 71})
+    )
+    final = _success_data(await async_client.patch(f"{_BASE}/{created['id']}", headers=headers, json={"height": 180}))
+
+    assert weight_updated["weight"] == 71.0
+    assert final["weight"] == 71.0
+    assert final["height"] == 180.0
+    assert (final["bmr"], final["tdee"], final["target_calories"]).count(None) == 0
+
+
+async def test_body_metric_given_birthday_boundaries_will_reject_negative_age_snapshot(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(
+        module_codes=frozenset({ModuleCode.BODY_METRIC}),
+        nickname="生日邊界",
+    )
+    headers = auth_headers(await async_login(async_client, credentials))
+    today = today_tpe()
+
+    future_profile = await async_client.patch(
+        "/v1/users/me",
+        headers=headers,
+        json={"gender": "M", "birthday": (today + timedelta(days=1)).isoformat()},
+    )
+    assert future_profile.status_code == 422
+    valid_profile = await async_client.patch(
+        "/v1/users/me",
+        headers=headers,
+        json={"gender": "M", "birthday": today.isoformat()},
+    )
+    assert valid_profile.status_code == 200
+
+    pre_birth = await async_client.post(
+        _BASE + "/",
+        headers=headers,
+        json={"record_date": (today - timedelta(days=1)).isoformat(), "weight": 70},
+    )
+    assert pre_birth.status_code == 400
+    assert pre_birth.json()["message"] == "測量日期不可早於生日"
+
+    birthday_log = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=headers,
+            json={
+                "record_date": today.isoformat(),
+                "weight": 70,
+                "height": 50,
+                "activity_level": "sedentary",
+            },
+        )
+    )
+    assert birthday_log["record_date"] == today.isoformat()
+    assert birthday_log["bmr"] is not None
+
+
+async def test_patch_body_metric_given_nullable_context_will_distinguish_omit_null_and_value(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(
+        module_codes=frozenset({ModuleCode.BODY_METRIC}),
+        nickname="nullable context",
+    )
+    headers = auth_headers(await async_login(async_client, credentials))
+    profile = await async_client.patch(
+        "/v1/users/me",
+        headers=headers,
+        json={"gender": "M", "birthday": "1990-01-01"},
+    )
+    assert profile.status_code == 200
+    created = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=headers,
+            json={
+                "record_date": _RECORD_DATE,
+                "weight": 70,
+                "height": 175,
+                "activity_level": "moderate",
+            },
+        )
+    )
+    log_id = created["id"]
+
+    omitted = _success_data(await async_client.patch(f"{_BASE}/{log_id}", headers=headers, json={"body_fat": 20}))
+    _assert_metabolic_context(omitted, height=175.0, activity="moderate", has_snapshot=True)
+    no_height = _success_data(await async_client.patch(f"{_BASE}/{log_id}", headers=headers, json={"height": None}))
+    _assert_metabolic_context(no_height, height=None, activity="moderate", has_snapshot=False)
+    restored_height = _success_data(
+        await async_client.patch(f"{_BASE}/{log_id}", headers=headers, json={"height": 180})
+    )
+    _assert_metabolic_context(restored_height, height=180.0, activity="moderate", has_snapshot=True)
+    no_activity = _success_data(
+        await async_client.patch(f"{_BASE}/{log_id}", headers=headers, json={"activity_level": None})
+    )
+    _assert_metabolic_context(no_activity, height=180.0, activity=None, has_snapshot=False)
+    restored = _success_data(
+        await async_client.patch(f"{_BASE}/{log_id}", headers=headers, json={"activity_level": "light"})
+    )
+    _assert_metabolic_context(restored, height=180.0, activity="light", has_snapshot=True)
+
+
+async def _assert_body_metric_list_is_empty(client: AsyncClient, headers: dict[str, str]) -> None:
+    data = _success_data(await client.get(_BASE + "/", headers=headers))
+    assert data == {"items": [], "total": 0, "page": 1, "per_page": 20, "total_pages": 0}
+
+
+async def _create_body_metric(client: AsyncClient, headers: dict[str, str]) -> dict[str, Any]:
+    response = await client.post(
+        _BASE + "/",
+        headers=headers,
+        json={
+            "record_date": _RECORD_DATE,
+            "weight": 70.5,
+            "height": 175.0,
+            "body_fat": 15.0,
+        },
+    )
+    data = _success_data(response)
+    assert isinstance(data["id"], int) and data["id"] > 0
+    _assert_body_metric_contract(data, log_id=data["id"], expected_weight=70.5)
+    return data
+
+
+async def _assert_body_metric_is_listed(
+    client: AsyncClient,
+    headers: dict[str, str],
+    log_id: int,
+    *,
+    expected_weight: float,
+) -> None:
+    data = _success_data(await client.get(_BASE + "/", headers=headers))
+    assert {key: data[key] for key in ("total", "page", "per_page", "total_pages")} == {
+        "total": 1,
+        "page": 1,
+        "per_page": 20,
+        "total_pages": 1,
+    }
+    assert len(data["items"]) == 1
+    _assert_body_metric_contract(data["items"][0], log_id=log_id, expected_weight=expected_weight)
+
+
+async def _assert_latest_body_metric(
+    client: AsyncClient,
+    headers: dict[str, str],
+    log_id: int,
+    *,
+    expected_weight: float,
+) -> None:
+    response = await client.get(_BASE + "/latest", headers=headers, params={"as_of_date": _RECORD_DATE})
+    _assert_body_metric_contract(_success_data(response), log_id=log_id, expected_weight=expected_weight)
+
+
+async def _update_body_metric(client: AsyncClient, headers: dict[str, str], log_id: int) -> None:
+    response = await client.patch(f"{_BASE}/{log_id}", headers=headers, json={"weight": 71.0})
+    _assert_body_metric_contract(_success_data(response), log_id=log_id, expected_weight=71.0)
+
+
+async def _delete_body_metric(client: AsyncClient, headers: dict[str, str], log_id: int) -> None:
+    response = await client.delete(f"{_BASE}/{log_id}", headers=headers)
+    assert response.status_code == 200
+    assert response.json() == {"result": True, "code": "SUCCESS", "message": "Success", "data": True}
+
+
+async def _assert_latest_body_metric_is_missing(client: AsyncClient, headers: dict[str, str]) -> None:
+    response = await client.get(_BASE + "/latest", headers=headers, params={"as_of_date": _RECORD_DATE})
+    assert response.status_code == 404
+    assert response.json() == {
+        "result": False,
+        "code": "RES_NOT_FOUND",
+        "message": "找不到任何身體數據紀錄",
+        "data": None,
+    }
+
+
+def _assert_body_metric_contract(data: dict[str, Any], *, log_id: int, expected_weight: float) -> None:
+    assert data == {
+        "id": log_id,
+        "record_date": _RECORD_DATE,
+        "weight": expected_weight,
+        "height": 175.0,
+        "body_fat": 15.0,
+        "activity_level": None,
+        "bmr": None,
+        "tdee": None,
+        "goal_type": "maintain",
+        "calorie_offset": 0,
+        "target_calories": None,
+    }
+
+
+def _assert_metabolic_context(
+    data: dict[str, Any],
+    *,
+    height: float | None,
+    activity: str | None,
+    has_snapshot: bool,
+) -> None:
+    assert data["height"] == height
+    assert data["activity_level"] == activity
+    values = (data["bmr"], data["tdee"], data["target_calories"])
+    assert all(value is not None for value in values) if has_snapshot else values == (None, None, None)
+
+
+def _success_data(response: Response) -> dict[str, Any]:
+    assert response.status_code == 200
+    body = response.json()
+    assert body["result"] is True
+    assert body["code"] == "SUCCESS"
+    assert body["message"] == "Success"
+    assert isinstance(body["data"], dict)
+    return body["data"]

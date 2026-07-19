@@ -9,6 +9,7 @@ from typing import TypedDict
 from redis.asyncio import Redis
 
 from app.core.config import settings
+from app.features.auth.constants import EMAIL_VERIFICATION_TOKEN_BYTES
 
 # pending_reg:{token}             → 註冊資料 (email, username, password_hash)
 # pending_reg_email:{email}       → 反查 token
@@ -39,7 +40,7 @@ class PendingRegistrationStore:
 
     @staticmethod
     def generate_token() -> str:
-        return secrets.token_urlsafe(32)
+        return secrets.token_urlsafe(EMAIL_VERIFICATION_TOKEN_BYTES)
 
     def token_key(self, token: str) -> str:
         return f"{_PREFIX}{token}"

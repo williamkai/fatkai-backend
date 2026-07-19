@@ -1,6 +1,6 @@
 [project]
 name = "fatkai-api"
-version = "0.13.0"
+version = "0.14.0"
 description = "FastAPI 專案"
 # 🔥 [更新] 鎖定 Python 3.14 或更新版本
 requires-python = ">=3.14"
@@ -27,12 +27,12 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=8.3.3,<9",
-    "pytest-asyncio>=0.23.0",
+    "pytest-asyncio>=1.0.0,<2",
     "pytest-mock>=3.14.0,<4",
     "pytest-cov>=6.0.0,<7",
     "requests-mock>=1.12.1,<2",
     "ruff>=0.14.14",
-    "pyright>=1.1.400",
+    "pyright>=1.1.411",
     "httpx>=0.28.1",
     "aiosqlite>=0.22.1",
 ]
@@ -87,10 +87,16 @@ indent-style = "space"
 [tool.pytest.ini_options]
 # 解決 ModuleNotFoundError: No module named 'app'
 pythonpath = ["."]
+addopts = ["--strict-markers"]
 # 自動處理 async 測試，不需要手動管理 event loop
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "function"
 markers = [
-    "unit: Service 層等純 mock 單元測試（tests/services）",
+    "unit: 不使用真實外部資源的 Service、schema 或 helper 單元測試",
     "integration: 整合測試，需真實 test DB（tests/integration）",
+    "api: 透過 ASGI HTTP interface 驗證 API contract",
+    "db: 需要真實 PostgreSQL 測試資料庫",
+    "redis: 需要真實 Redis 測試資源",
+    "transactional: 使用 outer transaction/savepoint 隔離 harness",
 ]

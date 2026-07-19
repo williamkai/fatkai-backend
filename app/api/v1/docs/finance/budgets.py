@@ -1,7 +1,7 @@
 from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422
-from app.api.v1.docs.finance._shared import BASE_RESPONSES, NOT_FOUND_RESPONSES
+from app.api.v1.docs.finance._shared import BASE_RESPONSES, BUSINESS_ERROR_RESPONSES, NOT_FOUND_RESPONSES
 
 BUDGET_LIST_SUMMARY = "列出預算"
 BUDGET_LIST_DESC = "列出使用者的所有預算，可依 `is_active` 篩選啟用狀態。"
@@ -46,3 +46,7 @@ BUDGET_DELETE_DESC = "刪除預算及其所有分類明細。已發生的交易�
 
 BUDGET_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
 BUDGET_ITEM_RESPONSES = NOT_FOUND_RESPONSES
+BUDGET_WRITE_RESPONSES = cast(
+    dict[int | str, dict[str, Any]],
+    NOT_FOUND_RESPONSES | BUSINESS_ERROR_RESPONSES,
+)

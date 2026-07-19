@@ -11,10 +11,11 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions.types import AccessDeniedError, DatabaseError, NotFoundError
+from app.core.exceptions.types import AccessDeniedError, BusinessError, DatabaseError, NotFoundError
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
 from app.features.nutrition.schemas.diet_log_schema import (
     DailySummary,
+    DietLogAnalyticsDailyRow,
     DietLogCreate,
     DietLogSearchParams,
     DietLogSummaryParams,
@@ -97,6 +98,17 @@ def _daily_summary_row(**kwargs: object) -> SimpleNamespace:
     return SimpleNamespace(**base)
 
 
+def _analytics_daily(target_date: date, value: Decimal) -> DietLogAnalyticsDailyRow:
+    return DietLogAnalyticsDailyRow(
+        target_date=target_date,
+        total_calories=value,
+        total_protein=value,
+        total_fat=value,
+        total_carbohydrates=value,
+        total_sodium=value,
+    )
+
+
 def _stub_begin_nested(mock_db: AsyncMock) -> None:
     """模擬 SAVEPOINT，供 _fork_food 的 begin_nested 路徑使用。"""
     nested = AsyncMock()
@@ -144,6 +156,59 @@ def test_calculate_nutrients_given_null_sodium_will_use_zero() -> None:
 
 
 @pytest.mark.unit
+def test_calculate_nutrients_given_product_beyond_capacity_will_raise_business_error() -> None:
+    """_calculate_nutrients：營養素乘積超出 Snapshot Numeric 時回 typed client error。"""
+    mock_db = AsyncMock(spec=AsyncSession)
+    svc = _svc(mock_db)
+    food = cast(
+        FoodItem,
+        SimpleNamespace(calories=Decimal("999999999.9"), protein=0, fat=0, carbohydrates=0, sodium=0),
+    )
+
+    with pytest.raises(BusinessError, match="超出可儲存範圍"):
+        svc._calculate_nutrients(Decimal("2"), food)
+
+
+@pytest.mark.unit
+def test_build_stats_given_positive_tie_will_round_all_fields_half_up(mock_db: AsyncMock) -> None:
+    svc = _svc(mock_db)
+
+    stats = svc._build_stats([_analytics_daily(date(2026, 4, 1), Decimal("0.025"))])
+
+    assert stats.avg_calories_per_logged_day == Decimal("0.03")
+    assert stats.avg_protein_per_logged_day == Decimal("0.03")
+    assert stats.avg_fat_per_logged_day == Decimal("0.03")
+    assert stats.avg_carbohydrates_per_logged_day == Decimal("0.03")
+    assert stats.avg_sodium_per_logged_day == Decimal("0.03")
+
+
+@pytest.mark.unit
+def test_build_stats_given_negative_tie_will_round_away_from_zero(mock_db: AsyncMock) -> None:
+    svc = _svc(mock_db)
+
+    stats = svc._build_stats([_analytics_daily(date(2026, 4, 1), Decimal("-0.025"))])
+
+    assert stats.avg_calories_per_logged_day == Decimal("-0.03")
+
+
+@pytest.mark.unit
+def test_build_month_given_third_average_will_use_decimal_half_up(mock_db: AsyncMock) -> None:
+    svc = _svc(mock_db)
+    daily = [
+        _analytics_daily(date(2026, 4, 1), Decimal("0")),
+        _analytics_daily(date(2026, 4, 2), Decimal("0")),
+        _analytics_daily(date(2026, 4, 3), Decimal("1")),
+    ]
+
+    buckets = svc._build_by_month(date(2026, 4, 1), date(2026, 4, 3), daily)
+
+    assert buckets[0].avg_calories_per_logged_day == Decimal("0.33")
+    assert buckets[0].avg_sodium_per_logged_day == Decimal("0.33")
+    assert buckets[0].log_coverage_ratio == 1.0
+    assert isinstance(buckets[0].model_dump(mode="json")["avg_calories_per_logged_day"], float)
+
+
+@pytest.mark.unit
 @pytest.mark.asyncio
 async def test_get_authorized_food_given_missing_will_raise_not_found(mock_db: AsyncMock) -> None:
     """_get_authorized_food：食物不存在時拋 NotFoundError。"""
@@ -186,16 +251,18 @@ async def test_get_authorized_food_given_private_owner_will_return(mock_db: Asyn
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_authorized_food_given_private_non_owner_admin_will_return(mock_db: AsyncMock) -> None:
-    """_get_authorized_food：管理員可讀取他人私人食物。"""
+async def test_get_authorized_food_given_private_other_user_admin_will_raise_access_denied(
+    mock_db: AsyncMock,
+) -> None:
+    """普通 Diet API 不因 Admin 身分放寬私人食物 owner scope。"""
     food = _food_item(is_public=False, creator_id=2)
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_item_repo=food_repo)
     user = TokenUser(user_id=9, user_uuid="u", jti="test-jti", role_name=RoleName.ADMIN, active_modules=[])
 
-    got = await svc._get_authorized_food(1, user)
-    assert got.is_public is False
+    with pytest.raises(AccessDeniedError, match="無權查看"):
+        await svc._get_authorized_food(1, user)
 
 
 @pytest.mark.unit
@@ -217,7 +284,7 @@ async def test_get_authorized_food_given_private_other_user_will_raise_access_de
 async def test_fork_food_given_original_missing_will_raise_not_found(mock_db: AsyncMock) -> None:
     """_fork_food：原始食物不存在時拋 NotFoundError。"""
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=None)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=None)
     svc = _svc(mock_db, food_item_repo=food_repo)
 
     with pytest.raises(NotFoundError, match="找不到該食物"):
@@ -230,7 +297,7 @@ async def test_fork_food_given_private_own_will_return_same_instance(mock_db: As
     """_fork_food：已是本人私有食物時直接回傳，不另建 Fork。"""
     mine = _food_item(id=5, is_public=False, creator_id=1)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=mine)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=mine)
     svc = _svc(mock_db, food_item_repo=food_repo)
 
     got = await svc._fork_food(food_id=5, user_id=1)
@@ -246,7 +313,7 @@ async def test_fork_food_given_private_other_user_will_raise_access_denied(mock_
     """_fork_food：他人私人食物時拋 AccessDeniedError（IDOR 防護）。"""
     others_private = _food_item(id=5, is_public=False, creator_id=99)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=others_private)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=others_private)
     svc = _svc(mock_db, food_item_repo=food_repo)
 
     with pytest.raises(AccessDeniedError, match="您無權使用此私人食物"):
@@ -263,7 +330,7 @@ async def test_fork_food_given_existing_fork_will_return_fork(mock_db: AsyncMock
     public_src = _food_item(id=10, is_public=True, creator_id=999)
     forked = _food_item(id=20, parent_id=10, is_public=False, creator_id=1)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=public_src)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=public_src)
     food_repo.get_forked_item = AsyncMock(return_value=forked)
     svc = _svc(mock_db, food_item_repo=food_repo)
 
@@ -280,7 +347,7 @@ async def test_fork_food_given_public_no_fork_yet_will_clone_and_create(mock_db:
     public_src = _food_item(id=10, is_public=True, creator_id=999)
     new_fork = _food_item(id=30, parent_id=10, is_public=False, creator_id=1)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=public_src)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=public_src)
     food_repo.get_forked_item = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=new_fork)
     svc = _svc(mock_db, food_item_repo=food_repo)
@@ -306,7 +373,7 @@ async def test_fork_food_given_integrity_error_will_return_existing_fork(mock_db
     public_src = _food_item(id=10, is_public=True, creator_id=999)
     forked = _food_item(id=20, parent_id=10, is_public=False, creator_id=1)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=public_src)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=public_src)
     food_repo.get_forked_item = AsyncMock(side_effect=[None, forked])
     food_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
     svc = _svc(mock_db, food_item_repo=food_repo)
@@ -336,7 +403,7 @@ async def test_prepare_log_data_uses_rounded_serving_count_for_nutrients(mock_db
         return _diet_log_row(id=1, food_item_id=20)
 
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
+    food_repo.get_by_id_for_update = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
     food_repo.get_forked_item = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=forked)
     diet_repo = AsyncMock(spec=DietLogRepository)
@@ -377,7 +444,7 @@ async def test_create_log_will_fork_prepare_commit_and_return_read(mock_db: Asyn
     )
     created_log = _diet_log_row(id=1, food_item_id=20)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
+    food_repo.get_by_id_for_update = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
     food_repo.get_forked_item = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=forked)
     diet_repo = AsyncMock(spec=DietLogRepository)
@@ -398,7 +465,7 @@ async def test_create_logs_batch_will_commit_once(mock_db: AsyncMock) -> None:
     """create_logs_batch：多筆 _prepare_log_data 後只 commit 一次。"""
     forked = _food_item(id=20)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
+    food_repo.get_by_id_for_update = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
     food_repo.get_forked_item = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=forked)
     diet_repo = AsyncMock(spec=DietLogRepository)
@@ -562,8 +629,33 @@ async def test_update_log_given_serving_change_without_food_id_will_scale_snapsh
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_log_given_admin_may_edit_others_record(mock_db: AsyncMock) -> None:
-    """update_log：管理員可修改他人紀錄。"""
+async def test_update_log_given_detached_snapshot_overflow_will_not_write_or_commit(mock_db: AsyncMock) -> None:
+    """update_log：無 FoodItem 的 Snapshot 比例放大超界時不得寫入或 commit。"""
+    log = _diet_log_row(
+        serving_count=1,
+        food_item_id=None,
+        logged_calories=Decimal("999999999.9"),
+        logged_protein=0,
+        logged_fat=0,
+        logged_carbs=0,
+        logged_sodium=0,
+    )
+    diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_by_id = AsyncMock(return_value=log)
+    svc = _svc(mock_db, diet_log_repo=diet_repo)
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
+
+    with pytest.raises(BusinessError, match="超出可儲存範圍"):
+        await svc.update_log(1, user, DietLogUpdate.model_validate({"serving_count": 2}))
+
+    diet_repo.update.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_log_given_other_user_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    """普通 Diet API 不允許 Admin 修改他人紀錄。"""
     log = _diet_log_row(user_id=2, serving_count=1.0, food_item_id=None)
     updated = _diet_log_row(user_id=2, serving_count=1.5, food_item_id=None)
     diet_repo = AsyncMock(spec=DietLogRepository)
@@ -573,8 +665,28 @@ async def test_update_log_given_admin_may_edit_others_record(mock_db: AsyncMock)
     svc = _svc(mock_db, diet_log_repo=diet_repo)
     admin = TokenUser(user_id=9, user_uuid="u", jti="test-jti", role_name=RoleName.ADMIN, active_modules=[])
 
-    await svc.update_log(1, admin, DietLogUpdate.model_validate({"serving_count": 1.5}))
-    mock_db.commit.assert_awaited_once()
+    with pytest.raises(AccessDeniedError, match="無權修改"):
+        await svc.update_log(1, admin, DietLogUpdate.model_validate({"serving_count": 1.5}))
+
+    diet_repo.update.assert_not_called()
+    mock_db.commit.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_log_given_repo_returns_none_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """update_log：更新目標在競態中消失時不得 commit。"""
+    log = _diet_log_row(user_id=1, serving_count=1, food_item_id=None)
+    diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_by_id = AsyncMock(return_value=log)
+    diet_repo.update = AsyncMock(return_value=None)
+    svc = _svc(mock_db, diet_log_repo=diet_repo)
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
+
+    with pytest.raises(NotFoundError, match="找不到該飲食紀錄"):
+        await svc.update_log(1, user, DietLogUpdate.model_validate({"serving_count": 2}))
+
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.unit
@@ -611,7 +723,7 @@ async def test_delete_log_given_owner_will_delete_and_commit(mock_db: AsyncMock)
     log = _diet_log_row(user_id=1)
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_by_id = AsyncMock(return_value=log)
-    diet_repo.delete = AsyncMock(return_value=None)
+    diet_repo.delete = AsyncMock(return_value=True)
     svc = _svc(mock_db, diet_log_repo=diet_repo)
     user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
 
@@ -623,16 +735,34 @@ async def test_delete_log_given_owner_will_delete_and_commit(mock_db: AsyncMock)
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_log_given_admin_may_delete_others_record(mock_db: AsyncMock) -> None:
-    """delete_log：管理員可刪除他人紀錄。"""
+async def test_delete_log_given_repo_returns_false_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """delete_log：刪除目標在競態中消失時不得 commit。"""
+    log = _diet_log_row(user_id=1)
+    diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_by_id = AsyncMock(return_value=log)
+    diet_repo.delete = AsyncMock(return_value=False)
+    svc = _svc(mock_db, diet_log_repo=diet_repo)
+    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
+
+    with pytest.raises(NotFoundError, match="找不到該飲食紀錄"):
+        await svc.delete_log(1, user)
+
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_log_given_other_user_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    """普通 Diet API 不允許 Admin 刪除他人紀錄。"""
     log = _diet_log_row(user_id=2)
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_by_id = AsyncMock(return_value=log)
-    diet_repo.delete = AsyncMock(return_value=None)
+    diet_repo.delete = AsyncMock(return_value=True)
     svc = _svc(mock_db, diet_log_repo=diet_repo)
     admin = TokenUser(user_id=9, user_uuid="u", jti="test-jti", role_name=RoleName.ADMIN, active_modules=[])
 
-    ok = await svc.delete_log(1, admin)
+    with pytest.raises(AccessDeniedError, match="無權刪除"):
+        await svc.delete_log(1, admin)
 
-    assert ok is True
-    diet_repo.delete.assert_awaited_once_with(1)
+    diet_repo.delete.assert_not_called()
+    mock_db.commit.assert_not_called()

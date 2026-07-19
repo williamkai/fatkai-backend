@@ -3,8 +3,15 @@
 from decimal import Decimal
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
+from app.features.nutrition.constants import CALORIES_MAX, MACRO_MAX, SERVING_MAX, SODIUM_MAX
+from app.features.nutrition.schemas._decimal_types import (
+    CaloriesApiDecimal,
+    MacroApiDecimal,
+    ServingApiDecimal,
+    SodiumApiDecimal,
+)
 from app.features.nutrition.schemas.diet_log_schema import DietLogCreate, DietLogUpdate
 from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodUpdate
 from app.shared.constants import MealType
@@ -64,3 +71,37 @@ def test_food_update_given_omitted_name_will_accept() -> None:
 def test_food_update_given_empty_name_will_raise_validation_error(name: str) -> None:
     with pytest.raises(ValidationError):
         FoodUpdate.model_validate({"name": name})
+
+
+@pytest.mark.unit
+def test_nutrition_decimal_aliases_given_exact_capacity_will_accept() -> None:
+    assert TypeAdapter(ServingApiDecimal).validate_python(str(SERVING_MAX)) == SERVING_MAX
+    assert TypeAdapter(CaloriesApiDecimal).validate_python(str(CALORIES_MAX)) == CALORIES_MAX
+    assert TypeAdapter(MacroApiDecimal).validate_python(str(MACRO_MAX)) == MACRO_MAX
+    assert TypeAdapter(SodiumApiDecimal).validate_python(str(SODIUM_MAX)) == SODIUM_MAX
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("schema", "payload"),
+    [
+        (FoodCreate, {"name": "超界熱量", "calories": "1000000000", "protein": 0, "fat": 0, "carbohydrates": 0}),
+        (FoodUpdate, {"protein": "100000000"}),
+        (FoodUpdate, {"sodium": "10000000000"}),
+        (DietLogCreate, {"food_item_id": 1, "serving_count": "1000000", "meal_type": "lunch"}),
+        (DietLogUpdate, {"serving_count": "1000000"}),
+    ],
+)
+def test_nutrition_write_schema_given_value_beyond_numeric_capacity_will_reject(
+    schema: type[BaseModel],
+    payload: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError, match="數值超出可儲存範圍"):
+        schema.model_validate(payload)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity"])
+def test_nutrition_write_schema_given_non_finite_value_will_reject(value: str) -> None:
+    with pytest.raises(ValidationError):
+        FoodUpdate.model_validate({"calories": value})

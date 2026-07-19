@@ -63,6 +63,25 @@ async def test_execute_given_empty_rows_will_return_empty_parts() -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_execute_given_decimal_weight_threshold_will_forward_without_float_conversion() -> None:
+    repo = AsyncMock(spec=WorkoutSessionRepository)
+    repo.get_dashboard_flat_data = AsyncMock(return_value=[])
+    svc = GetWorkoutDashboardUseCase(repo)
+    params = WorkoutAggregationParams.model_validate(
+        {
+            "start_date": "2026-01-01",
+            "end_date": "2026-01-31",
+            "min_weight_thresholds": {"1": "22.55"},
+        }
+    )
+
+    await svc.execute(user_id=1, params=params)
+
+    assert repo.get_dashboard_flat_data.await_args.kwargs["min_weight_thresholds"] == {1: Decimal("22.55")}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_execute_given_single_row_will_build_correct_structure() -> None:
     """execute：單筆資料應正確對應到 part → exercise → daily_record → set。"""
     svc = _svc([_row(weight=Decimal("80.0"), reps=10)])
@@ -102,6 +121,44 @@ async def test_execute_given_multiple_sets_on_same_day_will_aggregate_stats() ->
     assert rec.max_weight == 100.0
     assert rec.total_volume == round(100 * 5 + 80 * 8 + 60 * 12, 1)  # 1860.0
     assert rec.avg_weight == round((100 + 80 + 60) / 3, 1)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("rows", "expected_max", "expected_volume", "expected_average"),
+    (
+        ([_row(weight=Decimal("0.04"), reps=1)], Decimal("0.04"), Decimal("0.04"), Decimal("0.04")),
+        (
+            [_row(weight=Decimal("22.55"), reps=1), _row(weight=Decimal("1.00"), reps=1, set_order=2)],
+            Decimal("22.55"),
+            Decimal("23.55"),
+            Decimal("11.78"),
+        ),
+        (
+            [
+                _row(weight=Decimal("1.00"), reps=1),
+                _row(weight=Decimal("2.00"), reps=1, set_order=2),
+                _row(weight=Decimal("2.00"), reps=1, set_order=3),
+            ],
+            Decimal("2.00"),
+            Decimal("5.00"),
+            Decimal("1.67"),
+        ),
+    ),
+)
+async def test_execute_given_two_decimal_weights_will_preserve_aggregate_precision(
+    rows: list[WorkoutDashboardRow],
+    expected_max: Decimal,
+    expected_volume: Decimal,
+    expected_average: Decimal,
+) -> None:
+    result = await _svc(rows).execute(user_id=1, params=_params())
+
+    record = result.parts_progress[0].exercises[0].daily_records[0]
+    assert record.max_weight == expected_max
+    assert record.total_volume == expected_volume
+    assert record.avg_weight == expected_average
 
 
 @pytest.mark.unit

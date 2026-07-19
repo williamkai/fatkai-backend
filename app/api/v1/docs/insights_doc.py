@@ -25,6 +25,8 @@ ENERGY_BALANCE_DESC = """
 - **`energy.*` 雙軌累積**：`total_target_kcal` / `total_balance_kcal` 為相對**飲食計畫**；
   `total_maintenance_kcal` / `total_balance_vs_maintenance_kcal` 為相對**維持體重 TDEE**（`formula_tdee`）。
   `balance_kcal`、`verdict` 仍以計畫目標為準。
+- **`verdict` 計畫邊界**：CUT 符合或低於計畫目標為 on-track；BULK 符合或高於計畫目標為
+  on-track；MAINTAIN 維持現有 ±100 kcal 邊界。不可將已含 `calorie_offset` 的計畫目標再次當成 maintenance TDEE。
 
 ## 個人化 TDEE 校正（`tdee_calibration`）
 - **量測假設**：體重為**早晨**量測點（區間邊界）。目前不提供量測時段參數；非早晨量測可能有約半天～一天級語意落差。

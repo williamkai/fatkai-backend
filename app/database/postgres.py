@@ -19,6 +19,7 @@ engine = create_async_engine(
     max_overflow=10,
     pool_pre_ping=True,
     pool_recycle=3600,
+    hide_parameters=True,
 )
 
 AsyncSessionLocal = async_sessionmaker(
@@ -65,7 +66,7 @@ async def save_to_db(session: AsyncSession, instances: DBInstance) -> None:
     try:
         await session.flush()
     except Exception as e:
-        logger.error(f"❌ DB Flush Error: {e}")
+        _log_db_failure("flush", e)
         raise DatabaseError() from e  # 不把 DB 細節（constraint name、column value）暴露給 caller
 
 
@@ -90,4 +91,30 @@ async def check_db_connection() -> None:
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
     except Exception as e:
-        raise DatabaseError(message=f"資料庫連線失敗: {str(e)}") from e
+        _log_db_failure("connection_check", e)
+        raise DatabaseError(message="資料庫連線失敗") from e
+
+
+def _log_db_failure(operation: str, error: Exception) -> None:
+    """只記錄不含statement parameters的穩定DB診斷欄位。"""
+    context = {
+        "operation": operation,
+        "db_exception": type(error).__name__,
+    }
+    constraint = _safe_constraint_name(error)
+    if constraint is not None:
+        context["db_constraint"] = constraint
+    logger.bind(**context).error("資料庫操作失敗")
+
+
+def _safe_constraint_name(error: Exception) -> str | None:
+    """只接受一般SQL identifier，拒絕把driver自由文字帶入log。"""
+    original = getattr(error, "orig", None)
+    constraint = getattr(original, "constraint_name", None)
+    if constraint is None:
+        constraint = getattr(getattr(original, "diag", None), "constraint_name", None)
+    if not isinstance(constraint, str) or not constraint.isascii():
+        return None
+    if not constraint or len(constraint) > 128:
+        return None
+    return constraint if all(char.isalnum() or char == "_" for char in constraint) else None

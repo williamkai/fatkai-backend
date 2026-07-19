@@ -1,13 +1,38 @@
 import re
 from datetime import date
-from typing import Literal
+from decimal import Decimal
+from typing import Annotated, Literal
 
-from pydantic import EmailStr, Field, field_validator, model_validator
+from pydantic import AfterValidator, EmailStr, Field, field_validator, model_validator
 
 from app.features.user.schemas.user_preferences_schema import UserPreferencesField, UserPreferencesPatch
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import BodyGoalType, Gender, ModuleAccessStatus, RoleName
-from app.shared.types import PublicUserUuid
+from app.shared.numeric import ApiDecimal, normalize_decimal_places
+from app.shared.types import BcryptPassword, PublicUserUuid
+from app.utils.date_utils import today_tpe
+
+_TARGET_WEIGHT_MAX = Decimal("9999.99")
+_TARGET_WEIGHT_MAX_DIGITS = 6
+_TARGET_WEIGHT_PLACES = 2
+
+
+def _normalize_target_weight(value: Decimal) -> Decimal:
+    if not value.is_finite():
+        raise ValueError("目標體重超出可儲存範圍")
+    return normalize_decimal_places(value, _TARGET_WEIGHT_PLACES)
+
+
+TargetWeightApiDecimal = Annotated[
+    ApiDecimal,
+    AfterValidator(_normalize_target_weight),
+    Field(
+        ge=-_TARGET_WEIGHT_MAX,
+        le=_TARGET_WEIGHT_MAX,
+        max_digits=_TARGET_WEIGHT_MAX_DIGITS,
+        decimal_places=_TARGET_WEIGHT_PLACES,
+    ),
+]
 
 
 class UserCreate(AutoSchema):
@@ -15,10 +40,10 @@ class UserCreate(AutoSchema):
         ..., min_length=3, max_length=50, description="使用者帳號 (必須唯一，建議使用英數組合)", examples=["fatkai"]
     )
     email: EmailStr = Field(..., description="電子信箱", examples=["kai@example.com"])
-    password: str = Field(
+    password: BcryptPassword = Field(
         ...,
         min_length=8,
-        description="登入密碼（至少 8 碼，需含大寫字母、小寫字母、數字各至少一個）",
+        description="登入密碼（至少8碼，需含大小寫字母與數字，UTF-8編碼最多72 bytes）",
         examples=["Secret123"],
     )
     turnstile_token: str = Field(
@@ -48,7 +73,11 @@ class UserProfileUpdate(AutoSchema):
         description=f"性別 ({', '.join([gender.value for gender in Gender])}",
         examples=[Gender.MALE.value, Gender.FEMALE.value, Gender.OTHER.value],
     )
-    birthday: date | None = Field(None, description="生日 (用於計算年齡與代謝率)", examples=["1995-05-20"])
+    birthday: date | None = Field(
+        None,
+        description="生日 (用於計算年齡與代謝率，不可晚於台北曆日今日)",
+        examples=["1995-05-20"],
+    )
     avatar_url: str | None = Field(
         None,
         description="大頭貼連結 (通常由上傳 API 回傳 URL 後填入)",
@@ -64,10 +93,12 @@ class UserProfileUpdate(AutoSchema):
     )
     calorie_offset: int | None = Field(
         None,
-        description="熱量缺口 (kcal)，負值=減重 / 0=維持 / 正值=增重",
-        examples=[-200, 0, 300],
+        ge=-2000,
+        le=2000,
+        description="每日熱量調整值 (kcal)，負值=減少、0=不調整、正值=增加",
+        examples=[-250, 0, 300],
     )
-    target_weight_kg: float | None = Field(
+    target_weight_kg: TargetWeightApiDecimal | None = Field(
         None,
         ge=20,
         le=300,
@@ -78,6 +109,21 @@ class UserProfileUpdate(AutoSchema):
         None,
         description="UI 偏好設定（partial merge；diet_log.search_keywords 為整包替換）",
     )
+
+    @field_validator("birthday")
+    @classmethod
+    def validate_birthday_not_in_future(cls, value: date | None) -> date | None:
+        if value is not None and value > today_tpe():
+            raise ValueError("生日不可晚於今日")
+        return value
+
+    @model_validator(mode="after")
+    def reject_required_field_nulls(self) -> UserProfileUpdate:
+        required_fields = ("carbs_ratio", "protein_ratio", "fat_ratio", "goal_type", "calorie_offset")
+        for field_name in required_fields:
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"{field_name} 不可設為 null")
+        return self
 
     @model_validator(mode="after")
     def validate_macros_sum(self) -> UserProfileUpdate:
@@ -102,7 +148,7 @@ class UserProfileRead(AutoSchema):
     fat_ratio: int = Field(..., description="脂肪比例(%)")
     goal_type: BodyGoalType = Field(..., description=f"飲食目標 ({', '.join(g.value for g in BodyGoalType)})")
     calorie_offset: int = Field(..., description="熱量缺口 (kcal)，負值=減重 / 0=維持 / 正值=增重")
-    target_weight_kg: float | None = Field(None, description="目標體重 (kg)")
+    target_weight_kg: ApiDecimal | None = Field(None, description="目標體重 (kg)")
     preferences: UserPreferencesField
 
     @field_validator("preferences", mode="before")

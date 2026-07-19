@@ -4,7 +4,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload
 
-from app.features.finance.models import FinanceCategory
+from app.features.finance.models import FinanceBudgetItem, FinanceCategory, FinanceTransaction
 from app.features.finance.repositories._loaders import category_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
@@ -83,6 +83,43 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
+
+    async def get_by_user_and_id_for_update(
+        self,
+        user_id: int,
+        category_id: int,
+    ) -> FinanceCategory | None:
+        """取得並鎖定使用者可存取的分類（含系統分類）。"""
+        stmt = (
+            select(FinanceCategory)
+            .options(*category_scalar_opts())
+            .where(
+                FinanceCategory.id == category_id,
+                or_(
+                    FinanceCategory.user_id.is_(None),
+                    FinanceCategory.user_id == user_id,
+                ),
+            )
+            .with_for_update(of=FinanceCategory)
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def has_delete_references(self, category_id: int) -> bool:
+        """確認分類是否仍被子分類、交易或預算明細引用。"""
+        category_table = FinanceCategory.__table__
+        transaction_table = FinanceTransaction.__table__
+        budget_item_table = FinanceBudgetItem.__table__
+        child_exists = select(category_table.c.id).where(category_table.c.parent_id == category_id).exists()
+        transaction_exists = (
+            select(transaction_table.c.id).where(transaction_table.c.category_id == category_id).exists()
+        )
+        budget_item_exists = (
+            select(budget_item_table.c.id).where(budget_item_table.c.category_id == category_id).exists()
+        )
+        stmt = select(or_(child_exists, transaction_exists, budget_item_exists))
+        return bool((await self.db.execute(stmt)).scalar_one())
 
     async def get_by_ids_for_user(self, user_id: int, category_ids: list[int]) -> dict[int, FinanceCategory]:
         """批次查詢指定分類（含系統分類），回傳 {id: FinanceCategory} map。"""

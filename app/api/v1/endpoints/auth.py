@@ -3,7 +3,6 @@ from fastapi import APIRouter, Request, Response
 from app.api.dependencies import (
     AuthServiceDep,
     EmailVerificationServiceDep,
-    GoogleOAuthAndroidRateLimitDep,
     GoogleOAuthCallbackRateLimitDep,
     GoogleOAuthLoginRateLimitDep,
     GoogleOAuthServiceDep,
@@ -11,6 +10,7 @@ from app.api.dependencies import (
     ResendVerificationRateLimitDep,
     SocialLoginUseCaseDep,
     TurnstileServiceDep,
+    VerifyEmailRateLimitDep,
     VerifyEmailUseCaseDep,
 )
 from app.api.v1.docs import auth_doc
@@ -18,16 +18,14 @@ from app.core.config import settings
 from app.core.exceptions.types import AuthenticationError, ExternalServiceError
 from app.core.setup.request_ip import get_client_ip
 from app.features.auth.schemas.auth_schema import (
-    AndroidGoogleLoginRequest,
+    AuthSessionRead,
     GoogleCallbackRequest,
     GoogleLoginUrlResponse,
     LoginRequest,
-    LogoutInput,
-    RefreshTokenInput,
     ResendVerificationRequest,
-    Token,
     VerifyEmailRequest,
 )
+from app.features.auth.types import AuthTokens
 from app.shared.base_schema import ResponseSchema
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -37,14 +35,10 @@ from app.shared.base_schema import ResponseSchema
 
 router: APIRouter = APIRouter()
 
-# --- 帳密登入 ---
-
-# Turnstile 驗證後發 token；Web 寫 Cookie、Android 讀 JSON
-
 
 @router.post(
     "/login",
-    response_model=ResponseSchema[Token],
+    response_model=ResponseSchema[AuthSessionRead],
     summary=auth_doc.LOGIN_SUMMARY,
     description=auth_doc.LOGIN_DESC,
     responses=auth_doc.LOGIN_RESPONSES,
@@ -56,14 +50,11 @@ async def login(
     turnstile: TurnstileServiceDep,
     service: AuthServiceDep,
     _: LoginRateLimitDep,
-) -> ResponseSchema[Token]:
+) -> ResponseSchema[AuthSessionRead]:
     await turnstile.verify(token=data.turnstile_token, remote_ip=get_client_ip(request))
     token_data = await service.login(data)
     _set_auth_cookies(response, token_data.access_token, token_data.refresh_token)
-    return ResponseSchema[Token](data=token_data)
-
-
-# --- Google OAuth ---
+    return _session_response(token_data)
 
 
 @router.get(
@@ -79,15 +70,13 @@ async def google_login(
 ) -> ResponseSchema[GoogleLoginUrlResponse]:
     if not settings.OAUTH.google.client_id:
         raise ExternalServiceError(message="Google OAuth 尚未設定")
-
     url, state = await google_service.get_authorization_url()
-
     return ResponseSchema[GoogleLoginUrlResponse](data=GoogleLoginUrlResponse(authorization_url=url, state=state))
 
 
 @router.post(
     "/google/callback",
-    response_model=ResponseSchema[Token],
+    response_model=ResponseSchema[AuthSessionRead],
     summary=auth_doc.GOOGLE_CALLBACK_SUMMARY,
     description=auth_doc.GOOGLE_CALLBACK_DESC,
     responses=auth_doc.GOOGLE_CALLBACK_RESPONSES,
@@ -97,34 +86,15 @@ async def google_callback(
     data: GoogleCallbackRequest,
     use_case: SocialLoginUseCaseDep,
     _: GoogleOAuthCallbackRateLimitDep,
-) -> ResponseSchema[Token]:
+) -> ResponseSchema[AuthSessionRead]:
     token_data = await use_case.execute(provider="google", code=data.code, state=data.state)
     _set_auth_cookies(response, token_data.access_token, token_data.refresh_token)
-    return ResponseSchema[Token](data=token_data)
-
-
-@router.post(
-    "/google/android",
-    response_model=ResponseSchema[Token],
-    summary=auth_doc.GOOGLE_ANDROID_SUMMARY,
-    description=auth_doc.GOOGLE_ANDROID_DESC,
-    responses=auth_doc.GOOGLE_ANDROID_RESPONSES,
-)
-async def google_android_login(
-    data: AndroidGoogleLoginRequest,
-    use_case: SocialLoginUseCaseDep,
-    _: GoogleOAuthAndroidRateLimitDep,
-) -> ResponseSchema[Token]:
-    token_data = await use_case.execute_with_id_token(data.id_token)
-    return ResponseSchema[Token](data=token_data)
-
-
-# --- Token ---
+    return _session_response(token_data)
 
 
 @router.post(
     "/refresh",
-    response_model=ResponseSchema[Token],
+    response_model=ResponseSchema[AuthSessionRead],
     summary=auth_doc.REFRESH_SUMMARY,
     description=auth_doc.REFRESH_DESC,
     responses=auth_doc.REFRESH_RESPONSES,
@@ -133,19 +103,13 @@ async def refresh_token(
     request: Request,
     response: Response,
     service: AuthServiceDep,
-    data: RefreshTokenInput | None = None,
-) -> ResponseSchema[Token]:
-    token_str = (data.refresh_token if data and data.refresh_token else None) or request.cookies.get("refresh_token")
-
-    if not token_str:
-        raise AuthenticationError(message="缺少 refresh_token")
-
-    token_data = await service.refresh_token(token_str)
+) -> ResponseSchema[AuthSessionRead]:
+    refresh_token = request.cookies.get("refresh_token")
+    if not refresh_token:
+        raise AuthenticationError(message="缺少 refresh_token Cookie")
+    token_data = await service.refresh_token(refresh_token)
     _set_auth_cookies(response, token_data.access_token, token_data.refresh_token)
-    return ResponseSchema[Token](data=token_data)
-
-
-# 黑名單 JTI 並清除 Cookie
+    return _session_response(token_data)
 
 
 @router.post(
@@ -159,17 +123,15 @@ async def logout(
     request: Request,
     response: Response,
     service: AuthServiceDep,
-    data: LogoutInput | None = None,
 ) -> ResponseSchema[dict[str, str]]:
-    access_token = request.cookies.get("access_token") or _get_bearer_token(request)
-    refresh_token = request.cookies.get("refresh_token") or (data.refresh_token if data else None)
-    await service.logout(access_token=access_token, refresh_token=refresh_token)
-    response.delete_cookie("access_token", httponly=True, samesite="lax")
-    response.delete_cookie("refresh_token", httponly=True, samesite="lax")
-    return ResponseSchema[dict[str, str]](data={"message": "已成功登出並清除 Cookie"})
-
-
-# --- 信箱驗證 ---
+    access_token = request.cookies.get("access_token")
+    refresh_token = request.cookies.get("refresh_token")
+    if refresh_token:
+        await service.logout(refresh_token=refresh_token, access_token=access_token)
+    elif access_token:
+        raise AuthenticationError(message="認證 Cookie 不完整，無法安全登出")
+    _clear_auth_cookies(response)
+    return ResponseSchema[dict[str, str]](data={"message": "已成功登出"})
 
 
 @router.post(
@@ -179,12 +141,13 @@ async def logout(
     description=auth_doc.VERIFY_EMAIL_DESC,
     responses=auth_doc.VERIFY_EMAIL_RESPONSES,
 )
-async def verify_email(data: VerifyEmailRequest, use_case: VerifyEmailUseCaseDep) -> ResponseSchema[dict[str, str]]:
+async def verify_email(
+    data: VerifyEmailRequest,
+    use_case: VerifyEmailUseCaseDep,
+    _: VerifyEmailRateLimitDep,
+) -> ResponseSchema[dict[str, str]]:
     result = await use_case.execute(data.token)
     return ResponseSchema[dict[str, str]](data=result)
-
-
-# Turnstile + 重發驗證信
 
 
 @router.post(
@@ -208,19 +171,23 @@ async def resend_verification(
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 私有輔助函數
-# Cookie 設定與 Bearer token 解析（logout 用）
+# Cookie 與安全的 Session response
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+def _session_response(token_data: AuthTokens) -> ResponseSchema[AuthSessionRead]:
+    return ResponseSchema[AuthSessionRead](data=AuthSessionRead(user=token_data.user))
+
+
 def _set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:
-    """共用邏輯：設定安全 Cookie"""
+    """設定 HttpOnly Cookie。"""
     is_prod = settings.MODE == "production"
     response.set_cookie(
         key="access_token",
         value=access_token,
         httponly=True,
-        secure=is_prod,  # 生產環境強制 HTTPS
-        samesite="lax",  # 防禦 CSRF
+        secure=is_prod,
+        samesite="lax",
         max_age=settings.JWT.access_token_expire_minutes * 60,
     )
     response.set_cookie(
@@ -233,7 +200,8 @@ def _set_auth_cookies(response: Response, access_token: str, refresh_token: str)
     )
 
 
-def _get_bearer_token(request: Request) -> str | None:
-    """從 Authorization Header 取出 Bearer token（Android 用）"""
-    authorization = request.headers.get("Authorization", "")
-    return authorization[7:] if authorization.lower().startswith("bearer ") else None
+def _clear_auth_cookies(response: Response) -> None:
+    """以相同 Cookie 屬性清除完整 Web Session。"""
+    is_prod = settings.MODE == "production"
+    response.delete_cookie("access_token", httponly=True, secure=is_prod, samesite="lax")
+    response.delete_cookie("refresh_token", httponly=True, secure=is_prod, samesite="lax")

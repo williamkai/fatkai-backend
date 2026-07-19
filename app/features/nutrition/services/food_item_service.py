@@ -4,10 +4,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError, NotFoundError
 from app.features.nutrition.models import FoodItem
 from app.features.nutrition.repositories import FoodItemRepository
-from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
+from app.features.nutrition.schemas.food_item_schema import (
+    AdminFoodSearchParams,
+    FoodCreate,
+    FoodRead,
+    FoodSearchParams,
+    FoodUpdate,
+)
 from app.shared.base_schema import PageData
 from app.shared.numeric import normalize_food_nutrients
 from app.shared.security import TokenUser
+
+_DUPLICATE_FOOD_MESSAGE = "相同名稱與品牌的食物已存在，請勿重複建立。"
 
 
 class FoodItemService:
@@ -38,6 +46,22 @@ class FoodItemService:
             [FoodRead.model_validate(m) for m in page_food_item_data.items],
         )
 
+    async def search_food_items_for_admin(self, params: AdminFoodSearchParams) -> PageData[FoodRead]:
+        """查詢 Admin 可管理的全部 Public 與 Private FoodItem。"""
+        page_data = await self.food_item_repo.search_food_items_for_admin(
+            keyword=params.keyword,
+            is_public=params.is_public,
+            creator_id=params.creator_id,
+            page=params.page,
+            per_page=params.per_page,
+            sort_by=params.sort_by,
+            order=params.order,
+        )
+        return PageData.from_pagination(
+            page_data,
+            [FoodRead.model_validate(food_item) for food_item in page_data.items],
+        )
+
     async def get_food_by_id(self, food_id: int, current_user: TokenUser) -> FoodRead:
         """獲取單一食物 (含權限檢查)"""
         food_item = await self._get_authorized_food(food_id, current_user)
@@ -46,8 +70,8 @@ class FoodItemService:
 
     async def create_food(self, user_id: int, obj_in: FoodCreate) -> FoodRead:
         """建立食物"""
-        if await self.food_item_repo.is_food_exists(obj_in.name, obj_in.brand, user_id):
-            raise ConflictError(message="相同名稱與品牌的食物已存在，請勿重複建立。")
+        if await self.food_item_repo.is_food_exists(obj_in.name, obj_in.brand):
+            raise ConflictError(message=_DUPLICATE_FOOD_MESSAGE)
 
         data = obj_in.model_dump()
         normalize_food_nutrients(data)
@@ -59,7 +83,7 @@ class FoodItemService:
             food_item = await self.food_item_repo.create(data)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
-                raise ConflictError(message="相同名稱與品牌的食物已存在，請勿重複建立。") from db_err
+                raise ConflictError(message=_DUPLICATE_FOOD_MESSAGE) from db_err
             raise
         await self.session.commit()
         return FoodRead.model_validate(food_item)
@@ -69,7 +93,7 @@ class FoodItemService:
         [公開項目編輯策略 - Wiki 協作模式]
         公開食物（is_public=True）允許任何登入用戶修改內容，類似 Wiki 協作編輯。
         修改時記錄 last_editor_id 保留編輯軌跡，但不轉移所有權。
-        刪除權限仍僅限建立者／Admin，防止他人誤刪公共資源。
+        刪除權限仍僅限建立者，防止他人誤刪公共資源。
         ※ 此為刻意設計，非權限漏洞。
         """
         food_item = await self._get_authorized_food(food_id=food_id, current_user=current_user)
@@ -81,31 +105,52 @@ class FoodItemService:
         if not actual_updates:
             return FoodRead.model_validate(food_item)
 
+        if (
+            ("name" in actual_updates or "brand" in actual_updates)
+            and food_item.is_public
+            and await self.food_item_repo.is_food_exists(
+                actual_updates.get("name", food_item.name),
+                actual_updates.get("brand", food_item.brand),
+                exclude_id=food_id,
+            )
+        ):
+            raise ConflictError(message=_DUPLICATE_FOOD_MESSAGE)
+
         actual_updates["last_editor_id"] = current_user.user_id
-        updated_food = await self.food_item_repo.update_instance(food_item, actual_updates)
+        try:
+            updated_food = await self.food_item_repo.update_instance(food_item, actual_updates)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                raise ConflictError(message=_DUPLICATE_FOOD_MESSAGE) from db_err
+            raise
         await self.session.commit()
         return FoodRead.model_validate(updated_food)
 
     async def delete_food(self, food_id: int, current_user: TokenUser) -> bool:
-        food = await self.food_item_repo.get_by_id(food_id)
+        food = await self.food_item_repo.get_by_id_for_update(food_id)
         if not food:
             raise NotFoundError(message="找不到該食物項目")
 
-        if food.creator_id != current_user.user_id and not current_user.is_admin:
+        if food.creator_id != current_user.user_id:
             raise AccessDeniedError(message="您無權刪除此食物")
 
-        await self.food_item_repo.delete(food_id)
+        if food.is_public and await self.food_item_repo.has_forks(food_id):
+            deleted = await self.food_item_repo.soft_delete(food_id)
+        else:
+            deleted = await self.food_item_repo.delete(food_id)
+        if not deleted:
+            raise NotFoundError(message="找不到該食物項目")
         await self.session.commit()
         return True
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _get_authorized_food(self, food_id: int, current_user: TokenUser) -> FoodItem:
         """[內部共用] 取得食物 ORM 實例並驗證權限"""
-        food = await self.food_item_repo.get_by_id(record_id=food_id)
+        food = await self.food_item_repo.get_read_by_id(record_id=food_id)
         if not food:
             raise NotFoundError(message="找不到該食物項目")
 
-        if not food.is_public and food.creator_id != current_user.user_id and not current_user.is_admin:
+        if not food.is_public and food.creator_id != current_user.user_id:
             raise AccessDeniedError(message="您無權查看或修改此私人食物")
 
         return food

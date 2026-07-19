@@ -4,6 +4,8 @@ from uuid import uuid4
 
 from pydantic import Field, computed_field, model_validator
 
+from app.features.finance.schemas._decimal_types import FinanceAmount
+from app.features.finance.schemas._validators import reject_explicit_null_fields
 from app.features.finance.schemas.account_schema import AccountBriefRead
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceGoalStatus
@@ -15,7 +17,7 @@ class GoalCreate(AutoSchema):
     """[建立請求] 新增財務目標"""
 
     name: str = Field(..., min_length=1, max_length=100, description="目標名稱", examples=["出國旅遊基金"])
-    target_amount: ApiDecimal = Field(..., gt=0, description="目標金額", examples=[50000.00])
+    target_amount: FinanceAmount = Field(..., gt=0, description="目標金額", examples=[50000.00])
     linked_account_id: int = Field(
         ...,
         description="綁定葉子帳戶 ID（須為 is_leaf=true 的平鋪帳或子帳）。目標進度 = 帳戶餘額。",
@@ -29,7 +31,7 @@ class GoalUpdate(AutoSchema):
     """[更新請求] 修改財務目標 (全選填)"""
 
     name: str | None = Field(None, min_length=1, max_length=100, description="目標名稱")
-    target_amount: ApiDecimal | None = Field(None, gt=0, description="目標金額")
+    target_amount: FinanceAmount | None = Field(None, gt=0, description="目標金額")
     linked_account_id: int | None = Field(
         None,
         description="綁定葉子帳戶 ID（不可設為 null 解除綁定）",
@@ -39,9 +41,11 @@ class GoalUpdate(AutoSchema):
     status: FinanceGoalStatus | None = Field(None, description="目標狀態（可手動標記為 completed / archived）")
 
     @model_validator(mode="after")
-    def reject_unlink_account(self) -> GoalUpdate:
-        if "linked_account_id" in self.model_fields_set and self.linked_account_id is None:
-            raise ValueError("linked_account_id 不可設為 null")
+    def reject_required_field_nulls(self) -> GoalUpdate:
+        reject_explicit_null_fields(
+            self,
+            ("name", "target_amount", "linked_account_id", "status"),
+        )
         return self
 
 
@@ -69,4 +73,4 @@ class GoalRead(AutoSchema):
         if self.target_amount <= 0:
             return 0.0
         pct = decimal_round(to_decimal(self.current_amount) / to_decimal(self.target_amount) * Decimal(100), 1)
-        return float(min(pct, Decimal(100)))
+        return float(min(max(pct, Decimal(0)), Decimal(100)))

@@ -3,6 +3,8 @@ from uuid import uuid4
 
 from pydantic import Field, model_validator
 
+from app.features.finance.schemas._decimal_types import FinanceAmount
+from app.features.finance.schemas._validators import reject_explicit_null_fields
 from app.features.finance.schemas.category_schema import CategoryBriefRead
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceBudgetPeriodType
@@ -14,7 +16,16 @@ class BudgetItemCreate(AutoSchema):
     """[子組件] 預算分類明細（建立時提供）"""
 
     category_id: int = Field(..., description="分類 ID")
-    limit_amount: ApiDecimal = Field(..., gt=0, description="該分類的預算上限")
+    limit_amount: FinanceAmount = Field(..., gt=0, description="該分類的預算上限")
+
+
+def _reject_duplicate_item_categories(items: list[BudgetItemCreate] | None) -> None:
+    """同一預算的分類不可重複。"""
+    if items is None:
+        return
+    category_ids = [item.category_id for item in items]
+    if len(category_ids) != len(set(category_ids)):
+        raise ValueError("同一預算不可重複設定相同分類")
 
 
 class BudgetCreate(AutoSchema):
@@ -37,9 +48,16 @@ class BudgetCreate(AutoSchema):
         description="每期起算日（monthly: 1~31；yearly: 1~12）",
         examples=[1],
     )
-    total_limit_amount: ApiDecimal | None = Field(None, gt=0, description="總預算上限（選填，不設定則只追蹤各分類）")
+    total_limit_amount: FinanceAmount | None = Field(
+        None,
+        gt=0,
+        description="總預算上限（選填，不設定則只追蹤各分類）",
+    )
     is_active: bool = Field(default=True, description="是否啟用此預算")
-    items: list[BudgetItemCreate] = Field(default_factory=list, description="預算分類明細列表")
+    items: list[BudgetItemCreate] = Field(
+        default_factory=list,
+        description="預算分類明細列表；每個 category_id 不可重複",
+    )
     client_uuid: ClientUuid = Field(default_factory=uuid4)
 
     @model_validator(mode="after")
@@ -47,6 +65,11 @@ class BudgetCreate(AutoSchema):
         """yearly 模式的 billing_start_day 代表起算月份，必須介於 1~12。"""
         if self.period_type == FinanceBudgetPeriodType.YEARLY and self.billing_start_day > 12:
             raise ValueError("yearly 預算的 billing_start_day 代表起算月份，必須介於 1~12")
+        return self
+
+    @model_validator(mode="after")
+    def reject_duplicate_item_categories(self) -> BudgetCreate:
+        _reject_duplicate_item_categories(self.items)
         return self
 
 
@@ -57,10 +80,28 @@ class BudgetUpdate(AutoSchema):
     """
 
     name: str | None = Field(None, min_length=1, max_length=100, description="預算名稱")
-    billing_start_day: int | None = Field(None, ge=1, le=31, description="每期起算日")
-    total_limit_amount: ApiDecimal | None = Field(None, gt=0, description="總預算上限")
+    billing_start_day: int | None = Field(
+        None,
+        ge=1,
+        le=31,
+        description="每期起算值（monthly: 1~31；yearly: 1~12）",
+    )
+    total_limit_amount: FinanceAmount | None = Field(None, gt=0, description="總預算上限")
     is_active: bool | None = Field(None, description="是否啟用")
-    items: list[BudgetItemCreate] | None = Field(None, description="分類明細全量替換（None = 不變更）")
+    items: list[BudgetItemCreate] | None = Field(
+        None,
+        description="分類明細全量替換（None = 不變更）；每個 category_id 不可重複",
+    )
+
+    @model_validator(mode="after")
+    def reject_required_field_nulls(self) -> BudgetUpdate:
+        reject_explicit_null_fields(self, ("name", "billing_start_day", "is_active"))
+        return self
+
+    @model_validator(mode="after")
+    def reject_duplicate_item_categories(self) -> BudgetUpdate:
+        _reject_duplicate_item_categories(self.items)
+        return self
 
 
 class BudgetItemRead(AutoSchema):

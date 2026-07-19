@@ -1,7 +1,12 @@
 from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422
-from app.api.v1.docs.finance._shared import BASE_RESPONSES, NOT_FOUND_RESPONSES
+from app.api.v1.docs.finance._shared import (
+    BASE_RESPONSES,
+    BUSINESS_ERROR_RESPONSES,
+    CONFLICT_ERROR_RESPONSES,
+    NOT_FOUND_RESPONSES,
+)
 
 ACCOUNT_LIST_SUMMARY = "列出所有帳戶"
 ACCOUNT_LIST_DESC = """
@@ -97,6 +102,19 @@ ACCOUNT_CLOSE_DESC = """
 有 `transfer_to_account_id` 且餘額 > 0 → 僅能指定**其他負債帳戶**合併欠款（轉帳方向：目標負債 → 待封存負債）
 - 頂層／平鋪負債：不可指定資產帳戶為 `transfer_to_account_id`；繳清欠款請先建立轉帳（付款帳戶 → 此帳戶）
 - 封存後帳戶自列表隱藏，歷史交易保留
+- 涉及已封存帳戶的歷史交易不可修改或刪除；須先明確呼叫重新啟用端點
+"""
+
+ACCOUNT_REACTIVATE_SUMMARY = "重新啟用已封存帳戶"
+ACCOUNT_REACTIVATE_DESC = """
+## 功能說明
+明確重新啟用已封存帳戶，使涉及該帳戶的歷史交易可再次修改或刪除。
+
+## 規則
+- 只恢復Account本身，不自動恢復封存時soft-delete的Goal
+- 子帳戶的父帳戶若仍封存，須先重新啟用父帳戶
+- 若已有同名active Account，回409且維持封存
+- 未封存Account重複呼叫回409
 """
 
 ACCOUNT_PARTITION_SUMMARY = "分割子帳（原子）"
@@ -114,3 +132,7 @@ ACCOUNT_PARTITION_DESC = """
 
 ACCOUNT_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
 ACCOUNT_ITEM_RESPONSES = NOT_FOUND_RESPONSES
+ACCOUNT_WRITE_RESPONSES = cast(
+    dict[int | str, dict[str, Any]],
+    NOT_FOUND_RESPONSES | BUSINESS_ERROR_RESPONSES | CONFLICT_ERROR_RESPONSES,
+)

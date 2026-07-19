@@ -2,10 +2,14 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from typing import Never
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, ConflictError, NotFoundError
+from app.core.exceptions import AccessDeniedError, BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.features.health.constants import METABOLIC_MAX, TARGET_CALORIES_MAX
+from app.features.health.models import BodyMetricLog
 from app.features.health.repositories import BodyMetricLogRepository
 from app.features.health.schemas.body_metric_schema import (
     BodyMetricCreate,
@@ -14,7 +18,8 @@ from app.features.health.schemas.body_metric_schema import (
     BodyMetricSearchParams,
     BodyMetricUpdate,
 )
-from app.features.user.models import User
+from app.features.health.types import BodyMetricProfileContext
+from app.features.health.utils.numeric import health_numeric_fits
 from app.shared.base_schema import PageData
 from app.shared.constants import ACTIVITY_MULTIPLIERS, ActivityLevel
 from app.shared.numeric import decimal_round, to_decimal
@@ -27,19 +32,13 @@ class BodyMetricService:
         self.session = session
         self.body_metric_repo = body_metric_repo
 
-    async def create_log(self, user: User, obj_in: BodyMetricCreate) -> BodyMetricRead:
-        target_date = obj_in.record_date or today_tpe()
-
-        if await self.body_metric_repo.get_by_date(user.id, target_date):
-            raise ConflictError(message="該日期已存在身體數據紀錄，請使用更新功能。")
-
-        data = obj_in.model_dump(exclude_unset=True)
-        data["user_id"] = user.id
-        data["record_date"] = target_date
-        data.setdefault("client_uuid", obj_in.client_uuid)  # default_factory 值不被 exclude_unset 保留
-
-        data = await self._process_metric_data(user, data, target_date)
-        body_metric_log = await self.body_metric_repo.create(data)
+    async def create_log(
+        self,
+        user_id: int,
+        profile: BodyMetricProfileContext,
+        obj_in: BodyMetricCreate,
+    ) -> BodyMetricRead:
+        body_metric_log = await self._create_log_uncommitted(user_id, profile, obj_in)
         await self.session.commit()
         return BodyMetricRead.model_validate(body_metric_log)
 
@@ -57,36 +56,21 @@ class BodyMetricService:
         )
 
     async def get_latest_log(self, user_id: int, params: BodyMetricLatestParams) -> BodyMetricRead:
-        latest_log = await self.body_metric_repo.get_latest_log(user_id=user_id, before_date=params.as_of_date)
+        cutoff_date = params.as_of_date or today_tpe()
+        latest_log = await self.body_metric_repo.get_latest_log(user_id=user_id, before_date=cutoff_date)
         if not latest_log:
             raise NotFoundError("找不到任何身體數據紀錄")
 
         return BodyMetricRead.model_validate(latest_log)
 
     async def update_log(
-        self, log_id: int, current_user: TokenUser, obj_in: BodyMetricUpdate, user: User
+        self,
+        log_id: int,
+        user_id: int,
+        obj_in: BodyMetricUpdate,
+        profile: BodyMetricProfileContext,
     ) -> BodyMetricRead:
-        log = await self.body_metric_repo.get_by_id(log_id)
-        if not log:
-            raise NotFoundError(message="找不到該紀錄")
-
-        if log.user_id != current_user.user_id:
-            raise AccessDeniedError(message="無權修改此紀錄")
-
-        update_data = obj_in.model_dump(exclude_unset=True)
-        actual_updates = {k: v for k, v in update_data.items() if getattr(log, k, None) != v}
-        if not actual_updates:
-            return BodyMetricRead.model_validate(log)
-
-        if any(k in update_data for k in ("weight", "height", "activity_level")):
-            merged_data = {
-                "weight": update_data.get("weight", log.weight),
-                "height": update_data.get("height", log.height),
-                "activity_level": update_data.get("activity_level", log.activity_level),
-            }
-            merged_data = await self._process_metric_data(user, merged_data, log.record_date)
-            update_data.update(merged_data)
-        body_metric_log = await self.body_metric_repo.update(log_id, update_data)
+        body_metric_log = await self._update_log_uncommitted(log_id, user_id, obj_in, profile)
         await self.session.commit()
         return BodyMetricRead.model_validate(body_metric_log)
 
@@ -96,9 +80,80 @@ class BodyMetricService:
             raise NotFoundError(message="找不到該紀錄")
         if log.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權刪除此紀錄")
-        await self.body_metric_repo.delete(log_id)
+        deleted = await self.body_metric_repo.delete(log_id)
+        if not deleted:
+            raise NotFoundError(message="找不到該紀錄")
         await self.session.commit()
         return True
+
+    async def _create_log_uncommitted(
+        self,
+        user_id: int,
+        profile: BodyMetricProfileContext,
+        obj_in: BodyMetricCreate,
+    ) -> BodyMetricLog:
+        target_date = obj_in.record_date or today_tpe()
+        if await self.body_metric_repo.get_by_date(user_id, target_date):
+            raise ConflictError(message="該日期已存在身體數據紀錄，請使用更新功能。")
+
+        data = obj_in.model_dump(exclude_unset=True)
+        data.update({"user_id": user_id, "record_date": target_date})
+        data.setdefault("client_uuid", obj_in.client_uuid)
+        data = await self._process_metric_data(user_id, profile, data, target_date)
+        try:
+            return await self.body_metric_repo.create(data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                raise ConflictError(message="該日期已存在身體數據紀錄，請使用更新功能。") from db_err
+            raise
+
+    async def _update_log_uncommitted(
+        self,
+        log_id: int,
+        user_id: int,
+        obj_in: BodyMetricUpdate,
+        profile: BodyMetricProfileContext,
+    ) -> BodyMetricLog:
+        log = await self.body_metric_repo.get_by_user_and_id_for_update(user_id, log_id)
+        if not log:
+            await self._raise_update_lookup_error(log_id)
+
+        update_data = obj_in.model_dump(exclude_unset=True)
+        if all(getattr(log, key, None) == value for key, value in update_data.items()):
+            return log
+        await self._merge_metric_updates(user_id, profile, log, update_data)
+        body_metric_log = await self.body_metric_repo.update(log_id, update_data)
+        if body_metric_log is None:
+            raise NotFoundError(message="找不到該紀錄")
+        return body_metric_log
+
+    async def _raise_update_lookup_error(self, log_id: int) -> Never:
+        if await self.body_metric_repo.get_by_id(log_id):
+            raise AccessDeniedError(message="無權修改此紀錄")
+        raise NotFoundError(message="找不到該紀錄")
+
+    async def _merge_metric_updates(
+        self,
+        user_id: int,
+        profile: BodyMetricProfileContext,
+        log: BodyMetricLog,
+        update_data: dict,
+    ) -> None:
+        if not any(key in update_data for key in ("weight", "height", "activity_level")):
+            return
+        clears_context = any(key in update_data and update_data[key] is None for key in ("height", "activity_level"))
+        merged_data = {
+            "weight": update_data.get("weight", log.weight),
+            "height": update_data.get("height", log.height),
+            "activity_level": update_data.get("activity_level", log.activity_level),
+        }
+        merged_data = await self._process_metric_data(user_id, profile, merged_data, log.record_date)
+        if clears_context:
+            for key in ("height", "activity_level"):
+                if key in update_data and update_data[key] is None:
+                    merged_data[key] = None
+            merged_data.update({"bmr": None, "tdee": None, "target_calories": None})
+        update_data.update(merged_data)
 
     def _calculate_age(self, birthday: date, as_of: date | None = None) -> int:
         """計算精準年齡（預設以今天為基準；BMR 快照應傳入紀錄日期）。"""
@@ -127,7 +182,10 @@ class BodyMetricService:
             multiplier = ACTIVITY_MULTIPLIERS[ActivityLevel.SEDENTARY]
 
         bmr_rounded = decimal_round(bmr, 2)
-        return bmr_rounded, decimal_round(bmr_rounded * Decimal(str(multiplier)), 2)
+        tdee_rounded = decimal_round(bmr_rounded * Decimal(str(multiplier)), 2)
+        self._validate_calculated_capacity(bmr_rounded, METABOLIC_MAX)
+        self._validate_calculated_capacity(tdee_rounded, METABOLIC_MAX)
+        return bmr_rounded, tdee_rounded
 
     def _normalize_metric_fields(self, data: dict) -> None:
         """寫入前正規化測量值小數位（對齊 body_metric_logs Numeric）。"""
@@ -138,20 +196,27 @@ class BodyMetricService:
         if data.get("body_fat") is not None:
             data["body_fat"] = decimal_round(to_decimal(data["body_fat"]), 2)
 
-    async def _process_metric_data(self, user: User, data: dict, target_date: date) -> dict:
+    async def _process_metric_data(
+        self,
+        user_id: int,
+        profile: BodyMetricProfileContext,
+        data: dict,
+        target_date: date,
+    ) -> dict:
         """[內部共用] 處理數據繼承與 BMR/TDEE 計算，並快照使用者的目標設定"""
         self._normalize_metric_fields(data)
+        if profile.birthday and target_date < profile.birthday:
+            raise BusinessError(message="測量日期不可早於生日")
         if data.get("height") is None or data.get("activity_level") is None:
-            latest_log = await self.body_metric_repo.get_latest_log(user.id, before_date=target_date)
+            latest_log = await self.body_metric_repo.get_latest_log(user_id, before_date=target_date)
             if latest_log:
                 data["height"] = data.get("height") or latest_log.height
                 data["activity_level"] = data.get("activity_level") or latest_log.activity_level
 
-        profile = user.profile
-        data["goal_type"] = profile.goal_type if profile else "maintain"
-        data["calorie_offset"] = profile.calorie_offset if profile else 0
+        data["goal_type"] = profile.goal_type
+        data["calorie_offset"] = profile.calorie_offset
 
-        if not profile or not profile.gender or not profile.birthday:
+        if not profile.gender or not profile.birthday:
             data["bmr"] = None
             data["tdee"] = None
             data["target_calories"] = None
@@ -178,10 +243,17 @@ class BodyMetricService:
             data["bmr"] = bmr
             data["tdee"] = tdee
             offset = Decimal(data["calorie_offset"])
-            data["target_calories"] = decimal_round(max(tdee + offset, bmr), 0)
+            target_calories = decimal_round(max(tdee + offset, bmr), 0)
+            self._validate_calculated_capacity(target_calories, TARGET_CALORIES_MAX)
+            data["target_calories"] = target_calories
         else:
             data["bmr"] = None
             data["tdee"] = None
             data["target_calories"] = None
 
         return data
+
+    @staticmethod
+    def _validate_calculated_capacity(value: Decimal, maximum: Decimal) -> None:
+        if not health_numeric_fits(value, maximum):
+            raise BusinessError(message="計算結果超出可儲存範圍，請調整身體數據")

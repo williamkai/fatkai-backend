@@ -36,7 +36,7 @@ async def list_budgets(
     response_model=ResponseSchema[BudgetRead],
     summary=finance_doc.BUDGET_CREATE_SUMMARY,
     description=finance_doc.BUDGET_CREATE_DESC,
-    responses=finance_doc.BUDGET_RESPONSES,
+    responses=finance_doc.BUDGET_WRITE_RESPONSES,
 )
 async def create_budget(
     data: BudgetCreate,
@@ -99,7 +99,7 @@ async def get_budget_summary(
     response_model=ResponseSchema[BudgetRead],
     summary=finance_doc.BUDGET_UPDATE_SUMMARY,
     description=finance_doc.BUDGET_UPDATE_DESC,
-    responses=finance_doc.BUDGET_ITEM_RESPONSES,
+    responses=finance_doc.BUDGET_WRITE_RESPONSES,
 )
 async def update_budget(
     budget_id: int,

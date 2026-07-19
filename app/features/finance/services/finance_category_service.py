@@ -105,9 +105,11 @@ class FinanceCategoryService:
         return CategoryRead.model_validate(refreshed)
 
     async def delete_category(self, user_id: int, category_id: int) -> bool:
-        """刪除自訂分類（系統分類不可刪除）。"""
-        category = await self._get_accessible_category(user_id, category_id)
+        """只刪除未被任何資料引用的自訂分類。"""
+        category = await self._get_accessible_category_for_update(user_id, category_id)
         self._ensure_not_system(category)
+        if await self.category_repo.has_delete_references(category.id):
+            raise ConflictError(message="此分類仍被使用（子分類、交易或預算），無法刪除")
         await self.category_repo.delete(category.id)
         await self.session.commit()
         return True
@@ -115,6 +117,16 @@ class FinanceCategoryService:
     async def _get_accessible_category(self, user_id: int, category_id: int) -> FinanceCategory:
         """取得使用者可存取的分類（含系統分類），不存在時拋出 NotFoundError。"""
         category = await self.category_repo.get_by_user_and_id(user_id=user_id, category_id=category_id)
+        if not category:
+            raise NotFoundError(message="找不到該分類")
+        return category
+
+    async def _get_accessible_category_for_update(self, user_id: int, category_id: int) -> FinanceCategory:
+        """取得並鎖定使用者可存取的分類，不存在時拋出 NotFoundError。"""
+        category = await self.category_repo.get_by_user_and_id_for_update(
+            user_id=user_id,
+            category_id=category_id,
+        )
         if not category:
             raise NotFoundError(message="找不到該分類")
         return category

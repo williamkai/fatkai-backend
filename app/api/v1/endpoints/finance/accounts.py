@@ -41,7 +41,7 @@ async def list_accounts(
     response_model=ResponseSchema[AccountRead],
     summary=finance_doc.ACCOUNT_CREATE_SUMMARY,
     description=finance_doc.ACCOUNT_CREATE_DESC,
-    responses=finance_doc.ACCOUNT_RESPONSES,
+    responses=finance_doc.ACCOUNT_WRITE_RESPONSES,
 )
 async def create_account(
     data: AccountCreate,
@@ -73,7 +73,7 @@ async def get_account(
     response_model=ResponseSchema[AccountRead],
     summary=finance_doc.ACCOUNT_UPDATE_SUMMARY,
     description=finance_doc.ACCOUNT_UPDATE_DESC,
-    responses=finance_doc.ACCOUNT_ITEM_RESPONSES,
+    responses=finance_doc.ACCOUNT_WRITE_RESPONSES,
 )
 async def update_account(
     account_id: int,
@@ -90,7 +90,7 @@ async def update_account(
     response_model=ResponseSchema[bool],
     summary=finance_doc.ACCOUNT_DELETE_SUMMARY,
     description=finance_doc.ACCOUNT_DELETE_DESC,
-    responses=finance_doc.ACCOUNT_ITEM_RESPONSES,
+    responses=finance_doc.ACCOUNT_WRITE_RESPONSES,
 )
 async def delete_account(
     account_id: int,
@@ -110,7 +110,7 @@ async def delete_account(
     response_model=ResponseSchema[AccountRead],
     summary=finance_doc.ACCOUNT_PARTITION_SUMMARY,
     description=finance_doc.ACCOUNT_PARTITION_DESC,
-    responses=finance_doc.ACCOUNT_ITEM_RESPONSES,
+    responses=finance_doc.ACCOUNT_WRITE_RESPONSES,
 )
 async def partition_account(
     account_id: int,
@@ -131,7 +131,7 @@ async def partition_account(
     response_model=ResponseSchema[bool],
     summary=finance_doc.ACCOUNT_CLOSE_SUMMARY,
     description=finance_doc.ACCOUNT_CLOSE_DESC,
-    responses=finance_doc.ACCOUNT_ITEM_RESPONSES,
+    responses=finance_doc.ACCOUNT_WRITE_RESPONSES,
 )
 async def close_account(
     account_id: int,
@@ -141,3 +141,19 @@ async def close_account(
 ) -> ResponseSchema[bool]:
     result = await use_case.execute(user_id=current_user.user_id, account_id=account_id, obj_in=data)
     return ResponseSchema[bool](data=result)
+
+
+@router.post(
+    "/{account_id}/reactivate",
+    response_model=ResponseSchema[AccountRead],
+    summary=finance_doc.ACCOUNT_REACTIVATE_SUMMARY,
+    description=finance_doc.ACCOUNT_REACTIVATE_DESC,
+    responses=finance_doc.ACCOUNT_WRITE_RESPONSES,
+)
+async def reactivate_account(
+    account_id: int,
+    service: FinanceAccountServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[AccountRead]:
+    result = await service.reactivate_account(user_id=current_user.user_id, account_id=account_id)
+    return ResponseSchema[AccountRead](data=result)

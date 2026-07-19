@@ -8,8 +8,8 @@ Sliding Window 限流核心實作。
 
 Fail-closed：Redis 異常時直接拒絕請求（安全優先）。
 
-Key 格式：rate_limit:{path}:{ip}
-  - 同一個 IP 對同一個 endpoint 各自獨立計算
+Key 格式：rate_limit:{scope}:{ip}
+  - scope預設為request path；高成本route可指定共同logical bucket
 """
 
 import time
@@ -28,6 +28,7 @@ async def check_rate_limit(
     *,
     times: int,
     seconds: int,
+    bucket: str | None = None,
 ) -> None:
     """
     Sliding window rate limit 檢查。
@@ -37,13 +38,14 @@ async def check_rate_limit(
         redis: Redis client
         times: 時間窗口內允許的最大請求次數
         seconds: 時間窗口大小（秒）
+        bucket: 多個route共用的logical bucket；省略時使用request path
 
     Raises:
         RateLimitError: 超過限制時拋出
     """
     ip = get_client_ip(request)
-    path = request.scope["path"]
-    key = f"rate_limit:{path}:{ip}"
+    scope_name = bucket or request.scope["path"]
+    key = f"rate_limit:{scope_name}:{ip}"
 
     now = time.time()
     window_start = now - seconds
@@ -59,12 +61,15 @@ async def check_rate_limit(
         # 設定 key 過期時間，避免殘留
         pipe.expire(key, seconds + 1)
         results = await pipe.execute()
-    except Exception as e:
+    except Exception as error:
         # Fail-closed：Redis 異常時拒絕請求
-        logger.error(f"[RATE_LIMIT] Redis error for key={key}: {e}")
-        raise RateLimitError() from e
+        logger.bind(
+            scope=scope_name,
+            exception_type=type(error).__name__,
+        ).error("[RATE_LIMIT] Redis operation failed")
+        raise RateLimitError() from error
 
     count: int = results[2]
     if count > times:
-        logger.warning(f"[RATE_LIMIT] Exceeded: ip={ip} path={path} count={count}/{times}")
+        logger.bind(scope=scope_name, count=count, limit=times).warning("[RATE_LIMIT] Request budget exceeded")
         raise RateLimitError()

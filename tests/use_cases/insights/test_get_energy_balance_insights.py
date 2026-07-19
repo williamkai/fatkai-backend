@@ -25,6 +25,7 @@ from app.use_cases.insights.get_energy_balance_insights import (
     _ConsumedMaps,
     _effective_rate_toward_goal_kg_per_week,
     _EffectiveWindow,
+    _eta_date,
     _eta_weeks,
     _iter_calendar_days,
     _resolve_effective_window,
@@ -35,6 +36,7 @@ from app.use_cases.insights.get_energy_balance_insights import (
     _summarize_reference,
     _summarize_weight,
     _TargetSnapshot,
+    _verdict_for_goal,
 )
 from app.use_cases.insights.schemas import (
     ConsumedSource,
@@ -43,6 +45,7 @@ from app.use_cases.insights.schemas import (
     InsightsDailyPoint,
     InsightsGoalStatus,
     InsightsVerdictCode,
+    InsightsVerdictStatus,
     InsightsWeightSummary,
 )
 
@@ -523,9 +526,9 @@ def test_summarize_measured_span_given_imputed_will_include_in_consumed_total() 
     daily = [
         InsightsDailyPoint(
             target_date=date(2026, 3, 1),
-            consumed_kcal=_d(1800),
+            consumed_kcal=_d("1800.01"),
             consumed_source=ConsumedSource.RECORDED,
-            target_kcal=_d(2000),
+            target_kcal=_d("2000.01"),
             target_body_record_date=date(2026, 3, 1),
             is_after_last_body=False,
             balance_kcal=_d(-200),
@@ -537,9 +540,9 @@ def test_summarize_measured_span_given_imputed_will_include_in_consumed_total() 
         ),
         InsightsDailyPoint(
             target_date=date(2026, 3, 2),
-            consumed_kcal=_d(2200),
+            consumed_kcal=_d("2200.02"),
             consumed_source=ConsumedSource.IMPUTED,
-            target_kcal=_d(2000),
+            target_kcal=_d("2000.02"),
             target_body_record_date=date(2026, 3, 1),
             is_after_last_body=False,
             balance_kcal=_d(200),
@@ -566,8 +569,10 @@ def test_summarize_measured_span_given_imputed_will_include_in_consumed_total() 
     ]
     totals = _summarize_measured_span(daily, weight)
     assert totals is not None
-    # [3/1, 3/3) → 1800 + 2200；末日 2500 不計入
-    assert totals.total_consumed_kcal == pytest.approx(4000.0)
+    # [3/1, 3/3)；末日 2500 不計入，且校正中介值全程保留 Decimal。
+    assert totals.total_consumed_kcal == Decimal("4000.03")
+    assert totals.total_target_kcal == Decimal("4000.03")
+    assert totals.offset_per_day == Decimal("0.02")
     assert totals.recorded_days == 1
 
 
@@ -675,6 +680,89 @@ def test_eta_weeks_given_reached_or_zero_rate_will_return_none() -> None:
         )
         is None
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("effective_end", "duration_weeks", "expected"),
+    [
+        (date(2026, 3, 10), Decimal("0.11"), date(2026, 3, 11)),
+        (date(2026, 3, 10), Decimal(1) / Decimal(7), date(2026, 3, 11)),
+        (date(2026, 3, 10), Decimal("0.1428572"), date(2026, 3, 12)),
+        (date(2026, 3, 30), Decimal("0.3"), date(2026, 4, 2)),
+        (date(2026, 3, 30), None, None),
+    ],
+)
+def test_eta_date_given_exact_duration_will_use_first_reachable_calendar_day(
+    effective_end: date,
+    duration_weeks: Decimal | None,
+    expected: date | None,
+) -> None:
+    """ETA曆日不受兩位週數顯示rounding影響，且不早於數學可達日。"""
+    assert _eta_date(effective_end, duration_weeks) == expected
+
+
+@pytest.mark.unit
+def test_goal_progress_given_subday_eta_will_extend_to_target_next_day() -> None:
+    """未達標且ETA小於一日時，extension仍應於翌日到target。"""
+    effective_end = date(2026, 3, 31)
+    weight = InsightsWeightSummary(
+        first_body_date=date(2026, 3, 24),
+        last_body_date=date(2026, 3, 24),
+        start_weight_kg=_d("70.11"),
+        last_measured_weight_kg=_d("70.11"),
+        measured_change_kg=_d(0),
+        projected_weight_kg=_d("70.01"),
+        projected_change_kg=_d("-0.10"),
+        measured_span_days=0,
+        full_span_days=7,
+    )
+
+    progress = _build_goal_progress(
+        goal_type=BodyGoalType.CUT,
+        target_weight_kg=_d(70),
+        weight=weight,
+        window=_minimal_window(effective_end=effective_end),
+    )
+
+    assert progress.eta_weeks_from_energy == pytest.approx(0.1)
+    assert progress.eta_date_from_energy == date(2026, 4, 1)
+    assert len(progress.projection_extension) == 1
+    assert progress.projection_extension[-1].projected_weight_kg == _d(70)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("goal_type", "avg_balance", "expected_status", "expected_code"),
+    [
+        (BodyGoalType.CUT, -100, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.CUT_DEFICIT_OK),
+        (BodyGoalType.CUT, 0, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.CUT_DEFICIT_OK),
+        (BodyGoalType.CUT, 50, InsightsVerdictStatus.MIXED, InsightsVerdictCode.CUT_NEAR_MAINTENANCE),
+        (BodyGoalType.CUT, 100, InsightsVerdictStatus.OFF_TRACK, InsightsVerdictCode.CUT_SURPLUS),
+        (BodyGoalType.BULK, 100, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.BULK_SURPLUS_OK),
+        (BodyGoalType.BULK, 0, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.BULK_SURPLUS_OK),
+        (BodyGoalType.BULK, -50, InsightsVerdictStatus.MIXED, InsightsVerdictCode.BULK_NEAR_MAINTENANCE),
+        (BodyGoalType.BULK, -100, InsightsVerdictStatus.OFF_TRACK, InsightsVerdictCode.BULK_DEFICIT),
+        (BodyGoalType.MAINTAIN, -100, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.MAINTAIN_BALANCED),
+        (BodyGoalType.MAINTAIN, -50, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.MAINTAIN_BALANCED),
+        (BodyGoalType.MAINTAIN, 0, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.MAINTAIN_BALANCED),
+        (BodyGoalType.MAINTAIN, 50, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.MAINTAIN_BALANCED),
+        (BodyGoalType.MAINTAIN, 100, InsightsVerdictStatus.ON_TRACK, InsightsVerdictCode.MAINTAIN_BALANCED),
+        (BodyGoalType.MAINTAIN, -101, InsightsVerdictStatus.MIXED, InsightsVerdictCode.MAINTAIN_DRIFT),
+        (BodyGoalType.MAINTAIN, 101, InsightsVerdictStatus.MIXED, InsightsVerdictCode.MAINTAIN_DRIFT),
+    ],
+)
+def test_verdict_given_plan_balance_boundary_will_follow_plan_contract(
+    goal_type: BodyGoalType,
+    avg_balance: int,
+    expected_status: InsightsVerdictStatus,
+    expected_code: InsightsVerdictCode,
+) -> None:
+    """verdict以飲食計畫target為準，精準命中不得被重複套用goal direction。"""
+    verdict = _verdict_for_goal(goal_type, Decimal(avg_balance))
+
+    assert verdict.status == expected_status
+    assert verdict.code == expected_code
 
 
 @pytest.mark.unit

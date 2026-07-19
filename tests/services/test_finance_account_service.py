@@ -11,7 +11,11 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
-from app.features.finance.repositories import FinanceAccountRepository, FinanceCreditCardSettingsRepository
+from app.features.finance.repositories import (
+    FinanceAccountRepository,
+    FinanceCreditCardSettingsRepository,
+    FinanceGoalRepository,
+)
 from app.features.finance.schemas.account_schema import AccountCreate, AccountUpdate, CreditCardSettingsCreate
 from app.features.finance.services.finance_account_service import FinanceAccountService
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
@@ -32,6 +36,7 @@ def _account_ns(**overrides: object) -> SimpleNamespace:
         "parent_id": None,
         "created_at": now,
         "updated_at": now,
+        "deleted_at": None,
     }
     base.update(overrides)
     return SimpleNamespace(**base)
@@ -43,12 +48,30 @@ def _mock_read_helpers(account_repo: AsyncMock) -> None:
 
 
 def _svc(
-    mock_db: AsyncMock, account_repo: AsyncMock, cc_settings_repo: AsyncMock | None = None
+    mock_db: AsyncMock,
+    account_repo: AsyncMock,
+    cc_settings_repo: AsyncMock | None = None,
+    goal_repo: AsyncMock | None = None,
 ) -> FinanceAccountService:
     _mock_read_helpers(account_repo)
     if cc_settings_repo is None:
         cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
-    return FinanceAccountService(mock_db, account_repo, cc_settings_repo)
+    if goal_repo is None:
+        goal_repo = AsyncMock(spec=FinanceGoalRepository)
+        goal_repo.exists_non_archived_for_linked_account = AsyncMock(return_value=False)
+    return FinanceAccountService(mock_db, account_repo, cc_settings_repo, goal_repo)
+
+
+def _account_create(**data: object) -> AccountCreate:
+    return AccountCreate.model_validate(data)
+
+
+def _account_update(**data: object) -> AccountUpdate:
+    return AccountUpdate.model_validate(data)
+
+
+def _credit_card_settings(**data: object) -> CreditCardSettingsCreate:
+    return CreditCardSettingsCreate.model_validate(data)
 
 
 def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
@@ -66,7 +89,7 @@ async def test_create_account_given_credit_card_will_force_liability_nature(mock
     account_repo.get_by_user_and_id = AsyncMock(return_value=created)
 
     svc = _svc(mock_db, account_repo)
-    obj_in = AccountCreate(
+    obj_in = _account_create(
         name="測試卡",
         account_type=FinanceAccountType.CREDIT_CARD.value,
         account_nature=FinanceAccountNature.ASSET.value,
@@ -83,6 +106,74 @@ async def test_create_account_given_credit_card_will_force_liability_nature(mock
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_create_child_given_parent_has_non_archived_goal_will_raise_business_error(mock_db: AsyncMock) -> None:
+    """有未封存 Goal 的 Account 必須維持 Leaf，且驗證期間鎖定 parent row。"""
+    parent = _account_ns(
+        id=7,
+        account_type=FinanceAccountType.BANK.value,
+        account_nature=FinanceAccountNature.ASSET.value,
+    )
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.name_exists = AsyncMock(return_value=False)
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=parent)
+    goal_repo = AsyncMock(spec=FinanceGoalRepository)
+    goal_repo.exists_non_archived_for_linked_account = AsyncMock(return_value=True)
+    svc = _svc(mock_db, account_repo, goal_repo=goal_repo)
+
+    with pytest.raises(BusinessError, match="已有未封存的財務目標"):
+        await svc.create_account(
+            user_id=1,
+            obj_in=_account_create(
+                name="違規子帳",
+                account_type=FinanceAccountType.BANK.value,
+                initial_balance=Decimal("0"),
+                parent_id=7,
+            ),
+        )
+
+    account_repo.get_by_user_and_id_for_update.assert_awaited_once_with(1, 7)
+    goal_repo.exists_non_archived_for_linked_account.assert_awaited_once_with(1, 7)
+    account_repo.create.assert_not_called()
+    mock_db.commit.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_assert_account_closeable_given_related_accounts_will_lock_complete_graph(mock_db: AsyncMock) -> None:
+    """Account close先鎖closing／parent／transfer target，再檢查children。"""
+    closing = _account_ns(id=9, account_type=FinanceAccountType.BANK.value)
+    related = _account_ns(id=3, account_type=FinanceAccountType.BANK.value)
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={3: related, 9: closing})
+    account_repo.count_active_children = AsyncMock(return_value=0)
+    service = _svc(mock_db, account_repo)
+
+    result = await service._assert_account_closeable(user_id=2, account_id=9, related_account_ids=[3])
+
+    assert result is closing
+    account_repo.lock_accounts_for_update_ordered.assert_awaited_once_with(2, [9, 3])
+    account_repo.count_active_children.assert_awaited_once_with(2, 9)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_reactivate_account_given_archived_parent_will_raise_conflict(mock_db: AsyncMock) -> None:
+    child = _account_ns(id=9, parent_id=3, deleted_at=datetime.now(UTC))
+    parent = _account_ns(id=3, deleted_at=datetime.now(UTC))
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.get_by_user_and_id_including_archived = AsyncMock(return_value=child)
+    account_repo.lock_accounts_including_archived_for_update_ordered = AsyncMock(return_value={3: parent, 9: child})
+    service = _svc(mock_db, account_repo)
+
+    with pytest.raises(ConflictError, match="先重新啟用此帳戶的父帳戶"):
+        await service.reactivate_account(user_id=2, account_id=9)
+
+    account_repo.update_instance.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_create_account_given_foreign_default_payment_account_will_raise_not_found(
     mock_db: AsyncMock,
 ) -> None:
@@ -95,11 +186,11 @@ async def test_create_account_given_foreign_default_payment_account_will_raise_n
     cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
 
     svc = _svc(mock_db, account_repo, cc_settings_repo)
-    obj_in = AccountCreate(
+    obj_in = _account_create(
         name="測試卡",
         account_type=FinanceAccountType.CREDIT_CARD.value,
         initial_balance=Decimal("0"),
-        credit_card_settings=CreditCardSettingsCreate(default_payment_account_id=99),
+        credit_card_settings=_credit_card_settings(default_payment_account_id=99),
     )
 
     with pytest.raises(NotFoundError, match="找不到該帳戶"):
@@ -121,11 +212,11 @@ async def test_create_account_given_self_default_payment_account_will_raise_busi
     cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
 
     svc = _svc(mock_db, account_repo, cc_settings_repo)
-    obj_in = AccountCreate(
+    obj_in = _account_create(
         name="測試卡",
         account_type=FinanceAccountType.CREDIT_CARD.value,
         initial_balance=Decimal("0"),
-        credit_card_settings=CreditCardSettingsCreate(default_payment_account_id=10),
+        credit_card_settings=_credit_card_settings(default_payment_account_id=10),
     )
 
     with pytest.raises(BusinessError, match="預設繳款帳戶不可為信用卡本身"):
@@ -146,7 +237,7 @@ async def test_create_account_given_integrity_error_will_raise_conflict(mock_db:
     with pytest.raises(ConflictError, match="已有名稱為"):
         await svc.create_account(
             user_id=1,
-            obj_in=AccountCreate(
+            obj_in=_account_create(
                 name="重複帳戶",
                 account_type=FinanceAccountType.CASH.value,
                 initial_balance=Decimal("0"),
@@ -165,18 +256,18 @@ async def test_update_account_given_integrity_error_will_raise_conflict(mock_db:
     svc = _svc(mock_db, account_repo)
 
     with pytest.raises(ConflictError, match="已有名稱為"):
-        await svc.update_account(user_id=1, account_id=10, obj_in=AccountUpdate(name="B"))
+        await svc.update_account(user_id=1, account_id=10, obj_in=_account_update(name="B"))
 
 
 @pytest.mark.unit
 def test_account_create_given_non_credit_card_with_settings_will_raise_validation_error() -> None:
     """M-002：非信用卡附帶 credit_card_settings 時 schema 拒絕。"""
     with pytest.raises(ValidationError, match="僅信用卡帳戶可提供 credit_card_settings"):
-        AccountCreate(
+        _account_create(
             name="玉山銀行",
             account_type=FinanceAccountType.BANK.value,
             initial_balance=Decimal("0"),
-            credit_card_settings=CreditCardSettingsCreate(credit_limit=Decimal("50000")),
+            credit_card_settings=_credit_card_settings(credit_limit=Decimal("50000")),
         )
 
 
@@ -199,7 +290,7 @@ async def test_create_account_given_non_credit_card_settings_bypass_will_raise_b
         initial_balance=Decimal("0"),
         note=None,
         parent_id=None,
-        credit_card_settings=CreditCardSettingsCreate(credit_limit=Decimal("50000")),
+        credit_card_settings=_credit_card_settings(credit_limit=Decimal("50000")),
         client_uuid=None,
     )
 
@@ -225,11 +316,11 @@ async def test_create_account_given_credit_card_with_settings_will_upsert(
     cc_settings_repo.upsert_by_account_id = AsyncMock()
 
     svc = _svc(mock_db, account_repo, cc_settings_repo)
-    obj_in = AccountCreate(
+    obj_in = _account_create(
         name="測試卡",
         account_type=FinanceAccountType.CREDIT_CARD.value,
         initial_balance=Decimal("0"),
-        credit_card_settings=CreditCardSettingsCreate(credit_limit=Decimal("50000")),
+        credit_card_settings=_credit_card_settings(credit_limit=Decimal("50000")),
     )
     await svc.create_account(user_id=1, obj_in=obj_in)
 
@@ -258,8 +349,8 @@ async def test_update_account_given_non_credit_card_with_settings_will_raise_bus
         await svc.update_account(
             user_id=1,
             account_id=10,
-            obj_in=AccountUpdate(
-                credit_card_settings=CreditCardSettingsCreate(credit_limit=Decimal("30000")),
+            obj_in=_account_update(
+                credit_card_settings=_credit_card_settings(credit_limit=Decimal("30000")),
             ),
         )
 

@@ -31,7 +31,7 @@ async def list_goals(
     response_model=ResponseSchema[GoalRead],
     summary=finance_doc.GOAL_CREATE_SUMMARY,
     description=finance_doc.GOAL_CREATE_DESC,
-    responses=finance_doc.GOAL_RESPONSES,
+    responses=finance_doc.GOAL_WRITE_RESPONSES,
 )
 async def create_goal(
     data: GoalCreate,
@@ -63,7 +63,7 @@ async def get_goal(
     response_model=ResponseSchema[GoalRead],
     summary=finance_doc.GOAL_UPDATE_SUMMARY,
     description=finance_doc.GOAL_UPDATE_DESC,
-    responses=finance_doc.GOAL_ITEM_RESPONSES,
+    responses=finance_doc.GOAL_WRITE_RESPONSES,
 )
 async def update_goal(
     goal_id: int,

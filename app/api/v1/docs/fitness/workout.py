@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.api.v1.docs.fitness._shared import BASE_RESPONSES
-from app.core.exceptions.types import AccessDeniedError, NotFoundError
+from app.core.exceptions.types import AccessDeniedError, BusinessError, NotFoundError, RateLimitError
 
 # =========================================
 #  Search API (查詢與列表)
@@ -52,22 +52,22 @@ CREATE_DESC = """
 前端在傳遞 `exercise_id` 時，無論該動作是來自「全域公開庫」還是使用者的「私有庫」，後端都會自動處理：
 - **若為公開動作**：系統自動在背景 Fork 一份私有動作，並將紀錄綁定至新 Fork 的 ID。
 - **若為私有動作**：直接綁定。
-- **若已刪除**：嘗試復活該私有動作。
+- **若已刪除**：視為不存在，不會復活已刪除的私人動作。
 
 這確保了使用者的訓練紀錄**絕對不會**因為公開庫動作被修改或刪除而受到影響 (類似 Snapshot 概念)。
 
 ## 限制
 - `sets` 最多 100 組（與 list API `per_page` max 對齊）；空陣列允許。
-- 本端點另有獨立 rate limit（預設 30 次／60 秒／IP）。
+- `sets`陣列順序是唯一排序來源；write schema不接受`set_order`，response才回傳後端產生的1..N。
+- POST與所有PATCH共用`workout_write` rate limit（預設總計30次／60秒／IP）。
 """
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
-    | doc_from_exc(
-        AccessDeniedError, description="動作權限不足", examples={"查看動作權限不足": "您無權使用或查看此私人動作"}
-    )
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到指定的健身動作"}),
+    | doc_from_exc(RateLimitError, description="Workout寫入次數超過共享限制")
+    | doc_from_exc(AccessDeniedError, description="動作權限不足", examples={"使用動作權限不足": "您無權使用此私人動作"})
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"}),
 )
 
 
@@ -88,19 +88,24 @@ UPDATE_DESC = """
 
 ## 限制
 - 若提供 `sets`，最多 100 組（與 list API `per_page` max 對齊）。
-- 本端點另有獨立 rate limit（預設 30 次／60 秒／IP）。
+- `sets`陣列順序是唯一排序來源；write schema不接受`set_order`。
+- POST與所有PATCH共用`workout_write` rate limit（預設總計30次／60秒／IP）；更換`session_id`不會重置budget。
 """
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
-    | doc_from_exc(
-        AccessDeniedError, description="動作權限不足", examples={"查看動作權限不足": "您無權使用或查看此私人動作"}
-    )
+    | doc_from_exc(RateLimitError, description="Workout寫入次數超過共享限制")
+    | doc_from_exc(AccessDeniedError, description="動作權限不足", examples={"使用動作權限不足": "您無權使用此私人動作"})
     | doc_from_exc(
         NotFoundError,
         description="資源不存在",
-        examples={"找不到紀錄": "找不到該訓練紀錄或無權限修改", "找不到動作": "找不到指定的健身動作"},
+        examples={"找不到紀錄": "找不到該訓練紀錄", "找不到動作": "找不到該動作項目"},
+    )
+    | doc_from_exc(
+        BusinessError,
+        description="時間區間無效",
+        examples={"結束早於開始": "結束時間不可早於開始時間"},
     ),
 )
 
@@ -120,7 +125,7 @@ DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到紀錄": "找不到該訓練紀錄或無權限修改"}),
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到紀錄": "找不到該訓練紀錄"}),
 )
 
 
@@ -159,6 +164,10 @@ DASHBOARD_DESC = """
 2. **動作 (Exercise)**：如「槓鈴臥推」、「深蹲」。
 3. **單日聚合 (Daily Record)**：包含該動作當日的「最高重量」、「總容量」、「平均重量」與「有效總組數」。
 4. **組數明細 (Sets)**：當日實際執行的每一組細節與 RPE。
+
+## Filter 限制
+- `session_titles`、`exercise_parts`、`exercise_ids`與`min_weight_thresholds`各自最多100項。
+- 三個陣列會依首次出現順序去重；超過上限的唯一項目在查詢前回422。
 """
 DASHBOARD_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422

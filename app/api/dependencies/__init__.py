@@ -11,16 +11,17 @@ FastAPI 依賴注入統一入口。
 - Endpoint / Test 優先從本 package 匯入，避免散落子路徑
 """
 
-from .guards.auth import CurrentSuperUser, CurrentUser, OAuth2DualBearer, TokenDep, get_current_superuser
+from .guards.auth import AccessTokenCookie, CurrentSuperUser, CurrentUser, TokenDep, get_current_superuser
 from .guards.permissions import require_module
 from .guards.rate_limit import (
     DietLogBatchRateLimitDep,
-    GoogleOAuthAndroidRateLimitDep,
     GoogleOAuthCallbackRateLimitDep,
     GoogleOAuthLoginRateLimitDep,
     LoginRateLimitDep,
+    PublicNoteReadRateLimitDep,
     RegisterRateLimitDep,
     ResendVerificationRateLimitDep,
+    VerifyEmailRateLimitDep,
     WorkoutWriteRateLimitDep,
 )
 from .providers.core import DBSessionDep, RedisDep
@@ -59,6 +60,8 @@ from .providers.use_cases import (
     GetFinanceReportUseCaseDep,
     GetWorkoutDashboardUseCaseDep,
     GetWorkoutFilterMetadataUseCaseDep,
+    ManagePublicExerciseImageUseCaseDep,
+    ManagePublicFoodItemImageUseCaseDep,
     PartitionFinanceAccountUseCaseDep,
     PublicNoteUseCaseDep,
     SocialLoginUseCaseDep,
@@ -75,7 +78,7 @@ __all__ = [
     "CurrentSuperUser",
     "CurrentUser",
     "TokenDep",
-    "OAuth2DualBearer",
+    "AccessTokenCookie",
     "get_current_superuser",
     "ResendEmailSender",
     # Core
@@ -85,11 +88,12 @@ __all__ = [
     "LoginRateLimitDep",
     "RegisterRateLimitDep",
     "ResendVerificationRateLimitDep",
+    "VerifyEmailRateLimitDep",
     "GoogleOAuthLoginRateLimitDep",
     "GoogleOAuthCallbackRateLimitDep",
-    "GoogleOAuthAndroidRateLimitDep",
     "DietLogBatchRateLimitDep",
     "WorkoutWriteRateLimitDep",
+    "PublicNoteReadRateLimitDep",
     # Permissions
     "require_module",
     # Services
@@ -119,6 +123,8 @@ __all__ = [
     "GetEnergyBalanceInsightsUseCaseDep",
     "GetWorkoutFilterMetadataUseCaseDep",
     "GetWorkoutDashboardUseCaseDep",
+    "ManagePublicFoodItemImageUseCaseDep",
+    "ManagePublicExerciseImageUseCaseDep",
     "PublicNoteUseCaseDep",
     "SocialLoginUseCaseDep",
     "VerifyEmailUseCaseDep",

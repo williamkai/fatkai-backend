@@ -1,7 +1,9 @@
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
-from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, func, or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload, noload
 
 from app.features.fitness.models import Exercise, WorkoutSet
 from app.features.fitness.repositories._loaders import exercise_scalar_opts
@@ -15,11 +17,33 @@ class ExerciseRepository(BaseRepository[Exercise]):
         super().__init__(model=Exercise, db=db)
 
     async def get_by_id(self, record_id: int) -> Exercise | None:
-        """覆寫：ExerciseRead 僅用 scalar 欄位，不預載 relationship。"""
+        """覆寫：寫入與 Fork 路徑僅載入 scalar 欄位。"""
         stmt = (
             select(self.model)
             .where(self.model.id == record_id, self.model.deleted_at.is_(None))
             .options(*exercise_scalar_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_by_id_for_update(self, record_id: int) -> Exercise | None:
+        """鎖定active Exercise並強制重讀最新scalar state。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.id == record_id, self.model.deleted_at.is_(None))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+            .options(*exercise_scalar_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_read_by_id(self, record_id: int) -> Exercise | None:
+        """ExerciseRead 查詢預載代表圖片。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.id == record_id, self.model.deleted_at.is_(None))
+            .options(*self._read_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -42,7 +66,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         elif scope == SearchScope.SMART:
             stmt = self._filter_smart_scope(stmt, user_id)
         else:
-            stmt = self._filter_all_scope(stmt, user_id)
+            stmt = self._filter_all_scope(stmt)
 
         if keyword:
             pattern = f"%{keyword}%"
@@ -64,20 +88,61 @@ class ExerciseRepository(BaseRepository[Exercise]):
 
         if sort_by != "updated_at":
             stmt = stmt.order_by(desc(self.model.updated_at))
-        stmt = stmt.options(*exercise_scalar_opts())
+        stmt = stmt.options(*self._read_opts())
         return await self._paginate(stmt, page, per_page)
 
-    async def is_exercise_exists(self, name: str, part: str | None, user_id: int) -> bool:
-        """檢查 root 動作是否已存在；語意對齊 uq_exercise_root_active 的 COALESCE(part, '')。"""
-        normalized_part = part or ""
-        stmt = select(self.model.id).where(
-            self.model.name == name,
-            self.model.creator_id == user_id,
-            self.model.parent_id.is_(None),
-            self.model.deleted_at.is_(None),
-            func.coalesce(self.model.part, "") == normalized_part,
-        )
+    async def search_exercises_for_admin(  # noqa: PLR0913
+        self,
+        keyword: str | None = None,
+        is_public: bool | None = None,
+        creator_id: int | None = None,
+        page: int = 1,
+        per_page: int = 20,
+        sort_by: Literal["updated_at", "created_at", "name", "part", "exercise_type"] = "updated_at",
+        order: Literal["asc", "desc"] = "desc",
+    ) -> PaginationResult[Exercise]:
+        conditions: list[ColumnElement[bool]] = [self.model.deleted_at.is_(None)]
+        if is_public is not None:
+            conditions.append(self.model.is_public.is_(is_public))
+        if creator_id is not None:
+            conditions.append(self.model.creator_id == creator_id)
+        if keyword:
+            pattern = f"%{keyword}%"
+            conditions.append(
+                or_(
+                    self.model.name.ilike(pattern),
+                    self.model.part.ilike(pattern),
+                    self.model.exercise_type.ilike(pattern),
+                )
+            )
 
+        sort_column = getattr(self.model, sort_by, self.model.updated_at)
+        sort_func = desc if order == "desc" else asc
+        stmt = select(self.model).where(*conditions).order_by(sort_func(sort_column))
+        if sort_by != "updated_at":
+            stmt = stmt.order_by(desc(self.model.updated_at))
+        stmt = stmt.order_by(desc(self.model.id)).options(*self._read_opts())
+        return await self._paginate(stmt, page, per_page)
+
+    async def is_exercise_exists(
+        self,
+        name: str,
+        part: str | None,
+        exclude_id: int | None = None,
+    ) -> bool:
+        """檢查全站active Public root；語意對齊global expression unique index。"""
+        normalized_part = part or ""
+        conditions = [
+            func.lower(self.model.name) == name.lower(),
+            func.lower(func.coalesce(self.model.part, "")) == normalized_part.lower(),
+            self.model.parent_id.is_(None),
+            self.model.is_public.is_(True),
+            self.model.deleted_at.is_(None),
+        ]
+        if exclude_id is not None:
+            conditions.append(self.model.id != exclude_id)
+
+        stmt = select(self.model.id).where(*conditions)
         result = await self.db.execute(stmt)
         return result.scalars().first() is not None
 
@@ -94,39 +159,32 @@ class ExerciseRepository(BaseRepository[Exercise]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    async def has_dependencies(self, exercise_id: int) -> bool:
-        """
-        檢查此動作是否被任何 WorkoutSet 關聯。
-        利用 limit(1) 優化查詢效能，只要找到一筆就回傳 True。
-        """
-        stmt = select(WorkoutSet.id).where(WorkoutSet.exercise_id == exercise_id).limit(1)
-        result = await self.db.execute(stmt)
-        return result.scalars().first() is not None
-
-    async def get_forked_item_include_deleted(self, user_id: int, original_exercise_id: int) -> Exercise | None:
-        """
-        [特殊查詢] 找尋是否已分支過（包含已軟刪除的紀錄）
-        用途：避免重複分支，若發現已刪除的舊分支，應將其復活。
-        """
+    async def get_forked_item_for_update(self, user_id: int, original_exercise_id: int) -> Exercise | None:
+        """鎖定User對Public Exercise的active Fork，供Workout寫入排序。"""
         stmt = (
             select(self.model)
             .where(
                 self.model.creator_id == user_id,
                 self.model.parent_id == original_exercise_id,
+                self.model.deleted_at.is_(None),
             )
+            .with_for_update()
+            .execution_options(populate_existing=True)
             .options(*exercise_scalar_opts())
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    async def get_by_id_include_deleted(self, record_id: int) -> Exercise | None:
-        """
-        [救援用] 取得動作資料 (無視軟刪除狀態)
-        用途：當使用者嘗試使用一個「已刪除」的私人動作時，我們需要先撈出來才能復活它。
-        """
-        stmt = select(self.model).where(self.model.id == record_id).options(*exercise_scalar_opts())
+    async def has_dependencies(self, exercise_id: int) -> bool:
+        """檢查直接WorkoutSet或Private Fork lineage引用。"""
+        stmt = select(
+            or_(
+                exists().where(WorkoutSet.exercise_id == exercise_id),
+                exists().where(self.model.parent_id == exercise_id),
+            )
+        )
         result = await self.db.execute(stmt)
-        return result.scalars().first()
+        return bool(result.scalar())
 
     async def list_referenced_file_ids(self, file_ids: list[int]) -> set[int]:
         """回傳被動作主圖引用的 image_file_id 子集（批次 reference projection）。"""
@@ -138,6 +196,22 @@ class ExerciseRepository(BaseRepository[Exercise]):
         )
         result = await self.db.execute(stmt)
         return {row for row in result.scalars().all() if row is not None}
+
+    async def assign_image_to_empty_forks(self, public_exercise_id: int, image_file_id: int) -> int:
+        """將 Public Exercise 代表圖片批次指派給圖片為空的直接 Fork。"""
+        stmt = (
+            update(self.model)
+            .where(
+                self.model.parent_id == public_exercise_id,
+                self.model.is_public.is_(False),
+                self.model.image_file_id.is_(None),
+                self.model.deleted_at.is_(None),
+            )
+            .values(image_file_id=image_file_id)
+        )
+        result = cast(CursorResult, await self.db.execute(stmt))
+        await self._save_to_db()
+        return result.rowcount
 
     @staticmethod
     def file_bound_exists(file_id_column: Any) -> ColumnElement[bool]:
@@ -160,14 +234,23 @@ class ExerciseRepository(BaseRepository[Exercise]):
         return stmt.where(or_(my_private, valid_public))
 
     def _filter_mine_scope(self, stmt: Select, user_id: int) -> Select:
-        """Mine Scope: 僅限我的，但若公開版被我Fork，隱藏公開版"""
-        forked_subquery = self._get_forked_parent_ids(user_id)
-        base_condition = self.model.creator_id == user_id
-        smart_filter = or_(
-            self.model.is_public.is_(False), and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
+        """Mine Scope: 只顯示該User的Private Exercise。"""
+        return stmt.where(
+            self.model.creator_id == user_id,
+            self.model.is_public.is_(False),
         )
-        return stmt.where(and_(base_condition, smart_filter))
 
-    def _filter_all_scope(self, stmt: Select, user_id: int) -> Select:
-        """All Scope: 全部公開 + 全部我的"""
-        return stmt.where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))
+    def _filter_all_scope(self, stmt: Select) -> Select:
+        """All Scope: 只顯示所有Public Exercise。"""
+        return stmt.where(self.model.is_public.is_(True))
+
+    @staticmethod
+    def _read_opts() -> tuple:
+        """ExerciseRead 預載代表圖片，其餘 relationship 明確不載入。"""
+        return (
+            noload(Exercise.parent),
+            noload(Exercise.creator),
+            noload(Exercise.last_editor),
+            noload(Exercise.children),
+            joinedload(Exercise.image_file),
+        )

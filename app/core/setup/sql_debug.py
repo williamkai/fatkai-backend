@@ -8,8 +8,9 @@ from contextvars import ContextVar
 from fastapi import Request
 from loguru import logger
 from sqlalchemy import event
+from sqlalchemy.engine import Connection, ExecutionContext
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, SessionTransaction
 from starlette.responses import Response
 
 from app.core.config import settings
@@ -23,6 +24,7 @@ _CONNECTION_HOLDER_KEY = "sql_count_holder"
 
 class _ListenerState:
     registered: bool = False
+    engine: AsyncEngine | None = None
 
 
 def is_sql_debug_enabled() -> bool:
@@ -49,7 +51,7 @@ def bind_sql_count_to_session(session: AsyncSession) -> None:
         session.info[_SESSION_HOLDER_KEY] = holder
 
 
-def _resolve_count_holder(conn, context) -> list[int] | None:
+def _resolve_count_holder(conn: Connection, context: ExecutionContext | None) -> list[int] | None:
     """從 connection 或 execution context 的 session 取得計數 holder。"""
     holder = conn.info.get(_CONNECTION_HOLDER_KEY)
     if holder is not None:
@@ -68,10 +70,31 @@ def _resolve_count_holder(conn, context) -> list[int] | None:
     return _sql_query_count.get()
 
 
-def _increment_sql_query_count(conn, context) -> None:
+def _increment_sql_query_count(conn: Connection, context: ExecutionContext | None) -> None:
     holder = _resolve_count_holder(conn, context)
     if holder is not None:
         holder[0] += 1
+
+
+def _count_sql(
+    conn: Connection,
+    _cursor: object,
+    _statement: str,
+    _parameters: object,
+    context: ExecutionContext,
+    _executemany: bool,
+) -> None:
+    _increment_sql_query_count(conn, context)
+
+
+def _bind_holder_to_connection(
+    session: Session,
+    _transaction: SessionTransaction,
+    connection: Connection,
+) -> None:
+    holder = session.info.get(_SESSION_HOLDER_KEY)
+    if holder is not None:
+        connection.info[_CONNECTION_HOLDER_KEY] = holder
 
 
 def register_sql_debug_listeners(engine: AsyncEngine) -> None:
@@ -79,17 +102,20 @@ def register_sql_debug_listeners(engine: AsyncEngine) -> None:
     if _ListenerState.registered or not is_sql_debug_enabled():
         return
 
-    @event.listens_for(engine.sync_engine, "before_cursor_execute")
-    def _count_sql(_conn, _cursor, _statement, _parameters, context, _executemany) -> None:
-        _increment_sql_query_count(_conn, context)
-
-    @event.listens_for(Session, "after_begin")
-    def _bind_holder_to_connection(session, _transaction, connection) -> None:
-        holder = session.info.get(_SESSION_HOLDER_KEY)
-        if holder is not None:
-            connection.info[_CONNECTION_HOLDER_KEY] = holder
-
+    event.listen(engine.sync_engine, "before_cursor_execute", _count_sql)
+    event.listen(Session, "after_begin", _bind_holder_to_connection)
     _ListenerState.registered = True
+    _ListenerState.engine = engine
+
+
+def _unregister_sql_debug_listeners(engine: AsyncEngine) -> None:
+    """解除測試期間註冊的 listener，避免跨案例共享 process state。"""
+    if not _ListenerState.registered or _ListenerState.engine is not engine:
+        return
+    event.remove(engine.sync_engine, "before_cursor_execute", _count_sql)
+    event.remove(Session, "after_begin", _bind_holder_to_connection)
+    _ListenerState.registered = False
+    _ListenerState.engine = None
 
 
 async def sql_query_count_middleware(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:

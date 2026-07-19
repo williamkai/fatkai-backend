@@ -100,15 +100,24 @@ class UserService:
             raise NotFoundError(message="該模組不存在或未開放申請")
         existing = await self.user_module_access_repo.get_record(user_id, module.id)
         if existing:
-            if existing.status == ModuleAccessStatus.ACTIVE:
-                return ModuleApplyResult(status=ModuleAccessStatus.ACTIVE, detail="您已擁有此權限，無需重複申請")
-            if existing.status == ModuleAccessStatus.PENDING:
-                return ModuleApplyResult(status=ModuleAccessStatus.PENDING, detail="申請審核中，請耐心等候")
-            if existing.status in {ModuleAccessStatus.REJECTED, ModuleAccessStatus.REVOKED}:
-                await self.user_module_access_repo.update(
-                    existing.id,
-                    {"status": ModuleAccessStatus.PENDING, "admin_note": None},
+            existing_status = ModuleAccessStatus(existing.status)
+            existing_result = self._existing_module_result(existing_status)
+            if existing_result is not None:
+                return existing_result
+            if existing_status in {ModuleAccessStatus.REJECTED, ModuleAccessStatus.REVOKED}:
+                reapplied = await self.user_module_access_repo.reapply_if_status_unchanged(
+                    user_id=user_id,
+                    module_id=module.id,
+                    expected_status=existing_status,
                 )
+                if not reapplied:
+                    await self.user_module_access_repo.refresh(existing)
+                    latest_status = ModuleAccessStatus(existing.status)
+                    latest_result = self._existing_module_result(latest_status)
+                    return latest_result or ModuleApplyResult(
+                        status=latest_status,
+                        detail="申請狀態已更新，請重新確認後再申請",
+                    )
                 await self.session.commit()
                 return ModuleApplyResult(status=ModuleAccessStatus.PENDING, detail="已重新送出申請")
 
@@ -121,3 +130,11 @@ class UserService:
         )
         await self.session.commit()
         return ModuleApplyResult(status=ModuleAccessStatus.PENDING, detail="申請已送出")
+
+    @staticmethod
+    def _existing_module_result(status: ModuleAccessStatus) -> ModuleApplyResult | None:
+        if status == ModuleAccessStatus.ACTIVE:
+            return ModuleApplyResult(status=status, detail="您已擁有此權限，無需重複申請")
+        if status == ModuleAccessStatus.PENDING:
+            return ModuleApplyResult(status=status, detail="申請審核中，請耐心等候")
+        return None

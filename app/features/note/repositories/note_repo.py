@@ -1,16 +1,33 @@
-from sqlalchemy import cast, desc, or_, select
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import cast, desc, func, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload, selectinload
 
+from app.features.note.constants import NOTE_LIST_CONTENT_SCAN_MAX_CHARS
 from app.features.note.models import Note
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import NoteVisibility
 from app.shared.types import PaginationResult
 
 
+@dataclass(frozen=True, slots=True)
+class PublicNoteListProjection:
+    id: int
+    user_id: int
+    title: str
+    tags: list[str] | None
+    visibility: str
+    content_excerpt: str
+    created_at: datetime
+    updated_at: datetime
+
+
 class NoteRepository(BaseRepository[Note]):
-    """筆記資料存取。create() 回傳值不含預載關聯；寫入後序列化由 Service 以 get_by_id() re-fetch。"""
+    """筆記資料存取。create()不含預載關聯；Service在commit前以get_by_id()載入回應graph。"""
 
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=Note, db=db)
@@ -54,7 +71,10 @@ class NoteRepository(BaseRepository[Note]):
         if tag:
             stmt = stmt.where(self.model.tags.op("@>")(cast([tag], JSONB)))
 
-        stmt = stmt.options(*self._list_opts()).order_by(desc(self.model.updated_at))
+        stmt = stmt.options(*self._list_opts()).order_by(
+            desc(self.model.updated_at),
+            desc(self.model.id),
+        )
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def list_public_notes(
@@ -62,13 +82,18 @@ class NoteRepository(BaseRepository[Note]):
         keyword: str | None = None,
         page: int = 1,
         per_page: int = 20,
-    ) -> PaginationResult[Note]:
-        """公開筆記列表（僅 visibility=public）；不載入 user（暱稱由 use case 批次投影）。"""
-        stmt = (
-            select(self.model)
-            .options(*self._public_list_opts())
-            .where(self.model.visibility == NoteVisibility.PUBLIC.value)
-        )
+    ) -> PaginationResult[PublicNoteListProjection]:
+        """公開列表只投影有界content excerpt；暱稱由Use Case批次取得。"""
+        stmt = select(
+            Note.id,
+            Note.user_id,
+            Note.title,
+            Note.tags,
+            Note.visibility,
+            func.left(Note.content, NOTE_LIST_CONTENT_SCAN_MAX_CHARS).label("content_excerpt"),
+            Note.created_at,
+            Note.updated_at,
+        ).where(self.model.visibility == NoteVisibility.PUBLIC.value)
 
         if keyword:
             pattern = f"%{keyword}%"
@@ -79,8 +104,15 @@ class NoteRepository(BaseRepository[Note]):
                 )
             )
 
-        stmt = stmt.order_by(desc(self.model.updated_at))
-        return await self._paginate(stmt, page=page, per_page=per_page)
+        stmt = stmt.order_by(desc(self.model.updated_at), desc(self.model.id))
+        raw = await self.get_with_pagination_query(stmt, page=page, per_page=per_page, as_mapping=True)
+        return PaginationResult[PublicNoteListProjection](
+            items=[self._to_public_list_projection(row) for row in raw["items"]],
+            total=raw["total"],
+            page=raw["page"],
+            per_page=raw["per_page"],
+            total_pages=raw["total_pages"],
+        )
 
     async def get_public_by_id(self, note_id: int) -> Note | None:
         """取得單一公開筆記；非公開或不存在回傳 None。不載入 user。"""
@@ -110,15 +142,21 @@ class NoteRepository(BaseRepository[Note]):
         )
 
     @staticmethod
-    def _public_list_opts() -> tuple:
-        return (
-            noload(Note.user),
-            noload(Note.images),
-        )
-
-    @staticmethod
     def _public_read_opts() -> tuple:
         return (
             noload(Note.user),
             selectinload(Note.images),
+        )
+
+    @staticmethod
+    def _to_public_list_projection(row: RowMapping) -> PublicNoteListProjection:
+        return PublicNoteListProjection(
+            id=row["id"],
+            user_id=row["user_id"],
+            title=row["title"],
+            tags=row["tags"],
+            visibility=row["visibility"],
+            content_excerpt=row["content_excerpt"] or "",
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
         )

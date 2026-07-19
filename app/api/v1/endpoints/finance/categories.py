@@ -33,7 +33,7 @@ async def list_categories(
     response_model=ResponseSchema[CategoryRead],
     summary=finance_doc.CATEGORY_CREATE_SUMMARY,
     description=finance_doc.CATEGORY_CREATE_DESC,
-    responses=finance_doc.CATEGORY_RESPONSES,
+    responses=finance_doc.CATEGORY_CREATE_RESPONSES,
 )
 async def create_category(
     data: CategoryCreate,
@@ -49,7 +49,7 @@ async def create_category(
     response_model=ResponseSchema[CategoryRead],
     summary=finance_doc.CATEGORY_GET_SUMMARY,
     description=finance_doc.CATEGORY_GET_DESC,
-    responses=finance_doc.CATEGORY_ITEM_RESPONSES,
+    responses=finance_doc.CATEGORY_GET_RESPONSES,
 )
 async def get_category(
     category_id: int,
@@ -65,7 +65,7 @@ async def get_category(
     response_model=ResponseSchema[CategoryRead],
     summary=finance_doc.CATEGORY_UPDATE_SUMMARY,
     description=finance_doc.CATEGORY_UPDATE_DESC,
-    responses=finance_doc.CATEGORY_ITEM_RESPONSES,
+    responses=finance_doc.CATEGORY_UPDATE_RESPONSES,
 )
 async def update_category(
     category_id: int,
@@ -82,7 +82,7 @@ async def update_category(
     response_model=ResponseSchema[bool],
     summary=finance_doc.CATEGORY_DELETE_SUMMARY,
     description=finance_doc.CATEGORY_DELETE_DESC,
-    responses=finance_doc.CATEGORY_ITEM_RESPONSES,
+    responses=finance_doc.CATEGORY_DELETE_RESPONSES,
 )
 async def delete_category(
     category_id: int,

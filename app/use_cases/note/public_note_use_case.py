@@ -1,8 +1,9 @@
 from app.core.exceptions import NotFoundError
 from app.features.note.models import Note
 from app.features.note.repositories import NoteRepository
+from app.features.note.repositories.note_repo import PublicNoteListProjection
 from app.features.note.schemas.note_schema import NoteRead
-from app.features.note.utils.content_preview import build_content_preview, extract_cover_image_url
+from app.features.note.utils.content_preview import build_note_content_summary
 from app.features.user.repositories import UserRepository
 from app.shared.base_schema import PageData
 from app.use_cases.note.schemas import (
@@ -55,15 +56,15 @@ class PublicNoteUseCase:
         )
 
     @staticmethod
-    def _to_public_list_read(note: Note, author_nickname: str | None) -> NotePublicListRead:
-        content = note.content or ""
+    def _to_public_list_read(note: PublicNoteListProjection, author_nickname: str | None) -> NotePublicListRead:
+        summary = build_note_content_summary(note.content_excerpt)
         return NotePublicListRead(
             id=note.id,
             title=note.title,
             tags=note.tags,
             visibility=note.visibility,
-            content_preview=build_content_preview(content),
-            cover_image_url=extract_cover_image_url(content),
+            content_preview=summary.content_preview,
+            cover_image_url=summary.cover_image_url,
             author_nickname=author_nickname,
             created_at=note.created_at,
             updated_at=note.updated_at,

@@ -3,6 +3,8 @@ from uuid import uuid4
 
 from pydantic import ConfigDict, Field, model_validator
 
+from app.features.finance.schemas._decimal_types import FinanceAmount
+from app.features.finance.schemas._validators import reject_explicit_null_fields
 from app.features.finance.schemas.account_schema import AccountBriefRead
 from app.features.finance.schemas.category_schema import CategoryBriefRead
 from app.shared.base_schema import AutoSchema
@@ -30,7 +32,7 @@ class TransactionCreate(AutoSchema):
         description=f"交易類型 ({', '.join(t.value for t in FinanceTransactionType)})",
         examples=["expense"],
     )
-    amount: ApiDecimal = Field(..., gt=0, description="交易金額（必須大於 0）", examples=[350.00])
+    amount: FinanceAmount = Field(..., gt=0, description="交易金額（必須大於 0）", examples=[350.00])
     transaction_at: datetime = Field(..., description="交易時間")
     merchant: str | None = Field(None, max_length=300, description="商家或交易對象", examples=["全家便利商店"])
     description: str | None = Field(None, max_length=1000, description="交易描述")
@@ -75,7 +77,7 @@ class TransactionUpdate(AutoSchema):
         extra="forbid",
     )
 
-    amount: ApiDecimal | None = Field(None, gt=0, description="交易金額")
+    amount: FinanceAmount | None = Field(None, gt=0, description="交易金額")
     transaction_at: datetime | None = Field(None, description="交易時間")
     merchant: str | None = Field(None, max_length=300, description="商家或交易對象")
     description: str | None = Field(None, max_length=1000, description="交易描述")
@@ -83,9 +85,8 @@ class TransactionUpdate(AutoSchema):
     category_id: int | None = Field(None, description="收支分類 ID（不可設為 null 解除綁定；省略則不變更）")
 
     @model_validator(mode="after")
-    def reject_explicit_null_category(self) -> TransactionUpdate:
-        if "category_id" in self.model_fields_set and self.category_id is None:
-            raise ValueError("category_id 不可設為 null")
+    def reject_required_field_nulls(self) -> TransactionUpdate:
+        reject_explicit_null_fields(self, ("amount", "transaction_at", "category_id"))
         return self
 
 

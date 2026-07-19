@@ -8,7 +8,9 @@ from app.features.fitness.repositories import ExerciseRepository
 from app.features.note.repositories import NoteFileAttachmentRepository
 from app.features.nutrition.repositories import FoodItemRepository
 from app.shared.base_schema import PageData
+from app.use_cases.file.constants import ORPHAN_PURGE_GRACE
 from app.use_cases.file.schemas import FileAdminSearchParams, FileResourceRead
+from app.utils.date_utils import now_utc
 
 
 class AdminFileUseCase:
@@ -51,8 +53,8 @@ class AdminFileUseCase:
 
     async def delete_file(self, file_id: int, user_id: int | None = None) -> bool:
         """刪除單一檔案（磁碟 + DB）。user_id=None 時不限所有權（admin 用）。"""
-        record = await self.file_resource_repo.get_by_id_and_user(file_id, user_id=user_id)
-        if not record:
+        record = await self.file_resource_repo.get_by_id_for_update(file_id)
+        if not record or (user_id is not None and record.user_id != user_id):
             raise NotFoundError(message="找不到該檔案，或無權限刪除")
         bound_ids = await self._collect_bound_ids([record.id])
         if record.id in bound_ids:
@@ -61,12 +63,15 @@ class AdminFileUseCase:
         return True
 
     async def purge_orphans(self, user_id: int | None = None) -> int:
-        """清除孤兒檔案。user_id=None 時清除所有用戶的孤兒（admin 用），回傳刪除數量。"""
+        """清除超過grace的孤兒檔案；user_id=None時清除全站。"""
+        created_before = now_utc() - ORPHAN_PURGE_GRACE
         orphans = await self.file_resource_repo.get_orphans(
             bound_exists=self._bound_exists_clauses(),
+            created_before=created_before,
             user_id=user_id,
         )
-        return await self.file_service.delete_file_records(orphans)
+        locked_orphans = await self._lock_still_unbound_records(orphans)
+        return await self.file_service.delete_file_records(locked_orphans)
 
     async def _collect_bound_ids(self, file_ids: list[int]) -> set[int]:
         """聚合各 owning feature 的批次 reference projection。"""
@@ -86,6 +91,12 @@ class AdminFileUseCase:
             self.food_item_repo.file_bound_exists(file_id_col),
             self.exercise_repo.file_bound_exists(file_id_col),
         ]
+
+    async def _lock_still_unbound_records(self, candidates: list[FileResource]) -> list[FileResource]:
+        candidate_ids = sorted(record.id for record in candidates)
+        locked = await self.file_resource_repo.get_by_ids_for_update(candidate_ids)
+        bound_ids = await self._collect_bound_ids([record.id for record in locked])
+        return [record for record in locked if record.id not in bound_ids]
 
     @staticmethod
     def _to_read(record: FileResource, bound_ids: set[int]) -> FileResourceRead:

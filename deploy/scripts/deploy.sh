@@ -31,8 +31,8 @@ trap 'handle_error' ERR
     echo "⬇️ 拉取最新 API 映像..."
     docker compose --env-file .env -f "$COMPOSE_FILE" pull backend
 
-    echo "🚀 重啟所有服務..."
-    docker compose --env-file .env -f "$COMPOSE_FILE" up -d --wait --wait-timeout 180 --remove-orphans
+    echo "🚀 建置備份映像並重啟所有服務..."
+    docker compose --env-file .env -f "$COMPOSE_FILE" up -d --build --wait --wait-timeout 180 --remove-orphans
 
     echo "🔄 重啟 Nginx 以更新 DNS 解析..."
     docker compose --env-file .env -f "$COMPOSE_FILE" restart nginx

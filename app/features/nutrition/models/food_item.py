@@ -6,14 +6,14 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Boolean, ForeignKey, Index, Integer, Numeric, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database.base import Base, TimestampMixin
+from app.database.base import Base, SoftDeleteMixin, TimestampMixin
 
 if TYPE_CHECKING:
     from app.features.file.models import FileResource
     from app.features.user.models import User
 
 
-class FoodItem(Base, TimestampMixin):
+class FoodItem(Base, TimestampMixin, SoftDeleteMixin):
     __tablename__ = "food_items"
     __table_args__ = (
         Index(
@@ -24,12 +24,11 @@ class FoodItem(Base, TimestampMixin):
             postgresql_where=text("parent_id IS NOT NULL"),
         ),
         Index(
-            "uq_food_root_user",
-            "creator_id",
-            "name",
-            text("COALESCE(brand, '')"),
+            "uq_food_public_root_active",
+            text("lower(name)"),
+            text("lower(COALESCE(brand, ''))"),
             unique=True,
-            postgresql_where=text("parent_id IS NULL AND creator_id IS NOT NULL"),
+            postgresql_where=text("parent_id IS NULL AND is_public IS TRUE AND deleted_at IS NULL"),
         ),
         Index("ix_food_item_public_name", "is_public", "name"),
         Index("ix_food_item_creator", "creator_id", "is_public"),
@@ -38,7 +37,7 @@ class FoodItem(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, comment="主鍵ID")
     parent_id: Mapped[int | None] = mapped_column(
-        ForeignKey("food_items.id", ondelete="SET NULL"),
+        ForeignKey("food_items.id", ondelete="RESTRICT"),
         index=True,
         nullable=True,
         comment="來源食物ID (Fork 來源)",
@@ -97,3 +96,10 @@ class FoodItem(Base, TimestampMixin):
         back_populates="parent", cascade="save-update, merge", lazy="raise"
     )
     image_file: Mapped[FileResource | None] = relationship(foreign_keys=[image_file_id], lazy="raise")
+
+    @property
+    def image_url(self) -> str | None:
+        """回傳已載入代表圖片的公開網址。"""
+        if self.image_file_id is None:
+            return None
+        return self.image_file.url if self.image_file else None

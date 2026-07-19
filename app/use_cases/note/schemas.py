@@ -8,7 +8,7 @@ from app.shared.base_schema import AutoSchema
 class NotePublicSearchParams(AutoSchema):
     """公開筆記列表查詢參數（免登入）。"""
 
-    keyword: str | None = Field(default=None, description="搜尋標題或內容")
+    keyword: str | None = Field(default=None, max_length=200, description="搜尋標題或內容（最多 200 字元）")
     page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
     per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
 

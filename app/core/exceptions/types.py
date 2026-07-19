@@ -46,6 +46,10 @@ class BusinessError(AppExceptionError):
     status_code, code, message = 400, "BIZ_RULE_VIOLATION", "違反業務規則"
 
 
+class PasswordTooLongError(BusinessError):
+    code, message = "PASSWORD_TOO_LONG", "密碼的UTF-8編碼不可超過72 bytes"
+
+
 class TurnstileVerificationError(BusinessError):
     """Cloudflare Turnstile siteverify 未通過。"""
 
@@ -88,5 +92,21 @@ class ServiceUnavailableError(AppExceptionError):
     status_code, code, message = 503, "SYS_UNAVAILABLE", "服務暫時無法使用，請稍後再試"
 
 
+class GoogleOAuthUnavailableError(ServiceUnavailableError):
+    code, message = "AUTH_GOOGLE_UNAVAILABLE", "Google 登入服務暫時無法使用，請稍後再試"
+
+
+class RedisUnavailableError(ServiceUnavailableError):
+    code, message = "SYS_REDIS_UNAVAILABLE", "服務狀態暫時無法確認，請稍後再試"
+
+
+class FileStorageError(ServiceUnavailableError):
+    code, message = "SYS_FILE_STORAGE_UNAVAILABLE", "檔案儲存服務暫時無法使用，請稍後再試"
+
+
 class LogoutRevocationError(ServiceUnavailableError):
     code, message = "AUTH_LOGOUT_REVOCATION_FAILED", "無法完成登出，請稍後再試"
+
+
+class EpochSyncError(ServiceUnavailableError):
+    code, message = "AUTH_EPOCH_SYNC_FAILED", "權限狀態快取同步失敗，請稍後再試"

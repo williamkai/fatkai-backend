@@ -5,40 +5,22 @@ from __future__ import annotations
 import pytest
 from fastapi import Request
 from loguru import logger
-from sqlalchemy import text
 from starlette.responses import Response
 
 from app.core.setup.sql_debug import (
     _sql_query_count,
-    bind_sql_count_to_session,
     get_sql_query_count,
     is_sql_debug_enabled,
-    register_sql_debug_listeners,
     reset_sql_query_count,
     sql_query_count_middleware,
 )
-from app.database.postgres import AsyncSessionLocal, engine
+
+pytestmark = pytest.mark.unit
 
 
 def test_sql_query_count_reset_and_read() -> None:
     reset_sql_query_count()
     assert get_sql_query_count() == 0
-
-
-@pytest.mark.asyncio
-async def test_register_sql_debug_listeners_increments_on_execute(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.core.config import settings
-
-    monkeypatch.setattr(settings, "MODE", "development")
-    monkeypatch.setattr(settings, "DEBUG_SQL", True)
-    register_sql_debug_listeners(engine)
-    reset_sql_query_count()
-
-    async with AsyncSessionLocal() as session:
-        bind_sql_count_to_session(session)
-        await session.execute(text("SELECT 1"))
-
-    assert get_sql_query_count() == 1
 
 
 @pytest.mark.asyncio

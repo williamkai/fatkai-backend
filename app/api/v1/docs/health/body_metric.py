@@ -42,6 +42,7 @@ CREATE_DESC = """
 
 ## 限制
 同一天只能有一筆主要數據紀錄。若要修改請使用更新 API。
+測量日期不可早於 UserProfile 的生日；生日當日視為 0 歲並可建立紀錄。
 """
 CREATE_RESPONSES = (
     BASE_RESPONSES
@@ -59,6 +60,8 @@ UPDATE_DESC = """
 ## 功能說明
 修改已存在的身體數據紀錄。
 ⚠️ 若修改了 `weight`、`height` 或 `activity_level`，系統將自動觸發重新計算該筆紀錄的 BMR 與 TDEE。
+- 省略 `height`／`activity_level` 會保留原值；明確傳 `null` 會清空該欄及 BMR／TDEE／target Snapshot。
+- 之後重新提供完整的 `height` 與 `activity_level` 時會再次計算 Snapshot。
 """
 UPDATE_RESPONSES = (
     BASE_RESPONSES

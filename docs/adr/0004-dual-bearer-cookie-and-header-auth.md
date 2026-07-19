@@ -1,10 +1,26 @@
-# 認證支援雙模：Cookie（Web）與 Authorization Header（Android）
+# Use HttpOnly Cookie Authentication for the Web Client
 
-`OAuth2DualBearer` 在每次請求中依序嘗試：1) `access_token` Cookie，2) `Authorization: Bearer` header，3) 若只有 `refresh_token` Cookie 則回應換證錯誤。Web 客戶端只使用 Cookie，Android App 只使用 header，兩者互不衝突。
+FATKAI has one supported client family: the Web application and its future PWA.
+Authentication tokens are stored only in HttpOnly Cookies. `AccessTokenCookie`
+reads the `access_token` Cookie for every protected request; it never accepts an
+`Authorization` header. When only the `refresh_token` Cookie remains, the guard
+returns a refresh-required error.
 
-選擇 Cookie-first 而非 Header-first 是因為 Web App 為主要使用情境，且 Cookie 的 `HttpOnly` 屬性提供 XSS 防護；Android App 無法操作 HTTP Cookie，因此 fallback 到 header。未來若只服務 mobile，可移除 Cookie 邏輯；若只服務 Web，可移除 header 邏輯。
+Login, Google OAuth callback, and refresh set the access and refresh Cookies and
+return only session metadata. The JSON request and response contracts never carry
+JWTs. Logout reads both Cookies, blacklists their JTIs, and clears both Cookies
+only after revocation succeeds.
+
+The former Android header transport and Android Google Sign-In endpoint were
+removed. If a native client is introduced again, it must receive a separately
+designed authentication contract rather than restoring token JSON to the Web API.
 
 ## Consequences
 
-- 所有受保護 endpoint 無需修改，雙模透明地在 DI 層處理
-- `refresh_token` 的 Cookie 存在但 `access_token` Cookie 不存在時，視為 Web 端 token 過期（而非未認證），給予明確的換證提示
+- The frontend uses `credentials: "include"`; it does not store JWTs or send an
+  `Authorization` header.
+- HttpOnly Cookies prevent in-page script from extracting a refresh token. XSS can
+  still act as the current session, so CSP and input/output safety remain necessary.
+- `SameSite=Lax` is appropriate while the frontend and API are same-site. A future
+  cross-site deployment requires `SameSite=None; Secure` and an explicit CSRF
+  design before changing the Cookie settings.

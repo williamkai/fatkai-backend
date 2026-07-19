@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import ConflictError, DatabaseError
+from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError
 from app.features.finance.repositories import FinanceCategoryRepository
 from app.features.finance.schemas.category_schema import CategoryCreate, CategoryUpdate
 from app.features.finance.services.finance_category_service import FinanceCategoryService
@@ -55,7 +55,10 @@ async def test_create_category_given_duplicate_name_will_raise_conflict(mock_db:
     svc = _svc(mock_db, category_repo)
 
     with pytest.raises(ConflictError, match="同層已存在"):
-        await svc.create_category(1, CategoryCreate(name="外食", category_type="expense"))
+        await svc.create_category(
+            1,
+            CategoryCreate.model_validate({"name": "外食", "category_type": "expense"}),
+        )
 
 
 @pytest.mark.unit
@@ -68,7 +71,10 @@ async def test_create_category_given_integrity_error_will_raise_conflict(mock_db
     svc = _svc(mock_db, category_repo)
 
     with pytest.raises(ConflictError, match="同層已存在"):
-        await svc.create_category(1, CategoryCreate(name="外食", category_type="expense"))
+        await svc.create_category(
+            1,
+            CategoryCreate.model_validate({"name": "外食", "category_type": "expense"}),
+        )
 
 
 @pytest.mark.unit
@@ -81,7 +87,7 @@ async def test_update_category_given_rename_duplicate_will_raise_conflict(mock_d
     svc = _svc(mock_db, category_repo)
 
     with pytest.raises(ConflictError, match="同層已存在"):
-        await svc.update_category(1, 10, CategoryUpdate(name="B"))
+        await svc.update_category(1, 10, CategoryUpdate.model_validate({"name": "B"}))
 
 
 @pytest.mark.unit
@@ -95,4 +101,51 @@ async def test_update_category_given_integrity_error_will_raise_conflict(mock_db
     svc = _svc(mock_db, category_repo)
 
     with pytest.raises(ConflictError, match="同層已存在"):
-        await svc.update_category(1, 10, CategoryUpdate(name="B"))
+        await svc.update_category(1, 10, CategoryUpdate.model_validate({"name": "B"}))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_category_given_unused_custom_leaf_will_hard_delete_and_commit(mock_db: AsyncMock) -> None:
+    category = _category_row(id=10)
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=category)
+    category_repo.has_delete_references = AsyncMock(return_value=False)
+    category_repo.delete = AsyncMock(return_value=True)
+    svc = _svc(mock_db, category_repo)
+
+    result = await svc.delete_category(user_id=1, category_id=10)
+
+    assert result is True
+    category_repo.delete.assert_awaited_once_with(10)
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_category_given_any_reference_will_conflict_before_delete(mock_db: AsyncMock) -> None:
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=_category_row(id=10))
+    category_repo.has_delete_references = AsyncMock(return_value=True)
+    svc = _svc(mock_db, category_repo)
+
+    with pytest.raises(ConflictError, match="仍被使用"):
+        await svc.delete_category(user_id=1, category_id=10)
+
+    category_repo.delete.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_category_given_system_category_will_preserve_existing_access_denied(mock_db: AsyncMock) -> None:
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=_category_row(id=10, is_system=True))
+    svc = _svc(mock_db, category_repo)
+
+    with pytest.raises(AccessDeniedError, match="系統預設分類"):
+        await svc.delete_category(user_id=1, category_id=10)
+
+    category_repo.has_delete_references.assert_not_called()
+    category_repo.delete.assert_not_called()
+    mock_db.commit.assert_not_awaited()

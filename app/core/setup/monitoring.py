@@ -5,12 +5,16 @@ import sentry_sdk
 from loguru import logger
 from sentry_sdk.integrations.fastapi import FastApiIntegration
 from sentry_sdk.integrations.loguru import LoguruIntegration
+from sentry_sdk.types import Event, Hint, Log
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import settings
 from app.core.setup.sql_debug import register_sql_debug_listeners
 from app.database.postgres import engine
 
 _NOISY_HTTP_LOGGERS = ("httpx", "httpcore", "authlib", "urllib3")
+_DB_REDACTED_MESSAGE = "Database operation failed (details hidden)"
+_DB_DETAIL_MARKERS = ("[sql:", "[parameters:", "sqlalchemy.exc.", "db flush error", "bootstrap failed")
 
 
 class InterceptHandler(logging.Handler):
@@ -74,6 +78,81 @@ def _silence_noisy_loggers() -> None:
         logging.getLogger(name).setLevel(logging.WARNING)
 
 
+def _before_send(event: Event, hint: Hint) -> Event:
+    """DB事件只保留安全stack metadata，移除parameters、request與locals。"""
+    if not _hint_has_sqlalchemy_error(hint) and not _contains_db_detail(event):
+        return event
+    event["message"] = _DB_REDACTED_MESSAGE
+    event["logentry"] = {"message": _DB_REDACTED_MESSAGE}
+    for key in ("request", "breadcrumbs", "extra", "contexts", "user", "threads", "tags"):
+        event.pop(key, None)
+    exception = event.get("exception")
+    if isinstance(exception, dict):
+        values = exception.get("values")
+        if isinstance(values, list):
+            for value in values:
+                _redact_exception_value(value)
+    return event
+
+
+def _before_send_log(log: Log, _hint: Hint) -> Log:
+    """阻止SQLAlchemy detail經Sentry Logs body／attributes外送。"""
+    if not _contains_db_detail(log):
+        return log
+    log["body"] = _DB_REDACTED_MESSAGE
+    attributes = log.get("attributes", {})
+    log["attributes"] = {
+        key: value
+        for key, value in attributes.items()
+        if key == "sentry.origin" or key.startswith("code.") or key == "logger.name"
+    }
+    return log
+
+
+def _hint_has_sqlalchemy_error(hint: Hint) -> bool:
+    exc_info = hint.get("exc_info")
+    if not isinstance(exc_info, tuple) or len(exc_info) < 2:
+        return False
+    error = exc_info[1]
+    if not isinstance(error, BaseException):
+        return False
+    seen: set[int] = set()
+    while error is not None and id(error) not in seen:
+        if isinstance(error, SQLAlchemyError):
+            return True
+        seen.add(id(error))
+        error = error.__cause__ or error.__context__
+    return False
+
+
+def _contains_db_detail(value: object) -> bool:
+    if isinstance(value, str):
+        lowered = value.lower()
+        return any(marker in lowered for marker in _DB_DETAIL_MARKERS)
+    if isinstance(value, dict):
+        return any(_contains_db_detail(item) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_contains_db_detail(item) for item in value)
+    return False
+
+
+def _redact_exception_value(value: object) -> None:
+    if not isinstance(value, dict):
+        return
+    value["value"] = _DB_REDACTED_MESSAGE
+    for key in tuple(value):
+        if key not in {"type", "module", "value", "stacktrace"}:
+            value.pop(key, None)
+    stacktrace = value.get("stacktrace")
+    if not isinstance(stacktrace, dict):
+        return
+    frames = stacktrace.get("frames")
+    if isinstance(frames, list):
+        for frame in frames:
+            if isinstance(frame, dict):
+                frame.pop("vars", None)
+
+
 def _init_sentry(environment: str) -> None:
     """初始化 Sentry APM 效能監控"""
     logger.info("📡 Initializing Sentry monitoring for Production...")
@@ -90,6 +169,10 @@ def _init_sentry(environment: str) -> None:
             ),
         ],
         send_default_pii=False,
+        before_send=_before_send,
+        before_send_log=_before_send_log,
+        include_local_variables=False,
+        max_request_body_size="never",
         enable_logs=True,
         traces_sample_rate=sample_rate,
         profile_session_sample_rate=sample_rate,

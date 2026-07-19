@@ -72,8 +72,8 @@ async def init_system_data(session: AsyncSession) -> None:
             await _init_finance_categories(session)
         logger.info("✅ System Bootstrap completed successfully.")
     except Exception as e:
-        logger.critical(f"❌ Bootstrap Failed (Rollbacked): {e}")
-        raise exc.DatabaseError(message=f"系統初始化失敗，程序中斷: {str(e)}") from e
+        logger.bind(operation="bootstrap", db_exception=type(e).__name__).critical("系統初始化失敗，已回滾")
+        raise exc.DatabaseError(message="系統初始化失敗，程序中斷") from e
 
 
 async def _init_roles(session: AsyncSession) -> None:
@@ -116,7 +116,7 @@ async def _init_superuser(session: AsyncSession) -> None:
         user_uuid=uuid4(),
         username=settings.PROJECT.init_admin.username,
         email=settings.PROJECT.init_admin.email,
-        password_hash=hash_password(settings.PROJECT.init_admin.password),
+        password_hash=hash_password(settings.PROJECT.init_admin.password.get_secret_value()),
         is_active=True,
         role_id=admin_role_id,
     )

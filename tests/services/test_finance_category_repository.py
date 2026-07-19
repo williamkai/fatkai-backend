@@ -1,0 +1,53 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.features.finance.repositories import FinanceCategoryRepository
+
+
+@pytest.fixture(autouse=True)
+def stub_category_loaders(monkeypatch: pytest.MonkeyPatch) -> None:
+    """此檔只驗SQL，不觸發跨feature ORM mapper組態。"""
+    monkeypatch.setattr("app.features.finance.repositories.finance_category_repo.category_scalar_opts", lambda: [])
+
+
+def _db_result(*, scalar: object = None, first: object = None) -> AsyncMock:
+    result = MagicMock()
+    result.scalar_one.return_value = scalar
+    result.scalars.return_value.first.return_value = first
+    db = AsyncMock(spec=AsyncSession)
+    db.execute = AsyncMock(return_value=result)
+    return db
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_by_user_and_id_for_update_will_owner_scope_and_lock_category() -> None:
+    row = SimpleNamespace(id=11)
+    db = _db_result(first=row)
+
+    result = await FinanceCategoryRepository(db).get_by_user_and_id_for_update(user_id=7, category_id=11)
+
+    statement = db.execute.await_args.args[0]
+    where_sql = str(statement.whereclause)
+    assert result is row
+    assert "finance_categories.id" in where_sql
+    assert "finance_categories.user_id" in where_sql
+    assert statement._for_update_arg is not None
+    assert statement.get_execution_options()["populate_existing"] is True
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_has_delete_references_will_check_children_transactions_and_budget_items() -> None:
+    db = _db_result(scalar=True)
+
+    result = await FinanceCategoryRepository(db).has_delete_references(category_id=9)
+
+    statement_sql = str(db.execute.await_args.args[0])
+    assert result is True
+    assert "finance_categories.parent_id" in statement_sql
+    assert "finance_transactions.category_id" in statement_sql
+    assert "finance_budget_items.category_id" in statement_sql

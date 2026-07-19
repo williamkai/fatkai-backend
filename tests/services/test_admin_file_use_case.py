@@ -1,9 +1,9 @@
 # tests/services/test_admin_file_use_case.py
 """AdminFileUseCase 單元測試（綁定／孤兒聚合與刪除守衛）。"""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -24,6 +24,7 @@ def _file_record(
 ) -> SimpleNamespace:
     return SimpleNamespace(
         id=record_id,
+        user_id=1,
         url=f"{settings.API_V1_STR}/files/public/{record_id}.jpg",
         filename=f"file{record_id}.jpg",
         file_type="image/jpeg",
@@ -147,7 +148,7 @@ async def test_delete_file_given_bound_will_raise_access_denied() -> None:
     """delete_file：檔案被引用時拒絕刪除。"""
     record = _file_record(9)
     file_repo = AsyncMock(spec=FileResourceRepository)
-    file_repo.get_by_id_and_user = AsyncMock(return_value=record)
+    file_repo.get_by_id_for_update = AsyncMock(return_value=record)
     note_repo = AsyncMock(spec=NoteFileAttachmentRepository)
     note_repo.list_referenced_file_ids = AsyncMock(return_value={9})
     food_repo = AsyncMock(spec=FoodItemRepository)
@@ -175,7 +176,7 @@ async def test_delete_file_given_unbound_will_delegate_to_file_service() -> None
     """delete_file：未被引用時委派 FileService 刪除 DB 與磁碟。"""
     record = _file_record(11)
     file_repo = AsyncMock(spec=FileResourceRepository)
-    file_repo.get_by_id_and_user = AsyncMock(return_value=record)
+    file_repo.get_by_id_for_update = AsyncMock(return_value=record)
     note_repo = AsyncMock(spec=NoteFileAttachmentRepository)
     note_repo.list_referenced_file_ids = AsyncMock(return_value=set())
     food_repo = AsyncMock(spec=FoodItemRepository)
@@ -203,8 +204,44 @@ async def test_delete_file_given_unbound_will_delegate_to_file_service() -> None
 async def test_delete_file_given_missing_will_raise_not_found() -> None:
     """delete_file：找不到檔案時拋 NotFoundError。"""
     file_repo = AsyncMock(spec=FileResourceRepository)
-    file_repo.get_by_id_and_user = AsyncMock(return_value=None)
+    file_repo.get_by_id_for_update = AsyncMock(return_value=None)
     uc = _use_case(file_repo=file_repo)
 
     with pytest.raises(NotFoundError, match="找不到該檔案"):
         await uc.delete_file(file_id=99, user_id=1)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_purge_orphans_will_lock_then_recheck_and_delete_only_still_unbound() -> None:
+    first = _file_record(1)
+    second = _file_record(2)
+    events: list[str] = []
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.get_orphans = AsyncMock(return_value=[second, first])
+    file_repo.get_by_ids_for_update = AsyncMock(side_effect=lambda _: events.append("lock") or [first, second])
+    note_repo = AsyncMock(spec=NoteFileAttachmentRepository)
+    note_repo.list_referenced_file_ids = AsyncMock(side_effect=lambda _: events.append("check") or {2})
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    file_service = AsyncMock(spec=FileService)
+    file_service.delete_file_records = AsyncMock(return_value=1)
+    uc = _use_case(
+        file_repo=file_repo,
+        file_service=file_service,
+        note_repo=note_repo,
+        food_repo=food_repo,
+        exercise_repo=exercise_repo,
+    )
+
+    frozen_now = datetime(2026, 7, 2, 1, tzinfo=UTC)
+    with patch("app.use_cases.file.admin_file_use_case.now_utc", return_value=frozen_now):
+        result = await uc.purge_orphans()
+
+    assert result == 1
+    assert events == ["lock", "check"]
+    assert file_repo.get_orphans.await_args.kwargs["created_before"] == frozen_now - timedelta(hours=24)
+    file_repo.get_by_ids_for_update.assert_awaited_once_with([1, 2])
+    file_service.delete_file_records.assert_awaited_once_with([first])

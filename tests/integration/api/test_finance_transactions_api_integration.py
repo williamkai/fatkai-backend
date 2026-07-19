@@ -1,0 +1,402 @@
+from __future__ import annotations
+
+import pytest
+from httpx import AsyncClient, Response
+
+from tests.integration.api.finance_test_support import (
+    FinanceApi,
+    create_account,
+    create_category,
+    create_finance_api,
+    create_goal,
+    create_transaction,
+    expense_category_id,
+    get_account,
+    income_category_id,
+    resource_id,
+    response_items,
+    response_object,
+)
+from tests.utility.factory import ApiUserFactory
+
+pytestmark = [
+    pytest.mark.transactional,
+    pytest.mark.integration,
+    pytest.mark.api,
+    pytest.mark.db,
+    pytest.mark.redis,
+    pytest.mark.asyncio(loop_scope="session"),
+]
+
+
+@pytest.mark.parametrize(
+    ("account_type", "transaction_type", "created_balance", "updated_balance"),
+    [
+        ("cash", "adjustment_add", 1100.0, 1200.0),
+        ("cash", "adjustment_sub", 900.0, 800.0),
+        ("credit_card", "adjustment_add", 1100.0, 1200.0),
+        ("credit_card", "adjustment_sub", 900.0, 800.0),
+    ],
+)
+async def test_adjustment_lifecycle_given_asset_or_liability_will_change_stored_balance_directly(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    account_type: str,
+    transaction_type: str,
+    created_balance: float,
+    updated_balance: float,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(
+        await create_account(
+            api,
+            name=f"{account_type}-{transaction_type}",
+            account_type=account_type,
+            initial_balance="1000",
+        )
+    )
+
+    created = await create_transaction(
+        api,
+        account_id=account_id,
+        transaction_type=transaction_type,
+        amount="100",
+    )
+    assert float((await get_account(api, account_id))["current_balance"]) == pytest.approx(created_balance)
+
+    transaction_id = resource_id(created)
+    patched = await api.patch(f"/transactions/{transaction_id}", json={"amount": "200"})
+    assert patched.status_code == 200
+    assert float((await get_account(api, account_id))["current_balance"]) == pytest.approx(updated_balance)
+
+    deleted = await api.delete(f"/transactions/{transaction_id}")
+    assert deleted.status_code == 200
+    assert deleted.json()["data"] is True
+    assert float((await get_account(api, account_id))["current_balance"]) == pytest.approx(1000.0)
+
+
+async def test_finance_amount_given_schema_and_calculation_boundaries_will_return_typed_errors(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    over_capacity = await api.post(
+        "/accounts/",
+        json={"name": "超界帳戶", "account_type": "cash", "initial_balance": "1000000000000"},
+    )
+    assert over_capacity.status_code == 422
+
+    account_id = resource_id(
+        await create_account(api, name="容量邊界帳戶", account_type="cash", initial_balance="999999999999.99")
+    )
+    overflow = await api.post(
+        "/transactions/",
+        json={
+            "account_id": account_id,
+            "transaction_type": "adjustment_add",
+            "amount": "0.01",
+            "transaction_at": "2026-07-18T00:00:00Z",
+        },
+    )
+
+    assert overflow.status_code == 400
+    assert overflow.json()["message"] == "此操作會使帳戶餘額超出可儲存範圍，請調整金額"
+    assert (await get_account(api, account_id))["current_balance"] == 999999999999.99
+    assert response_items(await api.get("/transactions/")) == []
+
+
+async def test_credit_card_expense_given_liability_will_increase_balance(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = await expense_category_id(api)
+    card_id = resource_id(
+        await create_account(api, name="測試信用卡", account_type="credit_card", initial_balance="3000.00")
+    )
+
+    created = await create_transaction(
+        api,
+        account_id=card_id,
+        category_id=category_id,
+        transaction_type="expense",
+        amount="500.00",
+        transaction_at="2026-06-20T12:00:00+00:00",
+    )
+    persisted = response_object(await api.get(f"/transactions/{resource_id(created)}"))
+    card = await get_account(api, card_id)
+
+    assert persisted["transaction_type"] == "expense"
+    assert float(card["current_balance"]) == pytest.approx(3500.0)
+
+
+async def test_transfer_given_amount_exceeds_credit_card_debt_will_reject(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    bank_id = resource_id(await create_account(api, name="活儲", initial_balance="10000.00"))
+    card_id = resource_id(
+        await create_account(api, name="測試信用卡", account_type="credit_card", initial_balance="1000.00")
+    )
+
+    response = await api.post(
+        "/transactions/",
+        json=_transfer_payload(bank_id, card_id, "1500.00", "2026-06-21T12:00:00+00:00"),
+    )
+    bank = await get_account(api, bank_id)
+    card = await get_account(api, card_id)
+
+    assert response.status_code == 400
+    assert float(bank["current_balance"]) == pytest.approx(10000.0)
+    assert float(card["current_balance"]) == pytest.approx(1000.0)
+    assert response_items(await api.get("/transactions/")) == []
+
+
+async def test_expense_with_foreign_transfer_account_id_will_strip_and_not_leak(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    attacker = await create_finance_api(async_client, api_user_factory)
+    victim = await create_finance_api(async_client, api_user_factory)
+    victim_id = resource_id(
+        await create_account(victim, name="小華私房錢", account_type="cash", initial_balance="5000")
+    )
+    attacker_id = resource_id(await create_account(attacker, name="小明薪資戶", initial_balance="10000"))
+    category_id = await expense_category_id(attacker)
+
+    response = await attacker.post(
+        "/transactions/",
+        json=_expense_payload(attacker_id, category_id, "100.00", transfer_account_id=victim_id),
+    )
+    created = response_object(response)
+    persisted = response_object(await attacker.get(f"/transactions/{resource_id(created)}"))
+    victim_account = await get_account(victim, victim_id)
+
+    assert created["transfer_account_id"] is None
+    assert created["transfer_account"] is None
+    assert persisted["transfer_account_id"] is None
+    assert float(victim_account["current_balance"]) == pytest.approx(5000.0)
+    assert (await attacker.get(f"/accounts/{victim_id}")).status_code == 404
+
+
+async def test_adjustment_given_foreign_category_will_return_not_found_without_leak(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    attacker = await create_finance_api(async_client, api_user_factory)
+    victim = await create_finance_api(async_client, api_user_factory)
+    victim_category = await create_category(victim, name="受害者私密分類", category_type="expense")
+    account_id = resource_id(await create_account(attacker, name="攻擊者現金", initial_balance="1000.00"))
+
+    response = await attacker.post(
+        "/transactions/",
+        json={
+            "account_id": account_id,
+            "category_id": resource_id(victim_category),
+            "transaction_type": "adjustment_add",
+            "amount": "100.00",
+            "transaction_at": "2026-07-08T12:00:00+00:00",
+        },
+    )
+
+    assert response.status_code == 404
+    assert response.json()["message"] == "找不到分類"
+    assert "受害者私密分類" not in response.text
+    assert float((await get_account(attacker, account_id))["current_balance"]) == pytest.approx(1000.0)
+    assert response_items(await attacker.get("/transactions/")) == []
+
+
+async def test_adjustment_given_owned_category_will_persist_category(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = resource_id(await create_category(api, name="盤點調整", category_type="expense"))
+    account_id = resource_id(await create_account(api, name="盤點現金", initial_balance="1000.00"))
+
+    created = await create_transaction(
+        api,
+        account_id=account_id,
+        category_id=category_id,
+        transaction_type="adjustment_add",
+        amount="100.00",
+    )
+
+    assert created["category_id"] == category_id
+    assert created["category"]["name"] == "盤點調整"
+    assert float((await get_account(api, account_id))["current_balance"]) == pytest.approx(1100.0)
+
+
+async def test_transfer_without_target_account_will_return_422(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(await create_account(api, name="活儲", initial_balance="1000.00"))
+
+    response = await api.post(
+        "/transactions/",
+        json={
+            "account_id": account_id,
+            "transaction_type": "transfer",
+            "amount": "100.00",
+            "transaction_at": "2026-07-07T12:00:00+00:00",
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+    assert float((await get_account(api, account_id))["current_balance"]) == pytest.approx(1000.0)
+    assert response_items(await api.get("/transactions/")) == []
+
+
+async def test_transaction_category_type_mismatch_will_reject(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    expense_id = await expense_category_id(api)
+    income_id = await income_category_id(api)
+    account_id = resource_id(await create_account(api, name="活儲", initial_balance="10000.00"))
+
+    create_mismatch = await api.post(
+        "/transactions/",
+        json=_expense_payload(account_id, income_id, "100.00"),
+    )
+    created = await create_transaction(
+        api,
+        account_id=account_id,
+        category_id=expense_id,
+        transaction_type="expense",
+        amount="100.00",
+    )
+    patch_mismatch = await api.patch(f"/transactions/{resource_id(created)}", json={"category_id": income_id})
+    budget_mismatch = await _create_budget_for_category(api, income_id, name="錯誤預算")
+    budget_ok = await _create_budget_for_category(api, expense_id, name="生活費")
+    persisted = response_object(await api.get(f"/transactions/{resource_id(created)}"))
+
+    assert create_mismatch.status_code == 400
+    assert patch_mismatch.status_code == 400
+    assert budget_mismatch.status_code == 400
+    assert budget_ok.status_code == 200
+    assert persisted["category_id"] == expense_id
+    assert float((await get_account(api, account_id))["current_balance"]) == pytest.approx(9900.0)
+
+
+async def test_update_expense_given_explicit_null_category_will_return_422(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = await expense_category_id(api)
+    account_id = resource_id(await create_account(api, name="活儲", initial_balance="10000.00"))
+    created = await create_transaction(
+        api,
+        account_id=account_id,
+        category_id=category_id,
+        transaction_type="expense",
+        amount="100.00",
+    )
+    transaction_id = resource_id(created)
+
+    response = await api.patch(f"/transactions/{transaction_id}", json={"category_id": None})
+    persisted = response_object(await api.get(f"/transactions/{transaction_id}"))
+
+    assert created["category_id"] == category_id
+    assert response.status_code == 422
+    assert persisted["category_id"] == category_id
+    assert float((await get_account(api, account_id))["current_balance"]) == pytest.approx(9900.0)
+
+
+async def test_transaction_list_given_inbound_transfer_will_include_in_destination_account_filter(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    source_id = resource_id(await create_account(api, name="活儲 A", initial_balance="10000.00"))
+    destination_id = resource_id(await create_account(api, name="活儲 B"))
+    other_id = resource_id(await create_account(api, name="活儲 C"))
+    transfer_data = await create_transaction(
+        api,
+        account_id=source_id,
+        transfer_account_id=destination_id,
+        transaction_type="transfer",
+        amount="500.00",
+        transaction_at="2026-07-08T14:00:00+00:00",
+    )
+    transaction_id = resource_id(transfer_data)
+
+    source_ids = await _transaction_ids_for_account(api, source_id)
+    destination_ids = await _transaction_ids_for_account(api, destination_id)
+    other_ids = await _transaction_ids_for_account(api, other_id)
+
+    assert transaction_id in source_ids
+    assert transaction_id in destination_ids
+    assert transaction_id not in other_ids
+
+
+async def test_transaction_given_goal_id_will_reject_schema(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = await expense_category_id(api)
+    account_id = resource_id(await create_account(api, name="旅遊專戶", initial_balance="50000.00"))
+    goal_id = resource_id(await create_goal(api, account_id=account_id, name="出國", target_amount="100000.00"))
+    payload = _expense_payload(account_id, category_id, "3000.00")
+    payload["goal_id"] = goal_id
+
+    response = await api.post("/transactions/", json=payload)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+    assert response_items(await api.get("/transactions/")) == []
+    assert float((await get_account(api, account_id))["current_balance"]) == pytest.approx(50000.0)
+
+
+def _expense_payload(
+    account_id: int,
+    category_id: int,
+    amount: str,
+    *,
+    transaction_at: str = "2026-07-08T12:00:00+00:00",
+    transfer_account_id: int | None = None,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "account_id": account_id,
+        "category_id": category_id,
+        "transaction_type": "expense",
+        "amount": amount,
+        "transaction_at": transaction_at,
+    }
+    if transfer_account_id is not None:
+        payload["transfer_account_id"] = transfer_account_id
+    return payload
+
+
+def _transfer_payload(source_id: int, target_id: int, amount: str, transaction_at: str) -> dict[str, object]:
+    return {
+        "account_id": source_id,
+        "transfer_account_id": target_id,
+        "transaction_type": "transfer",
+        "amount": amount,
+        "transaction_at": transaction_at,
+    }
+
+
+async def _create_budget_for_category(api: FinanceApi, category_id: int, *, name: str) -> Response:
+    return await api.post(
+        "/budgets/",
+        json={
+            "name": name,
+            "period_type": "monthly",
+            "billing_start_day": 1,
+            "items": [{"category_id": category_id, "limit_amount": "5000.00"}],
+        },
+    )
+
+
+async def _transaction_ids_for_account(api: FinanceApi, account_id: int) -> set[int]:
+    items = response_items(await api.get("/transactions/", params={"account_id": account_id}))
+    return {resource_id(item) for item in items}

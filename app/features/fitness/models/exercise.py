@@ -23,12 +23,11 @@ class Exercise(Base, TimestampMixin, SoftDeleteMixin):
             postgresql_where=text("parent_id IS NOT NULL AND deleted_at IS NULL"),
         ),
         Index(
-            "uq_exercise_root_active",
-            "creator_id",
-            "name",
-            text("COALESCE(part, '')"),
+            "uq_exercise_public_root_active",
+            text("lower(name)"),
+            text("lower(COALESCE(part, ''))"),
             unique=True,
-            postgresql_where=text("parent_id IS NULL AND deleted_at IS NULL AND creator_id IS NOT NULL"),
+            postgresql_where=text("parent_id IS NULL AND is_public IS TRUE AND deleted_at IS NULL"),
         ),
         Index("ix_exercise_public_name", "is_public", "name"),
         Index("ix_exercise_creator", "creator_id", "is_public"),
@@ -37,7 +36,7 @@ class Exercise(Base, TimestampMixin, SoftDeleteMixin):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, comment="主鍵ID")
     parent_id: Mapped[int | None] = mapped_column(
-        ForeignKey("exercises.id", ondelete="SET NULL"),
+        ForeignKey("exercises.id", ondelete="RESTRICT"),
         index=True,
         nullable=True,
         comment="父動作ID (來源/衍生關係)",
@@ -71,3 +70,10 @@ class Exercise(Base, TimestampMixin, SoftDeleteMixin):
     creator: Mapped[User | None] = relationship(foreign_keys=[creator_id], lazy="raise")
     last_editor: Mapped[User | None] = relationship(foreign_keys=[last_editor_id], lazy="raise")
     image_file: Mapped[FileResource | None] = relationship(foreign_keys=[image_file_id], lazy="raise")
+
+    @property
+    def image_url(self) -> str | None:
+        """回傳已載入代表圖片的公開網址。"""
+        if self.image_file_id is None:
+            return None
+        return self.image_file.url if self.image_file else None

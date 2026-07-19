@@ -1,13 +1,24 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Annotated
 from uuid import uuid4
 
-from pydantic import Field, computed_field
+from pydantic import Field, computed_field, field_validator, model_validator
 
+from app.features.fitness.constants import (
+    FITNESS_INTEGER_MAX,
+    WORKOUT_DASHBOARD_FILTER_MAX_ITEMS,
+)
+from app.features.fitness.schemas._decimal_types import WorkoutRpeApiDecimal, WorkoutWeightApiDecimal
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import WORKOUT_SETS_MAX_PER_SESSION
+from app.shared.date_range import validate_date_range_order
 from app.shared.numeric import ApiDecimal, decimal_round, to_decimal
 from app.shared.types import ClientUuid
+
+FitnessRecordId = Annotated[int, Field(ge=1, le=FITNESS_INTEGER_MAX)]
+WorkoutSessionTitleFilter = Annotated[str, Field(max_length=100)]
+WorkoutExercisePartFilter = Annotated[str, Field(max_length=50)]
 
 
 class WorkoutSearchParams(AutoSchema):
@@ -21,6 +32,11 @@ class WorkoutSearchParams(AutoSchema):
     page: int = Field(default=1, ge=1, description="當前頁碼")
     per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數")
 
+    @model_validator(mode="after")
+    def validate_date_range(self) -> WorkoutSearchParams:
+        validate_date_range_order(self.start_date, self.end_date)
+        return self
+
 
 class WorkoutFilterMetadataParams(AutoSchema):
     """
@@ -30,17 +46,27 @@ class WorkoutFilterMetadataParams(AutoSchema):
     start_date: date = Field(..., description="起始日期 (YYYY-MM-DD)")
     end_date: date = Field(..., description="結束日期 (YYYY-MM-DD)")
 
+    @model_validator(mode="after")
+    def validate_date_range(self) -> WorkoutFilterMetadataParams:
+        validate_date_range_order(self.start_date, self.end_date)
+        return self
+
 
 class WorkoutSetBase(AutoSchema):
     """
     [基礎模型] 訓練組數共用欄位
     """
 
-    set_order: int | None = Field(None, description="組數順序 (排序用)", examples=[1])
-    weight: ApiDecimal = Field(default=Decimal("0.00"), ge=0, description="重量 (kg)", examples=[50.50])
-    reps: int = Field(..., gt=0, description="次數 (必須大於 0)", examples=[10])
-    rpe: ApiDecimal | None = Field(None, ge=0, le=10, description="自覺強度 (RPE 1-10)", examples=[8.0])
-    rest_seconds: int | None = Field(None, ge=0, description="休息秒數", examples=[90])
+    weight: WorkoutWeightApiDecimal = Field(default=Decimal("0.00"), description="重量 (kg)", examples=[50.50])
+    reps: int = Field(..., gt=0, le=FITNESS_INTEGER_MAX, description="次數 (必須大於 0)", examples=[10])
+    rpe: WorkoutRpeApiDecimal | None = Field(None, description="自覺強度 (RPE 1-10)", examples=[8.0])
+    rest_seconds: int | None = Field(
+        None,
+        ge=0,
+        le=FITNESS_INTEGER_MAX,
+        description="休息秒數",
+        examples=[90],
+    )
 
 
 class WorkoutSetCreate(WorkoutSetBase):
@@ -49,7 +75,7 @@ class WorkoutSetCreate(WorkoutSetBase):
     通常不單獨使用，而是夾在 WorkoutSessionCreate 中作為列表傳入
     """
 
-    exercise_id: int = Field(..., description="動作 ID (可以是公開庫或私有庫的 ID)")
+    exercise_id: FitnessRecordId = Field(..., description="動作 ID (可以是公開庫或私有庫的 ID)")
     client_uuid: ClientUuid = Field(default_factory=uuid4)
 
 
@@ -70,6 +96,12 @@ class WorkoutSessionCreate(AutoSchema):
     )
     client_uuid: ClientUuid = Field(default_factory=uuid4)
 
+    @model_validator(mode="after")
+    def validate_time_range(self) -> WorkoutSessionCreate:
+        if self.end_time is not None and self.end_time < self.start_time:
+            raise ValueError("end_time 不可早於 start_time")
+        return self
+
 
 class WorkoutSessionUpdate(AutoSchema):
     """
@@ -88,6 +120,12 @@ class WorkoutSessionUpdate(AutoSchema):
         description=(f"若提供此陣列，將會刪除舊有組數並完全覆蓋（最多 {WORKOUT_SETS_MAX_PER_SESSION} 組；請謹慎使用）"),
     )
 
+    @model_validator(mode="after")
+    def reject_required_field_nulls(self) -> WorkoutSessionUpdate:
+        if "start_time" in self.model_fields_set and self.start_time is None:
+            raise ValueError("start_time 不可設為 null")
+        return self
+
 
 class WorkoutSetRead(WorkoutSetBase):
     """
@@ -97,6 +135,7 @@ class WorkoutSetRead(WorkoutSetBase):
 
     id: int = Field(..., description="組數 ID")
     session_id: int = Field(..., description="所屬場次 ID")
+    set_order: int = Field(..., description="由陣列順序決定的組數排序")
     exercise_id: int = Field(..., description="動作 ID")
     exercise_name: str | None = Field(None, description="動作名稱")
     exercise_part: str | None = Field(None, description="訓練部位")
@@ -162,13 +201,57 @@ class WorkoutAggregationParams(AutoSchema):
 
     start_date: date = Field(..., description="起始日期 (YYYY-MM-DD)")
     end_date: date = Field(..., description="結束日期 (YYYY-MM-DD)")
-    session_titles: list[str] | None = Field(default=None, description="依標題過濾")
-    exercise_parts: list[str] | None = Field(default=None, description="依部位過濾")
-    exercise_ids: list[int] | None = Field(default=None, description="依特定動作ID過濾")
-    min_weight_thresholds: dict[int, float] | None = Field(
+    session_titles: list[WorkoutSessionTitleFilter] | None = Field(
         default=None,
-        description="自訂各動作的最小重量閾值。格式: {exercise_id: min_weight}",
+        max_length=WORKOUT_DASHBOARD_FILTER_MAX_ITEMS,
+        description=f"依標題過濾（去重後最多 {WORKOUT_DASHBOARD_FILTER_MAX_ITEMS} 項）",
     )
+    exercise_parts: list[WorkoutExercisePartFilter] | None = Field(
+        default=None,
+        max_length=WORKOUT_DASHBOARD_FILTER_MAX_ITEMS,
+        description=f"依部位過濾（去重後最多 {WORKOUT_DASHBOARD_FILTER_MAX_ITEMS} 項）",
+    )
+    exercise_ids: list[FitnessRecordId] | None = Field(
+        default=None,
+        max_length=WORKOUT_DASHBOARD_FILTER_MAX_ITEMS,
+        description=f"依特定動作ID過濾（去重後最多 {WORKOUT_DASHBOARD_FILTER_MAX_ITEMS} 項）",
+    )
+    min_weight_thresholds: dict[FitnessRecordId, WorkoutWeightApiDecimal] | None = Field(
+        default=None,
+        max_length=WORKOUT_DASHBOARD_FILTER_MAX_ITEMS,
+        description=(
+            f"自訂各動作的最小重量閾值（最多 {WORKOUT_DASHBOARD_FILTER_MAX_ITEMS} 項）。"
+            "格式: {exercise_id: min_weight}"
+        ),
+    )
+
+    @field_validator("session_titles", "exercise_parts", "exercise_ids", mode="before")
+    @classmethod
+    def deduplicate_raw_filter_lists(cls, values: object) -> object:
+        if not isinstance(values, list):
+            return values
+        deduplicated: list[object] = []
+        seen: set[tuple[type, str | int | float | bool]] = set()
+        for value in values:
+            if not isinstance(value, (str, int, float, bool)):
+                deduplicated.append(value)
+                continue
+            key = (type(value), value)
+            if key not in seen:
+                seen.add(key)
+                deduplicated.append(value)
+        return deduplicated
+
+    @model_validator(mode="after")
+    def validate_date_range(self) -> WorkoutAggregationParams:
+        validate_date_range_order(self.start_date, self.end_date)
+        if self.session_titles is not None:
+            self.session_titles = list(dict.fromkeys(self.session_titles))
+        if self.exercise_parts is not None:
+            self.exercise_parts = list(dict.fromkeys(self.exercise_parts))
+        if self.exercise_ids is not None:
+            self.exercise_ids = list(dict.fromkeys(self.exercise_ids))
+        return self
 
 
 class WorkoutSetDetail(AutoSchema):
@@ -183,7 +266,7 @@ class WorkoutSetDetail(AutoSchema):
     def display_text(self) -> str:
         rounded_weight = decimal_round(to_decimal(self.weight), 2)
         weight_str = format(rounded_weight, "f").rstrip("0").rstrip(".")
-        rpe_str = f" @RPE {self.rpe}" if self.rpe else ""
+        rpe_str = f" @RPE {self.rpe}" if self.rpe is not None else ""
         return f"{weight_str}kg x {self.reps}{rpe_str}"
 
 
@@ -191,9 +274,9 @@ class DailyExerciseRecord(AutoSchema):
     """[第 3 層] 單日單一動作的聚合紀錄"""
 
     record_date: date = Field(..., description="紀錄日期")
-    max_weight: ApiDecimal = Field(..., description="當日最高重量")
-    total_volume: ApiDecimal = Field(..., description="當日總容量 (kg)")
-    avg_weight: ApiDecimal = Field(..., description="當日平均重量 (kg)")
+    max_weight: ApiDecimal = Field(..., description="當日最高重量（保留 2 位小數）")
+    total_volume: ApiDecimal = Field(..., description="當日總容量 (kg，保留 2 位小數)")
+    avg_weight: ApiDecimal = Field(..., description="當日平均重量 (kg，保留 2 位小數)")
     total_sets: int = Field(..., description="當日有效組數")
     sets: list[WorkoutSetDetail] = Field(..., description="當日各組明細")
 

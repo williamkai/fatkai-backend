@@ -1,8 +1,5 @@
-import re
-
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 from app.features.file.services import FileService
 from app.features.note.models import Note, NoteFileAttachment
@@ -14,7 +11,8 @@ from app.features.note.schemas.note_schema import (
     NoteSearchParams,
     NoteUpdate,
 )
-from app.features.note.utils.content_preview import build_content_preview, extract_cover_image_url
+from app.features.note.utils.content_preview import build_note_content_summary
+from app.features.note.utils.file_urls import extract_note_file_urls
 from app.shared.base_schema import PageData
 from app.shared.constants import NoteVisibility
 from app.shared.security import TokenUser
@@ -51,17 +49,18 @@ class NoteService:
             owner_id=user_id,
             content=note.content,
         )
-        await self.session.commit()
         fresh = await self.note_repo.get_by_id(note.id)
         if not fresh:
             raise NotFoundError(message="找不到該筆記")
-        return NoteRead.model_validate(fresh)
+        result = NoteRead.model_validate(fresh)
+        await self.session.commit()
+        return result
 
     async def get_note_by_id(self, note_id: int, current_user: TokenUser) -> NoteRead:
         note = await self.note_repo.get_by_id(note_id)
         if not note:
             raise NotFoundError(message="找不到該筆記")
-        if note.user_id != current_user.user_id and not current_user.is_admin:
+        if note.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權查看此筆記")
         return NoteRead.model_validate(note)
 
@@ -82,7 +81,7 @@ class NoteService:
         old_note = await self.note_repo.get_by_id(note_id)
         if not old_note:
             raise NotFoundError(message="找不到該筆記")
-        if old_note.user_id != current_user.user_id and not current_user.is_admin:
+        if old_note.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權修改此筆記")
 
         update_data = obj_in.model_dump(exclude_unset=True)
@@ -99,20 +98,23 @@ class NoteService:
                 content=updated_note.content or "",
             )
 
-        await self.session.commit()
         fresh = await self.note_repo.get_by_id(updated_note.id)
         if not fresh:
             raise NotFoundError(message="更新失敗，該筆記可能已被刪除")
-        return NoteRead.model_validate(fresh)
+        result = NoteRead.model_validate(fresh)
+        await self.session.commit()
+        return result
 
     async def delete_note(self, note_id: int, current_user: TokenUser) -> bool:
         note = await self.note_repo.get_by_id(note_id)
         if not note:
             raise NotFoundError(message="找不到該筆記")
-        if note.user_id != current_user.user_id and not current_user.is_admin:
+        if note.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權刪除此筆記")
 
-        await self.note_repo.delete(note.id)
+        deleted = await self.note_repo.delete(note.id)
+        if not deleted:
+            raise NotFoundError(message="找不到該筆記")
         await self.session.commit()
         return True
 
@@ -125,13 +127,14 @@ class NoteService:
     @staticmethod
     def _to_list_read(note: Note) -> NoteListRead:
         content = note.content or ""
+        summary = build_note_content_summary(content)
         return NoteListRead(
             id=note.id,
             title=note.title,
             tags=note.tags,
             visibility=note.visibility,
-            content_preview=build_content_preview(content),
-            cover_image_url=extract_cover_image_url(content),
+            content_preview=summary.content_preview,
+            cover_image_url=summary.cover_image_url,
             created_at=note.created_at,
             updated_at=note.updated_at,
         )
@@ -143,7 +146,7 @@ class NoteService:
             await self._sync_file_ids(note_id=note_id, file_ids=[])
             return
 
-        files = await self.file_service.get_owned_files_by_urls(user_id=owner_id, urls=urls)
+        files = await self.file_service.get_owned_files_by_urls_for_update(user_id=owner_id, urls=urls)
         file_by_url = {file.url: file for file in files}
         file_ids = [file_by_url[url].id for url in urls if url in file_by_url]
         await self._sync_file_ids(note_id=note_id, file_ids=file_ids)
@@ -151,10 +154,7 @@ class NoteService:
     @staticmethod
     def _extract_image_urls(content: str) -> list[str]:
         """從文字中依首次出現順序解析本站上傳的圖片 URL。"""
-        if not content:
-            return []
-        pattern = rf"({settings.API_V1_STR}/files/public/[\w.-]+)"
-        return list(dict.fromkeys(re.findall(pattern, content)))
+        return extract_note_file_urls(content)
 
     async def _sync_file_ids(self, note_id: int, file_ids: list[int]) -> None:
         """同步筆記目前引用的檔案集合；file_ids 已依內容首次出現順序排列。"""

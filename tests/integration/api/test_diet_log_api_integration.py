@@ -1,160 +1,463 @@
 from __future__ import annotations
 
-import asyncio
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from httpx import AsyncClient, Response
+from sqlalchemy import func, select
 
-from app.api.dependencies import ResendEmailSender
 from app.core.config import settings
-from app.core.factory import create_app
-from app.database.postgres import AsyncSessionLocal, engine
-from app.models import FoodItem
+from app.features.nutrition.models import DietLog, FoodItem
 from app.shared.constants import DIET_LOG_BATCH_MAX_ITEMS, ModuleCode
+from tests.support.api_client import async_cookie_login, async_login, auth_headers
+from tests.support.integration_database import AsyncSessionFactory
+from tests.utility.factory import ApiUserFactory
 
-from .helpers import auth_headers, create_schema, drop_schema, login, seed_user_with_module
+_BASE = "/v1/diet-logs"
+_FOOD_BASE = "/v1/food-items"
+_FOOD_NAME = "交易式原味燕麥"
+_FOOD_BRAND = "測試穀物"
+_RECORD_DATE = "2026-06-01"
+_RECORD_AT = "2026-06-01T04:30:00Z"
+_RECORD_INSTANT = datetime(2026, 6, 1, 4, 30, tzinfo=UTC)
+_LIST_PARAMS = {"start_date": _RECORD_DATE, "end_date": _RECORD_DATE}
+_PUBLIC_FOOD_PAYLOAD: dict[str, object] = {
+    "name": _FOOD_NAME,
+    "brand": _FOOD_BRAND,
+    "description": "建立 DietLog 前的公開來源",
+    "serving_amount": 100.0,
+    "serving_unit": "g",
+    "total_servings": 1.0,
+    "calories": 200.0,
+    "protein": 10.0,
+    "fat": 5.0,
+    "carbohydrates": 30.0,
+    "sodium": 120.0,
+    "sugar": 2.0,
+    "fiber": 3.0,
+    "saturated_fat": 1.0,
+    "trans_fat": 0.0,
+}
 
-_BASE = f"{settings.API_V1_STR}/diet-logs"
-_MODULE = ModuleCode.DIET_LOG
+pytestmark = [
+    pytest.mark.transactional,
+    pytest.mark.integration,
+    pytest.mark.api,
+    pytest.mark.db,
+    pytest.mark.redis,
+    pytest.mark.asyncio(loop_scope="session"),
+]
 
 
-async def _seed_food_item() -> int:
-    """直接在 DB 建立一個 FoodItem 供 DietLog 使用，不需要 FOOD_LIB 模組授權。"""
-    async with AsyncSessionLocal() as session:
-        food = FoodItem(
-            name="測試食物",
-            calories=200.0,
-            protein=10.0,
-            fat=5.0,
-            carbohydrates=30.0,
-            is_public=True,
+async def test_search_diet_logs_given_user_without_diet_log_module_will_return_access_denied(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    token = await async_login(async_client, credentials)
+
+    response = await async_client.get(_BASE + "/", headers=auth_headers(token))
+
+    assert response.status_code == 403
+    assert response.json() == {
+        "result": False,
+        "code": "AUTH_ACCESS_DENIED",
+        "message": "您沒有 DIET_LOG 模組的權限",
+        "data": None,
+    }
+
+
+async def test_diet_log_lifecycle_given_public_food_item_will_persist_fork_snapshot_and_crud_changes(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    token = await async_login(async_client, credentials)
+    headers = auth_headers(token)
+
+    await _assert_diet_log_list_is_empty(async_client, headers)
+    public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
+    log_id, fork_id = await _create_diet_log(async_client, headers, public_food_id)
+    await _assert_private_fork_contract(async_client, headers, fork_id, public_food_id, credentials.user_id)
+    await _assert_diet_log_is_listed(async_client, headers, log_id, fork_id, 1.5, "lunch", "午餐")
+    await _assert_database_state(transactional_session_factory, log_id, fork_id, public_food_id, 1.5, "lunch")
+
+    # 公開來源後續修改不得污染既有 Private Fork 與 Snapshot。
+    await _update_public_food(async_client, headers, public_food_id)
+    await _update_diet_log(async_client, headers, log_id, fork_id)
+    await _assert_private_fork_contract(async_client, headers, fork_id, public_food_id, credentials.user_id)
+    await _assert_diet_log_is_listed(async_client, headers, log_id, fork_id, 2.0, "dinner", "晚餐")
+    await _assert_database_state(transactional_session_factory, log_id, fork_id, public_food_id, 2.0, "dinner")
+
+    await _delete_diet_log(async_client, headers, log_id)
+    await _assert_diet_log_list_is_empty(async_client, headers)
+    await _assert_deleted_log_and_retained_fork(transactional_session_factory, log_id, fork_id, public_food_id)
+
+
+async def test_private_nutrition_resources_given_admin_uses_regular_routes_will_preserve_owner_boundary(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    owner_headers = auth_headers(await async_login(async_client, credentials))
+    public_food_id = await _create_public_food(async_client, owner_headers, credentials.user_id)
+    log_id, fork_id = await _create_diet_log(async_client, owner_headers, public_food_id)
+    admin_headers = await _admin_headers(async_client)
+
+    food_read = await async_client.get(f"{_FOOD_BASE}/{fork_id}", headers=admin_headers)
+    food_update = await async_client.patch(
+        f"{_FOOD_BASE}/{fork_id}", headers=admin_headers, json={"name": "管理員改寫"}
+    )
+    food_delete = await async_client.delete(f"{_FOOD_BASE}/{fork_id}", headers=admin_headers)
+    log_update = await async_client.patch(f"{_BASE}/{log_id}", headers=admin_headers, json={"serving_count": 2.0})
+    log_delete = await async_client.delete(f"{_BASE}/{log_id}", headers=admin_headers)
+
+    statuses = [food_read, food_update, food_delete, log_update, log_delete]
+    assert [response.status_code for response in statuses] == [403, 403, 403, 403, 403]
+    await _assert_private_fork_contract(async_client, owner_headers, fork_id, public_food_id, credentials.user_id)
+    await _assert_diet_log_is_listed(async_client, owner_headers, log_id, fork_id, 1.5, "lunch", "午餐")
+
+
+async def test_create_diet_logs_batch_given_items_over_limit_will_return_validation_error(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG}))
+    token = await async_login(async_client, credentials)
+    items = [
+        {
+            "food_item_id": 1,
+            "serving_count": 1.0,
+            "meal_type": "lunch",
+            "record_at": _RECORD_AT,
+        }
+        for _ in range(DIET_LOG_BATCH_MAX_ITEMS + 1)
+    ]
+
+    response = await async_client.post(
+        _BASE + "/batch",
+        headers=auth_headers(token),
+        json={"items": items},
+    )
+
+    assert response.status_code == 422
+    body = response.json()
+    assert body["result"] is False
+    assert body["code"] == "VALIDATION_ERROR"
+    assert body["message"].startswith("參數驗證失敗: items:")
+    assert body["data"][0]["loc"] == ["body", "items"]
+    assert body["data"][0]["type"] == "too_long"
+    assert body["data"][0]["ctx"]["max_length"] == DIET_LOG_BATCH_MAX_ITEMS
+
+
+async def test_create_diet_logs_batch_given_nutrient_product_overflow_will_rollback_entire_batch(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    food_payload = {**_PUBLIC_FOOD_PAYLOAD, "calories": "999999999.9"}
+    food_id = _success_data(await async_client.post(_FOOD_BASE + "/", headers=headers, json=food_payload))["id"]
+    item = {"food_item_id": food_id, "meal_type": "lunch", "record_at": _RECORD_AT}
+
+    response = await async_client.post(
+        _BASE + "/batch",
+        headers=headers,
+        json={"items": [{**item, "serving_count": 1}, {**item, "serving_count": 2}]},
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "result": False,
+        "code": "BIZ_RULE_VIOLATION",
+        "message": "攝取份數使營養素總量超出可儲存範圍，請調整份數",
+        "data": None,
+    }
+    await _assert_numeric_overflow_batch_rolled_back(transactional_session_factory, credentials.user_id, food_id)
+
+
+async def test_update_diet_log_given_null_fields_will_reject_required_and_omit_serving_count(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
+    log_id, fork_id = await _create_diet_log(async_client, headers, public_food_id)
+
+    for field_name in ("meal_type", "record_at"):
+        response = await async_client.patch(f"{_BASE}/{log_id}", headers=headers, json={field_name: None})
+        assert response.status_code == 422
+        assert response.json()["code"] == "VALIDATION_ERROR"
+
+    unchanged = _success_data(
+        await async_client.patch(f"{_BASE}/{log_id}", headers=headers, json={"serving_count": None})
+    )
+    assert unchanged["serving_count"] == 1.5
+    assert unchanged["meal_type"] == "lunch"
+    await _assert_database_state(transactional_session_factory, log_id, fork_id, public_food_id, 1.5, "lunch")
+
+
+async def _assert_diet_log_list_is_empty(client: AsyncClient, headers: dict[str, str]) -> None:
+    response = await client.get(_BASE + "/", headers=headers, params=_LIST_PARAMS)
+    assert _success_data(response) == {
+        "items": [],
+        "total": 0,
+        "page": 1,
+        "per_page": 20,
+        "total_pages": 0,
+    }
+
+
+async def _create_public_food(client: AsyncClient, headers: dict[str, str], creator_id: int) -> int:
+    response = await client.post(_FOOD_BASE + "/", headers=headers, json=_PUBLIC_FOOD_PAYLOAD)
+    data = _success_data(response)
+    assert isinstance(data["id"], int) and data["id"] > 0
+    assert data == _food_contract(data["id"], creator_id, is_public=True, parent_id=None)
+    return data["id"]
+
+
+async def _create_diet_log(
+    client: AsyncClient,
+    headers: dict[str, str],
+    public_food_id: int,
+) -> tuple[int, int]:
+    response = await client.post(
+        _BASE + "/",
+        headers=headers,
+        json={
+            "food_item_id": public_food_id,
+            "serving_count": 1.5,
+            "meal_type": "lunch",
+            "record_at": _RECORD_AT,
+        },
+    )
+    data = _success_data(response)
+    assert isinstance(data["id"], int) and data["id"] > 0
+    assert isinstance(data["food_item_id"], int) and data["food_item_id"] != public_food_id
+    assert data == _diet_log_contract(data["id"], data["food_item_id"], 1.5, "lunch", "午餐")
+    return data["id"], data["food_item_id"]
+
+
+async def _assert_private_fork_contract(
+    client: AsyncClient,
+    headers: dict[str, str],
+    fork_id: int,
+    public_food_id: int,
+    creator_id: int,
+) -> None:
+    detail = _success_data(await client.get(f"{_FOOD_BASE}/{fork_id}", headers=headers))
+    assert detail == _food_contract(fork_id, creator_id, is_public=False, parent_id=public_food_id)
+
+    response = await client.get(
+        _FOOD_BASE + "/",
+        headers=headers,
+        params={"scope": "mine", "keyword": _FOOD_NAME, "sort_by": "created_at", "order": "asc"},
+    )
+    assert _success_data(response) == {
+        "items": [detail],
+        "total": 1,
+        "page": 1,
+        "per_page": 20,
+        "total_pages": 1,
+    }
+
+
+async def _update_public_food(client: AsyncClient, headers: dict[str, str], public_food_id: int) -> None:
+    response = await client.patch(
+        f"{_FOOD_BASE}/{public_food_id}",
+        headers=headers,
+        json={
+            "name": "已修改的公開燕麥",
+            "brand": "新版品牌",
+            "serving_unit": "ml",
+            "calories": 999.0,
+            "protein": 99.0,
+            "fat": 88.0,
+            "carbohydrates": 77.0,
+            "sodium": 999.0,
+        },
+    )
+    data = _success_data(response)
+    assert data["id"] == public_food_id
+    assert data["name"] == "已修改的公開燕麥"
+    assert data["calories"] == 999.0
+
+
+async def _update_diet_log(
+    client: AsyncClient,
+    headers: dict[str, str],
+    log_id: int,
+    fork_id: int,
+) -> None:
+    response = await client.patch(
+        f"{_BASE}/{log_id}",
+        headers=headers,
+        json={"serving_count": 2.0, "meal_type": "dinner"},
+    )
+    assert _success_data(response) == _diet_log_contract(log_id, fork_id, 2.0, "dinner", "晚餐")
+
+
+async def _assert_diet_log_is_listed(
+    client: AsyncClient,
+    headers: dict[str, str],
+    log_id: int,
+    fork_id: int,
+    serving_count: float,
+    meal_type: str,
+    meal_type_label: str,
+) -> None:
+    response = await client.get(_BASE + "/", headers=headers, params=_LIST_PARAMS)
+    assert _success_data(response) == {
+        "items": [_diet_log_contract(log_id, fork_id, serving_count, meal_type, meal_type_label)],
+        "total": 1,
+        "page": 1,
+        "per_page": 20,
+        "total_pages": 1,
+    }
+
+
+async def _delete_diet_log(client: AsyncClient, headers: dict[str, str], log_id: int) -> None:
+    response = await client.delete(f"{_BASE}/{log_id}", headers=headers)
+    assert response.status_code == 200
+    assert response.json() == {"result": True, "code": "SUCCESS", "message": "Success", "data": True}
+
+
+async def _assert_database_state(
+    session_factory: AsyncSessionFactory,
+    log_id: int,
+    fork_id: int,
+    public_food_id: int,
+    serving_count: float,
+    meal_type: str,
+) -> None:
+    async with session_factory() as session:
+        fork = await session.get(FoodItem, fork_id)
+        log = await session.get(DietLog, log_id)
+
+    assert fork is not None
+    assert (fork.creator_id, fork.parent_id, fork.is_public, fork.name, fork.brand, fork.serving_unit) == (
+        log.user_id if log else None,
+        public_food_id,
+        False,
+        _FOOD_NAME,
+        _FOOD_BRAND,
+        "g",
+    )
+    assert log is not None
+    count = Decimal(str(serving_count)).quantize(Decimal("0.00"))
+    assert (log.food_item_id, log.meal_type, log.record_at, log.serving_count) == (
+        fork_id,
+        meal_type,
+        _RECORD_INSTANT,
+        count,
+    )
+    assert (log.snapshot_food_name, log.snapshot_brand, log.snapshot_unit) == (_FOOD_NAME, _FOOD_BRAND, "g")
+    assert (log.logged_calories, log.logged_protein, log.logged_fat, log.logged_carbs, log.logged_sodium) == (
+        Decimal("200.0") * count,
+        Decimal("10.00") * count,
+        Decimal("5.00") * count,
+        Decimal("30.00") * count,
+        Decimal("120") * count,
+    )
+
+
+async def _assert_deleted_log_and_retained_fork(
+    session_factory: AsyncSessionFactory,
+    log_id: int,
+    fork_id: int,
+    public_food_id: int,
+) -> None:
+    async with session_factory() as session:
+        deleted_log = await session.get(DietLog, log_id)
+        retained_fork = await session.get(FoodItem, fork_id)
+
+    assert deleted_log is None
+    assert retained_fork is not None
+    assert (retained_fork.parent_id, retained_fork.is_public, retained_fork.name) == (
+        public_food_id,
+        False,
+        _FOOD_NAME,
+    )
+
+
+async def _assert_numeric_overflow_batch_rolled_back(
+    session_factory: AsyncSessionFactory,
+    user_id: int,
+    public_food_id: int,
+) -> None:
+    async with session_factory() as session:
+        log_count = await session.scalar(select(func.count()).select_from(DietLog).where(DietLog.user_id == user_id))
+        fork_count = await session.scalar(
+            select(func.count()).select_from(FoodItem).where(FoodItem.parent_id == public_food_id)
         )
-        session.add(food)
-        await session.commit()
-        await session.refresh(food)
-        food_id = food.id
 
-    await engine.dispose()
-    return food_id
+    assert log_count == 0
+    assert fork_count == 0
 
 
-def test_diet_log_requires_module_403() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
-
-    try:
-        asyncio.run(create_schema())
-        asyncio.run(
-            seed_user_with_module(
-                username="diet_no_module",
-                email="diet_no_module@example.com",
-                password="password123",
-                module_code=_MODULE,
-                grant_module=False,
-            )
-        )
-
-        app = create_app()
-        app.dependency_overrides[ResendEmailSender] = lambda: None
-
-        with TestClient(app) as client:
-            token = login(client, username="diet_no_module", password="password123")
-            hdrs = auth_headers(token)
-            resp = client.get(_BASE + "/", headers=hdrs)
-            assert resp.status_code == 403
-    finally:
-        asyncio.run(drop_schema())
+def _food_contract(
+    food_id: int,
+    creator_id: int,
+    *,
+    is_public: bool,
+    parent_id: int | None,
+) -> dict[str, Any]:
+    return {
+        "id": food_id,
+        **_PUBLIC_FOOD_PAYLOAD,
+        "is_public": is_public,
+        "creator_id": creator_id,
+        "parent_id": parent_id,
+        "image_url": None,
+        "display_title": f"{_FOOD_BRAND} {_FOOD_NAME}",
+    }
 
 
-def test_diet_log_crud_happy_path() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
-
-    try:
-        asyncio.run(create_schema())
-        asyncio.run(
-            seed_user_with_module(
-                username="diet_user",
-                email="diet_user@example.com",
-                password="password123",
-                module_code=_MODULE,
-                grant_module=True,
-            )
-        )
-        food_id = asyncio.run(_seed_food_item())
-
-        app = create_app()
-        app.dependency_overrides[ResendEmailSender] = lambda: None
-
-        with TestClient(app) as client:
-            token = login(client, username="diet_user", password="password123")
-            hdrs = auth_headers(token)
-
-            # Create
-            resp = client.post(
-                _BASE + "/",
-                headers=hdrs,
-                json={"food_item_id": food_id, "serving_count": 1.5, "meal_type": "lunch"},
-            )
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            log_id = body["data"]["id"]
-            assert body["data"]["serving_count"] == 1.5
-            assert body["data"]["meal_type"] == "lunch"
-
-            # List
-            resp = client.get(_BASE + "/", headers=hdrs)
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert len(body["data"]["items"]) >= 1
-
-            # Update
-            resp = client.patch(f"{_BASE}/{log_id}", headers=hdrs, json={"serving_count": 2.0})
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert body["data"]["serving_count"] == 2.0
-
-            # Delete
-            resp = client.delete(f"{_BASE}/{log_id}", headers=hdrs)
-            assert resp.status_code == 200
-            body = resp.json()
-            assert body["result"] is True
-            assert body["data"] is True
-    finally:
-        asyncio.run(drop_schema())
+def _diet_log_contract(
+    log_id: int,
+    fork_id: int,
+    serving_count: float,
+    meal_type: str,
+    meal_type_label: str,
+) -> dict[str, Any]:
+    return {
+        "id": log_id,
+        "food_item_id": fork_id,
+        "record_at": _RECORD_AT,
+        "meal_type": meal_type,
+        "serving_count": serving_count,
+        "snapshot_food_name": _FOOD_NAME,
+        "snapshot_brand": _FOOD_BRAND,
+        "snapshot_unit": "g",
+        "logged_calories": 200.0 * serving_count,
+        "logged_protein": 10.0 * serving_count,
+        "logged_fat": 5.0 * serving_count,
+        "logged_carbs": 30.0 * serving_count,
+        "logged_sodium": 120.0 * serving_count,
+        "meal_type_label": meal_type_label,
+        "display_title": f"{_FOOD_BRAND} {_FOOD_NAME} (x{serving_count:.2f})",
+    }
 
 
-def test_diet_log_batch_given_over_max_items_will_return_422() -> None:
-    """M-R3-12：batch items 超過上限應回 422。"""
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
+def _success_data(response: Response) -> dict[str, Any]:
+    assert response.status_code == 200
+    body = response.json()
+    data = body.get("data")
+    assert isinstance(data, dict)
+    assert body == {"result": True, "code": "SUCCESS", "message": "Success", "data": data}
+    return data
 
-    try:
-        asyncio.run(create_schema())
-        asyncio.run(
-            seed_user_with_module(
-                username="diet_batch_limit",
-                email="diet_batch_limit@example.com",
-                password="password123",
-                module_code=_MODULE,
-                grant_module=True,
-            )
-        )
 
-        app = create_app()
-        app.dependency_overrides[ResendEmailSender] = lambda: None
-
-        with TestClient(app) as client:
-            token = login(client, username="diet_batch_limit", password="password123")
-            hdrs = auth_headers(token)
-            items = [
-                {"food_item_id": 1, "serving_count": 1.0, "meal_type": "lunch"}
-                for _ in range(DIET_LOG_BATCH_MAX_ITEMS + 1)
-            ]
-            resp = client.post(f"{_BASE}/batch", headers=hdrs, json={"items": items})
-            assert resp.status_code == 422
-    finally:
-        asyncio.run(drop_schema())
+async def _admin_headers(client: AsyncClient) -> dict[str, str]:
+    token = await async_cookie_login(
+        client,
+        username=settings.PROJECT.init_admin.username,
+        password=settings.PROJECT.init_admin.password.get_secret_value(),
+    )
+    return auth_headers(token)

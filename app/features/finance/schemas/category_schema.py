@@ -1,8 +1,9 @@
 from datetime import datetime
 from uuid import uuid4
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from app.features.finance.schemas._validators import reject_explicit_null_fields
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceCategoryType
 from app.shared.types import ClientUuid
@@ -31,6 +32,11 @@ class CategoryUpdate(AutoSchema):
     icon: str | None = Field(None, max_length=100, description="圖示")
     color: str | None = Field(None, max_length=30, description="顏色")
     sort_order: int | None = Field(None, ge=0, description="排序權重")
+
+    @model_validator(mode="after")
+    def reject_required_field_nulls(self) -> CategoryUpdate:
+        reject_explicit_null_fields(self, ("name", "sort_order"))
+        return self
 
 
 class CategoryBriefRead(AutoSchema):

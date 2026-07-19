@@ -28,3 +28,8 @@ __pycache__
 *.pyc
 *.pyo
 *.pyd
+
+# 覆蓋 .cursorignore 檔案
+.cursorignore
+.coverage
+htmlcov/

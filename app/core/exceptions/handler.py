@@ -1,12 +1,16 @@
 from collections.abc import Sequence
+from pathlib import Path
+from traceback import extract_tb
 from typing import Any
 
+import sentry_sdk
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from loguru import logger
 from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import settings
 from app.core.exceptions.base import AppExceptionError
@@ -47,10 +51,26 @@ def _validation_error_response(request: Request, errors: Sequence[Any], log_labe
 
 
 async def _global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    logger.exception(f"☠️ Unhandled Exception at [{request.method} {request.url.path}]: {exc}")
+    sentry_sdk.capture_exception(exc)
+    logger.bind(
+        exception_type=type(exc).__name__,
+        stack=_safe_traceback_locations(exc),
+    ).error(f"未處理例外：{request.method} {request.url.path}")
     msg = "系統發生未預期錯誤，請聯繫管理員"
-    data = str(exc) if settings.MODE == "development" else None
+    data = _development_exception_detail(exc) if settings.MODE == "development" else None
     return _make_res(500, "INTERNAL_SERVER_ERROR", msg, data)
+
+
+def _safe_traceback_locations(exc: Exception) -> str:
+    """只保留檔名、行號與函式名稱，不記exception message或frame locals。"""
+    frames = extract_tb(exc.__traceback__)[-8:]
+    return " -> ".join(f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}" for frame in frames)
+
+
+def _development_exception_detail(exc: Exception) -> str:
+    if isinstance(exc, SQLAlchemyError):
+        return f"{type(exc).__name__}（SQL details hidden）"
+    return str(exc)
 
 
 async def _app_exception_handler(request: Request, exc: Exception) -> JSONResponse:

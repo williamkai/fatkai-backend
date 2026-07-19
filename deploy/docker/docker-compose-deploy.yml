@@ -1,6 +1,6 @@
 services:
   # =========================================================
-  # 🌐 Nginx 代理服務 (負責靜態檔案與路由)
+  # Nginx 代理服務 (負責靜態檔案與路由)
   # =========================================================
   nginx:
     image: nginx:alpine
@@ -19,7 +19,7 @@ services:
       - fastapi_net
 
   # =========================================================
-  # 🚀 FastAPI 後端服務 (從 GitHub 雲端拉取)
+  # FastAPI 後端服務 (從 GitHub 雲端拉取)
   # =========================================================
   backend:
     image: ghcr.io/williamkai/fatkai-api:latest  # CI/CD 會自動替換此變數
@@ -44,7 +44,7 @@ services:
       - fastapi_net
 
   # =========================================================
-  # 🐘 PostgreSQL 資料庫服務
+  # PostgreSQL 資料庫服務
   # =========================================================
   db:
     image: postgres:18-alpine
@@ -70,7 +70,7 @@ services:
       retries: 5
 
   # =========================================================
-  # 🔴 Redis 快取服務 (新增)
+  # Redis 快取服務 (新增)
   # =========================================================
   redis:
     image: redis:7-alpine
@@ -95,7 +95,7 @@ services:
       retries: 5
 
   # =========================================================
-  # 💾 自動備份服務
+  # 自動備份服務
   # =========================================================
   backup:
     build:
@@ -107,6 +107,7 @@ services:
       - ../../.env
     volumes:
       - ../../backup:/backup
+      - ../../uploads:/uploads:ro
       - /home/william/secrets:/secrets:ro
       - /home/william/secrets/rclone.conf:/root/.config/rclone/rclone.conf
     depends_on:

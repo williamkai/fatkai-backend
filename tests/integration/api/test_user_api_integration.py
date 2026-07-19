@@ -1,428 +1,337 @@
 from __future__ import annotations
 
-import asyncio
-from uuid import uuid4
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import cast
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import select
+from httpx import AsyncClient, Response
 
-from app.api.dependencies import ResendEmailSender
 from app.core.config import settings
-from app.core.factory import create_app
-from app.database.base import Base
-from app.database.postgres import AsyncSessionLocal, engine
-from app.features.user.repositories import UserRepository, UserRoleRepository
-from app.models import SystemModule
-from app.shared.security import hash_password
+from app.shared.constants import ModuleCode
+from tests.support.api_client import async_cookie_login, async_login, auth_headers
+from tests.utility.factory import ApiUserCredentials, ApiUserFactory
+
+_BASE = "/v1/users"
+_ME = _BASE + "/me"
+_MODULES = _BASE + "/modules"
+_FOOD_LIB = ModuleCode.FOOD_LIB.value
+
+pytestmark = [
+    pytest.mark.transactional,
+    pytest.mark.integration,
+    pytest.mark.api,
+    pytest.mark.db,
+    pytest.mark.redis,
+    pytest.mark.asyncio(loop_scope="session"),
+]
 
 
-def _auth_headers(access_token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {access_token}"}
+@dataclass(frozen=True, slots=True)
+class TokenPair:
+    access_token: str
+    refresh_token: str
 
 
-def _dispose_engine() -> None:
-    """在切換 asyncio event loop 前同步清除連線池，避免 asyncpg 跨 loop 錯誤。"""
-    engine.sync_engine.dispose()
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        pytest.param("GET", _ME, id="me"),
+        pytest.param("GET", _MODULES, id="modules"),
+        pytest.param("POST", f"{_MODULES}/{_FOOD_LIB}/apply", id="apply-module"),
+    ],
+)
+async def test_user_endpoints_given_missing_credentials_will_return_authentication_error(
+    async_client: AsyncClient,
+    method: str,
+    path: str,
+) -> None:
+    response = await async_client.request(method, path)
+
+    assert response.status_code == 401
+    assert response.json() == {
+        "result": False,
+        "code": "AUTH_FAILED",
+        "message": "未提供認證 Cookie",
+        "data": None,
+    }
 
 
-async def _create_schema() -> None:
-    await engine.dispose()
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    await engine.dispose()
+async def test_target_weight_given_profile_patches_will_persist_validate_and_clear(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    token = await async_login(async_client, credentials)
+    headers = auth_headers(token)
+
+    updated = await async_client.patch(_ME, headers=headers, json={"target_weight_kg": "72.555"})
+    assert _profile(updated).get("target_weight_kg") == 72.56
+    await _assert_target_weight(async_client, headers, expected=72.56)
+
+    invalid = await async_client.patch(_ME, headers=headers, json={"target_weight_kg": 10})
+    _assert_validation_error(invalid)
+    await _assert_target_weight(async_client, headers, expected=72.56)
+
+    cleared = await async_client.patch(_ME, headers=headers, json={"target_weight_kg": None})
+    assert _profile(cleared).get("target_weight_kg") is None
+    await _assert_target_weight(async_client, headers, expected=None)
 
 
-async def _drop_schema() -> None:
-    await engine.dispose()
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await engine.dispose()
+async def test_profile_patch_given_null_fields_will_reject_required_and_clear_nullable(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    headers = auth_headers(await async_login(async_client, credentials))
+    initial = {
+        "nickname": "凱",
+        "purpose": "測試",
+        "gender": "M",
+        "birthday": "1995-05-20",
+        "avatar_url": "https://example.com/avatar.png",
+        "target_weight_kg": 70,
+    }
+    assert _profile(await async_client.patch(_ME, headers=headers, json=initial)).get("nickname") == "凱"
+
+    for field_name in ("carbs_ratio", "protein_ratio", "fat_ratio", "goal_type", "calorie_offset"):
+        response = await async_client.patch(_ME, headers=headers, json={field_name: None})
+        _assert_validation_error(response)
+
+    nullable_fields = ("nickname", "purpose", "gender", "birthday", "avatar_url", "target_weight_kg")
+    cleared = _profile(
+        await async_client.patch(_ME, headers=headers, json={field_name: None for field_name in nullable_fields})
+    )
+    assert all(cleared.get(field_name) is None for field_name in nullable_fields)
+    assert (cleared.get("carbs_ratio"), cleared.get("protein_ratio"), cleared.get("fat_ratio")) == (50, 20, 30)
+    assert (cleared.get("goal_type"), cleared.get("calorie_offset")) == ("maintain", 0)
 
 
-async def _seed_roles_admin_user_and_food_lib_module(
+async def test_preferences_given_profile_patches_will_survive_nickname_update_and_validate_limit(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    token = await async_login(async_client, credentials)
+    headers = auth_headers(token)
+    expected_keywords = ["全家", "雞胸肉"]
+
+    preferences = await async_client.patch(
+        _ME,
+        headers=headers,
+        json={"preferences": {"diet_log": {"search_keywords": expected_keywords}}},
+    )
+    assert _search_keywords(preferences) == expected_keywords
+    await _assert_profile_preferences(async_client, headers, expected_keywords, nickname=None)
+
+    nickname = await async_client.patch(_ME, headers=headers, json={"nickname": "測試暱稱"})
+    assert _profile(nickname).get("nickname") == "測試暱稱"
+    assert _search_keywords(nickname) == expected_keywords
+    await _assert_profile_preferences(async_client, headers, expected_keywords, nickname="測試暱稱")
+
+    invalid = await async_client.patch(
+        _ME,
+        headers=headers,
+        json={"preferences": {"diet_log": {"search_keywords": [f"k{i}" for i in range(13)]}}},
+    )
+    _assert_validation_error(invalid)
+    await _assert_profile_preferences(async_client, headers, expected_keywords, nickname="測試暱稱")
+
+
+async def test_food_lib_application_given_admin_grant_will_require_reauth_and_activate_module(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    original_tokens = await _login_with_refresh(async_client, credentials)
+    user_headers = auth_headers(original_tokens.access_token)
+
+    await _assert_food_lib_status(async_client, user_headers, expected="none")
+    await _apply_food_lib(async_client, user_headers)
+    await _assert_food_lib_status(async_client, user_headers, expected="pending")
+
+    admin_token = await async_cookie_login(
+        async_client,
+        username=settings.PROJECT.init_admin.username,
+        password=settings.PROJECT.init_admin.password.get_secret_value(),
+    )
+    await _grant_food_lib(async_client, auth_headers(admin_token), credentials.user_id)
+
+    await _assert_stale_permission_epoch(async_client, user_headers)
+    refreshed_tokens = await _refresh_tokens(async_client, original_tokens.refresh_token)
+    assert refreshed_tokens.access_token != original_tokens.access_token
+    assert refreshed_tokens.refresh_token != original_tokens.refresh_token
+    await _assert_stale_permission_epoch(async_client, user_headers)
+
+    refreshed_headers = auth_headers(refreshed_tokens.access_token)
+    await _assert_food_lib_status(async_client, refreshed_headers, expected="active")
+    me = _success_object(await async_client.get(_ME, headers=refreshed_headers))
+    assert _required_str_list(me, "active_modules") == [_FOOD_LIB]
+
+
+async def _assert_target_weight(
+    client: AsyncClient,
+    headers: dict[str, str],
     *,
-    username: str,
-    email: str,
-    password: str,
-) -> int:
-    """建立 schema 後，種入 user/admin/FOOD_LIB。"""
-    await _create_schema()
-
-    async with AsyncSessionLocal() as session:
-        role_repo = UserRoleRepository(session)
-        user_role = await role_repo.get_by_name("user")
-        if not user_role:
-            user_role = await role_repo.create(
-                {
-                    "name": "user",
-                    "display_name": "一般會員",
-                    "permissions": [],
-                    "is_default": True,
-                }
-            )
-
-        admin_role = await role_repo.get_by_name("admin")
-        if not admin_role:
-            admin_role = await role_repo.create(
-                {
-                    "name": "admin",
-                    "display_name": "超級管理員",
-                    "permissions": ["all"],
-                    "is_default": False,
-                }
-            )
-
-        user_repo = UserRepository(session)
-
-        # admin user
-        admin_email = settings.PROJECT.init_admin.email
-        if not await user_repo.get_by_email(admin_email):
-            await user_repo.create(
-                {
-                    "username": settings.PROJECT.init_admin.username,
-                    "email": admin_email,
-                    "password_hash": hash_password(settings.PROJECT.init_admin.password),
-                    "is_active": True,
-                    "role_id": admin_role.id,
-                }
-            )
-
-        # normal user
-        user_exists = await user_repo.get_by_email(email)
-        if not user_exists:
-            user = await user_repo.create(
-                {
-                    "user_uuid": uuid4(),
-                    "username": username,
-                    "email": email,
-                    "password_hash": hash_password(password),
-                    "is_active": True,
-                    "role_id": user_role.id,
-                }
-            )
-            user_id = user.id
-        else:
-            user_id = user_exists.id
-
-        # system module: FOOD_LIB (for require_module gate)
-        exists_stmt = await session.execute(select(SystemModule).where(SystemModule.code == "FOOD_LIB"))
-        if exists_stmt.scalars().first() is None:
-            session.add(
-                SystemModule(
-                    code="FOOD_LIB",
-                    name="飲食紀錄",
-                    description="測試用 FOOD_LIB",
-                    is_active=True,
-                )
-            )
-
-        await session.commit()
-
-    await engine.dispose()
-    return user_id
+    expected: float | None,
+) -> None:
+    response = await client.get(_ME, headers=headers)
+    assert _profile(response).get("target_weight_kg") == expected
 
 
-def _login(client: TestClient, *, username: str, password: str) -> str:
-    resp = client.post(
-        f"{settings.API_V1_STR}/auth/login",
-        json={"username": username, "password": password, "turnstile_token": "dummy"},
+async def _assert_profile_preferences(
+    client: AsyncClient,
+    headers: dict[str, str],
+    expected_keywords: list[str],
+    *,
+    nickname: str | None,
+) -> None:
+    response = await client.get(_ME, headers=headers)
+    assert _profile(response).get("nickname") == nickname
+    assert _search_keywords(response) == expected_keywords
+
+
+async def _assert_food_lib_status(
+    client: AsyncClient,
+    headers: dict[str, str],
+    *,
+    expected: str,
+) -> None:
+    modules = _success_items(await client.get(_MODULES, headers=headers))
+    matching = [item for item in modules if item.get("code") == _FOOD_LIB]
+    assert len(matching) == 1
+    assert matching[0].get("current_status") == expected
+
+
+async def _apply_food_lib(client: AsyncClient, headers: dict[str, str]) -> None:
+    response = await client.post(f"{_MODULES}/{_FOOD_LIB}/apply", headers=headers)
+    assert _success_object(response) == {"status": "pending", "detail": "申請已送出"}
+
+
+async def _grant_food_lib(client: AsyncClient, headers: dict[str, str], user_id: int) -> None:
+    response = await client.post(
+        f"/v1/admin/modules/users/{user_id}/modules/grant",
+        headers=headers,
+        json={"module_code": _FOOD_LIB},
     )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["result"] is True
-    return body["data"]["access_token"]
+    data = _success_object(response)
+    assert data.get("user_id") == user_id
+    assert data.get("module_code") == _FOOD_LIB
+    assert data.get("status") == "active"
 
 
-def _login_full(client: TestClient, *, username: str, password: str) -> tuple[str, str]:
-    """回傳 (access_token, refresh_token)，用於需要換證的測試流程。"""
-    resp = client.post(
-        f"{settings.API_V1_STR}/auth/login",
-        json={"username": username, "password": password, "turnstile_token": "dummy"},
+async def _assert_stale_permission_epoch(client: AsyncClient, headers: dict[str, str]) -> None:
+    response = await client.get(_MODULES, headers=headers)
+    assert response.status_code == 401
+    assert response.json() == {
+        "result": False,
+        "code": "AUTH_TOKEN_EXPIRED",
+        "message": "權限已變更，請重新換證",
+        "data": None,
+    }
+
+
+async def _login_with_refresh(client: AsyncClient, credentials: ApiUserCredentials) -> TokenPair:
+    response = await client.post(
+        "/v1/auth/login",
+        json={
+            "username": credentials.username,
+            "password": credentials.password,
+            "turnstile_token": "dummy",
+        },
     )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["result"] is True
-    return body["data"]["access_token"], body["data"]["refresh_token"]
+    _success_object(response)
+    tokens = _cookie_pair(client)
+    client.cookies.clear()
+    return tokens
 
 
-def _refresh_access_token(client: TestClient, refresh_token: str) -> str:
-    """呼叫 refresh endpoint 換發新 access token（帶最新 perm_epoch）。"""
-    resp = client.post(
-        f"{settings.API_V1_STR}/auth/refresh",
-        json={"refresh_token": refresh_token},
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["result"] is True
-    return body["data"]["access_token"]
+async def _refresh_tokens(client: AsyncClient, refresh_token: str) -> TokenPair:
+    response = await client.post("/v1/auth/refresh", headers={"Cookie": f"refresh_token={refresh_token}"})
+    _success_object(response)
+    tokens = _cookie_pair(client)
+    client.cookies.clear()
+    return tokens
 
 
-def _override_email_sender_if_needed(app) -> None:
-    app.dependency_overrides[ResendEmailSender] = lambda: None
+def _cookie_pair(client: AsyncClient) -> TokenPair:
+    access_token = client.cookies.get("access_token")
+    refresh_token = client.cookies.get("refresh_token")
+    assert access_token
+    assert refresh_token
+    return TokenPair(access_token=access_token, refresh_token=refresh_token)
 
 
-def _get_user_modules(client: TestClient, headers: dict[str, str]) -> list[dict[str, str]]:
-    resp = client.get(f"{settings.API_V1_STR}/users/modules", headers=headers)
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["result"] is True
-    return body["data"]
+def _profile(response: Response) -> dict[str, object]:
+    return _required_object(_success_object(response), "profile")
 
 
-def _get_food_lib_item(modules: list[dict[str, str]]) -> dict[str, str]:
-    return next(item for item in modules if item["code"] == "FOOD_LIB")
+def _search_keywords(response: Response) -> list[str]:
+    profile = _profile(response)
+    preferences = _required_object(profile, "preferences")
+    diet_log = _required_object(preferences, "diet_log")
+    return _required_str_list(diet_log, "search_keywords")
 
 
-def _assert_food_lib_current_status(client: TestClient, headers: dict[str, str], expected_status: str) -> None:
-    modules = _get_user_modules(client, headers=headers)
-    food_item = _get_food_lib_item(modules)
-    assert food_item["current_status"] == expected_status
+def _assert_validation_error(response: Response) -> None:
+    assert response.status_code == 422
+    body = _json_object(response)
+    assert {key: body.get(key) for key in ("result", "code")} == {
+        "result": False,
+        "code": "VALIDATION_ERROR",
+    }
+    assert isinstance(body.get("message"), str)
+    assert isinstance(body.get("data"), list)
 
 
-def _apply_food_lib(client: TestClient, headers: dict[str, str]) -> None:
-    resp = client.post(f"{settings.API_V1_STR}/users/modules/FOOD_LIB/apply", headers=headers)
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["result"] is True
-    assert body["data"]["status"] == "pending"
+def _success_object(response: Response) -> dict[str, object]:
+    data = _success_value(response)
+    assert isinstance(data, dict)
+    assert all(isinstance(key, str) for key in data)
+    return cast(dict[str, object], data)
 
 
-def _grant_food_lib_to_user(client: TestClient, *, admin_headers: dict[str, str], user_id: int) -> None:
-    resp = client.post(
-        f"{settings.API_V1_STR}/admin/modules/users/{user_id}/modules/grant",
-        headers=admin_headers,
-        json={"module_code": "FOOD_LIB"},
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["result"] is True
-    assert body["data"]["status"] == "active"
+def _success_items(response: Response) -> list[dict[str, object]]:
+    data = _success_value(response)
+    assert isinstance(data, list)
+    assert all(isinstance(item, dict) for item in data)
+    return cast(list[dict[str, object]], data)
 
 
-def _assert_food_lib_in_me_active_modules(client: TestClient, headers: dict[str, str]) -> None:
-    me_resp = client.get(f"{settings.API_V1_STR}/users/me", headers=headers)
-    assert me_resp.status_code == 200
-    me_body = me_resp.json()
-    assert me_body["result"] is True
-    assert "FOOD_LIB" in me_body["data"]["active_modules"]
+def _success_value(response: Response) -> object:
+    assert response.status_code == 200
+    body = _json_object(response)
+    assert {key: body.get(key) for key in ("result", "code", "message")} == {
+        "result": True,
+        "code": "SUCCESS",
+        "message": "Success",
+    }
+    return body.get("data")
 
 
-def test_user_endpoints_require_auth_http_flow() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
-
-    try:
-        _dispose_engine()
-        user_id = asyncio.run(
-            _seed_roles_admin_user_and_food_lib_module(
-                username="user_api_require_auth",
-                email="user_api_require_auth@example.com",
-                password="password123",
-            )
-        )
-
-        assert user_id
-
-        app = create_app()
-        _override_email_sender_if_needed(app)
-
-        with TestClient(app) as client:
-            no_auth_me_resp = client.get(f"{settings.API_V1_STR}/users/me")
-            assert no_auth_me_resp.status_code == 401
-
-            no_auth_modules_resp = client.get(f"{settings.API_V1_STR}/users/modules")
-            assert no_auth_modules_resp.status_code == 401
-
-            no_auth_apply_resp = client.post(f"{settings.API_V1_STR}/users/modules/FOOD_LIB/apply", json={})
-            assert no_auth_apply_resp.status_code == 401
-    finally:
-        _dispose_engine()
-        asyncio.run(_drop_schema())
+def _json_object(response: Response) -> dict[str, object]:
+    body: object = response.json()
+    assert isinstance(body, dict)
+    assert all(isinstance(key, str) for key in body)
+    return cast(dict[str, object], body)
 
 
-def test_user_profile_target_weight_kg_patch_and_get_me_http() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
-
-    username = f"user_target_weight_{uuid4().hex[:8]}"
-    email = f"{username}@example.com"
-    password = "password123"
-
-    try:
-        _dispose_engine()
-        user_id = asyncio.run(
-            _seed_roles_admin_user_and_food_lib_module(
-                username=username,
-                email=email,
-                password=password,
-            )
-        )
-        assert user_id is not None
-
-        app = create_app()
-        _override_email_sender_if_needed(app)
-
-        with TestClient(app) as client:
-            token = _login(client, username=username, password=password)
-            headers = _auth_headers(token)
-
-            patch_resp = client.patch(
-                f"{settings.API_V1_STR}/users/me",
-                headers=headers,
-                json={"target_weight_kg": 72.5},
-            )
-            assert patch_resp.status_code == 200
-            patch_body = patch_resp.json()
-            assert patch_body["result"] is True
-            assert patch_body["data"]["profile"]["target_weight_kg"] == 72.5
-
-            me_resp = client.get(f"{settings.API_V1_STR}/users/me", headers=headers)
-            assert me_resp.status_code == 200
-            me_body = me_resp.json()
-            assert me_body["data"]["profile"]["target_weight_kg"] == 72.5
-
-            invalid_resp = client.patch(
-                f"{settings.API_V1_STR}/users/me",
-                headers=headers,
-                json={"target_weight_kg": 10},
-            )
-            assert invalid_resp.status_code == 422
-
-            clear_resp = client.patch(
-                f"{settings.API_V1_STR}/users/me",
-                headers=headers,
-                json={"target_weight_kg": None},
-            )
-            assert clear_resp.status_code == 200
-            assert clear_resp.json()["data"]["profile"]["target_weight_kg"] is None
-
-            me_after_clear = client.get(f"{settings.API_V1_STR}/users/me", headers=headers)
-            assert me_after_clear.json()["data"]["profile"]["target_weight_kg"] is None
-    finally:
-        _dispose_engine()
-        asyncio.run(_drop_schema())
+def _required_object(data: Mapping[str, object], key: str) -> dict[str, object]:
+    value = data.get(key)
+    assert isinstance(value, dict)
+    assert all(isinstance(item_key, str) for item_key in value)
+    return cast(dict[str, object], value)
 
 
-def test_user_profile_preferences_patch_and_get_me_http() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
-
-    username = f"user_prefs_{uuid4().hex[:8]}"
-    email = f"{username}@example.com"
-    password = "password123"
-
-    try:
-        _dispose_engine()
-        user_id = asyncio.run(
-            _seed_roles_admin_user_and_food_lib_module(
-                username=username,
-                email=email,
-                password=password,
-            )
-        )
-        assert user_id is not None
-
-        app = create_app()
-        _override_email_sender_if_needed(app)
-
-        with TestClient(app) as client:
-            token = _login(client, username=username, password=password)
-            headers = _auth_headers(token)
-
-            patch_resp = client.patch(
-                f"{settings.API_V1_STR}/users/me",
-                headers=headers,
-                json={
-                    "preferences": {
-                        "diet_log": {"search_keywords": ["全家", "雞胸肉"]},
-                    }
-                },
-            )
-            assert patch_resp.status_code == 200
-            patch_body = patch_resp.json()
-            assert patch_body["result"] is True
-            keywords = patch_body["data"]["profile"]["preferences"]["diet_log"]["search_keywords"]
-            assert keywords == ["全家", "雞胸肉"]
-
-            me_resp = client.get(f"{settings.API_V1_STR}/users/me", headers=headers)
-            assert me_resp.status_code == 200
-            me_keywords = me_resp.json()["data"]["profile"]["preferences"]["diet_log"]["search_keywords"]
-            assert me_keywords == ["全家", "雞胸肉"]
-
-            nickname_resp = client.patch(
-                f"{settings.API_V1_STR}/users/me",
-                headers=headers,
-                json={"nickname": "測試暱稱"},
-            )
-            assert nickname_resp.status_code == 200
-            assert nickname_resp.json()["data"]["profile"]["nickname"] == "測試暱稱"
-            assert nickname_resp.json()["data"]["profile"]["preferences"]["diet_log"]["search_keywords"] == [
-                "全家",
-                "雞胸肉",
-            ]
-
-            invalid_resp = client.patch(
-                f"{settings.API_V1_STR}/users/me",
-                headers=headers,
-                json={"preferences": {"diet_log": {"search_keywords": [f"k{i}" for i in range(13)]}}},
-            )
-            assert invalid_resp.status_code == 422
-    finally:
-        _dispose_engine()
-        asyncio.run(_drop_schema())
+def _required_str_list(data: Mapping[str, object], key: str) -> list[str]:
+    value = data.get(key)
+    assert isinstance(value, list)
+    assert all(isinstance(item, str) for item in value)
+    return cast(list[str], value)
 
 
-def test_user_apply_food_lib_and_admin_grant_flow_http() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
-
-    username = f"user_apply_food_{uuid4().hex[:8]}"
-    email = f"{username}@example.com"
-    password = "password123"
-
-    user_id: int | None = None
-    try:
-        _dispose_engine()
-        user_id = asyncio.run(
-            _seed_roles_admin_user_and_food_lib_module(
-                username=username,
-                email=email,
-                password=password,
-            )
-        )
-        assert user_id is not None
-
-        app = create_app()
-        _override_email_sender_if_needed(app)
-
-        with TestClient(app) as client:
-            user_token, user_refresh_token = _login_full(client, username=username, password=password)
-            user_headers = _auth_headers(user_token)
-
-            # 1) 未申請前應是 none
-            _assert_food_lib_current_status(client, headers=user_headers, expected_status="none")
-
-            # 2) 送出申請 -> pending
-            _apply_food_lib(client, headers=user_headers)
-            _assert_food_lib_current_status(client, headers=user_headers, expected_status="pending")
-
-            # 3) admin grant -> active
-            admin_token = _login(
-                client,
-                username=settings.PROJECT.init_admin.username,
-                password=settings.PROJECT.init_admin.password,
-            )
-            admin_headers = _auth_headers(admin_token)
-            _grant_food_lib_to_user(client, admin_headers=admin_headers, user_id=user_id)
-            # Grant 後 permission_epoch 遞增，需透過 refresh 換發新 token 才能存取最新權限
-            client.cookies.clear()
-            user_token = _refresh_access_token(client, user_refresh_token)
-            user_headers = _auth_headers(user_token)
-            _assert_food_lib_current_status(client, headers=user_headers, expected_status="active")
-
-            # 4) /users/me 的 active_modules 也應反映 active
-            _assert_food_lib_in_me_active_modules(client, headers=user_headers)
-    finally:
-        _dispose_engine()
-        asyncio.run(_drop_schema())
+def _required_str(data: Mapping[str, object], key: str) -> str:
+    value = data.get(key)
+    assert isinstance(value, str)
+    assert value
+    return value

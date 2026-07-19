@@ -1,10 +1,12 @@
 from datetime import date
 from uuid import uuid4
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from app.features.health.schemas._decimal_types import BodyMetricApiDecimal
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import ActivityLevel, BodyGoalType
+from app.shared.date_range import validate_date_range_order
 from app.shared.numeric import ApiDecimal
 from app.shared.types import ClientUuid
 
@@ -16,6 +18,11 @@ class BodyMetricSearchParams(AutoSchema):
     end_date: date | None = Field(default=None, title="結束日期", description="格式: YYYY-MM-DD")
     page: int = Field(default=1, ge=1, title="頁碼")
     per_page: int = Field(default=20, ge=1, le=100, title="每頁筆數")
+
+    @model_validator(mode="after")
+    def validate_date_range(self) -> BodyMetricSearchParams:
+        validate_date_range_order(self.start_date, self.end_date)
+        return self
 
 
 class BodyMetricLatestParams(AutoSchema):
@@ -36,9 +43,9 @@ class BodyMetricCreate(AutoSchema):
     """
 
     record_date: date | None = Field(None, description="測量日期 (未填則預設為台北曆日今日)")
-    weight: ApiDecimal = Field(..., gt=0, description="體重 (kg)", examples=[70.50])
-    height: ApiDecimal | None = Field(None, gt=0, description="身高 (cm)", examples=[175.00])
-    body_fat: ApiDecimal | None = Field(None, ge=0, le=100, description="體脂率 (%)", examples=[15.50])
+    weight: BodyMetricApiDecimal = Field(..., gt=0, description="體重 (kg)", examples=[70.50])
+    height: BodyMetricApiDecimal | None = Field(None, gt=0, description="身高 (cm)", examples=[175.00])
+    body_fat: BodyMetricApiDecimal | None = Field(None, ge=0, le=100, description="體脂率 (%)", examples=[15.50])
     activity_level: ActivityLevel | None = Field(
         None,
         description="活動量等級",
@@ -53,10 +60,16 @@ class BodyMetricUpdate(AutoSchema):
     測量日（record_date）建立後不可變更；更新體重或活動量時，系統會自動重算 BMR 與 TDEE。
     """
 
-    weight: ApiDecimal | None = Field(None, gt=0, description="體重 (kg)")
-    height: ApiDecimal | None = Field(None, gt=0, description="身高 (cm)")
-    body_fat: ApiDecimal | None = Field(None, ge=0, le=100, description="體脂率 (%)")
+    weight: BodyMetricApiDecimal | None = Field(None, gt=0, description="體重 (kg)")
+    height: BodyMetricApiDecimal | None = Field(None, gt=0, description="身高 (cm)")
+    body_fat: BodyMetricApiDecimal | None = Field(None, ge=0, le=100, description="體脂率 (%)")
     activity_level: ActivityLevel | None = Field(None, description="活動量等級")
+
+    @model_validator(mode="after")
+    def reject_required_field_nulls(self) -> BodyMetricUpdate:
+        if "weight" in self.model_fields_set and self.weight is None:
+            raise ValueError("weight 不可設為 null")
+        return self
 
 
 class BodyMetricRead(AutoSchema):

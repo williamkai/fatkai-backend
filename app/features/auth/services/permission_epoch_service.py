@@ -5,11 +5,26 @@ import asyncio
 from loguru import logger
 from redis.asyncio import Redis
 
+from app.core.exceptions.types import EpochSyncError
 from app.features.user.repositories import UserRepository
 from app.shared.constants import PERMISSION_EPOCH_CACHE_TTL_SECONDS, PERMISSION_EPOCH_PREFIX
 
 _REDIS_EPOCH_WRITE_MAX_ATTEMPTS = 3
 _REDIS_EPOCH_WRITE_RETRY_DELAY_SECONDS = 0.05
+_PRECOMMIT_EPOCH_TTL_SECONDS = 60
+
+# Lua 腳本：確保 Redis 中的 epoch 單調遞增，避免被舊的非同步任務覆寫。
+# 預發布值保有短 TTL；若 DB commit 前程序中斷，只會暫時拒絕舊 token，絕不會放行它。
+_LUA_MAX_SET = """
+local current = tonumber(redis.call('get', KEYS[1]))
+local incoming = tonumber(ARGV[1])
+local ttl = tonumber(ARGV[2])
+if current == nil or incoming > current then
+    redis.call('set', KEYS[1], ARGV[1], 'EX', ttl)
+    return 1
+end
+return 0
+"""
 
 
 class PermissionEpochService:
@@ -20,38 +35,52 @@ class PermissionEpochService:
         self.redis = redis
 
     async def get_current_for_validation(self, user_id: int) -> int:
-        """Cache-Aside：Redis hit 直接回傳；miss 以 user_id PK 查 DB 並 SETEX 回填。"""
+        """Cache-Aside：Redis hit 直接回傳；miss 以 user_id PK 查 DB 並 SET NX 回填。"""
         key = self._redis_key(user_id)
         cached = await self.redis.get(key)
         if cached is not None:
             return int(cached)
 
         epoch = await self.user_repo.get_permission_epoch_by_id(user_id)
-        await self.redis.setex(key, PERMISSION_EPOCH_CACHE_TTL_SECONDS, str(epoch))
+
+        # 修正 H-B01-01：使用 SET NX 避免覆寫到其他請求剛剛 bump 的新 epoch
+        success = await self.redis.set(
+            name=key,
+            value=str(epoch),
+            ex=PERMISSION_EPOCH_CACHE_TTL_SECONDS,
+            nx=True,
+        )
+
+        if not success:
+            # 若 NX 失敗，代表有其他請求剛寫入，重讀一次並取兩者較大值
+            newer_cached = await self.redis.get(key)
+            if newer_cached is not None:
+                return max(epoch, int(newer_cached))
+
         return epoch
 
-    async def set_redis_epoch(self, user_id: int, epoch: int) -> None:
-        """權限變更 bump 後覆寫 Redis（無 TTL，確保立即生效）。"""
+    async def prepublish_epoch(self, user_id: int, epoch: int) -> None:
+        """在 DB commit 前發布短效、單調遞增的 epoch，確保權限變更 fail-closed。"""
         key = self._redis_key(user_id)
         last_exc: Exception | None = None
+
         for attempt in range(_REDIS_EPOCH_WRITE_MAX_ATTEMPTS):
             try:
-                await self.redis.set(key, str(epoch))
+                await self.redis.execute_command(
+                    "EVAL", _LUA_MAX_SET, 1, key, str(epoch), str(_PRECOMMIT_EPOCH_TTL_SECONDS)
+                )
                 return
             except Exception as exc:
                 last_exc = exc
                 if attempt < _REDIS_EPOCH_WRITE_MAX_ATTEMPTS - 1:
                     await asyncio.sleep(_REDIS_EPOCH_WRITE_RETRY_DELAY_SECONDS)
 
-        logger.warning(f"permission_epoch Redis 寫入失敗 user_id={user_id}: {last_exc}")
-        await self._invalidate_redis_epoch_cache(user_id)
-
-    async def _invalidate_redis_epoch_cache(self, user_id: int) -> None:
-        """SET 失敗時刪除 stale key，迫使下次驗證 fallback DB（M-08）。"""
-        try:
-            await self.redis.delete(self._redis_key(user_id))
-        except Exception as exc:
-            logger.warning(f"permission_epoch Redis 刪除快取失敗 user_id={user_id}: {exc}")
+        logger.bind(
+            operation="permission_epoch_publish",
+            user_id=user_id,
+            redis_exception=type(last_exc).__name__,
+        ).warning("permission_epoch Redis 寫入失敗")
+        raise EpochSyncError() from last_exc
 
     @staticmethod
     def _redis_key(user_id: int) -> str:

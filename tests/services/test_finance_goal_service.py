@@ -1,0 +1,91 @@
+"""FinanceGoalService 單元測試。"""
+
+from decimal import Decimal
+from types import SimpleNamespace
+from typing import cast
+from unittest.mock import AsyncMock
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import ConflictError
+from app.features.finance.models import FinanceAccount, FinanceGoal
+from app.features.finance.repositories import FinanceAccountRepository, FinanceGoalRepository
+from app.features.finance.schemas.goal_schema import GoalUpdate
+from app.features.finance.services.finance_goal_service import FinanceGoalService
+from app.shared.constants import FinanceGoalStatus
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_assert_account_bindable_given_leaf_account_will_lock_account_row() -> None:
+    """Goal 綁定與child create共用Account row lock，避免Leaf競態。"""
+    session = AsyncMock(spec=AsyncSession)
+    goal_repo = AsyncMock(spec=FinanceGoalRepository)
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account = SimpleNamespace(id=7, deleted_at=None)
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=account)
+    account_repo.parent_ids_with_children = AsyncMock(return_value=frozenset())
+    service = FinanceGoalService(session, goal_repo, account_repo)
+
+    result = await service._assert_account_bindable_for_goal(user_id=3, account_id=7)
+
+    assert result is account
+    account_repo.get_by_user_and_id_for_update.assert_awaited_once_with(3, 7)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_lock_goal_update_context_will_lock_account_before_fresh_goal() -> None:
+    """Goal update與Transaction sync共用Account→Goal鎖序。"""
+    events: list[str] = []
+    account = cast(FinanceAccount, SimpleNamespace(id=7, deleted_at=None, current_balance=Decimal("50")))
+    goal = cast(
+        FinanceGoal,
+        SimpleNamespace(id=8, linked_account_id=7, status=FinanceGoalStatus.ACTIVE.value),
+    )
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    goal_repo = AsyncMock(spec=FinanceGoalRepository)
+    goal_repo.get_by_user_and_id = AsyncMock(return_value=goal)
+
+    async def lock_accounts(user_id: int, account_ids: list[int]) -> dict[int, FinanceAccount]:
+        assert (user_id, account_ids) == (3, [7])
+        events.append("account")
+        return {7: account}
+
+    async def lock_goal(user_id: int, goal_id: int) -> FinanceGoal:
+        assert (user_id, goal_id) == (3, 8)
+        events.append("goal")
+        return goal
+
+    account_repo.lock_accounts_for_update_ordered = AsyncMock(side_effect=lock_accounts)
+    goal_repo.get_by_user_and_id_for_update = AsyncMock(side_effect=lock_goal)
+    service = FinanceGoalService(AsyncMock(spec=AsyncSession), goal_repo, account_repo)
+
+    locked_goal, target_account, update_data = await service._lock_goal_update_context(
+        3,
+        8,
+        GoalUpdate.model_validate({"target_amount": "40"}),
+    )
+
+    assert events == ["account", "goal"]
+    assert (locked_goal, target_account) == (goal, account)
+    assert update_data == {"target_amount": Decimal("40")}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_lock_goal_update_context_given_concurrent_move_will_conflict() -> None:
+    """等待後Goal已移至未鎖Account時拒絕重試，避免反向補鎖。"""
+    candidate = cast(FinanceGoal, SimpleNamespace(id=8, linked_account_id=7))
+    moved = cast(FinanceGoal, SimpleNamespace(id=8, linked_account_id=9))
+    account = cast(FinanceAccount, SimpleNamespace(id=7, deleted_at=None))
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={7: account})
+    goal_repo = AsyncMock(spec=FinanceGoalRepository)
+    goal_repo.get_by_user_and_id = AsyncMock(return_value=candidate)
+    goal_repo.get_by_user_and_id_for_update = AsyncMock(return_value=moved)
+    service = FinanceGoalService(AsyncMock(spec=AsyncSession), goal_repo, account_repo)
+
+    with pytest.raises(ConflictError, match="已被其他請求修改"):
+        await service._lock_goal_update_context(3, 8, GoalUpdate.model_validate({"target_amount": "40"}))

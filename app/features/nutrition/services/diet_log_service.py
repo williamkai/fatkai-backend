@@ -1,5 +1,6 @@
 from calendar import monthrange
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 
@@ -7,7 +8,8 @@ from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, DatabaseError, NotFoundError
+from app.core.exceptions import AccessDeniedError, BusinessError, DatabaseError, NotFoundError
+from app.features.nutrition.constants import LOGGED_NUTRIENT_MAXIMUMS
 from app.features.nutrition.models import DietLog, FoodItem
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
 from app.features.nutrition.schemas.diet_log_schema import (
@@ -24,6 +26,7 @@ from app.features.nutrition.schemas.diet_log_schema import (
     DietLogSummaryParams,
     DietLogUpdate,
 )
+from app.features.nutrition.utils import nutrition_numeric_fits
 from app.shared.base_schema import PageData
 from app.shared.numeric import PLACES_SERVING, decimal_round, round_logged_nutrients, to_decimal
 from app.shared.security import TokenUser
@@ -86,7 +89,7 @@ class DietLogService:
         if not log:
             raise NotFoundError(message="找不到該飲食紀錄")
 
-        if log.user_id != current_user.user_id and not current_user.is_admin:
+        if log.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權修改此紀錄")
 
         update_data = obj_in.model_dump(exclude_unset=True)
@@ -102,7 +105,7 @@ class DietLogService:
                 update_data.update(nutrients)
             elif log.serving_count:
                 ratio = new_count / to_decimal(log.serving_count)
-                scaled = round_logged_nutrients(
+                scaled = self._round_and_validate_logged_nutrients(
                     {
                         "logged_calories": to_decimal(log.logged_calories) * ratio,
                         "logged_protein": to_decimal(log.logged_protein) * ratio,
@@ -113,6 +116,8 @@ class DietLogService:
                 )
                 update_data.update(scaled)
         updated = await self.diet_log_repo.update(log_id, update_data)
+        if updated is None:
+            raise NotFoundError(message="找不到該飲食紀錄")
         await self.session.commit()
         return DietLogRead.model_validate(updated)
 
@@ -121,10 +126,12 @@ class DietLogService:
         if not log:
             raise NotFoundError(message="找不到該飲食紀錄")
 
-        if log.user_id != current_user.user_id and not current_user.is_admin:
+        if log.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權刪除此紀錄")
 
-        await self.diet_log_repo.delete(log_id)
+        deleted = await self.diet_log_repo.delete(log_id)
+        if not deleted:
+            raise NotFoundError(message="找不到該飲食紀錄")
         await self.session.commit()
         return True
 
@@ -160,7 +167,7 @@ class DietLogService:
         if not food:
             raise NotFoundError(message="找不到該食物項目")
 
-        if not food.is_public and food.creator_id != current_user.user_id and not current_user.is_admin:
+        if not food.is_public and food.creator_id != current_user.user_id:
             raise AccessDeniedError(message="您無權查看或修改此私人食物")
 
         return food
@@ -175,14 +182,23 @@ class DietLogService:
             "logged_carbs": to_decimal(food.carbohydrates) * count,
             "logged_sodium": to_decimal(food.sodium or 0) * count,
         }
-        return round_logged_nutrients(raw)
+        return self._round_and_validate_logged_nutrients(raw)
+
+    @staticmethod
+    def _round_and_validate_logged_nutrients(raw: dict[str, Decimal]) -> dict[str, Decimal]:
+        """依欄位 scale round，並在寫入 DietLog Snapshot 前檢查 capacity。"""
+        rounded = round_logged_nutrients(raw)
+        for field, value in rounded.items():
+            if not nutrition_numeric_fits(value, LOGGED_NUTRIENT_MAXIMUMS[field]):
+                raise BusinessError(message="攝取份數使營養素總量超出可儲存範圍，請調整份數")
+        return rounded
 
     async def _fork_food(self, food_id: int, user_id: int) -> FoodItem:
         """
         [業務邏輯] 準備將食物加入飲食紀錄前的處理 (Fork 機制)
         """
         # 1. 取得原始食物
-        original_food = await self.food_item_repo.get_by_id(record_id=food_id)
+        original_food = await self.food_item_repo.get_by_id_for_update(record_id=food_id)
         if not original_food:
             raise NotFoundError(message="找不到該食物項目")
         # 2. 私人食物：非建立者拒絕（IDOR 防護）；本人的直接回傳（已 Fork 或自建）
@@ -202,7 +218,16 @@ class DietLogService:
         mapper = inspect(FoodItem)
 
         # 這些欄位絕對不能複製，必須重設或忽略
-        exclude_fields = {"id", "creator_id", "last_editor_id", "parent_id", "is_public", "created_at", "updated_at"}
+        exclude_fields = {
+            "id",
+            "creator_id",
+            "last_editor_id",
+            "parent_id",
+            "is_public",
+            "created_at",
+            "updated_at",
+            "deleted_at",
+        }
 
         # 開始複製：只複製存在於 Table 的欄位
         food_data = {}
@@ -221,9 +246,7 @@ class DietLogService:
             }
         )
 
-        # 注意：你的 Model 沒有 images 的欄位複製邏輯
-        # Fork 出來的食物預設不會有圖片 (因為圖片是另外一張表 FileResource)
-        # 這符合通常的設計 (Snapshot 不一定要佔用圖片空間，或者之後再處理)
+        # image_file_id 刻意隨 Public FoodItem 複製，讓新 Fork 直接共用同一個 FileResource。
 
         # 6. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-11）
         try:
@@ -268,28 +291,22 @@ class DietLogService:
     def _build_range_meta(self, start: date, end: date, logged_day_count: int) -> DietLogAnalyticsRangeMeta:
         """根據查詢區間與實際記錄天數，組出覆蓋率 meta。"""
         calendar_day_count = (end - start).days + 1
-        log_coverage_ratio = round(logged_day_count / calendar_day_count, 2) if calendar_day_count > 0 else None
         return DietLogAnalyticsRangeMeta(
             start_date=start,
             end_date=end,
             calendar_day_count=calendar_day_count,
             logged_day_count=logged_day_count,
-            log_coverage_ratio=log_coverage_ratio,
+            log_coverage_ratio=self._coverage_ratio(logged_day_count, calendar_day_count),
         )
 
     def _build_stats(self, daily: list[DietLogAnalyticsDailyRow]) -> DietLogAnalyticsStats:
         """計算區間內各營養素每記錄日平均。"""
-        n = len(daily)
-
-        def avg(field: str) -> float:
-            return round(sum(getattr(d, field) for d in daily) / n, 2)
-
         return DietLogAnalyticsStats(
-            avg_calories_per_logged_day=avg("total_calories"),
-            avg_protein_per_logged_day=avg("total_protein"),
-            avg_fat_per_logged_day=avg("total_fat"),
-            avg_carbohydrates_per_logged_day=avg("total_carbohydrates"),
-            avg_sodium_per_logged_day=avg("total_sodium"),
+            avg_calories_per_logged_day=self._average(daily, lambda row: row.total_calories),
+            avg_protein_per_logged_day=self._average(daily, lambda row: row.total_protein),
+            avg_fat_per_logged_day=self._average(daily, lambda row: row.total_fat),
+            avg_carbohydrates_per_logged_day=self._average(daily, lambda row: row.total_carbohydrates),
+            avg_sodium_per_logged_day=self._average(daily, lambda row: row.total_sodium),
         )
 
     def _build_by_month(
@@ -306,25 +323,35 @@ class DietLogService:
             cal_days = self._calendar_days_in_month_overlap(start, end, year, month)
             ld = len(month_days)
 
-            def month_avg(
-                field: str,
-                _days: list[DietLogAnalyticsDailyRow] = month_days,
-                _n: int = ld,
-            ) -> float | None:
-                return round(sum(getattr(x, field) for x in _days) / _n, 2) if _n else None
-
             buckets.append(
                 DietLogAnalyticsMonthBucket(
                     year=year,
                     month=month,
                     calendar_day_count=cal_days,
                     logged_day_count=ld,
-                    log_coverage_ratio=round(ld / cal_days, 2) if cal_days > 0 else None,
-                    avg_calories_per_logged_day=month_avg("total_calories"),
-                    avg_protein_per_logged_day=month_avg("total_protein"),
-                    avg_fat_per_logged_day=month_avg("total_fat"),
-                    avg_carbohydrates_per_logged_day=month_avg("total_carbohydrates"),
-                    avg_sodium_per_logged_day=month_avg("total_sodium"),
+                    log_coverage_ratio=self._coverage_ratio(ld, cal_days),
+                    avg_calories_per_logged_day=self._average(month_days, lambda row: row.total_calories),
+                    avg_protein_per_logged_day=self._average(month_days, lambda row: row.total_protein),
+                    avg_fat_per_logged_day=self._average(month_days, lambda row: row.total_fat),
+                    avg_carbohydrates_per_logged_day=self._average(month_days, lambda row: row.total_carbohydrates),
+                    avg_sodium_per_logged_day=self._average(month_days, lambda row: row.total_sodium),
                 )
             )
         return buckets
+
+    @staticmethod
+    def _average(
+        daily: list[DietLogAnalyticsDailyRow],
+        selector: Callable[[DietLogAnalyticsDailyRow], Decimal],
+    ) -> Decimal | None:
+        if not daily:
+            return None
+        total = sum((to_decimal(selector(row)) for row in daily), Decimal("0"))
+        return decimal_round(total / Decimal(len(daily)), 2)
+
+    @staticmethod
+    def _coverage_ratio(logged_days: int, calendar_days: int) -> float | None:
+        if calendar_days <= 0:
+            return None
+        ratio = decimal_round(Decimal(logged_days) / Decimal(calendar_days), 2)
+        return float(ratio)

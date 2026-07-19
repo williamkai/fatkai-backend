@@ -1,6 +1,7 @@
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.finance.models import FinanceCreditCardSettings
@@ -23,8 +24,17 @@ class FinanceCreditCardSettingsRepository(BaseRepository[FinanceCreditCardSettin
         return result.scalars().first()
 
     async def upsert_by_account_id(self, account_id: int, data: dict[str, Any]) -> FinanceCreditCardSettings:
-        """建立或更新信用卡設定（1:1）。"""
-        existing = await self.get_by_account_id(account_id)
-        if existing:
-            return await self.update_instance(existing, data)
-        return await self.create({**data, "account_id": account_id})
+        """以account_id UNIQUE原子建立或更新1:1信用卡設定。"""
+        update_data = {**data, "updated_at": func.now()}
+        stmt = (
+            insert(FinanceCreditCardSettings)
+            .values(**data, account_id=account_id)
+            .on_conflict_do_update(
+                index_elements=[FinanceCreditCardSettings.account_id],
+                set_=update_data,
+            )
+            .returning(FinanceCreditCardSettings)
+        )
+        result = await self.db.scalars(stmt, execution_options={"populate_existing": True})
+        await self.db.flush()
+        return result.one()

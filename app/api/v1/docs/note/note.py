@@ -46,7 +46,7 @@ CREATE_DESC = """
 
 ## 可見性 (`visibility`)
 - **`private`**（預設）：僅本人可透過 API 讀寫。
-- **`public`**：標記為全站公開意圖（公開列表 API 尚未實作，目前仍僅本人可管理）。
+- **`public`**：設為公開後可立即由免登入的 `GET /notes/public/` 列表與詳情 API 讀取；管理操作仍僅限本人。
 """
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422

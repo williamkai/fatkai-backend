@@ -1,6 +1,8 @@
 from collections.abc import Sequence
+from typing import cast
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager, joinedload
 
@@ -26,6 +28,27 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
         stmt = stmt.options(*self._for_read_opts())
         result = await self.db.execute(stmt)
         return result.scalars().first()
+
+    async def reapply_if_status_unchanged(
+        self,
+        user_id: int,
+        module_id: int,
+        expected_status: ModuleAccessStatus,
+    ) -> bool:
+        """僅在申請狀態未被其他交易改動時重新送審。"""
+        stmt = (
+            update(self.model)
+            .where(
+                self.model.user_id == user_id,
+                self.model.module_id == module_id,
+                self.model.status == expected_status.value,
+            )
+            .values(status=ModuleAccessStatus.PENDING.value, admin_note=None)
+            .execution_options(synchronize_session=False)
+        )
+        result = cast(CursorResult, await self.db.execute(stmt))
+        await self._save_to_db()
+        return result.rowcount == 1
 
     async def search_access_records(
         self,

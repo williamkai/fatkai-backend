@@ -19,9 +19,9 @@ SEARCH_DESC = """
 ## 篩選參數說明
 - **關鍵字** (`keyword`)：同時搜尋「食物名稱」與「品牌」。
 - **搜尋範圍** (`scope`)：
-    - `smart` (預設)：智慧搜尋。顯示我的食物 + 公開食物 (但會自動過濾掉我已 Fork 的原始公開版，避免重複)。
-    - `mine`：只搜尋我自己建立或 Fork 的食物。
-    - `all`：搜尋全部 (我的 + 公開)。
+    - `all` (預設)：搜尋所有 Public FoodItem。
+    - `mine`：只搜尋自己的 Private FoodItem（包含 Fork）。
+    - `smart`：顯示自己的 Private FoodItem，加上尚未 Fork 的 Public FoodItem，避免同一來源重複。
 - **排序** (`sort_by`)：
     - 支援 `updated_at`, `created_at`, `calories`, `protein`, `fat`, `carbohydrates`。
     - 預設依 `updated_at` 排序。
@@ -41,7 +41,8 @@ CREATE_SUMMARY = "建立新食物"
 CREATE_DESC = """
 ## 功能說明
 建立一筆新的食物資料。
-該食物預設為 **私有 (Private)**，僅建立者可見。
+新建食物為 **公開 (Public)** 社群資料，具有飲食模組的使用者皆可搜尋與協作編輯。
+DietLog 使用公開食物時，系統才會建立該使用者的私有 Fork，以保存歷史營養快照。
 
 ## 參數限制
 - `serving_amount` (份量) 與 `total_servings` (總份數) 必須大於 0。
@@ -94,7 +95,14 @@ UPDATE_SUMMARY = "更新食物資訊"
 UPDATE_DESC = """
 ## 功能說明
 更新既有的食物資料。
-注意：僅能修改**自己建立**的食物。若嘗試修改公開庫的原始食物，應先執行 Fork 操作。
+
+## 編輯權限
+- **Public FoodItem**：採 Wiki 協作模式；任何具 FOOD_LIB Module 的 User 都可直接編輯。系統記錄
+  `last_editor_id`，但不轉移 `creator_id`，也不建立完整版本歷史。
+- **Private FoodItem / Fork**：只限該 Fork 的 owner 編輯。
+- Private Fork 由建立 DietLog 時自動產生；一般 User API 沒有手動 Fork endpoint。
+
+刪除權限與編輯不同，仍只限 `creator_id`。
 """
 
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
@@ -103,14 +111,19 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | VALIDATION_ERROR_422
     | doc_from_exc(
         AccessDeniedError,
-        description="權限不足 (模組權限、私有資源或非建立者)",
+        description="權限不足 (模組權限或 Private FoodItem 非 owner)",
         examples={
             "模組未開通": "權限不足 (禁止存取)",
             "查看權限不足": "您無權查看此私人食物",
-            "修改權限不足": "您無權修改此食物 (非建立者)",
+            "修改權限不足": "您無權查看或修改此私人食物",
         },
     )
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到食物": "找不到該食物項目"}),
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到食物": "找不到該食物項目"})
+    | doc_from_exc(
+        ConflictError,
+        description="更新失敗 (資料衝突)",
+        examples={"食物已存在": "相同名稱與品牌的食物已存在，請勿重複建立。"},
+    ),
 )
 
 

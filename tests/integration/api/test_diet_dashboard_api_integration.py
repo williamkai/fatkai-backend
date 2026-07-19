@@ -1,100 +1,86 @@
 from __future__ import annotations
 
-import asyncio
-
 import pytest
-from fastapi.testclient import TestClient
+from httpx import AsyncClient
 
-from app.api.dependencies import ResendEmailSender
-from app.core.config import settings
-from app.core.factory import create_app
 from app.shared.constants import ModuleCode
+from tests.support.api_client import async_login, auth_headers
+from tests.utility.factory import ApiUserFactory
 
-from .helpers import auth_headers, create_schema, drop_schema, login, seed_user_with_module, seed_user_with_modules
-
-_BASE = f"{settings.API_V1_STR}/diet-logs/dashboard"
+_BASE = "/v1/diet-logs/dashboard"
 _PARAMS = {"target_date": "2026-06-01"}
 
-
-def test_diet_dashboard_requires_diet_log_module_403() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
-
-    try:
-        asyncio.run(create_schema())
-        asyncio.run(
-            seed_user_with_module(
-                username="diet_dash_body_only",
-                email="diet_dash_body_only@example.com",
-                password="password123",
-                module_code=ModuleCode.BODY_METRIC,
-                grant_module=True,
-            )
-        )
-
-        app = create_app()
-        app.dependency_overrides[ResendEmailSender] = lambda: None
-
-        with TestClient(app) as client:
-            token = login(client, username="diet_dash_body_only", password="password123")
-            hdrs = auth_headers(token)
-            resp = client.get(_BASE, headers=hdrs, params=_PARAMS)
-            assert resp.status_code == 403
-    finally:
-        asyncio.run(drop_schema())
+pytestmark = [
+    pytest.mark.transactional,
+    pytest.mark.integration,
+    pytest.mark.api,
+    pytest.mark.db,
+    pytest.mark.redis,
+    pytest.mark.asyncio(loop_scope="session"),
+]
 
 
-def test_diet_dashboard_requires_body_metric_module_403() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
+async def test_get_diet_dashboard_given_only_body_metric_module_will_require_diet_log_module(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
+    token = await async_login(async_client, credentials)
 
-    try:
-        asyncio.run(create_schema())
-        asyncio.run(
-            seed_user_with_module(
-                username="diet_dash_diet_only",
-                email="diet_dash_diet_only@example.com",
-                password="password123",
-                module_code=ModuleCode.DIET_LOG,
-                grant_module=True,
-            )
-        )
+    response = await async_client.get(_BASE, headers=auth_headers(token), params=_PARAMS)
 
-        app = create_app()
-        app.dependency_overrides[ResendEmailSender] = lambda: None
-
-        with TestClient(app) as client:
-            token = login(client, username="diet_dash_diet_only", password="password123")
-            hdrs = auth_headers(token)
-            resp = client.get(_BASE, headers=hdrs, params=_PARAMS)
-            assert resp.status_code == 403
-    finally:
-        asyncio.run(drop_schema())
+    assert response.status_code == 403
+    assert response.json() == {
+        "result": False,
+        "code": "AUTH_ACCESS_DENIED",
+        "message": "您沒有 DIET_LOG 模組的權限",
+        "data": None,
+    }
 
 
-def test_diet_dashboard_allows_diet_and_body_metric_modules() -> None:
-    if settings.MODE != "testing":
-        pytest.skip("testing MODE only")
+async def test_get_diet_dashboard_given_only_diet_log_module_will_require_body_metric_module(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG}))
+    token = await async_login(async_client, credentials)
 
-    try:
-        asyncio.run(create_schema())
-        asyncio.run(
-            seed_user_with_modules(
-                username="diet_dash_both",
-                email="diet_dash_both@example.com",
-                password="password123",
-                module_codes=[ModuleCode.DIET_LOG, ModuleCode.BODY_METRIC],
-            )
-        )
+    response = await async_client.get(_BASE, headers=auth_headers(token), params=_PARAMS)
 
-        app = create_app()
-        app.dependency_overrides[ResendEmailSender] = lambda: None
+    assert response.status_code == 403
+    assert response.json() == {
+        "result": False,
+        "code": "AUTH_ACCESS_DENIED",
+        "message": "您沒有 BODY_METRIC 模組的權限",
+        "data": None,
+    }
 
-        with TestClient(app) as client:
-            token = login(client, username="diet_dash_both", password="password123")
-            hdrs = auth_headers(token)
-            resp = client.get(_BASE, headers=hdrs, params=_PARAMS)
-            assert resp.status_code == 200
-            assert resp.json()["result"] is True
-    finally:
-        asyncio.run(drop_schema())
+
+async def test_get_diet_dashboard_given_required_modules_and_no_records_will_return_empty_dashboard(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.BODY_METRIC}))
+    token = await async_login(async_client, credentials)
+
+    response = await async_client.get(_BASE, headers=auth_headers(token), params=_PARAMS)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "result": True,
+        "code": "SUCCESS",
+        "message": "Success",
+        "data": {
+            "target_date": "2026-06-01",
+            "meal_groups": [],
+            "macro_ratio": {
+                "protein_calories": 0.0,
+                "fat_calories": 0.0,
+                "carbs_calories": 0.0,
+                "protein_ratio": 0.0,
+                "fat_ratio": 0.0,
+                "carbs_ratio": 0.0,
+            },
+            "tdee_comparison": None,
+        },
+    }

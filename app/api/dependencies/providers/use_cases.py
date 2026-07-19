@@ -10,7 +10,12 @@ from app.features.finance.use_cases import (
     GetFinanceReportUseCase,
     PartitionFinanceAccountUseCase,
 )
-from app.features.fitness.use_cases import GetWorkoutDashboardUseCase, GetWorkoutFilterMetadataUseCase
+from app.features.fitness.use_cases import (
+    GetWorkoutDashboardUseCase,
+    GetWorkoutFilterMetadataUseCase,
+    ManagePublicExerciseImageUseCase,
+)
+from app.features.nutrition.use_cases import ManagePublicFoodItemImageUseCase
 from app.use_cases import GetAppOptionsUseCase, GetDailyDashboardUseCase, GetEnergyBalanceInsightsUseCase
 from app.use_cases.admin import AdminPermissionChangeUseCase
 from app.use_cases.file import AdminFileUseCase
@@ -61,6 +66,8 @@ __all__ = [
     "PartitionFinanceAccountUseCaseDep",
     "AdminPermissionChangeUseCaseDep",
     "AdminFileUseCaseDep",
+    "ManagePublicFoodItemImageUseCaseDep",
+    "ManagePublicExerciseImageUseCaseDep",
     "PublicNoteUseCaseDep",
 ]
 
@@ -129,10 +136,11 @@ GetWorkoutDashboardUseCaseDep = Annotated[GetWorkoutDashboardUseCase, Depends(ge
 
 
 def get_body_metric_use_case(
+    session: DBSessionDep,
     user_repo: UserRepoDep,
     body_metric_service: BodyMetricServiceDep,
 ) -> BodyMetricUseCase:
-    return BodyMetricUseCase(user_repo=user_repo, body_metric_service=body_metric_service)
+    return BodyMetricUseCase(session=session, user_repo=user_repo, body_metric_service=body_metric_service)
 
 
 BodyMetricUseCaseDep = Annotated[BodyMetricUseCase, Depends(get_body_metric_use_case)]
@@ -246,10 +254,12 @@ PartitionFinanceAccountUseCaseDep = Annotated[
 
 
 def get_admin_permission_change_use_case(
+    session: DBSessionDep,
     admin_service: AdminServiceDep,
     permission_epoch_service: PermissionEpochServiceDep,
 ) -> AdminPermissionChangeUseCase:
     return AdminPermissionChangeUseCase(
+        session=session,
         admin_service=admin_service,
         permission_epoch_service=permission_epoch_service,
     )
@@ -275,6 +285,42 @@ def get_admin_file_use_case(
 
 
 AdminFileUseCaseDep = Annotated[AdminFileUseCase, Depends(get_admin_file_use_case)]
+
+
+def get_manage_public_food_item_image_use_case(
+    session: DBSessionDep,
+    food_item_repo: FoodItemRepoDep,
+    file_service: FileServiceDep,
+) -> ManagePublicFoodItemImageUseCase:
+    return ManagePublicFoodItemImageUseCase(
+        session=session,
+        food_item_repo=food_item_repo,
+        file_service=file_service,
+    )
+
+
+ManagePublicFoodItemImageUseCaseDep = Annotated[
+    ManagePublicFoodItemImageUseCase,
+    Depends(get_manage_public_food_item_image_use_case),
+]
+
+
+def get_manage_public_exercise_image_use_case(
+    session: DBSessionDep,
+    exercise_repo: ExerciseRepoDep,
+    file_service: FileServiceDep,
+) -> ManagePublicExerciseImageUseCase:
+    return ManagePublicExerciseImageUseCase(
+        session=session,
+        exercise_repo=exercise_repo,
+        file_service=file_service,
+    )
+
+
+ManagePublicExerciseImageUseCaseDep = Annotated[
+    ManagePublicExerciseImageUseCase,
+    Depends(get_manage_public_exercise_image_use_case),
+]
 
 
 def get_public_note_use_case(

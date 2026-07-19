@@ -1,5 +1,9 @@
 """DietLog schema 驗證單元測試（M-R3-12 批次上限）。"""
 
+from datetime import datetime
+from decimal import Decimal
+from typing import TypedDict
+
 import pytest
 from pydantic import ValidationError
 
@@ -7,11 +11,19 @@ from app.features.nutrition.schemas.diet_log_schema import DietLogBatchCreate, D
 from app.shared.constants import DIET_LOG_BATCH_MAX_ITEMS, MealType
 
 
-def _diet_log_item() -> dict[str, object]:
+class _DietLogItem(TypedDict):
+    food_item_id: int
+    serving_count: Decimal
+    meal_type: MealType
+    record_at: datetime | None
+
+
+def _diet_log_item() -> _DietLogItem:
     return {
         "food_item_id": 1,
-        "serving_count": 1.0,
-        "meal_type": MealType.LUNCH.value,
+        "serving_count": Decimal("1.0"),
+        "meal_type": MealType.LUNCH,
+        "record_at": None,
     }
 
 

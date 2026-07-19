@@ -27,7 +27,7 @@ def test_create_access_token_given_modules_none_will_encode_empty_modules(
         perm_epoch=0,
     )
     payload = token_service.decode_access_token(raw)
-    assert payload["modules"] == []
+    assert payload.get("modules") == []
 
 
 @pytest.mark.unit
@@ -46,9 +46,9 @@ def test_decode_access_token_given_valid_token_will_return_payload_with_uid_and_
     assert payload["sub"] == "uuid-1"
     assert payload["uid"] == 42
     assert payload["type"] == TokenType.ACCESS.value
-    assert payload["role"] == "user"
-    assert payload["modules"] == ["a"]
-    assert payload["perm_epoch"] == 0
+    assert payload.get("role") == "user"
+    assert payload.get("modules") == ["a"]
+    assert payload.get("perm_epoch") == 0
 
 
 @pytest.mark.unit

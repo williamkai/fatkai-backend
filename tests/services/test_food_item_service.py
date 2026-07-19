@@ -10,7 +10,12 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError, NotFoundError
 from app.features.nutrition.repositories import FoodItemRepository
-from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodSearchParams, FoodUpdate
+from app.features.nutrition.schemas.food_item_schema import (
+    AdminFoodSearchParams,
+    FoodCreate,
+    FoodSearchParams,
+    FoodUpdate,
+)
 from app.features.nutrition.services import FoodItemService
 from app.shared.constants import RoleName, SearchScope
 from app.shared.security import TokenUser
@@ -98,7 +103,7 @@ def _svc(mock_db: AsyncMock, food_repo: AsyncMock) -> FoodItemService:
 async def test_get_food_by_id_given_not_found_will_raise_not_found(mock_db: AsyncMock) -> None:
     """get_food_by_id：Repository 無資料時拋 NotFoundError。"""
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=None)
+    food_repo.get_read_by_id = AsyncMock(return_value=None)
     svc = _svc(mock_db, food_repo)
 
     with pytest.raises(NotFoundError, match="找不到該食物"):
@@ -111,7 +116,7 @@ async def test_get_food_by_id_given_private_other_user_will_raise_access_denied(
     """get_food_by_id：私人食物且非建立者、非 admin 時拋 AccessDeniedError。"""
     food = _food_row(id=1, is_public=False, creator_id=2)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_read_by_id = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_repo)
 
     with pytest.raises(AccessDeniedError, match="無權查看"):
@@ -124,7 +129,7 @@ async def test_get_food_by_id_given_private_creator_will_return_read(mock_db: As
     """get_food_by_id：建立者可讀自己的私人食物。"""
     food = _food_row(id=3, is_public=False, creator_id=5, name="私藏")
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_read_by_id = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_repo)
 
     result = await svc.get_food_by_id(3, _token(5))
@@ -134,15 +139,15 @@ async def test_get_food_by_id_given_private_creator_will_return_read(mock_db: As
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_food_by_id_given_private_admin_will_return_read(mock_db: AsyncMock) -> None:
-    """get_food_by_id：admin 可讀他人私人食物。"""
+async def test_get_food_by_id_given_private_other_user_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    """普通 Food API 不因 Admin 身分放寬私人食物 owner scope。"""
     food = _food_row(id=4, is_public=False, creator_id=2)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_read_by_id = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_repo)
 
-    result = await svc.get_food_by_id(4, _token(9, admin=True))
-    assert result.id == 4
+    with pytest.raises(AccessDeniedError, match="無權查看"):
+        await svc.get_food_by_id(4, _token(9, admin=True))
 
 
 @pytest.mark.unit
@@ -151,7 +156,7 @@ async def test_get_food_by_id_given_public_will_return_read(mock_db: AsyncMock) 
     """get_food_by_id：公開食物任何登入使用者皆可讀。"""
     food = _food_row(id=6, is_public=True, creator_id=99)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_read_by_id = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_repo)
 
     result = await svc.get_food_by_id(6, _token(1))
@@ -198,6 +203,40 @@ async def test_search_foods_given_repo_page_will_map_to_page_data(mock_db: Async
     assert result.total == 1
     assert result.items[0].id == 10
     assert result.items[0].name == "豆腐"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_search_food_items_for_admin_given_filters_will_map_page_data(mock_db: AsyncMock) -> None:
+    """Admin 查詢：傳遞全域篩選並將 Repository 分頁結果轉成 FoodRead。"""
+    row = _food_row(id=11, name="私人豆腐", is_public=False, creator_id=9)
+    page = PaginationResult(items=[row], total=1, page=2, per_page=10, total_pages=1)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.search_food_items_for_admin = AsyncMock(return_value=page)
+    svc = _svc(mock_db, food_repo)
+    params = AdminFoodSearchParams(
+        keyword="豆腐",
+        is_public=False,
+        creator_id=9,
+        page=2,
+        per_page=10,
+        sort_by="name",
+        order="asc",
+    )
+
+    result = await svc.search_food_items_for_admin(params)
+
+    food_repo.search_food_items_for_admin.assert_awaited_once_with(
+        keyword="豆腐",
+        is_public=False,
+        creator_id=9,
+        page=2,
+        per_page=10,
+        sort_by="name",
+        order="asc",
+    )
+    assert result.total == 1
+    assert result.items[0].id == 11
 
 
 @pytest.mark.unit
@@ -262,7 +301,7 @@ async def test_update_food_given_no_effective_change_will_skip_commit(mock_db: A
     mock_db.commit = AsyncMock()
     food = _food_row(id=1, name="蛋", brand="品牌")
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_read_by_id = AsyncMock(return_value=food)
     food_repo.update_instance = AsyncMock()
     svc = _svc(mock_db, food_repo)
 
@@ -281,7 +320,8 @@ async def test_update_food_given_change_will_update_last_editor_and_commit(mock_
     food = _food_row(id=2, name="舊名", brand="X")
     updated = _food_row(id=2, name="新名", brand="X")
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_read_by_id = AsyncMock(return_value=food)
+    food_repo.is_food_exists = AsyncMock(return_value=False)
     food_repo.update_instance = AsyncMock(return_value=updated)
     svc = _svc(mock_db, food_repo)
 
@@ -298,10 +338,45 @@ async def test_update_food_given_change_will_update_last_editor_and_commit(mock_
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_update_food_given_duplicate_root_key_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """Wiki編輯仍以原creator scope檢查root name／brand衝突。"""
+    food = _food_row(id=2, name="舊名", brand="X", creator_id=3)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_read_by_id = AsyncMock(return_value=food)
+    food_repo.is_food_exists = AsyncMock(return_value=True)
+    svc = _svc(mock_db, food_repo)
+
+    with pytest.raises(ConflictError, match="重複建立"):
+        await svc.update_food(2, _token(8), FoodUpdate.model_validate({"name": "重複名"}))
+
+    food_repo.is_food_exists.assert_awaited_once_with("重複名", "X", exclude_id=2)
+    food_repo.update_instance.assert_not_called()
+    mock_db.commit.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_food_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """Fast check後的競態UNIQUE衝突仍穩定轉成409。"""
+    food = _food_row(id=2, name="舊名", brand="X", creator_id=3)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_read_by_id = AsyncMock(return_value=food)
+    food_repo.is_food_exists = AsyncMock(return_value=False)
+    food_repo.update_instance = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, food_repo)
+
+    with pytest.raises(ConflictError, match="重複建立"):
+        await svc.update_food(2, _token(8), FoodUpdate.model_validate({"name": "競態名"}))
+
+    mock_db.commit.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_delete_food_given_missing_will_raise_not_found(mock_db: AsyncMock) -> None:
     """delete_food：食物不存在時拋 NotFoundError。"""
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=None)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=None)
     svc = _svc(mock_db, food_repo)
 
     with pytest.raises(NotFoundError, match="找不到該食物"):
@@ -314,7 +389,7 @@ async def test_delete_food_given_not_creator_nor_admin_will_raise_access_denied(
     """delete_food：非建立者且非 admin 不可刪除。"""
     food = _food_row(id=7, creator_id=2)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_repo)
 
     with pytest.raises(AccessDeniedError, match="無權刪除"):
@@ -328,8 +403,9 @@ async def test_delete_food_given_creator_will_delete_and_commit(mock_db: AsyncMo
     mock_db.commit = AsyncMock()
     food = _food_row(id=11, creator_id=1)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
-    food_repo.delete = AsyncMock()
+    food_repo.get_by_id_for_update = AsyncMock(return_value=food)
+    food_repo.has_forks = AsyncMock(return_value=False)
+    food_repo.delete = AsyncMock(return_value=True)
     svc = _svc(mock_db, food_repo)
 
     ok = await svc.delete_food(11, _token(1))
@@ -341,16 +417,64 @@ async def test_delete_food_given_creator_will_delete_and_commit(mock_db: AsyncMo
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_food_given_admin_can_delete_others(mock_db: AsyncMock) -> None:
-    """delete_food：admin 可刪除他人建立之食物。"""
+async def test_delete_food_given_admin_and_other_users_food_will_raise_access_denied(
+    mock_db: AsyncMock,
+) -> None:
+    """普通 Food API 不允許 Admin 刪除其他使用者建立的 FoodItem。"""
     mock_db.commit = AsyncMock()
+
     food = _food_row(id=12, creator_id=2)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=food)
+    svc = _svc(mock_db, food_repo)
+
+    with pytest.raises(AccessDeniedError, match="無權刪除此食物"):
+        await svc.delete_food(12, _token(99, admin=True))
+
+    food_repo.has_forks.assert_not_awaited()
+    food_repo.delete.assert_not_awaited()
+    food_repo.soft_delete.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_food_given_creator_and_unused_public_will_hard_delete(
+    mock_db: AsyncMock,
+) -> None:
+    """建立者可hard delete尚未產生Fork的Public FoodItem。"""
+    mock_db.commit = AsyncMock()
+
+    food = _food_row(id=12, creator_id=2)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=food)
+    food_repo.has_forks = AsyncMock(return_value=False)
+    food_repo.delete = AsyncMock(return_value=True)
+    svc = _svc(mock_db, food_repo)
+
+    assert await svc.delete_food(12, _token(2)) is True
+
+    food_repo.has_forks.assert_awaited_once_with(12)
+    food_repo.delete.assert_awaited_once_with(12)
+    food_repo.soft_delete.assert_not_awaited()
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_food_given_public_with_fork_will_soft_delete_and_preserve_source(mock_db: AsyncMock) -> None:
+    """已有Fork的Public FoodItem只建立tombstone，不執行hard delete。"""
+    mock_db.commit = AsyncMock()
+    food = _food_row(id=13, creator_id=1)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=food)
+    food_repo.has_forks = AsyncMock(return_value=True)
+    food_repo.soft_delete = AsyncMock(return_value=True)
     food_repo.delete = AsyncMock()
     svc = _svc(mock_db, food_repo)
 
-    ok = await svc.delete_food(12, _token(99, admin=True))
+    assert await svc.delete_food(13, _token(1)) is True
 
-    assert ok is True
-    food_repo.delete.assert_awaited_once_with(12)
+    food_repo.soft_delete.assert_awaited_once_with(13)
+    food_repo.delete.assert_not_called()
+    mock_db.commit.assert_awaited_once()

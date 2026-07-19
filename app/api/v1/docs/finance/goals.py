@@ -1,7 +1,12 @@
 from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422
-from app.api.v1.docs.finance._shared import BASE_RESPONSES, NOT_FOUND_RESPONSES
+from app.api.v1.docs.finance._shared import (
+    BASE_RESPONSES,
+    BUSINESS_ERROR_RESPONSES,
+    CONFLICT_ERROR_RESPONSES,
+    NOT_FOUND_RESPONSES,
+)
 
 GOAL_LIST_SUMMARY = "列出財務目標"
 GOAL_LIST_DESC = "列出使用者的財務目標，可依 `status` 篩選 (`active` / `completed` / `archived`)。"
@@ -31,3 +36,7 @@ GOAL_DELETE_DESC = "軟刪除財務目標。刪除後自列表隱藏，目標歷
 
 GOAL_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
 GOAL_ITEM_RESPONSES = NOT_FOUND_RESPONSES
+GOAL_WRITE_RESPONSES = cast(
+    dict[int | str, dict[str, Any]],
+    NOT_FOUND_RESPONSES | BUSINESS_ERROR_RESPONSES | CONFLICT_ERROR_RESPONSES,
+)

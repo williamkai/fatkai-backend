@@ -1,6 +1,8 @@
 # tests/services/test_user_service.py
 """UserService 單元測試（Repository 以 mock、ORM 以 SimpleNamespace 模擬）。"""
 
+from datetime import timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID
@@ -20,6 +22,7 @@ from app.features.user.schemas.user_schema import UserProfileUpdate
 from app.features.user.services import UserService
 from app.features.user.services.user_service import _merge_preferences
 from app.shared.constants import ModuleAccessStatus, ModuleCode, RoleName
+from app.utils.date_utils import today_tpe
 
 _TEST_USER_UUID = UUID("00000000-0000-0000-0000-000000000001")
 
@@ -132,12 +135,12 @@ async def test_update_me_given_target_weight_kg_will_pass_to_update_profile(mock
     user_repo.update_profile = AsyncMock(return_value=_user_read_source())
     svc = _svc(mock_db, user_repo=user_repo)
 
-    body = UserProfileUpdate.model_validate({"target_weight_kg": 72.5})
+    body = UserProfileUpdate.model_validate({"target_weight_kg": "72.555"})
     await svc.update_me(1, body)
 
     user_repo.update_profile.assert_awaited_once_with(
         user_id=1,
-        profile_data={"target_weight_kg": 72.5},
+        profile_data={"target_weight_kg": Decimal("72.56")},
     )
     mock_db.commit.assert_awaited_once()
 
@@ -149,6 +152,18 @@ def test_user_profile_update_given_target_weight_below_min_will_raise_validation
 
     with pytest.raises(ValidationError):
         UserProfileUpdate.model_validate({"target_weight_kg": 10})
+
+
+@pytest.mark.unit
+def test_user_profile_update_given_future_birthday_will_reject_but_today_is_valid() -> None:
+    from pydantic import ValidationError
+
+    today = today_tpe()
+
+    with pytest.raises(ValidationError, match="生日不可晚於今日"):
+        UserProfileUpdate.model_validate({"birthday": today + timedelta(days=1)})
+
+    assert UserProfileUpdate.model_validate({"birthday": today}).birthday == today
 
 
 @pytest.mark.unit
@@ -304,7 +319,7 @@ async def test_apply_module_given_active_status_will_return_without_mutation(moc
     result = await svc.apply_module(1, ModuleCode.DIET_LOG)
 
     umar.create.assert_not_awaited()
-    umar.update.assert_not_awaited()
+    umar.reapply_if_status_unchanged.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
     assert result.status == ModuleAccessStatus.ACTIVE
     assert "無需重複申請" in result.detail
@@ -325,7 +340,7 @@ async def test_apply_module_given_pending_status_will_return_without_mutation(mo
     result = await svc.apply_module(1, ModuleCode.DIET_LOG)
 
     umar.create.assert_not_awaited()
-    umar.update.assert_not_awaited()
+    umar.reapply_if_status_unchanged.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
     assert result.status == ModuleAccessStatus.PENDING
     assert "審核中" in result.detail
@@ -342,19 +357,46 @@ async def test_apply_module_given_rejected_will_reapply_as_pending(mock_db: Asyn
     system_module_repo.get_by_code = AsyncMock(return_value=module)
     umar = AsyncMock(spec=UserModuleAccessRepository)
     umar.get_record = AsyncMock(return_value=existing)
-    umar.update = AsyncMock()
+    umar.reapply_if_status_unchanged = AsyncMock(return_value=True)
     svc = _svc(mock_db, system_module_repo=system_module_repo, user_module_access_repo=umar)
 
     result = await svc.apply_module(1, ModuleCode.DIET_LOG)
 
     umar.create.assert_not_awaited()
-    umar.update.assert_awaited_once_with(
-        88,
-        {"status": ModuleAccessStatus.PENDING, "admin_note": None},
+    umar.reapply_if_status_unchanged.assert_awaited_once_with(
+        user_id=1,
+        module_id=10,
+        expected_status=ModuleAccessStatus.REJECTED,
     )
     mock_db.commit.assert_awaited_once()
     assert result.status == ModuleAccessStatus.PENDING
     assert "重新送出" in result.detail
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_apply_module_given_concurrent_admin_grant_will_keep_active(mock_db: AsyncMock) -> None:
+    """apply_module：條件更新失敗時重新讀取，不覆寫 Admin 已核准的 ACTIVE。"""
+    module = SimpleNamespace(id=10, is_active=True, code=ModuleCode.DIET_LOG)
+    existing = SimpleNamespace(id=88, status=ModuleAccessStatus.REJECTED)
+    system_module_repo = AsyncMock(spec=SystemModuleRepository)
+    system_module_repo.get_by_code = AsyncMock(return_value=module)
+    umar = AsyncMock(spec=UserModuleAccessRepository)
+    umar.get_record = AsyncMock(return_value=existing)
+    umar.reapply_if_status_unchanged = AsyncMock(return_value=False)
+
+    async def refresh_as_active(instance: SimpleNamespace) -> None:
+        instance.status = ModuleAccessStatus.ACTIVE
+
+    umar.refresh = AsyncMock(side_effect=refresh_as_active)
+    svc = _svc(mock_db, system_module_repo=system_module_repo, user_module_access_repo=umar)
+
+    result = await svc.apply_module(1, ModuleCode.DIET_LOG)
+
+    umar.refresh.assert_awaited_once_with(existing)
+    mock_db.commit.assert_not_awaited()
+    assert result.status == ModuleAccessStatus.ACTIVE
+    assert "無需重複申請" in result.detail
 
 
 @pytest.mark.unit

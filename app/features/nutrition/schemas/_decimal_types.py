@@ -4,8 +4,19 @@ from collections.abc import Callable
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import AfterValidator, BeforeValidator
+from pydantic import AfterValidator, BeforeValidator, Field
 
+from app.features.nutrition.constants import (
+    CALORIES_MAX,
+    CALORIES_MAX_DIGITS,
+    MACRO_MAX,
+    MACRO_MAX_DIGITS,
+    SERVING_MAX,
+    SERVING_MAX_DIGITS,
+    SODIUM_MAX,
+    SODIUM_MAX_DIGITS,
+)
+from app.features.nutrition.utils import nutrition_numeric_fits
 from app.shared.numeric import (
     PLACES_CALORIES,
     PLACES_MACROS,
@@ -25,31 +36,82 @@ def _sanitize_required_nutrient(value: object) -> object:
     return value
 
 
-def _after_normalize_optional(places: int) -> Callable[[Decimal | None], Decimal | None]:
-    """產生 AfterValidator：None 保留，其餘 round 至 places。"""
+def _after_normalize_and_validate(places: int, maximum: Decimal) -> Callable[[Decimal], Decimal]:
+    """產生 AfterValidator：先依欄位 scale round，再檢查 Numeric capacity。"""
 
-    def _validator(value: Decimal | None) -> Decimal | None:
-        if value is None:
-            return value
-        return normalize_decimal_places(value, places)
+    def _validator(value: Decimal) -> Decimal:
+        if not value.is_finite():
+            raise ValueError("數值超出可儲存範圍")
+        normalized = normalize_decimal_places(value, places)
+        if not nutrition_numeric_fits(normalized, maximum):
+            raise ValueError("數值超出可儲存範圍")
+        return normalized
 
     return _validator
 
 
 # --- 公開 Annotated（request）---
 
-ServingApiDecimal = Annotated[ApiDecimal, AfterValidator(_after_normalize_optional(PLACES_SERVING))]
-CaloriesApiDecimal = Annotated[ApiDecimal, AfterValidator(_after_normalize_optional(PLACES_CALORIES))]
-MacroApiDecimal = Annotated[ApiDecimal, AfterValidator(_after_normalize_optional(PLACES_MACROS))]
-SodiumApiDecimal = Annotated[ApiDecimal, AfterValidator(_after_normalize_optional(PLACES_SODIUM))]
+ServingApiDecimal = Annotated[
+    ApiDecimal,
+    AfterValidator(_after_normalize_and_validate(PLACES_SERVING, SERVING_MAX)),
+    Field(
+        ge=-SERVING_MAX,
+        le=SERVING_MAX,
+        max_digits=SERVING_MAX_DIGITS,
+        decimal_places=PLACES_SERVING,
+    ),
+]
+CaloriesApiDecimal = Annotated[
+    ApiDecimal,
+    AfterValidator(_after_normalize_and_validate(PLACES_CALORIES, CALORIES_MAX)),
+    Field(
+        ge=-CALORIES_MAX,
+        le=CALORIES_MAX,
+        max_digits=CALORIES_MAX_DIGITS,
+        decimal_places=PLACES_CALORIES,
+    ),
+]
+MacroApiDecimal = Annotated[
+    ApiDecimal,
+    AfterValidator(_after_normalize_and_validate(PLACES_MACROS, MACRO_MAX)),
+    Field(
+        ge=-MACRO_MAX,
+        le=MACRO_MAX,
+        max_digits=MACRO_MAX_DIGITS,
+        decimal_places=PLACES_MACROS,
+    ),
+]
+SodiumApiDecimal = Annotated[
+    ApiDecimal,
+    AfterValidator(_after_normalize_and_validate(PLACES_SODIUM, SODIUM_MAX)),
+    Field(
+        ge=-SODIUM_MAX,
+        le=SODIUM_MAX,
+        max_digits=SODIUM_MAX_DIGITS,
+        decimal_places=PLACES_SODIUM,
+    ),
+]
 
 RequiredCaloriesApiDecimal = Annotated[
     ApiDecimal,
     BeforeValidator(_sanitize_required_nutrient),
-    AfterValidator(_after_normalize_optional(PLACES_CALORIES)),
+    AfterValidator(_after_normalize_and_validate(PLACES_CALORIES, CALORIES_MAX)),
+    Field(
+        ge=-CALORIES_MAX,
+        le=CALORIES_MAX,
+        max_digits=CALORIES_MAX_DIGITS,
+        decimal_places=PLACES_CALORIES,
+    ),
 ]
 RequiredMacroApiDecimal = Annotated[
     ApiDecimal,
     BeforeValidator(_sanitize_required_nutrient),
-    AfterValidator(_after_normalize_optional(PLACES_MACROS)),
+    AfterValidator(_after_normalize_and_validate(PLACES_MACROS, MACRO_MAX)),
+    Field(
+        ge=-MACRO_MAX,
+        le=MACRO_MAX,
+        max_digits=MACRO_MAX_DIGITS,
+        decimal_places=PLACES_MACROS,
+    ),
 ]

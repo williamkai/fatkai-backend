@@ -15,7 +15,11 @@ from app.features.health import models as health_models  # noqa: F401
 from app.features.note.repositories import NoteFileAttachmentRepository, NoteRepository
 from app.features.note.schemas.note_schema import NoteCreate, NoteSearchParams, NoteUpdate
 from app.features.note.services import NoteService
-from app.features.note.utils.content_preview import build_content_preview, extract_cover_image_url
+from app.features.note.utils.content_preview import (
+    build_content_preview,
+    build_note_content_summary,
+    extract_cover_image_url,
+)
 from app.features.user import models as user_models  # noqa: F401
 from app.shared.constants import NoteVisibility, RoleName
 from app.shared.security import TokenUser
@@ -87,6 +91,20 @@ def test_build_content_preview_given_empty_will_return_empty() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    (
+        ("<p>Hello &amp; <strong>world</strong></p>", "Hello & world"),
+        ("<p>可見</p><script>alert('x')</script><style>.x{}</style><p>文字</p>", "可見 文字"),
+        ("<p>未閉合 <b>標籤", "未閉合 標籤"),
+        ("**Markdown** <em>與 HTML</em>", "Markdown 與 HTML"),
+    ),
+)
+def test_build_content_preview_given_html_will_return_visible_plain_text(content: str, expected: str) -> None:
+    assert build_content_preview(content) == expected
+
+
+@pytest.mark.unit
 def test_extract_cover_image_url_given_markdown_image_will_return_first_url() -> None:
     """extract_cover_image_url：解析第一張 Markdown 圖片 URL。"""
     content = "前言 ![cover](https://cdn.example/cover.png) ![other](https://cdn.example/other.png)"
@@ -97,6 +115,26 @@ def test_extract_cover_image_url_given_markdown_image_will_return_first_url() ->
 def test_extract_cover_image_url_given_no_image_will_return_none() -> None:
     """extract_cover_image_url：無圖片時回傳 None。"""
     assert extract_cover_image_url("純文字") is None
+
+
+@pytest.mark.unit
+def test_note_content_summary_given_many_unclosed_images_will_stay_bounded() -> None:
+    """大量未閉合image marker必須單次線性掃描且摘要固定上限。"""
+    summary = build_note_content_summary("![" * 100_000)
+
+    assert len(summary.content_preview) == 80
+    assert summary.cover_image_url is None
+
+
+@pytest.mark.unit
+def test_note_content_summary_given_oversized_first_image_url_will_omit_cover() -> None:
+    """封面URL本身也有界；第一張過長時不可改取後續圖片。"""
+    content = f"![first](https://example.com/{'a' * 3000}) ![second](https://example.com/ok.png)"
+
+    summary = build_note_content_summary(content)
+
+    assert summary.content_preview == ""
+    assert summary.cover_image_url is None
 
 
 @pytest.mark.unit
@@ -132,7 +170,7 @@ async def test_sync_note_content_given_owned_files_will_sync_ids_by_content_orde
     attachment_repo = AsyncMock(spec=NoteFileAttachmentRepository)
     attachment_repo.list_by_note_id = AsyncMock(return_value=[])
     file_svc = AsyncMock(spec=FileService)
-    file_svc.get_owned_files_by_urls = AsyncMock(
+    file_svc.get_owned_files_by_urls_for_update = AsyncMock(
         return_value=[
             SimpleNamespace(id=1, url=first_url),
             SimpleNamespace(id=2, url=second_url),
@@ -142,7 +180,7 @@ async def test_sync_note_content_given_owned_files_will_sync_ids_by_content_orde
 
     await svc._sync_note_content(note_id=10, owner_id=4, content=content)
 
-    file_svc.get_owned_files_by_urls.assert_awaited_once_with(user_id=4, urls=[second_url, first_url])
+    file_svc.get_owned_files_by_urls_for_update.assert_awaited_once_with(user_id=4, urls=[second_url, first_url])
     attachment_repo.delete_by_note_id_and_file_ids.assert_awaited_once_with(note_id=10, file_ids=set())
     new_items = attachment_repo.save_changes.await_args.args[0]
     assert [(item.file_resource_id, item.sort_order) for item in new_items] == [(2, 0), (1, 1)]
@@ -158,12 +196,12 @@ async def test_sync_note_content_given_other_user_file_url_will_not_attach() -> 
     attachment_repo = AsyncMock(spec=NoteFileAttachmentRepository)
     attachment_repo.list_by_note_id = AsyncMock(return_value=[])
     file_svc = AsyncMock(spec=FileService)
-    file_svc.get_owned_files_by_urls = AsyncMock(return_value=[])
+    file_svc.get_owned_files_by_urls_for_update = AsyncMock(return_value=[])
     svc = _svc(mock_db, AsyncMock(spec=NoteRepository), attachment_repo=attachment_repo, file_svc=file_svc)
 
     await svc._sync_note_content(note_id=15, owner_id=4, content=f"![i]({img_url})")
 
-    file_svc.get_owned_files_by_urls.assert_awaited_once_with(user_id=4, urls=[img_url])
+    file_svc.get_owned_files_by_urls_for_update.assert_awaited_once_with(user_id=4, urls=[img_url])
     attachment_repo.delete_by_note_id_and_file_ids.assert_awaited_once_with(note_id=15, file_ids=set())
     attachment_repo.save_changes.assert_awaited_once_with([])
 
@@ -181,7 +219,7 @@ async def test_sync_note_content_given_existing_attachments_will_delete_missing_
     attachment_repo = AsyncMock(spec=NoteFileAttachmentRepository)
     attachment_repo.list_by_note_id = AsyncMock(return_value=[existing_keep, existing_remove])
     file_svc = AsyncMock(spec=FileService)
-    file_svc.get_owned_files_by_urls = AsyncMock(
+    file_svc.get_owned_files_by_urls_for_update = AsyncMock(
         return_value=[
             SimpleNamespace(id=1, url=first_url),
             SimpleNamespace(id=2, url=second_url),
@@ -242,6 +280,23 @@ async def test_create_note_given_urls_in_content_will_sync_owned_attachments(moc
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_create_note_given_precommit_refetch_none_will_not_commit(mock_db: AsyncMock) -> None:
+    """create_note：回應graph不存在時不得永久提交。"""
+    created = _note_row(id=12, content="純文字")
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.create = AsyncMock(return_value=created)
+    note_repo.get_by_id = AsyncMock(return_value=None)
+    svc = _svc(mock_db, note_repo)
+    svc._sync_note_content = AsyncMock()
+
+    with pytest.raises(NotFoundError, match="找不到該筆記"):
+        await svc.create_note(4, NoteCreate(title="圖", content="純文字", tags=[]))
+
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_get_note_by_id_given_missing_will_raise_not_found(mock_db: AsyncMock) -> None:
     """get_note_by_id：筆記不存在時拋 NotFoundError。"""
     note_repo = AsyncMock(spec=NoteRepository)
@@ -280,15 +335,15 @@ async def test_get_note_by_id_given_owner_will_return_read(mock_db: AsyncMock) -
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_note_by_id_given_admin_will_return_read(mock_db: AsyncMock) -> None:
-    """get_note_by_id：admin 可讀取他人筆記。"""
+async def test_get_note_by_id_given_other_user_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    """普通 Note API 不因 Admin 身分放寬私人資料 owner scope。"""
     note = _note_row(id=4, user_id=2)
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
     svc = _svc(mock_db, note_repo)
 
-    result = await svc.get_note_by_id(4, _token(9, admin=True))
-    assert result.id == 4
+    with pytest.raises(AccessDeniedError, match="無權查看"):
+        await svc.get_note_by_id(4, _token(9, admin=True))
 
 
 @pytest.mark.unit
@@ -354,6 +409,23 @@ async def test_update_note_given_repo_returns_none_will_raise_not_found(mock_db:
     obj_in = NoteUpdate.model_validate({"title": "y"})
     with pytest.raises(NotFoundError, match="更新失敗"):
         await svc.update_note(7, _token(1), obj_in)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_note_given_precommit_refetch_none_will_not_commit(mock_db: AsyncMock) -> None:
+    """update_note：更新後回應graph不存在時不得永久提交。"""
+    old = _note_row(id=17, user_id=1, title="舊標")
+    updated = _note_row(id=17, user_id=1, title="新標")
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(side_effect=[old, None])
+    note_repo.update = AsyncMock(return_value=updated)
+    svc = _svc(mock_db, note_repo)
+
+    with pytest.raises(NotFoundError, match="更新失敗"):
+        await svc.update_note(17, _token(1), NoteUpdate.model_validate({"title": "新標"}))
+
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.unit
@@ -449,8 +521,8 @@ async def test_update_note_given_content_adds_image_will_sync_owned_attachments(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_note_given_admin_edits_note_will_use_note_owner_scope(mock_db: AsyncMock) -> None:
-    """update_note：admin 編輯他人筆記時，用筆記 owner 同步附件。"""
+async def test_update_note_given_other_user_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    """普通 Note API 不允許 Admin 修改他人筆記或同步附件。"""
     mock_db.commit = AsyncMock()
     base = settings.API_V1_STR
     new_url = f"{base}/files/public/owner.jpg"
@@ -463,9 +535,12 @@ async def test_update_note_given_admin_edits_note_will_use_note_owner_scope(mock
     svc._sync_note_content = AsyncMock()
 
     obj_in = NoteUpdate.model_validate({"content": updated.content})
-    await svc.update_note(16, _token(99, admin=True), obj_in)
+    with pytest.raises(AccessDeniedError, match="無權修改"):
+        await svc.update_note(16, _token(99, admin=True), obj_in)
 
-    svc._sync_note_content.assert_awaited_once_with(note_id=16, owner_id=2, content=updated.content)
+    note_repo.update.assert_not_called()
+    svc._sync_note_content.assert_not_called()
+    mock_db.commit.assert_not_called()
 
 
 @pytest.mark.unit
@@ -495,6 +570,23 @@ async def test_delete_note_given_forbidden_will_raise_access_denied(mock_db: Asy
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_delete_note_given_other_user_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    """普通 Note API 不允許 Admin 刪除他人筆記。"""
+    note = _note_row(id=15, user_id=2)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(return_value=note)
+    note_repo.delete = AsyncMock()
+    svc = _svc(mock_db, note_repo)
+
+    with pytest.raises(AccessDeniedError, match="無權刪除"):
+        await svc.delete_note(15, _token(9, admin=True))
+
+    note_repo.delete.assert_not_called()
+    mock_db.commit.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_delete_note_given_images_will_delete_note_without_deleting_files(mock_db: AsyncMock) -> None:
     """delete_note：只刪筆記；附件由 DB cascade，FileResource 與實體檔保留。"""
     mock_db.commit = AsyncMock()
@@ -503,7 +595,7 @@ async def test_delete_note_given_images_will_delete_note_without_deleting_files(
     note = _note_row(id=13, user_id=1, content=f"![]({u})")
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
-    note_repo.delete = AsyncMock()
+    note_repo.delete = AsyncMock(return_value=True)
     svc = _svc(mock_db, note_repo)
     svc._sync_note_content = AsyncMock()
 
@@ -523,7 +615,7 @@ async def test_delete_note_given_no_urls_will_delete_without_syncing_attachments
     note = _note_row(id=14, user_id=1, content="無圖")
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
-    note_repo.delete = AsyncMock()
+    note_repo.delete = AsyncMock(return_value=True)
     svc = _svc(mock_db, note_repo)
     svc._sync_note_content = AsyncMock()
 
@@ -531,3 +623,19 @@ async def test_delete_note_given_no_urls_will_delete_without_syncing_attachments
 
     svc._sync_note_content.assert_not_called()
     note_repo.delete.assert_awaited_once_with(14)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_note_given_repo_returns_false_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """delete_note：刪除目標在競態中消失時不得 commit。"""
+    note = _note_row(id=17, user_id=1, content="無圖")
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(return_value=note)
+    note_repo.delete = AsyncMock(return_value=False)
+    svc = _svc(mock_db, note_repo)
+
+    with pytest.raises(NotFoundError, match="找不到該筆記"):
+        await svc.delete_note(17, _token(1))
+
+    mock_db.commit.assert_not_awaited()

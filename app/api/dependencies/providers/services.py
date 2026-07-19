@@ -327,11 +327,13 @@ def get_finance_account_service(
     session: DBSessionDep,
     account_repo: FinanceAccountRepoDep,
     cc_settings_repo: FinanceCreditCardSettingsRepoDep,
+    goal_repo: FinanceGoalRepoDep,
 ) -> FinanceAccountService:
     return FinanceAccountService(
         session=session,
         account_repo=account_repo,
         cc_settings_repo=cc_settings_repo,
+        goal_repo=goal_repo,
     )
 
 

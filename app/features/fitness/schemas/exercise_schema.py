@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import SearchScope
@@ -12,8 +12,30 @@ class ExerciseSearchParams(AutoSchema):
     keyword: str | None = Field(default=None, description="關鍵字搜尋 (會同時匹配名稱與部位)")
     scope: SearchScope = Field(
         default=SearchScope.ALL,
-        description=f"搜尋範圍策略 ({', '.join(s.value for s in SearchScope)})",
+        description=(
+            "搜尋範圍策略（預設 all）：all=所有 Public、mine=自己的 Private、"
+            "smart=自己的 Private 加上尚未 Fork 的 Public"
+        ),
     )
+    page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
+    per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
+    sort_by: Literal["updated_at", "created_at", "name", "part", "exercise_type"] = Field(
+        default="updated_at", description="排序基準欄位"
+    )
+    order: Literal["asc", "desc"] = Field(default="desc", description="排序方向")
+
+
+class AdminExerciseSearchParams(AutoSchema):
+    """[Admin 查詢參數] 全域健身動作搜尋"""
+
+    keyword: str | None = Field(
+        default=None,
+        min_length=0,
+        max_length=100,
+        description="關鍵字搜尋 (會同時匹配名稱、部位與類型)",
+    )
+    is_public: bool | None = Field(default=None, description="公開狀態篩選；未提供時列出全部")
+    creator_id: int | None = Field(default=None, ge=1, description="建立者 ID 篩選")
     page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
     per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
     sort_by: Literal["updated_at", "created_at", "name", "part", "exercise_type"] = Field(
@@ -41,6 +63,12 @@ class ExerciseUpdate(AutoSchema):
     exercise_type: str | None = Field(None, max_length=50, description="動作類型")
     description: str | None = Field(None, description="動作說明或備註")
 
+    @model_validator(mode="after")
+    def reject_required_field_nulls(self) -> ExerciseUpdate:
+        if "name" in self.model_fields_set and self.name is None:
+            raise ValueError("name 不可設為 null")
+        return self
+
 
 class ExerciseRead(AutoSchema):
     """[回傳格式] 健身動作資料"""
@@ -53,3 +81,10 @@ class ExerciseRead(AutoSchema):
     is_public: bool = Field(..., description="是否公開至全域動作庫")
     creator_id: int | None = Field(None, description="建立者 ID")
     parent_id: int | None = Field(None, description="來源動作 ID (若此動作是 Fork 來的)")
+    image_url: str | None = Field(None, description="代表圖片網址")
+
+
+class ExerciseImageSyncResult(AutoSchema):
+    """Public Exercise 代表圖片同步結果。"""
+
+    updated_count: int = Field(..., ge=0, description="本次補上代表圖片的 Private Fork 數量")

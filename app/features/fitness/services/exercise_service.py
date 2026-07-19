@@ -5,6 +5,7 @@ from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError,
 from app.features.fitness.models import Exercise
 from app.features.fitness.repositories import ExerciseRepository
 from app.features.fitness.schemas.exercise_schema import (
+    AdminExerciseSearchParams,
     ExerciseCreate,
     ExerciseRead,
     ExerciseSearchParams,
@@ -12,7 +13,8 @@ from app.features.fitness.schemas.exercise_schema import (
 )
 from app.shared.base_schema import PageData
 from app.shared.security import TokenUser
-from app.utils.date_utils import now_utc
+
+_DUPLICATE_EXERCISE_MESSAGE = "相同名稱與部位的動作已存在，請勿重複建立。"
 
 
 class ExerciseService:
@@ -40,14 +42,29 @@ class ExerciseService:
             [ExerciseRead.model_validate(m) for m in page_exercise_data.items],
         )
 
+    async def search_exercises_for_admin(self, params: AdminExerciseSearchParams) -> PageData[ExerciseRead]:
+        page_exercise_data = await self.exercise_repo.search_exercises_for_admin(
+            keyword=params.keyword,
+            is_public=params.is_public,
+            creator_id=params.creator_id,
+            page=params.page,
+            per_page=params.per_page,
+            sort_by=params.sort_by,
+            order=params.order,
+        )
+        return PageData.from_pagination(
+            page_exercise_data,
+            [ExerciseRead.model_validate(exercise) for exercise in page_exercise_data.items],
+        )
+
     async def get_exercise_by_id(self, exercise_id: int, current_user: TokenUser) -> ExerciseRead:
         exercise = await self._get_authorized_exercise(exercise_id, current_user)
 
         return ExerciseRead.model_validate(exercise)
 
     async def create_exercise(self, user_id: int, obj_in: ExerciseCreate) -> ExerciseRead:
-        if await self.exercise_repo.is_exercise_exists(name=obj_in.name, part=obj_in.part, user_id=user_id):
-            raise ConflictError(message="相同名稱與部位的動作已存在，請勿重複建立。")
+        if await self.exercise_repo.is_exercise_exists(name=obj_in.name, part=obj_in.part):
+            raise ConflictError(message=_DUPLICATE_EXERCISE_MESSAGE)
 
         data = obj_in.model_dump()
         data["creator_id"] = user_id
@@ -58,7 +75,7 @@ class ExerciseService:
             exercise_obj = await self.exercise_repo.create(data)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
-                raise ConflictError(message="相同名稱與部位的動作已存在，請勿重複建立。") from db_err
+                raise ConflictError(message=_DUPLICATE_EXERCISE_MESSAGE) from db_err
             raise
         await self.session.commit()
         return ExerciseRead.model_validate(exercise_obj)
@@ -79,8 +96,24 @@ class ExerciseService:
         if not actual_updates:
             return ExerciseRead.model_validate(exercise)
 
+        if (
+            ("name" in actual_updates or "part" in actual_updates)
+            and exercise.is_public
+            and await self.exercise_repo.is_exercise_exists(
+                actual_updates.get("name", exercise.name),
+                actual_updates.get("part", exercise.part),
+                exclude_id=exercise_id,
+            )
+        ):
+            raise ConflictError(message=_DUPLICATE_EXERCISE_MESSAGE)
+
         actual_updates["last_editor_id"] = current_user.user_id
-        updated_exercise = await self.exercise_repo.update(exercise_id, actual_updates)
+        try:
+            updated_exercise = await self.exercise_repo.update(exercise_id, actual_updates)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                raise ConflictError(message=_DUPLICATE_EXERCISE_MESSAGE) from db_err
+            raise
         if not updated_exercise:
             raise NotFoundError(message="找不到該動作項目")
         await self.session.commit()
@@ -92,7 +125,7 @@ class ExerciseService:
         有訓練紀錄關聯 → 軟刪除（保護歷史）
         從未使用過 → 實體刪除（釋放空間）
         """
-        exercise = await self.exercise_repo.get_by_id(record_id=exercise_id)
+        exercise = await self.exercise_repo.get_by_id_for_update(record_id=exercise_id)
         if not exercise:
             raise NotFoundError(message="找不到該動作項目")
 
@@ -102,16 +135,22 @@ class ExerciseService:
         has_deps = await self.exercise_repo.has_dependencies(exercise_id)
 
         if has_deps:
-            await self.exercise_repo.update(exercise_id, {"deleted_at": now_utc()})
+            deleted = await self.exercise_repo.soft_delete(exercise_id)
+            if not deleted:
+                raise NotFoundError(message="找不到該動作項目")
         else:
             try:
-                await self.exercise_repo.delete(exercise_id)
+                deleted = await self.exercise_repo.delete(exercise_id)
+                if not deleted:
+                    raise NotFoundError(message="找不到該動作項目")
             except DatabaseError as db_err:
                 # TOCTOU：has_dependencies 與 delete 之間有另一請求建立了關聯
                 # FK violation → 退回 soft-delete，避免 500
                 if isinstance(db_err.__cause__, IntegrityError):
                     await self.session.rollback()
-                    await self.exercise_repo.update(exercise_id, {"deleted_at": now_utc()})
+                    deleted = await self.exercise_repo.soft_delete(exercise_id)
+                    if not deleted:
+                        raise NotFoundError(message="找不到該動作項目") from db_err
                 else:
                     raise
 
@@ -121,7 +160,7 @@ class ExerciseService:
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _get_authorized_exercise(self, exercise_id: int, current_user: TokenUser) -> Exercise:
         """[內部共用] 取得動作 ORM 實例並驗證權限"""
-        exercise = await self.exercise_repo.get_by_id(record_id=exercise_id)
+        exercise = await self.exercise_repo.get_read_by_id(record_id=exercise_id)
         if not exercise:
             raise NotFoundError(message="找不到該動作項目")
 
