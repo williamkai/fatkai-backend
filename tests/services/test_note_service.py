@@ -12,7 +12,7 @@ from app.core.config import settings
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 from app.features.file.services import FileService
 from app.features.health import models as health_models  # noqa: F401
-from app.features.note.repositories import NoteFileAttachmentRepository, NoteRepository
+from app.features.note.repositories import NoteFileAttachmentRepository, NoteRepository, PrivateNoteListProjection
 from app.features.note.schemas.note_schema import NoteCreate, NoteSearchParams, NoteUpdate
 from app.features.note.services import NoteService
 from app.features.note.utils.content_preview import (
@@ -52,6 +52,26 @@ def _note_row(
         created_at=_dt(),
         updated_at=_dt(),
         images=images if images is not None else [],
+    )
+
+
+def _private_note_list_row(
+    *,
+    id: int = 1,
+    title: str = "標題",
+    content_excerpt: str = "內文",
+    tags: list[str] | None = None,
+    visibility: str = NoteVisibility.PRIVATE.value,
+) -> PrivateNoteListProjection:
+    """建立私人Note列表projection測試資料。"""
+    return PrivateNoteListProjection(
+        id=id,
+        title=title,
+        tags=tags if tags is not None else [],
+        visibility=visibility,
+        content_excerpt=content_excerpt,
+        created_at=_dt(),
+        updated_at=_dt(),
     )
 
 
@@ -350,7 +370,7 @@ async def test_get_note_by_id_given_other_user_admin_will_raise_access_denied(mo
 @pytest.mark.asyncio
 async def test_search_notes_given_repo_page_will_map_to_page_data(mock_db: AsyncMock) -> None:
     """search_notes：將 Repository 分頁結果轉成 PageData[NoteListRead]。"""
-    row = _note_row(id=20, title="搜尋結果", content="# Hello **world**")
+    row = _private_note_list_row(id=20, title="搜尋結果", content_excerpt="# Hello **world**")
     page = PaginationResult(items=[row], total=1, page=1, per_page=20, total_pages=1)
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.search_notes = AsyncMock(return_value=page)

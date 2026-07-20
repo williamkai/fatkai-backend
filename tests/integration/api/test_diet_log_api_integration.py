@@ -207,6 +207,8 @@ async def test_patch_body_metric_given_profile_plan_changed_will_preserve_histor
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
+    body_metric_base = "/v1/body-metrics"
+
     credentials = await api_user_factory.create(
         module_codes=frozenset({ModuleCode.BODY_METRIC}),
         nickname="歷史計畫快照",
@@ -227,7 +229,7 @@ async def test_patch_body_metric_given_profile_plan_changed_will_preserve_histor
 
     created = _success_data(
         await async_client.post(
-            _BASE + "/",
+            body_metric_base + "/",
             headers=headers,
             json={
                 "record_date": _RECORD_DATE,
@@ -254,7 +256,7 @@ async def test_patch_body_metric_given_profile_plan_changed_will_preserve_histor
 
     updated = _success_data(
         await async_client.patch(
-            f"{_BASE}/{created['id']}",
+            f"{body_metric_base}/{created['id']}",
             headers=headers,
             json={"weight": 71},
         )
@@ -266,7 +268,7 @@ async def test_patch_body_metric_given_profile_plan_changed_will_preserve_histor
 
     expected_target = round(
         max(
-            updated["tdee"] - 500,
+            updated["tdee"] + updated["calorie_offset"],
             updated["bmr"],
         )
     )
@@ -274,7 +276,7 @@ async def test_patch_body_metric_given_profile_plan_changed_will_preserve_histor
 
     persisted = _success_data(
         await async_client.get(
-            _BASE + "/latest",
+            body_metric_base + "/latest",
             headers=headers,
             params={"as_of_date": _RECORD_DATE},
         )

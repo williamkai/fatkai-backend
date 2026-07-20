@@ -52,6 +52,9 @@ class GetWorkoutDashboardUseCase:
             grouped[part][ex_id]["name"] = row.exercise_name
             grouped[part][ex_id]["dates"][row.record_date].append(
                 WorkoutSetDetail(
+                    set_id=row.set_id,
+                    session_id=row.session_id,
+                    session_start_time=row.session_start_time,
                     set_order=row.set_order,
                     weight=row.weight,
                     reps=row.reps,
@@ -72,6 +75,14 @@ class GetWorkoutDashboardUseCase:
                 daily_records: list[DailyExerciseRecord] = []
 
                 for rec_date, sets in ex_data["dates"].items():
+                    sets.sort(
+                        key=lambda item: (
+                            item.session_start_time,
+                            item.session_id,
+                            item.set_order,
+                            item.set_id,
+                        )
+                    )
                     max_weight = max(s.weight for s in sets)
                     total_volume = sum((s.weight * s.reps for s in sets), Decimal("0"))
                     avg_weight = sum((s.weight for s in sets), Decimal("0")) / Decimal(len(sets))

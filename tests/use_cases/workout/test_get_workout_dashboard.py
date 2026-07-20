@@ -1,7 +1,7 @@
 # tests/use_cases/workout/test_get_workout_dashboard.py
 """GetWorkoutDashboardUseCase 單元測試（Repository 以 AsyncMock，驗證分組與統計邏輯）。"""
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from unittest.mock import AsyncMock
 
@@ -22,6 +22,9 @@ def _row(
     exercise_name: str = "深蹲",
     exercise_part: str | None = "腿",
     record_date: date = date(2026, 1, 10),
+    session_id: int = 10,
+    session_start_time: datetime = datetime(2026, 1, 10, 1, tzinfo=UTC),
+    set_id: int = 100,
     set_order: int = 1,
     weight: Decimal = Decimal("100.00"),
     reps: int = 5,
@@ -32,6 +35,9 @@ def _row(
         exercise_name=exercise_name,
         exercise_part=exercise_part,
         record_date=record_date,
+        session_id=session_id,
+        session_start_time=session_start_time,
+        set_id=set_id,
         set_order=set_order,
         weight=weight,
         reps=reps,
@@ -206,3 +212,65 @@ async def test_execute_given_multiple_parts_and_exercises() -> None:
     leg_rec = parts_map["腿"].exercises[0].daily_records[0]
     assert leg_rec.total_sets == 2
     assert leg_rec.max_weight == 100.0
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_same_day_multiple_sessions_will_flatten_with_stable_session_order() -> None:
+    morning = datetime(2026, 1, 10, 1, tzinfo=UTC)
+    evening = datetime(2026, 1, 10, 10, tzinfo=UTC)
+
+    rows = [
+        # 刻意亂序，確認Use Case不依賴Repository輸入順序
+        _row(
+            session_id=20,
+            session_start_time=evening,
+            set_id=202,
+            set_order=2,
+            weight=Decimal("82"),
+        ),
+        _row(
+            session_id=10,
+            session_start_time=morning,
+            set_id=102,
+            set_order=2,
+            weight=Decimal("72"),
+        ),
+        _row(
+            session_id=20,
+            session_start_time=evening,
+            set_id=201,
+            set_order=1,
+            weight=Decimal("80"),
+        ),
+        _row(
+            session_id=10,
+            session_start_time=morning,
+            set_id=101,
+            set_order=1,
+            weight=Decimal("70"),
+        ),
+    ]
+
+    result = await _svc(rows).execute(
+        user_id=1,
+        params=_params(),
+    )
+
+    record = result.parts_progress[0].exercises[0].daily_records[0]
+
+    assert record.total_sets == 4
+    assert [
+        (
+            item.session_id,
+            item.session_start_time,
+            item.set_order,
+            item.set_id,
+        )
+        for item in record.sets
+    ] == [
+        (10, morning, 1, 101),
+        (10, morning, 2, 102),
+        (20, evening, 1, 201),
+        (20, evening, 2, 202),
+    ]

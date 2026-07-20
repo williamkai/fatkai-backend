@@ -1,5 +1,6 @@
 """各模組精度回歸測試（Phase 3）。"""
 
+from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
@@ -52,7 +53,16 @@ def test_workout_normalize_set_data_given_fractional_input_will_align_db_precisi
 @pytest.mark.unit
 def test_workout_display_text_given_22_5kg_will_not_show_float_artifact() -> None:
     """fitness：22.5 kg 不應顯示 22.499999...。"""
-    detail = WorkoutSetDetail(set_order=1, weight=Decimal("22.50"), reps=8, rpe=Decimal("8.5"))
+    detail = WorkoutSetDetail(
+        set_id=100,
+        session_id=10,
+        session_start_time=datetime(2026, 1, 1, 8, tzinfo=UTC),
+        set_order=1,
+        weight=Decimal("22.50"),
+        reps=8,
+        rpe=Decimal("8.5"),
+    )
+
     assert detail.display_text == "22.5kg x 8 @RPE 8.5"
 
 

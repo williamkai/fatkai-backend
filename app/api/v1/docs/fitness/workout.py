@@ -164,6 +164,12 @@ DASHBOARD_DESC = """
 2. **動作 (Exercise)**：如「槓鈴臥推」、「深蹲」。
 3. **單日聚合 (Daily Record)**：包含該動作當日的「最高重量」、「總容量」、「平均重量」與「有效總組數」。
 4. **組數明細 (Sets)**：當日實際執行的每一組細節與 RPE。
+   同日同一動作若存在多個訓練場次，仍會合併於同一個 Daily Record；
+   每組會回傳 `set_id`、`session_id` 與 `session_start_time`，
+   讓呼叫端可識別組數來源與使用穩定唯一鍵。
+   `sets` 依 `session_start_time`、`session_id`、`set_order`、`set_id`
+   升冪排列；`set_order` 僅代表該 Session 內的組數順序，
+   不代表整個單日紀錄的連續順序。
 
 ## Filter 限制
 - `session_titles`、`exercise_parts`、`exercise_ids`與`min_weight_thresholds`各自最多100項。

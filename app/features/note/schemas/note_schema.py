@@ -1,10 +1,15 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, StringConstraints, field_validator, model_validator
 
-from app.features.note.constants import NOTE_ATTACHMENT_MAX_ITEMS
+from app.features.note.constants import (
+    NOTE_ATTACHMENT_MAX_ITEMS,
+    NOTE_CONTENT_MAX_LENGTH,
+    NOTE_TAG_MAX_ITEMS,
+    NOTE_TAG_MAX_LENGTH,
+)
 from app.features.note.utils.file_urls import ensure_note_attachment_limit
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import NoteVisibility
@@ -12,14 +17,26 @@ from app.shared.types import ClientUuid
 
 NoteVisibilityValue = Literal["private", "public"]
 
+NoteTag = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=NOTE_TAG_MAX_LENGTH,
+    ),
+]
+
 
 class NoteSearchParams(AutoSchema):
     """
     [搜尋參數封裝] 筆記列表搜尋
     """
 
-    keyword: str | None = Field(default=None, description="搜尋標題、內容或標籤")
-    tag: str | None = Field(default=None, description="精確標籤搜尋 (完整標籤名稱)")
+    keyword: str | None = Field(default=None, max_length=200, description="搜尋標題或內容（最多 200 字元）")
+    tag: NoteTag | None = Field(
+        default=None,
+        description=f"精確標籤搜尋，最多 {NOTE_TAG_MAX_LENGTH} 字元",
+    )
     page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
     per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
 
@@ -32,9 +49,19 @@ class NoteCreate(AutoSchema):
     title: str = Field(..., max_length=200, description="筆記標題", examples=["FastAPI 學習筆記"])
     content: str = Field(
         ...,
-        description=(f"筆記內容 (支援 Markdown 或 HTML 格式；最多引用 {NOTE_ATTACHMENT_MAX_ITEMS} 個唯一本站檔案 URL)"),
+        max_length=NOTE_CONTENT_MAX_LENGTH,
+        description=(
+            f"筆記內容，支援 Markdown 或 HTML 格式；"
+            f"最多 {NOTE_CONTENT_MAX_LENGTH} 字元，"
+            f"最多引用 {NOTE_ATTACHMENT_MAX_ITEMS} 個唯一本站檔案 URL"
+        ),
     )
-    tags: list[str] = Field(default_factory=list, description="標籤列表", examples=[["python", "fastapi"]])
+    tags: list[NoteTag] = Field(
+        default_factory=list,
+        max_length=NOTE_TAG_MAX_ITEMS,
+        description=(f"標籤列表，最多 {NOTE_TAG_MAX_ITEMS} 個；每個標籤最多 {NOTE_TAG_MAX_LENGTH} 字元"),
+        examples=[["python", "fastapi"]],
+    )
     visibility: NoteVisibilityValue = Field(
         default=NoteVisibility.PRIVATE.value,
         description="可見性：private（私人，預設）、public（全站公開意圖）",
@@ -55,9 +82,17 @@ class NoteUpdate(AutoSchema):
     title: str | None = Field(None, max_length=200, description="筆記標題")
     content: str | None = Field(
         None,
-        description=(f"筆記內容 (若修改內容，系統會自動同步最多 {NOTE_ATTACHMENT_MAX_ITEMS} 個唯一本站檔案 URL)"),
+        max_length=NOTE_CONTENT_MAX_LENGTH,
+        description=(
+            f"筆記內容；若修改內容，最多 {NOTE_CONTENT_MAX_LENGTH} 字元，"
+            f"系統會自動同步最多 {NOTE_ATTACHMENT_MAX_ITEMS} 個唯一本站檔案 URL"
+        ),
     )
-    tags: list[str] | None = Field(None, description="標籤列表 (全量覆蓋)")
+    tags: list[NoteTag] | None = Field(
+        None,
+        max_length=NOTE_TAG_MAX_ITEMS,
+        description=(f"標籤列表，全量覆蓋；最多 {NOTE_TAG_MAX_ITEMS} 個；每個標籤最多 {NOTE_TAG_MAX_LENGTH} 字元"),
+    )
     visibility: NoteVisibilityValue | None = Field(
         default=None,
         description="可見性：private、public",

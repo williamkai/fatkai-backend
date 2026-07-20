@@ -8,6 +8,7 @@ from pydantic import Field, computed_field, field_validator, model_validator
 from app.features.fitness.constants import (
     FITNESS_INTEGER_MAX,
     WORKOUT_DASHBOARD_FILTER_MAX_ITEMS,
+    WORKOUT_NOTE_MAX_LENGTH,
 )
 from app.features.fitness.schemas._decimal_types import WorkoutRpeApiDecimal, WorkoutWeightApiDecimal
 from app.shared.base_schema import AutoSchema
@@ -86,7 +87,11 @@ class WorkoutSessionCreate(AutoSchema):
     """
 
     title: str | None = Field(None, max_length=100, description="訓練標題", examples=["胸背超級組日"])
-    note: str | None = Field(None, description="訓練心得/筆記")
+    note: str | None = Field(
+        None,
+        max_length=WORKOUT_NOTE_MAX_LENGTH,
+        description=f"訓練心得／筆記，最多 {WORKOUT_NOTE_MAX_LENGTH} 字元",
+    )
     start_time: datetime = Field(..., description="開始時間")
     end_time: datetime | None = Field(None, description="結束時間")
     sets: list[WorkoutSetCreate] = Field(
@@ -111,7 +116,11 @@ class WorkoutSessionUpdate(AutoSchema):
     """
 
     title: str | None = Field(None, max_length=100, description="訓練標題")
-    note: str | None = Field(None, description="訓練心得")
+    note: str | None = Field(
+        None,
+        max_length=WORKOUT_NOTE_MAX_LENGTH,
+        description=f"訓練心得／筆記，最多 {WORKOUT_NOTE_MAX_LENGTH} 字元",
+    )
     start_time: datetime | None = Field(None, description="開始時間")
     end_time: datetime | None = Field(None, description="結束時間")
     sets: list[WorkoutSetCreate] | None = Field(
@@ -257,7 +266,13 @@ class WorkoutAggregationParams(AutoSchema):
 class WorkoutSetDetail(AutoSchema):
     """[第 4 層] 單組訓練明細"""
 
-    set_order: int = Field(..., description="組數排序")
+    set_id: int = Field(..., description="訓練組 ID")
+    session_id: int = Field(..., description="所屬訓練場次 ID")
+    session_start_time: datetime = Field(..., description="所屬訓練場次開始時間")
+    set_order: int = Field(
+        ...,
+        description="該場次內的組數順序，不代表整個單日紀錄的連續順序",
+    )
     weight: ApiDecimal = Field(..., description="重量 (kg)")
     reps: int = Field(..., description="次數")
     rpe: ApiDecimal | None = Field(None, description="自覺強度 (RPE)")
