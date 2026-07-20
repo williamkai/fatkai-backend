@@ -17,10 +17,9 @@ class MacroDetail(AutoSchema):
     is_excess: bool = Field(..., description="是否超標", examples=[False])
 
 
-class TdeeComparison(AutoSchema):
+class NutritionTargetComparison(AutoSchema):
     """TDEE 與實際攝取對比（有 TDEE 才有值）"""
 
-    has_tdee: bool = Field(..., description="是否有 TDEE 數據可供計算目標")
     calories: MacroDetail = Field(..., description="總熱量狀態")
     protein: MacroDetail = Field(..., description="蛋白質狀態")
     fat: MacroDetail = Field(..., description="脂肪狀態")
@@ -56,4 +55,6 @@ class DailyDietDashboard(AutoSchema):
     target_date: date = Field(..., description="查詢日期")
     meal_groups: list[MealGroupSummary] = Field(..., description="各餐別分組（含餐別熱量小計與所有紀錄）")
     macro_ratio: MacroRatio = Field(..., description="三大營養素熱量比例（圓餅圖）")
-    tdee_comparison: TdeeComparison | None = Field(None, description="TDEE 對比數據，無 TDEE 則為 null")
+    nutrition_target_comparison: NutritionTargetComparison | None = Field(
+        None, description="TDEE 對比數據，無 TDEE 則為 null"
+    )

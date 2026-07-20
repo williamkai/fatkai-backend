@@ -147,7 +147,14 @@ class BodyMetricService:
             "height": update_data.get("height", log.height),
             "activity_level": update_data.get("activity_level", log.activity_level),
         }
-        merged_data = await self._process_metric_data(user_id, profile, merged_data, log.record_date)
+        merged_data = await self._process_metric_data(
+            user_id,
+            profile,
+            merged_data,
+            log.record_date,
+            plan_goal_type=log.goal_type,
+            plan_calorie_offset=log.calorie_offset,
+        )
         if clears_context:
             for key in ("height", "activity_level"):
                 if key in update_data and update_data[key] is None:
@@ -196,25 +203,33 @@ class BodyMetricService:
         if data.get("body_fat") is not None:
             data["body_fat"] = decimal_round(to_decimal(data["body_fat"]), 2)
 
-    async def _process_metric_data(
+    async def _process_metric_data(  # noqa:PLR0913
         self,
         user_id: int,
         profile: BodyMetricProfileContext,
         data: dict,
         target_date: date,
+        *,
+        plan_goal_type: str | None = None,
+        plan_calorie_offset: int | None = None,
     ) -> dict:
-        """[內部共用] 處理數據繼承與 BMR/TDEE 計算，並快照使用者的目標設定"""
+        """處理數據繼承、BMR/TDEE 計算與飲食計畫快照。"""
         self._normalize_metric_fields(data)
+
         if profile.birthday and target_date < profile.birthday:
             raise BusinessError(message="測量日期不可早於生日")
+
         if data.get("height") is None or data.get("activity_level") is None:
-            latest_log = await self.body_metric_repo.get_latest_log(user_id, before_date=target_date)
+            latest_log = await self.body_metric_repo.get_latest_log(
+                user_id,
+                before_date=target_date,
+            )
             if latest_log:
                 data["height"] = data.get("height") or latest_log.height
                 data["activity_level"] = data.get("activity_level") or latest_log.activity_level
 
-        data["goal_type"] = profile.goal_type
-        data["calorie_offset"] = profile.calorie_offset
+        data["goal_type"] = profile.goal_type if plan_goal_type is None else plan_goal_type
+        data["calorie_offset"] = profile.calorie_offset if plan_calorie_offset is None else plan_calorie_offset
 
         if not profile.gender or not profile.birthday:
             data["bmr"] = None
@@ -232,6 +247,7 @@ class BodyMetricService:
                 data["tdee"] = None
                 data["target_calories"] = None
                 return data
+
             age = self._calculate_age(profile.birthday, target_date)
             bmr, tdee = self._calculate_tdee(
                 weight=to_decimal(weight),
@@ -240,11 +256,19 @@ class BodyMetricService:
                 gender=profile.gender,
                 activity_level=activity_level,
             )
+
             data["bmr"] = bmr
             data["tdee"] = tdee
+
             offset = Decimal(data["calorie_offset"])
-            target_calories = decimal_round(max(tdee + offset, bmr), 0)
-            self._validate_calculated_capacity(target_calories, TARGET_CALORIES_MAX)
+            target_calories = decimal_round(
+                max(tdee + offset, bmr),
+                0,
+            )
+            self._validate_calculated_capacity(
+                target_calories,
+                TARGET_CALORIES_MAX,
+            )
             data["target_calories"] = target_calories
         else:
             data["bmr"] = None

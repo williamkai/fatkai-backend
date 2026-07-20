@@ -145,7 +145,7 @@ DASHBOARD_SUMMARY = "取得單日飲食儀表板"
 DASHBOARD_DESC = """
 ## 功能說明
 專為前端「單日飲食數據分析」頁面設計的聚合 API。
-一次回傳當日所有飲食紀錄、營養素比例與 TDEE 對比數據，前端只需呼叫一次。
+一次回傳當日所有飲食紀錄、營養素比例與飲食計畫目標對比數據，前端只需呼叫一次。
 
 ## 模組權限
 需同時持有 `DIET_LOG` 與 `BODY_METRIC` 模組（跨 nutrition / health 聚合）。
@@ -153,13 +153,14 @@ DASHBOARD_DESC = """
 ## 回傳結構
 - **meal_groups**：依餐別分組的飲食紀錄，含各餐熱量小計
 - **macro_ratio**：三大營養素熱量換算比例，供圓餅圖使用
-- **tdee_comparison**：與 TDEE 目標的差額對比，無 TDEE 資料則為 null
+- **nutrition_target_comparison**：當日攝取與飲食計畫目標的差額對比，無可用目標資料則為 null
 
 ## 處理邏輯
 1. 加總 `target_date` 當日所有飲食紀錄，依餐別分組
 2. 換算三大營養素熱量比例（蛋白質 ×4、脂肪 ×9、碳水 ×4）
-3. 溯及最近一筆身體數據取得 TDEE，搭配使用者設定的營養素比例計算目標值
-4. 若無 TDEE 資料，`tdee_comparison` 回傳 null
+3. 溯及最近一筆身體數據，優先取得已儲存的計畫熱量目標；缺少時退回 TDEE
+4. 依使用者設定的營養素比例，將每日熱量目標換算為蛋白質、脂肪與碳水目標
+5. 比較當日實際攝取與飲食計畫目標
 """
 DASHBOARD_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422

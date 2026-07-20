@@ -2,7 +2,6 @@
 """FoodItemService 單元測試（Repository 以 mock、ORM 以 SimpleNamespace 模擬）。"""
 
 from decimal import Decimal
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -17,6 +16,7 @@ from app.features.nutrition.schemas.food_item_schema import (
     FoodUpdate,
 )
 from app.features.nutrition.services import FoodItemService
+from app.models import FoodItem
 from app.shared.constants import RoleName, SearchScope
 from app.shared.security import TokenUser
 from app.shared.types import PaginationResult
@@ -43,9 +43,9 @@ def _food_row(
     is_public: bool = True,
     creator_id: int | None = 1,
     parent_id: int | None = None,
-) -> SimpleNamespace:
+) -> FoodItem:
     """建立可供 FoodRead.model_validate 使用的假食物物件。"""
-    return SimpleNamespace(
+    return FoodItem(
         id=id,
         name=name,
         brand=brand,
@@ -462,19 +462,24 @@ async def test_delete_food_given_creator_and_unused_public_will_hard_delete(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_food_given_public_with_fork_will_soft_delete_and_preserve_source(mock_db: AsyncMock) -> None:
-    """已有Fork的Public FoodItem只建立tombstone，不執行hard delete。"""
+async def test_delete_food_given_public_with_fork_will_soft_delete_and_preserve_source(
+    mock_db: AsyncMock,
+) -> None:
+    """已有 Fork 的 Public FoodItem 只標記軟刪除，不執行 hard delete。"""
     mock_db.commit = AsyncMock()
+
     food = _food_row(id=13, creator_id=1)
+
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id_for_update = AsyncMock(return_value=food)
     food_repo.has_forks = AsyncMock(return_value=True)
-    food_repo.soft_delete = AsyncMock(return_value=True)
     food_repo.delete = AsyncMock()
+
     svc = _svc(mock_db, food_repo)
 
     assert await svc.delete_food(13, _token(1)) is True
 
-    food_repo.soft_delete.assert_awaited_once_with(13)
-    food_repo.delete.assert_not_called()
+    assert food.deleted_at is not None
+    food_repo.has_forks.assert_awaited_once_with(13)
+    food_repo.delete.assert_not_awaited()
     mock_db.commit.assert_awaited_once()

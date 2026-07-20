@@ -40,14 +40,14 @@ class BodyMetricLog(Base, TimestampMixin, SyncUUIDMixin):
     bmr: Mapped[Decimal | None] = mapped_column(Numeric(8, 2), nullable=True, comment="基礎代謝率快照 (kcal)")
     tdee: Mapped[Decimal | None] = mapped_column(Numeric(8, 2), nullable=True, comment="總熱量消耗快照 (kcal)")
     calorie_offset: Mapped[int] = mapped_column(
-        Integer, default=0, server_default="0", nullable=False, comment="熱量缺口快照 (kcal，從 UserProfile 帶入可覆蓋)"
+        Integer, default=0, server_default="0", nullable=False, comment="熱量缺口快照 (kcal，建立時從 UserProfile 帶入)"
     )
     goal_type: Mapped[str] = mapped_column(
         String(10),
         default=BodyGoalType.MAINTAIN,
         server_default=BodyGoalType.MAINTAIN,
         nullable=False,
-        comment=f"飲食目標快照 ({'/'.join(g.value for g in BodyGoalType)})",
+        comment=(f"飲食目標快照s ({'/'.join(g.value for g in BodyGoalType)})，建立後一般測量更新不覆寫"),
     )
     target_calories: Mapped[Decimal | None] = mapped_column(
         Numeric(8, 0), nullable=True, comment="目標熱量快照 (kcal) = max(tdee + calorie_offset, bmr)"

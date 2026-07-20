@@ -22,6 +22,7 @@ from app.features.health.services import BodyMetricService
 from app.features.health.types import BodyMetricProfileContext
 from app.shared.base_schema import PageData
 from app.shared.constants import ActivityLevel, BodyGoalType, Gender, RoleName
+from app.shared.numeric import decimal_round
 from app.shared.security import TokenUser
 
 
@@ -59,6 +60,7 @@ def _fake_metric_log(**kwargs: object) -> SimpleNamespace:
     """BodyMetricRead.model_validate 可用的假紀錄。"""
     defaults: dict[str, object] = {
         "id": 1,
+        "user_id": 1,
         "record_date": date(2026, 4, 1),
         "weight": Decimal("70"),
         "height": Decimal("175"),
@@ -66,6 +68,9 @@ def _fake_metric_log(**kwargs: object) -> SimpleNamespace:
         "activity_level": ActivityLevel.MODERATE.value,
         "bmr": Decimal("1700"),
         "tdee": Decimal("2400"),
+        "goal_type": BodyGoalType.MAINTAIN.value,
+        "calorie_offset": 0,
+        "target_calories": Decimal("2400"),
     }
     defaults.update(kwargs)
     return SimpleNamespace(**defaults)
@@ -682,3 +687,64 @@ async def test_delete_log_given_repo_returns_false_will_raise_not_found(mock_db:
         await svc.delete_log(1, user)
 
     mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_log_given_profile_plan_changed_will_preserve_historical_plan_snapshot(
+    mock_db: AsyncMock,
+) -> None:
+    historical_goal = next(goal for goal in BodyGoalType if goal != BodyGoalType.MAINTAIN)
+
+    log = _fake_metric_log(
+        user_id=1,
+        goal_type=historical_goal.value,
+        calorie_offset=-500,
+        target_calories=Decimal("1900"),
+    )
+
+    repo = AsyncMock(spec=BodyMetricLogRepository)
+    repo.get_by_user_and_id_for_update = AsyncMock(return_value=log)
+
+    async def update_log(
+        _log_id: int,
+        update_data: dict,
+    ) -> SimpleNamespace:
+        return _fake_metric_log(
+            user_id=1,
+            **update_data,
+        )
+
+    repo.update = AsyncMock(side_effect=update_log)
+
+    current_profile = BodyMetricProfileContext(
+        gender=Gender.MALE,
+        birthday=date(1990, 5, 20),
+        goal_type=BodyGoalType.MAINTAIN,
+        calorie_offset=0,
+    )
+
+    result = await BodyMetricService(mock_db, repo).update_log(
+        1,
+        1,
+        _body_metric_update_weight_only(Decimal("71")),
+        current_profile,
+    )
+
+    update_data = repo.update.await_args.args[1]
+
+    assert update_data["goal_type"] == historical_goal.value
+    assert update_data["calorie_offset"] == -500
+
+    expected_target = decimal_round(
+        max(
+            update_data["tdee"] + Decimal("-500"),
+            update_data["bmr"],
+        ),
+        0,
+    )
+    assert update_data["target_calories"] == expected_target
+
+    assert result.goal_type == historical_goal
+    assert result.calorie_offset == -500
+    assert result.target_calories == expected_target

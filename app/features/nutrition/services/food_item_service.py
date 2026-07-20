@@ -135,11 +135,11 @@ class FoodItemService:
             raise AccessDeniedError(message="您無權刪除此食物")
 
         if food.is_public and await self.food_item_repo.has_forks(food_id):
-            deleted = await self.food_item_repo.soft_delete(food_id)
-        else:
-            deleted = await self.food_item_repo.delete(food_id)
-        if not deleted:
+            food.soft_delete()
+
+        elif not await self.food_item_repo.delete(food_id):
             raise NotFoundError(message="找不到該食物項目")
+
         await self.session.commit()
         return True
 

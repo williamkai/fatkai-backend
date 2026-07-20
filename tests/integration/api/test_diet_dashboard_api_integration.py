@@ -81,6 +81,6 @@ async def test_get_diet_dashboard_given_required_modules_and_no_records_will_ret
                 "fat_ratio": 0.0,
                 "carbs_ratio": 0.0,
             },
-            "tdee_comparison": None,
+            "nutrition_target_comparison": None,
         },
     }

@@ -1,7 +1,6 @@
 # tests/services/test_exercise_service.py
 """ExerciseService 單元測試（Repository 以 mock、ORM 以 SimpleNamespace 模擬）。"""
 
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -16,6 +15,7 @@ from app.features.fitness.schemas.exercise_schema import (
     ExerciseUpdate,
 )
 from app.features.fitness.services import ExerciseService
+from app.models import Exercise
 from app.shared.constants import RoleName, SearchScope
 from app.shared.security import TokenUser
 from app.shared.types import PaginationResult
@@ -31,9 +31,9 @@ def _exercise_row(
     is_public: bool = True,
     creator_id: int | None = 1,
     parent_id: int | None = None,
-) -> SimpleNamespace:
+) -> Exercise:
     """建立可供 ExerciseRead.model_validate 使用的假動作物件。"""
-    return SimpleNamespace(
+    return Exercise(
         id=id,
         name=name,
         part=part,
@@ -353,22 +353,22 @@ async def test_delete_exercise_given_not_creator_nor_admin_will_raise_access_den
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_delete_exercise_given_has_dependencies_will_soft_delete(mock_db: AsyncMock) -> None:
-    """delete_exercise：有訓練紀錄關聯時使用明確的軟刪除操作。"""
+    """delete_exercise：有訓練紀錄關聯時標記 ORM Model 為軟刪除。"""
     mock_db.commit = AsyncMock()
     ex = _exercise_row(id=11, creator_id=1)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id_for_update = AsyncMock(return_value=ex)
-    exercise_repo.has_dependencies = AsyncMock(return_value=True)
-    exercise_repo.soft_delete = AsyncMock(return_value=True)
+    exercise_repo.get_by_id_for_update.return_value = ex
+    exercise_repo.has_dependencies.return_value = True
     exercise_repo.delete = AsyncMock()
     svc = _svc(mock_db, exercise_repo)
 
     ok = await svc.delete_exercise(11, _token(1))
 
     assert ok is True
+    assert ex.deleted_at is not None
+
     exercise_repo.has_dependencies.assert_awaited_once_with(11)
-    exercise_repo.soft_delete.assert_awaited_once_with(11)
-    exercise_repo.delete.assert_not_called()
+    exercise_repo.delete.assert_not_awaited()
     mock_db.commit.assert_awaited_once()
 
 
@@ -394,37 +394,42 @@ async def test_delete_exercise_given_no_dependencies_will_hard_delete(mock_db: A
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_exercise_given_admin_can_delete_others(mock_db: AsyncMock) -> None:
-    """delete_exercise：admin 可刪除他人建立之動作。"""
-    mock_db.commit = AsyncMock()
+async def test_delete_exercise_given_admin_and_not_owner_will_raise_access_denied(
+    mock_db: AsyncMock,
+) -> None:
+    """delete_exercise：admin 不是建立者時仍不可刪除動作。"""
     ex = _exercise_row(id=13, creator_id=2)
+
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id_for_update = AsyncMock(return_value=ex)
-    exercise_repo.has_dependencies = AsyncMock(return_value=False)
-    exercise_repo.delete = AsyncMock(return_value=True)
+    exercise_repo.get_by_id_for_update.return_value = ex
+
     svc = _svc(mock_db, exercise_repo)
 
-    ok = await svc.delete_exercise(13, _token(99, admin=True))
+    with pytest.raises(AccessDeniedError, match="您無權刪除此動作"):
+        await svc.delete_exercise(13, _token(99, admin=True))
 
-    assert ok is True
-    exercise_repo.delete.assert_awaited_once_with(13)
+    exercise_repo.has_dependencies.assert_not_awaited()
+    exercise_repo.delete.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_exercise_given_soft_delete_returns_false_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """delete_exercise：競態導致軟刪除零筆時不得 commit。"""
+async def test_delete_exercise_given_has_dependencies_will_mark_deleted_at_and_commit(
+    mock_db: AsyncMock,
+) -> None:
     ex = _exercise_row(id=14, creator_id=1)
+
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id_for_update = AsyncMock(return_value=ex)
-    exercise_repo.has_dependencies = AsyncMock(return_value=True)
-    exercise_repo.soft_delete = AsyncMock(return_value=False)
+    exercise_repo.get_by_id_for_update.return_value = ex
+    exercise_repo.has_dependencies.return_value = True
+
     svc = _svc(mock_db, exercise_repo)
 
-    with pytest.raises(NotFoundError, match="找不到該動作"):
-        await svc.delete_exercise(14, _token(1))
+    await svc.delete_exercise(14, _token(1))
 
-    mock_db.commit.assert_not_awaited()
+    assert ex.deleted_at is not None
+    mock_db.commit.assert_awaited_once()
 
 
 @pytest.mark.unit

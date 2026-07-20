@@ -14,7 +14,7 @@ from app.use_cases.dashboard.schemas import (
     MacroDetail,
     MacroRatio,
     MealGroupSummary,
-    TdeeComparison,
+    NutritionTargetComparison,
 )
 
 
@@ -30,26 +30,40 @@ class GetDailyDashboardUseCase:
         self.user_repo = user_repo
 
     async def execute(self, user_id: int, target_date: date) -> DailyDietDashboard:
-        raw_logs = await self.diet_log_repo.get_logs_by_date(user_id=user_id, target_date=target_date)
-        latest_metric = await self.body_metric_repo.get_latest_log(user_id=user_id, before_date=target_date)
+        raw_logs = await self.diet_log_repo.get_logs_by_date(
+            user_id=user_id,
+            target_date=target_date,
+        )
+        latest_metric = await self.body_metric_repo.get_latest_log(
+            user_id=user_id,
+            before_date=target_date,
+        )
         logs = [DietLogRead.model_validate(log) for log in raw_logs]
 
         meal_groups = _build_meal_groups(logs)
         macro_ratio = _build_macro_ratio(logs)
 
-        tdee_comparison = None
+        nutrition_target_comparison = None
         calorie_target = (
-            calorie_target_from_snapshot(latest_metric.target_calories, latest_metric.tdee) if latest_metric else None
+            calorie_target_from_snapshot(
+                latest_metric.target_calories,
+                latest_metric.tdee,
+            )
+            if latest_metric
+            else None
         )
-        if latest_metric and calorie_target:
+
+        if calorie_target is not None:
             user = await self.user_repo.get_with_profile_by_id(user_id=user_id)
             profile = user.profile
+
             protein_ratio = profile.protein_ratio if profile else 20
             fat_ratio = profile.fat_ratio if profile else 30
             carbs_ratio = profile.carbs_ratio if profile else 50
-            tdee_comparison = _build_tdee_comparison(
+
+            nutrition_target_comparison = _build_nutrition_target_comparison(
                 logs=logs,
-                tdee=calorie_target,
+                calorie_target=calorie_target,
                 protein_ratio=protein_ratio,
                 fat_ratio=fat_ratio,
                 carbs_ratio=carbs_ratio,
@@ -59,7 +73,7 @@ class GetDailyDashboardUseCase:
             target_date=target_date,
             meal_groups=meal_groups,
             macro_ratio=macro_ratio,
-            tdee_comparison=tdee_comparison,
+            nutrition_target_comparison=nutrition_target_comparison,
         )
 
 
@@ -103,24 +117,28 @@ def _build_macro_detail(consumed: Decimal, target: Decimal) -> MacroDetail:
     )
 
 
-def _build_tdee_comparison(
-    logs: list[DietLogRead], tdee: Decimal, protein_ratio: int, fat_ratio: int, carbs_ratio: int
-) -> TdeeComparison:
-    """計算 TDEE 對比數據"""
-    tdee_val = to_decimal(tdee)
+def _build_nutrition_target_comparison(
+    logs: list[DietLogRead],
+    calorie_target: Decimal,
+    protein_ratio: int,
+    fat_ratio: int,
+    carbs_ratio: int,
+) -> NutritionTargetComparison:
+    """計算當日攝取與飲食計畫目標的差額。"""
+    calorie_target_value = to_decimal(calorie_target)
+
     total_calories = sum((to_decimal(log.logged_calories) for log in logs), Decimal("0"))
     total_protein = sum((to_decimal(log.logged_protein) for log in logs), Decimal("0"))
     total_fat = sum((to_decimal(log.logged_fat) for log in logs), Decimal("0"))
     total_carbs = sum((to_decimal(log.logged_carbs) for log in logs), Decimal("0"))
 
     hundred = Decimal(100)
-    protein_target = decimal_round(tdee_val * Decimal(protein_ratio) / hundred / 4, 2)
-    fat_target = decimal_round(tdee_val * Decimal(fat_ratio) / hundred / 9, 2)
-    carbs_target = decimal_round(tdee_val * Decimal(carbs_ratio) / hundred / 4, 2)
+    protein_target = decimal_round(calorie_target_value * Decimal(protein_ratio) / hundred / 4, 2)
+    fat_target = decimal_round(calorie_target_value * Decimal(fat_ratio) / hundred / 9, 2)
+    carbs_target = decimal_round(calorie_target_value * Decimal(carbs_ratio) / hundred / 4, 2)
 
-    return TdeeComparison(
-        has_tdee=True,
-        calories=_build_macro_detail(total_calories, tdee_val),
+    return NutritionTargetComparison(
+        calories=_build_macro_detail(total_calories, calorie_target_value),
         protein=_build_macro_detail(total_protein, protein_target),
         fat=_build_macro_detail(total_fat, fat_target),
         carbs=_build_macro_detail(total_carbs, carbs_target),
