@@ -10,10 +10,10 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
 
-from app.api.dependencies import ResendEmailSender
 from app.api.dependencies.providers.use_cases import get_social_login_use_case
 from app.core.config import settings
 from app.core.exceptions import GoogleOAuthUnavailableError
+from app.features.auth.services import ResendEmailSender
 
 _BASE = settings.API_V1_STR
 _PASSWORD = "Password123"

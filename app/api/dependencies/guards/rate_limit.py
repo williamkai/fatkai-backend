@@ -7,19 +7,6 @@ from app.api.dependencies.providers.core import RedisDep
 from app.core.config import settings
 from app.core.setup.rate_limit import check_rate_limit
 
-__all__ = [
-    "LoginRateLimitDep",
-    "RegisterRateLimitDep",
-    "ResendVerificationRateLimitDep",
-    "VerifyEmailRateLimitDep",
-    "GoogleOAuthLoginRateLimitDep",
-    "GoogleOAuthCallbackRateLimitDep",
-    "DietLogBatchRateLimitDep",
-    "WorkoutWriteRateLimitDep",
-    "PublicNoteReadRateLimitDep",
-]
-
-
 _RATE_LIMIT = settings.RATE_LIMIT
 
 

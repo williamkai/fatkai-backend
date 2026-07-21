@@ -52,38 +52,6 @@ from .repos import (
     WorkoutSetRepoDep,
 )
 
-__all__ = [
-    # 基礎設施
-    "TokenServiceDep",
-    "EmailSenderDep",
-    "TurnstileServiceDep",
-    "ResendEmailSender",
-    # 系統與會員
-    "AuthServiceDep",
-    "UserServiceDep",
-    "AdminServiceDep",
-    "EmailVerificationServiceDep",
-    "GoogleOAuthServiceDep",
-    "UserProvisioningServiceDep",
-    # 飲食紀錄
-    "FoodItemServiceDep",
-    "DietLogServiceDep",
-    # 健身訓練
-    "ExerciseServiceDep",
-    "WorkoutServiceDep",
-    # 體態紀錄
-    "BodyMetricServiceDep",
-    # 檔案與筆記
-    "FileServiceDep",
-    "NoteServiceDep",
-    # 記帳
-    "FinanceAccountServiceDep",
-    "FinanceCategoryServiceDep",
-    "FinanceTransactionServiceDep",
-    "FinanceBudgetServiceDep",
-    "FinanceGoalServiceDep",
-]
-
 # ==========================================
 #  基礎設施 (Infrastructure & Core)
 # ==========================================

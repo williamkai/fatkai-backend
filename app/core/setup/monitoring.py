@@ -17,6 +17,30 @@ _DB_REDACTED_MESSAGE = "Database operation failed (details hidden)"
 _DB_DETAIL_MARKERS = ("[sql:", "[parameters:", "sqlalchemy.exc.", "db flush error", "bootstrap failed")
 
 
+def init_monitoring() -> None:
+    """
+    初始化系統監控與全域日誌設定（門面模式 / 總調度台）
+    """
+    is_dev = settings.MODE == "development"
+
+    # 1. 初始化日誌核心
+    _init_loguru(is_dev)
+
+    # 2. 強制攔截第三方套件日誌
+    _intercept_standard_logging()
+    _silence_noisy_loggers()
+
+    # 2.1 本地 SQL 除錯（DEBUG_SQL=true 且 development）
+    if is_dev and settings.DEBUG_SQL:
+        _init_sqlalchemy_engine_logging()
+        register_sql_debug_listeners(engine)
+        logger.info("🔍 DEBUG_SQL enabled: SQLAlchemy engine logging")
+
+    # 3. 生產環境下啟用 Sentry
+    if settings.SENTRY.dsn and settings.MODE == "production":
+        _init_sentry(settings.MODE)
+
+
 class InterceptHandler(logging.Handler):
     """
     將標準庫 logging 的日誌強制轉發至 Loguru 的自訂處理器
@@ -58,7 +82,7 @@ def _init_loguru(is_dev: bool) -> None:
 
 
 def _init_sqlalchemy_engine_logging() -> None:
-    """方案 A：將 sqlalchemy.engine INFO 導入 Loguru，輸出每條 SQL 內容。"""
+    """將 sqlalchemy.engine INFO 導入 Loguru，輸出每條 SQL 內容。"""
     logging.getLogger("sqlalchemy.engine").setLevel(logging.INFO)
 
 
@@ -178,27 +202,3 @@ def _init_sentry(environment: str) -> None:
         profile_session_sample_rate=sample_rate,
         profile_lifecycle="trace",
     )
-
-
-def init_monitoring() -> None:
-    """
-    初始化系統監控與全域日誌設定（門面模式 / 總調度台）
-    """
-    is_dev = settings.MODE == "development"
-
-    # 1. 初始化日誌核心
-    _init_loguru(is_dev)
-
-    # 2. 強制攔截第三方套件日誌
-    _intercept_standard_logging()
-    _silence_noisy_loggers()
-
-    # 2.1 本地 SQL 除錯（DEBUG_SQL=true 且 development）
-    if is_dev and settings.DEBUG_SQL:
-        _init_sqlalchemy_engine_logging()
-        register_sql_debug_listeners(engine)
-        logger.info("🔍 DEBUG_SQL enabled: SQLAlchemy engine logging (方案 A)")
-
-    # 3. 生產環境下啟用 Sentry
-    if settings.SENTRY.dsn and settings.MODE == "production":
-        _init_sentry(settings.MODE)

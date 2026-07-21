@@ -32,30 +32,6 @@ from app.features.user.repositories import (
 )
 from app.shared.base_repository import BaseRepository
 
-__all__ = [
-    "UserRepoDep",
-    "RoleRepoDep",
-    "UserProfileRepoDep",
-    "SystemModuleRepoDep",
-    "UserModuleAccessRepoDep",
-    "DietLogRepoDep",
-    "FoodItemRepoDep",
-    "ExerciseRepoDep",
-    "WorkoutSessionRepoDep",
-    "WorkoutSetRepoDep",
-    "FileResourceRepoDep",
-    "NoteRepoDep",
-    "NoteFileAttachmentRepoDep",
-    "BodyMetricRepoDep",
-    "UserSocialAccountRepoDep",
-    "FinanceAccountRepoDep",
-    "FinanceCategoryRepoDep",
-    "FinanceCreditCardSettingsRepoDep",
-    "FinanceTransactionRepoDep",
-    "FinanceBudgetRepoDep",
-    "FinanceGoalRepoDep",
-]
-
 
 class _RepoConstructor[T](Protocol):
     def __call__(self, db: AsyncSession) -> T: ...
@@ -85,10 +61,6 @@ NoteRepoDep = Annotated[NoteRepository, Depends(get_repo(NoteRepository))]
 NoteFileAttachmentRepoDep = Annotated[NoteFileAttachmentRepository, Depends(get_repo(NoteFileAttachmentRepository))]
 BodyMetricRepoDep = Annotated[BodyMetricLogRepository, Depends(get_repo(BodyMetricLogRepository))]
 UserSocialAccountRepoDep = Annotated[UserSocialAccountRepository, Depends(get_repo(UserSocialAccountRepository))]
-
-# ==========================================
-#  記帳 (Finance)
-# ==========================================
 FinanceAccountRepoDep = Annotated[FinanceAccountRepository, Depends(get_repo(FinanceAccountRepository))]
 FinanceCategoryRepoDep = Annotated[FinanceCategoryRepository, Depends(get_repo(FinanceCategoryRepository))]
 FinanceCreditCardSettingsRepoDep = Annotated[
