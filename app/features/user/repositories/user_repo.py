@@ -1,8 +1,9 @@
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, desc, func, or_, select, update
+from sqlalchemy import delete, desc, exists, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload, selectinload
@@ -15,9 +16,33 @@ from app.shared.constants import RoleName
 from app.shared.types import PaginationResult
 
 
+@dataclass(frozen=True, slots=True)
+class RegistrationConflictState:
+    email_exists: bool
+    username_exists: bool
+
+
 class UserRepository(BaseRepository[User]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=User, db=db)
+
+    async def get_registration_conflicts(
+        self,
+        *,
+        email: str,
+        username: str,
+    ) -> RegistrationConflictState:
+        stmt = select(
+            exists().where(self.model.email == email).label("email_exists"),
+            exists().where(self.model.username == username).label("username_exists"),
+        )
+
+        row = (await self.db.execute(stmt)).one()
+
+        return RegistrationConflictState(
+            email_exists=row.email_exists,
+            username_exists=row.username_exists,
+        )
 
     async def get_by_id(self, record_id: int) -> User | None:
         """覆寫：僅需 scalar 欄位時不預載任何 relationship。"""

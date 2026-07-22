@@ -40,7 +40,7 @@ class VerifyEmailUseCase:
 
         existing = await self.user_repo.get_by_email(data["email"])
         if existing:
-            await self.pending_store.delete(token, data["email"], data.get("username"))
+            await self.pending_store.delete(token, data["email"], data["username"])
             return {"message": "驗證成功，請至登入頁面登入"}
 
         if (username := data["username"]) and await self.user_repo.get_by_username(username):
@@ -56,7 +56,7 @@ class VerifyEmailUseCase:
             raise
 
         await self.session.commit()
-        await self.pending_store.delete(token, data["email"], data.get("username"))
+        await self.pending_store.delete(token, data["email"], data["username"])
         return {"message": "驗證成功，請至登入頁面登入"}
 
     async def _resolve_verify_unique_conflict(self, token: str, data: PendingRegistrationData) -> dict[str, str]:
@@ -64,7 +64,7 @@ class VerifyEmailUseCase:
         await self.session.rollback()
         existing = await self.user_repo.get_by_email(data["email"])
         if existing:
-            await self.pending_store.delete(token, data["email"], data.get("username"))
+            await self.pending_store.delete(token, data["email"], data["username"])
             return {"message": "驗證成功，請至登入頁面登入"}
         if (username := data["username"]) and await self.user_repo.get_by_username(username):
             raise ConflictError(message="此使用者名稱已被使用，請重新以其他名稱註冊")

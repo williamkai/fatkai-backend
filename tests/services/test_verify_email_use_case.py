@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from redis.asyncio import Redis
+from redis.exceptions import WatchError
 
 from app.core.exceptions import AuthenticationError, ConflictError, DatabaseError, RoleMissingError
 from app.features.auth.services.pending_registration_store import PendingRegistrationStore
@@ -42,6 +43,8 @@ class _RedisPipeline:
     def __init__(self, store: _InMemoryRedis) -> None:
         self._store = store
         self._ops: list[tuple[Any, ...]] = []
+        self._watched_values: dict[str, str | None] = {}
+        self._in_transaction = False
 
     async def __aenter__(self) -> _RedisPipeline:
         return self
@@ -52,28 +55,77 @@ class _RedisPipeline:
         exc: BaseException | None,
         tb: Any,
     ) -> None:
-        return None
+        self._reset()
 
-    async def set(self, key: str, value: str, ex: int | None = None) -> None:
-        self._ops.append(("set", key, value))
+    async def watch(self, *keys: str) -> None:
+        if self._in_transaction:
+            raise RuntimeError("Cannot issue WATCH after MULTI")
 
-    async def delete(self, *keys: str) -> None:
-        for k in keys:
-            self._ops.append(("del", k))
+        for key in keys:
+            self._watched_values.setdefault(key, self._store._data.get(key))
+
+    async def unwatch(self) -> None:
+        self._watched_values.clear()
+
+    def multi(self) -> None:
+        self._in_transaction = True
+
+    async def get(self, key: str) -> str | None:
+        return self._store._data.get(key)
+
+    async def mget(self, *keys: str) -> list[str | None]:
+        return [self._store._data.get(key) for key in keys]
+
+    def set(
+        self,
+        key: str,
+        value: str,
+        ex: int | None = None,
+    ) -> _RedisPipeline:
+        self._ops.append(("set", key, value, ex))
+        return self
+
+    def delete(self, *keys: str) -> _RedisPipeline:
+        for key in keys:
+            self._ops.append(("delete", key))
+        return self
 
     async def execute(self) -> list[Any]:
-        results: list[Any] = []
-        for op in self._ops:
-            if op[0] == "set":
-                _, key, value = op
-                self._store._data[key] = value
-                results.append(True)
-            else:
-                _, key = op
-                n = 1 if self._store._data.pop(key, None) is not None else 0
-                results.append(n)
+        try:
+            self._raise_if_watched_keys_changed()
+
+            results: list[Any] = []
+
+            for op in self._ops:
+                operation = op[0]
+
+                if operation == "set":
+                    _, key, value, _ex = op
+                    self._store._data[key] = value
+                    results.append(True)
+                    continue
+
+                if operation == "delete":
+                    _, key = op
+                    deleted = self._store._data.pop(key, None) is not None
+                    results.append(int(deleted))
+                    continue
+
+                raise AssertionError(f"Unsupported Redis pipeline operation: {operation}")
+
+            return results
+        finally:
+            self._reset()
+
+    def _raise_if_watched_keys_changed(self) -> None:
+        for key, watched_value in self._watched_values.items():
+            if self._store._data.get(key) != watched_value:
+                raise WatchError("Watched variable changed")
+
+    def _reset(self) -> None:
         self._ops.clear()
-        return results
+        self._watched_values.clear()
+        self._in_transaction = False
 
 
 def _use_case(
