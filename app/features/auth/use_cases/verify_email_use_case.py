@@ -29,7 +29,7 @@ class VerifyEmailUseCase:
     async def execute(self, token: str) -> dict[str, str]:
         """
         1. 用 token 從 Redis 取出暫存資料
-        2. 冪等／race 檢查後交由 provisioning 建帳
+        2. 冪等 / race 檢查後交由 provisioning 建帳
         3. commit 並清除 Redis
         """
         raw = await self.pending_store.get_raw_by_token(token)
