@@ -124,6 +124,7 @@ class AuthService:
         """
         payload = self.token_service.decode_refresh_token(refresh_token)
         user_uuid: str = payload["sub"]
+        user_id: int = payload["uid"]
         refresh_jti: str = payload["jti"]
         exp: int = payload["exp"]
 
@@ -144,12 +145,15 @@ class AuthService:
             raise AuthenticationError(message="已登出，請重新登入")
 
         try:
-            user = await self.user_repo.get_by_uuid(record_uuid=user_uuid)
+            user = await self.user_repo.get_full_by_id(user_id=user_id)
         except NotFoundError:
             raise AuthenticationError(message="用戶不存在") from None
 
         if not user.is_active:
             raise AuthenticationError(message="帳號已被停用")
+
+        if str(user.user_uuid) != user_uuid:
+            raise AuthenticationError(message="憑證使用者資訊不一致")
 
         return self.build_token_for_user(user)
 
