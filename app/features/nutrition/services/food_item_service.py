@@ -11,8 +11,8 @@ from app.features.nutrition.schemas.food_item_schema import (
     FoodSearchParams,
     FoodUpdate,
 )
+from app.features.nutrition.utils import normalize_food_nutrients
 from app.shared.base_schema import PageData
-from app.shared.numeric import normalize_food_nutrients
 from app.shared.security import TokenUser
 
 _DUPLICATE_FOOD_MESSAGE = "相同名稱與品牌的食物已存在，請勿重複建立。"
