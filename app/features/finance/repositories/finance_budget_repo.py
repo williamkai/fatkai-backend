@@ -41,7 +41,7 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
         stmt = select(FinanceBudget).where(FinanceBudget.user_id == user_id).options(*self._read_opts())
         if is_active is not None:
             stmt = stmt.where(FinanceBudget.is_active == is_active)
-        stmt = stmt.order_by(FinanceBudget.created_at.desc())
+        stmt = stmt.order_by(FinanceBudget.created_at.desc(), FinanceBudget.id.desc())
         return await self._paginate(stmt, page=page, per_page=per_page)  # type: ignore[return-value]
 
     async def get_by_user_and_id(self, user_id: int, budget_id: int) -> FinanceBudget | None:

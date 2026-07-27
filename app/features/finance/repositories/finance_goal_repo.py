@@ -48,7 +48,7 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
         )
         if status is not None:
             stmt = stmt.where(FinanceGoal.status == status)
-        stmt = stmt.order_by(FinanceGoal.created_at.desc())
+        stmt = stmt.order_by(FinanceGoal.created_at.desc(), FinanceGoal.id.desc())
         return await self._paginate(stmt, page=page, per_page=per_page)  # type: ignore[return-value]
 
     async def get_by_user_and_id(self, user_id: int, goal_id: int) -> FinanceGoal | None:
