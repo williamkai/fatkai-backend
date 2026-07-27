@@ -364,6 +364,32 @@ async def test_transaction_list_given_inbound_transfer_will_include_in_destinati
     assert transaction_id not in other_ids
 
 
+async def test_update_transfer_given_category_id_will_reject(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """M-SP2-B03-06：Transfer交易create時被清空category，PATCH也不可繞過此不變量。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    source_id = resource_id(await create_account(api, name="活儲 A", initial_balance="10000.00"))
+    destination_id = resource_id(await create_account(api, name="活儲 B"))
+    category_id = await expense_category_id(api)
+    transfer = await create_transaction(
+        api,
+        account_id=source_id,
+        transfer_account_id=destination_id,
+        transaction_type="transfer",
+        amount="500.00",
+    )
+    transaction_id = resource_id(transfer)
+    assert transfer["category_id"] is None
+
+    patch_response = await api.patch(f"/transactions/{transaction_id}", json={"category_id": category_id})
+    persisted = response_object(await api.get(f"/transactions/{transaction_id}"))
+
+    assert patch_response.status_code == 400
+    assert persisted["category_id"] is None
+
+
 async def test_transaction_given_goal_id_will_reject_schema(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

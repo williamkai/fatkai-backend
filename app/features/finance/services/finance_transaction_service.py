@@ -97,6 +97,8 @@ class FinanceTransactionService:
         update_data = obj_in.model_dump(exclude_unset=True)
 
         if "category_id" in update_data and update_data["category_id"] is not None:
+            if tx.transaction_type == FinanceTransactionType.TRANSFER.value:
+                raise BusinessError(message="transfer 交易不可指定 category_id")
             category = await self.category_repo.get_by_user_and_id(user_id, update_data["category_id"])
             if not category:
                 raise NotFoundError(message="找不到分類")
