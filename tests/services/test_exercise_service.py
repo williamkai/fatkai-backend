@@ -394,11 +394,56 @@ async def test_delete_exercise_given_no_dependencies_will_hard_delete(mock_db: A
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_exercise_given_admin_and_not_owner_will_raise_access_denied(
+async def test_delete_exercise_given_admin_and_other_public_root_with_no_deps_will_hard_delete(
     mock_db: AsyncMock,
 ) -> None:
-    """delete_exercise：admin 不是建立者時仍不可刪除動作。"""
-    ex = _exercise_row(id=13, creator_id=2)
+    """delete_exercise：admin 可實體刪除他人的 Public root（無關聯時）。"""
+    mock_db.commit = AsyncMock()
+    ex = _exercise_row(id=13, creator_id=2, is_public=True, parent_id=None)
+
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_id_for_update.return_value = ex
+    exercise_repo.has_dependencies.return_value = False
+    exercise_repo.delete.return_value = True
+
+    svc = _svc(mock_db, exercise_repo)
+
+    ok = await svc.delete_exercise(13, _token(99, admin=True))
+
+    assert ok is True
+    exercise_repo.delete.assert_awaited_once_with(13)
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_exercise_given_admin_and_other_public_root_with_deps_will_soft_delete(
+    mock_db: AsyncMock,
+) -> None:
+    """delete_exercise：admin 可軟刪除他人的 Public root（有關聯時）。"""
+    mock_db.commit = AsyncMock()
+    ex = _exercise_row(id=14, creator_id=2, is_public=True, parent_id=None)
+
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_id_for_update.return_value = ex
+    exercise_repo.has_dependencies.return_value = True
+
+    svc = _svc(mock_db, exercise_repo)
+
+    ok = await svc.delete_exercise(14, _token(99, admin=True))
+
+    assert ok is True
+    assert ex.deleted_at is not None
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_exercise_given_user_and_other_public_root_will_raise_access_denied(
+    mock_db: AsyncMock,
+) -> None:
+    """delete_exercise：一般 User 不可刪除他人的 Public root。"""
+    ex = _exercise_row(id=15, creator_id=2, is_public=True, parent_id=None)
 
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_by_id_for_update.return_value = ex
@@ -406,11 +451,24 @@ async def test_delete_exercise_given_admin_and_not_owner_will_raise_access_denie
     svc = _svc(mock_db, exercise_repo)
 
     with pytest.raises(AccessDeniedError, match="您無權刪除此動作"):
-        await svc.delete_exercise(13, _token(99, admin=True))
+        await svc.delete_exercise(15, _token(3))
 
-    exercise_repo.has_dependencies.assert_not_awaited()
-    exercise_repo.delete.assert_not_awaited()
-    mock_db.commit.assert_not_awaited()
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_exercise_given_admin_and_other_private_exercise_will_raise_access_denied(
+    mock_db: AsyncMock,
+) -> None:
+    """delete_exercise：admin 不可刪除他人的 Private Exercise (非 Public root)。"""
+    ex = _exercise_row(id=16, creator_id=2, is_public=False, parent_id=None)
+
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_id_for_update.return_value = ex
+
+    svc = _svc(mock_db, exercise_repo)
+
+    with pytest.raises(AccessDeniedError, match="您無權刪除此動作"):
+        await svc.delete_exercise(16, _token(99, admin=True))
 
 
 @pytest.mark.unit

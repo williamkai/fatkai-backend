@@ -125,12 +125,13 @@ class ExerciseService:
         有訓練紀錄關聯 → 軟刪除（保護歷史）
         從未使用過 → 實體刪除（釋放空間）
         """
-        exercise = await self.exercise_repo.get_by_id_for_update(record_id=exercise_id)
-        if not exercise:
+        if not (exercise := await self.exercise_repo.get_by_id_for_update(record_id=exercise_id)):
             raise NotFoundError(message="找不到該動作項目")
 
         if exercise.creator_id != current_user.user_id:
-            raise AccessDeniedError(message="您無權刪除此動作")
+            is_public_root = exercise.is_public and exercise.parent_id is None
+            if not (is_public_root and current_user.is_admin):
+                raise AccessDeniedError(message="您無權刪除此動作")
 
         if await self.exercise_repo.has_dependencies(exercise_id):
             exercise.soft_delete()
