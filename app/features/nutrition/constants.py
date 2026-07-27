@@ -1,5 +1,7 @@
 from decimal import Decimal
 
+FOOD_DESCRIPTION_MAX_LENGTH = 1000
+
 SERVING_MAX_DIGITS = 8
 SERVING_MAX = Decimal("999999.99")
 
