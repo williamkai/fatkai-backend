@@ -97,6 +97,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         if sort_by != "updated_at":
             stmt = stmt.order_by(desc(self.model.updated_at))
 
+        stmt = stmt.order_by(sort_func(self.model.id))
         stmt = stmt.options(*self._read_opts())
         return await self._paginate(stmt, page=page, per_page=per_page)
 
