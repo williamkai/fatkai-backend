@@ -28,6 +28,27 @@ def test_transaction_create_given_expense_with_transfer_account_id_will_strip_fi
 
 
 @pytest.mark.unit
+def test_transaction_create_given_note_over_1000_chars_will_raise() -> None:
+    """M-SP2-B03-04：note比照merchant／description補上長度上限，避免list response無上限放大。"""
+    with pytest.raises(ValidationError, match="note"):
+        TransactionCreate.model_validate(_base_payload(note="A" * 1001))
+
+
+@pytest.mark.unit
+def test_transaction_create_given_note_at_1000_chars_will_pass() -> None:
+    parsed = TransactionCreate.model_validate(_base_payload(note="A" * 1000))
+    assert parsed.note is not None
+    assert len(parsed.note) == 1000
+
+
+@pytest.mark.unit
+def test_transaction_update_given_note_over_1000_chars_will_raise() -> None:
+    """M-SP2-B03-04：PATCH路徑同樣需要note長度上限。"""
+    with pytest.raises(ValidationError, match="note"):
+        TransactionUpdate.model_validate({"note": "A" * 1001})
+
+
+@pytest.mark.unit
 def test_transaction_create_given_transfer_without_target_will_raise() -> None:
     """transfer：缺 transfer_account_id 回 422。"""
     with pytest.raises(ValidationError):

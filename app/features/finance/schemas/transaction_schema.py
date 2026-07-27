@@ -36,7 +36,7 @@ class TransactionCreate(AutoSchema):
     transaction_at: datetime = Field(..., description="交易時間")
     merchant: str | None = Field(None, max_length=300, description="商家或交易對象", examples=["全家便利商店"])
     description: str | None = Field(None, max_length=1000, description="交易描述")
-    note: str | None = Field(None, description="備註")
+    note: str | None = Field(None, max_length=1000, description="備註")
     transfer_account_id: int | None = Field(
         None, description="轉帳目標帳戶 ID（transaction_type=transfer 時必填，不可與 account_id 相同）"
     )
@@ -81,7 +81,7 @@ class TransactionUpdate(AutoSchema):
     transaction_at: datetime | None = Field(None, description="交易時間")
     merchant: str | None = Field(None, max_length=300, description="商家或交易對象")
     description: str | None = Field(None, max_length=1000, description="交易描述")
-    note: str | None = Field(None, description="備註")
+    note: str | None = Field(None, max_length=1000, description="備註")
     category_id: int | None = Field(None, description="收支分類 ID（不可設為 null 解除綁定；省略則不變更）")
 
     @model_validator(mode="after")
