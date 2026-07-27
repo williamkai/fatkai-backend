@@ -7,6 +7,7 @@ from app.api.dependencies import (
     GoogleOAuthLoginRateLimitDep,
     GoogleOAuthServiceDep,
     LoginRateLimitDep,
+    RefreshCookieDep,
     ResendVerificationRateLimitDep,
     SocialLoginUseCaseDep,
     TurnstileServiceDep,
@@ -103,7 +104,11 @@ async def refresh_token(
     request: Request,
     response: Response,
     service: AuthServiceDep,
+    _refresh_cookie_doc: RefreshCookieDep,
 ) -> ResponseSchema[AuthSessionRead]:
+    """
+    `_refresh_cookie_doc` 僅供 OpenAPI 宣告 Cookie security scheme，實際讀取仍走 `request.cookies` 以保留既有錯誤訊息。
+    """
     refresh_token = request.cookies.get("refresh_token")
     if not refresh_token:
         raise AuthenticationError(message="缺少 refresh_token Cookie")

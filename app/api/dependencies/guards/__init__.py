@@ -1,4 +1,12 @@
-from .auth import AccessTokenCookie, CurrentSuperUser, CurrentUser, TokenDep, get_current_superuser, get_current_user
+from .auth import (
+    AccessTokenCookie,
+    CurrentSuperUser,
+    CurrentUser,
+    RefreshCookieDep,
+    TokenDep,
+    get_current_superuser,
+    get_current_user,
+)
 from .permissions import require_module
 from .rate_limit import (
     DietLogBatchRateLimitDep,
@@ -14,6 +22,7 @@ from .rate_limit import (
 
 __all__ = [
     "AccessTokenCookie",
+    "RefreshCookieDep",
     "TokenDep",
     "get_current_user",
     "get_current_superuser",

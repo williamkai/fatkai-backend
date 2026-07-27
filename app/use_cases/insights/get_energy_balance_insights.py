@@ -584,6 +584,9 @@ def _summarize_measured_span(
     """加總早晨量測半開區間 [first_body, last_body) 的攝取、LOCF 目標與 calorie_offset。
 
     末日飲食發生於最後一次早晨秤重之後，不納入造成 Δweight 的能量加總。
+
+    半開區間內任一曆日缺 target_kcal（LOCF 快照缺 target_calories 與 tdee）時直接回傳 None：
+    缺值不是 0，若把它當 0 加總會讓 formula_tdee_per_day 失真，進而推出虛假的高信心校正結論。
     """
     total_consumed = Decimal("0")
     total_target = Decimal("0")
@@ -593,9 +596,10 @@ def _summarize_measured_span(
     for point in daily:
         if point.target_date < weight.first_body_date or point.target_date >= weight.last_body_date:
             continue
-        if point.target_kcal is not None:
-            total_target += to_decimal(point.target_kcal)
-        if point.target_kcal is not None and point.formula_tdee_kcal is not None:
+        if point.target_kcal is None:
+            return None
+        total_target += to_decimal(point.target_kcal)
+        if point.formula_tdee_kcal is not None:
             offset_values.append(to_decimal(point.target_kcal) - to_decimal(point.formula_tdee_kcal))
         if point.consumed_kcal is not None and point.consumed_source in (
             ConsumedSource.RECORDED,

@@ -306,6 +306,7 @@ async def test_upload_file_given_commit_fails_will_unlink_disk_and_reraise(
     monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
     monkeypatch.setattr("app.features.file.services.file_service.uuid.uuid4", lambda: fixed_uuid)
+    monkeypatch.setattr(FileService, "_file_row_matches_url", AsyncMock(return_value=False))
 
     mock_db.commit = AsyncMock(side_effect=RuntimeError("commit failed"))
     created = SimpleNamespace(
@@ -329,6 +330,80 @@ async def test_upload_file_given_commit_fails_will_unlink_disk_and_reraise(
 
     assert not stored.exists()
     mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_upload_file_given_commit_cancelled_will_unlink_disk_and_reraise(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """M-SP2-B01-07：CancelledError 是 BaseException 而非 Exception，commit 取消時仍必須觸發清理判斷。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
+    monkeypatch.setattr("app.features.file.services.file_service.uuid.uuid4", lambda: fixed_uuid)
+    monkeypatch.setattr(FileService, "_file_row_matches_url", AsyncMock(return_value=False))
+
+    mock_db.commit = AsyncMock(side_effect=asyncio.CancelledError())
+    created = SimpleNamespace(
+        id=42,
+        url=f"{settings.API_V1_STR}/files/public/{fixed_uuid.hex}.jpg",
+        filename="orig.jpg",
+    )
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.create = AsyncMock(return_value=created)
+    svc = FileService(mock_db, file_repo)
+
+    up = AsyncMock(spec=UploadFile)
+    up.content_type = "image/jpeg"
+    up.filename = "orig.jpg"
+    up.read = AsyncMock(return_value=_MIN_JPEG_BYTES)
+
+    stored = tmp_path / f"{fixed_uuid.hex}.jpg"
+
+    with pytest.raises(asyncio.CancelledError):
+        await svc.upload_file(7, up)
+
+    assert not stored.exists()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_upload_file_given_commit_cancelled_but_actually_persisted_will_keep_disk_file(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """
+    commit 結果不確定時不可盲目刪檔：獨立連線確認 row 已落地（如 CancelledError 前伺服器端已完成 commit）則保留有效檔。
+    """
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
+    monkeypatch.setattr("app.features.file.services.file_service.uuid.uuid4", lambda: fixed_uuid)
+    monkeypatch.setattr(FileService, "_file_row_matches_url", AsyncMock(return_value=True))
+
+    mock_db.commit = AsyncMock(side_effect=asyncio.CancelledError())
+    created = SimpleNamespace(
+        id=42,
+        url=f"{settings.API_V1_STR}/files/public/{fixed_uuid.hex}.jpg",
+        filename="orig.jpg",
+    )
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.create = AsyncMock(return_value=created)
+    svc = FileService(mock_db, file_repo)
+
+    up = AsyncMock(spec=UploadFile)
+    up.content_type = "image/jpeg"
+    up.filename = "orig.jpg"
+    up.read = AsyncMock(return_value=_MIN_JPEG_BYTES)
+
+    stored = tmp_path / f"{fixed_uuid.hex}.jpg"
+
+    with pytest.raises(asyncio.CancelledError):
+        await svc.upload_file(7, up)
+
+    assert stored.exists()
 
 
 @pytest.mark.unit

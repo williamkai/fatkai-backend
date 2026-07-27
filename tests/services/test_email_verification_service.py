@@ -11,7 +11,7 @@ import pytest
 from redis.asyncio import Redis
 from redis.exceptions import WatchError
 
-from app.core.exceptions import BusinessError, ConflictError
+from app.core.exceptions import ConflictError
 from app.features.auth.services.email_verification_service import EmailVerificationService
 from app.features.auth.services.pending_registration_store import PendingRegistrationStore
 from app.features.user.repositories import UserRepository
@@ -243,35 +243,67 @@ async def test_register_user_given_ok_will_store_redis_and_send_email(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_resend_given_no_pending_email_will_raise_business_error() -> None:
+async def test_resend_given_no_pending_email_will_return_generic_success_without_sending() -> None:
+    """反枚舉：查無 pending 資料時仍回 200 通用訊息，不寄信也不洩漏帳號狀態。"""
+    email_sender = AsyncMock()
     svc = _svc(
+        user_repo=AsyncMock(spec=UserRepository),
+        redis=_InMemoryRedis(),
+        email_sender=email_sender,
+    )
+
+    result = await svc.resend_verification("missing@example.com")
+
+    assert result == {"message": "若該信箱有待驗證的註冊資料，系統已寄出驗證信"}
+    email_sender.send_verification_email.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_resend_given_email_key_without_token_data_will_cleanup_without_sending() -> None:
+    redis = _InMemoryRedis()
+    redis._data["pending_reg_email:ghost@example.com"] = "gone_token"
+    email_sender = AsyncMock()
+    svc = _svc(
+        user_repo=AsyncMock(spec=UserRepository),
+        redis=redis,
+        email_sender=email_sender,
+    )
+
+    result = await svc.resend_verification("ghost@example.com")
+
+    assert result == {"message": "若該信箱有待驗證的註冊資料，系統已寄出驗證信"}
+    assert "pending_reg_email:ghost@example.com" not in redis._data
+    email_sender.send_verification_email.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_resend_given_pending_and_missing_email_will_return_identical_response_shape() -> None:
+    """反枚舉：有無 pending 註冊資料，回應外觀必須完全相同，只有內部是否寄信不同。"""
+    redis_with_pending = _InMemoryRedis()
+    redis_with_pending._data["pending_reg_email:has-pending@example.com"] = "tok"
+    redis_with_pending._data["pending_reg_username:haspending"] = "tok"
+    redis_with_pending._data["pending_reg:tok"] = json.dumps(
+        {"email": "has-pending@example.com", "username": "haspending", "password_hash": "hx"},
+    )
+    email_sender_with_pending = AsyncMock()
+    svc_with_pending = _svc(
+        user_repo=AsyncMock(spec=UserRepository),
+        redis=redis_with_pending,
+        email_sender=email_sender_with_pending,
+    )
+    svc_without_pending = _svc(
         user_repo=AsyncMock(spec=UserRepository),
         redis=_InMemoryRedis(),
         email_sender=AsyncMock(),
     )
 
-    with pytest.raises(BusinessError) as exc_info:
-        await svc.resend_verification("missing@example.com")
+    result_with_pending = await svc_with_pending.resend_verification("has-pending@example.com")
+    result_without_pending = await svc_without_pending.resend_verification("missing@example.com")
 
-    assert exc_info.value.code == "RESEND_NOT_FOUND"
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_resend_given_email_key_without_token_data_will_cleanup_and_raise() -> None:
-    redis = _InMemoryRedis()
-    redis._data["pending_reg_email:ghost@example.com"] = "gone_token"
-    svc = _svc(
-        user_repo=AsyncMock(spec=UserRepository),
-        redis=redis,
-        email_sender=AsyncMock(),
-    )
-
-    with pytest.raises(BusinessError) as exc_info:
-        await svc.resend_verification("ghost@example.com")
-
-    assert exc_info.value.code == "RESEND_NOT_FOUND"
-    assert "pending_reg_email:ghost@example.com" not in redis._data
+    assert result_with_pending == result_without_pending
+    email_sender_with_pending.send_verification_email.assert_awaited_once()
 
 
 @pytest.mark.unit
@@ -302,7 +334,7 @@ async def test_resend_given_ok_will_rotate_token_and_send_email(monkeypatch: pyt
 
     result = await svc.resend_verification("re@example.com")
 
-    assert result == {"message": "已重新寄出驗證信"}
+    assert result == {"message": "若該信箱有待驗證的註冊資料，系統已寄出驗證信"}
     assert "pending_reg:old_tok" not in redis._data
     assert redis._data.get("pending_reg_email:re@example.com") == "new_tok"
     assert json.loads(redis._data["pending_reg:new_tok"])["username"] == "reuser"

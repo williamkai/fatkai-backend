@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from app.core.exceptions import BusinessError, ConflictError
+from app.core.exceptions import ConflictError
 from app.features.auth.services.pending_registration_store import (
     PendingRegistrationStore,
 )
@@ -79,26 +79,16 @@ class EmailVerificationService:
     async def resend_verification(self, email: str) -> dict[str, str]:
         """
         1. 依 email 取得目前待驗證 token
-        2. 由 Store 原子換發 token
-        3. 重寄驗證信
+        2. 若存在則由 Store 原子換發 token 並重寄驗證信
+        3. 無論該 email 是否有待驗證資料，一律回傳相同外觀，避免枚舉帳號狀態
         """
-        if (old_token := await self.pending_store.get_token_by_email(email)) is None:
-            raise BusinessError(
-                code="RESEND_NOT_FOUND",
-                message="查無待驗證的註冊資料，請重新註冊",
-            )
+        if (old_token := await self.pending_store.get_token_by_email(email)) is not None:
+            new_token = await self.pending_store.rotate_registration_token(old_token=old_token, email=email)
+            if new_token is not None:
+                verify_link = self.pending_store.build_verify_link(new_token)
+                await self.email_sender.send_verification_email(
+                    to_email=email,
+                    verify_link=verify_link,
+                )
 
-        new_token = await self.pending_store.rotate_registration_token(old_token=old_token, email=email)
-        if new_token is None:
-            raise BusinessError(
-                code="RESEND_NOT_FOUND",
-                message="待驗證資料已不存在或已發生變更，請重新操作",
-            )
-
-        verify_link = self.pending_store.build_verify_link(new_token)
-        await self.email_sender.send_verification_email(
-            to_email=email,
-            verify_link=verify_link,
-        )
-
-        return {"message": "已重新寄出驗證信"}
+        return {"message": "若該信箱有待驗證的註冊資料，系統已寄出驗證信"}

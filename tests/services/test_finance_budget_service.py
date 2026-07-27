@@ -1,23 +1,30 @@
 """FinanceBudgetService lock protocol單元測試。"""
 
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessError
+from app.core.exceptions import BusinessError, DatabaseError, NotFoundError
 from app.features.finance.models import FinanceBudget
 from app.features.finance.repositories import (
     FinanceBudgetRepository,
     FinanceCategoryRepository,
     FinanceTransactionRepository,
 )
-from app.features.finance.schemas.budget_schema import BudgetUpdate
+from app.features.finance.schemas.budget_schema import BudgetCreate, BudgetItemCreate, BudgetUpdate
 from app.features.finance.services.finance_budget_service import FinanceBudgetService
-from app.shared.constants import FinanceBudgetPeriodType
+from app.shared.constants import FinanceBudgetPeriodType, FinanceCategoryType
 from app.utils.date_utils import now_utc
+
+
+def _raise_db_category_fk_violation(*_args: object, **_kwargs: object) -> None:
+    """模擬 create_item() 走 ORM flush 時，preflight 通過後分類被並行刪除造成的 FK 違規。"""
+    raise DatabaseError() from IntegrityError("insert or update violates foreign key constraint", {}, Exception())
 
 
 @pytest.mark.unit
@@ -84,4 +91,37 @@ async def test_update_budget_given_yearly_billing_month_above_twelve_will_reject
 
     budget_repo.update.assert_not_awaited()
     budget_repo.delete_items_by_budget.assert_not_awaited()
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_budget_given_category_deleted_during_race_will_raise_not_found() -> None:
+    """M-SP2-B01-04：preflight 讀到分類存在後，並行 Category delete 勝出造成 FK 違規；應回 404 而非未翻譯 500。"""
+    session = AsyncMock(spec=AsyncSession)
+    budget_repo = AsyncMock(spec=FinanceBudgetRepository)
+    budget_repo.create = AsyncMock(return_value=SimpleNamespace(id=7))
+    budget_repo.create_item = AsyncMock(side_effect=_raise_db_category_fk_violation)
+
+    category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_ids_for_user = AsyncMock(return_value={5: category})
+    category_repo.list_direct_child_ids_by_parent_ids = AsyncMock(return_value={})
+
+    service = FinanceBudgetService(
+        session,
+        budget_repo,
+        category_repo,
+        AsyncMock(spec=FinanceTransactionRepository),
+    )
+
+    obj_in = BudgetCreate(
+        name="生活費",
+        total_limit_amount=None,
+        items=[BudgetItemCreate(category_id=5, limit_amount=Decimal("3000"))],
+    )
+
+    with pytest.raises(NotFoundError, match="找不到分類"):
+        await service.create_budget(user_id=3, obj_in=obj_in)
+
     session.commit.assert_not_awaited()

@@ -1,8 +1,8 @@
 # app/api/v1/docs/user_doc.py
 from typing import Any, cast
 
-from app.api.v1.docs.base_doc import AUTH_ERROR_401, VALIDATION_ERROR_422, doc_from_exc
-from app.core.exceptions.types import ConflictError, NotFoundError
+from app.api.v1.docs.base_doc import AUTH_ERROR_401, EXTERNAL_SERVICE_ERROR_500, VALIDATION_ERROR_422, doc_from_exc
+from app.core.exceptions.types import ConflictError, NotFoundError, RateLimitError, TurnstileVerificationError
 
 # ==========================================
 #  Register API (公開)
@@ -34,7 +34,14 @@ REGISTER_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     )
     | doc_from_exc(
         NotFoundError, description="系統設定錯誤", examples={"缺少預設角色": "系統錯誤：找不到預設角色 'user'"}
-    ),
+    )
+    | doc_from_exc(
+        TurnstileVerificationError,
+        description="人機驗證失敗",
+        examples={"缺少權杖": "缺少人機驗證權杖", "驗證失敗": "人機驗證失敗，請重新驗證"},
+    )
+    | EXTERNAL_SERVICE_ERROR_500
+    | doc_from_exc(RateLimitError, description="註冊嘗試次數超過限制"),
 )
 
 # ==========================================

@@ -93,6 +93,25 @@ async def test_close_account_given_top_level_with_target_will_transfer_then_arch
     assert transfer_rows[0]["transaction_type"] == "transfer"
 
 
+async def test_update_account_given_already_closed_will_return_not_found_without_writing_archive_row(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """
+    M-SP2-B01-03：Close 後 PATCH 應鎖定 active-only 查詢直接找不到 row 並回 404，不可寫入 archive row 的 metadata。
+    """
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(await create_account(api, name="待封存後PATCH帳戶", initial_balance="500.00"))
+
+    close_response = await _close_account(api, account_id)
+    assert close_response.status_code == 200
+
+    patch_response = await api.patch(f"/accounts/{account_id}", json={"name": "不應寫入的新名稱"})
+
+    assert patch_response.status_code == 404
+    assert (await api.get(f"/accounts/{account_id}")).status_code == 404
+
+
 async def test_close_transfer_given_source_archived_will_reject_patch_without_partial_balance_change(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

@@ -58,8 +58,8 @@ class FinanceAccountService:
         return await self._to_read(user_id, account)
 
     async def update_account(self, user_id: int, account_id: int, obj_in: AccountUpdate) -> AccountRead:
-        """更新帳戶基本資訊與信用卡設定。"""
-        account = await self._get_authorized_account(user_id, account_id)
+        """更新帳戶基本資訊與信用卡設定；先鎖定未封存 row，避免並行 Close 後仍寫入 archive row。"""
+        account = await self._get_authorized_account_for_update(user_id, account_id)
 
         update_data = obj_in.model_dump(exclude_unset=True, exclude={"credit_card_settings"})
 
@@ -97,8 +97,10 @@ class FinanceAccountService:
 
         await self.session.commit()
         self.session.expire(account)
-        updated = await self.account_repo.get_by_user_and_id(user_id, account_id)
-        return await self._to_read(user_id, updated)  # type: ignore[arg-type]
+        updated = await self.account_repo.get_by_user_and_id_including_archived(user_id, account_id)
+        if updated is None:
+            raise NotFoundError(message="找不到該帳戶")
+        return await self._to_read(user_id, updated)
 
     async def delete_account(self, user_id: int, account_id: int) -> bool:
         """封存帳戶（軟刪除；帳戶下有交易時仍可封存，交易保留供歷史查詢）。"""
@@ -227,6 +229,13 @@ class FinanceAccountService:
     async def _get_authorized_account(self, user_id: int, account_id: int) -> FinanceAccount:
         """取得帳戶並驗證所有權（IDOR 防護）。"""
         account = await self.account_repo.get_by_user_and_id(user_id=user_id, account_id=account_id)
+        if not account:
+            raise NotFoundError(message="找不到該帳戶")
+        return account
+
+    async def _get_authorized_account_for_update(self, user_id: int, account_id: int) -> FinanceAccount:
+        """取得未封存帳戶並鎖定資料列；並行 Close 勝出時，此鎖會讓查詢直接看不到該 row 而回 404。"""
+        account = await self.account_repo.get_by_user_and_id_for_update(user_id, account_id)
         if not account:
             raise NotFoundError(message="找不到該帳戶")
         return account

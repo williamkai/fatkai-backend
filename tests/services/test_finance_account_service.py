@@ -250,13 +250,28 @@ async def test_create_account_given_integrity_error_will_raise_conflict(mock_db:
 async def test_update_account_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
     """update_account：併發改名 UNIQUE 衝突時拋 ConflictError（M-R3-04）。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
-    account_repo.get_by_user_and_id = AsyncMock(return_value=_account_ns(id=10, name="A"))
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=_account_ns(id=10, name="A"))
     account_repo.name_exists = AsyncMock(return_value=False)
     account_repo.update = AsyncMock(side_effect=_raise_db_unique_violation)
     svc = _svc(mock_db, account_repo)
 
     with pytest.raises(ConflictError, match="已有名稱為"):
         await svc.update_account(user_id=1, account_id=10, obj_in=_account_update(name="B"))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_account_given_archived_account_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """update_account：帳戶已封存（含並行 Close 勝出的情況）時，locked active-only 查詢應直接找不到 row 並回 404，
+    不可繼續寫入 archive row（M-SP2-B01-03）。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=None)
+    svc = _svc(mock_db, account_repo)
+
+    with pytest.raises(NotFoundError, match="找不到該帳戶"):
+        await svc.update_account(user_id=1, account_id=10, obj_in=_account_update(name="B"))
+
+    account_repo.update.assert_not_awaited()
 
 
 @pytest.mark.unit
@@ -340,7 +355,7 @@ async def test_update_account_given_non_credit_card_with_settings_will_raise_bus
         account_type=FinanceAccountType.BANK.value,
         account_nature=FinanceAccountNature.ASSET.value,
     )
-    account_repo.get_by_user_and_id = AsyncMock(return_value=bank)
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=bank)
     account_repo.name_exists = AsyncMock(return_value=False)
     cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
     svc = _svc(mock_db, account_repo, cc_settings_repo)

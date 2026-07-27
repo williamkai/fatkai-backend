@@ -18,7 +18,7 @@ class MacroDetail(AutoSchema):
 
 
 class NutritionTargetComparison(AutoSchema):
-    """TDEE 與實際攝取對比（有 TDEE 才有值）"""
+    """營養目標與實際攝取對比；目標值優先取 BodyMetric 的 target_calories，其次 tdee（無兩者才為 null）"""
 
     calories: MacroDetail = Field(..., description="總熱量狀態")
     protein: MacroDetail = Field(..., description="蛋白質狀態")
@@ -56,5 +56,5 @@ class DailyDietDashboard(AutoSchema):
     meal_groups: list[MealGroupSummary] = Field(..., description="各餐別分組（含餐別熱量小計與所有紀錄）")
     macro_ratio: MacroRatio = Field(..., description="三大營養素熱量比例（圓餅圖）")
     nutrition_target_comparison: NutritionTargetComparison | None = Field(
-        None, description="TDEE 對比數據，無 TDEE 則為 null"
+        None, description="營養目標對比數據，無 target_calories 與 tdee 則為 null"
     )

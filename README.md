@@ -1,6 +1,6 @@
 # Fatkai API
 
-FastAPI backend for personal health and finance management. Fatkai covers nutrition logs, body metrics, workouts, Notes, file uploads, and Finance while supporting both Web clients through HttpOnly Cookies and Android clients through JWT Bearer headers.
+FastAPI backend for personal health and finance management. Fatkai covers nutrition logs, body metrics, workouts, Notes, file uploads, and Finance, authenticating the Web client through HttpOnly Cookies.
 
 ## Technology
 
@@ -14,7 +14,7 @@ FastAPI backend for personal health and finance management. Fatkai covers nutrit
 | Migrations | Alembic |
 | Package manager | uv |
 | Quality | Ruff, Pyright, pytest |
-| Authentication | JWT HS256, Google OAuth2 PKCE, Android Google Sign-In |
+| Authentication | JWT HS256, Google OAuth2 PKCE |
 | External services | Resend, Cloudflare Turnstile, Sentry |
 | File storage | Local `UPLOAD_DIR`, replaceable behind the File feature |
 
@@ -83,16 +83,14 @@ Canonical terminology is defined in [`CONTEXT.md`](CONTEXT.md). Architecture dec
 ## Authentication
 
 ```text
-Web:     HttpOnly access_token and refresh_token Cookies
-Android: Authorization: Bearer <access_token>; refresh token in request body
+Web: HttpOnly access_token and refresh_token Cookies
 ```
 
-- `OAuth2DualBearer` checks the access-token Cookie first, then the Bearer header.
+- `AccessTokenCookie` reads the `access_token` HttpOnly Cookie only; it never accepts an `Authorization` header.
 - Access tokens contain Role, active Modules, and permission epoch so Module guards avoid a database query.
 - Redis stores JTI revocation, permission epochs, OAuth state, email-verification state, and rate-limit state.
 - Refresh reloads current User permissions before issuing new tokens.
 - Web Google OAuth uses Authorization Code with PKCE.
-- Android Google Sign-In verifies the Google ID token audience.
 - Login, registration, and verification resend flows use Cloudflare Turnstile.
 
 See [ADR-0001](docs/adr/0001-module-access-in-jwt-with-redis-reauth.md) and [ADR-0004](docs/adr/0004-dual-bearer-cookie-and-header-auth.md) for the authorization decisions.

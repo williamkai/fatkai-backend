@@ -7,9 +7,10 @@
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessError, NotFoundError
+from app.core.exceptions import BusinessError, DatabaseError, NotFoundError
 from app.features.finance.models import FinanceBudget
 from app.features.finance.repositories import FinanceBudgetRepository, FinanceCategoryRepository
 from app.features.finance.repositories.finance_transaction_repo import FinanceTransactionRepository
@@ -133,13 +134,18 @@ class FinanceBudgetService:
         return items
 
     async def _create_budget_items_uncommitted(self, budget_id: int, items: list[BudgetItemCreate]) -> None:
-        """寫入預算明細（僅 flush，不 commit）。"""
-        for item_in in items:
-            await self.budget_repo.create_item(
-                budget_id=budget_id,
-                category_id=item_in.category_id,
-                limit_amount=item_in.limit_amount,
-            )
+        """寫入預算明細（僅 flush，不 commit）。preflight 通過後分類仍可能被並行刪除，故翻譯 FK 衝突為 404。"""
+        try:
+            for item_in in items:
+                await self.budget_repo.create_item(
+                    budget_id=budget_id,
+                    category_id=item_in.category_id,
+                    limit_amount=item_in.limit_amount,
+                )
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                raise NotFoundError(message="找不到分類") from db_err
+            raise
 
     async def _get_authorized_budget(self, user_id: int, budget_id: int) -> FinanceBudget:
         """取得預算並驗證所有權（IDOR 防護）。"""

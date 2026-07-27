@@ -165,6 +165,36 @@ class ApiUserFactory:
         return access_statuses
 
 
+class LegacyRoleFactory:
+    """直接以 ORM 建立 v1 API 已不允許建立、但可能殘留於 DB 的歷史自訂角色，供 Admin Role 刪除規則測試。"""
+
+    def __init__(self, session_factory: AsyncSessionFactory) -> None:
+        self._session_factory = session_factory
+
+    async def create_unbound(self, *, name: str) -> int:
+        async with self._session_factory() as session:
+            role = UserRole(name=name, display_name=name, permissions=[], is_default=False)
+            session.add(role)
+            await session.commit()
+            return role.id
+
+    async def create_bound(self, *, name: str) -> int:
+        async with self._session_factory() as session:
+            role = UserRole(name=name, display_name=name, permissions=[], is_default=False)
+            session.add(role)
+            await session.flush()
+            suffix = uuid4().hex[:12]
+            user = build_user(
+                role_id=role.id,
+                username=f"legacy_{suffix}",
+                email=f"legacy_{suffix}@example.com",
+                password=_DEFAULT_PASSWORD,
+            )
+            session.add(user)
+            await session.commit()
+            return role.id
+
+
 class NoteFactory:
     def __init__(self, session_factory: AsyncSessionFactory) -> None:
         self._session_factory = session_factory

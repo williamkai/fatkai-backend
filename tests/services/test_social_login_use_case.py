@@ -7,12 +7,17 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import AuthenticationError
+from app.core.exceptions import AuthenticationError, ConflictError, DatabaseError
 from app.features.auth.services import AuthService, GoogleOAuthService, UserProvisioningService
 from app.features.auth.use_cases.social_login_use_case import SocialLoginUseCase
 from app.features.user.repositories import UserRepository, UserSocialAccountRepository
 from app.shared.types import OAuthUserInfo
+
+
+def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
+    raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
 
 
 def _oauth_user_info() -> OAuthUserInfo:
@@ -72,3 +77,70 @@ async def test_find_or_create_user_given_inactive_existing_email_user_will_raise
         await use_case._find_or_create_user(_oauth_user_info())
 
     social_repo.create_social_account.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_new_oauth_user_given_concurrent_winner_bound_will_return_winner_user(
+    mock_db: AsyncMock,
+) -> None:
+    """
+    M-SP2-B01-01：並行 callback 建立同 identity 時，loser 撞 unique 應 rollback 重讀 winner 並視為登入成功，而非 500。
+    """
+    use_case, social_repo, user_repo = _build_use_case(mock_db)
+    winner_user = SimpleNamespace(id=99, is_active=True)
+    use_case.user_provisioning.provision_new_user_uncommitted = AsyncMock(side_effect=_raise_db_unique_violation)
+    social_repo.get_by_provider = AsyncMock(return_value=SimpleNamespace(user=winner_user))
+
+    result = await use_case._create_new_oauth_user(_oauth_user_info())
+
+    assert result is winner_user
+    mock_db.rollback.assert_awaited_once()
+    user_repo.get_by_email.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_new_oauth_user_given_concurrent_winner_inactive_will_raise_authentication_error(
+    mock_db: AsyncMock,
+) -> None:
+    """並行競態的 winner 若已停用，loser 也不可靜默取得 session，仍應拒絕。"""
+    use_case, social_repo, _user_repo = _build_use_case(mock_db)
+    use_case.user_provisioning.provision_new_user_uncommitted = AsyncMock(side_effect=_raise_db_unique_violation)
+    social_repo.get_by_provider = AsyncMock(return_value=SimpleNamespace(user=SimpleNamespace(id=99, is_active=False)))
+
+    with pytest.raises(AuthenticationError, match="帳號已被停用"):
+        await use_case._create_new_oauth_user(_oauth_user_info())
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_new_oauth_user_given_email_unique_conflict_will_fallback_to_existing_user(
+    mock_db: AsyncMock,
+) -> None:
+    """競態命中的是 User.email unique（而非 social binding）時，仍應退回既有 email user 而非 500。"""
+    use_case, social_repo, user_repo = _build_use_case(mock_db)
+    winner_user = SimpleNamespace(id=100, is_active=True)
+    use_case.user_provisioning.provision_new_user_uncommitted = AsyncMock(side_effect=_raise_db_unique_violation)
+    social_repo.get_by_provider = AsyncMock(return_value=None)
+    user_repo.get_by_email = AsyncMock(return_value=winner_user)
+
+    result = await use_case._create_new_oauth_user(_oauth_user_info())
+
+    assert result is winner_user
+    mock_db.rollback.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_new_oauth_user_given_no_resolvable_winner_will_raise_conflict_error(
+    mock_db: AsyncMock,
+) -> None:
+    """rollback 後仍查無 winner（理論上罕見）時，應回明確 ConflictError 而非未翻譯 500。"""
+    use_case, social_repo, user_repo = _build_use_case(mock_db)
+    use_case.user_provisioning.provision_new_user_uncommitted = AsyncMock(side_effect=_raise_db_unique_violation)
+    social_repo.get_by_provider = AsyncMock(return_value=None)
+    user_repo.get_by_email = AsyncMock(return_value=None)
+
+    with pytest.raises(ConflictError, match="請重新登入"):
+        await use_case._create_new_oauth_user(_oauth_user_info())

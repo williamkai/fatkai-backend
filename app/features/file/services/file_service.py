@@ -7,10 +7,12 @@ from pathlib import Path
 import anyio
 from fastapi import UploadFile
 from loguru import logger
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions import BusinessError, FileStorageError, NotFoundError
+from app.database.postgres import AsyncSessionLocal
 from app.features.file.constants import ORIGINAL_FILENAME_MAX_LENGTH
 from app.features.file.models import FileResource
 from app.features.file.repositories import FileResourceRepository
@@ -45,12 +47,22 @@ class FileService:
     async def upload_file(self, user_id: int, file: UploadFile) -> FileUploadResponse:
         """處理檔案上傳並寫入資料庫"""
         file_obj = await self._upload_file_uncommitted(user_id=user_id, file=file)
+        await self.commit_or_cleanup(file_obj.id, file_obj.url)
+        return FileUploadResponse.model_validate(file_obj)
+
+    async def commit_or_cleanup(self, file_id: int, expected_url: str) -> None:
+        """commit 目前 session；任何例外（含 CancelledError）都不能被略過清理判斷。
+
+        commit 被取消時結果不確定：用獨立連線 shielded 重新確認該 FileResource 的 url 是否等於
+        expected_url。相符代表這次交易其實已落地，不可刪除有效檔；不符（含 row 不存在）才清理磁碟。
+        """
         try:
             await self.session.commit()
-        except Exception:
-            await self._cleanup_urls_best_effort([file_obj.url], operation="upload_commit")
+        except BaseException:
+            with anyio.CancelScope(shield=True):
+                if not await self._file_row_matches_url(file_id, expected_url):
+                    await self._cleanup_urls_best_effort([expected_url], operation="commit_cancelled")
             raise
-        return FileUploadResponse.model_validate(file_obj)
 
     async def get_file_by_id_for_update(self, file_id: int) -> FileResource:
         """鎖定指定檔案；供跨Feature write Use Case組合圖片生命週期。"""
@@ -192,6 +204,13 @@ class FileService:
             if isinstance(error, OSError):
                 raise FileStorageError() from error
             raise
+
+    @staticmethod
+    async def _file_row_matches_url(file_id: int, expected_url: str) -> bool:
+        """獨立連線查詢 FileResource 目前實際 url，不依賴可能已因例外而不可用的原 session。"""
+        async with AsyncSessionLocal() as verify_session:
+            result = await verify_session.execute(select(FileResource.url).where(FileResource.id == file_id))
+            return result.scalar_one_or_none() == expected_url
 
     @staticmethod
     async def _cleanup_urls_best_effort(urls: list[str], *, operation: str) -> None:

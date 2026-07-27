@@ -20,6 +20,7 @@ from .guards import (
     GoogleOAuthLoginRateLimitDep,
     LoginRateLimitDep,
     PublicNoteReadRateLimitDep,
+    RefreshCookieDep,
     RegisterRateLimitDep,
     ResendVerificationRateLimitDep,
     TokenDep,
@@ -81,6 +82,7 @@ __all__ = [
     "CurrentUser",
     "TokenDep",
     "AccessTokenCookie",
+    "RefreshCookieDep",
     "get_current_superuser",
     # Core
     "DBSessionDep",

@@ -103,7 +103,12 @@ class FinanceTransactionService:
 
         await self._apply_balance(tx, multiplier=-1, locked_accounts=locked_accounts)
 
-        await self.transaction_repo.update(tx_id, update_data)
+        try:
+            await self.transaction_repo.update(tx_id, update_data)
+        except IntegrityError as db_err:
+            if "category_id" in update_data:
+                raise NotFoundError(message="找不到分類") from db_err
+            raise
 
         tx_after = await self._get_authorized_tx(user_id, tx_id)
         await self._apply_balance(tx_after, multiplier=1, locked_accounts=locked_accounts)
@@ -135,7 +140,12 @@ class FinanceTransactionService:
 
         data = obj_in.model_dump()
         data["user_id"] = user_id
-        tx = await self.transaction_repo.create(data)
+        try:
+            tx = await self.transaction_repo.create(data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError) and obj_in.category_id is not None:
+                raise NotFoundError(message="找不到分類") from db_err
+            raise
 
         await self._apply_balance(tx, multiplier=1, locked_accounts=locked_accounts)
         await self._sync_linked_goal_status(user_id, tx.account_id)

@@ -17,9 +17,10 @@ app/features/auth/use_cases/social_login_use_case.py
 
 from __future__ import annotations
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AuthenticationError, DatabaseError, ExternalServiceError
+from app.core.exceptions import AuthenticationError, ConflictError, DatabaseError, ExternalServiceError
 from app.features.auth.services import AuthService, GoogleOAuthService, UserProvisioningService
 from app.features.auth.types import AuthTokens
 from app.features.user.models import User
@@ -90,17 +91,44 @@ class SocialLoginUseCase:
         return await self._create_new_oauth_user(user_info)
 
     async def _create_new_oauth_user(self, user_info: OAuthUserInfo) -> User:
-        new_user = await self.user_provisioning.provision_new_user_uncommitted(
-            user_data={
-                "email": user_info.email,
-                "username": None,
-                "password_hash": None,
-                "is_active": user_info.email_verified,
-            },
-            nickname=user_info.name,
-            social_provider=user_info.provider,
-            social_provider_id=user_info.provider_id,
-            social_email=user_info.email,
-        )
-        await self.session.commit()
+        try:
+            new_user = await self.user_provisioning.provision_new_user_uncommitted(
+                user_data={
+                    "email": user_info.email,
+                    "username": None,
+                    "password_hash": None,
+                    "is_active": user_info.email_verified,
+                },
+                nickname=user_info.name,
+                social_provider=user_info.provider,
+                social_provider_id=user_info.provider_id,
+                social_email=user_info.email,
+            )
+            await self.session.commit()
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                return await self._resolve_oauth_create_conflict(user_info, db_err)
+            raise
         return new_user
+
+    async def _resolve_oauth_create_conflict(self, user_info: OAuthUserInfo, cause: Exception) -> User:
+        """並行 OAuth callback 建立同一 identity 的 unique 競態：rollback 後重讀 winner，視為既有使用者登入。"""
+        await self.session.rollback()
+        social = await self.social_repo.get_by_provider(
+            provider=user_info.provider,
+            provider_id=user_info.provider_id,
+        )
+        if social is not None:
+            if social.user is None:
+                raise DatabaseError(message="OAuth 綁定記錄指向不存在的使用者") from cause
+            if not social.user.is_active:
+                raise AuthenticationError(message="帳號已被停用") from cause
+            return social.user
+
+        existing_user = await self.user_repo.get_by_email(user_info.email)
+        if existing_user is not None:
+            if not existing_user.is_active:
+                raise AuthenticationError(message="帳號已被停用") from cause
+            return existing_user
+
+        raise ConflictError(message="登入時發生暫時性衝突，請重新登入") from cause
