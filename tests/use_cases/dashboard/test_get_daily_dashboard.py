@@ -170,6 +170,34 @@ async def test_execute_given_profile_ratios_will_use_for_tdee_targets() -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_execute_will_fetch_latest_metric_and_profile_back_to_back() -> None:
+    """M-SP2-B04-03：latest_metric與profile必須緊鄰讀取（中間不夾運算），
+    縮小兩者跨SELECT讀到不同時間點資料而拼出不一致nutrition_target_comparison的窗口。"""
+    events: list[str] = []
+    diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_logs_by_date = AsyncMock(return_value=[])
+
+    async def _get_latest_log(*_args: object, **_kwargs: object) -> SimpleNamespace:
+        events.append("metric")
+        return SimpleNamespace(tdee=2000.0, target_calories=None)
+
+    async def _get_profile(*_args: object, **_kwargs: object) -> SimpleNamespace:
+        events.append("profile")
+        return SimpleNamespace(profile=None)
+
+    body_repo = AsyncMock(spec=BodyMetricLogRepository)
+    body_repo.get_latest_log = AsyncMock(side_effect=_get_latest_log)
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_with_profile_by_id = AsyncMock(side_effect=_get_profile)
+
+    uc = _use_case(diet_repo=diet_repo, body_repo=body_repo, user_repo=user_repo)
+    await uc.execute(1, date(2026, 4, 7))
+
+    assert events == ["metric", "profile"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_execute_given_calories_over_tdee_will_mark_excess() -> None:
     """execute：總熱量超過 TDEE 時熱量 MacroDetail.is_excess 為 True。"""
     high_cal = _diet_log_raw(logged_calories=2500.0, logged_protein=0, logged_fat=0, logged_carbs=0)
