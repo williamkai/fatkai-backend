@@ -125,3 +125,62 @@ async def test_create_budget_given_category_deleted_during_race_will_raise_not_f
         await service.create_budget(user_id=3, obj_in=obj_in)
 
     session.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_budget_given_refetch_returns_none_will_not_commit() -> None:
+    """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
+    session = AsyncMock(spec=AsyncSession)
+    budget_repo = AsyncMock(spec=FinanceBudgetRepository)
+    budget_repo.create = AsyncMock(return_value=SimpleNamespace(id=7))
+    budget_repo.get_by_user_and_id = AsyncMock(return_value=None)
+
+    service = FinanceBudgetService(
+        session,
+        budget_repo,
+        AsyncMock(spec=FinanceCategoryRepository),
+        AsyncMock(spec=FinanceTransactionRepository),
+    )
+
+    obj_in = BudgetCreate(name="生活費", total_limit_amount=None, items=[])
+
+    with pytest.raises(NotFoundError, match="找不到該預算"):
+        await service.create_budget(user_id=3, obj_in=obj_in)
+
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_budget_given_refetch_returns_none_will_raise_not_found_and_not_commit() -> None:
+    """M-SP2-B03-01：update_budget先前對refetch缺None檢查會直接pydantic崩潰；
+    修復後須在commit前明確拋NotFoundError，不留下durable寫入卻回未包裝錯誤。"""
+    session = AsyncMock(spec=AsyncSession)
+    budget_repo = AsyncMock(spec=FinanceBudgetRepository)
+    now = now_utc()
+    budget = cast(
+        FinanceBudget,
+        SimpleNamespace(
+            id=7,
+            user_id=3,
+            period_type=FinanceBudgetPeriodType.MONTHLY.value,
+            billing_start_day=1,
+            items=[],
+            created_at=now,
+            updated_at=now,
+        ),
+    )
+    budget_repo.get_by_user_and_id_for_update = AsyncMock(return_value=budget)
+    budget_repo.get_by_user_and_id = AsyncMock(return_value=None)
+    service = FinanceBudgetService(
+        session,
+        budget_repo,
+        AsyncMock(spec=FinanceCategoryRepository),
+        AsyncMock(spec=FinanceTransactionRepository),
+    )
+
+    with pytest.raises(NotFoundError, match="找不到該預算"):
+        await service.update_budget(3, 7, BudgetUpdate.model_validate({"items": []}))
+
+    session.commit.assert_not_awaited()

@@ -40,11 +40,12 @@ class FinanceAccountService:
     async def create_account(self, user_id: int, obj_in: AccountCreate) -> AccountRead:
         """建立新帳戶，含信用卡設定 1:1 建立；子帳戶餘額須為 0，撥款請另建 transfer。"""
         account = await self._create_account_uncommitted(user_id, obj_in)
-        await self.session.commit()
-        account = await self.account_repo.get_by_user_and_id(user_id, account.id)
-        if not account:
+        refreshed = await self.account_repo.get_by_user_and_id(user_id, account.id)
+        if not refreshed:
             raise NotFoundError(message="找不到該帳戶")
-        return await self._to_read(user_id, account)
+        result = await self._to_read(user_id, refreshed)
+        await self.session.commit()
+        return result
 
     async def list_accounts(self, user_id: int, page: int = 1, per_page: int = 50) -> PageData[AccountRead]:
         """分頁列出使用者的所有帳戶（含信用卡設定）。"""
@@ -95,12 +96,13 @@ class FinanceAccountService:
                 )
                 await self.cc_settings_repo.upsert_by_account_id(account_id, cc_data)
 
-        await self.session.commit()
         self.session.expire(account)
         updated = await self.account_repo.get_by_user_and_id_including_archived(user_id, account_id)
         if updated is None:
             raise NotFoundError(message="找不到該帳戶")
-        return await self._to_read(user_id, updated)
+        result = await self._to_read(user_id, updated)
+        await self.session.commit()
+        return result
 
     async def delete_account(self, user_id: int, account_id: int) -> bool:
         """封存帳戶（軟刪除；帳戶下有交易時仍可封存，交易保留供歷史查詢）。"""

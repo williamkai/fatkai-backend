@@ -8,10 +8,10 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import ConflictError
+from app.core.exceptions import ConflictError, NotFoundError
 from app.features.finance.models import FinanceAccount, FinanceGoal
 from app.features.finance.repositories import FinanceAccountRepository, FinanceGoalRepository
-from app.features.finance.schemas.goal_schema import GoalUpdate
+from app.features.finance.schemas.goal_schema import GoalCreate, GoalUpdate
 from app.features.finance.services.finance_goal_service import FinanceGoalService
 from app.shared.constants import FinanceGoalStatus
 
@@ -89,3 +89,28 @@ async def test_lock_goal_update_context_given_concurrent_move_will_conflict() ->
 
     with pytest.raises(ConflictError, match="已被其他請求修改"):
         await service._lock_goal_update_context(3, 8, GoalUpdate.model_validate({"target_amount": "40"}))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_goal_given_refetch_returns_none_will_not_commit() -> None:
+    """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
+    session = AsyncMock(spec=AsyncSession)
+    goal_repo = AsyncMock(spec=FinanceGoalRepository)
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account = cast(FinanceAccount, SimpleNamespace(id=7, deleted_at=None, current_balance=Decimal("0")))
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=account)
+    account_repo.parent_ids_with_children = AsyncMock(return_value=frozenset())
+    goal_repo.exists_non_archived_for_linked_account = AsyncMock(return_value=False)
+    goal_repo.create = AsyncMock(return_value=SimpleNamespace(id=8))
+    goal_repo.get_by_user_and_id = AsyncMock(return_value=None)
+    service = FinanceGoalService(session, goal_repo, account_repo)
+
+    obj_in = GoalCreate.model_validate(
+        {"name": "旅遊基金", "target_amount": "10000", "linked_account_id": 7}
+    )
+
+    with pytest.raises(NotFoundError, match="找不到該財務目標"):
+        await service.create_goal(user_id=3, obj_in=obj_in)
+
+    session.commit.assert_not_awaited()

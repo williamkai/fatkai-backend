@@ -56,9 +56,10 @@ class FinanceTransactionService:
     async def create_transaction(self, user_id: int, obj_in: TransactionCreate) -> TransactionRead:
         """建立交易並更新帳戶餘額 / 綁定目標進度（整個流程為一個原子操作）。"""
         tx = await self._create_transaction_uncommitted(user_id, obj_in)
-        await self.session.commit()
         created = await self._get_authorized_tx(user_id, tx.id)
-        return TransactionRead.model_validate(created)
+        result = TransactionRead.model_validate(created)
+        await self.session.commit()
+        return result
 
     async def list_transactions(self, user_id: int, params: TransactionListParams) -> PageData[TransactionRead]:
         """分頁列出使用者交易，支援多條件篩選。"""
@@ -116,9 +117,10 @@ class FinanceTransactionService:
         if tx_after.transfer_account_id is not None:
             await self._sync_linked_goal_status(user_id, tx_after.transfer_account_id)
 
-        await self.session.commit()
         updated = await self._get_authorized_tx(user_id, tx_id)
-        return TransactionRead.model_validate(updated)
+        result = TransactionRead.model_validate(updated)
+        await self.session.commit()
+        return result
 
     async def delete_transaction(self, user_id: int, tx_id: int) -> bool:
         """刪除交易並回滾帳戶餘額 / 綁定目標進度。"""

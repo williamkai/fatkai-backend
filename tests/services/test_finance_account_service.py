@@ -344,6 +344,46 @@ async def test_create_account_given_credit_card_with_settings_will_upsert(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_create_account_given_refetch_returns_none_will_not_commit(mock_db: AsyncMock) -> None:
+    """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.name_exists = AsyncMock(return_value=False)
+    created = _account_ns(id=10, initial_balance=Decimal("0"), current_balance=Decimal("0"))
+    account_repo.create = AsyncMock(return_value=created)
+    account_repo.get_by_user_and_id = AsyncMock(return_value=None)
+    svc = _svc(mock_db, account_repo)
+
+    with pytest.raises(NotFoundError, match="找不到該帳戶"):
+        await svc.create_account(
+            user_id=1,
+            obj_in=_account_create(
+                name="測試帳戶",
+                account_type=FinanceAccountType.CASH.value,
+                initial_balance=Decimal("0"),
+            ),
+        )
+
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_account_given_refetch_returns_none_will_not_commit(mock_db: AsyncMock) -> None:
+    """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=_account_ns(id=10, name="A"))
+    account_repo.name_exists = AsyncMock(return_value=False)
+    account_repo.get_by_user_and_id_including_archived = AsyncMock(return_value=None)
+    svc = _svc(mock_db, account_repo)
+
+    with pytest.raises(NotFoundError, match="找不到該帳戶"):
+        await svc.update_account(user_id=1, account_id=10, obj_in=_account_update(name="B"))
+
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_update_account_given_non_credit_card_with_settings_will_raise_business_error(
     mock_db: AsyncMock,
 ) -> None:

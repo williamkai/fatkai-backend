@@ -171,6 +171,49 @@ async def test_update_transaction_given_category_deleted_during_race_will_raise_
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_create_transaction_given_refetch_returns_none_will_not_commit(mock_db: AsyncMock) -> None:
+    """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
+    account = _account(account_id=1, balance=Decimal("1000"))
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={1: account})
+    account_repo.update_instance = AsyncMock()
+
+    category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_user_and_id = AsyncMock(return_value=category)
+
+    created_tx = SimpleNamespace(
+        id=9,
+        account_id=1,
+        transfer_account_id=None,
+        transaction_type=FinanceTransactionType.EXPENSE.value,
+        amount=Decimal("100"),
+    )
+    transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
+    transaction_repo.create = AsyncMock(return_value=created_tx)
+    transaction_repo.get_by_user_and_id = AsyncMock(return_value=None)
+
+    svc = _svc(account_repo, transaction_repo=transaction_repo, category_repo=category_repo, mock_db=mock_db)
+    obj_in = TransactionCreate(
+        account_id=1,
+        category_id=5,
+        transfer_account_id=None,
+        transaction_type=FinanceTransactionType.EXPENSE,
+        amount=Decimal("100"),
+        transaction_at=now_utc(),
+        merchant=None,
+        description=None,
+        note=None,
+    )
+
+    with pytest.raises(NotFoundError, match="找不到該交易記錄"):
+        await svc.create_transaction(user_id=1, obj_in=obj_in)
+
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_transfer_given_target_numeric_overflow_will_preflight_both_sides_before_update() -> None:
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     source = _account(account_id=1, balance=Decimal("100"))

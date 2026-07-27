@@ -54,11 +54,12 @@ class FinanceBudgetService:
         budget = await self.budget_repo.create(data)
         await self._create_budget_items_uncommitted(budget.id, prepared_items)
 
-        await self.session.commit()
-        budget = await self.budget_repo.get_by_user_and_id(user_id, budget.id)
-        if not budget:
+        refreshed = await self.budget_repo.get_by_user_and_id(user_id, budget.id)
+        if not refreshed:
             raise NotFoundError(message="找不到該預算")
-        return BudgetRead.model_validate(budget)
+        result = BudgetRead.model_validate(refreshed)
+        await self.session.commit()
+        return result
 
     async def list_budgets(
         self, user_id: int, is_active: bool | None = None, page: int = 1, per_page: int = 50
@@ -95,9 +96,12 @@ class FinanceBudgetService:
             await self.budget_repo.delete_items_by_budget(budget.id)
             await self._create_budget_items_uncommitted(budget.id, prepared_items)
 
-        await self.session.commit()
         updated = await self.budget_repo.get_by_user_and_id(user_id, budget_id)
-        return BudgetRead.model_validate(updated)
+        if updated is None:
+            raise NotFoundError(message="找不到該預算")
+        result = BudgetRead.model_validate(updated)
+        await self.session.commit()
+        return result
 
     async def delete_budget(self, user_id: int, budget_id: int) -> bool:
         """刪除預算（分類明細一併刪除）。"""

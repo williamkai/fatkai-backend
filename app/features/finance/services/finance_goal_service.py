@@ -46,7 +46,6 @@ class FinanceGoalService:
         )
         try:
             goal = await self.goal_repo.create(data)
-            await self.session.commit()
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
                 raise ConflictError(message="此帳戶已有未封存的財務目標，請先封存後再操作") from db_err
@@ -54,7 +53,9 @@ class FinanceGoalService:
         created = await self.goal_repo.get_by_user_and_id(user_id, goal.id)
         if not created:
             raise NotFoundError(message="找不到該財務目標")
-        return await self._to_read(created)
+        result = await self._to_read(created)
+        await self.session.commit()
+        return result
 
     async def list_goals(
         self, user_id: int, status: str | None = None, page: int = 1, per_page: int = 50
@@ -93,11 +94,12 @@ class FinanceGoalService:
                     raise ConflictError(message="此帳戶已有未封存的財務目標，請先封存後再操作") from db_err
                 raise
         await self._persist_linked_goal_sync(goal, target_account)
-        await self.session.commit()
         refreshed = await self.goal_repo.get_by_user_and_id(user_id, goal_id)
         if refreshed is None:
             raise NotFoundError(message="找不到該財務目標")
-        return await self._to_read(refreshed)
+        result = await self._to_read(refreshed)
+        await self.session.commit()
+        return result
 
     async def delete_goal(self, user_id: int, goal_id: int) -> bool:
         """刪除財務目標（軟刪除）。"""

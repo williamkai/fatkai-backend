@@ -66,8 +66,9 @@ class PartitionFinanceAccountUseCase:
                 ),
             )
 
-        await self.session.commit()
         refreshed = await self.account_service.account_repo.get_by_user_and_id(user_id, child.id)
         if not refreshed:
             raise NotFoundError(message="找不到該帳戶")
-        return await self.account_service._to_read(user_id, refreshed)
+        result = await self.account_service._to_read(user_id, refreshed)
+        await self.session.commit()
+        return result
