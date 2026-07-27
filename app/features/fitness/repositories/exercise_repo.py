@@ -88,6 +88,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
 
         if sort_by != "updated_at":
             stmt = stmt.order_by(desc(self.model.updated_at))
+        stmt = stmt.order_by(sort_func(self.model.id))
         stmt = stmt.options(*self._read_opts())
         return await self._paginate(stmt, page, per_page)
 
