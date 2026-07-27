@@ -117,7 +117,7 @@ class FinanceTransactionService:
         if tx_after.transfer_account_id is not None:
             await self._sync_linked_goal_status(user_id, tx_after.transfer_account_id)
 
-        updated = await self._get_authorized_tx(user_id, tx_id)
+        updated = await self._get_authorized_tx_fresh(user_id, tx_id)
         result = TransactionRead.model_validate(updated)
         await self.session.commit()
         return result
@@ -307,6 +307,13 @@ class FinanceTransactionService:
     async def _get_authorized_tx(self, user_id: int, tx_id: int) -> FinanceTransaction:
         """取得交易並驗證所有權（IDOR 防護）。"""
         tx = await self.transaction_repo.get_by_user_and_id(user_id=user_id, tx_id=tx_id)
+        if not tx:
+            raise NotFoundError(message="找不到該交易記錄")
+        return tx
+
+    async def _get_authorized_tx_fresh(self, user_id: int, tx_id: int) -> FinanceTransaction:
+        """PATCH後建立回應DTO前使用：強制覆蓋identity map，避免category等關聯殘留舊值（M-SP2-B03-07）。"""
+        tx = await self.transaction_repo.get_by_user_and_id_fresh(user_id=user_id, tx_id=tx_id)
         if not tx:
             raise NotFoundError(message="找不到該交易記錄")
         return tx

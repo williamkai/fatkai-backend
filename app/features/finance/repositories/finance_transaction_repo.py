@@ -71,6 +71,21 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_by_user_and_id_fresh(self, user_id: int, tx_id: int) -> FinanceTransaction | None:
+        """取得使用者特定交易並強制覆蓋 identity map 舊值（PATCH 後建 DTO 前使用，避免舊 category 等關聯殘留）。"""
+        stmt = (
+            select(FinanceTransaction)
+            .where(
+                FinanceTransaction.id == tx_id,
+                FinanceTransaction.user_id == user_id,
+                FinanceTransaction.deleted_at.is_(None),
+            )
+            .options(*self._read_opts())
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_by_user_and_id_for_update(self, user_id: int, tx_id: int) -> FinanceTransaction | None:
         """取得owner-scoped active Transaction並鎖列，等待後覆蓋identity map舊值。"""
         stmt = (

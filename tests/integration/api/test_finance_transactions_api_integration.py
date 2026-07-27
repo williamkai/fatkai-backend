@@ -284,6 +284,34 @@ async def test_transaction_category_type_mismatch_will_reject(
     assert float((await get_account(api, account_id))["current_balance"]) == pytest.approx(9900.0)
 
 
+async def test_update_transaction_category_will_return_consistent_category_in_response(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """M-SP2-B03-07：PATCH變更category_id後，回應的巢狀category必須反映新分類，不可殘留identity map舊值。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    old_category = await create_category(api, name="舊分類", category_type="expense")
+    new_category = await create_category(api, name="新分類", category_type="expense")
+    old_category_id = resource_id(old_category)
+    new_category_id = resource_id(new_category)
+    account_id = resource_id(await create_account(api, name="活儲", initial_balance="10000.00"))
+    created = await create_transaction(
+        api,
+        account_id=account_id,
+        category_id=old_category_id,
+        transaction_type="expense",
+        amount="100.00",
+    )
+
+    patch_response = await api.patch(f"/transactions/{resource_id(created)}", json={"category_id": new_category_id})
+    patched = response_object(patch_response)
+
+    assert patch_response.status_code == 200
+    assert patched["category_id"] == new_category_id
+    assert patched["category"]["id"] == new_category_id
+    assert patched["category"]["name"] == "新分類"
+
+
 async def test_update_expense_given_explicit_null_category_will_return_422(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
