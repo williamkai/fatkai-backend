@@ -180,18 +180,16 @@ class AdminService:
         self, user_id: int, obj_in: UserUpdateAdmin
     ) -> tuple[UserReadAdmin, int | None]:
         update_data = obj_in.model_dump(exclude_unset=True)
-        new_role = await self._get_valid_role(update_data.get("role_id"))
         target = await self._get_full_user(user_id)
+        new_role = await self._get_valid_role(update_data.get("role_id"))
+
+        if new_role is not None and new_role.name == RoleName.ADMIN and not target.is_admin:
+            raise BusinessError(message="admin 為唯一最高權限者，不可指派給其他使用者")
 
         would_deactivate = "is_active" in update_data and update_data["is_active"] is False
         would_demote = bool(new_role is not None and target.is_admin and new_role.name != RoleName.ADMIN.value)
-        if (
-            target.is_active
-            and target.is_admin
-            and (would_deactivate or would_demote)
-            and await self.user_repo.count_active_admins() <= 1
-        ):
-            raise BusinessError(message="不可停權或降權最後一名啟用中的管理員")
+        if target.is_admin and (would_deactivate or would_demote):
+            raise BusinessError(message="不可停權或降權唯一的管理員")
 
         user = await self.user_repo.update(user_id, update_data)
         if not user:

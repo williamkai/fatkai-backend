@@ -39,6 +39,10 @@ class AdminPermissionChangeUseCase:
         return result
 
     async def _commit_with_epoch(self, user_id: int, new_epoch: int | None) -> None:
-        if new_epoch is not None:
-            await self.permission_epoch_service.prepublish_epoch(user_id, new_epoch)
+        if new_epoch is None:
+            await self.session.commit()
+            return
+
+        await self.permission_epoch_service.prepublish_epoch(user_id, new_epoch)
         await self.session.commit()
+        await self.permission_epoch_service.repair_epoch(user_id, new_epoch)

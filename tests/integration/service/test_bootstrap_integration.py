@@ -6,7 +6,8 @@ import pytest
 from sqlalchemy import func, select
 
 from app.core.bootstrap import _SYSTEM_CATEGORIES, init_system_data
-from app.models import FinanceCategory
+from app.models import FinanceCategory, User, UserRole
+from app.shared.constants import RoleName
 from tests.support.integration_database import AsyncSessionFactory
 
 pytestmark = [
@@ -37,10 +38,10 @@ async def _run_bootstrap(session_factory: AsyncSessionFactory) -> None:
         await init_system_data(session)
 
 
-async def test_init_system_data_given_lifespan_baseline_will_keep_finance_categories_idempotent(
+async def test_init_system_data_given_lifespan_baseline_will_keep_system_data_idempotent(
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """在 lifespan baseline 上連續執行兩次，正式系統分類數量應保持不變。"""
+    """在 lifespan baseline 上連續執行兩次，系統分類與唯一 admin 均不重複。"""
     baseline_count = await _count_system_categories(transactional_session_factory)
 
     await _run_bootstrap(transactional_session_factory)
@@ -50,3 +51,12 @@ async def test_init_system_data_given_lifespan_baseline_will_keep_finance_catego
 
     expected_count = len(_SYSTEM_CATEGORIES)
     assert (baseline_count, first_count, second_count) == (expected_count,) * 3
+
+    async with transactional_session_factory() as session:
+        result = await session.execute(
+            select(func.count())
+            .select_from(User)
+            .join(UserRole, User.role_id == UserRole.id)
+            .where(UserRole.name == RoleName.ADMIN)
+        )
+        assert result.scalar_one() == 1

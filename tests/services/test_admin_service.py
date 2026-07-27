@@ -186,59 +186,57 @@ async def test_update_user_status_given_missing_user_will_raise_not_found(mock_d
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_given_last_admin_deactivate_will_raise_business_error(
+async def test_update_user_status_given_admin_deactivate_will_raise_business_error(
     mock_db: AsyncMock,
 ) -> None:
-    """最後一名 active Admin 不可停權。"""
+    """唯一 admin 不可停權。"""
     target = SimpleNamespace(id=1, is_active=True, is_admin=True, role_name=RoleName.ADMIN)
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_full_by_id = AsyncMock(return_value=target)
-    user_repo.count_active_admins = AsyncMock(return_value=1)
 
     svc = _admin_service(mock_db, user_repo=user_repo)
-    with pytest.raises(BusinessError, match="最後一名"):
+    with pytest.raises(BusinessError, match="唯一的管理員"):
         await svc.update_user_status(1, UserUpdateAdmin.model_validate({"is_active": False}))
     user_repo.update.assert_not_awaited()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_given_last_admin_demote_will_raise_business_error(
+async def test_update_user_status_given_admin_demote_will_raise_business_error(
     mock_db: AsyncMock,
 ) -> None:
-    """最後一名 active Admin 不可降為 user。"""
+    """唯一 admin 不可降為 user。"""
     target = SimpleNamespace(id=1, is_active=True, is_admin=True, role_name=RoleName.ADMIN)
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_full_by_id = AsyncMock(return_value=target)
-    user_repo.count_active_admins = AsyncMock(return_value=1)
     role_repo = AsyncMock(spec=UserRoleRepository)
     role_repo.get_by_id = AsyncMock(return_value=SimpleNamespace(id=2, name=RoleName.USER.value))
 
     svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo)
-    with pytest.raises(BusinessError, match="最後一名"):
+    with pytest.raises(BusinessError, match="唯一的管理員"):
         await svc.update_user_status(1, UserUpdateAdmin.model_validate({"role_id": 2}))
     user_repo.update.assert_not_awaited()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_given_two_admins_can_deactivate_one(mock_db: AsyncMock) -> None:
-    """有兩名以上 active Admin 時，可停權其中一名。"""
-    target = SimpleNamespace(id=1, is_active=True, is_admin=True, role_name=RoleName.ADMIN)
-    updated = _fake_user_read_admin(id=1, role_name="admin", is_active=False)
+async def test_update_user_status_given_regular_user_promote_to_admin_will_raise_business_error(
+    mock_db: AsyncMock,
+) -> None:
+    """一般 User 不可被指派為唯一 admin。"""
+    target = SimpleNamespace(id=1, is_active=True, is_admin=False, role_name=RoleName.USER)
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_full_by_id = AsyncMock(return_value=target)
-    user_repo.count_active_admins = AsyncMock(return_value=2)
-    user_repo.update = AsyncMock(return_value=updated)
-    user_repo.increment_permission_epoch = AsyncMock(return_value=1)
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_by_id = AsyncMock(return_value=SimpleNamespace(id=1, name=RoleName.ADMIN.value))
 
-    svc = _admin_service(mock_db, user_repo=user_repo)
-    _out, new_epoch = await svc.update_user_status(
-        1,
-        UserUpdateAdmin.model_validate({"is_active": False}),
-    )
-    assert new_epoch == 1
-    user_repo.update.assert_awaited_once()
+    svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo)
+    with pytest.raises(BusinessError, match="唯一最高權限者"):
+        await svc.update_user_status(
+            1,
+            UserUpdateAdmin.model_validate({"role_id": 1}),
+        )
+    user_repo.update.assert_not_awaited()
 
 
 @pytest.mark.unit

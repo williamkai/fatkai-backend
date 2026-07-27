@@ -20,7 +20,11 @@ local current = tonumber(redis.call('get', KEYS[1]))
 local incoming = tonumber(ARGV[1])
 local ttl = tonumber(ARGV[2])
 if current == nil or incoming > current then
-    redis.call('set', KEYS[1], ARGV[1], 'EX', ttl)
+    if ttl > 0 then
+        redis.call('set', KEYS[1], ARGV[1], 'EX', ttl)
+    else
+        redis.call('set', KEYS[1], ARGV[1])
+    end
     return 1
 end
 return 0
@@ -61,14 +65,19 @@ class PermissionEpochService:
 
     async def prepublish_epoch(self, user_id: int, epoch: int) -> None:
         """在 DB commit 前發布短效、單調遞增的 epoch，確保權限變更 fail-closed。"""
+        await self._publish_epoch(user_id, epoch, _PRECOMMIT_EPOCH_TTL_SECONDS)
+
+    async def repair_epoch(self, user_id: int, epoch: int) -> None:
+        """在 DB commit 後以無 TTL epoch 修復 cache，避免預發布過期回填舊值。"""
+        await self._publish_epoch(user_id, epoch, 0)
+
+    async def _publish_epoch(self, user_id: int, epoch: int, ttl_seconds: int) -> None:
         key = self._redis_key(user_id)
         last_exc: Exception | None = None
 
         for attempt in range(_REDIS_EPOCH_WRITE_MAX_ATTEMPTS):
             try:
-                await self.redis.execute_command(
-                    "EVAL", _LUA_MAX_SET, 1, key, str(epoch), str(_PRECOMMIT_EPOCH_TTL_SECONDS)
-                )
+                await self.redis.execute_command("EVAL", _LUA_MAX_SET, 1, key, str(epoch), str(ttl_seconds))
                 return
             except Exception as exc:
                 last_exc = exc
