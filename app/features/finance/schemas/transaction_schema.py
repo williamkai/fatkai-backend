@@ -9,6 +9,7 @@ from app.features.finance.schemas.account_schema import AccountBriefRead
 from app.features.finance.schemas.category_schema import CategoryBriefRead
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import FinanceTransactionType
+from app.shared.date_range import validate_date_range_order
 from app.shared.numeric import ApiDecimal
 from app.shared.types import ClientUuid
 
@@ -100,6 +101,11 @@ class TransactionListParams(AutoSchema):
     end_date: date | None = Field(None, description="結束日期（含，格式 YYYY-MM-DD）")
     page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
     per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
+
+    @model_validator(mode="after")
+    def validate_date_range(self) -> TransactionListParams:
+        validate_date_range_order(self.start_date, self.end_date)
+        return self
 
 
 class TransactionRead(AutoSchema):

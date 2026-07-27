@@ -4,6 +4,7 @@ from app.api.dependencies import CurrentUser, FinanceCategoryServiceDep
 from app.api.v1.docs.finance import categories as finance_doc
 from app.features.finance.schemas.category_schema import CategoryCreate, CategoryRead, CategoryUpdate
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
+from app.shared.constants import FinanceCategoryType
 
 router = APIRouter()
 
@@ -18,7 +19,7 @@ router = APIRouter()
 async def list_categories(
     service: FinanceCategoryServiceDep,
     current_user: CurrentUser,
-    category_type: str | None = Query(None, description="篩選類型 (income / expense)"),
+    category_type: FinanceCategoryType | None = Query(None, description="篩選類型 (income / expense)"),
     page: int = Query(default=1, ge=1, description="當前頁碼"),
     per_page: int = Query(default=50, ge=1, le=100, description="每頁筆數"),
 ) -> PageResponseSchema[CategoryRead]:

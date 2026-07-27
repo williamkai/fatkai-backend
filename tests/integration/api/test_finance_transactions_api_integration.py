@@ -390,6 +390,18 @@ async def test_update_transfer_given_category_id_will_reject(
     assert persisted["category_id"] is None
 
 
+async def test_list_transactions_given_reversed_date_range_will_return_422(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """M-SP2-B03-05：反向日期範圍必須回422，而非讓DB默默回空集合。"""
+    api = await create_finance_api(async_client, api_user_factory)
+
+    response = await api.get("/transactions/", params={"start_date": "2026-08-01", "end_date": "2026-07-01"})
+
+    assert response.status_code == 422
+
+
 async def test_transaction_given_goal_id_will_reject_schema(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

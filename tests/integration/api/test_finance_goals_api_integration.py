@@ -147,6 +147,18 @@ async def test_goal_create_given_parent_container_account_will_reject(
     assert response_items(await api.get("/goals/")) == []
 
 
+async def test_list_goals_given_invalid_status_will_return_422(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """M-SP2-B03-05：打錯字的Goal status必須回422，而非讓DB默默回空集合。"""
+    api = await create_finance_api(async_client, api_user_factory)
+
+    response = await api.get("/goals/", params={"status": "activ"})
+
+    assert response.status_code == 422
+
+
 async def test_goal_create_given_liability_account_will_reject(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

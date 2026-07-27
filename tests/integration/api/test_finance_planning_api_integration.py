@@ -275,6 +275,19 @@ async def test_create_category_duplicate_root_name_will_reject(
     assert [item["id"] for item in categories if item["name"] == "我的副業"] == [resource_id(first)]
 
 
+async def test_list_categories_given_invalid_category_type_will_return_422(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """M-SP2-B03-05：打錯字的category_type必須回422，而非讓DB默默回空集合。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    await create_category(api, name="我的副業", category_type="income")
+
+    response = await api.get("/categories/", params={"category_type": "incom"})
+
+    assert response.status_code == 422
+
+
 async def test_update_category_rename_duplicate_will_reject(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
