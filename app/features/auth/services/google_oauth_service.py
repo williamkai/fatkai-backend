@@ -5,14 +5,16 @@ app/features/auth/services/google_oauth_service.py
 from __future__ import annotations
 
 import secrets
+from typing import NoReturn
 
 import httpx
 from authlib.integrations.httpx_client import AsyncOAuth2Client
 from loguru import logger
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 from app.core.config import settings
-from app.core.exceptions import AuthenticationError, GoogleOAuthUnavailableError
+from app.core.exceptions import AuthenticationError, GoogleOAuthUnavailableError, RedisUnavailableError
 from app.shared.types import OAuthUserInfo
 
 # ── Google 端點 ───────────────────────────────────────────────────────────────
@@ -64,7 +66,10 @@ class GoogleOAuthService:
         )
 
         # state 當 key，code_verifier 當 value，5 分鐘後自動過期
-        await self.redis.setex(f"{_PKCE_PREFIX}{state}", _PKCE_TTL, code_verifier)
+        try:
+            await self.redis.setex(f"{_PKCE_PREFIX}{state}", _PKCE_TTL, code_verifier)
+        except RedisError as error:
+            self._raise_redis_unavailable("pkce_store", error)
 
         return url, state
 
@@ -99,7 +104,11 @@ class GoogleOAuthService:
         finally:
             await oauth_client.aclose()  # type: ignore[attr-defined]
 
-        access_token: str = token_data["access_token"]
+        try:
+            access_token: str = token_data["access_token"]
+        except KeyError as error:
+            self._log_upstream_failure("token_exchange", error)
+            raise GoogleOAuthUnavailableError() from error
 
         # ── Step 2: 用 access_token 取 userinfo ───────────────────────
         try:
@@ -119,15 +128,21 @@ class GoogleOAuthService:
             )
             raise GoogleOAuthUnavailableError()
 
-        data = resp.json()
+        try:
+            data = resp.json()
+            provider_id: str = data["sub"]
+            email: str = data["email"]
+        except (ValueError, KeyError) as error:
+            self._log_upstream_failure("userinfo", error)
+            raise GoogleOAuthUnavailableError() from error
 
         if data.get("email_verified") not in (True, "true"):
             raise AuthenticationError(message="Google 帳號的 Email 尚未驗證")
 
         return OAuthUserInfo(
             provider="google",
-            provider_id=data["sub"],
-            email=data["email"],
+            provider_id=provider_id,
+            email=email,
             name=data.get("name", ""),
             picture=data.get("picture"),
             email_verified=True,
@@ -148,9 +163,19 @@ class GoogleOAuthService:
         取不到代表 state 無效或已過期。
         """
         key = f"{_PKCE_PREFIX}{state}"
-        code_verifier: str | None = await self.redis.getdel(key)
+        try:
+            code_verifier: str | None = await self.redis.getdel(key)
+        except RedisError as error:
+            self._raise_redis_unavailable("pkce_pop", error)
 
         if not code_verifier:
             raise AuthenticationError(message="OAuth state 無效或已過期，請重新登入")
 
         return code_verifier
+
+    @staticmethod
+    def _raise_redis_unavailable(operation: str, error: RedisError) -> NoReturn:
+        logger.bind(provider="google", operation=operation, redis_exception=type(error).__name__).warning(
+            "Google OAuth Redis 操作失敗"
+        )
+        raise RedisUnavailableError() from error

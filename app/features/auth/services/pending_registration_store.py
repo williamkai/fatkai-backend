@@ -7,9 +7,10 @@ import secrets
 from typing import Any
 
 from redis.asyncio import Redis
-from redis.exceptions import WatchError
+from redis.exceptions import RedisError, WatchError
 
 from app.core.config import settings
+from app.core.exceptions import RedisUnavailableError
 from app.features.auth.constants import EMAIL_VERIFICATION_TOKEN_BYTES
 from app.features.auth.types import PendingRegistrationConflict, PendingRegistrationData
 
@@ -46,10 +47,16 @@ class PendingRegistrationStore:
         return f"{_USERNAME_PREFIX}{username}"
 
     async def get_raw_by_token(self, token: str) -> str | None:
-        return await self.redis.get(self.token_key(token))
+        try:
+            return await self.redis.get(self.token_key(token))
+        except RedisError as error:
+            raise RedisUnavailableError() from error
 
     async def get_token_by_email(self, email: str) -> str | None:
-        return await self.redis.get(self.email_key(email))
+        try:
+            return await self.redis.get(self.email_key(email))
+        except RedisError as error:
+            raise RedisUnavailableError() from error
 
     async def reserve_registration(
         self,
@@ -94,6 +101,8 @@ class PendingRegistrationStore:
 
                 except WatchError:
                     continue
+                except RedisError as error:
+                    raise RedisUnavailableError() from error
 
     async def rotate_registration_token(
         self,
@@ -150,6 +159,8 @@ class PendingRegistrationStore:
 
                 except WatchError:
                     continue
+                except RedisError as error:
+                    raise RedisUnavailableError() from error
 
     async def delete(self, token: str, email: str, username: str) -> None:
         """索引仍指向指定 token 時，原子刪除待驗證資料。"""
@@ -181,6 +192,8 @@ class PendingRegistrationStore:
 
                 except WatchError:
                     continue
+                except RedisError as error:
+                    raise RedisUnavailableError() from error
 
     @staticmethod
     def _parse_registration_data(raw: str) -> PendingRegistrationData | None:

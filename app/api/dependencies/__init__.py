@@ -13,6 +13,7 @@ FastAPI 依賴注入統一入口。
 
 from .guards import (
     AccessTokenCookie,
+    AccessTokenCookieDocDep,
     CurrentSuperUser,
     CurrentUser,
     DietLogBatchRateLimitDep,
@@ -82,6 +83,7 @@ __all__ = [
     "CurrentUser",
     "TokenDep",
     "AccessTokenCookie",
+    "AccessTokenCookieDocDep",
     "RefreshCookieDep",
     "get_current_superuser",
     # Core

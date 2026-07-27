@@ -41,6 +41,17 @@ refresh_cookie_scheme = RefreshTokenCookie()
 RefreshCookieDep = Annotated[str | None, Depends(refresh_cookie_scheme)]
 
 
+class AccessTokenCookieDoc(APIKeyCookie):
+    """僅供 generated OpenAPI 宣告 access_token Cookie security scheme；實際讀取與錯誤訊息仍由 endpoint 自行處理。"""
+
+    def __init__(self) -> None:
+        super().__init__(name="access_token", scheme_name="AccessTokenCookie", auto_error=False)
+
+
+access_token_cookie_doc_scheme = AccessTokenCookieDoc()
+AccessTokenCookieDocDep = Annotated[str | None, Depends(access_token_cookie_doc_scheme)]
+
+
 async def get_current_user(token: TokenDep, service: AuthServiceDep) -> TokenUser:
     return await service.get_current_user(token)
 

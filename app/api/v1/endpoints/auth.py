@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Request, Response
 
 from app.api.dependencies import (
+    AccessTokenCookieDocDep,
     AuthServiceDep,
     EmailVerificationServiceDep,
     GoogleOAuthCallbackRateLimitDep,
@@ -104,11 +105,8 @@ async def refresh_token(
     request: Request,
     response: Response,
     service: AuthServiceDep,
-    _refresh_cookie_doc: RefreshCookieDep,
+    _refresh_cookie_doc: RefreshCookieDep,  # 僅供 OpenAPI 宣告 Cookie scheme；實際讀取走下一行 request.cookies
 ) -> ResponseSchema[AuthSessionRead]:
-    """
-    `_refresh_cookie_doc` 僅供 OpenAPI 宣告 Cookie security scheme，實際讀取仍走 `request.cookies` 以保留既有錯誤訊息。
-    """
     refresh_token = request.cookies.get("refresh_token")
     if not refresh_token:
         raise AuthenticationError(message="缺少 refresh_token Cookie")
@@ -128,6 +126,8 @@ async def logout(
     request: Request,
     response: Response,
     service: AuthServiceDep,
+    _access_cookie_doc: AccessTokenCookieDocDep,  # 僅供 OpenAPI 宣告 Cookie scheme；實際讀取走下面 request.cookies
+    _refresh_cookie_doc: RefreshCookieDep,  # 同上，宣告 refresh_token Cookie scheme
 ) -> ResponseSchema[dict[str, str]]:
     access_token = request.cookies.get("access_token")
     refresh_token = request.cookies.get("refresh_token")

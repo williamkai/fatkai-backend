@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
-from app.core.exceptions.types import ExternalServiceError, TurnstileVerificationError
+from app.core.exceptions.types import ExternalServiceError, TurnstileUnavailableError, TurnstileVerificationError
 from app.features.auth.services.turnstile_service import TurnstileService
 
 
@@ -130,8 +130,8 @@ async def test_verify_given_siteverify_failure_without_error_codes_will_raise_wi
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_verify_given_http_error_will_raise_external_service_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """verify：HTTP 層錯誤時包成 ExternalServiceError（服務暫時無法使用）。"""
+async def test_verify_given_http_error_will_raise_turnstile_unavailable_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """verify：HTTP 層錯誤時包成 TurnstileUnavailableError（503，服務暫時無法使用）。"""
     _patch_turnstile_on(monkeypatch)
     resp = MagicMock()
     http_err = httpx.HTTPStatusError(
@@ -143,14 +143,16 @@ async def test_verify_given_http_error_will_raise_external_service_error(monkeyp
     _mock_async_client(monkeypatch, response_mock=resp)
 
     svc = TurnstileService()
-    with pytest.raises(ExternalServiceError, match="人機驗證服務暫時無法使用"):
+    with pytest.raises(TurnstileUnavailableError, match="人機驗證服務暫時無法使用") as exc_info:
         await svc.verify(token="t", remote_ip="127.0.0.1")
+
+    assert exc_info.value.status_code == 503
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_verify_given_json_error_will_raise_external_service_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """verify：回應非合法 JSON（json() 拋 ValueError）時包成 ExternalServiceError。"""
+async def test_verify_given_json_error_will_raise_turnstile_unavailable_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """verify：回應非合法 JSON（json() 拋 ValueError）時包成 TurnstileUnavailableError（503）。"""
     _patch_turnstile_on(monkeypatch)
     resp = MagicMock()
     resp.raise_for_status = MagicMock()
@@ -158,5 +160,7 @@ async def test_verify_given_json_error_will_raise_external_service_error(monkeyp
     _mock_async_client(monkeypatch, response_mock=resp)
 
     svc = TurnstileService()
-    with pytest.raises(ExternalServiceError, match="人機驗證服務暫時無法使用"):
+    with pytest.raises(TurnstileUnavailableError, match="人機驗證服務暫時無法使用") as exc_info:
         await svc.verify(token="t", remote_ip="127.0.0.1")
+
+    assert exc_info.value.status_code == 503

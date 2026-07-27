@@ -1,5 +1,6 @@
 from .auth import (
     AccessTokenCookie,
+    AccessTokenCookieDocDep,
     CurrentSuperUser,
     CurrentUser,
     RefreshCookieDep,
@@ -22,6 +23,7 @@ from .rate_limit import (
 
 __all__ = [
     "AccessTokenCookie",
+    "AccessTokenCookieDocDep",
     "RefreshCookieDep",
     "TokenDep",
     "get_current_user",

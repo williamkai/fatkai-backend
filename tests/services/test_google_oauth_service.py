@@ -7,8 +7,9 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 
-from app.core.exceptions import AuthenticationError, GoogleOAuthUnavailableError
+from app.core.exceptions import AuthenticationError, GoogleOAuthUnavailableError, RedisUnavailableError
 from app.features.auth.services.google_oauth_service import GoogleOAuthService
 
 
@@ -157,3 +158,112 @@ async def test_handle_callback_given_google_failure_will_raise_stable_redacted_e
     assert caught.value.code == "AUTH_GOOGLE_UNAVAILABLE"
     assert caught.value.message == "Google 登入服務暫時無法使用，請稍後再試"
     assert "CANARY" not in caught.value.message
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_handle_callback_given_malformed_userinfo_json_will_raise_stable_redacted_error(
+    mock_redis: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Google userinfo 回 200 但 json() 解析失敗（malformed body）時應轉譯為 GoogleOAuthUnavailableError。"""
+    svc = GoogleOAuthService(mock_redis)
+    svc._pop_code_verifier = AsyncMock(return_value="test-code-verifier")  # type: ignore[method-assign]
+
+    oauth_client = MagicMock()
+    oauth_client.fetch_token = AsyncMock(return_value={"access_token": "google-access-token"})
+    oauth_client.aclose = AsyncMock()
+    monkeypatch.setattr(
+        "app.features.auth.services.google_oauth_service.AsyncOAuth2Client",
+        MagicMock(return_value=oauth_client),
+    )
+
+    resp = MagicMock(status_code=200)
+    resp.json.side_effect = ValueError("not json")
+    http = MagicMock()
+    http.get = AsyncMock(return_value=resp)
+    http.__aenter__ = AsyncMock(return_value=http)
+    http.__aexit__ = AsyncMock(return_value=None)
+    monkeypatch.setattr(
+        "app.features.auth.services.google_oauth_service.httpx.AsyncClient",
+        MagicMock(return_value=http),
+    )
+
+    with pytest.raises(GoogleOAuthUnavailableError) as caught:
+        await svc.handle_callback(code="auth-code", state="oauth-state")
+
+    assert caught.value.status_code == 503
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_handle_callback_given_userinfo_missing_sub_will_raise_stable_redacted_error(
+    mock_redis: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Google userinfo 回 200 且是合法 JSON，但缺少必要欄位 sub 時應轉譯為 GoogleOAuthUnavailableError。"""
+    svc = GoogleOAuthService(mock_redis)
+    _patch_oauth_and_userinfo(
+        monkeypatch,
+        svc,
+        userinfo_payload={"email": "user@example.com", "email_verified": True},
+    )
+
+    with pytest.raises(GoogleOAuthUnavailableError) as caught:
+        await svc.handle_callback(code="auth-code", state="oauth-state")
+
+    assert caught.value.status_code == 503
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_handle_callback_given_token_response_missing_access_token_will_raise_stable_redacted_error(
+    mock_redis: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Google token exchange 回 200 但 body 缺 access_token 時應轉譯為 GoogleOAuthUnavailableError。"""
+    svc = GoogleOAuthService(mock_redis)
+    svc._pop_code_verifier = AsyncMock(return_value="test-code-verifier")  # type: ignore[method-assign]
+
+    oauth_client = MagicMock()
+    oauth_client.fetch_token = AsyncMock(return_value={"token_type": "Bearer"})
+    oauth_client.aclose = AsyncMock()
+    monkeypatch.setattr(
+        "app.features.auth.services.google_oauth_service.AsyncOAuth2Client",
+        MagicMock(return_value=oauth_client),
+    )
+
+    with pytest.raises(GoogleOAuthUnavailableError) as caught:
+        await svc.handle_callback(code="auth-code", state="oauth-state")
+
+    assert caught.value.status_code == 503
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_authorization_url_given_redis_failure_will_raise_redis_unavailable_error(
+    mock_redis: AsyncMock,
+) -> None:
+    """產生授權 URL 時若 PKCE code_verifier 寫入 Redis 失敗，應轉譯為 RedisUnavailableError（503）。"""
+    mock_redis.setex.side_effect = RedisConnectionError("redis down")
+    svc = GoogleOAuthService(mock_redis)
+
+    with pytest.raises(RedisUnavailableError) as caught:
+        await svc.get_authorization_url()
+
+    assert caught.value.status_code == 503
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_handle_callback_given_redis_getdel_failure_will_raise_redis_unavailable_error(
+    mock_redis: AsyncMock,
+) -> None:
+    """callback 換發 code_verifier 時若 Redis getdel 失敗，應轉譯為 RedisUnavailableError（503）。"""
+    mock_redis.getdel.side_effect = RedisConnectionError("redis down")
+    svc = GoogleOAuthService(mock_redis)
+
+    with pytest.raises(RedisUnavailableError) as caught:
+        await svc.handle_callback(code="auth-code", state="oauth-state")
+
+    assert caught.value.status_code == 503

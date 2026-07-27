@@ -96,6 +96,10 @@ class GoogleOAuthUnavailableError(ServiceUnavailableError):
     code, message = "AUTH_GOOGLE_UNAVAILABLE", "Google 登入服務暫時無法使用，請稍後再試"
 
 
+class TurnstileUnavailableError(ServiceUnavailableError):
+    code, message = "AUTH_TURNSTILE_UNAVAILABLE", "人機驗證服務暫時無法使用，請稍後再試"
+
+
 class RedisUnavailableError(ServiceUnavailableError):
     code, message = "SYS_REDIS_UNAVAILABLE", "服務狀態暫時無法確認，請稍後再試"
 
