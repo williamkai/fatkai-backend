@@ -79,6 +79,26 @@ async def test_create_category_given_integrity_error_will_raise_conflict(mock_db
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_create_child_category_given_parent_deleted_during_race_will_raise_not_found(
+    mock_db: AsyncMock,
+) -> None:
+    """M-SP2-B03-08：preflight讀到父分類存在後，並行刪除父分類造成FK違規時應回404，而非誤譯成重複命名409。"""
+    parent = _category_row(id=1, name="餐飲", category_type="expense")
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_user_and_id = AsyncMock(side_effect=[parent, None])
+    category_repo.name_exists = AsyncMock(return_value=False)
+    category_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, category_repo)
+
+    with pytest.raises(NotFoundError, match="找不到父層分類"):
+        await svc.create_category(
+            1,
+            CategoryCreate.model_validate({"name": "早餐", "category_type": "expense", "parent_id": 1}),
+        )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_update_category_given_rename_duplicate_will_raise_conflict(mock_db: AsyncMock) -> None:
     """update_category：改名撞同層既有名稱時拋 ConflictError。"""
     category_repo = AsyncMock(spec=FinanceCategoryRepository)

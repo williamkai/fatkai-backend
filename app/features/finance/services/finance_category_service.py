@@ -47,6 +47,10 @@ class FinanceCategoryService:
             category = await self.category_repo.create(data)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
+                if obj_in.parent_id is not None and not await self.category_repo.get_by_user_and_id(
+                    user_id, obj_in.parent_id
+                ):
+                    raise NotFoundError(message="找不到父層分類") from db_err
                 raise ConflictError(message=self._duplicate_name_message(obj_in.name)) from db_err
             raise
         refreshed = await self._get_accessible_category(user_id, category.id)
