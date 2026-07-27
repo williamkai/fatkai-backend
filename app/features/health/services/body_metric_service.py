@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from typing import Never
+from typing import Any, Never
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -137,7 +137,7 @@ class BodyMetricService:
         user_id: int,
         profile: BodyMetricProfileContext,
         log: BodyMetricLog,
-        update_data: dict,
+        update_data: dict[str, Any],
     ) -> None:
         if not any(key in update_data for key in ("weight", "height", "activity_level")):
             return
@@ -194,7 +194,7 @@ class BodyMetricService:
         self._validate_calculated_capacity(tdee_rounded, METABOLIC_MAX)
         return bmr_rounded, tdee_rounded
 
-    def _normalize_metric_fields(self, data: dict) -> None:
+    def _normalize_metric_fields(self, data: dict[str, Any]) -> None:
         """寫入前正規化測量值小數位（對齊 body_metric_logs Numeric）。"""
         if data.get("weight") is not None:
             data["weight"] = decimal_round(to_decimal(data["weight"]), 2)
@@ -207,12 +207,12 @@ class BodyMetricService:
         self,
         user_id: int,
         profile: BodyMetricProfileContext,
-        data: dict,
+        data: dict[str, Any],
         target_date: date,
         *,
         plan_goal_type: str | None = None,
         plan_calorie_offset: int | None = None,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """處理數據繼承、BMR/TDEE 計算與飲食計畫快照。"""
         self._normalize_metric_fields(data)
 

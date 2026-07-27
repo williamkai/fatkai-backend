@@ -5,7 +5,7 @@ app/features/auth/services/google_oauth_service.py
 from __future__ import annotations
 
 import secrets
-from typing import NoReturn
+from typing import Any, NoReturn
 
 import httpx
 from authlib.integrations.httpx_client import AsyncOAuth2Client
@@ -93,7 +93,7 @@ class GoogleOAuthService:
             code_challenge_method="S256",
         )
         try:
-            token_data: dict = await oauth_client.fetch_token(
+            token_data: dict[str, Any] = await oauth_client.fetch_token(
                 _GOOGLE_TOKEN_URL,
                 code=code,
                 code_verifier=code_verifier,

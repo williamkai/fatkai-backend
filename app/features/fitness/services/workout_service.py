@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
@@ -123,7 +124,7 @@ class WorkoutService:
         await self.session.commit()
         return True
 
-    def _normalize_set_data(self, set_data: dict) -> None:
+    def _normalize_set_data(self, set_data: dict[str, Any]) -> None:
         """寫入前正規化重量與 RPE 小數位（對齊 workout_sets Numeric）。"""
         if "weight" in set_data:
             set_data["weight"] = decimal_round(to_decimal(set_data["weight"]), 2)
@@ -172,7 +173,7 @@ class WorkoutService:
                     return existing_fork
             raise
 
-    def _clone_exercise_fields(self, original_exercise: Exercise, user_id: int) -> dict:
+    def _clone_exercise_fields(self, original_exercise: Exercise, user_id: int) -> dict[str, Any]:
         """複製原始動作欄位（排除 identity／稽核／可見性欄位），並覆蓋為新 fork 的業務欄位。"""
         mapper = inspect(Exercise)
         exclude_fields = {
