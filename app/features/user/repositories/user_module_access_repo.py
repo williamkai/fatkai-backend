@@ -17,6 +17,14 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=UserModuleAccess, db=db)
 
+    async def create_many(self, data_list: Sequence[dict[str, object]]) -> None:
+        """批次建立多筆存取紀錄；單次flush，不逐筆refresh（回傳值不會被使用時採用，M-SP2-B06-01）。"""
+        if not data_list:
+            return
+        instances = [self.model(**data) for data in data_list]
+        self.db.add_all(instances)
+        await self._save_to_db()
+
     async def get_records_by_user_id(self, user_id: int) -> Sequence[UserModuleAccess]:
         stmt = select(self.model).where(self.model.user_id == user_id)
         stmt = stmt.options(*self._for_read_opts())

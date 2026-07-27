@@ -52,14 +52,16 @@ class UserProvisioningService:
             raise DatabaseError(message="建立帳號失敗")
 
         active_modules = await self.system_module_repo.get_active_by_codes(DEFAULT_ACTIVE_MODULES)
-        for module in active_modules:
-            await self.user_module_access_repo.create(
+        await self.user_module_access_repo.create_many(
+            [
                 {
                     "user_id": new_user.id,
                     "module_id": module.id,
                     "status": ModuleAccessStatus.ACTIVE,
                 }
-            )
+                for module in active_modules
+            ]
+        )
 
         if social_provider is not None and social_provider_id is not None:
             await self.social_repo.create_social_account(
