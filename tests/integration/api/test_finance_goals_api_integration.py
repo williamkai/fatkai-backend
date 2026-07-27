@@ -147,6 +147,26 @@ async def test_goal_create_given_parent_container_account_will_reject(
     assert response_items(await api.get("/goals/")) == []
 
 
+async def test_goal_create_given_liability_account_will_reject(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """M-SP2-B03-03：信用卡等Liability帳戶餘額代表負債，不可綁定Savings Goal。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    credit_card_id = resource_id(
+        await create_account(api, name="信用卡", account_type="credit_card", initial_balance="0")
+    )
+
+    response = await api.post(
+        "/goals/",
+        json={"name": "錯誤綁定", "target_amount": "1000.00", "linked_account_id": credit_card_id},
+    )
+
+    assert response.status_code == 400
+    assert "負債帳戶不可綁定財務目標" in response.json()["message"]
+    assert response_items(await api.get("/goals/")) == []
+
+
 async def test_goal_create_given_duplicate_active_on_account_will_conflict(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

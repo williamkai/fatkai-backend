@@ -8,12 +8,12 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import BusinessError, ConflictError, NotFoundError
 from app.features.finance.models import FinanceAccount, FinanceGoal
 from app.features.finance.repositories import FinanceAccountRepository, FinanceGoalRepository
 from app.features.finance.schemas.goal_schema import GoalCreate, GoalUpdate
 from app.features.finance.services.finance_goal_service import FinanceGoalService
-from app.shared.constants import FinanceGoalStatus
+from app.shared.constants import FinanceAccountNature, FinanceGoalStatus
 
 
 @pytest.mark.unit
@@ -23,7 +23,7 @@ async def test_assert_account_bindable_given_leaf_account_will_lock_account_row(
     session = AsyncMock(spec=AsyncSession)
     goal_repo = AsyncMock(spec=FinanceGoalRepository)
     account_repo = AsyncMock(spec=FinanceAccountRepository)
-    account = SimpleNamespace(id=7, deleted_at=None)
+    account = SimpleNamespace(id=7, deleted_at=None, account_nature=FinanceAccountNature.ASSET.value)
     account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=account)
     account_repo.parent_ids_with_children = AsyncMock(return_value=frozenset())
     service = FinanceGoalService(session, goal_repo, account_repo)
@@ -32,6 +32,23 @@ async def test_assert_account_bindable_given_leaf_account_will_lock_account_row(
 
     assert result is account
     account_repo.get_by_user_and_id_for_update.assert_awaited_once_with(3, 7)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_assert_account_bindable_given_liability_account_will_reject() -> None:
+    """M-SP2-B03-03：Liability帳戶（信用卡／貸款）餘額代表負債，不可綁定財務目標。"""
+    session = AsyncMock(spec=AsyncSession)
+    goal_repo = AsyncMock(spec=FinanceGoalRepository)
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account = SimpleNamespace(id=7, deleted_at=None, account_nature=FinanceAccountNature.LIABILITY.value)
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=account)
+    service = FinanceGoalService(session, goal_repo, account_repo)
+
+    with pytest.raises(BusinessError, match="負債帳戶不可綁定財務目標"):
+        await service._assert_account_bindable_for_goal(user_id=3, account_id=7)
+
+    account_repo.parent_ids_with_children.assert_not_called()
 
 
 @pytest.mark.unit
@@ -98,7 +115,15 @@ async def test_create_goal_given_refetch_returns_none_will_not_commit() -> None:
     session = AsyncMock(spec=AsyncSession)
     goal_repo = AsyncMock(spec=FinanceGoalRepository)
     account_repo = AsyncMock(spec=FinanceAccountRepository)
-    account = cast(FinanceAccount, SimpleNamespace(id=7, deleted_at=None, current_balance=Decimal("0")))
+    account = cast(
+        FinanceAccount,
+        SimpleNamespace(
+            id=7,
+            deleted_at=None,
+            current_balance=Decimal("0"),
+            account_nature=FinanceAccountNature.ASSET.value,
+        ),
+    )
     account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=account)
     account_repo.parent_ids_with_children = AsyncMock(return_value=frozenset())
     goal_repo.exists_non_archived_for_linked_account = AsyncMock(return_value=False)

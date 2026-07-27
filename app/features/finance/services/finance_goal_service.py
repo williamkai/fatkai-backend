@@ -10,7 +10,7 @@ from app.features.finance.repositories import FinanceAccountRepository, FinanceG
 from app.features.finance.schemas.goal_schema import GoalCreate, GoalRead, GoalUpdate
 from app.features.finance.utils.linked_goal_sync import build_linked_goal_sync_update
 from app.shared.base_schema import PageData
-from app.shared.constants import FinanceGoalStatus
+from app.shared.constants import FinanceAccountNature, FinanceGoalStatus
 
 _NON_ARCHIVED_GOAL_STATUSES = frozenset(
     {
@@ -79,6 +79,7 @@ class FinanceGoalService:
         occupies_account_slot = target_status in _NON_ARCHIVED_GOAL_STATUSES
         unarchives_goal = goal.status == FinanceGoalStatus.ARCHIVED.value and occupies_account_slot
         if changes_account or unarchives_goal:
+            self._assert_account_nature_is_asset(target_account)
             await self._assert_account_is_leaf(user_id, target_account)
         if occupies_account_slot and (changes_account or unarchives_goal):
             await self._assert_no_non_archived_goal_on_account(
@@ -127,10 +128,11 @@ class FinanceGoalService:
         return goal
 
     async def _assert_account_bindable_for_goal(self, user_id: int, account_id: int) -> FinanceAccount:
-        """驗證帳戶可作為財務目標綁定（葉子帳戶、未封存）。"""
+        """驗證帳戶可作為財務目標綁定（葉子帳戶、未封存、非Liability）。"""
         account = await self.account_repo.get_by_user_and_id_for_update(user_id, account_id)
         if not account or account.deleted_at is not None:
             raise NotFoundError(message="找不到指定的綁定帳戶")
+        self._assert_account_nature_is_asset(account)
         await self._assert_account_is_leaf(user_id, account)
         return account
 
@@ -139,6 +141,13 @@ class FinanceGoalService:
         container_parent_ids = await self.account_repo.parent_ids_with_children(user_id)
         if account.id in container_parent_ids:
             raise BusinessError(message="有子帳的父帳容器不可綁定目標，請選擇葉子帳戶")
+
+    @staticmethod
+    def _assert_account_nature_is_asset(account: FinanceAccount) -> None:
+        """Goal代表儲蓄／累積目標；Liability帳戶（信用卡／貸款）餘額代表負債，
+        餘額上升代表負債增加而非進度，故不可綁定（M-SP2-B03-03）。"""
+        if account.account_nature == FinanceAccountNature.LIABILITY.value:
+            raise BusinessError(message="信用卡／貸款等負債帳戶不可綁定財務目標")
 
     async def _lock_goal_update_context(
         self,
