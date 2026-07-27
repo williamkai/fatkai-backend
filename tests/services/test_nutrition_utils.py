@@ -1,5 +1,5 @@
 # tests/services/test_nutrition_utils.py
-"""nutrition.utils 精度輔助函式單元測試（round_logged_nutrients 原屬 shared/numeric.py，BE-08-01 移回 nutrition feature）。"""
+"""nutrition.utils 精度輔助函式單元測試（round_logged_nutrients 原屬 shared/numeric.py，BE-08-01 移回 nutrition）。"""
 
 from decimal import Decimal
 

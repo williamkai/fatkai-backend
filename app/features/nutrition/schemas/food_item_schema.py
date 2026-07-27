@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import Field, computed_field, model_validator
 
+from app.features.nutrition.constants import FOOD_DESCRIPTION_MAX_LENGTH
 from app.features.nutrition.schemas._decimal_types import (
     CaloriesApiDecimal,
     MacroApiDecimal,
@@ -11,7 +12,6 @@ from app.features.nutrition.schemas._decimal_types import (
     ServingApiDecimal,
     SodiumApiDecimal,
 )
-from app.features.nutrition.constants import FOOD_DESCRIPTION_MAX_LENGTH
 from app.features.nutrition.schemas._validators import reject_explicit_null_fields
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import SearchScope

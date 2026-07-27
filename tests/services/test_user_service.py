@@ -15,7 +15,6 @@ from app.core.exceptions.types import NotFoundError
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
-    UserProfileRepository,
     UserRepository,
     UserRoleRepository,
 )
@@ -80,7 +79,6 @@ def _svc(
         mock_db,
         user_repo or AsyncMock(spec=UserRepository),
         AsyncMock(spec=UserRoleRepository),
-        AsyncMock(spec=UserProfileRepository),
         system_module_repo or AsyncMock(spec=SystemModuleRepository),
         user_module_access_repo or AsyncMock(spec=UserModuleAccessRepository),
     )

@@ -1,10 +1,8 @@
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, desc, exists, or_, select, update
-from sqlalchemy.engine import CursorResult
+from sqlalchemy import desc, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload, selectinload
 
@@ -187,13 +185,6 @@ class UserRepository(BaseRepository[User]):
             await self._save_to_db(instances=new_profile)
 
         return await self.get_full_by_id(user_id)
-
-    async def delete_inactive_users_created_before(self, cutoff: datetime) -> int:
-        """刪除非啟用帳號：created_at 早於 cutoff 的資料，避免未驗證帳號堆積。"""
-        stmt = delete(self.model).where(self.model.is_active.is_(False)).where(self.model.created_at < cutoff)
-        result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]
-        await self._save_to_db()
-        return int(result.rowcount or 0)
 
     @staticmethod
     def _full_opts() -> tuple:

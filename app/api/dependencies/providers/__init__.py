@@ -16,7 +16,6 @@ from .repos import (
     RoleRepoDep,
     SystemModuleRepoDep,
     UserModuleAccessRepoDep,
-    UserProfileRepoDep,
     UserRepoDep,
     UserSocialAccountRepoDep,
     WorkoutSessionRepoDep,
@@ -72,7 +71,6 @@ __all__ = [
     # Repository Dependencies
     "UserRepoDep",
     "RoleRepoDep",
-    "UserProfileRepoDep",
     "SystemModuleRepoDep",
     "UserModuleAccessRepoDep",
     "DietLogRepoDep",

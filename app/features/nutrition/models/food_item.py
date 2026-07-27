@@ -58,7 +58,9 @@ class FoodItem(Base, TimestampMixin, SoftDeleteMixin):
     protein: Mapped[Decimal] = mapped_column(
         Numeric(10, 2), default=Decimal("0.00"), nullable=False, comment="蛋白質 (g)"
     )
-    fat: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("0.00"), nullable=False, comment="脂肪總量 (g)")
+    fat: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), default=Decimal("0.00"), nullable=False, comment="脂肪總量 (g)"
+    )
     saturated_fat: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True, comment="飽和脂肪 (g)")
     trans_fat: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True, comment="反式脂肪 (g)")
     carbohydrates: Mapped[Decimal] = mapped_column(

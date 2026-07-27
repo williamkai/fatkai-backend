@@ -1,5 +1,3 @@
-from collections.abc import Sequence
-
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload
@@ -13,32 +11,6 @@ from app.shared.types import PaginationResult
 class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=FinanceCategory, db=db)
-
-    async def list_for_user(
-        self,
-        user_id: int,
-        category_type: str | None = None,
-    ) -> Sequence[FinanceCategory]:
-        """列出系統預設分類 + 使用者自訂分類。"""
-        stmt = (
-            select(FinanceCategory)
-            .options(*self._read_opts())
-            .where(
-                or_(
-                    FinanceCategory.user_id.is_(None),
-                    FinanceCategory.user_id == user_id,
-                )
-            )
-        )
-        if category_type:
-            stmt = stmt.where(FinanceCategory.category_type == category_type)
-        stmt = stmt.order_by(
-            FinanceCategory.is_system.desc(),
-            FinanceCategory.sort_order,
-            FinanceCategory.id,
-        )
-        result = await self.db.execute(stmt)
-        return result.scalars().unique().all()
 
     async def paginate_for_user(
         self,
@@ -187,17 +159,6 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         stmt = select(FinanceCategory.id).where(cond)
         if exclude_id is not None:
             stmt = stmt.where(FinanceCategory.id != exclude_id)
-        result = await self.db.execute(stmt)
-        return result.scalars().first() is not None
-
-    async def system_category_exists(self, name: str, category_type: str) -> bool:
-        """Bootstrap 用：確認系統分類是否已存在（冪等）。"""
-        stmt = select(FinanceCategory.id).where(
-            FinanceCategory.is_system.is_(True),
-            FinanceCategory.name == name,
-            FinanceCategory.category_type == category_type,
-            FinanceCategory.parent_id.is_(None),
-        )
         result = await self.db.execute(stmt)
         return result.scalars().first() is not None
 

@@ -9,7 +9,6 @@ from app.core.exceptions import DatabaseError, NotFoundError
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
-    UserProfileRepository,
     UserRepository,
     UserRoleRepository,
 )
@@ -36,19 +35,17 @@ def _merge_preferences(current: dict[str, Any], patch: dict[str, Any]) -> dict[s
 
 
 class UserService:
-    def __init__(  # noqa: PLR0913
+    def __init__(
         self,
         session: AsyncSession,
         user_repo: UserRepository,
         role_repo: UserRoleRepository,
-        user_profile_repo: UserProfileRepository,
         system_module_repo: SystemModuleRepository,
         user_module_access_repo: UserModuleAccessRepository,
     ) -> None:
         self.session = session
         self.user_repo = user_repo
         self.role_repo = role_repo
-        self.user_profile_repo = user_profile_repo
         self.system_module_repo = system_module_repo
         self.user_module_access_repo = user_module_access_repo
 

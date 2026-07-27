@@ -142,19 +142,6 @@ class FinanceAccountService:
         await self.session.commit()
         return result
 
-    async def get_all_accounts_map(self, user_id: int) -> dict[int, FinanceAccount]:
-        """Dashboard 用：取得使用者所有帳戶，以 id 為鍵的 dict。"""
-        accounts = await self.account_repo.list_by_user(user_id=user_id)
-        return {a.id: a for a in accounts}
-
-    async def get_accounts_sequence(self, user_id: int) -> Sequence[FinanceAccount]:
-        """Dashboard 用：直接回傳 ORM 序列。"""
-        return await self.account_repo.list_by_user(user_id=user_id)
-
-    async def get_container_parent_ids(self, user_id: int) -> frozenset[int]:
-        """有子帳的父帳 ID（容器帳戶，非 leaf）。"""
-        return await self.account_repo.parent_ids_with_children(user_id)
-
     async def list_account_reads(self, user_id: int) -> list[AccountRead]:
         """列出所有帳戶並附帶父子階層欄位。單一query取得完整清單後於記憶體中組出parent／children關係，
         避免對parent與children分別SELECT時，並行寫入（如partition／transfer）夾在兩次查詢之間造成

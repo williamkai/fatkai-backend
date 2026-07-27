@@ -10,7 +10,6 @@ from app.core.exceptions import NotFoundError
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
-    UserProfileRepository,
     UserRepository,
     UserRoleRepository,
 )
@@ -36,7 +35,6 @@ def _user_service(session: AsyncSession) -> UserService:
         session,
         UserRepository(session),
         UserRoleRepository(session),
-        UserProfileRepository(session),
         SystemModuleRepository(session),
         UserModuleAccessRepository(session),
     )

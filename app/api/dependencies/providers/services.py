@@ -45,7 +45,6 @@ from .repos import (
     RoleRepoDep,
     SystemModuleRepoDep,
     UserModuleAccessRepoDep,
-    UserProfileRepoDep,
     UserRepoDep,
     UserSocialAccountRepoDep,
     WorkoutSessionRepoDep,
@@ -95,11 +94,10 @@ def get_auth_service(
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 
 
-def get_user_service(  # noqa: PLR0913
+def get_user_service(
     session: DBSessionDep,
     user_repo: UserRepoDep,
     role_repo: RoleRepoDep,
-    user_profile_repo: UserProfileRepoDep,
     system_module_repo: SystemModuleRepoDep,
     user_module_access_repo: UserModuleAccessRepoDep,
 ) -> UserService:
@@ -107,7 +105,6 @@ def get_user_service(  # noqa: PLR0913
         session=session,
         user_repo=user_repo,
         role_repo=role_repo,
-        user_profile_repo=user_profile_repo,
         system_module_repo=system_module_repo,
         user_module_access_repo=user_module_access_repo,
     )
