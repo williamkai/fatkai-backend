@@ -280,6 +280,7 @@ async def test_update_exercise_given_change_will_update_last_editor_and_commit(m
     exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     exercise_repo.is_exercise_exists = AsyncMock(return_value=False)
     exercise_repo.update = AsyncMock(return_value=updated)
+    exercise_repo.get_read_by_id_fresh = AsyncMock(return_value=updated)
     svc = _svc(mock_db, exercise_repo)
 
     obj_in = ExerciseUpdate.model_validate({"name": "新名"})
@@ -288,6 +289,35 @@ async def test_update_exercise_given_change_will_update_last_editor_and_commit(m
     exercise_repo.update.assert_awaited_once_with(2, {"name": "新名", "last_editor_id": 8})
     mock_db.commit.assert_awaited_once()
     assert result.name == "新名"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_exercise_will_build_response_from_fresh_read_not_stale_scalar_refetch(
+    mock_db: AsyncMock,
+) -> None:
+    """M-SP2-B05-02：PATCH回應必須用get_read_by_id_fresh（joinedload image_file）建DTO，
+    不可沿用update()內部scalar-only refetch（noload image_file）誤顯示image_url:null。"""
+    from app.features.file.models import FileResource
+
+    ex = _exercise_row(id=2, name="舊名", part="胸")
+    stale = _exercise_row(id=2, name="新名", part="胸")  # 模擬update()內部scalar-only refetch：無image_file
+    fresh = _exercise_row(id=2, name="新名", part="胸")
+    fresh.image_file_id = 9
+    fresh.image_file = FileResource(id=9, user_id=1, url="https://example.com/exercise.png")
+
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
+    exercise_repo.is_exercise_exists = AsyncMock(return_value=False)
+    exercise_repo.update = AsyncMock(return_value=stale)
+    exercise_repo.get_read_by_id_fresh = AsyncMock(return_value=fresh)
+    svc = _svc(mock_db, exercise_repo)
+
+    obj_in = ExerciseUpdate.model_validate({"name": "新名"})
+    result = await svc.update_exercise(2, _token(8), obj_in)
+
+    exercise_repo.get_read_by_id_fresh.assert_awaited_once_with(2)
+    assert result.image_url == "https://example.com/exercise.png"
 
 
 @pytest.mark.unit
@@ -529,12 +559,13 @@ async def test_delete_exercise_given_fk_fallback_returns_false_will_raise_not_fo
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_exercise_given_repo_returns_none_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """update_exercise：repo.update() 回傳 None（並行軟刪除競態）時應拋 NotFoundError。"""
+    """update_exercise：更新後fresh refetch回傳 None（並行軟刪除競態）時應拋 NotFoundError。"""
     ex = _exercise_row(id=7, creator_id=1)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     exercise_repo.is_exercise_exists = AsyncMock(return_value=False)
-    exercise_repo.update = AsyncMock(return_value=None)  # 模擬競態：更新後查不到
+    exercise_repo.update = AsyncMock(return_value=None)
+    exercise_repo.get_read_by_id_fresh = AsyncMock(return_value=None)  # 模擬競態：更新後查不到
     svc = _svc(mock_db, exercise_repo)
 
     data = ExerciseUpdate.model_validate({"name": "新名稱"})

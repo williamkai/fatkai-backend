@@ -109,15 +109,17 @@ class ExerciseService:
 
         actual_updates["last_editor_id"] = current_user.user_id
         try:
-            updated_exercise = await self.exercise_repo.update(exercise_id, actual_updates)
+            await self.exercise_repo.update(exercise_id, actual_updates)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
                 raise ConflictError(message=_DUPLICATE_EXERCISE_MESSAGE) from db_err
             raise
+        updated_exercise = await self.exercise_repo.get_read_by_id_fresh(exercise_id)
         if not updated_exercise:
             raise NotFoundError(message="找不到該動作項目")
+        result = ExerciseRead.model_validate(updated_exercise)
         await self.session.commit()
-        return ExerciseRead.model_validate(updated_exercise)
+        return result
 
     async def delete_exercise(self, exercise_id: int, current_user: TokenUser) -> bool:
         """

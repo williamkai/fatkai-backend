@@ -48,6 +48,18 @@ class ExerciseRepository(BaseRepository[Exercise]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_read_by_id_fresh(self, record_id: int) -> Exercise | None:
+        """PATCH後建立回應DTO前使用：強制覆蓋identity map，避免`update()`內部
+        scalar-only refetch留下的noload image_file殘留（M-SP2-B05-02）。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.id == record_id, self.model.deleted_at.is_(None))
+            .options(*self._read_opts())
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def search_exercises(  # noqa: PLR0913
         self,
         user_id: int,
