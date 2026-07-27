@@ -410,3 +410,27 @@ async def test_update_account_given_non_credit_card_with_settings_will_raise_bus
         )
 
     cc_settings_repo.upsert_by_account_id.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_list_account_reads_will_use_single_query_without_cross_select_skew(mock_db: AsyncMock) -> None:
+    """M-SP2-B03-09：list_account_reads只能對parent／children做單一query，
+    不得再對children另外發查詢，避免並行寫入夾在兩次SELECT之間組出不存在的family_balance。"""
+    parent = _account_ns(id=1, name="銀行", initial_balance=Decimal("100"), current_balance=Decimal("100"))
+    child = _account_ns(id=2, name="子帳", parent_id=1, initial_balance=Decimal("0"), current_balance=Decimal("40"))
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.list_by_user = AsyncMock(return_value=[parent, child])
+    cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
+    goal_repo = AsyncMock(spec=FinanceGoalRepository)
+    svc = FinanceAccountService(mock_db, account_repo, cc_settings_repo, goal_repo)
+
+    reads = await svc.list_account_reads(user_id=1)
+
+    by_id = {r.id: r for r in reads}
+    assert by_id[1].family_balance == Decimal("140")
+    assert by_id[1].is_leaf is False
+    assert by_id[2].family_balance == Decimal("40")
+    assert by_id[2].is_leaf is True
+    account_repo.list_children_by_parent_ids.assert_not_called()
+    account_repo.parent_ids_with_children.assert_not_called()

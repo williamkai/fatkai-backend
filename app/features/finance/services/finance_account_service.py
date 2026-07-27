@@ -156,9 +156,17 @@ class FinanceAccountService:
         return await self.account_repo.parent_ids_with_children(user_id)
 
     async def list_account_reads(self, user_id: int) -> list[AccountRead]:
-        """列出所有帳戶並附帶父子階層欄位。"""
+        """列出所有帳戶並附帶父子階層欄位。單一query取得完整清單後於記憶體中組出parent／children關係，
+        避免對parent與children分別SELECT時，並行寫入（如partition／transfer）夾在兩次查詢之間造成
+        family_balance組合出不存在的數字（M-SP2-B03-09）。"""
         accounts = await self.account_repo.list_by_user(user_id=user_id)
-        return await self._to_reads(user_id, accounts)
+        children_map: dict[int, list[FinanceAccount]] = {}
+        container_parent_ids: set[int] = set()
+        for account in accounts:
+            if account.parent_id is not None:
+                children_map.setdefault(account.parent_id, []).append(account)
+                container_parent_ids.add(account.parent_id)
+        return [self._build_read(account, children_map, frozenset(container_parent_ids)) for account in accounts]
 
     async def _create_account_uncommitted(self, user_id: int, obj_in: AccountCreate) -> FinanceAccount:
         """建立帳戶（含信用卡設定）；僅 flush，不 commit。供多步驟 Use Case 組合。"""
