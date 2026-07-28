@@ -125,7 +125,7 @@ async def test_close_transfer_given_source_archived_will_reject_patch_without_pa
     response = await api.patch(f"/transactions/{resource_id(transaction)}", json={"amount": "2000.00"})
 
     assert response.status_code == 409
-    assert response.json()["code"] == "RES_CONFLICT"
+    assert response.json()["code"] == "FINANCE_ACCOUNT_ARCHIVED"
     assert "不存在或已封存" in response.json()["message"]
     assert response_object(await api.get(f"/transactions/{resource_id(transaction)}"))["amount"] == 3000.0
     assert float((await get_account(api, target_id))["current_balance"]) == pytest.approx(4000.0)
@@ -145,7 +145,7 @@ async def test_close_transfer_given_source_archived_will_reject_delete_without_s
     response = await api.delete(f"/transactions/{resource_id(transaction)}")
 
     assert response.status_code == 409
-    assert response.json()["code"] == "RES_CONFLICT"
+    assert response.json()["code"] == "FINANCE_ACCOUNT_ARCHIVED"
     assert "不存在或已封存" in response.json()["message"]
     assert (await api.get(f"/transactions/{resource_id(transaction)}")).status_code == 200
     assert float((await get_account(api, target_id))["current_balance"]) == pytest.approx(4000.0)

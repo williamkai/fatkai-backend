@@ -11,6 +11,7 @@ from .auth import (
 from .permissions import require_module
 from .rate_limit import (
     DietLogBatchRateLimitDep,
+    FinanceBudgetWriteRateLimitDep,
     GoogleOAuthCallbackRateLimitDep,
     GoogleOAuthLoginRateLimitDep,
     LoginRateLimitDep,
@@ -40,4 +41,5 @@ __all__ = [
     "DietLogBatchRateLimitDep",
     "WorkoutWriteRateLimitDep",
     "PublicNoteReadRateLimitDep",
+    "FinanceBudgetWriteRateLimitDep",
 ]

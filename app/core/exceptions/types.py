@@ -39,6 +39,10 @@ class UserConflictError(ConflictError):
     code, message = "USER_CONFLICT", "使用者已存在"
 
 
+class FinanceAccountArchivedError(ConflictError):
+    code, message = "FINANCE_ACCOUNT_ARCHIVED", "交易涉及的帳戶不存在或已封存，請先重新啟用所有帳戶"
+
+
 # ==========================================
 # 3. 業務邏輯與資料驗證 (400)
 # ==========================================

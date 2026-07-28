@@ -12,7 +12,13 @@ from decimal import Decimal
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.core.exceptions import (
+    BusinessError,
+    ConflictError,
+    DatabaseError,
+    FinanceAccountArchivedError,
+    NotFoundError,
+)
 from app.features.finance.models import FinanceAccount, FinanceTransaction
 from app.features.finance.repositories import (
     FinanceAccountRepository,
@@ -32,8 +38,6 @@ from app.features.finance.utils.transaction import expected_category_type_for_tr
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceAccountNature, FinanceGoalStatus, FinanceTransactionType
 from app.utils.date_utils import TPE_TZ
-
-_TRANSACTION_ACCOUNT_CONFLICT = "交易涉及的帳戶不存在或已封存，請先重新啟用所有帳戶"
 
 
 class FinanceTransactionService:
@@ -350,7 +354,7 @@ class FinanceTransactionService:
         locked: dict[int, FinanceAccount],
     ) -> None:
         if set(account_ids).difference(locked):
-            raise ConflictError(message=_TRANSACTION_ACCOUNT_CONFLICT)
+            raise FinanceAccountArchivedError()
 
     @staticmethod
     def _assert_category_matches_transaction(transaction_type: str, category_type: str) -> None:

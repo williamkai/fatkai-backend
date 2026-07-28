@@ -14,14 +14,14 @@ SEARCH_DESC = """
 
 ## 篩選參數說明
 - **日期範圍**：可透過 `start_date` 與 `end_date` 鎖定特定區間（格式：`YYYY-MM-DD`）。
-- **餐別篩選** (`meal_type`)：傳入對應的整數代碼：
+- **餐別篩選** (`meal_type`)：傳入對應的字串值：
 
-  | 代碼 | 說明 |
+  | 值 | 說明 |
   | :--- | :--- |
-  | `1`  | **早餐** (Breakfast) |
-  | `2`  | **午餐** (Lunch) |
-  | `3`  | **晚餐** (Dinner) |
-  | `4`  | **點心** (Snack) |
+  | `breakfast`  | **早餐** (Breakfast) |
+  | `lunch`  | **午餐** (Lunch) |
+  | `dinner`  | **晚餐** (Dinner) |
+  | `snack`  | **點心** (Snack) |
 - **分頁機制**：預設每頁 20 筆 (`per_page`)，可透過 `page` 參數切換頁碼。
 
 ## 排序規則
@@ -72,14 +72,14 @@ CREATE_DESC = """
 
 ## 參數限制
 - `serving_count`: 必須大於 0。
-- **餐別** (`meal_type`)：傳入對應的整數代碼：
+- **餐別** (`meal_type`)：傳入對應的字串值：
 
-  | 代碼 | 說明 |
+  | 值 | 說明 |
   | :--- | :--- |
-  | `1`  | **早餐** (Breakfast) |
-  | `2`  | **午餐** (Lunch) |
-  | `3`  | **晚餐** (Dinner) |
-  | `4`  | **點心** (Snack) |
+  | `breakfast`  | **早餐** (Breakfast) |
+  | `lunch`  | **午餐** (Lunch) |
+  | `dinner`  | **晚餐** (Dinner) |
+  | `snack`  | **點心** (Snack) |
 """
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],

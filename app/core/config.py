@@ -122,6 +122,8 @@ class RateLimitConfig(BaseModel):
     workout_write_seconds: int = 60
     public_note_read_times: int = 20
     public_note_read_seconds: int = 60
+    finance_budget_write_times: int = 30
+    finance_budget_write_seconds: int = 60
 
 
 class GoogleOAuthConfig(BaseModel):
@@ -199,6 +201,8 @@ class Settings(BaseSettings):
                     workout_write_seconds=60,
                     public_note_read_times=10000,
                     public_note_read_seconds=60,
+                    finance_budget_write_times=10000,
+                    finance_budget_write_seconds=60,
                 ),
             )
             return self

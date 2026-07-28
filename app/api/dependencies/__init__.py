@@ -17,6 +17,7 @@ from .guards import (
     CurrentSuperUser,
     CurrentUser,
     DietLogBatchRateLimitDep,
+    FinanceBudgetWriteRateLimitDep,
     GoogleOAuthCallbackRateLimitDep,
     GoogleOAuthLoginRateLimitDep,
     LoginRateLimitDep,
@@ -99,6 +100,7 @@ __all__ = [
     "DietLogBatchRateLimitDep",
     "WorkoutWriteRateLimitDep",
     "PublicNoteReadRateLimitDep",
+    "FinanceBudgetWriteRateLimitDep",
     # Permissions
     "require_module",
     # Services

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Query
 
-from app.api.dependencies import CurrentUser, FinanceBudgetServiceDep
+from app.api.dependencies import CurrentUser, FinanceBudgetServiceDep, FinanceBudgetWriteRateLimitDep
 from app.api.v1.docs.finance import budgets as finance_doc
 from app.features.finance.schemas.budget_schema import (
     BudgetCreate,
@@ -42,6 +42,7 @@ async def create_budget(
     data: BudgetCreate,
     service: FinanceBudgetServiceDep,
     current_user: CurrentUser,
+    _: FinanceBudgetWriteRateLimitDep,
 ) -> ResponseSchema[BudgetRead]:
     result = await service.create_budget(user_id=current_user.user_id, obj_in=data)
     return ResponseSchema[BudgetRead](data=result)
@@ -106,6 +107,7 @@ async def update_budget(
     data: BudgetUpdate,
     service: FinanceBudgetServiceDep,
     current_user: CurrentUser,
+    _: FinanceBudgetWriteRateLimitDep,
 ) -> ResponseSchema[BudgetRead]:
     result = await service.update_budget(user_id=current_user.user_id, budget_id=budget_id, obj_in=data)
     return ResponseSchema[BudgetRead](data=result)
