@@ -92,7 +92,7 @@ class BudgetUpdate(AutoSchema):
     items: list[BudgetItemCreate] | None = Field(
         None,
         max_length=FINANCE_BUDGET_ITEMS_MAX,
-        description=f"分類明細全量替換（None = 不變更）；每個 category_id 不可重複（最多 {FINANCE_BUDGET_ITEMS_MAX} 筆）",
+        description=f"分類明細全量替換（None = 不變更）；每個category_id不可重複（最多 {FINANCE_BUDGET_ITEMS_MAX} 筆）",
     )
 
     @model_validator(mode="after")

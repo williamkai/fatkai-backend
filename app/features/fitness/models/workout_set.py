@@ -30,9 +30,7 @@ class WorkoutSet(Base, TimestampMixin, SyncUUIDMixin):
         comment="動作ID",
     )
     set_order: Mapped[int] = mapped_column(Integer, default=1, nullable=False, comment="排序順序")
-    weight: Mapped[Decimal] = mapped_column(
-        Numeric(8, 2), default=Decimal("0.00"), nullable=False, comment="重量 (kg)"
-    )
+    weight: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=Decimal("0.00"), nullable=False, comment="重量 (kg)")
     reps: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="次數")
     rpe: Mapped[Decimal | None] = mapped_column(Numeric(3, 1), nullable=True, comment="自覺強度 (RPE 1-10)")
     rest_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True, comment="休息秒數")

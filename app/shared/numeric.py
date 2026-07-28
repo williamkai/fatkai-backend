@@ -16,6 +16,7 @@ ApiDecimal = Annotated[
     PlainSerializer(_decimal_to_api_number, return_type=float, when_used="json"),
 ]
 
+
 def to_decimal(value: object, default: Decimal | None = None) -> Decimal:
     """將 SQL 聚合結果或輸入值安全轉為 Decimal。"""
     if value is None:

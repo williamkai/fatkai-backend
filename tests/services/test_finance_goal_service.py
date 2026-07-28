@@ -131,9 +131,7 @@ async def test_create_goal_given_refetch_returns_none_will_not_commit() -> None:
     goal_repo.get_by_user_and_id = AsyncMock(return_value=None)
     service = FinanceGoalService(session, goal_repo, account_repo)
 
-    obj_in = GoalCreate.model_validate(
-        {"name": "旅遊基金", "target_amount": "10000", "linked_account_id": 7}
-    )
+    obj_in = GoalCreate.model_validate({"name": "旅遊基金", "target_amount": "10000", "linked_account_id": 7})
 
     with pytest.raises(NotFoundError, match="找不到該財務目標"):
         await service.create_goal(user_id=3, obj_in=obj_in)
