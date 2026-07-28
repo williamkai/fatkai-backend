@@ -29,7 +29,7 @@ class VerifyEmailUseCase:
     async def execute(self, token: str) -> dict[str, str]:
         """
         1. 用 token 從 Redis 取出暫存資料
-        2. 冪等／race 檢查後交由 provisioning 建帳
+        2. 冪等 / race 檢查後交由 provisioning 建帳
         3. commit 並清除 Redis
         """
         raw = await self.pending_store.get_raw_by_token(token)
@@ -40,7 +40,7 @@ class VerifyEmailUseCase:
 
         existing = await self.user_repo.get_by_email(data["email"])
         if existing:
-            await self.pending_store.delete(token, data["email"], data.get("username"))
+            await self.pending_store.delete(token, data["email"], data["username"])
             return {"message": "驗證成功，請至登入頁面登入"}
 
         if (username := data["username"]) and await self.user_repo.get_by_username(username):
@@ -56,7 +56,7 @@ class VerifyEmailUseCase:
             raise
 
         await self.session.commit()
-        await self.pending_store.delete(token, data["email"], data.get("username"))
+        await self.pending_store.delete(token, data["email"], data["username"])
         return {"message": "驗證成功，請至登入頁面登入"}
 
     async def _resolve_verify_unique_conflict(self, token: str, data: PendingRegistrationData) -> dict[str, str]:
@@ -64,7 +64,7 @@ class VerifyEmailUseCase:
         await self.session.rollback()
         existing = await self.user_repo.get_by_email(data["email"])
         if existing:
-            await self.pending_store.delete(token, data["email"], data.get("username"))
+            await self.pending_store.delete(token, data["email"], data["username"])
             return {"message": "驗證成功，請至登入頁面登入"}
         if (username := data["username"]) and await self.user_repo.get_by_username(username):
             raise ConflictError(message="此使用者名稱已被使用，請重新以其他名稱註冊")

@@ -168,6 +168,23 @@ async def test_create_food_item_given_other_creator_same_public_identity_will_re
     assert response.json()["code"] == "RES_CONFLICT"
 
 
+async def test_update_food_given_already_hard_deleted_will_return_not_found(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """M-SP2-B01-05：unused Public root 被 hard DELETE 後 PATCH 應鎖定 active-only 查詢直接回 404，不可 500。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    created = await _create_food_item(async_client, headers, creator_id=credentials.user_id)
+    food_id = created["id"]
+
+    await _delete_food_item(async_client, headers, food_id)
+
+    response = await async_client.patch(f"{_BASE}/{food_id}", headers=headers, json={"description": "不應寫入"})
+
+    assert response.status_code == 404
+
+
 async def test_delete_public_food_given_existing_fork_will_tombstone_source_and_preserve_lineage(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -283,6 +300,19 @@ async def test_food_update_openapi_will_document_wiki_and_automatic_fork_contrac
     assert "Private FoodItem / Fork" in description
     assert "建立 DietLog 時自動產生" in description
     assert "應先執行 Fork 操作" not in description
+
+
+async def test_food_delete_openapi_will_document_tombstone_contract_not_permanent_delete(
+    async_client: AsyncClient,
+) -> None:
+    """generated OpenAPI 不可再承諾一律永久刪除，須明定公版有 Fork 時改為 tombstone。"""
+    description = (await async_client.get("/openapi.json")).json()["paths"][f"{_BASE}/{{food_id}}"]["delete"][
+        "description"
+    ]
+
+    assert "永久刪除食物資料" not in description
+    assert "Soft Delete" in description
+    assert "parent_id" in description
 
 
 async def _create_scope_food(client: AsyncClient, headers: dict[str, str], name: str) -> int:

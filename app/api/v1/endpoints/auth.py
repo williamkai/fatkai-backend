@@ -1,12 +1,14 @@
 from fastapi import APIRouter, Request, Response
 
 from app.api.dependencies import (
+    AccessTokenCookieDocDep,
     AuthServiceDep,
     EmailVerificationServiceDep,
     GoogleOAuthCallbackRateLimitDep,
     GoogleOAuthLoginRateLimitDep,
     GoogleOAuthServiceDep,
     LoginRateLimitDep,
+    RefreshCookieDep,
     ResendVerificationRateLimitDep,
     SocialLoginUseCaseDep,
     TurnstileServiceDep,
@@ -103,6 +105,7 @@ async def refresh_token(
     request: Request,
     response: Response,
     service: AuthServiceDep,
+    _refresh_cookie_doc: RefreshCookieDep,  # 僅供 OpenAPI 宣告 Cookie scheme；實際讀取走下一行 request.cookies
 ) -> ResponseSchema[AuthSessionRead]:
     refresh_token = request.cookies.get("refresh_token")
     if not refresh_token:
@@ -123,6 +126,8 @@ async def logout(
     request: Request,
     response: Response,
     service: AuthServiceDep,
+    _access_cookie_doc: AccessTokenCookieDocDep,  # 僅供 OpenAPI 宣告 Cookie scheme；實際讀取走下面 request.cookies
+    _refresh_cookie_doc: RefreshCookieDep,  # 同上，宣告 refresh_token Cookie scheme
 ) -> ResponseSchema[dict[str, str]]:
     access_token = request.cookies.get("access_token")
     refresh_token = request.cookies.get("refresh_token")

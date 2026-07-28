@@ -37,7 +37,7 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
             select(FinanceAccount)
             .where(FinanceAccount.user_id == user_id, FinanceAccount.deleted_at.is_(None))
             .options(*self._read_opts())
-            .order_by(FinanceAccount.created_at)
+            .order_by(FinanceAccount.created_at, FinanceAccount.id)
         )
         return await self._paginate(stmt, page=page, per_page=per_page)  # type: ignore[return-value]
 

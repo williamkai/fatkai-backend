@@ -39,6 +39,10 @@ class UserConflictError(ConflictError):
     code, message = "USER_CONFLICT", "使用者已存在"
 
 
+class FinanceAccountArchivedError(ConflictError):
+    code, message = "FINANCE_ACCOUNT_ARCHIVED", "交易涉及的帳戶不存在或已封存，請先重新啟用所有帳戶"
+
+
 # ==========================================
 # 3. 業務邏輯與資料驗證 (400)
 # ==========================================
@@ -94,6 +98,10 @@ class ServiceUnavailableError(AppExceptionError):
 
 class GoogleOAuthUnavailableError(ServiceUnavailableError):
     code, message = "AUTH_GOOGLE_UNAVAILABLE", "Google 登入服務暫時無法使用，請稍後再試"
+
+
+class TurnstileUnavailableError(ServiceUnavailableError):
+    code, message = "AUTH_TURNSTILE_UNAVAILABLE", "人機驗證服務暫時無法使用，請稍後再試"
 
 
 class RedisUnavailableError(ServiceUnavailableError):

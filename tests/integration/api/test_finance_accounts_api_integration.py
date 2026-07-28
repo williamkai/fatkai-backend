@@ -93,6 +93,25 @@ async def test_close_account_given_top_level_with_target_will_transfer_then_arch
     assert transfer_rows[0]["transaction_type"] == "transfer"
 
 
+async def test_update_account_given_already_closed_will_return_not_found_without_writing_archive_row(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """
+    M-SP2-B01-03：Close 後 PATCH 應鎖定 active-only 查詢直接找不到 row 並回 404，不可寫入 archive row 的 metadata。
+    """
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(await create_account(api, name="待封存後PATCH帳戶", initial_balance="500.00"))
+
+    close_response = await _close_account(api, account_id)
+    assert close_response.status_code == 200
+
+    patch_response = await api.patch(f"/accounts/{account_id}", json={"name": "不應寫入的新名稱"})
+
+    assert patch_response.status_code == 404
+    assert (await api.get(f"/accounts/{account_id}")).status_code == 404
+
+
 async def test_close_transfer_given_source_archived_will_reject_patch_without_partial_balance_change(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -106,7 +125,7 @@ async def test_close_transfer_given_source_archived_will_reject_patch_without_pa
     response = await api.patch(f"/transactions/{resource_id(transaction)}", json={"amount": "2000.00"})
 
     assert response.status_code == 409
-    assert response.json()["code"] == "RES_CONFLICT"
+    assert response.json()["code"] == "FINANCE_ACCOUNT_ARCHIVED"
     assert "不存在或已封存" in response.json()["message"]
     assert response_object(await api.get(f"/transactions/{resource_id(transaction)}"))["amount"] == 3000.0
     assert float((await get_account(api, target_id))["current_balance"]) == pytest.approx(4000.0)
@@ -126,7 +145,7 @@ async def test_close_transfer_given_source_archived_will_reject_delete_without_s
     response = await api.delete(f"/transactions/{resource_id(transaction)}")
 
     assert response.status_code == 409
-    assert response.json()["code"] == "RES_CONFLICT"
+    assert response.json()["code"] == "FINANCE_ACCOUNT_ARCHIVED"
     assert "不存在或已封存" in response.json()["message"]
     assert (await api.get(f"/transactions/{resource_id(transaction)}")).status_code == 200
     assert float((await get_account(api, target_id))["current_balance"]) == pytest.approx(4000.0)

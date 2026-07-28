@@ -54,7 +54,7 @@ def _use_case(
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_execute_given_empty_logs_and_no_tdee_will_return_dashboard_without_comparison() -> None:
-    """execute：無飲食紀錄、無身體指標 TDEE 時，tdee_comparison 為 None，熱量比例全零。"""
+    """execute：無飲食紀錄、無身體指標 TDEE nutrition_target_comparison 為 None，熱量比例全零。"""
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_logs_by_date = AsyncMock(return_value=[])
     body_repo = AsyncMock(spec=BodyMetricLogRepository)
@@ -68,7 +68,7 @@ async def test_execute_given_empty_logs_and_no_tdee_will_return_dashboard_withou
 
     assert result.target_date == d
     assert result.meal_groups == []
-    assert result.tdee_comparison is None
+    assert result.nutrition_target_comparison is None
     assert result.macro_ratio.protein_ratio == 0
     assert result.macro_ratio.fat_ratio == 0
     assert result.macro_ratio.carbs_ratio == 0
@@ -76,8 +76,8 @@ async def test_execute_given_empty_logs_and_no_tdee_will_return_dashboard_withou
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_execute_given_metric_without_tdee_will_skip_tdee_comparison() -> None:
-    """execute：有身體紀錄但 tdee 為空時不組 TdeeComparison。"""
+async def test_execute_given_metric_without_tdee_will_skip_nutrition_target_comparison() -> None:
+    """execute：有身體紀錄但 tdee 為空時不組 nutrition_target_comparison。"""
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_logs_by_date = AsyncMock(return_value=[])
     body_repo = AsyncMock(spec=BodyMetricLogRepository)
@@ -88,7 +88,7 @@ async def test_execute_given_metric_without_tdee_will_skip_tdee_comparison() -> 
     uc = _use_case(diet_repo=diet_repo, body_repo=body_repo, user_repo=user_repo)
     result = await uc.execute(1, date(2026, 4, 1))
 
-    assert result.tdee_comparison is None
+    assert result.nutrition_target_comparison is None
 
 
 @pytest.mark.unit
@@ -136,13 +136,12 @@ async def test_execute_given_logs_and_tdee_will_build_meal_groups_macro_and_comp
     assert by_meal[MealType.BREAKFAST].total_calories == 500.0
     assert by_meal[MealType.LUNCH].total_calories == 400.0
 
-    assert result.tdee_comparison is not None
-    assert result.tdee_comparison.has_tdee is True
-    assert result.tdee_comparison.calories.target == 2000.0
-    assert result.tdee_comparison.calories.consumed == 900.0
+    assert result.nutrition_target_comparison is not None
+    assert result.nutrition_target_comparison.calories.target == 2000.0
+    assert result.nutrition_target_comparison.calories.consumed == 900.0
 
     # 預設蛋白 20% → 2000*0.2/4 = 100g 目標
-    assert result.tdee_comparison.protein.target == 100.0
+    assert result.nutrition_target_comparison.protein.target == 100.0
 
 
 @pytest.mark.unit
@@ -160,13 +159,41 @@ async def test_execute_given_profile_ratios_will_use_for_tdee_targets() -> None:
     uc = _use_case(diet_repo=diet_repo, body_repo=body_repo, user_repo=user_repo)
     result = await uc.execute(1, date(2026, 4, 7))
 
-    assert result.tdee_comparison is not None
+    assert result.nutrition_target_comparison is not None
     # 蛋白 30%：2000*0.3/4 = 150g
-    assert result.tdee_comparison.protein.target == Decimal("150")
+    assert result.nutrition_target_comparison.protein.target == Decimal("150")
     # 脂肪 25%：decimal_round((2000*0.25/9), 2) 與 _build_macro_detail 一致
-    assert result.tdee_comparison.fat.target == Decimal("55.56")
+    assert result.nutrition_target_comparison.fat.target == Decimal("55.56")
     # 碳水 45%：2000*0.45/4 = 225g
-    assert result.tdee_comparison.carbs.target == Decimal("225")
+    assert result.nutrition_target_comparison.carbs.target == Decimal("225")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_will_fetch_latest_metric_and_profile_back_to_back() -> None:
+    """M-SP2-B04-03：latest_metric與profile必須緊鄰讀取（中間不夾運算），
+    縮小兩者跨SELECT讀到不同時間點資料而拼出不一致nutrition_target_comparison的窗口。"""
+    events: list[str] = []
+    diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_logs_by_date = AsyncMock(return_value=[])
+
+    async def _get_latest_log(*_args: object, **_kwargs: object) -> SimpleNamespace:
+        events.append("metric")
+        return SimpleNamespace(tdee=2000.0, target_calories=None)
+
+    async def _get_profile(*_args: object, **_kwargs: object) -> SimpleNamespace:
+        events.append("profile")
+        return SimpleNamespace(profile=None)
+
+    body_repo = AsyncMock(spec=BodyMetricLogRepository)
+    body_repo.get_latest_log = AsyncMock(side_effect=_get_latest_log)
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_with_profile_by_id = AsyncMock(side_effect=_get_profile)
+
+    uc = _use_case(diet_repo=diet_repo, body_repo=body_repo, user_repo=user_repo)
+    await uc.execute(1, date(2026, 4, 7))
+
+    assert events == ["metric", "profile"]
 
 
 @pytest.mark.unit
@@ -184,6 +211,6 @@ async def test_execute_given_calories_over_tdee_will_mark_excess() -> None:
     uc = _use_case(diet_repo=diet_repo, body_repo=body_repo, user_repo=user_repo)
     result = await uc.execute(1, date(2026, 4, 7))
 
-    assert result.tdee_comparison is not None
-    assert result.tdee_comparison.calories.is_excess is True
-    assert result.tdee_comparison.calories.remaining < 0
+    assert result.nutrition_target_comparison is not None
+    assert result.nutrition_target_comparison.calories.is_excess is True
+    assert result.nutrition_target_comparison.calories.remaining < 0

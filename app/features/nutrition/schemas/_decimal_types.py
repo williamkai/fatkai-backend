@@ -11,20 +11,17 @@ from app.features.nutrition.constants import (
     CALORIES_MAX_DIGITS,
     MACRO_MAX,
     MACRO_MAX_DIGITS,
+    PLACES_CALORIES,
+    PLACES_MACROS,
+    PLACES_SERVING,
+    PLACES_SODIUM,
     SERVING_MAX,
     SERVING_MAX_DIGITS,
     SODIUM_MAX,
     SODIUM_MAX_DIGITS,
 )
 from app.features.nutrition.utils import nutrition_numeric_fits
-from app.shared.numeric import (
-    PLACES_CALORIES,
-    PLACES_MACROS,
-    PLACES_SERVING,
-    PLACES_SODIUM,
-    ApiDecimal,
-    normalize_decimal_places,
-)
+from app.shared.numeric import ApiDecimal, normalize_decimal_places
 
 # --- 私有輔助 ---
 

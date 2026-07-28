@@ -71,6 +71,21 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_by_user_and_id_fresh(self, user_id: int, tx_id: int) -> FinanceTransaction | None:
+        """取得使用者特定交易並強制覆蓋 identity map 舊值（PATCH 後建 DTO 前使用，避免舊 category 等關聯殘留）。"""
+        stmt = (
+            select(FinanceTransaction)
+            .where(
+                FinanceTransaction.id == tx_id,
+                FinanceTransaction.user_id == user_id,
+                FinanceTransaction.deleted_at.is_(None),
+            )
+            .options(*self._read_opts())
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_by_user_and_id_for_update(self, user_id: int, tx_id: int) -> FinanceTransaction | None:
         """取得owner-scoped active Transaction並鎖列，等待後覆蓋identity map舊值。"""
         stmt = (
@@ -155,31 +170,6 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         )
         result = await self.db.execute(stmt)
         return {row.category_id: to_decimal(row.total) for row in result.all()}
-
-    async def sum_by_categories_and_period(
-        self,
-        user_id: int,
-        category_ids: list[int],
-        transaction_type: str,
-        start_dt: datetime,
-        end_dt: datetime,
-    ) -> Decimal:
-        """預算摘要用：統計指定分類清單在期間內的支出/收入總額。
-
-        期間為半開區間 [start_dt, end_dt)；end_dt 為 exclusive 上界。
-        """
-        if not category_ids:
-            return Decimal("0")
-        stmt = select(func.coalesce(func.sum(FinanceTransaction.amount), 0)).where(
-            FinanceTransaction.user_id == user_id,
-            FinanceTransaction.category_id.in_(category_ids),
-            FinanceTransaction.transaction_type == transaction_type,
-            FinanceTransaction.transaction_at >= start_dt,
-            FinanceTransaction.transaction_at < end_dt,
-            FinanceTransaction.deleted_at.is_(None),
-        )
-        result = await self.db.execute(stmt)
-        return to_decimal(result.scalar())
 
     async def sum_by_category_breakdown(
         self,

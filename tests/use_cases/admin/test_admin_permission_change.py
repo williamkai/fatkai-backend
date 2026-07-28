@@ -72,12 +72,14 @@ async def test_update_user_status_given_new_epoch_will_prepublish_before_commit(
     admin_service._update_user_status_uncommitted = AsyncMock(return_value=(user, 5))
     epoch_service = AsyncMock(spec=PermissionEpochService)
     epoch_service.prepublish_epoch = AsyncMock(return_value=None)
+    epoch_service.repair_epoch = AsyncMock(return_value=None)
     use_case = _use_case(session=session, admin_service=admin_service, permission_epoch_service=epoch_service)
 
     result = await use_case.update_user_status(1, UserUpdateAdmin.model_validate({"is_active": False}))
 
     assert result.is_active is False
     epoch_service.prepublish_epoch.assert_awaited_once_with(1, 5)
+    epoch_service.repair_epoch.assert_awaited_once_with(1, 5)
     session.commit.assert_awaited_once()
 
 
@@ -90,13 +92,34 @@ async def test_grant_module_access_given_existing_epoch_will_repair_redis_and_co
     admin_service._grant_module_access_uncommitted = AsyncMock(return_value=(row, 2))
     epoch_service = AsyncMock(spec=PermissionEpochService)
     epoch_service.prepublish_epoch = AsyncMock(return_value=None)
+    epoch_service.repair_epoch = AsyncMock(return_value=None)
     use_case = _use_case(session=session, admin_service=admin_service, permission_epoch_service=epoch_service)
 
     result = await use_case.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
     assert result.module_id == 10
     epoch_service.prepublish_epoch.assert_awaited_once_with(1, 2)
+    epoch_service.repair_epoch.assert_awaited_once_with(1, 2)
     session.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_revoke_module_access_given_repair_failure_will_raise_after_commit() -> None:
+    session = AsyncMock(spec=AsyncSession)
+    row = _fake_module_access_row(status=ModuleAccessStatus.REVOKED)
+    admin_service = AsyncMock(spec=AdminService)
+    admin_service._revoke_module_access_uncommitted = AsyncMock(return_value=(row, 3))
+    epoch_service = AsyncMock(spec=PermissionEpochService)
+    epoch_service.prepublish_epoch = AsyncMock(return_value=None)
+    epoch_service.repair_epoch = AsyncMock(side_effect=EpochSyncError())
+    use_case = _use_case(session=session, admin_service=admin_service, permission_epoch_service=epoch_service)
+
+    with pytest.raises(EpochSyncError):
+        await use_case.revoke_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+
+    session.commit.assert_awaited_once()
+    epoch_service.repair_epoch.assert_awaited_once_with(1, 3)
 
 
 @pytest.mark.unit

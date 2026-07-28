@@ -81,6 +81,18 @@ async def test_get_diet_dashboard_given_required_modules_and_no_records_will_ret
                 "fat_ratio": 0.0,
                 "carbs_ratio": 0.0,
             },
-            "tdee_comparison": None,
+            "nutrition_target_comparison": None,
         },
     }
+
+
+async def test_diet_dashboard_openapi_given_nutrition_target_comparison_will_not_describe_tdee(
+    async_client: AsyncClient,
+) -> None:
+    """generated OpenAPI 的 NutritionTargetComparison 描述應對齊 target_calories/tdee 語意，不可仍寫 TDEE。"""
+    response = await async_client.get("/openapi.json")
+
+    assert response.status_code == 200
+    component = response.json()["components"]["schemas"]["NutritionTargetComparison"]
+    assert "TDEE" not in component["description"]
+    assert "target_calories" in component["description"]

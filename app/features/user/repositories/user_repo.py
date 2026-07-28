@@ -1,23 +1,45 @@
-from datetime import datetime
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, desc, func, or_, select, update
-from sqlalchemy.engine import CursorResult
+from sqlalchemy import desc, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload, selectinload
 
 from app.core.exceptions import NotFoundError
-from app.features.user.models import User, UserModuleAccess, UserProfile, UserRole
+from app.features.user.models import User, UserModuleAccess, UserProfile
 from app.features.user.repositories._loaders import user_scalar_opts
 from app.shared.base_repository import BaseRepository
-from app.shared.constants import RoleName
 from app.shared.types import PaginationResult
+
+
+@dataclass(frozen=True, slots=True)
+class RegistrationConflictState:
+    email_exists: bool
+    username_exists: bool
 
 
 class UserRepository(BaseRepository[User]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=User, db=db)
+
+    async def get_registration_conflicts(
+        self,
+        *,
+        email: str,
+        username: str,
+    ) -> RegistrationConflictState:
+        stmt = select(
+            exists().where(self.model.email == email).label("email_exists"),
+            exists().where(self.model.username == username).label("username_exists"),
+        )
+
+        row = (await self.db.execute(stmt)).one()
+
+        return RegistrationConflictState(
+            email_exists=row.email_exists,
+            username_exists=row.username_exists,
+        )
 
     async def get_by_id(self, record_id: int) -> User | None:
         """覆寫：僅需 scalar 欄位時不預載任何 relationship。"""
@@ -50,17 +72,6 @@ class UserRepository(BaseRepository[User]):
             .where(User.id == user_id)
             .values(permission_epoch=User.permission_epoch + 1)
             .returning(User.permission_epoch)
-        )
-        result = await self.db.execute(stmt)
-        return int(result.scalar_one())
-
-    async def count_active_admins(self) -> int:
-        """統計目前啟用中的管理員人數。"""
-        stmt = (
-            select(func.count())
-            .select_from(User)
-            .join(UserRole, User.role_id == UserRole.id)
-            .where(User.is_active.is_(True), UserRole.name == RoleName.ADMIN.value)
         )
         result = await self.db.execute(stmt)
         return int(result.scalar_one())
@@ -174,13 +185,6 @@ class UserRepository(BaseRepository[User]):
             await self._save_to_db(instances=new_profile)
 
         return await self.get_full_by_id(user_id)
-
-    async def delete_inactive_users_created_before(self, cutoff: datetime) -> int:
-        """刪除非啟用帳號：created_at 早於 cutoff 的資料，避免未驗證帳號堆積。"""
-        stmt = delete(self.model).where(self.model.is_active.is_(False)).where(self.model.created_at < cutoff)
-        result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]
-        await self._save_to_db()
-        return int(result.rowcount or 0)
 
     @staticmethod
     def _full_opts() -> tuple:

@@ -9,7 +9,7 @@ from httpx import AsyncClient, Response
 from app.core.config import settings
 from app.shared.constants import MODULE_CATALOG, ModuleAccessStatus, ModuleCode, RoleName
 from tests.support.api_client import async_cookie_login, async_login, auth_headers
-from tests.utility.factory import ApiUserCredentials, ApiUserFactory
+from tests.utility.factory import ApiUserCredentials, ApiUserFactory, LegacyRoleFactory
 
 _ADMIN = f"{settings.API_V1_STR}/admin"
 _ROLES = f"{_ADMIN}/roles"
@@ -52,14 +52,54 @@ async def test_admin_roles_given_bootstrap_catalog_will_list_update_and_reject_i
     updated_user_role = _role_by_name(await _get_roles(async_client, headers), RoleName.USER)
     _assert_role(updated_user_role, RoleName.USER, "一般會員（已更新）", True)
 
+    for null_field in ("display_name", "permissions", "is_default"):
+        null_response = await async_client.patch(
+            f"{_ROLES}/{_required_int(user_role, 'id')}",
+            headers=headers,
+            json={null_field: None},
+        )
+        _assert_validation_error(null_response, location="body", field=null_field)
+    unchanged_user_role = _role_by_name(await _get_roles(async_client, headers), RoleName.USER)
+    _assert_role(unchanged_user_role, RoleName.USER, "一般會員（已更新）", True)
+
     default_response = await async_client.patch(
         f"{_ROLES}/{_required_int(admin_role, 'id')}",
         headers=headers,
         json={"is_default": True},
     )
-    _assert_app_error(default_response, 400, "BIZ_RULE_VIOLATION", "admin 不可設為公開註冊預設角色")
+    _assert_app_error(default_response, 400, "BIZ_RULE_VIOLATION", "僅 user 角色可設為公開註冊預設角色")
     unchanged_admin_role = _role_by_name(await _get_roles(async_client, headers), RoleName.ADMIN)
     _assert_role(unchanged_admin_role, RoleName.ADMIN, "超級管理員", False)
+
+    clear_default_response = await async_client.patch(
+        f"{_ROLES}/{_required_int(user_role, 'id')}",
+        headers=headers,
+        json={"is_default": False},
+    )
+    _assert_app_error(
+        clear_default_response, 400, "BIZ_RULE_VIOLATION", "註冊預設角色不可清空，請改為將另一個 user 角色設為 default"
+    )
+    still_default_user_role = _role_by_name(await _get_roles(async_client, headers), RoleName.USER)
+    _assert_role(still_default_user_role, RoleName.USER, "一般會員（已更新）", True)
+
+
+async def test_admin_roles_given_legacy_custom_role_will_reject_bound_delete_with_conflict(
+    async_client: AsyncClient,
+    legacy_role_factory: LegacyRoleFactory,
+) -> None:
+    headers = await _admin_auth_headers(async_client)
+
+    unbound_role_id = await legacy_role_factory.create_unbound(name="legacy_unbound")
+    unbound_delete = await async_client.delete(f"{_ROLES}/{unbound_role_id}", headers=headers)
+    assert _success_data(unbound_delete) is True
+    roles_after_unbound_delete = await _get_roles(async_client, headers)
+    assert all(role.get("id") != unbound_role_id for role in roles_after_unbound_delete)
+
+    bound_role_id = await legacy_role_factory.create_bound(name="legacy_bound")
+    bound_delete = await async_client.delete(f"{_ROLES}/{bound_role_id}", headers=headers)
+    _assert_app_error(bound_delete, 409, "RES_CONFLICT", "此角色仍有使用者綁定，請先移轉使用者後再刪除")
+    roles_after_bound_delete = await _get_roles(async_client, headers)
+    assert any(role.get("id") == bound_role_id for role in roles_after_bound_delete)
 
 
 async def test_admin_module_access_given_regular_user_will_grant_list_revoke_and_log(
@@ -150,6 +190,16 @@ async def test_admin_module_catalog_given_bootstrap_module_will_reject_create_up
     _assert_module(_object_data(patch_response), module_id, module_code, "API 測試模組 v2", False)
     updated_module = await _get_module(async_client, headers, module_code)
     _assert_module(updated_module, module_id, module_code, "API 測試模組 v2", False)
+
+    for null_field in ("name", "is_active"):
+        null_response = await async_client.patch(
+            f"{_MODULES}/{module_id}",
+            headers=headers,
+            json={null_field: None},
+        )
+        _assert_validation_error(null_response, location="body", field=null_field)
+    unchanged_module = await _get_module(async_client, headers, module_code)
+    _assert_module(unchanged_module, module_id, module_code, "API 測試模組 v2", False)
 
     missing_patch = await async_client.patch(
         f"{_MODULES}/999999",

@@ -1,4 +1,6 @@
 from dataclasses import dataclass
+from enum import Enum, auto
+from typing import TypedDict
 
 from app.features.auth.schemas.auth_schema import UserInfo
 
@@ -10,3 +12,18 @@ class AuthTokens:
     access_token: str
     refresh_token: str
     user: UserInfo
+
+
+class PendingRegistrationData(TypedDict):
+    """Redis 暫存的待驗證註冊資料。"""
+
+    email: str
+    username: str
+    password_hash: str
+
+
+class PendingRegistrationConflict(Enum):
+    """建立待驗證註冊資料時發生的唯一性衝突。"""
+
+    EMAIL = auto()
+    USERNAME = auto()

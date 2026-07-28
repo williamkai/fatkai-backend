@@ -331,7 +331,7 @@ async def test_refresh_token_given_unknown_user_will_raise_authentication_error(
     user_repo = AsyncMock(spec=UserRepository)
     token_service = TokenService()
     refresh = token_service.create_refresh_token(subject="unknown-uuid", uid=1)
-    user_repo.get_by_uuid = AsyncMock(side_effect=NotFoundError(message="使用者不存在"))
+    user_repo.get_full_by_id = AsyncMock(side_effect=NotFoundError(message="使用者不存在"))
     mock_redis.set = AsyncMock(return_value=True)
 
     svc = _auth_service(mock_db, user_repo, token_service, mock_redis)
@@ -350,7 +350,7 @@ async def test_refresh_token_given_inactive_user_will_raise_authentication_error
     token_service = TokenService()
     user = _fake_user(is_active=False)
     refresh = token_service.create_refresh_token(subject=user.user_uuid, uid=user.id)
-    user_repo.get_by_uuid = AsyncMock(return_value=user)
+    user_repo.get_full_by_id = AsyncMock(return_value=user)
     mock_redis.set = AsyncMock(return_value=True)
 
     svc = _auth_service(mock_db, user_repo, token_service, mock_redis)
@@ -369,7 +369,7 @@ async def test_refresh_token_given_valid_user_will_return_new_tokens(
     token_service = TokenService()
     user = _fake_user(permission_epoch=2)
     refresh = token_service.create_refresh_token(subject=user.user_uuid, uid=user.id)
-    user_repo.get_by_uuid = AsyncMock(return_value=user)
+    user_repo.get_full_by_id = AsyncMock(return_value=user)
     mock_redis.set = AsyncMock(return_value=True)
     refresh_jti = token_service.decode_refresh_token(refresh)["jti"]
 
@@ -606,7 +606,7 @@ async def test_refresh_token_given_zero_remaining_ttl_will_raise_token_expired_e
     token_service = MagicMock(spec=TokenService)
     exp = 1_000_000_000
     token_service.decode_refresh_token = MagicMock(
-        return_value={"sub": _USER_UUID, "jti": _FAKE_REFRESH_JTI, "exp": exp},
+        return_value={"sub": _USER_UUID, "uid": 1, "jti": _FAKE_REFRESH_JTI, "exp": exp},
     )
     mock_redis.set = AsyncMock(return_value=True)
     frozen_now = datetime.fromtimestamp(exp, tz=UTC)
@@ -618,7 +618,7 @@ async def test_refresh_token_given_zero_remaining_ttl_will_raise_token_expired_e
     ):
         await svc.refresh_token("any-refresh-token")
 
-    user_repo.get_by_uuid.assert_not_awaited()
+    user_repo.get_full_by_id.assert_not_awaited()
     mock_redis.set.assert_not_awaited()
 
 
@@ -672,7 +672,7 @@ async def test_get_current_user_given_old_token_after_refresh_will_still_raise_t
         perm_epoch=0,
     )
     refresh = token_service.create_refresh_token(subject=user.user_uuid, uid=user.id)
-    user_repo.get_by_uuid = AsyncMock(return_value=user)
+    user_repo.get_full_by_id = AsyncMock(return_value=user)
     epoch_svc = _mock_epoch_service(current_epoch=1)
     mock_redis.set = AsyncMock(return_value=True)
     mock_redis.exists = AsyncMock(return_value=0)

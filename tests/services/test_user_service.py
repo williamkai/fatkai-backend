@@ -8,12 +8,13 @@ from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
+from app.core.exceptions import DatabaseError
 from app.core.exceptions.types import NotFoundError
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
-    UserProfileRepository,
     UserRepository,
     UserRoleRepository,
 )
@@ -78,7 +79,6 @@ def _svc(
         mock_db,
         user_repo or AsyncMock(spec=UserRepository),
         AsyncMock(spec=UserRoleRepository),
-        AsyncMock(spec=UserProfileRepository),
         system_module_repo or AsyncMock(spec=SystemModuleRepository),
         user_module_access_repo or AsyncMock(spec=UserModuleAccessRepository),
     )
@@ -302,6 +302,56 @@ async def test_apply_module_given_no_existing_record_will_create_pending(mock_db
     mock_db.commit.assert_awaited_once()
     assert result.status == ModuleAccessStatus.PENDING
     assert "申請已送出" in result.detail
+
+
+def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
+    raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_apply_module_given_concurrent_first_insert_race_will_return_admin_winner_active(
+    mock_db: AsyncMock,
+) -> None:
+    """M-SP2-B02-01：首次無 row 時並行 INSERT，Admin grant 先勝出時應回其 ACTIVE 結果而非未翻譯 500。"""
+    module = SimpleNamespace(id=10, is_active=True, code=ModuleCode.DIET_LOG)
+    winner = SimpleNamespace(id=99, status=ModuleAccessStatus.ACTIVE)
+    system_module_repo = AsyncMock(spec=SystemModuleRepository)
+    system_module_repo.get_by_code = AsyncMock(return_value=module)
+    umar = AsyncMock(spec=UserModuleAccessRepository)
+    umar.get_record = AsyncMock(side_effect=[None, winner])
+    umar.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, system_module_repo=system_module_repo, user_module_access_repo=umar)
+
+    result = await svc.apply_module(1, ModuleCode.DIET_LOG)
+
+    mock_db.rollback.assert_awaited_once()
+    mock_db.commit.assert_not_awaited()
+    assert result.status == ModuleAccessStatus.ACTIVE
+    assert "無需重複申請" in result.detail
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_apply_module_given_concurrent_first_insert_race_will_return_pending_winner(
+    mock_db: AsyncMock,
+) -> None:
+    """M-SP2-B02-01：首次無 row 時並行 INSERT，另一筆 User apply 先勝出時應回其 PENDING 結果而非 500。"""
+    module = SimpleNamespace(id=10, is_active=True, code=ModuleCode.DIET_LOG)
+    winner = SimpleNamespace(id=99, status=ModuleAccessStatus.PENDING)
+    system_module_repo = AsyncMock(spec=SystemModuleRepository)
+    system_module_repo.get_by_code = AsyncMock(return_value=module)
+    umar = AsyncMock(spec=UserModuleAccessRepository)
+    umar.get_record = AsyncMock(side_effect=[None, winner])
+    umar.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, system_module_repo=system_module_repo, user_module_access_repo=umar)
+
+    result = await svc.apply_module(1, ModuleCode.DIET_LOG)
+
+    mock_db.rollback.assert_awaited_once()
+    mock_db.commit.assert_not_awaited()
+    assert result.status == ModuleAccessStatus.PENDING
+    assert "審核中" in result.detail
 
 
 @pytest.mark.unit

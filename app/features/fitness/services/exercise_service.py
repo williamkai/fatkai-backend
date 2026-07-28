@@ -109,15 +109,17 @@ class ExerciseService:
 
         actual_updates["last_editor_id"] = current_user.user_id
         try:
-            updated_exercise = await self.exercise_repo.update(exercise_id, actual_updates)
+            await self.exercise_repo.update(exercise_id, actual_updates)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
                 raise ConflictError(message=_DUPLICATE_EXERCISE_MESSAGE) from db_err
             raise
+        updated_exercise = await self.exercise_repo.get_read_by_id_fresh(exercise_id)
         if not updated_exercise:
             raise NotFoundError(message="找不到該動作項目")
+        result = ExerciseRead.model_validate(updated_exercise)
         await self.session.commit()
-        return ExerciseRead.model_validate(updated_exercise)
+        return result
 
     async def delete_exercise(self, exercise_id: int, current_user: TokenUser) -> bool:
         """
@@ -125,34 +127,30 @@ class ExerciseService:
         有訓練紀錄關聯 → 軟刪除（保護歷史）
         從未使用過 → 實體刪除（釋放空間）
         """
-        exercise = await self.exercise_repo.get_by_id_for_update(record_id=exercise_id)
-        if not exercise:
+        if not (exercise := await self.exercise_repo.get_by_id_for_update(record_id=exercise_id)):
             raise NotFoundError(message="找不到該動作項目")
 
-        if exercise.creator_id != current_user.user_id and not current_user.is_admin:
-            raise AccessDeniedError(message="您無權刪除此動作")
+        if exercise.creator_id != current_user.user_id:
+            is_public_root = exercise.is_public and exercise.parent_id is None
+            if not (is_public_root and current_user.is_admin):
+                raise AccessDeniedError(message="您無權刪除此動作")
 
-        has_deps = await self.exercise_repo.has_dependencies(exercise_id)
-
-        if has_deps:
-            deleted = await self.exercise_repo.soft_delete(exercise_id)
-            if not deleted:
-                raise NotFoundError(message="找不到該動作項目")
+        if await self.exercise_repo.has_dependencies(exercise_id):
+            exercise.soft_delete()
         else:
             try:
-                deleted = await self.exercise_repo.delete(exercise_id)
-                if not deleted:
+                if not await self.exercise_repo.delete(exercise_id):
                     raise NotFoundError(message="找不到該動作項目")
             except DatabaseError as db_err:
-                # TOCTOU：has_dependencies 與 delete 之間有另一請求建立了關聯
-                # FK violation → 退回 soft-delete，避免 500
-                if isinstance(db_err.__cause__, IntegrityError):
-                    await self.session.rollback()
-                    deleted = await self.exercise_repo.soft_delete(exercise_id)
-                    if not deleted:
-                        raise NotFoundError(message="找不到該動作項目") from db_err
-                else:
+                if not isinstance(db_err.__cause__, IntegrityError):
                     raise
+
+                # DELETE 已造成交易失敗，必須先 rollback 才能繼續使用 Session
+                await self.session.rollback()
+
+                # rollback 後不再依賴原本已過期的 exercise 物件
+                if not await self.exercise_repo.soft_delete(exercise_id):
+                    raise NotFoundError(message="找不到該動作項目") from db_err
 
         await self.session.commit()
         return True

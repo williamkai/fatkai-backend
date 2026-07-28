@@ -48,21 +48,13 @@ class ManagePublicExerciseImageUseCase:
         except BaseException:
             await self.file_service.cleanup_uncommitted_files([file_record.url])
             raise
-        try:
-            await self.session.commit()
-        except Exception:
-            await self.file_service.cleanup_uncommitted_files([file_record.url])
-            raise
+        await self.file_service.commit_or_cleanup(file_record.id, file_record.url)
         return FileUploadResponse.model_validate(file_record)
 
     async def _replace_image(self, file_id: int, file: UploadFile) -> FileUploadResponse:
         file_record = await self.file_service.get_file_by_id_for_update(file_id)
         previous_url = await self.file_service._replace_file_uncommitted(file_record, file)
-        try:
-            await self.session.commit()
-        except Exception:
-            await self.file_service.cleanup_uncommitted_files([file_record.url])
-            raise
+        await self.file_service.commit_or_cleanup(file_record.id, file_record.url)
         await self.file_service.delete_from_disk([previous_url])
         return FileUploadResponse.model_validate(file_record)
 

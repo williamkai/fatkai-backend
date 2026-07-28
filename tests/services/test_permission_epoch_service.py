@@ -88,6 +88,19 @@ async def test_prepublish_epoch_given_newer_epoch_will_use_atomic_max_with_ttl(m
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_repair_epoch_given_committed_epoch_will_use_atomic_max_without_ttl(mock_redis: AsyncMock) -> None:
+    user_repo = AsyncMock(spec=UserRepository)
+    mock_redis.execute_command = AsyncMock(return_value=1)
+    service = PermissionEpochService(user_repo=user_repo, redis=mock_redis)
+
+    await service.repair_epoch(_USER_ID, 8)
+
+    args = mock_redis.execute_command.await_args.args
+    assert args[2:] == (1, f"{PERMISSION_EPOCH_PREFIX}{_USER_ID}", "8", "0")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_prepublish_epoch_given_transient_failure_will_retry(mock_redis: AsyncMock) -> None:
     user_repo = AsyncMock(spec=UserRepository)
     mock_redis.execute_command = AsyncMock(side_effect=[ConnectionError("redis down"), 1])

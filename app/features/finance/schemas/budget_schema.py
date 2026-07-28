@@ -7,7 +7,7 @@ from app.features.finance.schemas._decimal_types import FinanceAmount
 from app.features.finance.schemas._validators import reject_explicit_null_fields
 from app.features.finance.schemas.category_schema import CategoryBriefRead
 from app.shared.base_schema import AutoSchema
-from app.shared.constants import FinanceBudgetPeriodType
+from app.shared.constants import FINANCE_BUDGET_ITEMS_MAX, FinanceBudgetPeriodType
 from app.shared.numeric import ApiDecimal
 from app.shared.types import ClientUuid
 
@@ -56,7 +56,8 @@ class BudgetCreate(AutoSchema):
     is_active: bool = Field(default=True, description="是否啟用此預算")
     items: list[BudgetItemCreate] = Field(
         default_factory=list,
-        description="預算分類明細列表；每個 category_id 不可重複",
+        max_length=FINANCE_BUDGET_ITEMS_MAX,
+        description=f"預算分類明細列表；每個 category_id 不可重複（最多 {FINANCE_BUDGET_ITEMS_MAX} 筆）",
     )
     client_uuid: ClientUuid = Field(default_factory=uuid4)
 
@@ -90,7 +91,8 @@ class BudgetUpdate(AutoSchema):
     is_active: bool | None = Field(None, description="是否啟用")
     items: list[BudgetItemCreate] | None = Field(
         None,
-        description="分類明細全量替換（None = 不變更）；每個 category_id 不可重複",
+        max_length=FINANCE_BUDGET_ITEMS_MAX,
+        description=f"分類明細全量替換（None = 不變更）；每個category_id不可重複（最多 {FINANCE_BUDGET_ITEMS_MAX} 筆）",
     )
 
     @model_validator(mode="after")

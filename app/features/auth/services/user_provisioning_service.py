@@ -45,23 +45,23 @@ class UserProvisioningService:
         social_email: str | None = None,
     ) -> User:
         """建立 User + 預設模組 + Profile（可選 social）；僅 flush，不 commit。"""
-        role = await self.role_repo.get_default_role()
-        if not role:
+        if not (role := await self.role_repo.get_default_role()):
             raise RoleMissingError(message="系統錯誤：找不到預設角色")
 
-        new_user = await self.user_repo.create({**user_data, "role_id": role.id})
-        if not new_user:
+        if not (new_user := await self.user_repo.create({**user_data, "role_id": role.id})):
             raise DatabaseError(message="建立帳號失敗")
 
         active_modules = await self.system_module_repo.get_active_by_codes(DEFAULT_ACTIVE_MODULES)
-        for module in active_modules:
-            await self.user_module_access_repo.create(
+        await self.user_module_access_repo.create_many(
+            [
                 {
                     "user_id": new_user.id,
                     "module_id": module.id,
                     "status": ModuleAccessStatus.ACTIVE,
                 }
-            )
+                for module in active_modules
+            ]
+        )
 
         if social_provider is not None and social_provider_id is not None:
             await self.social_repo.create_social_account(

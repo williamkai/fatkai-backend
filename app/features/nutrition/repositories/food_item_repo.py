@@ -47,6 +47,22 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_read_by_id_for_update(self, record_id: int) -> FoodItem | None:
+        """PATCH 用：鎖定 FoodItem 並預載代表圖片，避免和並行 hard DELETE 競態寫入 stale row。
+
+        `of=self.model` 把 FOR UPDATE 限定在 food_items 本身：image_file 是可為 null 的 outer join，
+        Postgres 不允許對 outer join 的 nullable 一側整體上鎖。
+        """
+        stmt = (
+            select(self.model)
+            .where(self.model.id == record_id, self.model.deleted_at.is_(None))
+            .with_for_update(of=self.model)
+            .execution_options(populate_existing=True)
+            .options(*self._read_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def search_foods(  # noqa: PLR0913
         self,
         user_id: int,
@@ -81,6 +97,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         if sort_by != "updated_at":
             stmt = stmt.order_by(desc(self.model.updated_at))
 
+        stmt = stmt.order_by(sort_func(self.model.id))
         stmt = stmt.options(*self._read_opts())
         return await self._paginate(stmt, page=page, per_page=per_page)
 

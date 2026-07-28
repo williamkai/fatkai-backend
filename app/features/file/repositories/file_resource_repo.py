@@ -64,7 +64,7 @@ class FileResourceRepository(BaseRepository[FileResource]):
         user_id: int | None = None,
     ) -> PaginationResult[FileResource]:
         """Admin 檔案列表：分頁 + 由呼叫端提供的綁定 EXISTS 條件篩選。"""
-        stmt = select(self.model).order_by(self.model.created_at.desc())
+        stmt = select(self.model).order_by(self.model.created_at.desc(), self.model.id.desc())
         if user_id is not None:
             stmt = stmt.where(self.model.user_id == user_id)
         if bound_status == "orphan" and bound_exists:

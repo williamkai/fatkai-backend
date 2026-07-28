@@ -10,10 +10,10 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
 
-from app.api.dependencies import ResendEmailSender
 from app.api.dependencies.providers.use_cases import get_social_login_use_case
 from app.core.config import settings
 from app.core.exceptions import GoogleOAuthUnavailableError
+from app.features.auth.services import ResendEmailSender
 
 _BASE = settings.API_V1_STR
 _PASSWORD = "Password123"
@@ -124,6 +124,16 @@ async def test_refresh_given_json_token_without_cookie_will_reject_it(auth_clien
     assert response.json()["message"] == "缺少 refresh_token Cookie"
 
 
+async def test_protected_endpoint_given_only_authorization_header_will_reject_without_cookie(
+    auth_client: AsyncClient,
+) -> None:
+    """Cookie-only 契約（ADR-0004）：只帶 Authorization Bearer header、無 Cookie 一律 401，不可被當成合法憑證來源。"""
+    response = await auth_client.get(f"{_BASE}/users/me", headers={"Authorization": "Bearer not-a-real-token"})
+
+    assert response.status_code == 401
+    assert response.json()["message"] == "未提供認證 Cookie"
+
+
 async def test_google_callback_given_upstream_failure_will_return_stable_redacted_503(
     auth_client: AsyncClient,
     transactional_app: FastAPI,
@@ -173,6 +183,51 @@ async def test_verify_email_openapi_given_public_bounds_will_document_413_and_42
     assert {"413", "429", "422"}.issubset(responses)
 
 
+async def test_auth_openapi_given_reachable_dependencies_will_document_full_response_matrix(
+    auth_client: AsyncClient,
+) -> None:
+    """
+    Login／Register／Resend／Google 端點實際掛了 Turnstile 與 Rate Limit dependency，文件須列出可達的 400／429／500。
+    """
+    openapi = (await auth_client.get("/openapi.json")).json()
+    paths = openapi["paths"]
+
+    login_responses = paths[f"{_BASE}/auth/login"]["post"]["responses"]
+    assert {"400", "429", "500", "401", "422"}.issubset(login_responses)
+
+    register_responses = paths[f"{_BASE}/users/register"]["post"]["responses"]
+    assert {"400", "429", "500", "409", "422"}.issubset(register_responses)
+
+    resend_responses = paths[f"{_BASE}/auth/resend-verification"]["post"]["responses"]
+    assert {"400", "429", "500", "422"}.issubset(resend_responses)
+
+    google_login_responses = paths[f"{_BASE}/auth/google/login"]["get"]["responses"]
+    assert {"429", "500"}.issubset(google_login_responses)
+
+    google_callback_responses = paths[f"{_BASE}/auth/google/callback"]["post"]["responses"]
+    assert {"429", "503", "401", "422"}.issubset(google_callback_responses)
+
+    logout_responses = paths[f"{_BASE}/auth/logout"]["post"]["responses"]
+    assert {"401", "503"}.issubset(logout_responses)
+
+
+async def test_refresh_openapi_given_cookie_only_contract_will_declare_cookie_security_scheme(
+    auth_client: AsyncClient,
+) -> None:
+    """refresh 手動讀 Cookie 但先前沒有 Security dependency，generated operation 曾誤標成 Public。"""
+    openapi = (await auth_client.get("/openapi.json")).json()
+
+    refresh_operation = openapi["paths"][f"{_BASE}/auth/refresh"]["post"]
+    security = refresh_operation.get("security")
+    assert security, "refresh 應宣告 Cookie security scheme，不可再顯示為 Public"
+    assert any("RefreshTokenCookie" in requirement for requirement in security)
+    assert openapi["components"]["securitySchemes"]["RefreshTokenCookie"] == {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "refresh_token",
+    }
+
+
 async def test_password_endpoints_given_73_utf8_bytes_will_reject_without_500(auth_client: AsyncClient) -> None:
     password = "Aa1" + "密" * 22 + "xxxx"
     requests = [
@@ -215,6 +270,19 @@ async def test_resend_verification_given_pending_registration_will_revoke_old_to
     _assert_verification_fails(await _verify(auth_client, old_token))
     _assert_verification_succeeds(await _verify(auth_client, new_token))
     _assert_session_response(await _login(auth_client, username="api_user_2"))
+
+
+async def test_resend_verification_given_unknown_email_will_return_same_shape_as_pending(
+    auth_client: AsyncClient,
+    captured_email_sender: CapturedEmailSender,
+) -> None:
+    """反枚舉：查無 pending 註冊資料的 email 也回 200 且訊息與已存在時相同，不能寄信。"""
+    response = await _resend_verification(auth_client, "no-such-pending@example.com")
+
+    assert response.status_code == 200
+    data = _success_data(response)
+    assert data == {"message": "若該信箱有待驗證的註冊資料，系統已寄出驗證信"}
+    assert len(captured_email_sender.captured) == 0
 
 
 async def _register(
@@ -266,7 +334,7 @@ def _assert_resend_contract(
     email: str,
 ) -> str:
     data = _success_data(response)
-    assert "已重新寄出驗證信" in _required_str(data, "message")
+    assert "已寄出驗證信" in _required_str(data, "message")
     assert len(sender.captured) == 2
     captured = sender.captured[1]
     assert captured.to_email == email

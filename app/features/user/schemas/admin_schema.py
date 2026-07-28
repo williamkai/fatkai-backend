@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -26,8 +26,8 @@ class UserSearchParams(AutoSchema):
 class UserUpdateAdmin(AutoSchema):
     """[更新請求] 管理員修改使用者狀態 (Patch)"""
 
-    is_active: bool | None = Field(None, description="帳號啟用狀態", examples=[True])
-    role_id: int | None = Field(None, description="變更角色 ID", examples=[2])
+    is_active: bool | None = Field(default=None, description="帳號啟用狀態", examples=[True])
+    role_id: int | None = Field(default=None, description="變更角色 ID", examples=[2])
 
     @model_validator(mode="after")
     def reject_explicit_null_fields(self) -> UserUpdateAdmin:
@@ -41,10 +41,10 @@ class UserUpdateAdmin(AutoSchema):
 class UserProfileSimple(AutoSchema):
     """[Helper] 內嵌在使用者列表中的簡略個資"""
 
-    nickname: str | None = Field(None, description="暱稱")
-    purpose: str | None = Field(None, description="申請用途")
-    gender: str | None = Field(None, description="性別")
-    avatar_url: str | None = Field(None, description="頭像連結")
+    nickname: str | None = Field(default=None, description="暱稱")
+    purpose: str | None = Field(default=None, description="申請用途")
+    gender: str | None = Field(default=None, description="性別")
+    avatar_url: str | None = Field(default=None, description="頭像連結")
 
 
 class UserModuleAccessSimple(AutoSchema):
@@ -60,23 +60,33 @@ class UserReadAdmin(AutoSchema):
 
     id: int = Field(..., description="User ID")
     user_uuid: PublicUserUuid
-    username: str | None = Field(None, description="帳號")
+    username: str | None = Field(default=None, description="帳號")
     email: str = Field(..., description="信箱")
     is_active: bool = Field(..., description="啟用狀態")
     created_at: datetime = Field(..., description="註冊時間")
     role_id: int = Field(..., description="角色 ID")
     role_name: str = Field(..., description="角色名稱")
 
-    profile: UserProfileSimple | None = Field(None, description="個人檔案")
+    profile: UserProfileSimple | None = Field(default=None, description="個人檔案")
     module_access: list[UserModuleAccessSimple] = Field(default_factory=list, description="擁有的模組權限")
 
 
 class SystemModuleUpdate(AutoSchema):
     """[更新請求] 修改系統模組"""
 
-    name: str | None = Field(None, description="模組顯示名稱")
-    description: str | None = Field(None, description="功能說明")
-    is_active: bool | None = Field(None, description="全域啟用狀態 (False 代表該功能維護中)")
+    name: str | None = Field(default=None, description="模組顯示名稱")
+    description: str | None = Field(default=None, description="功能說明")
+    is_active: bool | None = Field(default=None, description="全域啟用狀態 (False 代表該功能維護中)")
+
+    @model_validator(mode="after")
+    def reject_explicit_null_fields(self) -> Self:
+        if "name" in self.model_fields_set and self.name is None:
+            raise ValueError("name 不可設為 null")
+
+        if "is_active" in self.model_fields_set and self.is_active is None:
+            raise ValueError("is_active 不可設為 null")
+
+        return self
 
 
 class SystemModuleRead(AutoSchema):
@@ -85,7 +95,7 @@ class SystemModuleRead(AutoSchema):
     id: int = Field(..., description="模組 ID")
     code: str = Field(..., description="系統模組唯一代碼")
     name: str = Field(..., description="模組顯示名稱")
-    description: str | None = Field(None, description="功能說明")
+    description: str | None = Field(default=None, description="功能說明")
     is_active: bool = Field(..., description="全域啟用狀態")
 
 
@@ -97,7 +107,7 @@ class ModuleAccessReview(AutoSchema):
         ModuleAccessStatus.REJECTED,
         ModuleAccessStatus.PENDING,
     ] = Field(..., description="審核結果")
-    admin_note: str | None = Field(None, description="管理員備註 (例如拒絕原因)")
+    admin_note: str | None = Field(default=None, description="管理員備註 (例如拒絕原因)")
 
 
 class ModuleAccessInput(AutoSchema):
@@ -109,9 +119,9 @@ class ModuleAccessInput(AutoSchema):
 class ModuleAccessSearchParams(AutoSchema):
     """[搜尋參數封裝] 身體數據紀錄列表搜尋"""
 
-    keyword: str | None = Field(None, description="搜尋使用者 Email 或 Username")
-    module_code: ModuleCode | None = Field(None, description="過濾模組代碼 (如: DIET_LOG)")
-    status: ModuleAccessStatus | None = Field(None, description="過濾狀態 (active, pending, rejected, revoked)")
+    keyword: str | None = Field(default=None, description="搜尋使用者 Email 或 Username")
+    module_code: ModuleCode | None = Field(default=None, description="過濾模組代碼 (如: DIET_LOG)")
+    status: ModuleAccessStatus | None = Field(default=None, description="過濾狀態 (active, pending, rejected, revoked)")
     page: int = Field(default=1, ge=1, title="頁碼")
     per_page: int = Field(default=20, ge=1, le=100, title="每頁筆數")
 
@@ -123,12 +133,12 @@ class UserModuleAccessRead(AutoSchema):
     user_id: int = Field(..., description="申請者 ID")
     module_id: int = Field(..., description="對應的模組 ID")
     status: ModuleAccessStatus = Field(..., description=f"授權狀態 ({', '.join(s.value for s in ModuleAccessStatus)})")
-    admin_note: str | None = Field(None, description="管理員審核備註")
+    admin_note: str | None = Field(default=None, description="管理員審核備註")
     created_at: datetime = Field(..., description="申請時間")
     updated_at: datetime = Field(..., description="最後更新時間")
     module_code: str = Field(..., description="模組代碼")
     module_name: str = Field(..., description="模組名稱")
-    username: str | None = Field(None, description="申請者帳號")
+    username: str | None = Field(default=None, description="申請者帳號")
     email: str = Field(..., description="申請者信箱")
 
 
@@ -138,22 +148,27 @@ class UserRoleCreate(AutoSchema):
     name: RoleName = Field(..., description="角色代碼（v1 僅 admin 或 user）", examples=[RoleName.USER])
     display_name: str = Field(..., max_length=50, description="顯示名稱", examples=["一般會員"])
     permissions: list[str] = Field(default_factory=list, description="權限列表（v1 runtime 未用於授權）")
-    is_default: bool = Field(False, description="是否為新註冊用戶的預設角色")
+    is_default: bool = Field(default=False, description="是否為新註冊用戶的預設角色")
 
 
 class UserRoleUpdate(AutoSchema):
     """[更新] 修改角色"""
 
-    display_name: str | None = Field(None, max_length=50)
-    permissions: list[str] | None = Field(None, description="權限列表 (全量覆蓋)")
-    is_default: bool | None = Field(None)
+    display_name: str | None = Field(default=None, max_length=50)
+    permissions: list[str] | None = Field(default=None, description="權限列表 (全量覆蓋)")
+    is_default: bool | None = None
 
     @model_validator(mode="after")
-    def reject_explicit_null_fields(self) -> UserRoleUpdate:
+    def reject_explicit_null_fields(self) -> Self:
         if "display_name" in self.model_fields_set and self.display_name is None:
             raise ValueError("display_name 不可設為 null")
+
+        if "permissions" in self.model_fields_set and self.permissions is None:
+            raise ValueError("permissions 不可設為 null")
+
         if "is_default" in self.model_fields_set and self.is_default is None:
             raise ValueError("is_default 不可設為 null")
+
         return self
 
 

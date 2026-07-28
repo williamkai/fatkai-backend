@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import DatabaseError, NotFoundError
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
-    UserProfileRepository,
     UserRepository,
     UserRoleRepository,
 )
@@ -35,19 +35,17 @@ def _merge_preferences(current: dict[str, Any], patch: dict[str, Any]) -> dict[s
 
 
 class UserService:
-    def __init__(  # noqa: PLR0913
+    def __init__(
         self,
         session: AsyncSession,
         user_repo: UserRepository,
         role_repo: UserRoleRepository,
-        user_profile_repo: UserProfileRepository,
         system_module_repo: SystemModuleRepository,
         user_module_access_repo: UserModuleAccessRepository,
     ) -> None:
         self.session = session
         self.user_repo = user_repo
         self.role_repo = role_repo
-        self.user_profile_repo = user_profile_repo
         self.system_module_repo = system_module_repo
         self.user_module_access_repo = user_module_access_repo
 
@@ -121,15 +119,33 @@ class UserService:
                 await self.session.commit()
                 return ModuleApplyResult(status=ModuleAccessStatus.PENDING, detail="已重新送出申請")
 
-        await self.user_module_access_repo.create(
-            {
-                "user_id": user_id,
-                "module_id": module.id,
-                "status": ModuleAccessStatus.PENDING,
-            }
-        )
+        try:
+            await self.user_module_access_repo.create(
+                {
+                    "user_id": user_id,
+                    "module_id": module.id,
+                    "status": ModuleAccessStatus.PENDING,
+                }
+            )
+        except DatabaseError as db_err:
+            if not isinstance(db_err.__cause__, IntegrityError):
+                raise
+            return await self._resolve_apply_insert_conflict(user_id, module.id, db_err)
         await self.session.commit()
         return ModuleApplyResult(status=ModuleAccessStatus.PENDING, detail="申請已送出")
+
+    async def _resolve_apply_insert_conflict(self, user_id: int, module_id: int, cause: Exception) -> ModuleApplyResult:
+        """首次無 row 時的並行 INSERT 競態（User×Admin 或 User×User 皆可能）：
+        rollback 後依 winner 現況回結果，維持冪等而非未翻譯 500。"""
+        await self.session.rollback()
+        winner = await self.user_module_access_repo.get_record(user_id, module_id)
+        if winner is None:
+            raise DatabaseError(message="模組申請寫入失敗") from cause
+        winner_status = ModuleAccessStatus(winner.status)
+        return self._existing_module_result(winner_status) or ModuleApplyResult(
+            status=winner_status,
+            detail="申請狀態已更新，請重新確認後再申請",
+        )
 
     @staticmethod
     def _existing_module_result(status: ModuleAccessStatus) -> ModuleApplyResult | None:

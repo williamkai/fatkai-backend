@@ -81,7 +81,7 @@ def _body_log(
     *,
     record_date: date,
     weight: float,
-    tdee: float,
+    tdee: float | None = None,
     target: float | None = None,
     bmr: float | None = None,
 ) -> BodyMetricLog:
@@ -510,6 +510,37 @@ def test_build_tdee_calibration_given_weight_loss_will_compute_delta() -> None:
 
 
 @pytest.mark.unit
+def test_build_tdee_calibration_given_missing_metabolic_snapshot_will_return_none() -> None:
+    """TDEE 校正：兩筆體態皆缺 target_calories 與 tdee 時，即使有 recorded 飲食也不可產生看似有效的校正結果。"""
+    body = [
+        _body_log(record_date=date(2026, 3, 1), weight=70.0, tdee=None, target=None),
+        _body_log(record_date=date(2026, 3, 15), weight=69.5, tdee=None, target=None),
+    ]
+    window = _resolve_effective_window(date(2026, 3, 1), date(2026, 3, 15), body)
+    effective_days = _iter_calendar_days(window.effective_start, window.effective_end)
+    locf = _build_locf_series(body, effective_days)
+    window = _apply_can_compute_energy(window, effective_days, locf)
+    assert window.can_compute_energy is False
+    consumed_maps = _ConsumedMaps(
+        consumed_by_date={day: _d(1800) for day in effective_days},
+        avg_consumed_kcal=_d(1800),
+        diet_recorded_days=len(effective_days),
+        diet_imputed_days=0,
+    )
+    daily = _build_daily_points(window, locf, consumed_maps, body)
+    weight = _summarize_weight(window, daily, body)
+    assert weight is not None
+
+    calibration = _build_tdee_calibration(
+        window=window,
+        weight=weight,
+        daily=daily,
+        locf=locf,
+    )
+    assert calibration is None
+
+
+@pytest.mark.unit
 def test_summarize_measured_span_given_imputed_will_include_in_consumed_total() -> None:
     """半開區間內 imputed 計入加總；last_body 日排除；recorded_days 只數實記日。"""
     weight = InsightsWeightSummary(
@@ -574,6 +605,53 @@ def test_summarize_measured_span_given_imputed_will_include_in_consumed_total() 
     assert totals.total_target_kcal == Decimal("4000.03")
     assert totals.offset_per_day == Decimal("0.02")
     assert totals.recorded_days == 1
+
+
+@pytest.mark.unit
+def test_summarize_measured_span_given_missing_target_day_will_return_none() -> None:
+    """半開區間內任一曆日缺 target_kcal（LOCF 缺 target_calories 與 tdee）時應回 None，不可把缺值當 0 加總。"""
+    weight = InsightsWeightSummary(
+        first_body_date=date(2026, 3, 1),
+        last_body_date=date(2026, 3, 3),
+        start_weight_kg=_d(70),
+        last_measured_weight_kg=_d("69.8"),
+        measured_change_kg=_d("-0.2"),
+        projected_weight_kg=_d("69.8"),
+        projected_change_kg=_d("-0.2"),
+        measured_span_days=2,
+        full_span_days=2,
+    )
+    daily = [
+        InsightsDailyPoint(
+            target_date=date(2026, 3, 1),
+            consumed_kcal=_d(1800),
+            consumed_source=ConsumedSource.RECORDED,
+            target_kcal=None,
+            target_body_record_date=None,
+            is_after_last_body=False,
+            balance_kcal=None,
+            weight_kg=_d(70),
+            projected_weight_kg=_d("69.9"),
+            formula_tdee_kcal=None,
+            bmr_kcal=None,
+            calibrated_target_kcal=None,
+        ),
+        InsightsDailyPoint(
+            target_date=date(2026, 3, 2),
+            consumed_kcal=_d(2000),
+            consumed_source=ConsumedSource.RECORDED,
+            target_kcal=None,
+            target_body_record_date=None,
+            is_after_last_body=False,
+            balance_kcal=None,
+            weight_kg=None,
+            projected_weight_kg=_d("69.8"),
+            formula_tdee_kcal=None,
+            bmr_kcal=None,
+            calibrated_target_kcal=None,
+        ),
+    ]
+    assert _summarize_measured_span(daily, weight) is None
 
 
 @pytest.mark.unit

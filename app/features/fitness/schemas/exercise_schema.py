@@ -2,6 +2,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
+from app.features.fitness.constants import EXERCISE_DESCRIPTION_MAX_LENGTH
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import SearchScope
 
@@ -52,7 +53,11 @@ class ExerciseCreate(AutoSchema):
     exercise_type: str | None = Field(
         None, max_length=50, description="動作類型 (槓鈴/啞鈴/機械...)", examples=["槓鈴"]
     )
-    description: str | None = Field(None, description="動作說明或備註")
+    description: str | None = Field(
+        None,
+        max_length=EXERCISE_DESCRIPTION_MAX_LENGTH,
+        description=f"動作說明，最多 {EXERCISE_DESCRIPTION_MAX_LENGTH} 字元",
+    )
 
 
 class ExerciseUpdate(AutoSchema):
@@ -61,7 +66,11 @@ class ExerciseUpdate(AutoSchema):
     name: str | None = Field(None, min_length=1, max_length=100, description="動作名稱")
     part: str | None = Field(None, max_length=50, description="訓練部位")
     exercise_type: str | None = Field(None, max_length=50, description="動作類型")
-    description: str | None = Field(None, description="動作說明或備註")
+    description: str | None = Field(
+        None,
+        max_length=EXERCISE_DESCRIPTION_MAX_LENGTH,
+        description=f"動作說明，最多 {EXERCISE_DESCRIPTION_MAX_LENGTH} 字元",
+    )
 
     @model_validator(mode="after")
     def reject_required_field_nulls(self) -> ExerciseUpdate:

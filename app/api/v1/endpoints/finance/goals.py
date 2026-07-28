@@ -4,6 +4,7 @@ from app.api.dependencies import CurrentUser, FinanceGoalServiceDep
 from app.api.v1.docs.finance import goals as finance_doc
 from app.features.finance.schemas.goal_schema import GoalCreate, GoalRead, GoalUpdate
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
+from app.shared.constants import FinanceGoalStatus
 
 router = APIRouter()
 
@@ -18,7 +19,7 @@ router = APIRouter()
 async def list_goals(
     service: FinanceGoalServiceDep,
     current_user: CurrentUser,
-    status: str | None = Query(None, description="篩選狀態 (active / completed / archived)"),
+    status: FinanceGoalStatus | None = Query(None, description="篩選狀態 (active / completed / archived)"),
     page: int = Query(default=1, ge=1, description="當前頁碼"),
     per_page: int = Query(default=50, ge=1, le=100, description="每頁筆數"),
 ) -> PageResponseSchema[GoalRead]:

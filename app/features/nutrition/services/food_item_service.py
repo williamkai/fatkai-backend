@@ -11,8 +11,8 @@ from app.features.nutrition.schemas.food_item_schema import (
     FoodSearchParams,
     FoodUpdate,
 )
+from app.features.nutrition.utils import normalize_food_nutrients
 from app.shared.base_schema import PageData
-from app.shared.numeric import normalize_food_nutrients
 from app.shared.security import TokenUser
 
 _DUPLICATE_FOOD_MESSAGE = "相同名稱與品牌的食物已存在，請勿重複建立。"
@@ -96,7 +96,7 @@ class FoodItemService:
         刪除權限仍僅限建立者，防止他人誤刪公共資源。
         ※ 此為刻意設計，非權限漏洞。
         """
-        food_item = await self._get_authorized_food(food_id=food_id, current_user=current_user)
+        food_item = await self._get_authorized_food_for_update(food_id=food_id, current_user=current_user)
 
         update_data = obj_in.model_dump(exclude_unset=True)
         normalize_food_nutrients(update_data)
@@ -135,11 +135,11 @@ class FoodItemService:
             raise AccessDeniedError(message="您無權刪除此食物")
 
         if food.is_public and await self.food_item_repo.has_forks(food_id):
-            deleted = await self.food_item_repo.soft_delete(food_id)
-        else:
-            deleted = await self.food_item_repo.delete(food_id)
-        if not deleted:
+            food.soft_delete()
+
+        elif not await self.food_item_repo.delete(food_id):
             raise NotFoundError(message="找不到該食物項目")
+
         await self.session.commit()
         return True
 
@@ -147,6 +147,17 @@ class FoodItemService:
     async def _get_authorized_food(self, food_id: int, current_user: TokenUser) -> FoodItem:
         """[內部共用] 取得食物 ORM 實例並驗證權限"""
         food = await self.food_item_repo.get_read_by_id(record_id=food_id)
+        if not food:
+            raise NotFoundError(message="找不到該食物項目")
+
+        if not food.is_public and food.creator_id != current_user.user_id:
+            raise AccessDeniedError(message="您無權查看或修改此私人食物")
+
+        return food
+
+    async def _get_authorized_food_for_update(self, food_id: int, current_user: TokenUser) -> FoodItem:
+        """PATCH 專用：鎖定 FoodItem row，避免並行 hard DELETE 造成 stale UPDATE。"""
+        food = await self.food_item_repo.get_read_by_id_for_update(record_id=food_id)
         if not food:
             raise NotFoundError(message="找不到該食物項目")
 

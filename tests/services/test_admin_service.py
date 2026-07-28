@@ -7,8 +7,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import BusinessError, ConflictError, NotFoundError
+from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
@@ -186,59 +187,57 @@ async def test_update_user_status_given_missing_user_will_raise_not_found(mock_d
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_given_last_admin_deactivate_will_raise_business_error(
+async def test_update_user_status_given_admin_deactivate_will_raise_business_error(
     mock_db: AsyncMock,
 ) -> None:
-    """最後一名 active Admin 不可停權。"""
+    """唯一 admin 不可停權。"""
     target = SimpleNamespace(id=1, is_active=True, is_admin=True, role_name=RoleName.ADMIN)
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_full_by_id = AsyncMock(return_value=target)
-    user_repo.count_active_admins = AsyncMock(return_value=1)
 
     svc = _admin_service(mock_db, user_repo=user_repo)
-    with pytest.raises(BusinessError, match="最後一名"):
+    with pytest.raises(BusinessError, match="唯一的管理員"):
         await svc.update_user_status(1, UserUpdateAdmin.model_validate({"is_active": False}))
     user_repo.update.assert_not_awaited()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_given_last_admin_demote_will_raise_business_error(
+async def test_update_user_status_given_admin_demote_will_raise_business_error(
     mock_db: AsyncMock,
 ) -> None:
-    """最後一名 active Admin 不可降為 user。"""
+    """唯一 admin 不可降為 user。"""
     target = SimpleNamespace(id=1, is_active=True, is_admin=True, role_name=RoleName.ADMIN)
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_full_by_id = AsyncMock(return_value=target)
-    user_repo.count_active_admins = AsyncMock(return_value=1)
     role_repo = AsyncMock(spec=UserRoleRepository)
     role_repo.get_by_id = AsyncMock(return_value=SimpleNamespace(id=2, name=RoleName.USER.value))
 
     svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo)
-    with pytest.raises(BusinessError, match="最後一名"):
+    with pytest.raises(BusinessError, match="唯一的管理員"):
         await svc.update_user_status(1, UserUpdateAdmin.model_validate({"role_id": 2}))
     user_repo.update.assert_not_awaited()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_given_two_admins_can_deactivate_one(mock_db: AsyncMock) -> None:
-    """有兩名以上 active Admin 時，可停權其中一名。"""
-    target = SimpleNamespace(id=1, is_active=True, is_admin=True, role_name=RoleName.ADMIN)
-    updated = _fake_user_read_admin(id=1, role_name="admin", is_active=False)
+async def test_update_user_status_given_regular_user_promote_to_admin_will_raise_business_error(
+    mock_db: AsyncMock,
+) -> None:
+    """一般 User 不可被指派為唯一 admin。"""
+    target = SimpleNamespace(id=1, is_active=True, is_admin=False, role_name=RoleName.USER)
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_full_by_id = AsyncMock(return_value=target)
-    user_repo.count_active_admins = AsyncMock(return_value=2)
-    user_repo.update = AsyncMock(return_value=updated)
-    user_repo.increment_permission_epoch = AsyncMock(return_value=1)
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_by_id = AsyncMock(return_value=SimpleNamespace(id=1, name=RoleName.ADMIN.value))
 
-    svc = _admin_service(mock_db, user_repo=user_repo)
-    _out, new_epoch = await svc.update_user_status(
-        1,
-        UserUpdateAdmin.model_validate({"is_active": False}),
-    )
-    assert new_epoch == 1
-    user_repo.update.assert_awaited_once()
+    svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo)
+    with pytest.raises(BusinessError, match="唯一最高權限者"):
+        await svc.update_user_status(
+            1,
+            UserUpdateAdmin.model_validate({"role_id": 1}),
+        )
+    user_repo.update.assert_not_awaited()
 
 
 @pytest.mark.unit
@@ -268,7 +267,7 @@ async def test_update_module_given_missing_module_will_raise_not_found(mock_db: 
     with pytest.raises(NotFoundError, match="找不到該模組"):
         await svc.update_module(
             99,
-            SystemModuleUpdate(name="x", description=None, is_active=None),
+            SystemModuleUpdate(name="x", description=None),
         )
 
 
@@ -283,10 +282,24 @@ async def test_update_module_given_existing_will_update_commit(mock_db: AsyncMoc
     system_module_repo.update = AsyncMock(return_value=updated)
 
     svc = _admin_service(mock_db, system_module_repo=system_module_repo)
-    out = await svc.update_module(10, SystemModuleUpdate(name="新名稱", description=None, is_active=None))
+    out = await svc.update_module(10, SystemModuleUpdate(name="新名稱", description=None))
 
     mock_db.commit.assert_awaited_once()
     assert out.name == "新名稱"
+
+
+@pytest.mark.unit
+def test_system_module_update_given_explicit_null_name_will_raise_validation_error() -> None:
+    """SystemModuleUpdate：explicit null name 應於 schema 層 422，而非讓 DB NOT NULL 約束炸 500。"""
+    with pytest.raises(ValidationError):
+        SystemModuleUpdate.model_validate({"name": None})
+
+
+@pytest.mark.unit
+def test_system_module_update_given_explicit_null_is_active_will_raise_validation_error() -> None:
+    """SystemModuleUpdate：explicit null is_active 應於 schema 層 422，而非讓 DB NOT NULL 約束炸 500。"""
+    with pytest.raises(ValidationError):
+        SystemModuleUpdate.model_validate({"is_active": None})
 
 
 @pytest.mark.unit
@@ -452,6 +465,72 @@ async def test_grant_module_access_given_no_record_will_create_and_commit(mock_d
 
     umar.create.assert_awaited_once()
     mock_db.commit.assert_awaited_once()
+    assert out.module_id == 10
+
+
+def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
+    raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_grant_module_access_given_concurrent_first_insert_race_will_activate_winner(
+    mock_db: AsyncMock,
+) -> None:
+    """M-SP2-B02-01：首次無 row 時並行 INSERT（User apply 先勝出為 PENDING），
+    Admin grant 應 rollback 後把 winner row 升為 ACTIVE，維持 Admin ACTIVE 優先，而非未翻譯 500。"""
+    module = _fake_system_module()
+    pending_winner = _fake_module_access_row(status=ModuleAccessStatus.PENDING)
+    final_row = _fake_module_access_row(status=ModuleAccessStatus.ACTIVE)
+    system_module_repo = AsyncMock(spec=SystemModuleRepository)
+    system_module_repo.get_by_code = AsyncMock(return_value=module)
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_by_id = AsyncMock(return_value=_fake_user_read_admin())
+    user_repo.increment_permission_epoch = AsyncMock(return_value=1)
+    umar = AsyncMock(spec=UserModuleAccessRepository)
+    umar.get_record = AsyncMock(side_effect=[None, pending_winner, final_row])
+    umar.create = AsyncMock(side_effect=_raise_db_unique_violation)
+
+    svc = _admin_service(
+        mock_db,
+        system_module_repo=system_module_repo,
+        user_repo=user_repo,
+        user_module_access_repo=umar,
+    )
+    out, _new_epoch = await svc.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+
+    mock_db.rollback.assert_awaited_once()
+    umar.update_instance.assert_awaited_once_with(pending_winner, {"status": ModuleAccessStatus.ACTIVE})
+    assert out.module_id == 10
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_grant_module_access_given_concurrent_admin_winner_will_skip_redundant_update(
+    mock_db: AsyncMock,
+) -> None:
+    """另一個 Admin grant 先勝出且已是 ACTIVE 時，loser 只需維持冪等，不應再次 update_instance。"""
+    module = _fake_system_module()
+    active_winner = _fake_module_access_row(status=ModuleAccessStatus.ACTIVE)
+    system_module_repo = AsyncMock(spec=SystemModuleRepository)
+    system_module_repo.get_by_code = AsyncMock(return_value=module)
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_by_id = AsyncMock(return_value=_fake_user_read_admin())
+    user_repo.increment_permission_epoch = AsyncMock(return_value=1)
+    umar = AsyncMock(spec=UserModuleAccessRepository)
+    umar.get_record = AsyncMock(side_effect=[None, active_winner, active_winner])
+    umar.create = AsyncMock(side_effect=_raise_db_unique_violation)
+
+    svc = _admin_service(
+        mock_db,
+        system_module_repo=system_module_repo,
+        user_repo=user_repo,
+        user_module_access_repo=umar,
+    )
+    out, _new_epoch = await svc.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+
+    mock_db.rollback.assert_awaited_once()
+    umar.update_instance.assert_not_awaited()
     assert out.module_id == 10
 
 
@@ -697,6 +776,22 @@ async def test_delete_role_given_deletable_will_delete_commit(mock_db: AsyncMock
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_delete_role_given_bound_users_will_raise_conflict_error(mock_db: AsyncMock) -> None:
+    """delete_role：仍有 User 綁定的歷史自訂角色應把 FK IntegrityError 翻譯成 ConflictError，而非未翻譯 500。"""
+    role = _fake_user_role(name="legacy_editor", is_default=False)
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_by_id = AsyncMock(return_value=role)
+    role_repo.delete = AsyncMock(side_effect=IntegrityError("update or delete violates foreign key", {}, Exception()))
+
+    svc = _admin_service(mock_db, role_repo=role_repo)
+    with pytest.raises(ConflictError, match="此角色仍有使用者綁定，請先移轉使用者後再刪除"):
+        await svc.delete_role(3)
+
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_update_user_status_given_custom_role_id_will_raise_business_error(mock_db: AsyncMock) -> None:
     """update_user_status：指派非 admin/user 角色時應拋 BusinessError。"""
     editor_role = SimpleNamespace(id=9, name="editor")
@@ -745,10 +840,24 @@ def test_user_update_admin_given_explicit_null_role_id_will_raise_validation_err
 
 
 @pytest.mark.unit
-def test_user_role_update_given_explicit_null_is_default_will_raise_validation_error() -> None:
-    """UserRoleUpdate：explicit null is_default 應於 schema 層 422。"""
+def test_user_role_update_given_explicit_null_display_name_will_raise_validation_error() -> None:
+    """UserRoleUpdate：explicit null display_name 應單獨於 schema 層 422。"""
     with pytest.raises(ValidationError):
-        UserRoleUpdate(is_default=None, display_name=None, permissions=None)
+        UserRoleUpdate.model_validate({"display_name": None})
+
+
+@pytest.mark.unit
+def test_user_role_update_given_explicit_null_permissions_will_raise_validation_error() -> None:
+    """UserRoleUpdate：explicit null permissions 應單獨於 schema 層 422，而非讓 DB NOT NULL 約束炸 500。"""
+    with pytest.raises(ValidationError):
+        UserRoleUpdate.model_validate({"permissions": None})
+
+
+@pytest.mark.unit
+def test_user_role_update_given_explicit_null_is_default_will_raise_validation_error() -> None:
+    """UserRoleUpdate：explicit null is_default 應單獨於 schema 層 422。"""
+    with pytest.raises(ValidationError):
+        UserRoleUpdate.model_validate({"is_default": None})
 
 
 @pytest.mark.unit
@@ -760,8 +869,39 @@ async def test_update_role_given_admin_set_default_will_raise_business_error(moc
     role_repo.get_by_id = AsyncMock(return_value=admin_role)
 
     svc = _admin_service(mock_db, role_repo=role_repo)
-    with pytest.raises(BusinessError, match="admin 不可設為公開註冊預設角色"):
+    with pytest.raises(BusinessError, match="僅 user 角色可設為公開註冊預設角色"):
         await svc.update_role(1, UserRoleUpdate.model_validate({"is_default": True}))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_role_given_legacy_custom_role_set_default_will_raise_business_error(
+    mock_db: AsyncMock,
+) -> None:
+    """update_role：非 user 的歷史自訂角色一樣不可設為註冊預設角色。"""
+    legacy_role = SimpleNamespace(id=3, name="editor_legacy", permissions=[])
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_by_id = AsyncMock(return_value=legacy_role)
+
+    svc = _admin_service(mock_db, role_repo=role_repo)
+    with pytest.raises(BusinessError, match="僅 user 角色可設為公開註冊預設角色"):
+        await svc.update_role(3, UserRoleUpdate.model_validate({"is_default": True}))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_role_given_clear_current_default_will_raise_business_error(mock_db: AsyncMock) -> None:
+    """update_role：不可把 is_default 顯式清為 false，避免全庫變成零筆 default。"""
+    user_role = SimpleNamespace(id=2, name=RoleName.USER, permissions=[])
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_by_id = AsyncMock(return_value=user_role)
+
+    svc = _admin_service(mock_db, role_repo=role_repo)
+    with pytest.raises(BusinessError, match="註冊預設角色不可清空"):
+        await svc.update_role(2, UserRoleUpdate.model_validate({"is_default": False}))
+
+    role_repo.update.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.unit

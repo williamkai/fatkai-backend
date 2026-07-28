@@ -7,19 +7,6 @@ from app.api.dependencies.providers.core import RedisDep
 from app.core.config import settings
 from app.core.setup.rate_limit import check_rate_limit
 
-__all__ = [
-    "LoginRateLimitDep",
-    "RegisterRateLimitDep",
-    "ResendVerificationRateLimitDep",
-    "VerifyEmailRateLimitDep",
-    "GoogleOAuthLoginRateLimitDep",
-    "GoogleOAuthCallbackRateLimitDep",
-    "DietLogBatchRateLimitDep",
-    "WorkoutWriteRateLimitDep",
-    "PublicNoteReadRateLimitDep",
-]
-
-
 _RATE_LIMIT = settings.RATE_LIMIT
 
 
@@ -116,6 +103,17 @@ PublicNoteReadRateLimitDep = Annotated[
             times=_RATE_LIMIT.public_note_read_times,
             seconds=_RATE_LIMIT.public_note_read_seconds,
             bucket="public_note_read",
+        )
+    ),
+]
+
+FinanceBudgetWriteRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.finance_budget_write_times,
+            seconds=_RATE_LIMIT.finance_budget_write_seconds,
+            bucket="finance_budget_write",
         )
     ),
 ]

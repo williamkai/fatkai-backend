@@ -132,8 +132,12 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 # ==========================================
 DELETE_SUMMARY = "刪除食物"
 DELETE_DESC = """
-## 功能說明
-永久刪除食物資料。
+## 刪除機制
+- **一般情況**：執行永久刪除 (Hard Delete)。
+- **公版食物且已被其他使用者建立 Fork**：改為軟刪除 (Soft Delete) 並保留 tombstone，
+  source row 與既有 Fork 的 `parent_id` 血緣關係不會被移除，避免破壞他人的分支資料。
+- 無論哪種刪除方式，既有飲食紀錄 (DietLog) 都不受影響，其 `food_item_id` 會自動變為 null 但紀錄本身保留。
+
 僅能刪除**自己建立**的食物。
 """
 

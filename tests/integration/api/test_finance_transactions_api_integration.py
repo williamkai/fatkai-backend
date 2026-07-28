@@ -284,6 +284,34 @@ async def test_transaction_category_type_mismatch_will_reject(
     assert float((await get_account(api, account_id))["current_balance"]) == pytest.approx(9900.0)
 
 
+async def test_update_transaction_category_will_return_consistent_category_in_response(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """M-SP2-B03-07：PATCH變更category_id後，回應的巢狀category必須反映新分類，不可殘留identity map舊值。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    old_category = await create_category(api, name="舊分類", category_type="expense")
+    new_category = await create_category(api, name="新分類", category_type="expense")
+    old_category_id = resource_id(old_category)
+    new_category_id = resource_id(new_category)
+    account_id = resource_id(await create_account(api, name="活儲", initial_balance="10000.00"))
+    created = await create_transaction(
+        api,
+        account_id=account_id,
+        category_id=old_category_id,
+        transaction_type="expense",
+        amount="100.00",
+    )
+
+    patch_response = await api.patch(f"/transactions/{resource_id(created)}", json={"category_id": new_category_id})
+    patched = response_object(patch_response)
+
+    assert patch_response.status_code == 200
+    assert patched["category_id"] == new_category_id
+    assert patched["category"]["id"] == new_category_id
+    assert patched["category"]["name"] == "新分類"
+
+
 async def test_update_expense_given_explicit_null_category_will_return_422(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -334,6 +362,44 @@ async def test_transaction_list_given_inbound_transfer_will_include_in_destinati
     assert transaction_id in source_ids
     assert transaction_id in destination_ids
     assert transaction_id not in other_ids
+
+
+async def test_update_transfer_given_category_id_will_reject(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """M-SP2-B03-06：Transfer交易create時被清空category，PATCH也不可繞過此不變量。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    source_id = resource_id(await create_account(api, name="活儲 A", initial_balance="10000.00"))
+    destination_id = resource_id(await create_account(api, name="活儲 B"))
+    category_id = await expense_category_id(api)
+    transfer = await create_transaction(
+        api,
+        account_id=source_id,
+        transfer_account_id=destination_id,
+        transaction_type="transfer",
+        amount="500.00",
+    )
+    transaction_id = resource_id(transfer)
+    assert transfer["category_id"] is None
+
+    patch_response = await api.patch(f"/transactions/{transaction_id}", json={"category_id": category_id})
+    persisted = response_object(await api.get(f"/transactions/{transaction_id}"))
+
+    assert patch_response.status_code == 400
+    assert persisted["category_id"] is None
+
+
+async def test_list_transactions_given_reversed_date_range_will_return_422(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """M-SP2-B03-05：反向日期範圍必須回422，而非讓DB默默回空集合。"""
+    api = await create_finance_api(async_client, api_user_factory)
+
+    response = await api.get("/transactions/", params={"start_date": "2026-08-01", "end_date": "2026-07-01"})
+
+    assert response.status_code == 422
 
 
 async def test_transaction_given_goal_id_will_reject_schema(

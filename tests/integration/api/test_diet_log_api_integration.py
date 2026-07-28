@@ -203,6 +203,90 @@ async def test_update_diet_log_given_null_fields_will_reject_required_and_omit_s
     await _assert_database_state(transactional_session_factory, log_id, fork_id, public_food_id, 1.5, "lunch")
 
 
+async def test_patch_body_metric_given_profile_plan_changed_will_preserve_historical_plan_snapshot(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    body_metric_base = "/v1/body-metrics"
+
+    credentials = await api_user_factory.create(
+        module_codes=frozenset({ModuleCode.BODY_METRIC}),
+        nickname="歷史計畫快照",
+    )
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    original_profile = await async_client.patch(
+        "/v1/users/me",
+        headers=headers,
+        json={
+            "gender": "M",
+            "birthday": "1990-01-01",
+            "goal_type": "cut",
+            "calorie_offset": -500,
+        },
+    )
+    assert original_profile.status_code == 200
+
+    created = _success_data(
+        await async_client.post(
+            body_metric_base + "/",
+            headers=headers,
+            json={
+                "record_date": _RECORD_DATE,
+                "weight": 70,
+                "height": 175,
+                "activity_level": "moderate",
+            },
+        )
+    )
+
+    assert created["goal_type"] == "cut"
+    assert created["calorie_offset"] == -500
+    assert created["target_calories"] is not None
+
+    changed_profile = await async_client.patch(
+        "/v1/users/me",
+        headers=headers,
+        json={
+            "goal_type": "bulk",
+            "calorie_offset": 300,
+        },
+    )
+    assert changed_profile.status_code == 200
+
+    updated = _success_data(
+        await async_client.patch(
+            f"{body_metric_base}/{created['id']}",
+            headers=headers,
+            json={"weight": 71},
+        )
+    )
+
+    assert updated["weight"] == 71.0
+    assert updated["goal_type"] == "cut"
+    assert updated["calorie_offset"] == -500
+
+    expected_target = round(
+        max(
+            updated["tdee"] + updated["calorie_offset"],
+            updated["bmr"],
+        )
+    )
+    assert updated["target_calories"] == expected_target
+
+    persisted = _success_data(
+        await async_client.get(
+            body_metric_base + "/latest",
+            headers=headers,
+            params={"as_of_date": _RECORD_DATE},
+        )
+    )
+
+    assert persisted["goal_type"] == "cut"
+    assert persisted["calorie_offset"] == -500
+    assert persisted["target_calories"] == expected_target
+
+
 async def _assert_diet_log_list_is_empty(client: AsyncClient, headers: dict[str, str]) -> None:
     response = await client.get(_BASE + "/", headers=headers, params=_LIST_PARAMS)
     assert _success_data(response) == {

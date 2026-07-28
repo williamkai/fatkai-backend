@@ -131,7 +131,7 @@ class AdminService:
         if await self.role_repo.get_by_name(obj_in.name):
             raise ConflictError(message=f"角色代碼 {obj_in.name} 已存在")
         if obj_in.is_default:
-            self._reject_admin_as_default(obj_in.name)
+            self._reject_non_user_as_default(obj_in.name)
             await self.role_repo.clear_default_flags()
         try:
             user_role = await self.role_repo.create(obj_in.model_dump())
@@ -151,8 +151,10 @@ class AdminService:
             raise BusinessError(message="無法移除超級管理員的權限")
 
         update_data = obj_in.model_dump(exclude_unset=True)
-        if update_data.get("is_default") is True:
-            self._reject_admin_as_default(role.name)
+        if "is_default" in update_data:
+            if update_data["is_default"] is False:
+                raise BusinessError(message="註冊預設角色不可清空，請改為將另一個 user 角色設為 default")
+            self._reject_non_user_as_default(role.name)
             await self.role_repo.clear_default_flags()
 
         try:
@@ -172,26 +174,27 @@ class AdminService:
         if role.name in (RoleName.ADMIN, RoleName.USER):
             raise BusinessError(message="無法刪除系統內建角色")
 
-        await self.role_repo.delete(role_id)
-        await self.session.commit()
+        try:
+            await self.role_repo.delete(role_id)
+            await self.session.commit()
+        except IntegrityError as db_err:
+            raise ConflictError(message="此角色仍有使用者綁定，請先移轉使用者後再刪除") from db_err
         return True
 
     async def _update_user_status_uncommitted(
         self, user_id: int, obj_in: UserUpdateAdmin
     ) -> tuple[UserReadAdmin, int | None]:
         update_data = obj_in.model_dump(exclude_unset=True)
-        new_role = await self._get_valid_role(update_data.get("role_id"))
         target = await self._get_full_user(user_id)
+        new_role = await self._get_valid_role(update_data.get("role_id"))
+
+        if new_role is not None and new_role.name == RoleName.ADMIN and not target.is_admin:
+            raise BusinessError(message="admin 為唯一最高權限者，不可指派給其他使用者")
 
         would_deactivate = "is_active" in update_data and update_data["is_active"] is False
         would_demote = bool(new_role is not None and target.is_admin and new_role.name != RoleName.ADMIN.value)
-        if (
-            target.is_active
-            and target.is_admin
-            and (would_deactivate or would_demote)
-            and await self.user_repo.count_active_admins() <= 1
-        ):
-            raise BusinessError(message="不可停權或降權最後一名啟用中的管理員")
+        if target.is_admin and (would_deactivate or would_demote):
+            raise BusinessError(message="不可停權或降權唯一的管理員")
 
         user = await self.user_repo.update(user_id, update_data)
         if not user:
@@ -216,13 +219,28 @@ class AdminService:
         if existing:
             await self.user_module_access_repo.update_instance(existing, {"status": ModuleAccessStatus.ACTIVE})
         else:
-            await self.user_module_access_repo.create(
-                {"user_id": user_id, "module_id": module.id, "status": ModuleAccessStatus.ACTIVE}
-            )
+            try:
+                await self.user_module_access_repo.create(
+                    {"user_id": user_id, "module_id": module.id, "status": ModuleAccessStatus.ACTIVE}
+                )
+            except DatabaseError as db_err:
+                if not isinstance(db_err.__cause__, IntegrityError):
+                    raise
+                await self._resolve_grant_insert_conflict(user_id, module.id, db_err)
 
         new_epoch = await self.user_repo.increment_permission_epoch(user_id)
         final_record = await self.user_module_access_repo.get_record(user_id, module.id)
         return UserModuleAccessRead.model_validate(final_record), new_epoch
+
+    async def _resolve_grant_insert_conflict(self, user_id: int, module_id: int, cause: Exception) -> None:
+        """首次無 row 時的並行 INSERT 競態（User apply 或另一個 Admin grant 皆可能）：
+        rollback 後對 winner row 套用 Admin ACTIVE 優先語意，同操作維持冪等而非未翻譯 500。"""
+        await self.session.rollback()
+        winner = await self.user_module_access_repo.get_record(user_id, module_id)
+        if winner is None:
+            raise DatabaseError(message="模組授權寫入失敗") from cause
+        if winner.status != ModuleAccessStatus.ACTIVE:
+            await self.user_module_access_repo.update_instance(winner, {"status": ModuleAccessStatus.ACTIVE})
 
     async def _revoke_module_access_uncommitted(
         self, user_id: int, obj_in: ModuleAccessInput
@@ -266,6 +284,6 @@ class AdminService:
         return user
 
     @staticmethod
-    def _reject_admin_as_default(role_name: str | RoleName) -> None:
-        if role_name == RoleName.ADMIN:
-            raise BusinessError(message="admin 不可設為公開註冊預設角色")
+    def _reject_non_user_as_default(role_name: str | RoleName) -> None:
+        if role_name != RoleName.USER:
+            raise BusinessError(message="僅 user 角色可設為公開註冊預設角色")

@@ -1,13 +1,15 @@
 from typing import Any, cast
 
-from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
+from app.api.v1.docs.base_doc import EXTERNAL_SERVICE_ERROR_500, VALIDATION_ERROR_422, doc_from_exc
 from app.core.exceptions.types import (
     AuthenticationError,
+    ConflictError,
     ExternalServiceError,
     GoogleOAuthUnavailableError,
     LogoutRevocationError,
-    NotFoundError,
     RateLimitError,
+    RoleMissingError,
+    TurnstileVerificationError,
 )
 
 LOGIN_SUMMARY = "[公開] 使用者登入"
@@ -22,7 +24,14 @@ LOGIN_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         AuthenticationError,
         description="登入失敗（帳號密碼錯誤或已被停用）",
         examples={"密碼錯誤": "帳號或密碼錯誤", "帳號停用": "帳號已被停用"},
-    ),
+    )
+    | doc_from_exc(
+        TurnstileVerificationError,
+        description="人機驗證失敗",
+        examples={"缺少權杖": "缺少人機驗證權杖", "驗證失敗": "人機驗證失敗，請重新驗證"},
+    )
+    | EXTERNAL_SERVICE_ERROR_500
+    | doc_from_exc(RateLimitError, description="登入嘗試次數超過限制"),
 )
 
 ME_SUMMARY = "[權限] 取得當前用戶資訊"
@@ -61,7 +70,12 @@ Redis 撤銷失敗時回 503，Cookie 不會被清除，前端應提示使用者
 """
 LOGOUT_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
-    doc_from_exc(LogoutRevocationError, description="撤銷失敗，Cookie 不會被清除"),
+    doc_from_exc(LogoutRevocationError, description="撤銷失敗，Cookie 不會被清除")
+    | doc_from_exc(
+        AuthenticationError,
+        description="只帶 access_token、缺少 refresh_token 時無法安全登出",
+        examples={"Cookie 不完整": "認證 Cookie 不完整，無法安全登出"},
+    ),
 )
 
 VERIFY_EMAIL_SUMMARY = "[一般] 驗證信箱"
@@ -75,10 +89,22 @@ VERIFY_EMAIL_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     VALIDATION_ERROR_422
     | doc_from_exc(
         AuthenticationError,
-        description="驗證失敗（token 無效、過期、已使用或已撤銷）",
-        examples={"token 無效": "驗證 token 無效", "已使用": "此驗證連結已使用"},
+        description="驗證失敗（token 不存在、過期或已使用；已使用的 token 消耗後同樣查無資料）",
+        examples={"token 無效或已使用": "驗證連結無效或已過期"},
     )
-    | doc_from_exc(NotFoundError, description="系統設定錯誤", examples={"缺少設定": "系統設定錯誤：缺少 FRONTEND_URL"})
+    | doc_from_exc(
+        ConflictError,
+        description="帳號建立時使用者名稱或 Email 與其他請求競態衝突",
+        examples={
+            "使用者名稱衝突": "此使用者名稱已被使用，請重新以其他名稱註冊",
+            "名稱或 Email 衝突": "此使用者名稱或 Email 已被使用，請重新以其他資訊註冊",
+        },
+    )
+    | doc_from_exc(
+        RoleMissingError,
+        description="系統設定錯誤：找不到預設角色",
+        examples={"缺少預設角色": "系統錯誤：找不到預設角色"},
+    )
     | doc_from_exc(RateLimitError, description="驗證嘗試次數超過限制")
     | {413: {"description": "Request body超過production proxy的1 MB上限"}},
 )
@@ -86,12 +112,19 @@ VERIFY_EMAIL_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 RESEND_VERIFICATION_SUMMARY = "[一般] 重送驗證信"
 RESEND_VERIFICATION_DESC = """
 ## 功能說明
-使用者可要求重送驗證信。系統不會洩漏信箱是否存在或是否已啟用。
+使用者可要求重送驗證信。無論該信箱是否存在待驗證的註冊資料，一律回傳相同 200 訊息，
+只由伺服器內部決定是否實際寄信，避免前端或攻擊者藉由回應外觀枚舉帳號狀態。
 """
 RESEND_VERIFICATION_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     VALIDATION_ERROR_422
-    | doc_from_exc(NotFoundError, description="系統設定錯誤", examples={"缺少設定": "系統設定錯誤：缺少 FRONTEND_URL"}),
+    | doc_from_exc(
+        TurnstileVerificationError,
+        description="人機驗證失敗",
+        examples={"缺少權杖": "缺少人機驗證權杖", "驗證失敗": "人機驗證失敗，請重新驗證"},
+    )
+    | EXTERNAL_SERVICE_ERROR_500
+    | doc_from_exc(RateLimitError, description="重送驗證信次數超過限制"),
 )
 
 GOOGLE_LOGIN_SUMMARY = "[公開] 取得 Google OAuth 授權網址"
@@ -107,7 +140,8 @@ GOOGLE_LOGIN_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         ExternalServiceError,
         description="Google OAuth 尚未設定",
         examples={"缺少 client_id": "Google OAuth 尚未設定"},
-    ),
+    )
+    | doc_from_exc(RateLimitError, description="Google 登入請求次數超過限制"),
 )
 
 GOOGLE_CALLBACK_SUMMARY = "[公開] Google OAuth Callback"
@@ -127,5 +161,6 @@ GOOGLE_CALLBACK_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         GoogleOAuthUnavailableError,
         description="Google 外部 API 請求失敗",
         examples={"Google 服務暫時無法使用": "Google 登入服務暫時無法使用，請稍後再試"},
-    ),
+    )
+    | doc_from_exc(RateLimitError, description="Google callback 請求次數超過限制"),
 )

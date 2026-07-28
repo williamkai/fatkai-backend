@@ -2,7 +2,6 @@
 """FoodItemService 單元測試（Repository 以 mock、ORM 以 SimpleNamespace 模擬）。"""
 
 from decimal import Decimal
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -17,6 +16,7 @@ from app.features.nutrition.schemas.food_item_schema import (
     FoodUpdate,
 )
 from app.features.nutrition.services import FoodItemService
+from app.models import FoodItem
 from app.shared.constants import RoleName, SearchScope
 from app.shared.security import TokenUser
 from app.shared.types import PaginationResult
@@ -43,9 +43,9 @@ def _food_row(
     is_public: bool = True,
     creator_id: int | None = 1,
     parent_id: int | None = None,
-) -> SimpleNamespace:
+) -> FoodItem:
     """建立可供 FoodRead.model_validate 使用的假食物物件。"""
-    return SimpleNamespace(
+    return FoodItem(
         id=id,
         name=name,
         brand=brand,
@@ -301,7 +301,7 @@ async def test_update_food_given_no_effective_change_will_skip_commit(mock_db: A
     mock_db.commit = AsyncMock()
     food = _food_row(id=1, name="蛋", brand="品牌")
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_read_by_id = AsyncMock(return_value=food)
+    food_repo.get_read_by_id_for_update = AsyncMock(return_value=food)
     food_repo.update_instance = AsyncMock()
     svc = _svc(mock_db, food_repo)
 
@@ -320,7 +320,7 @@ async def test_update_food_given_change_will_update_last_editor_and_commit(mock_
     food = _food_row(id=2, name="舊名", brand="X")
     updated = _food_row(id=2, name="新名", brand="X")
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_read_by_id = AsyncMock(return_value=food)
+    food_repo.get_read_by_id_for_update = AsyncMock(return_value=food)
     food_repo.is_food_exists = AsyncMock(return_value=False)
     food_repo.update_instance = AsyncMock(return_value=updated)
     svc = _svc(mock_db, food_repo)
@@ -342,7 +342,7 @@ async def test_update_food_given_duplicate_root_key_will_raise_conflict(mock_db:
     """Wiki編輯仍以原creator scope檢查root name／brand衝突。"""
     food = _food_row(id=2, name="舊名", brand="X", creator_id=3)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_read_by_id = AsyncMock(return_value=food)
+    food_repo.get_read_by_id_for_update = AsyncMock(return_value=food)
     food_repo.is_food_exists = AsyncMock(return_value=True)
     svc = _svc(mock_db, food_repo)
 
@@ -356,11 +356,27 @@ async def test_update_food_given_duplicate_root_key_will_raise_conflict(mock_db:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_update_food_given_concurrently_hard_deleted_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """M-SP2-B01-05：並行 hard DELETE 勝出時，locked active-only 查詢應直接找不到 row 並回 404，
+    不可繼續對 stale ORM instance 做 update_instance（避免 StaleDataError 被翻成未翻譯 500）。"""
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_read_by_id_for_update = AsyncMock(return_value=None)
+    svc = _svc(mock_db, food_repo)
+
+    with pytest.raises(NotFoundError, match="找不到該食物項目"):
+        await svc.update_food(2, _token(8), FoodUpdate.model_validate({"name": "不應寫入"}))
+
+    food_repo.update_instance.assert_not_called()
+    mock_db.commit.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_update_food_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
     """Fast check後的競態UNIQUE衝突仍穩定轉成409。"""
     food = _food_row(id=2, name="舊名", brand="X", creator_id=3)
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_read_by_id = AsyncMock(return_value=food)
+    food_repo.get_read_by_id_for_update = AsyncMock(return_value=food)
     food_repo.is_food_exists = AsyncMock(return_value=False)
     food_repo.update_instance = AsyncMock(side_effect=_raise_db_unique_violation)
     svc = _svc(mock_db, food_repo)
@@ -462,19 +478,24 @@ async def test_delete_food_given_creator_and_unused_public_will_hard_delete(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_food_given_public_with_fork_will_soft_delete_and_preserve_source(mock_db: AsyncMock) -> None:
-    """已有Fork的Public FoodItem只建立tombstone，不執行hard delete。"""
+async def test_delete_food_given_public_with_fork_will_soft_delete_and_preserve_source(
+    mock_db: AsyncMock,
+) -> None:
+    """已有 Fork 的 Public FoodItem 只標記軟刪除，不執行 hard delete。"""
     mock_db.commit = AsyncMock()
+
     food = _food_row(id=13, creator_id=1)
+
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id_for_update = AsyncMock(return_value=food)
     food_repo.has_forks = AsyncMock(return_value=True)
-    food_repo.soft_delete = AsyncMock(return_value=True)
     food_repo.delete = AsyncMock()
+
     svc = _svc(mock_db, food_repo)
 
     assert await svc.delete_food(13, _token(1)) is True
 
-    food_repo.soft_delete.assert_awaited_once_with(13)
-    food_repo.delete.assert_not_called()
+    assert food.deleted_at is not None
+    food_repo.has_forks.assert_awaited_once_with(13)
+    food_repo.delete.assert_not_awaited()
     mock_db.commit.assert_awaited_once()

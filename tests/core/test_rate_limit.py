@@ -1,16 +1,76 @@
 """Rate limit 核心與 OAuth 端點整合測試。"""
 
-from typing import get_args
+from __future__ import annotations
+
+from typing import cast, get_args
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import Request
 from fastapi.params import Depends as DependsParam
 from loguru import logger
+from redis.asyncio import Redis
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.core.exceptions.types import RateLimitError
 from app.core.setup.rate_limit import check_rate_limit
+
+
+class _FakeZsetPipeline:
+    """簡化版 in-memory ZSET pipeline，忠實模擬 zremrangebyscore／zadd／zcard 語意。"""
+
+    def __init__(self, zsets: dict[str, dict[str, float]]) -> None:
+        self._zsets = zsets
+        self._ops: list[tuple[str, tuple[object, ...]]] = []
+
+    def zremrangebyscore(self, key: str, min_score: object, max_score: object) -> _FakeZsetPipeline:
+        self._ops.append(("zremrangebyscore", (key, min_score, max_score)))
+        return self
+
+    def zadd(self, key: str, mapping: dict[str, float]) -> _FakeZsetPipeline:
+        self._ops.append(("zadd", (key, mapping)))
+        return self
+
+    def zcard(self, key: str) -> _FakeZsetPipeline:
+        self._ops.append(("zcard", (key,)))
+        return self
+
+    def expire(self, key: str, seconds: int) -> _FakeZsetPipeline:
+        self._ops.append(("expire", (key, seconds)))
+        return self
+
+    async def execute(self) -> list[object]:
+        results: list[object] = []
+        for op, args in self._ops:
+            zset = self._zsets.setdefault(str(args[0]), {})
+            if op == "zremrangebyscore":
+                _, min_score, max_score = args
+                lo = float("-inf") if min_score == "-inf" else float(min_score)  # type: ignore[arg-type]
+                hi = float("inf") if max_score == "+inf" else float(max_score)  # type: ignore[arg-type]
+                removed = [member for member, score in zset.items() if lo <= score <= hi]
+                for member in removed:
+                    del zset[member]
+                results.append(len(removed))
+            elif op == "zadd":
+                mapping = args[1]
+                assert isinstance(mapping, dict)
+                zset.update(mapping)
+                results.append(len(mapping))
+            elif op == "zcard":
+                results.append(len(zset))
+            else:
+                results.append(True)
+        return results
+
+
+class _FakeZsetRedis:
+    """跨多次 check_rate_limit 呼叫共用同一份 in-memory ZSET 狀態，用於驗證去重／計數行為。"""
+
+    def __init__(self) -> None:
+        self.zsets: dict[str, dict[str, float]] = {}
+
+    def pipeline(self, transaction: bool = True) -> _FakeZsetPipeline:
+        return _FakeZsetPipeline(self.zsets)
 
 
 class _FakePipeline:
@@ -62,6 +122,24 @@ async def test_check_rate_limit_given_exceeded_will_raise() -> None:
             times=10,
             seconds=60,
         )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_check_rate_limit_given_same_clock_tick_will_count_every_request() -> None:
+    """member 不可只用 timestamp：同一 time.time() tick 的多次請求必須各自計入 ZSET，不可互相覆寫彼此的計數。"""
+    fake_redis = _FakeZsetRedis()
+    redis = cast(Redis, fake_redis)
+    request = _http_request("/v1/auth/login")
+
+    with patch("app.core.setup.rate_limit.time.time", return_value=1234.5):
+        await check_rate_limit(request, redis, times=2, seconds=60)
+        await check_rate_limit(request, redis, times=2, seconds=60)
+        with pytest.raises(RateLimitError):
+            await check_rate_limit(request, redis, times=2, seconds=60)
+
+    key = "rate_limit:/v1/auth/login:127.0.0.1"
+    assert len(fake_redis.zsets[key]) == 3
 
 
 @pytest.mark.unit

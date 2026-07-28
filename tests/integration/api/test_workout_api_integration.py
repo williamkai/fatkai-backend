@@ -291,6 +291,133 @@ async def test_search_workout_logs_given_equal_start_time_will_paginate_by_desce
     assert len(set(page_ids)) == 3
 
 
+async def test_workout_dashboard_given_same_day_multiple_sessions_will_flatten_with_stable_order(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(
+        module_codes=frozenset(
+            {
+                ModuleCode.EXERCISE_LIB,
+                ModuleCode.WORKOUT_LOG,
+            }
+        )
+    )
+    headers = auth_headers(await async_login(async_client, credentials))
+    exercise_id = await _create_numeric_test_exercise(async_client, headers)
+
+    morning = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=headers,
+            json={
+                "title": "上午胸部",
+                "start_time": "2026-06-15T01:00:00Z",
+                "sets": [
+                    {
+                        "exercise_id": exercise_id,
+                        "weight": "70",
+                        "reps": 10,
+                    },
+                    {
+                        "exercise_id": exercise_id,
+                        "weight": "72",
+                        "reps": 8,
+                    },
+                ],
+            },
+        )
+    )
+
+    evening = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=headers,
+            json={
+                "title": "晚上胸部",
+                "start_time": "2026-06-15T10:00:00Z",
+                "sets": [
+                    {
+                        "exercise_id": exercise_id,
+                        "weight": "80",
+                        "reps": 8,
+                    },
+                    {
+                        "exercise_id": exercise_id,
+                        "weight": "82",
+                        "reps": 6,
+                    },
+                ],
+            },
+        )
+    )
+
+    private_exercise_id = morning["sets"][0]["exercise_id"]
+    assert evening["sets"][0]["exercise_id"] == private_exercise_id
+
+    payload = {
+        "start_date": "2026-06-15",
+        "end_date": "2026-06-15",
+        "exercise_ids": [private_exercise_id],
+    }
+
+    first = _success_data(
+        await async_client.post(
+            _BASE + "/dashboard",
+            headers=headers,
+            json=payload,
+        )
+    )
+    second = _success_data(
+        await async_client.post(
+            _BASE + "/dashboard",
+            headers=headers,
+            json=payload,
+        )
+    )
+
+    assert second == first
+
+    record = first["parts_progress"][0]["exercises"][0]["daily_records"][0]
+    assert record["record_date"] == "2026-06-15"
+    assert record["total_sets"] == 4
+
+    assert [
+        (
+            item["session_id"],
+            item["session_start_time"],
+            item["set_order"],
+            item["set_id"],
+        )
+        for item in record["sets"]
+    ] == [
+        (
+            morning["id"],
+            "2026-06-15T01:00:00Z",
+            1,
+            morning["sets"][0]["id"],
+        ),
+        (
+            morning["id"],
+            "2026-06-15T01:00:00Z",
+            2,
+            morning["sets"][1]["id"],
+        ),
+        (
+            evening["id"],
+            "2026-06-15T10:00:00Z",
+            1,
+            evening["sets"][0]["id"],
+        ),
+        (
+            evening["id"],
+            "2026-06-15T10:00:00Z",
+            2,
+            evening["sets"][1]["id"],
+        ),
+    ]
+
+
 async def _assert_workout_log_list_is_empty(client: AsyncClient, headers: dict[str, str]) -> None:
     data = _success_data(await client.get(_BASE + "/", headers=headers))
     assert data == {"items": [], "total": 0, "page": 1, "per_page": 20, "total_pages": 0}

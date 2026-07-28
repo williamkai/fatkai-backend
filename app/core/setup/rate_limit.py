@@ -13,6 +13,7 @@ Key 格式：rate_limit:{scope}:{ip}
 """
 
 import time
+from uuid import uuid4
 
 from fastapi import Request
 from loguru import logger
@@ -54,8 +55,8 @@ async def check_rate_limit(
         pipe = redis.pipeline(transaction=True)
         # 清除窗口外的舊記錄
         pipe.zremrangebyscore(key, "-inf", window_start)
-        # 加入本次請求（score = 時間戳，member = 時間戳字串確保唯一）
-        pipe.zadd(key, {str(now): now})
+        # 加入本次請求（score = 時間戳；member 額外附 uuid4，避免同一 clock tick 的請求互相覆寫彼此的計數）
+        pipe.zadd(key, {f"{now}:{uuid4()}": now})
         # 取得窗口內請求總數
         pipe.zcard(key)
         # 設定 key 過期時間，避免殘留

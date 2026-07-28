@@ -2,8 +2,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 from app.features.file.services import FileService
-from app.features.note.models import Note, NoteFileAttachment
-from app.features.note.repositories import NoteFileAttachmentRepository, NoteRepository
+from app.features.note.models import NoteFileAttachment
+from app.features.note.repositories import NoteFileAttachmentRepository, NoteRepository, PrivateNoteListProjection
 from app.features.note.schemas.note_schema import (
     NoteCreate,
     NoteListRead,
@@ -125,9 +125,11 @@ class NoteService:
             raise BusinessError(message="visibility 僅支援 private 或 public")
 
     @staticmethod
-    def _to_list_read(note: Note) -> NoteListRead:
-        content = note.content or ""
-        summary = build_note_content_summary(content)
+    def _to_list_read(
+        note: PrivateNoteListProjection,
+    ) -> NoteListRead:
+        summary = build_note_content_summary(note.content_excerpt)
+
         return NoteListRead(
             id=note.id,
             title=note.title,

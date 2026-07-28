@@ -283,7 +283,7 @@ Endpoint comments use three semantic levels only:
 
 ### Authentication and Authorization
 
-- Use `OAuth2DualBearer`: access-token Cookie first, then `Authorization: Bearer`. Never switch to `HTTPBearer` or read headers manually.
+- Use `AccessTokenCookie`: Cookie-only, reads the `access_token` HttpOnly Cookie. Never accept an `Authorization` header or switch to `HTTPBearer`; see ADR-0004.
 - Module access comes from the token's `active_modules` claim and permission epoch; follow ADR-0001.
 - IDOR rule: never read or mutate a User-owned resource by id alone. Query with owner scope or verify `resource.user_id == current_user.user_id`; otherwise raise `AccessDeniedError`.
 

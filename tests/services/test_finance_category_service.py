@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError
+from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError, NotFoundError
 from app.features.finance.repositories import FinanceCategoryRepository
 from app.features.finance.schemas.category_schema import CategoryCreate, CategoryUpdate
 from app.features.finance.services.finance_category_service import FinanceCategoryService
@@ -79,6 +79,26 @@ async def test_create_category_given_integrity_error_will_raise_conflict(mock_db
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_create_child_category_given_parent_deleted_during_race_will_raise_not_found(
+    mock_db: AsyncMock,
+) -> None:
+    """M-SP2-B03-08：preflight讀到父分類存在後，並行刪除父分類造成FK違規時應回404，而非誤譯成重複命名409。"""
+    parent = _category_row(id=1, name="餐飲", category_type="expense")
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_user_and_id = AsyncMock(side_effect=[parent, None])
+    category_repo.name_exists = AsyncMock(return_value=False)
+    category_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, category_repo)
+
+    with pytest.raises(NotFoundError, match="找不到父層分類"):
+        await svc.create_category(
+            1,
+            CategoryCreate.model_validate({"name": "早餐", "category_type": "expense", "parent_id": 1}),
+        )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_update_category_given_rename_duplicate_will_raise_conflict(mock_db: AsyncMock) -> None:
     """update_category：改名撞同層既有名稱時拋 ConflictError。"""
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
@@ -102,6 +122,40 @@ async def test_update_category_given_integrity_error_will_raise_conflict(mock_db
 
     with pytest.raises(ConflictError, match="同層已存在"):
         await svc.update_category(1, 10, CategoryUpdate.model_validate({"name": "B"}))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_category_given_refetch_returns_none_will_not_commit(mock_db: AsyncMock) -> None:
+    """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.name_exists = AsyncMock(return_value=False)
+    category_repo.create = AsyncMock(return_value=SimpleNamespace(id=10))
+    category_repo.get_by_user_and_id = AsyncMock(return_value=None)
+    svc = _svc(mock_db, category_repo)
+
+    with pytest.raises(NotFoundError, match="找不到該分類"):
+        await svc.create_category(
+            1,
+            CategoryCreate.model_validate({"name": "外食", "category_type": "expense"}),
+        )
+
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_category_given_refetch_returns_none_will_not_commit(mock_db: AsyncMock) -> None:
+    """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_user_and_id = AsyncMock(side_effect=[_category_row(id=10, name="A"), None])
+    category_repo.name_exists = AsyncMock(return_value=False)
+    svc = _svc(mock_db, category_repo)
+
+    with pytest.raises(NotFoundError, match="找不到該分類"):
+        await svc.update_category(1, 10, CategoryUpdate.model_validate({"name": "B"}))
+
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.unit

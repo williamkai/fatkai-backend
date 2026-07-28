@@ -70,7 +70,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         if meal_type:
             stmt = stmt.where(self.model.meal_type == meal_type)
 
-        stmt = stmt.order_by(desc(self.model.record_at))
+        stmt = stmt.order_by(desc(self.model.record_at), desc(self.model.id))
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def get_daily_summaries_paginated(

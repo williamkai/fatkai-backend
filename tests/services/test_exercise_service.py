@@ -1,7 +1,6 @@
 # tests/services/test_exercise_service.py
 """ExerciseService 單元測試（Repository 以 mock、ORM 以 SimpleNamespace 模擬）。"""
 
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -16,6 +15,7 @@ from app.features.fitness.schemas.exercise_schema import (
     ExerciseUpdate,
 )
 from app.features.fitness.services import ExerciseService
+from app.models import Exercise
 from app.shared.constants import RoleName, SearchScope
 from app.shared.security import TokenUser
 from app.shared.types import PaginationResult
@@ -31,9 +31,9 @@ def _exercise_row(
     is_public: bool = True,
     creator_id: int | None = 1,
     parent_id: int | None = None,
-) -> SimpleNamespace:
+) -> Exercise:
     """建立可供 ExerciseRead.model_validate 使用的假動作物件。"""
-    return SimpleNamespace(
+    return Exercise(
         id=id,
         name=name,
         part=part,
@@ -280,6 +280,7 @@ async def test_update_exercise_given_change_will_update_last_editor_and_commit(m
     exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     exercise_repo.is_exercise_exists = AsyncMock(return_value=False)
     exercise_repo.update = AsyncMock(return_value=updated)
+    exercise_repo.get_read_by_id_fresh = AsyncMock(return_value=updated)
     svc = _svc(mock_db, exercise_repo)
 
     obj_in = ExerciseUpdate.model_validate({"name": "新名"})
@@ -288,6 +289,35 @@ async def test_update_exercise_given_change_will_update_last_editor_and_commit(m
     exercise_repo.update.assert_awaited_once_with(2, {"name": "新名", "last_editor_id": 8})
     mock_db.commit.assert_awaited_once()
     assert result.name == "新名"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_exercise_will_build_response_from_fresh_read_not_stale_scalar_refetch(
+    mock_db: AsyncMock,
+) -> None:
+    """M-SP2-B05-02：PATCH回應必須用get_read_by_id_fresh（joinedload image_file）建DTO，
+    不可沿用update()內部scalar-only refetch（noload image_file）誤顯示image_url:null。"""
+    from app.features.file.models import FileResource
+
+    ex = _exercise_row(id=2, name="舊名", part="胸")
+    stale = _exercise_row(id=2, name="新名", part="胸")  # 模擬update()內部scalar-only refetch：無image_file
+    fresh = _exercise_row(id=2, name="新名", part="胸")
+    fresh.image_file_id = 9
+    fresh.image_file = FileResource(id=9, user_id=1, url="https://example.com/exercise.png")
+
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
+    exercise_repo.is_exercise_exists = AsyncMock(return_value=False)
+    exercise_repo.update = AsyncMock(return_value=stale)
+    exercise_repo.get_read_by_id_fresh = AsyncMock(return_value=fresh)
+    svc = _svc(mock_db, exercise_repo)
+
+    obj_in = ExerciseUpdate.model_validate({"name": "新名"})
+    result = await svc.update_exercise(2, _token(8), obj_in)
+
+    exercise_repo.get_read_by_id_fresh.assert_awaited_once_with(2)
+    assert result.image_url == "https://example.com/exercise.png"
 
 
 @pytest.mark.unit
@@ -353,22 +383,22 @@ async def test_delete_exercise_given_not_creator_nor_admin_will_raise_access_den
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_delete_exercise_given_has_dependencies_will_soft_delete(mock_db: AsyncMock) -> None:
-    """delete_exercise：有訓練紀錄關聯時使用明確的軟刪除操作。"""
+    """delete_exercise：有訓練紀錄關聯時標記 ORM Model 為軟刪除。"""
     mock_db.commit = AsyncMock()
     ex = _exercise_row(id=11, creator_id=1)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id_for_update = AsyncMock(return_value=ex)
-    exercise_repo.has_dependencies = AsyncMock(return_value=True)
-    exercise_repo.soft_delete = AsyncMock(return_value=True)
+    exercise_repo.get_by_id_for_update.return_value = ex
+    exercise_repo.has_dependencies.return_value = True
     exercise_repo.delete = AsyncMock()
     svc = _svc(mock_db, exercise_repo)
 
     ok = await svc.delete_exercise(11, _token(1))
 
     assert ok is True
+    assert ex.deleted_at is not None
+
     exercise_repo.has_dependencies.assert_awaited_once_with(11)
-    exercise_repo.soft_delete.assert_awaited_once_with(11)
-    exercise_repo.delete.assert_not_called()
+    exercise_repo.delete.assert_not_awaited()
     mock_db.commit.assert_awaited_once()
 
 
@@ -394,37 +424,100 @@ async def test_delete_exercise_given_no_dependencies_will_hard_delete(mock_db: A
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_exercise_given_admin_can_delete_others(mock_db: AsyncMock) -> None:
-    """delete_exercise：admin 可刪除他人建立之動作。"""
+async def test_delete_exercise_given_admin_and_other_public_root_with_no_deps_will_hard_delete(
+    mock_db: AsyncMock,
+) -> None:
+    """delete_exercise：admin 可實體刪除他人的 Public root（無關聯時）。"""
     mock_db.commit = AsyncMock()
-    ex = _exercise_row(id=13, creator_id=2)
+    ex = _exercise_row(id=13, creator_id=2, is_public=True, parent_id=None)
+
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id_for_update = AsyncMock(return_value=ex)
-    exercise_repo.has_dependencies = AsyncMock(return_value=False)
-    exercise_repo.delete = AsyncMock(return_value=True)
+    exercise_repo.get_by_id_for_update.return_value = ex
+    exercise_repo.has_dependencies.return_value = False
+    exercise_repo.delete.return_value = True
+
     svc = _svc(mock_db, exercise_repo)
 
     ok = await svc.delete_exercise(13, _token(99, admin=True))
 
     assert ok is True
     exercise_repo.delete.assert_awaited_once_with(13)
+    mock_db.commit.assert_awaited_once()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_exercise_given_soft_delete_returns_false_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """delete_exercise：競態導致軟刪除零筆時不得 commit。"""
-    ex = _exercise_row(id=14, creator_id=1)
+async def test_delete_exercise_given_admin_and_other_public_root_with_deps_will_soft_delete(
+    mock_db: AsyncMock,
+) -> None:
+    """delete_exercise：admin 可軟刪除他人的 Public root（有關聯時）。"""
+    mock_db.commit = AsyncMock()
+    ex = _exercise_row(id=14, creator_id=2, is_public=True, parent_id=None)
+
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id_for_update = AsyncMock(return_value=ex)
-    exercise_repo.has_dependencies = AsyncMock(return_value=True)
-    exercise_repo.soft_delete = AsyncMock(return_value=False)
+    exercise_repo.get_by_id_for_update.return_value = ex
+    exercise_repo.has_dependencies.return_value = True
+
     svc = _svc(mock_db, exercise_repo)
 
-    with pytest.raises(NotFoundError, match="找不到該動作"):
-        await svc.delete_exercise(14, _token(1))
+    ok = await svc.delete_exercise(14, _token(99, admin=True))
 
-    mock_db.commit.assert_not_awaited()
+    assert ok is True
+    assert ex.deleted_at is not None
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_exercise_given_user_and_other_public_root_will_raise_access_denied(
+    mock_db: AsyncMock,
+) -> None:
+    """delete_exercise：一般 User 不可刪除他人的 Public root。"""
+    ex = _exercise_row(id=15, creator_id=2, is_public=True, parent_id=None)
+
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_id_for_update.return_value = ex
+
+    svc = _svc(mock_db, exercise_repo)
+
+    with pytest.raises(AccessDeniedError, match="您無權刪除此動作"):
+        await svc.delete_exercise(15, _token(3))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_exercise_given_admin_and_other_private_exercise_will_raise_access_denied(
+    mock_db: AsyncMock,
+) -> None:
+    """delete_exercise：admin 不可刪除他人的 Private Exercise (非 Public root)。"""
+    ex = _exercise_row(id=16, creator_id=2, is_public=False, parent_id=None)
+
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_id_for_update.return_value = ex
+
+    svc = _svc(mock_db, exercise_repo)
+
+    with pytest.raises(AccessDeniedError, match="您無權刪除此動作"):
+        await svc.delete_exercise(16, _token(99, admin=True))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_exercise_given_has_dependencies_will_mark_deleted_at_and_commit(
+    mock_db: AsyncMock,
+) -> None:
+    ex = _exercise_row(id=14, creator_id=1)
+
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_id_for_update.return_value = ex
+    exercise_repo.has_dependencies.return_value = True
+
+    svc = _svc(mock_db, exercise_repo)
+
+    await svc.delete_exercise(14, _token(1))
+
+    assert ex.deleted_at is not None
+    mock_db.commit.assert_awaited_once()
 
 
 @pytest.mark.unit
@@ -466,12 +559,13 @@ async def test_delete_exercise_given_fk_fallback_returns_false_will_raise_not_fo
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_exercise_given_repo_returns_none_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """update_exercise：repo.update() 回傳 None（並行軟刪除競態）時應拋 NotFoundError。"""
+    """update_exercise：更新後fresh refetch回傳 None（並行軟刪除競態）時應拋 NotFoundError。"""
     ex = _exercise_row(id=7, creator_id=1)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     exercise_repo.is_exercise_exists = AsyncMock(return_value=False)
-    exercise_repo.update = AsyncMock(return_value=None)  # 模擬競態：更新後查不到
+    exercise_repo.update = AsyncMock(return_value=None)
+    exercise_repo.get_read_by_id_fresh = AsyncMock(return_value=None)  # 模擬競態：更新後查不到
     svc = _svc(mock_db, exercise_repo)
 
     data = ExerciseUpdate.model_validate({"name": "新名稱"})

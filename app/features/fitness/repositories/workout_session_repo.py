@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import and_, desc, or_, select
@@ -29,6 +29,9 @@ class WorkoutDashboardRow:
     exercise_id: int
     exercise_name: str
     exercise_part: str | None
+    session_id: int
+    session_start_time: datetime
+    set_id: int
     set_order: int
     weight: Decimal
     reps: int
@@ -141,6 +144,9 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
                 Exercise.id.label("exercise_id"),
                 Exercise.name.label("exercise_name"),
                 Exercise.part.label("exercise_part"),
+                self.model.id.label("session_id"),
+                self.model.start_time.label("session_start_time"),
+                WorkoutSet.id.label("set_id"),
                 WorkoutSet.set_order,
                 WorkoutSet.weight,
                 WorkoutSet.reps,
@@ -175,7 +181,15 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
             stmt = stmt.where(or_(*threshold_conditions, unconfigured_condition))
 
         # 依照 部位 -> 動作 -> 日期 -> 組數 排序
-        stmt = stmt.order_by("exercise_part", "exercise_id", "record_date", WorkoutSet.set_order)
+        stmt = stmt.order_by(
+            Exercise.part,
+            Exercise.id,
+            start_day,
+            self.model.start_time,
+            self.model.id,
+            WorkoutSet.set_order,
+            WorkoutSet.id,
+        )
 
         result = await self.db.execute(stmt)
         return [
@@ -184,6 +198,9 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
                 exercise_id=row.exercise_id,
                 exercise_name=row.exercise_name,
                 exercise_part=row.exercise_part,
+                session_id=row.session_id,
+                session_start_time=row.session_start_time,
+                set_id=row.set_id,
                 set_order=row.set_order,
                 weight=row.weight,
                 reps=row.reps,

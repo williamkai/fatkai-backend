@@ -53,18 +53,18 @@ class FoodItem(Base, TimestampMixin, SoftDeleteMixin):
         Numeric(8, 2), default=Decimal("1.00"), server_default="1.00", nullable=False, comment="包裝總份數"
     )
     calories: Mapped[Decimal] = mapped_column(
-        Numeric(10, 1), default=Decimal("0.0"), server_default="0.0", nullable=False, comment="熱量 (kcal)"
+        Numeric(10, 1), default=Decimal("0.0"), nullable=False, comment="熱量 (kcal)"
     )
     protein: Mapped[Decimal] = mapped_column(
-        Numeric(10, 2), default=Decimal("0.00"), server_default="0.00", nullable=False, comment="蛋白質 (g)"
+        Numeric(10, 2), default=Decimal("0.00"), nullable=False, comment="蛋白質 (g)"
     )
     fat: Mapped[Decimal] = mapped_column(
-        Numeric(10, 2), default=Decimal("0.00"), server_default="0.00", nullable=False, comment="脂肪總量 (g)"
+        Numeric(10, 2), default=Decimal("0.00"), nullable=False, comment="脂肪總量 (g)"
     )
     saturated_fat: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True, comment="飽和脂肪 (g)")
     trans_fat: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True, comment="反式脂肪 (g)")
     carbohydrates: Mapped[Decimal] = mapped_column(
-        Numeric(10, 2), default=Decimal("0.00"), server_default="0.00", nullable=False, comment="碳水總量 (g)"
+        Numeric(10, 2), default=Decimal("0.00"), nullable=False, comment="碳水總量 (g)"
     )
     sugar: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True, comment="糖 (g)")
     fiber: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True, comment="膳食纖維 (g)")

@@ -12,7 +12,13 @@ from decimal import Decimal
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.core.exceptions import (
+    BusinessError,
+    ConflictError,
+    DatabaseError,
+    FinanceAccountArchivedError,
+    NotFoundError,
+)
 from app.features.finance.models import FinanceAccount, FinanceTransaction
 from app.features.finance.repositories import (
     FinanceAccountRepository,
@@ -32,8 +38,6 @@ from app.features.finance.utils.transaction import expected_category_type_for_tr
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceAccountNature, FinanceGoalStatus, FinanceTransactionType
 from app.utils.date_utils import TPE_TZ
-
-_TRANSACTION_ACCOUNT_CONFLICT = "交易涉及的帳戶不存在或已封存，請先重新啟用所有帳戶"
 
 
 class FinanceTransactionService:
@@ -56,9 +60,10 @@ class FinanceTransactionService:
     async def create_transaction(self, user_id: int, obj_in: TransactionCreate) -> TransactionRead:
         """建立交易並更新帳戶餘額 / 綁定目標進度（整個流程為一個原子操作）。"""
         tx = await self._create_transaction_uncommitted(user_id, obj_in)
-        await self.session.commit()
         created = await self._get_authorized_tx(user_id, tx.id)
-        return TransactionRead.model_validate(created)
+        result = TransactionRead.model_validate(created)
+        await self.session.commit()
+        return result
 
     async def list_transactions(self, user_id: int, params: TransactionListParams) -> PageData[TransactionRead]:
         """分頁列出使用者交易，支援多條件篩選。"""
@@ -96,6 +101,8 @@ class FinanceTransactionService:
         update_data = obj_in.model_dump(exclude_unset=True)
 
         if "category_id" in update_data and update_data["category_id"] is not None:
+            if tx.transaction_type == FinanceTransactionType.TRANSFER.value:
+                raise BusinessError(message="transfer 交易不可指定 category_id")
             category = await self.category_repo.get_by_user_and_id(user_id, update_data["category_id"])
             if not category:
                 raise NotFoundError(message="找不到分類")
@@ -103,7 +110,12 @@ class FinanceTransactionService:
 
         await self._apply_balance(tx, multiplier=-1, locked_accounts=locked_accounts)
 
-        await self.transaction_repo.update(tx_id, update_data)
+        try:
+            await self.transaction_repo.update(tx_id, update_data)
+        except IntegrityError as db_err:
+            if "category_id" in update_data:
+                raise NotFoundError(message="找不到分類") from db_err
+            raise
 
         tx_after = await self._get_authorized_tx(user_id, tx_id)
         await self._apply_balance(tx_after, multiplier=1, locked_accounts=locked_accounts)
@@ -111,9 +123,10 @@ class FinanceTransactionService:
         if tx_after.transfer_account_id is not None:
             await self._sync_linked_goal_status(user_id, tx_after.transfer_account_id)
 
+        updated = await self._get_authorized_tx_fresh(user_id, tx_id)
+        result = TransactionRead.model_validate(updated)
         await self.session.commit()
-        updated = await self._get_authorized_tx(user_id, tx_id)
-        return TransactionRead.model_validate(updated)
+        return result
 
     async def delete_transaction(self, user_id: int, tx_id: int) -> bool:
         """刪除交易並回滾帳戶餘額 / 綁定目標進度。"""
@@ -135,7 +148,12 @@ class FinanceTransactionService:
 
         data = obj_in.model_dump()
         data["user_id"] = user_id
-        tx = await self.transaction_repo.create(data)
+        try:
+            tx = await self.transaction_repo.create(data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError) and obj_in.category_id is not None:
+                raise NotFoundError(message="找不到分類") from db_err
+            raise
 
         await self._apply_balance(tx, multiplier=1, locked_accounts=locked_accounts)
         await self._sync_linked_goal_status(user_id, tx.account_id)
@@ -299,6 +317,13 @@ class FinanceTransactionService:
             raise NotFoundError(message="找不到該交易記錄")
         return tx
 
+    async def _get_authorized_tx_fresh(self, user_id: int, tx_id: int) -> FinanceTransaction:
+        """PATCH後建立回應DTO前使用：強制覆蓋identity map，避免category等關聯殘留舊值（M-SP2-B03-07）。"""
+        tx = await self.transaction_repo.get_by_user_and_id_fresh(user_id=user_id, tx_id=tx_id)
+        if not tx:
+            raise NotFoundError(message="找不到該交易記錄")
+        return tx
+
     async def _get_authorized_tx_for_update(self, user_id: int, tx_id: int) -> FinanceTransaction:
         """取得owner-scoped active Transaction row lock。"""
         tx = await self.transaction_repo.get_by_user_and_id_for_update(user_id=user_id, tx_id=tx_id)
@@ -329,7 +354,7 @@ class FinanceTransactionService:
         locked: dict[int, FinanceAccount],
     ) -> None:
         if set(account_ids).difference(locked):
-            raise ConflictError(message=_TRANSACTION_ACCOUNT_CONFLICT)
+            raise FinanceAccountArchivedError()
 
     @staticmethod
     def _assert_category_matches_transaction(transaction_type: str, category_type: str) -> None:

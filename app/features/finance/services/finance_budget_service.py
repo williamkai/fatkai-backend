@@ -7,9 +7,10 @@
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessError, NotFoundError
+from app.core.exceptions import BusinessError, DatabaseError, NotFoundError
 from app.features.finance.models import FinanceBudget
 from app.features.finance.repositories import FinanceBudgetRepository, FinanceCategoryRepository
 from app.features.finance.repositories.finance_transaction_repo import FinanceTransactionRepository
@@ -53,11 +54,12 @@ class FinanceBudgetService:
         budget = await self.budget_repo.create(data)
         await self._create_budget_items_uncommitted(budget.id, prepared_items)
 
-        await self.session.commit()
-        budget = await self.budget_repo.get_by_user_and_id(user_id, budget.id)
-        if not budget:
+        refreshed = await self.budget_repo.get_by_user_and_id(user_id, budget.id)
+        if not refreshed:
             raise NotFoundError(message="找不到該預算")
-        return BudgetRead.model_validate(budget)
+        result = BudgetRead.model_validate(refreshed)
+        await self.session.commit()
+        return result
 
     async def list_budgets(
         self, user_id: int, is_active: bool | None = None, page: int = 1, per_page: int = 50
@@ -94,9 +96,12 @@ class FinanceBudgetService:
             await self.budget_repo.delete_items_by_budget(budget.id)
             await self._create_budget_items_uncommitted(budget.id, prepared_items)
 
-        await self.session.commit()
         updated = await self.budget_repo.get_by_user_and_id(user_id, budget_id)
-        return BudgetRead.model_validate(updated)
+        if updated is None:
+            raise NotFoundError(message="找不到該預算")
+        result = BudgetRead.model_validate(updated)
+        await self.session.commit()
+        return result
 
     async def delete_budget(self, user_id: int, budget_id: int) -> bool:
         """刪除預算（分類明細一併刪除）。"""
@@ -133,13 +138,18 @@ class FinanceBudgetService:
         return items
 
     async def _create_budget_items_uncommitted(self, budget_id: int, items: list[BudgetItemCreate]) -> None:
-        """寫入預算明細（僅 flush，不 commit）。"""
-        for item_in in items:
-            await self.budget_repo.create_item(
-                budget_id=budget_id,
-                category_id=item_in.category_id,
-                limit_amount=item_in.limit_amount,
-            )
+        """寫入預算明細（僅 flush，不 commit）。preflight 通過後分類仍可能被並行刪除，故翻譯 FK 衝突為 404。"""
+        try:
+            for item_in in items:
+                await self.budget_repo.create_item(
+                    budget_id=budget_id,
+                    category_id=item_in.category_id,
+                    limit_amount=item_in.limit_amount,
+                )
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                raise NotFoundError(message="找不到分類") from db_err
+            raise
 
     async def _get_authorized_budget(self, user_id: int, budget_id: int) -> FinanceBudget:
         """取得預算並驗證所有權（IDOR 防護）。"""

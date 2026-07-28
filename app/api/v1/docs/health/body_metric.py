@@ -59,9 +59,19 @@ UPDATE_SUMMARY = "修改身體數據"
 UPDATE_DESC = """
 ## 功能說明
 修改已存在的身體數據紀錄。
-⚠️ 若修改了 `weight`、`height` 或 `activity_level`，系統將自動觸發重新計算該筆紀錄的 BMR 與 TDEE。
-- 省略 `height`／`activity_level` 會保留原值；明確傳 `null` 會清空該欄及 BMR／TDEE／target Snapshot。
-- 之後重新提供完整的 `height` 與 `activity_level` 時會再次計算 Snapshot。
+
+若修改 `weight`、`height` 或 `activity_level`，系統會重新計算該筆紀錄的：
+
+- BMR
+- TDEE
+- target_calories
+
+重新計算時會沿用該筆紀錄建立時保存的 `goal_type` 與
+`calorie_offset`，不會因目前 UserProfile 的飲食計畫已變更而覆寫歷史計畫快照。
+
+- 省略 `height`／`activity_level`：保留原值
+- 明確傳入 `null`：清空該欄及 BMR／TDEE／target_calories
+- 重新提供完整的 `height` 與 `activity_level`：再次以該筆紀錄原有的飲食計畫快照計算
 """
 UPDATE_RESPONSES = (
     BASE_RESPONSES

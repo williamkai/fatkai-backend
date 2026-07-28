@@ -3,7 +3,7 @@
 import httpx
 
 from app.core.config import settings
-from app.core.exceptions.types import ExternalServiceError, TurnstileVerificationError
+from app.core.exceptions.types import ExternalServiceError, TurnstileUnavailableError, TurnstileVerificationError
 
 _SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 _TIMEOUT_SEC = 10.0
@@ -34,7 +34,7 @@ class TurnstileService:
             resp.raise_for_status()
             payload = resp.json()
         except (httpx.HTTPError, ValueError) as e:
-            raise ExternalServiceError(message="人機驗證服務暫時無法使用，請稍後再試") from e
+            raise TurnstileUnavailableError() from e
 
         if payload.get("success") is True:
             return

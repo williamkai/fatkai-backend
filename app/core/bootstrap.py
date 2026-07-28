@@ -102,10 +102,13 @@ async def _init_system_modules(session: AsyncSession) -> None:
 
 
 async def _init_superuser(session: AsyncSession) -> None:
-    """初始化超級管理員（依賴 email 唯一約束）"""
+    """只在系統尚無 admin 時初始化唯一超級管理員。"""
     logger.info("   ↳ Synchronizing Superuser...")
 
-    # 確保先取得角色 ID
+    existing_admin_stmt = select(User.id).join(UserRole).where(UserRole.name == RoleName.ADMIN).limit(1)
+    if (await session.execute(existing_admin_stmt)).scalar_one_or_none() is not None:
+        return
+
     role_result = await session.execute(select(UserRole.id).where(UserRole.name == RoleName.ADMIN))
     admin_role_id = role_result.scalar_one_or_none()
 

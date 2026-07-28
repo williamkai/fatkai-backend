@@ -11,24 +11,35 @@ FastAPI 依賴注入統一入口。
 - Endpoint / Test 優先從本 package 匯入，避免散落子路徑
 """
 
-from .guards.auth import AccessTokenCookie, CurrentSuperUser, CurrentUser, TokenDep, get_current_superuser
-from .guards.permissions import require_module
-from .guards.rate_limit import (
+from .guards import (
+    AccessTokenCookie,
+    AccessTokenCookieDocDep,
+    CurrentSuperUser,
+    CurrentUser,
     DietLogBatchRateLimitDep,
+    FinanceBudgetWriteRateLimitDep,
     GoogleOAuthCallbackRateLimitDep,
     GoogleOAuthLoginRateLimitDep,
     LoginRateLimitDep,
     PublicNoteReadRateLimitDep,
+    RefreshCookieDep,
     RegisterRateLimitDep,
     ResendVerificationRateLimitDep,
+    TokenDep,
     VerifyEmailRateLimitDep,
     WorkoutWriteRateLimitDep,
+    get_current_superuser,
+    require_module,
 )
-from .providers.core import DBSessionDep, RedisDep
-from .providers.services import (
+from .providers import (
+    AdminFileUseCaseDep,
+    AdminPermissionChangeUseCaseDep,
     AdminServiceDep,
     AuthServiceDep,
     BodyMetricServiceDep,
+    BodyMetricUseCaseDep,
+    CloseFinanceAccountUseCaseDep,
+    DBSessionDep,
     DietLogServiceDep,
     EmailSenderDep,
     EmailVerificationServiceDep,
@@ -40,19 +51,6 @@ from .providers.services import (
     FinanceGoalServiceDep,
     FinanceTransactionServiceDep,
     FoodItemServiceDep,
-    GoogleOAuthServiceDep,
-    NoteServiceDep,
-    ResendEmailSender,
-    TokenServiceDep,
-    TurnstileServiceDep,
-    UserServiceDep,
-    WorkoutServiceDep,
-)
-from .providers.use_cases import (
-    AdminFileUseCaseDep,
-    AdminPermissionChangeUseCaseDep,
-    BodyMetricUseCaseDep,
-    CloseFinanceAccountUseCaseDep,
     GetAppOptionsUseCaseDep,
     GetDailyDashboardUseCaseDep,
     GetEnergyBalanceInsightsUseCaseDep,
@@ -60,12 +58,19 @@ from .providers.use_cases import (
     GetFinanceReportUseCaseDep,
     GetWorkoutDashboardUseCaseDep,
     GetWorkoutFilterMetadataUseCaseDep,
+    GoogleOAuthServiceDep,
     ManagePublicExerciseImageUseCaseDep,
     ManagePublicFoodItemImageUseCaseDep,
+    NoteServiceDep,
     PartitionFinanceAccountUseCaseDep,
     PublicNoteUseCaseDep,
+    RedisDep,
     SocialLoginUseCaseDep,
+    TokenServiceDep,
+    TurnstileServiceDep,
+    UserServiceDep,
     VerifyEmailUseCaseDep,
+    WorkoutServiceDep,
 )
 
 __all__ = [
@@ -79,8 +84,9 @@ __all__ = [
     "CurrentUser",
     "TokenDep",
     "AccessTokenCookie",
+    "AccessTokenCookieDocDep",
+    "RefreshCookieDep",
     "get_current_superuser",
-    "ResendEmailSender",
     # Core
     "DBSessionDep",
     "RedisDep",
@@ -94,6 +100,7 @@ __all__ = [
     "DietLogBatchRateLimitDep",
     "WorkoutWriteRateLimitDep",
     "PublicNoteReadRateLimitDep",
+    "FinanceBudgetWriteRateLimitDep",
     # Permissions
     "require_module",
     # Services
@@ -128,7 +135,6 @@ __all__ = [
     "PublicNoteUseCaseDep",
     "SocialLoginUseCaseDep",
     "VerifyEmailUseCaseDep",
-    # Finance UseCase
     "CloseFinanceAccountUseCaseDep",
     "PartitionFinanceAccountUseCaseDep",
     "GetFinanceDashboardUseCaseDep",

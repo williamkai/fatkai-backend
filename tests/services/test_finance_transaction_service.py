@@ -7,14 +7,29 @@ from typing import cast
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import BusinessError, ConflictError
+from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.finance.models import FinanceAccount, FinanceTransaction
-from app.features.finance.repositories import FinanceAccountRepository, FinanceTransactionRepository
-from app.features.finance.schemas.transaction_schema import TransactionCreate
+from app.features.finance.repositories import (
+    FinanceAccountRepository,
+    FinanceCategoryRepository,
+    FinanceTransactionRepository,
+)
+from app.features.finance.schemas.transaction_schema import TransactionCreate, TransactionUpdate
 from app.features.finance.services.finance_transaction_service import FinanceTransactionService
-from app.shared.constants import FinanceAccountNature, FinanceTransactionType
+from app.shared.constants import FinanceAccountNature, FinanceCategoryType, FinanceTransactionType
 from app.utils.date_utils import now_utc
+
+
+def _raise_db_category_fk_violation(*_args: object, **_kwargs: object) -> None:
+    """模擬 create() 走 ORM flush 時，DB 層 FK 違規被 _save_to_db 包成 DatabaseError。"""
+    raise DatabaseError() from IntegrityError("insert or update violates foreign key constraint", {}, Exception())
+
+
+def _raise_raw_category_fk_violation(*_args: object, **_kwargs: object) -> None:
+    """模擬 update() 走 Core execute() 時，DB 層 FK 違規未被包裝、直接逸出 IntegrityError。"""
+    raise IntegrityError("insert or update violates foreign key constraint", {}, Exception())
 
 
 def _account(
@@ -39,14 +54,18 @@ def _account(
 def _svc(
     account_repo: AsyncMock,
     transaction_repo: AsyncMock | None = None,
+    category_repo: AsyncMock | None = None,
+    mock_db: AsyncMock | None = None,
 ) -> FinanceTransactionService:
     if transaction_repo is None:
         transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
+    if category_repo is None:
+        category_repo = AsyncMock()
     return FinanceTransactionService(
-        AsyncMock(),
+        mock_db if mock_db is not None else AsyncMock(),
         transaction_repo,
         account_repo,
-        AsyncMock(),
+        category_repo,
         AsyncMock(),
     )
 
@@ -78,6 +97,119 @@ async def test_stored_balance_delta_given_numeric_overflow_will_reject_before_up
         await service._delta_stored_balance(account, Decimal("0.01"))
 
     account_repo.update_instance.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_transaction_given_category_deleted_during_race_will_raise_not_found() -> None:
+    """M-SP2-B01-04：preflight 讀到分類存在後，並行 Category delete 勝出造成 FK 違規；應回 404 而非未翻譯 500。"""
+    account = _account(account_id=1, balance=Decimal("1000"))
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={1: account})
+
+    category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_user_and_id = AsyncMock(return_value=category)
+
+    transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
+    transaction_repo.create = AsyncMock(side_effect=_raise_db_category_fk_violation)
+
+    svc = _svc(account_repo, transaction_repo=transaction_repo, category_repo=category_repo)
+    obj_in = TransactionCreate(
+        account_id=1,
+        category_id=5,
+        transfer_account_id=None,
+        transaction_type=FinanceTransactionType.EXPENSE,
+        amount=Decimal("100"),
+        transaction_at=now_utc(),
+        merchant=None,
+        description=None,
+        note=None,
+    )
+
+    with pytest.raises(NotFoundError, match="找不到分類"):
+        await svc._create_transaction_uncommitted(user_id=1, obj_in=obj_in)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_transaction_given_category_deleted_during_race_will_raise_not_found(
+    mock_db: AsyncMock,
+) -> None:
+    """M-SP2-B01-04：PATCH preflight 讀到分類存在後，並行 Category delete 勝出造成 FK 違規；應回 404。"""
+    tx = cast(
+        FinanceTransaction,
+        SimpleNamespace(
+            id=9,
+            account_id=1,
+            transfer_account_id=None,
+            transaction_type=FinanceTransactionType.EXPENSE.value,
+            amount=Decimal("100"),
+        ),
+    )
+    account = _account(account_id=1, balance=Decimal("1000"))
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={1: account})
+
+    category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_user_and_id = AsyncMock(return_value=category)
+
+    transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
+    transaction_repo.get_by_user_and_id_for_update = AsyncMock(return_value=tx)
+    transaction_repo.update = AsyncMock(side_effect=_raise_raw_category_fk_violation)
+
+    svc = _svc(account_repo, transaction_repo=transaction_repo, category_repo=category_repo, mock_db=mock_db)
+
+    obj_in = TransactionUpdate.model_validate({"category_id": 5})
+
+    with pytest.raises(NotFoundError, match="找不到分類"):
+        await svc.update_transaction(user_id=1, tx_id=9, obj_in=obj_in)
+
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_transaction_given_refetch_returns_none_will_not_commit(mock_db: AsyncMock) -> None:
+    """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
+    account = _account(account_id=1, balance=Decimal("1000"))
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={1: account})
+    account_repo.update_instance = AsyncMock()
+
+    category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_user_and_id = AsyncMock(return_value=category)
+
+    created_tx = SimpleNamespace(
+        id=9,
+        account_id=1,
+        transfer_account_id=None,
+        transaction_type=FinanceTransactionType.EXPENSE.value,
+        amount=Decimal("100"),
+    )
+    transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
+    transaction_repo.create = AsyncMock(return_value=created_tx)
+    transaction_repo.get_by_user_and_id = AsyncMock(return_value=None)
+
+    svc = _svc(account_repo, transaction_repo=transaction_repo, category_repo=category_repo, mock_db=mock_db)
+    obj_in = TransactionCreate(
+        account_id=1,
+        category_id=5,
+        transfer_account_id=None,
+        transaction_type=FinanceTransactionType.EXPENSE,
+        amount=Decimal("100"),
+        transaction_at=now_utc(),
+        merchant=None,
+        description=None,
+        note=None,
+    )
+
+    with pytest.raises(NotFoundError, match="找不到該交易記錄"):
+        await svc.create_transaction(user_id=1, obj_in=obj_in)
+
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.unit

@@ -39,8 +39,10 @@ ROLE_UPDATE_DESC = """
 ## 注意事項
 - 修改權限時為**全量覆蓋** (Full Replace)。
 - 系統會保護 `admin` 角色，防止移除關鍵管理權限。
-- **is_default**：全庫最多一筆 `true`（user 為註冊預設）；設為 `true` 時會清除其他角色的 default；
-**admin 不可設為 default**。
+- **is_default**：全庫最多一筆 `true`，且僅 `user` 角色可設為 `true`（`admin` 與其他自訂角色皆會拒絕）；設為 `true`
+時會清除其他角色的 default。
+- **is_default 不可被顯式清空**：`is_default: false` 一律拒絕，切換 default 只能透過將另一個 `user` 角色設為 `true`
+完成（會自動清除舊的 default）。
 - explicit `null` 欄位（如 `is_default: null`）→ 422。
 """
 ROLE_UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
@@ -57,7 +59,8 @@ ROLE_DELETE_DESC = """
 刪除指定角色。
 
 ## 限制與保護
-v1 系統內建角色（`admin`、`user`）**不可刪除**。歷史自訂角色若仍存在於 DB，且無使用者綁定時可刪除。
+v1 系統內建角色（`admin`、`user`）**不可刪除**。歷史自訂角色若仍存在於 DB 且無使用者綁定時可刪除；
+若仍有使用者綁定，資料庫會拒絕刪除並回傳 409，須先將使用者移轉至其他角色。
 """
 ROLE_DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
@@ -67,5 +70,10 @@ ROLE_DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         BusinessError,
         description="拒絕刪除",
         examples={"系統保護": "無法刪除系統內建角色"},
+    )
+    | doc_from_exc(
+        ConflictError,
+        description="仍有使用者綁定此角色",
+        examples={"綁定衝突": "此角色仍有使用者綁定，請先移轉使用者後再刪除"},
     ),
 )

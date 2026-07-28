@@ -45,44 +45,11 @@ from .repos import (
     RoleRepoDep,
     SystemModuleRepoDep,
     UserModuleAccessRepoDep,
-    UserProfileRepoDep,
     UserRepoDep,
     UserSocialAccountRepoDep,
     WorkoutSessionRepoDep,
     WorkoutSetRepoDep,
 )
-
-__all__ = [
-    # 基礎設施
-    "TokenServiceDep",
-    "EmailSenderDep",
-    "TurnstileServiceDep",
-    "ResendEmailSender",
-    # 系統與會員
-    "AuthServiceDep",
-    "UserServiceDep",
-    "AdminServiceDep",
-    "EmailVerificationServiceDep",
-    "GoogleOAuthServiceDep",
-    "UserProvisioningServiceDep",
-    # 飲食紀錄
-    "FoodItemServiceDep",
-    "DietLogServiceDep",
-    # 健身訓練
-    "ExerciseServiceDep",
-    "WorkoutServiceDep",
-    # 體態紀錄
-    "BodyMetricServiceDep",
-    # 檔案與筆記
-    "FileServiceDep",
-    "NoteServiceDep",
-    # 記帳
-    "FinanceAccountServiceDep",
-    "FinanceCategoryServiceDep",
-    "FinanceTransactionServiceDep",
-    "FinanceBudgetServiceDep",
-    "FinanceGoalServiceDep",
-]
 
 # ==========================================
 #  基礎設施 (Infrastructure & Core)
@@ -127,11 +94,10 @@ def get_auth_service(
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 
 
-def get_user_service(  # noqa: PLR0913
+def get_user_service(
     session: DBSessionDep,
     user_repo: UserRepoDep,
     role_repo: RoleRepoDep,
-    user_profile_repo: UserProfileRepoDep,
     system_module_repo: SystemModuleRepoDep,
     user_module_access_repo: UserModuleAccessRepoDep,
 ) -> UserService:
@@ -139,7 +105,6 @@ def get_user_service(  # noqa: PLR0913
         session=session,
         user_repo=user_repo,
         role_repo=role_repo,
-        user_profile_repo=user_profile_repo,
         system_module_repo=system_module_repo,
         user_module_access_repo=user_module_access_repo,
     )

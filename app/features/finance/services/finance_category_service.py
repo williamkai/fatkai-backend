@@ -47,11 +47,16 @@ class FinanceCategoryService:
             category = await self.category_repo.create(data)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
+                if obj_in.parent_id is not None and not await self.category_repo.get_by_user_and_id(
+                    user_id, obj_in.parent_id
+                ):
+                    raise NotFoundError(message="找不到父層分類") from db_err
                 raise ConflictError(message=self._duplicate_name_message(obj_in.name)) from db_err
             raise
-        await self.session.commit()
         refreshed = await self._get_accessible_category(user_id, category.id)
-        return CategoryRead.model_validate(refreshed)
+        result = CategoryRead.model_validate(refreshed)
+        await self.session.commit()
+        return result
 
     async def list_categories(
         self,
@@ -100,9 +105,10 @@ class FinanceCategoryService:
             if isinstance(db_err.__cause__, IntegrityError) and "name" in update_data:
                 raise ConflictError(message=self._duplicate_name_message(update_data["name"])) from db_err
             raise
-        await self.session.commit()
         refreshed = await self._get_accessible_category(user_id, category_id)
-        return CategoryRead.model_validate(refreshed)
+        result = CategoryRead.model_validate(refreshed)
+        await self.session.commit()
+        return result
 
     async def delete_category(self, user_id: int, category_id: int) -> bool:
         """只刪除未被任何資料引用的自訂分類。"""

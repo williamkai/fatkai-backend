@@ -40,11 +40,12 @@ class FinanceAccountService:
     async def create_account(self, user_id: int, obj_in: AccountCreate) -> AccountRead:
         """建立新帳戶，含信用卡設定 1:1 建立；子帳戶餘額須為 0，撥款請另建 transfer。"""
         account = await self._create_account_uncommitted(user_id, obj_in)
-        await self.session.commit()
-        account = await self.account_repo.get_by_user_and_id(user_id, account.id)
-        if not account:
+        refreshed = await self.account_repo.get_by_user_and_id(user_id, account.id)
+        if not refreshed:
             raise NotFoundError(message="找不到該帳戶")
-        return await self._to_read(user_id, account)
+        result = await self._to_read(user_id, refreshed)
+        await self.session.commit()
+        return result
 
     async def list_accounts(self, user_id: int, page: int = 1, per_page: int = 50) -> PageData[AccountRead]:
         """分頁列出使用者的所有帳戶（含信用卡設定）。"""
@@ -58,8 +59,8 @@ class FinanceAccountService:
         return await self._to_read(user_id, account)
 
     async def update_account(self, user_id: int, account_id: int, obj_in: AccountUpdate) -> AccountRead:
-        """更新帳戶基本資訊與信用卡設定。"""
-        account = await self._get_authorized_account(user_id, account_id)
+        """更新帳戶基本資訊與信用卡設定；先鎖定未封存 row，避免並行 Close 後仍寫入 archive row。"""
+        account = await self._get_authorized_account_for_update(user_id, account_id)
 
         update_data = obj_in.model_dump(exclude_unset=True, exclude={"credit_card_settings"})
 
@@ -95,10 +96,13 @@ class FinanceAccountService:
                 )
                 await self.cc_settings_repo.upsert_by_account_id(account_id, cc_data)
 
-        await self.session.commit()
         self.session.expire(account)
-        updated = await self.account_repo.get_by_user_and_id(user_id, account_id)
-        return await self._to_read(user_id, updated)  # type: ignore[arg-type]
+        updated = await self.account_repo.get_by_user_and_id_including_archived(user_id, account_id)
+        if updated is None:
+            raise NotFoundError(message="找不到該帳戶")
+        result = await self._to_read(user_id, updated)
+        await self.session.commit()
+        return result
 
     async def delete_account(self, user_id: int, account_id: int) -> bool:
         """封存帳戶（軟刪除；帳戶下有交易時仍可封存，交易保留供歷史查詢）。"""
@@ -138,23 +142,18 @@ class FinanceAccountService:
         await self.session.commit()
         return result
 
-    async def get_all_accounts_map(self, user_id: int) -> dict[int, FinanceAccount]:
-        """Dashboard 用：取得使用者所有帳戶，以 id 為鍵的 dict。"""
-        accounts = await self.account_repo.list_by_user(user_id=user_id)
-        return {a.id: a for a in accounts}
-
-    async def get_accounts_sequence(self, user_id: int) -> Sequence[FinanceAccount]:
-        """Dashboard 用：直接回傳 ORM 序列。"""
-        return await self.account_repo.list_by_user(user_id=user_id)
-
-    async def get_container_parent_ids(self, user_id: int) -> frozenset[int]:
-        """有子帳的父帳 ID（容器帳戶，非 leaf）。"""
-        return await self.account_repo.parent_ids_with_children(user_id)
-
     async def list_account_reads(self, user_id: int) -> list[AccountRead]:
-        """列出所有帳戶並附帶父子階層欄位。"""
+        """列出所有帳戶並附帶父子階層欄位。單一query取得完整清單後於記憶體中組出parent／children關係，
+        避免對parent與children分別SELECT時，並行寫入（如partition／transfer）夾在兩次查詢之間造成
+        family_balance組合出不存在的數字（M-SP2-B03-09）。"""
         accounts = await self.account_repo.list_by_user(user_id=user_id)
-        return await self._to_reads(user_id, accounts)
+        children_map: dict[int, list[FinanceAccount]] = {}
+        container_parent_ids: set[int] = set()
+        for account in accounts:
+            if account.parent_id is not None:
+                children_map.setdefault(account.parent_id, []).append(account)
+                container_parent_ids.add(account.parent_id)
+        return [self._build_read(account, children_map, frozenset(container_parent_ids)) for account in accounts]
 
     async def _create_account_uncommitted(self, user_id: int, obj_in: AccountCreate) -> FinanceAccount:
         """建立帳戶（含信用卡設定）；僅 flush，不 commit。供多步驟 Use Case 組合。"""
@@ -227,6 +226,13 @@ class FinanceAccountService:
     async def _get_authorized_account(self, user_id: int, account_id: int) -> FinanceAccount:
         """取得帳戶並驗證所有權（IDOR 防護）。"""
         account = await self.account_repo.get_by_user_and_id(user_id=user_id, account_id=account_id)
+        if not account:
+            raise NotFoundError(message="找不到該帳戶")
+        return account
+
+    async def _get_authorized_account_for_update(self, user_id: int, account_id: int) -> FinanceAccount:
+        """取得未封存帳戶並鎖定資料列；並行 Close 勝出時，此鎖會讓查詢直接看不到該 row 而回 404。"""
+        account = await self.account_repo.get_by_user_and_id_for_update(user_id, account_id)
         if not account:
             raise NotFoundError(message="找不到該帳戶")
         return account

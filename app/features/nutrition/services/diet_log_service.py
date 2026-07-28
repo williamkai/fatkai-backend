@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AccessDeniedError, BusinessError, DatabaseError, NotFoundError
-from app.features.nutrition.constants import LOGGED_NUTRIENT_MAXIMUMS
+from app.features.nutrition.constants import LOGGED_NUTRIENT_MAXIMUMS, PLACES_SERVING
 from app.features.nutrition.models import DietLog, FoodItem
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
 from app.features.nutrition.schemas.diet_log_schema import (
@@ -26,9 +26,9 @@ from app.features.nutrition.schemas.diet_log_schema import (
     DietLogSummaryParams,
     DietLogUpdate,
 )
-from app.features.nutrition.utils import nutrition_numeric_fits
+from app.features.nutrition.utils import nutrition_numeric_fits, round_logged_nutrients
 from app.shared.base_schema import PageData
-from app.shared.numeric import PLACES_SERVING, decimal_round, round_logged_nutrients, to_decimal
+from app.shared.numeric import decimal_round, to_decimal
 from app.shared.security import TokenUser
 from app.utils.date_utils import now_utc
 

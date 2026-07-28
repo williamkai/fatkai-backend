@@ -25,36 +25,11 @@ from app.features.nutrition.repositories import DietLogRepository, FoodItemRepos
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
-    UserProfileRepository,
     UserRepository,
     UserRoleRepository,
     UserSocialAccountRepository,
 )
 from app.shared.base_repository import BaseRepository
-
-__all__ = [
-    "UserRepoDep",
-    "RoleRepoDep",
-    "UserProfileRepoDep",
-    "SystemModuleRepoDep",
-    "UserModuleAccessRepoDep",
-    "DietLogRepoDep",
-    "FoodItemRepoDep",
-    "ExerciseRepoDep",
-    "WorkoutSessionRepoDep",
-    "WorkoutSetRepoDep",
-    "FileResourceRepoDep",
-    "NoteRepoDep",
-    "NoteFileAttachmentRepoDep",
-    "BodyMetricRepoDep",
-    "UserSocialAccountRepoDep",
-    "FinanceAccountRepoDep",
-    "FinanceCategoryRepoDep",
-    "FinanceCreditCardSettingsRepoDep",
-    "FinanceTransactionRepoDep",
-    "FinanceBudgetRepoDep",
-    "FinanceGoalRepoDep",
-]
 
 
 class _RepoConstructor[T](Protocol):
@@ -72,7 +47,6 @@ def get_repo[T: BaseRepository](repo_class: _RepoConstructor[T]) -> Callable[[As
 
 UserRepoDep = Annotated[UserRepository, Depends(get_repo(UserRepository))]
 RoleRepoDep = Annotated[UserRoleRepository, Depends(get_repo(UserRoleRepository))]
-UserProfileRepoDep = Annotated[UserProfileRepository, Depends(get_repo(UserProfileRepository))]
 SystemModuleRepoDep = Annotated[SystemModuleRepository, Depends(get_repo(SystemModuleRepository))]
 UserModuleAccessRepoDep = Annotated[UserModuleAccessRepository, Depends(get_repo(UserModuleAccessRepository))]
 DietLogRepoDep = Annotated[DietLogRepository, Depends(get_repo(DietLogRepository))]
@@ -85,10 +59,6 @@ NoteRepoDep = Annotated[NoteRepository, Depends(get_repo(NoteRepository))]
 NoteFileAttachmentRepoDep = Annotated[NoteFileAttachmentRepository, Depends(get_repo(NoteFileAttachmentRepository))]
 BodyMetricRepoDep = Annotated[BodyMetricLogRepository, Depends(get_repo(BodyMetricLogRepository))]
 UserSocialAccountRepoDep = Annotated[UserSocialAccountRepository, Depends(get_repo(UserSocialAccountRepository))]
-
-# ==========================================
-#  記帳 (Finance)
-# ==========================================
 FinanceAccountRepoDep = Annotated[FinanceAccountRepository, Depends(get_repo(FinanceAccountRepository))]
 FinanceCategoryRepoDep = Annotated[FinanceCategoryRepository, Depends(get_repo(FinanceCategoryRepository))]
 FinanceCreditCardSettingsRepoDep = Annotated[
