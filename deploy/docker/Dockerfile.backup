@@ -17,6 +17,12 @@ RUN apt-get update && apt-get install -y \
     util-linux \
     && rm -rf /var/lib/apt/lists/*
 
+# 建立非 root 使用者執行實際備份工作；UID 需與主機端 /backup、secrets 掛載目錄的
+# 擁有者一致（此部署為 UID 1000），bind mount 才讀寫得到
+RUN useradd -u 1000 -m -s /bin/bash backupuser && \
+    mkdir -p /home/backupuser/.config/rclone && \
+    chown -R backupuser:backupuser /home/backupuser
+
 WORKDIR /app
 
 COPY deploy/scripts/backup.sh /app/backup.sh
@@ -24,12 +30,12 @@ RUN chmod +x /app/backup.sh
 
 RUN mkdir -p /backup
 
-# UTC 18:00 = 台灣時間 02:00
+# UTC 18:00 = 台灣時間 02:00；備份工作以 backupuser 執行，cron daemon 本身仍需以 root 啟動才能切換使用者
 RUN printf '%s\n' \
     'SHELL=/bin/bash' \
-    '0 18 * * * root . /etc/environment; /app/backup.sh >> /proc/1/fd/1 2>> /proc/1/fd/2' \
+    '0 18 * * * backupuser . /etc/environment; /app/backup.sh >> /proc/1/fd/1 2>> /proc/1/fd/2' \
     > /etc/cron.d/db-backup \
     && chmod 0644 /etc/cron.d/db-backup
 
-# 啟動時把環境變數寫入 /etc/environment，讓 cron 可以讀到
+# 啟動時把環境變數寫入 /etc/environment，讓 cron 可以讀到（此步驟仍以 root 執行）
 CMD ["/bin/bash", "-c", "export -p | grep -E '^declare -x (DATABASE__|GDRIVE_|BACKUP_)' > /etc/environment && exec cron -f"]
