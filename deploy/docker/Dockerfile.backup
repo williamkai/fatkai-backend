@@ -1,4 +1,5 @@
-FROM debian:bookworm-slim
+# digest 對應 debian:bookworm-slim；升級方式：docker buildx imagetools inspect debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818
 
 # 加入 PostgreSQL 官方套件庫（才能安裝 pg18）
 RUN apt-get update && apt-get install -y curl gnupg && \

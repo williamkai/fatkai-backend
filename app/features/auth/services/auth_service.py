@@ -105,6 +105,7 @@ class AuthService:
             (access_token, self.token_service.decode_access_token, settings.JWT.access_token_expire_minutes * 60),
             (refresh_token, self.token_service.decode_refresh_token, settings.JWT.refresh_token_expire_days * 86400),
         ]
+        revoke_error: LogoutRevocationError | None = None
         for raw_token, decode_fn, ttl in tasks:
             if not raw_token:
                 continue
@@ -113,8 +114,15 @@ class AuthService:
             except Exception as exc:
                 logger.debug(f"logout：token 解碼失敗，略過黑名單: {exc}")
                 continue
-            if jti:
+            if not jti:
+                continue
+            try:
                 await self._blacklist_jti_with_retry(jti, ttl)
+            except LogoutRevocationError as exc:
+                # 兩個 JTI 各自獨立嘗試撤銷，其一失敗不得阻擋另一個；彙總後統一拋出
+                revoke_error = exc
+        if revoke_error is not None:
+            raise revoke_error
 
     async def refresh_token(self, refresh_token: str) -> AuthTokens:
         """

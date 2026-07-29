@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import secrets
 from typing import Any
@@ -22,6 +23,10 @@ _PREFIX = "pending_reg:"
 _EMAIL_PREFIX = "pending_reg_email:"
 _USERNAME_PREFIX = "pending_reg_username:"
 _TTL = settings.EMAIL_VERIFICATION_EXPIRE_HOURS * 3600
+
+# WATCH/MULTI 樂觀鎖競爭重試上限；超過即視為異常高併發，回傳明確錯誤而非無限自旋
+_WATCH_RETRY_MAX_ATTEMPTS = 20
+_WATCH_RETRY_DELAY_SECONDS = 0.01
 
 
 class PendingRegistrationStore:
@@ -73,7 +78,7 @@ class PendingRegistrationStore:
         username_key = self.username_key(username)
         payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
-        while True:
+        for attempt in range(_WATCH_RETRY_MAX_ATTEMPTS):
             async with self.redis.pipeline() as pipe:
                 try:
                     await pipe.watch(email_key, username_key)
@@ -100,9 +105,12 @@ class PendingRegistrationStore:
                     return None
 
                 except WatchError:
+                    if attempt < _WATCH_RETRY_MAX_ATTEMPTS - 1:
+                        await asyncio.sleep(_WATCH_RETRY_DELAY_SECONDS)
                     continue
                 except RedisError as error:
                     raise RedisUnavailableError() from error
+        raise RedisUnavailableError()
 
     async def rotate_registration_token(
         self,
@@ -114,7 +122,7 @@ class PendingRegistrationStore:
         old_token_key = self.token_key(old_token)
         email_key = self.email_key(email)
 
-        while True:
+        for attempt in range(_WATCH_RETRY_MAX_ATTEMPTS):
             async with self.redis.pipeline() as pipe:
                 try:
                     await pipe.watch(old_token_key, email_key)
@@ -158,9 +166,12 @@ class PendingRegistrationStore:
                     return new_token
 
                 except WatchError:
+                    if attempt < _WATCH_RETRY_MAX_ATTEMPTS - 1:
+                        await asyncio.sleep(_WATCH_RETRY_DELAY_SECONDS)
                     continue
                 except RedisError as error:
                     raise RedisUnavailableError() from error
+        raise RedisUnavailableError()
 
     async def delete(self, token: str, email: str, username: str) -> None:
         """索引仍指向指定 token 時，原子刪除待驗證資料。"""
@@ -168,7 +179,7 @@ class PendingRegistrationStore:
         email_key = self.email_key(email)
         username_key = self.username_key(username)
 
-        while True:
+        for attempt in range(_WATCH_RETRY_MAX_ATTEMPTS):
             async with self.redis.pipeline() as pipe:
                 try:
                     await pipe.watch(token_key, email_key, username_key)
@@ -191,9 +202,12 @@ class PendingRegistrationStore:
                     return
 
                 except WatchError:
+                    if attempt < _WATCH_RETRY_MAX_ATTEMPTS - 1:
+                        await asyncio.sleep(_WATCH_RETRY_DELAY_SECONDS)
                     continue
                 except RedisError as error:
                     raise RedisUnavailableError() from error
+        raise RedisUnavailableError()
 
     @staticmethod
     def _parse_registration_data(raw: str) -> PendingRegistrationData | None:
