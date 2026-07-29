@@ -18,7 +18,10 @@ ApiDecimal = Annotated[
 
 
 def to_decimal(value: object, default: Decimal | None = None) -> Decimal:
-    """將 SQL 聚合結果或輸入值安全轉為 Decimal。"""
+    """將 SQL 聚合結果或輸入值安全轉為 Decimal。
+
+    `value` 為 None 時回傳 `default`；若 `default` 也未提供（None），靜默回退為 `Decimal("0")`。
+    """
     if value is None:
         return default if default is not None else Decimal("0")
     if isinstance(value, Decimal):

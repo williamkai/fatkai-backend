@@ -136,12 +136,14 @@ class FileService:
         if not normalized or normalized in {".", ".."} or "/" in normalized:
             raise NotFoundError(message="找不到該圖片檔案")
 
-        candidate_name = normalized.split("/")[-1]
-        candidate_path = UPLOAD_DIR / candidate_name
+        candidate_path = UPLOAD_DIR / normalized
 
         # 進一步用 resolve 與 parent 檢查，確保最終落點仍在 upload 目錄內
-        resolved_upload_dir = UPLOAD_DIR.resolve()
-        resolved_candidate = candidate_path.resolve()
+        try:
+            resolved_upload_dir = UPLOAD_DIR.resolve()
+            resolved_candidate = candidate_path.resolve()
+        except (ValueError, OSError) as exc:
+            raise NotFoundError(message="找不到該圖片檔案") from exc
         if resolved_candidate != resolved_upload_dir and resolved_upload_dir not in resolved_candidate.parents:
             raise NotFoundError(message="找不到該圖片檔案")
 

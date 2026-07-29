@@ -1,5 +1,7 @@
 from collections import defaultdict
+from datetime import date
 from decimal import Decimal
+from typing import TypedDict
 
 from app.features.fitness.repositories import WorkoutDashboardRow, WorkoutSessionRepository
 from app.features.fitness.schemas.workout_schema import (
@@ -12,7 +14,13 @@ from app.features.fitness.schemas.workout_schema import (
 )
 from app.shared.numeric import decimal_round
 
-_GroupedData = defaultdict[str, defaultdict[int, dict]]
+
+class _ExerciseGroup(TypedDict):
+    name: str
+    dates: defaultdict[date, list[WorkoutSetDetail]]
+
+
+_GroupedData = defaultdict[str, defaultdict[int, _ExerciseGroup]]
 _DASHBOARD_DECIMAL_PLACES = 2
 
 

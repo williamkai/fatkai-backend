@@ -1,5 +1,5 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
 echo "🛠️ Running Alembic migrations..."
 alembic -c deploy/alembic.ini upgrade head
