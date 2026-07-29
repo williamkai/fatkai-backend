@@ -920,7 +920,7 @@ def _build_goal_projection_extension(  # noqa: PLR0913
     goal_type: BodyGoalType,
     target_weight_kg: Decimal | float,
     goal_status: InsightsGoalStatus,
-    rate_energy_kg_per_week: float | None,
+    rate_energy_kg_per_week: Decimal | float | None,  # 允許接收 Decimal | float | None
     projected_weight_kg: Decimal | float,
     window: _EffectiveWindow,
     eta_date_from_weight: date | None,
@@ -929,15 +929,17 @@ def _build_goal_projection_extension(  # noqa: PLR0913
     """effective_end 之後依熱量推估週變化率線性延伸，供體重圖虛線接續至達標區間。"""
     target_weight_kg = to_decimal(target_weight_kg)
     projected_weight_kg = to_decimal(projected_weight_kg)
+    rate_energy = to_decimal(rate_energy_kg_per_week) if rate_energy_kg_per_week is not None else None
+
     if goal_status == InsightsGoalStatus.REACHED:
         return []
-    if rate_energy_kg_per_week is None or rate_energy_kg_per_week == 0:
+    if rate_energy is None or rate_energy == 0:
         return []
     effective_rate = _effective_rate_toward_goal_kg_per_week(
         goal_type,
         projected_weight_kg=projected_weight_kg,
         target_weight_kg=target_weight_kg,
-        rate_kg_per_week=rate_energy_kg_per_week,
+        rate_kg_per_week=rate_energy,
     )
     if effective_rate is None:
         return []
@@ -952,11 +954,10 @@ def _build_goal_projection_extension(  # noqa: PLR0913
 
     points: list[InsightsGoalProjectionPoint] = []
     day = window.effective_end + timedelta(days=1)
-    rate_dec = to_decimal(rate_energy_kg_per_week)
     while day <= end_date:
         days_offset = (day - window.effective_end).days
         raw = decimal_round(
-            projected_weight_kg + rate_dec * Decimal(days_offset) / Decimal(7),
+            projected_weight_kg + rate_energy * Decimal(days_offset) / Decimal(7),
             2,
         )
         clamped = decimal_round(
@@ -980,6 +981,63 @@ def _build_goal_projection_extension(  # noqa: PLR0913
     return points
 
 
+def _build_progress_ratio(
+    goal_type: BodyGoalType,
+    target_weight_kg: Decimal,
+    weight: InsightsWeightSummary,
+) -> float | None:
+    """目標達成進度比例（0~1）；僅 CUT/BULK 且方向正確時計算，否則 None。"""
+    if goal_type == BodyGoalType.CUT and weight.start_weight_kg > target_weight_kg:
+        denom = weight.start_weight_kg - target_weight_kg
+        return float(decimal_round((weight.start_weight_kg - weight.projected_weight_kg) / denom, 4))
+    if goal_type == BodyGoalType.BULK and weight.start_weight_kg < target_weight_kg:
+        denom = target_weight_kg - weight.start_weight_kg
+        return float(decimal_round((weight.projected_weight_kg - weight.start_weight_kg) / denom, 4))
+    return None
+
+
+def _build_rates(weight: InsightsWeightSummary) -> tuple[Decimal | None, Decimal | None]:
+    """實測與能量推估兩軌的週變化率（kg/週），全程維持 Decimal。"""
+    rate_weight: Decimal | None = None
+    if weight.measured_span_days > 0:
+        rate_weight = weight.measured_change_kg / (Decimal(weight.measured_span_days) / Decimal(7))
+
+    rate_energy: Decimal | None = None
+    if weight.full_span_days > 0:
+        rate_energy = weight.projected_change_kg / (Decimal(weight.full_span_days) / Decimal(7))
+
+    return rate_weight, rate_energy
+
+
+def _build_eta(  # noqa: PLR0913
+    *,
+    goal_type: BodyGoalType,
+    remaining: Decimal,
+    rate_weight: Decimal | None,
+    rate_energy: Decimal | None,
+    goal_status: InsightsGoalStatus,
+    projected_weight_kg: Decimal,
+    target_weight_kg: Decimal,
+    effective_end: date,
+) -> tuple[float | None, float | None, date | None, date | None]:
+    """兩軌（實測 vs 能量推估）ETA 週數與預估達標日期。
+
+    輸出：(eta_weeks_from_weight, eta_weeks_from_energy, eta_date_from_weight, eta_date_from_energy)。
+    """
+    duration_weight = _eta_duration_weeks(
+        goal_type, remaining, rate_weight, goal_status, projected_weight_kg, target_weight_kg
+    )
+    duration_energy = _eta_duration_weeks(
+        goal_type, remaining, rate_energy, goal_status, projected_weight_kg, target_weight_kg
+    )
+    return (
+        _display_eta_weeks(duration_weight),
+        _display_eta_weeks(duration_energy),
+        _eta_date(effective_end, duration_weight),
+        _eta_date(effective_end, duration_energy),
+    )
+
+
 def _build_goal_progress(
     *,
     goal_type: BodyGoalType,
@@ -989,60 +1047,24 @@ def _build_goal_progress(
 ) -> InsightsGoalProgress:
     """目標體重進度、週變化率、預估達標週數／日期。
 
-    前提：profile 有 target_weight_kg 且 weight 摘要可算。
-
-    影響 API：`goal_progress` 區塊。
+    前提：profile 有 target_weight_kg 且 weight 摘要可算。影響 API：`goal_progress` 區塊。
     """
     target_weight_kg = to_decimal(target_weight_kg)
     remaining = _remaining_kg(goal_type, target_weight_kg, weight.projected_weight_kg)
     goal_status = _goal_status(goal_type, target_weight_kg, weight.projected_weight_kg)
+    progress_ratio = _build_progress_ratio(goal_type, target_weight_kg, weight)
+    rate_weight, rate_energy = _build_rates(weight)
 
-    progress_ratio: float | None = None
-    if goal_type == BodyGoalType.CUT and weight.start_weight_kg > target_weight_kg:
-        denom = weight.start_weight_kg - target_weight_kg
-        progress_ratio = float(decimal_round((weight.start_weight_kg - weight.projected_weight_kg) / denom, 4))
-    elif goal_type == BodyGoalType.BULK and weight.start_weight_kg < target_weight_kg:
-        denom = target_weight_kg - weight.start_weight_kg
-        progress_ratio = float(decimal_round((weight.projected_weight_kg - weight.start_weight_kg) / denom, 4))
-
-    rate_weight: float | None = None
-    if weight.measured_span_days > 0:
-        rate_weight = float(
-            decimal_round(
-                weight.measured_change_kg / (Decimal(weight.measured_span_days) / Decimal(7)),
-                4,
-            )
-        )
-
-    rate_energy: float | None = None
-    if weight.full_span_days > 0:
-        rate_energy = float(
-            decimal_round(
-                weight.projected_change_kg / (Decimal(weight.full_span_days) / Decimal(7)),
-                4,
-            )
-        )
-
-    eta_duration_weight = _eta_duration_weeks(
-        goal_type,
-        remaining,
-        rate_weight,
-        goal_status,
-        weight.projected_weight_kg,
-        target_weight_kg,
+    eta_weeks_weight, eta_weeks_energy, eta_date_from_weight, eta_date_from_energy = _build_eta(
+        goal_type=goal_type,
+        remaining=remaining,
+        rate_weight=rate_weight,
+        rate_energy=rate_energy,
+        goal_status=goal_status,
+        projected_weight_kg=weight.projected_weight_kg,
+        target_weight_kg=target_weight_kg,
+        effective_end=window.effective_end,
     )
-    eta_duration_energy = _eta_duration_weeks(
-        goal_type,
-        remaining,
-        rate_energy,
-        goal_status,
-        weight.projected_weight_kg,
-        target_weight_kg,
-    )
-    eta_weeks_weight = _display_eta_weeks(eta_duration_weight)
-    eta_weeks_energy = _display_eta_weeks(eta_duration_energy)
-    eta_date_from_weight = _eta_date(window.effective_end, eta_duration_weight)
-    eta_date_from_energy = _eta_date(window.effective_end, eta_duration_energy)
     projection_extension = _build_goal_projection_extension(
         goal_type=goal_type,
         target_weight_kg=target_weight_kg,
@@ -1062,8 +1084,8 @@ def _build_goal_progress(
         projected_weight_kg=weight.projected_weight_kg,
         remaining_kg=remaining,
         progress_ratio=progress_ratio,
-        rate_from_weight_kg_per_week=rate_weight,
-        rate_from_energy_kg_per_week=rate_energy,
+        rate_from_weight_kg_per_week=(float(decimal_round(rate_weight, 4)) if rate_weight is not None else None),
+        rate_from_energy_kg_per_week=(float(decimal_round(rate_energy, 4)) if rate_energy is not None else None),
         eta_weeks_from_weight=eta_weeks_weight,
         eta_weeks_from_energy=eta_weeks_energy,
         eta_date_from_weight=eta_date_from_weight,
@@ -1109,11 +1131,12 @@ def _effective_rate_toward_goal_kg_per_week(
     *,
     projected_weight_kg: Decimal | float,
     target_weight_kg: Decimal | float,
-    rate_kg_per_week: float,
-) -> float | None:
+    rate_kg_per_week: Decimal | float,
+) -> Decimal | None:
     """週變化率是否朝向目標；是則回傳正值（kg/週，取絕對量供 ETA 除法）。"""
     projected = to_decimal(projected_weight_kg)
     target = to_decimal(target_weight_kg)
+    rate = to_decimal(rate_kg_per_week)
 
     if goal_type == BodyGoalType.CUT:
         need_loss = True
@@ -1126,23 +1149,24 @@ def _effective_rate_toward_goal_kg_per_week(
     else:
         return None  # MAINTAIN 且已於目標體重
 
-    going_toward = rate_kg_per_week < 0 if need_loss else rate_kg_per_week > 0
-    return abs(rate_kg_per_week) if going_toward else None
+    going_toward = rate < 0 if need_loss else rate > 0
+    return abs(rate) if going_toward else None
 
 
 def _eta_duration_weeks(  # noqa: PLR0913
     goal_type: BodyGoalType,
     remaining_kg: Decimal | float,
-    rate_kg_per_week: float | None,
+    rate_kg_per_week: Decimal | float | None,
     goal_status: InsightsGoalStatus,
     projected_weight_kg: Decimal | float,
     target_weight_kg: Decimal | float,
 ) -> Decimal | None:
     """以未四捨五入週數表示達標所需duration；已達標或方向錯誤則None。"""
     remaining = to_decimal(remaining_kg)
+    rate = to_decimal(rate_kg_per_week) if rate_kg_per_week is not None else None
     if goal_status == InsightsGoalStatus.REACHED:
         return None
-    if rate_kg_per_week is None or rate_kg_per_week == 0:
+    if rate is None or rate == 0:
         return None
     if remaining <= 0:
         return None
@@ -1150,7 +1174,7 @@ def _eta_duration_weeks(  # noqa: PLR0913
         goal_type,
         projected_weight_kg=projected_weight_kg,
         target_weight_kg=target_weight_kg,
-        rate_kg_per_week=rate_kg_per_week,
+        rate_kg_per_week=rate,
     )
     if effective_rate is None:
         return None
@@ -1162,26 +1186,6 @@ def _display_eta_weeks(eta_duration_weeks: Decimal | None) -> float | None:
     if eta_duration_weeks is None:
         return None
     return float(decimal_round(eta_duration_weeks, 2))
-
-
-def _eta_weeks(  # noqa: PLR0913
-    goal_type: BodyGoalType,
-    remaining_kg: Decimal | float,
-    rate_kg_per_week: float | None,
-    goal_status: InsightsGoalStatus,
-    projected_weight_kg: Decimal | float,
-    target_weight_kg: Decimal | float,
-) -> float | None:
-    """預估還需幾週達標，供API顯示為兩位小數。"""
-    duration = _eta_duration_weeks(
-        goal_type,
-        remaining_kg,
-        rate_kg_per_week,
-        goal_status,
-        projected_weight_kg,
-        target_weight_kg,
-    )
-    return _display_eta_weeks(duration)
 
 
 def _eta_date(effective_end: date, eta_duration_weeks: Decimal | None) -> date | None:

@@ -30,6 +30,9 @@ from app.utils.date_utils import now_utc
 _LOGOUT_REVOKE_MAX_ATTEMPTS = 3
 _LOGOUT_REVOKE_RETRY_DELAY_SECONDS = 0.05
 
+# 帳號不存在時仍執行一次固定的 bcrypt 比對，避免「帳號不存在」與「密碼錯誤」的回應時間可被區分（timing side-channel）
+_DUMMY_PASSWORD_HASH = "$2b$12$BvQ3mEdgSpEIxWwpH6XSmeA6AtGM.QqjDg9SueBtvO1xdAqTg4f.6"  # noqa: S105 (固定 bcrypt hash 常數，非真實密碼)
+
 
 class AuthService:
     def __init__(
@@ -48,8 +51,10 @@ class AuthService:
 
     async def login(self, data: LoginRequest) -> AuthTokens:
         user = await self.user_repo.get_by_username(data.username)
+        stored_hash = user.password_hash if user and user.password_hash else _DUMMY_PASSWORD_HASH
+        password_valid = verify_password(data.password, stored_hash)
 
-        if not user or not user.password_hash or not verify_password(data.password, user.password_hash):
+        if not user or not user.password_hash or not password_valid:
             raise AuthenticationError(message="帳號或密碼錯誤")
 
         if not user.is_active:
@@ -105,6 +110,7 @@ class AuthService:
             (access_token, self.token_service.decode_access_token, settings.JWT.access_token_expire_minutes * 60),
             (refresh_token, self.token_service.decode_refresh_token, settings.JWT.refresh_token_expire_days * 86400),
         ]
+        revoke_error: LogoutRevocationError | None = None
         for raw_token, decode_fn, ttl in tasks:
             if not raw_token:
                 continue
@@ -113,8 +119,15 @@ class AuthService:
             except Exception as exc:
                 logger.debug(f"logout：token 解碼失敗，略過黑名單: {exc}")
                 continue
-            if jti:
+            if not jti:
+                continue
+            try:
                 await self._blacklist_jti_with_retry(jti, ttl)
+            except LogoutRevocationError as exc:
+                # 兩個 JTI 各自獨立嘗試撤銷，其一失敗不得阻擋另一個；彙總後統一拋出
+                revoke_error = exc
+        if revoke_error is not None:
+            raise revoke_error
 
     async def refresh_token(self, refresh_token: str) -> AuthTokens:
         """

@@ -84,9 +84,7 @@ class FinanceAccountService:
             if obj_in.credit_card_settings is not None and not is_credit_card:
                 raise BusinessError(message="僅信用卡帳戶可提供 credit_card_settings")
             if obj_in.credit_card_settings is None:
-                settings = await self.cc_settings_repo.get_by_account_id(account_id)
-                if settings:
-                    await self.session.delete(settings)
+                await self.cc_settings_repo.delete_by_account_id(account_id)
             else:
                 cc_data = obj_in.credit_card_settings.model_dump()
                 await self._validate_default_payment_account(
@@ -103,13 +101,6 @@ class FinanceAccountService:
         result = await self._to_read(user_id, updated)
         await self.session.commit()
         return result
-
-    async def delete_account(self, user_id: int, account_id: int) -> bool:
-        """封存帳戶（軟刪除；帳戶下有交易時仍可封存，交易保留供歷史查詢）。"""
-        account = await self._assert_account_closeable(user_id, account_id)
-        await self._soft_delete_account_uncommitted(account.id)
-        await self.session.commit()
-        return True
 
     async def reactivate_account(self, user_id: int, account_id: int) -> AccountRead:
         """明確重新啟用已封存Account；不自動恢復歷史Goal。"""

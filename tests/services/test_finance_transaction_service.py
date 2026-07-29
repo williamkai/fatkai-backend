@@ -35,6 +35,7 @@ def _raise_raw_category_fk_violation(*_args: object, **_kwargs: object) -> None:
 def _account(
     *,
     account_id: int = 1,
+    user_id: int = 1,
     nature: str = FinanceAccountNature.ASSET.value,
     balance: Decimal = Decimal("1000"),
     parent_id: int | None = None,
@@ -43,6 +44,7 @@ def _account(
         FinanceAccount,
         SimpleNamespace(
             id=account_id,
+            user_id=user_id,
             account_nature=nature,
             current_balance=balance,
             parent_id=parent_id,
@@ -305,9 +307,8 @@ async def test_get_authorized_tx_for_update_given_active_transaction_will_use_ro
 async def test_delete_transaction_given_active_transaction_will_lock_row_before_mutation() -> None:
     """DELETE必須從row lock取得回沖依據，不能使用一般read。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
-    account = _account()
+    account = _account(user_id=4)
     account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={1: account})
-    account_repo.get_by_user_and_id = AsyncMock(return_value=account)
     transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
     tx = cast(
         FinanceTransaction,
@@ -328,6 +329,7 @@ async def test_delete_transaction_given_active_transaction_will_lock_row_before_
     assert result is True
     transaction_repo.get_by_user_and_id_for_update.assert_awaited_once_with(user_id=4, tx_id=8)
     transaction_repo.get_by_user_and_id.assert_not_called()
+    account_repo.get_by_user_and_id.assert_not_called()
     transaction_repo.soft_delete.assert_awaited_once_with(8)
     service.goal_repo.list_active_or_completed_linked_to_account_for_update.assert_awaited_once_with(4, 1)
 

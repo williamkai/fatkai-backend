@@ -33,13 +33,12 @@ def _redirect_uri() -> str:
     return uri
 
 
-# ── 主要 Service ──────────────────────────────────────────────────────────────
 class GoogleOAuthService:
     def __init__(self, redis: Redis) -> None:
         self.redis = redis
 
     # ------------------------------------------------------------------
-    # 1. 產生授權 URL，並把 code_verifier 存進 Redis
+    # 產生授權 URL，並把 code_verifier 存進 Redis
     # ------------------------------------------------------------------
     async def get_authorization_url(self) -> tuple[str, str]:
         """
@@ -74,7 +73,7 @@ class GoogleOAuthService:
         return url, state
 
     # ------------------------------------------------------------------
-    # 3. 處理 callback
+    # 處理 callback
     # ------------------------------------------------------------------
     async def handle_callback(self, code: str, state: str) -> OAuthUserInfo:
         """
@@ -85,7 +84,30 @@ class GoogleOAuthService:
         """
         code_verifier = await self._pop_code_verifier(state)
 
-        # ── Step 1: 用 code + PKCE 換 access_token ────────────────────
+        access_token = await self._exchange_token(code, code_verifier)
+        raw_userinfo = await self._fetch_userinfo(access_token)
+        return self._build_oauth_user_info(raw_userinfo)
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+
+    async def _pop_code_verifier(self, state: str) -> str:
+        """
+        從 Redis 取出 code_verifier 並刪除（用過即廢，防重放）。
+        取不到代表 state 無效或已過期。
+        """
+        key = f"{_PKCE_PREFIX}{state}"
+        try:
+            code_verifier: str | None = await self.redis.getdel(key)
+        except RedisError as error:
+            self._raise_redis_unavailable("pkce_pop", error)
+
+        if not code_verifier:
+            raise AuthenticationError(message="OAuth state 無效或已過期，請重新登入")
+
+        return code_verifier
+
+    async def _exchange_token(self, code: str, code_verifier: str) -> str:
+        """[內部工具] 步驟一：用 code + PKCE 換取 access_token"""
         oauth_client = AsyncOAuth2Client(
             client_id=settings.OAUTH.google.client_id,
             client_secret=settings.OAUTH.google.client_secret,
@@ -105,12 +127,13 @@ class GoogleOAuthService:
             await oauth_client.aclose()  # type: ignore[attr-defined]
 
         try:
-            access_token: str = token_data["access_token"]
+            return token_data["access_token"]
         except KeyError as error:
             self._log_upstream_failure("token_exchange", error)
             raise GoogleOAuthUnavailableError() from error
 
-        # ── Step 2: 用 access_token 取 userinfo ───────────────────────
+    async def _fetch_userinfo(self, access_token: str) -> dict[str, Any]:
+        """[內部工具] 步驟二：使用 access_token 獲取 Google UserInfo"""
         try:
             async with httpx.AsyncClient() as http:
                 resp = await http.get(
@@ -129,10 +152,17 @@ class GoogleOAuthService:
             raise GoogleOAuthUnavailableError()
 
         try:
-            data = resp.json()
+            return resp.json()
+        except ValueError as error:
+            self._log_upstream_failure("userinfo", error)
+            raise GoogleOAuthUnavailableError() from error
+
+    def _build_oauth_user_info(self, data: dict[str, Any]) -> OAuthUserInfo:
+        """[內部工具] 步驟三：解析回應並組裝成系統內部的 OAuthUserInfo 模型"""
+        try:
             provider_id: str = data["sub"]
             email: str = data["email"]
-        except (ValueError, KeyError) as error:
+        except KeyError as error:
             self._log_upstream_failure("userinfo", error)
             raise GoogleOAuthUnavailableError() from error
 
@@ -148,7 +178,6 @@ class GoogleOAuthService:
             email_verified=True,
         )
 
-    # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod
     def _log_upstream_failure(operation: str, error: Exception) -> None:
         logger.bind(
@@ -156,22 +185,6 @@ class GoogleOAuthService:
             operation=operation,
             exception_type=type(error).__name__,
         ).warning("Google OAuth upstream request failed")
-
-    async def _pop_code_verifier(self, state: str) -> str:
-        """
-        從 Redis 取出 code_verifier 並刪除（用過即廢，防重放）。
-        取不到代表 state 無效或已過期。
-        """
-        key = f"{_PKCE_PREFIX}{state}"
-        try:
-            code_verifier: str | None = await self.redis.getdel(key)
-        except RedisError as error:
-            self._raise_redis_unavailable("pkce_pop", error)
-
-        if not code_verifier:
-            raise AuthenticationError(message="OAuth state 無效或已過期，請重新登入")
-
-        return code_verifier
 
     @staticmethod
     def _raise_redis_unavailable(operation: str, error: RedisError) -> NoReturn:

@@ -1,12 +1,15 @@
 # --- 第一階段：Builder ---
-FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim AS builder
+# digest 對應 python3.14-bookworm-slim；如需升級，重新 pull 該標籤後以
+# `docker buildx imagetools inspect <image>:<tag>` 取得新 digest 更新下行
+FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim@sha256:7cf77f594be8042dab6daa9fe326f90962252268b4f120a7f5dccce4d947e6c1 AS builder
 
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 # --- 第二階段：Runtime ---
-FROM python:3.14-slim-bookworm
+# digest 對應 python:3.14-slim-bookworm；升級方式同上
+FROM python:3.14-slim-bookworm@sha256:86f975aca15cf04a40b399eebede9aea7c82eae084d1f1a0a6ef6bcaae871a30
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends curl && \

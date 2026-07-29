@@ -57,11 +57,6 @@ class AdminService:
             [UserReadAdmin.model_validate(m) for m in page_data.items],
         )
 
-    async def update_user_status(self, user_id: int, obj_in: UserUpdateAdmin) -> tuple[UserReadAdmin, int | None]:
-        result, new_epoch = await self._update_user_status_uncommitted(user_id, obj_in)
-        await self.session.commit()
-        return result, new_epoch
-
     # =========================
     # System Module 管理
     # =========================
@@ -93,20 +88,6 @@ class AdminService:
             raise NotFoundError(message="使用者不存在")
         user_module_access = await self.user_module_access_repo.get_records_by_user_id(user_id)
         return [UserModuleAccessRead.model_validate(module) for module in user_module_access]
-
-    async def grant_module_access(
-        self, user_id: int, obj_in: ModuleAccessInput
-    ) -> tuple[UserModuleAccessRead, int | None]:
-        result, new_epoch = await self._grant_module_access_uncommitted(user_id, obj_in)
-        await self.session.commit()
-        return result, new_epoch
-
-    async def revoke_module_access(
-        self, user_id: int, obj_in: ModuleAccessInput
-    ) -> tuple[UserModuleAccessRead, int | None]:
-        result, new_epoch = await self._revoke_module_access_uncommitted(user_id, obj_in)
-        await self.session.commit()
-        return result, new_epoch
 
     async def search_access_records(self, params: ModuleAccessSearchParams) -> PageData[UserModuleAccessRead]:
         page_data_models = await self.user_module_access_repo.search_access_records(
@@ -181,7 +162,7 @@ class AdminService:
             raise ConflictError(message="此角色仍有使用者綁定，請先移轉使用者後再刪除") from db_err
         return True
 
-    async def _update_user_status_uncommitted(
+    async def update_user_status_uncommitted(
         self, user_id: int, obj_in: UserUpdateAdmin
     ) -> tuple[UserReadAdmin, int | None]:
         update_data = obj_in.model_dump(exclude_unset=True)
@@ -205,7 +186,7 @@ class AdminService:
             new_epoch = await self.user_repo.increment_permission_epoch(user_id)
         return UserReadAdmin.model_validate(user), new_epoch
 
-    async def _grant_module_access_uncommitted(
+    async def grant_module_access_uncommitted(
         self, user_id: int, obj_in: ModuleAccessInput
     ) -> tuple[UserModuleAccessRead, int]:
         module = await self.system_module_repo.get_by_code(obj_in.module_code)
@@ -232,17 +213,7 @@ class AdminService:
         final_record = await self.user_module_access_repo.get_record(user_id, module.id)
         return UserModuleAccessRead.model_validate(final_record), new_epoch
 
-    async def _resolve_grant_insert_conflict(self, user_id: int, module_id: int, cause: Exception) -> None:
-        """首次無 row 時的並行 INSERT 競態（User apply 或另一個 Admin grant 皆可能）：
-        rollback 後對 winner row 套用 Admin ACTIVE 優先語意，同操作維持冪等而非未翻譯 500。"""
-        await self.session.rollback()
-        winner = await self.user_module_access_repo.get_record(user_id, module_id)
-        if winner is None:
-            raise DatabaseError(message="模組授權寫入失敗") from cause
-        if winner.status != ModuleAccessStatus.ACTIVE:
-            await self.user_module_access_repo.update_instance(winner, {"status": ModuleAccessStatus.ACTIVE})
-
-    async def _revoke_module_access_uncommitted(
+    async def revoke_module_access_uncommitted(
         self, user_id: int, obj_in: ModuleAccessInput
     ) -> tuple[UserModuleAccessRead, int]:
         module = await self.system_module_repo.get_by_code(obj_in.module_code)
@@ -263,6 +234,16 @@ class AdminService:
         new_epoch = await self.user_repo.increment_permission_epoch(user_id)
         final_record = await self.user_module_access_repo.get_record(user_id, module.id)
         return UserModuleAccessRead.model_validate(final_record), new_epoch
+
+    async def _resolve_grant_insert_conflict(self, user_id: int, module_id: int, cause: Exception) -> None:
+        """首次無 row 時的並行 INSERT 競態（User apply 或另一個 Admin grant 皆可能）：
+        rollback 後對 winner row 套用 Admin ACTIVE 優先語意，同操作維持冪等而非未翻譯 500。"""
+        await self.session.rollback()
+        winner = await self.user_module_access_repo.get_record(user_id, module_id)
+        if winner is None:
+            raise DatabaseError(message="模組授權寫入失敗") from cause
+        if winner.status != ModuleAccessStatus.ACTIVE:
+            await self.user_module_access_repo.update_instance(winner, {"status": ModuleAccessStatus.ACTIVE})
 
     async def _get_valid_role(self, role_id: int | None) -> UserRole | None:
         if role_id is None:

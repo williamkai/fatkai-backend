@@ -13,7 +13,7 @@ from tests.utility.factory import ApiUserCredentials, ApiUserFactory, LegacyRole
 
 _ADMIN = f"{settings.API_V1_STR}/admin"
 _ROLES = f"{_ADMIN}/roles"
-_MODULES = f"{_ADMIN}/modules"
+_MODULES = f"{_ADMIN}/modules/"
 _USERS = f"{_ADMIN}/users"
 
 pytestmark = [
@@ -183,7 +183,7 @@ async def test_admin_module_catalog_given_bootstrap_module_will_reject_create_up
     assert create_response.json() == {"detail": "Method Not Allowed"}
 
     patch_response = await async_client.patch(
-        f"{_MODULES}/{module_id}",
+        f"{_MODULES}{module_id}",
         headers=headers,
         json={"name": "API 測試模組 v2", "is_active": False},
     )
@@ -193,7 +193,7 @@ async def test_admin_module_catalog_given_bootstrap_module_will_reject_create_up
 
     for null_field in ("name", "is_active"):
         null_response = await async_client.patch(
-            f"{_MODULES}/{module_id}",
+            f"{_MODULES}{module_id}",
             headers=headers,
             json={null_field: None},
         )
@@ -202,16 +202,16 @@ async def test_admin_module_catalog_given_bootstrap_module_will_reject_create_up
     _assert_module(unchanged_module, module_id, module_code, "API 測試模組 v2", False)
 
     missing_patch = await async_client.patch(
-        f"{_MODULES}/999999",
+        f"{_MODULES}999999",
         headers=headers,
         json={"name": "nope"},
     )
     _assert_app_error(missing_patch, 404, "RES_NOT_FOUND", "找不到該模組")
 
-    delete_response = await async_client.delete(f"{_MODULES}/{module_id}", headers=headers)
+    delete_response = await async_client.delete(f"{_MODULES}{module_id}", headers=headers)
     assert _success_data(delete_response) is True
     assert all(item["code"] != module_code.value for item in await _get_modules(async_client, headers))
-    missing_delete = await async_client.delete(f"{_MODULES}/{module_id}", headers=headers)
+    missing_delete = await async_client.delete(f"{_MODULES}{module_id}", headers=headers)
     _assert_app_error(missing_delete, 404, "RES_NOT_FOUND", "找不到該模組")
 
 
@@ -324,7 +324,7 @@ async def _get_user_accesses(
     headers: Mapping[str, str],
     user_id: int,
 ) -> list[dict[str, object]]:
-    response = await client.get(f"{_MODULES}/users/{user_id}/modules", headers=headers)
+    response = await client.get(f"{_MODULES}users/{user_id}/modules", headers=headers)
     return _object_list(_success_data(response))
 
 
@@ -335,7 +335,7 @@ async def _grant_access(
     module_code: ModuleCode,
 ) -> dict[str, object]:
     response = await client.post(
-        f"{_MODULES}/users/{credentials.user_id}/modules/grant",
+        f"{_MODULES}users/{credentials.user_id}/modules/grant",
         headers=headers,
         json={"module_code": module_code.value},
     )
@@ -351,7 +351,7 @@ async def _revoke_access(
     module_code: ModuleCode,
 ) -> dict[str, object]:
     response = await client.post(
-        f"{_MODULES}/users/{credentials.user_id}/modules/revoke",
+        f"{_MODULES}users/{credentials.user_id}/modules/revoke",
         headers=headers,
         json={"module_code": module_code.value},
     )
@@ -376,7 +376,7 @@ async def _get_access_logs(
         params["module_code"] = module_code.value
     if status is not None:
         params["status"] = status.value
-    response = await client.get(f"{_MODULES}/access-logs", headers=headers, params=params)
+    response = await client.get(f"{_MODULES}access-logs", headers=headers, params=params)
     return _page_items(response, expected_total=expected_total)
 
 

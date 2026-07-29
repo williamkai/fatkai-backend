@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AccessDeniedError, BusinessError, ConflictError, DatabaseError, NotFoundError
-from app.features.health.constants import METABOLIC_MAX, TARGET_CALORIES_MAX
+from app.features.health.constants import BODY_METRIC_PLACES, METABOLIC_MAX, TARGET_CALORIES_MAX
 from app.features.health.models import BodyMetricLog
 from app.features.health.repositories import BodyMetricLogRepository
 from app.features.health.schemas.body_metric_schema import (
@@ -177,6 +177,8 @@ class BodyMetricService:
         w = to_decimal(weight)
         h = to_decimal(height)
         age_d = Decimal(age)
+        # Mifflin-St Jeor 公式無官方非二元性別 (OTHER) 版本。
+        # 當 gender 非 "M" (例如 "F" 或 "OTHER") 時，預設 Fallback 套用女性公式 (-161)。
         bmr = (
             Decimal(10) * w + Decimal("6.25") * h - Decimal(5) * age_d + Decimal(5)
             if gender.upper() == "M"
@@ -188,8 +190,8 @@ class BodyMetricService:
         except ValueError:
             multiplier = ACTIVITY_MULTIPLIERS[ActivityLevel.SEDENTARY]
 
-        bmr_rounded = decimal_round(bmr, 2)
-        tdee_rounded = decimal_round(bmr_rounded * Decimal(str(multiplier)), 2)
+        bmr_rounded = decimal_round(bmr, BODY_METRIC_PLACES)
+        tdee_rounded = decimal_round(bmr_rounded * Decimal(str(multiplier)), BODY_METRIC_PLACES)
         self._validate_calculated_capacity(bmr_rounded, METABOLIC_MAX)
         self._validate_calculated_capacity(tdee_rounded, METABOLIC_MAX)
         return bmr_rounded, tdee_rounded
@@ -197,11 +199,11 @@ class BodyMetricService:
     def _normalize_metric_fields(self, data: dict[str, Any]) -> None:
         """寫入前正規化測量值小數位（對齊 body_metric_logs Numeric）。"""
         if data.get("weight") is not None:
-            data["weight"] = decimal_round(to_decimal(data["weight"]), 2)
+            data["weight"] = decimal_round(to_decimal(data["weight"]), BODY_METRIC_PLACES)
         if data.get("height") is not None:
-            data["height"] = decimal_round(to_decimal(data["height"]), 2)
+            data["height"] = decimal_round(to_decimal(data["height"]), BODY_METRIC_PLACES)
         if data.get("body_fat") is not None:
-            data["body_fat"] = decimal_round(to_decimal(data["body_fat"]), 2)
+            data["body_fat"] = decimal_round(to_decimal(data["body_fat"]), BODY_METRIC_PLACES)
 
     async def _process_metric_data(  # noqa:PLR0913
         self,
@@ -219,63 +221,56 @@ class BodyMetricService:
         if profile.birthday and target_date < profile.birthday:
             raise BusinessError(message="測量日期不可早於生日")
 
-        if data.get("height") is None or data.get("activity_level") is None:
-            latest_log = await self.body_metric_repo.get_latest_log(
-                user_id,
-                before_date=target_date,
-            )
-            if latest_log:
-                data["height"] = data.get("height") or latest_log.height
-                data["activity_level"] = data.get("activity_level") or latest_log.activity_level
+        await self._inherit_missing_fields(user_id, data, target_date)
 
         data["goal_type"] = profile.goal_type if plan_goal_type is None else plan_goal_type
         data["calorie_offset"] = profile.calorie_offset if plan_calorie_offset is None else plan_calorie_offset
 
-        if not profile.gender or not profile.birthday:
-            data["bmr"] = None
-            data["tdee"] = None
-            data["target_calories"] = None
-            return data
+        self._compute_metabolic_snapshot(profile, data, target_date)
+        return data
 
+    async def _inherit_missing_fields(self, user_id: int, data: dict[str, Any], target_date: date) -> None:
+        """[內部工具] 補全缺失的身高與活動量欄位（從最新歷史紀錄繼承）。"""
+        if data.get("height") is None or data.get("activity_level") is None:
+            latest_log = await self.body_metric_repo.get_latest_log(user_id, before_date=target_date)
+            if latest_log:
+                data["height"] = data.get("height") or latest_log.height
+                data["activity_level"] = data.get("activity_level") or latest_log.activity_level
+
+    def _compute_metabolic_snapshot(
+        self,
+        profile: BodyMetricProfileContext,
+        data: dict[str, Any],
+        target_date: date,
+    ) -> None:
+        """[內部工具] 根據個人檔與當前數據計算 BMR、TDEE 與目標熱量快照。"""
         height = data.get("height")
         activity_level = data.get("activity_level")
+        weight = data.get("weight")
 
-        if height and activity_level:
-            weight = data.get("weight")
-            if weight is None:
-                data["bmr"] = None
-                data["tdee"] = None
-                data["target_calories"] = None
-                return data
-
-            age = self._calculate_age(profile.birthday, target_date)
-            bmr, tdee = self._calculate_tdee(
-                weight=to_decimal(weight),
-                height=to_decimal(height),
-                age=age,
-                gender=profile.gender,
-                activity_level=activity_level,
-            )
-
-            data["bmr"] = bmr
-            data["tdee"] = tdee
-
-            offset = Decimal(data["calorie_offset"])
-            target_calories = decimal_round(
-                max(tdee + offset, bmr),
-                0,
-            )
-            self._validate_calculated_capacity(
-                target_calories,
-                TARGET_CALORIES_MAX,
-            )
-            data["target_calories"] = target_calories
-        else:
+        # 關鍵條件不齊全時，清空計算欄位並返回
+        if not (profile.gender and profile.birthday and height and activity_level and weight is not None):
             data["bmr"] = None
             data["tdee"] = None
             data["target_calories"] = None
+            return
 
-        return data
+        age = self._calculate_age(profile.birthday, target_date)
+        bmr, tdee = self._calculate_tdee(
+            weight=to_decimal(weight),
+            height=to_decimal(height),
+            age=age,
+            gender=profile.gender,
+            activity_level=activity_level,
+        )
+
+        data["bmr"] = bmr
+        data["tdee"] = tdee
+
+        offset = Decimal(data["calorie_offset"])
+        target_calories = decimal_round(max(tdee + offset, bmr), 0)
+        self._validate_calculated_capacity(target_calories, TARGET_CALORIES_MAX)
+        data["target_calories"] = target_calories
 
     @staticmethod
     def _validate_calculated_capacity(value: Decimal, maximum: Decimal) -> None:

@@ -5,6 +5,7 @@
 - Calendar（record_date、target_date、預設「今天」、算年齡）→ today_tpe()
 - 台北月份邊界（finance dashboard）→ now_tpe()
 - API 顯示字串 → to_tpe_str()（傳輸邊界，非業務計算）
+- SQL GROUP BY 用曆日 → sql_local_date.timestamptz_to_tpe_calendar_date()
 """
 
 from datetime import date, datetime

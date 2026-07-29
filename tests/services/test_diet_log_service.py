@@ -331,7 +331,7 @@ async def test_fork_food_given_existing_fork_will_return_fork(mock_db: AsyncMock
     forked = _food_item(id=20, parent_id=10, is_public=False, creator_id=1)
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id_for_update = AsyncMock(return_value=public_src)
-    food_repo.get_forked_item = AsyncMock(return_value=forked)
+    food_repo.get_forked_item_for_update = AsyncMock(return_value=forked)
     svc = _svc(mock_db, food_item_repo=food_repo)
 
     got = await svc._fork_food(food_id=10, user_id=1)
@@ -348,7 +348,7 @@ async def test_fork_food_given_public_no_fork_yet_will_clone_and_create(mock_db:
     new_fork = _food_item(id=30, parent_id=10, is_public=False, creator_id=1)
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id_for_update = AsyncMock(return_value=public_src)
-    food_repo.get_forked_item = AsyncMock(return_value=None)
+    food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=new_fork)
     svc = _svc(mock_db, food_item_repo=food_repo)
 
@@ -374,14 +374,14 @@ async def test_fork_food_given_integrity_error_will_return_existing_fork(mock_db
     forked = _food_item(id=20, parent_id=10, is_public=False, creator_id=1)
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id_for_update = AsyncMock(return_value=public_src)
-    food_repo.get_forked_item = AsyncMock(side_effect=[None, forked])
+    food_repo.get_forked_item_for_update = AsyncMock(side_effect=[None, forked])
     food_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
     svc = _svc(mock_db, food_item_repo=food_repo)
 
     got = await svc._fork_food(food_id=10, user_id=1)
 
     assert got.id == 20
-    assert food_repo.get_forked_item.await_count == 2
+    assert food_repo.get_forked_item_for_update.await_count == 2
 
 
 @pytest.mark.unit
@@ -404,7 +404,7 @@ async def test_prepare_log_data_uses_rounded_serving_count_for_nutrients(mock_db
 
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id_for_update = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
-    food_repo.get_forked_item = AsyncMock(return_value=None)
+    food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=forked)
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.create = AsyncMock(side_effect=_capture_create)
@@ -445,7 +445,7 @@ async def test_create_log_will_fork_prepare_commit_and_return_read(mock_db: Asyn
     created_log = _diet_log_row(id=1, food_item_id=20)
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id_for_update = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
-    food_repo.get_forked_item = AsyncMock(return_value=None)
+    food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=forked)
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.create = AsyncMock(return_value=created_log)
@@ -466,7 +466,7 @@ async def test_create_logs_batch_will_commit_once(mock_db: AsyncMock) -> None:
     forked = _food_item(id=20)
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id_for_update = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
-    food_repo.get_forked_item = AsyncMock(return_value=None)
+    food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=forked)
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.create = AsyncMock(side_effect=[_diet_log_row(id=1), _diet_log_row(id=2)])

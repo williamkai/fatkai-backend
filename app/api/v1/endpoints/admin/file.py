@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends
 from app.api.dependencies import (
     AdminFileUseCaseDep,
 )
-from app.api.v1.docs.admin import file_doc
+from app.api.v1.docs.admin import file as file_docs
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.use_cases.file.schemas import FileAdminSearchParams, FileResourceRead, PurgeOrphansResponse
 
@@ -13,9 +13,9 @@ router = APIRouter()
 @router.get(
     "/",
     response_model=PageResponseSchema[FileResourceRead],
-    summary=file_doc.LIST_SUMMARY,
-    description=file_doc.LIST_DESC,
-    responses=file_doc.LIST_RESPONSES,
+    summary=file_docs.LIST_SUMMARY,
+    description=file_docs.LIST_DESC,
+    responses=file_docs.LIST_RESPONSES,
 )
 async def list_files(
     use_case: AdminFileUseCaseDep,
@@ -28,9 +28,9 @@ async def list_files(
 @router.delete(
     "/purge-orphans",
     response_model=ResponseSchema[PurgeOrphansResponse],
-    summary=file_doc.PURGE_ORPHANS_SUMMARY,
-    description=file_doc.PURGE_ORPHANS_DESC,
-    responses=file_doc.PURGE_ORPHANS_RESPONSES,
+    summary=file_docs.PURGE_ORPHANS_SUMMARY,
+    description=file_docs.PURGE_ORPHANS_DESC,
+    responses=file_docs.PURGE_ORPHANS_RESPONSES,
 )
 async def purge_orphan_files(
     use_case: AdminFileUseCaseDep,
@@ -42,9 +42,9 @@ async def purge_orphan_files(
 @router.delete(
     "/{file_id}",
     response_model=ResponseSchema[bool],
-    summary=file_doc.DELETE_SUMMARY,
-    description=file_doc.DELETE_DESC,
-    responses=file_doc.DELETE_RESPONSES,
+    summary=file_docs.DELETE_SUMMARY,
+    description=file_docs.DELETE_DESC,
+    responses=file_docs.DELETE_RESPONSES,
 )
 async def delete_file(
     file_id: int,

@@ -249,7 +249,7 @@ Decision order:
 
 - Endpoints parse validated Pydantic input, apply dependencies, call one Service / Use Case, and wrap `ResponseSchema[T]`.
 - Every endpoint injects `CurrentUser` by default; public means it does not inject `CurrentUser`.
-- `/admin/` routes inject `CurrentSuperUser`.
+- /admin/ routes secure access via CurrentSuperUser (either via router-level dependencies or handler parameter injection).
 - OpenAPI summary, description, and response dictionaries live in `app/api/v1/docs/`, not inline.
 - The docs directory mirrors endpoint domains. Domain `__init__.py` marks purpose only and does not aggregate constants.
 - Import docs directly by matching module, for example `from app.api.v1.docs.finance import accounts as finance_doc`.

@@ -104,7 +104,9 @@ class FinanceGoalService:
 
     async def delete_goal(self, user_id: int, goal_id: int) -> bool:
         """刪除財務目標（軟刪除）。"""
-        goal = await self._get_authorized_goal(user_id, goal_id)
+        goal = await self.goal_repo.get_by_user_and_id_for_update(user_id=user_id, goal_id=goal_id)
+        if not goal:
+            raise NotFoundError(message="找不到該財務目標")
         await self.goal_repo.soft_delete(goal.id)
         await self.session.commit()
         return True

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal, Self
+from typing import Self
 
 from pydantic import Field, model_validator
 
@@ -97,17 +97,6 @@ class SystemModuleRead(AutoSchema):
     name: str = Field(..., description="模組顯示名稱")
     description: str | None = Field(default=None, description="功能說明")
     is_active: bool = Field(..., description="全域啟用狀態")
-
-
-class ModuleAccessReview(AutoSchema):
-    """[審核請求] 管理員批核使用者的模組申請"""
-
-    status: Literal[
-        ModuleAccessStatus.ACTIVE,
-        ModuleAccessStatus.REJECTED,
-        ModuleAccessStatus.PENDING,
-    ] = Field(..., description="審核結果")
-    admin_note: str | None = Field(default=None, description="管理員備註 (例如拒絕原因)")
 
 
 class ModuleAccessInput(AutoSchema):
