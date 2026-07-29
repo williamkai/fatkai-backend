@@ -15,7 +15,7 @@ router = APIRouter()
 
 
 @router.get(
-    "",
+    "/",
     response_model=ResponseSchema[list[SystemModuleRead]],
     summary=admin_doc.MODULES_SUMMARY,
     description=admin_doc.MODULES_DESC,

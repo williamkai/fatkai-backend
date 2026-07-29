@@ -38,7 +38,7 @@ class EmailVerificationService:
 
     async def register_user_with_email_verification(self, user_in: UserCreate) -> dict[str, str]:
         """
-        1. 檢查 email/username 是否已存在於 user 表sss
+        1. 檢查 email/username 是否已存在於 user 表
         2. 原子保留 Redis 中的待驗證 email/username
         3. 寄送驗證信
         """

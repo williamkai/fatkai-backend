@@ -49,7 +49,7 @@ class TokenType(StrEnum):
 #  Redis Key Prefix（跨 feature 共用）
 # ──────────────────────────────────────────────
 
-# 被 auth_service（讀/寫）和 admin_service（寫）共用，集中定義避免不一致
+# 被 auth_service（讀/寫）或 PermissionEpochService（讀/寫）使用，集中定義避免不一致
 TOKEN_BLACKLIST_PREFIX = "token_blacklist:"  # noqa: S105 (Redis key prefix，非密碼)
 PERMISSION_EPOCH_PREFIX = "permission_epoch:"
 # Cache-Aside 回填 TTL（寬鬆於 access token 60 分鐘，減少冷 miss 查 DB）
