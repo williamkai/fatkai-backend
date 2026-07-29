@@ -258,7 +258,7 @@ async def test_update_exercise_given_no_effective_change_will_skip_commit(mock_d
     mock_db.commit = AsyncMock()
     ex = _exercise_row(id=1, name="深蹲", part="腿")
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
+    exercise_repo.get_read_by_id_for_update = AsyncMock(return_value=ex)
     exercise_repo.update = AsyncMock()
     svc = _svc(mock_db, exercise_repo)
 
@@ -326,7 +326,7 @@ async def test_update_exercise_given_duplicate_root_key_will_raise_conflict(mock
     """Wiki編輯仍以原creator scope檢查root name／part衝突。"""
     ex = _exercise_row(id=2, name="舊名", part="胸", creator_id=3)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
+    exercise_repo.get_read_by_id_for_update = AsyncMock(return_value=ex)
     exercise_repo.is_exercise_exists = AsyncMock(return_value=True)
     svc = _svc(mock_db, exercise_repo)
 

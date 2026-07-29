@@ -127,18 +127,31 @@ class FoodItemService:
         return FoodRead.model_validate(updated_food)
 
     async def delete_food(self, food_id: int, current_user: TokenUser) -> bool:
-        food = await self.food_item_repo.get_by_id_for_update(food_id)
-        if not food:
+        if not (food := await self.food_item_repo.get_by_id_for_update(food_id)):
             raise NotFoundError(message="找不到該食物項目")
 
         if food.creator_id != current_user.user_id:
-            raise AccessDeniedError(message="您無權刪除此食物")
+            is_public_root = food.is_public and food.parent_id is None
+            if not (is_public_root and current_user.is_admin):
+                raise AccessDeniedError(message="您無權刪除此食物")
 
         if food.is_public and await self.food_item_repo.has_forks(food_id):
             food.soft_delete()
 
-        elif not await self.food_item_repo.delete(food_id):
-            raise NotFoundError(message="找不到該食物項目")
+        else:
+            try:
+                if not await self.food_item_repo.delete(food_id):
+                    raise NotFoundError(message="找不到該食物項目")
+            except DatabaseError as db_err:
+                if not isinstance(db_err.__cause__, IntegrityError):
+                    raise
+
+                # DELETE 已造成交易失敗，必須先 rollback 才能繼續使用 Session
+                await self.session.rollback()
+
+                # rollback 後，原本的 `food` 物件狀態已過期，必須透過 repo 執行軟刪除
+                if not await self.food_item_repo.soft_delete(food_id):
+                    raise NotFoundError(message="找不到該食物項目") from db_err
 
         await self.session.commit()
         return True
@@ -146,8 +159,7 @@ class FoodItemService:
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _get_authorized_food(self, food_id: int, current_user: TokenUser) -> FoodItem:
         """[內部共用] 取得食物 ORM 實例並驗證權限"""
-        food = await self.food_item_repo.get_read_by_id(record_id=food_id)
-        if not food:
+        if not (food := await self.food_item_repo.get_read_by_id(record_id=food_id)):
             raise NotFoundError(message="找不到該食物項目")
 
         if not food.is_public and food.creator_id != current_user.user_id:
@@ -157,8 +169,7 @@ class FoodItemService:
 
     async def _get_authorized_food_for_update(self, food_id: int, current_user: TokenUser) -> FoodItem:
         """PATCH 專用：鎖定 FoodItem row，避免並行 hard DELETE 造成 stale UPDATE。"""
-        food = await self.food_item_repo.get_read_by_id_for_update(record_id=food_id)
-        if not food:
+        if not (food := await self.food_item_repo.get_read_by_id_for_update(record_id=food_id)):
             raise NotFoundError(message="找不到該食物項目")
 
         if not food.is_public and food.creator_id != current_user.user_id:

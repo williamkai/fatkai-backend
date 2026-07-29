@@ -53,19 +53,6 @@ class NoteRepository(BaseRepository[Note]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    async def get_by_id_for_user(self, note_id: int, user_id: int) -> Note | None:
-        """取得使用者特定筆記（IDOR 防護）。"""
-        stmt = (
-            select(self.model)
-            .where(
-                self.model.id == note_id,
-                self.model.user_id == user_id,
-            )
-            .options(*self._private_read_opts())
-        )
-        result = await self.db.execute(stmt)
-        return result.scalars().first()
-
     async def search_notes(
         self,
         user_id: int,

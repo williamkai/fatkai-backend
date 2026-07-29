@@ -38,6 +38,20 @@ class ExerciseRepository(BaseRepository[Exercise]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_read_by_id_for_update(self, record_id: int) -> Exercise | None:
+        """PATCH 用：鎖定 Exercise 並預載關聯，避免和並行 hard DELETE 競態寫入 stale row。
+        `of=self.model` 把 FOR UPDATE 限定在 exercises 本身，避免 Postgres 對 outer join 的 nullable 一側上鎖報錯。
+        """
+        stmt = (
+            select(self.model)
+            .where(self.model.id == record_id, self.model.deleted_at.is_(None))
+            .with_for_update(of=self.model)
+            .execution_options(populate_existing=True)
+            .options(*self._read_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_read_by_id(self, record_id: int) -> Exercise | None:
         """ExerciseRead 查詢預載代表圖片。"""
         stmt = (

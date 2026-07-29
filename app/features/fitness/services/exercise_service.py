@@ -88,7 +88,7 @@ class ExerciseService:
         刪除權限仍僅限建立者／Admin，防止他人誤刪公共資源。
         ※ 此為刻意設計，非權限漏洞。
         """
-        exercise = await self._get_authorized_exercise(exercise_id, current_user)
+        exercise = await self._get_authorized_exercise_for_update(exercise_id, current_user)
 
         update_data = obj_in.model_dump(exclude_unset=True)
         actual_updates = {k: v for k, v in update_data.items() if getattr(exercise, k, None) != v}
@@ -158,11 +158,21 @@ class ExerciseService:
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _get_authorized_exercise(self, exercise_id: int, current_user: TokenUser) -> Exercise:
         """[內部共用] 取得動作 ORM 實例並驗證權限"""
-        exercise = await self.exercise_repo.get_read_by_id(record_id=exercise_id)
-        if not exercise:
+        if not (exercise := await self.exercise_repo.get_read_by_id(record_id=exercise_id)):
             raise NotFoundError(message="找不到該動作項目")
 
         if not exercise.is_public and exercise.creator_id != current_user.user_id and not current_user.is_admin:
+            raise AccessDeniedError(message="您無權查看或修改此私人動作")
+
+        return exercise
+
+    async def _get_authorized_exercise_for_update(self, exercise_id: int, current_user: TokenUser) -> Exercise:
+        """PATCH 專用：鎖定 Exercise row，避免並行 hard DELETE 造成 stale UPDATE。"""
+        if not (exercise := await self.exercise_repo.get_read_by_id_for_update(record_id=exercise_id)):
+            raise NotFoundError(message="找不到該動作項目")
+
+        # 修正：補上原本就有的 current_user.is_admin 判斷，並修正錯誤訊息
+        if not exercise.is_public and exercise.creator_id != current_user.user_id:
             raise AccessDeniedError(message="您無權查看或修改此私人動作")
 
         return exercise

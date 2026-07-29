@@ -119,9 +119,9 @@ class FinanceTransactionService:
 
         tx_after = await self._get_authorized_tx(user_id, tx_id)
         await self._apply_balance(tx_after, multiplier=1, locked_accounts=locked_accounts)
-        await self._sync_linked_goal_status(user_id, tx_after.account_id)
+        await self._sync_linked_goal_status(locked_accounts[tx_after.account_id])
         if tx_after.transfer_account_id is not None:
-            await self._sync_linked_goal_status(user_id, tx_after.transfer_account_id)
+            await self._sync_linked_goal_status(locked_accounts[tx_after.transfer_account_id])
 
         updated = await self._get_authorized_tx_fresh(user_id, tx_id)
         result = TransactionRead.model_validate(updated)
@@ -134,9 +134,9 @@ class FinanceTransactionService:
         locked_accounts = await self._lock_transaction_accounts(user_id, tx)
 
         await self._apply_balance(tx, multiplier=-1, locked_accounts=locked_accounts)
-        await self._sync_linked_goal_status(user_id, tx.account_id)
+        await self._sync_linked_goal_status(locked_accounts[tx.account_id])
         if tx.transfer_account_id is not None:
-            await self._sync_linked_goal_status(user_id, tx.transfer_account_id)
+            await self._sync_linked_goal_status(locked_accounts[tx.transfer_account_id])
 
         await self.transaction_repo.soft_delete(tx.id)
         await self.session.commit()
@@ -156,9 +156,9 @@ class FinanceTransactionService:
             raise
 
         await self._apply_balance(tx, multiplier=1, locked_accounts=locked_accounts)
-        await self._sync_linked_goal_status(user_id, tx.account_id)
+        await self._sync_linked_goal_status(locked_accounts[tx.account_id])
         if tx.transfer_account_id is not None:
-            await self._sync_linked_goal_status(user_id, tx.transfer_account_id)
+            await self._sync_linked_goal_status(locked_accounts[tx.transfer_account_id])
 
         return tx
 
@@ -279,12 +279,12 @@ class FinanceTransactionService:
             raise BusinessError(message="此操作會使負債帳戶欠款低於零，請調整金額")
         return new_balance
 
-    async def _sync_linked_goal_status(self, user_id: int, account_id: int) -> None:
-        """交易寫入後，雙向同步連結此帳戶的目標狀態（ACTIVE↔COMPLETED）。"""
-        account = await self.account_repo.get_by_user_and_id(user_id, account_id)
-        if not account:
-            return
-        goals = await self.goal_repo.list_active_or_completed_linked_to_account_for_update(user_id, account_id)
+    async def _sync_linked_goal_status(self, account: FinanceAccount) -> None:
+        """交易寫入後，雙向同步連結此帳戶的目標狀態（ACTIVE↔COMPLETED）。
+
+        account 須為呼叫端已鎖定並套用完餘額變動的同一 ORM 物件，避免重複查詢。
+        """
+        goals = await self.goal_repo.list_active_or_completed_linked_to_account_for_update(account.user_id, account.id)
         for goal in goals:
             sync_data = build_linked_goal_sync_update(
                 current_balance=account.current_balance,
@@ -295,8 +295,8 @@ class FinanceTransactionService:
                 sync_data.get("status") == FinanceGoalStatus.ACTIVE.value
                 and goal.status == FinanceGoalStatus.COMPLETED.value
                 and await self.goal_repo.exists_active_for_linked_account(
-                    user_id,
-                    account_id,
+                    account.user_id,
+                    account.id,
                     exclude_goal_id=goal.id,
                 )
             ):

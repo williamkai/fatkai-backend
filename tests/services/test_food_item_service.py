@@ -433,10 +433,33 @@ async def test_delete_food_given_creator_will_delete_and_commit(mock_db: AsyncMo
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_food_given_admin_and_other_users_food_will_raise_access_denied(
+async def test_delete_food_given_admin_and_other_users_private_food_will_raise_access_denied(
     mock_db: AsyncMock,
 ) -> None:
-    """普通 Food API 不允許 Admin 刪除其他使用者建立的 FoodItem。"""
+    """Admin 不允許刪除其他使用者建立的「私人」食物（非公開根食物）。"""
+    mock_db.commit = AsyncMock()
+
+    # 調整：明確設定為私人食物 (is_public=False)
+    food = _food_row(id=12, creator_id=2, is_public=False)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=food)
+    svc = _svc(mock_db, food_repo)
+
+    with pytest.raises(AccessDeniedError, match="您無權刪除此食物"):
+        await svc.delete_food(12, _token(99, admin=True))
+
+    food_repo.has_forks.assert_not_awaited()
+    food_repo.delete.assert_not_awaited()
+    food_repo.soft_delete.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_food_given_normal_user_and_other_users_food_will_raise_access_denied(
+    mock_db: AsyncMock,
+) -> None:
+    """一般使用者（非 Admin）絕對無權刪除其他人建立的食物。"""
     mock_db.commit = AsyncMock()
 
     food = _food_row(id=12, creator_id=2)
@@ -444,8 +467,9 @@ async def test_delete_food_given_admin_and_other_users_food_will_raise_access_de
     food_repo.get_by_id_for_update = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_repo)
 
-    with pytest.raises(AccessDeniedError, match="無權刪除此食物"):
-        await svc.delete_food(12, _token(99, admin=True))
+    # 調整：Token 改為一般使用者 (admin=False 或預設)
+    with pytest.raises(AccessDeniedError, match="您無權刪除此食物"):
+        await svc.delete_food(12, _token(99, admin=False))
 
     food_repo.has_forks.assert_not_awaited()
     food_repo.delete.assert_not_awaited()

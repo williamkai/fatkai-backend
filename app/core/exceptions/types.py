@@ -20,10 +20,6 @@ class AccessDeniedError(AppExceptionError):
     status_code, code, message = 403, "AUTH_ACCESS_DENIED", "權限不足"
 
 
-class AccountLockedError(AppExceptionError):
-    status_code, code, message = 403, "AUTH_LOCKED", "帳號被鎖定"
-
-
 # ==========================================
 # 2. 資源操作相關 (404, 409)
 # ==========================================

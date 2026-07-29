@@ -47,6 +47,23 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_forked_item_for_update(self, user_id: int, original_food_id: int) -> FoodItem | None:
+        """
+        建立 DietLog 專用：鎖定已 fork 的食物，避免 Snapshot 讀取到並行編輯中的不一致欄位。
+        """
+        stmt = (
+            select(self.model)
+            .where(
+                self.model.creator_id == user_id,
+                self.model.parent_id == original_food_id,
+                self.model.deleted_at.is_(None),
+            )
+            .with_for_update()  # 加上悲觀鎖
+            .options(*self._scalar_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_read_by_id_for_update(self, record_id: int) -> FoodItem | None:
         """PATCH 用：鎖定 FoodItem 並預載代表圖片，避免和並行 hard DELETE 競態寫入 stale row。
 

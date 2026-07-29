@@ -209,7 +209,7 @@ class DietLogService:
 
         # 3. 邏輯判斷：檢查是否已經 Fork 過這個原始食物
         # (避免每次加入飲食紀錄都產生一個新的 Snapshot)
-        existing_fork = await self.food_item_repo.get_forked_item(user_id, original_food.id)
+        existing_fork = await self.food_item_repo.get_forked_item_for_update(user_id, original_food.id)
         if existing_fork:
             return existing_fork
 
@@ -254,7 +254,7 @@ class DietLogService:
                 return await self.food_item_repo.create(food_data)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
-                existing_fork = await self.food_item_repo.get_forked_item(user_id, original_food.id)
+                existing_fork = await self.food_item_repo.get_forked_item_for_update(user_id, original_food.id)
                 if existing_fork:
                     return existing_fork
             raise
