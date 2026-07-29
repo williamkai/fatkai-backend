@@ -58,7 +58,6 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "S", "PL"]
 
 ignore = [
     "B008",    # ❌ 必須忽略！FastAPI 的 Depends() 需要這個寫法
-    "S101",    # ⚠️ 允許使用 assert (測試代碼常會用到，或者是讓 pytest 跑)
     "PLR2004", # ℹ️ 允許 "Magic Value" (例如 if x > 5 的 5)，不然太嚴格
 ]
 

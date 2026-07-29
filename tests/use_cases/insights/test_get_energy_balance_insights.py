@@ -23,10 +23,11 @@ from app.use_cases.insights.get_energy_balance_insights import (
     _build_tdee_calibration,
     _calibration_confidence,
     _ConsumedMaps,
+    _display_eta_weeks,
     _effective_rate_toward_goal_kg_per_week,
     _EffectiveWindow,
     _eta_date,
-    _eta_weeks,
+    _eta_duration_weeks,
     _iter_calendar_days,
     _resolve_effective_window,
     _sum_balance_after_last_body,
@@ -239,12 +240,12 @@ def test_goal_projection_extension_given_reached_will_return_empty() -> None:
 @pytest.mark.parametrize(
     ("goal_type", "projected", "target", "rate", "expected"),
     [
-        (BodyGoalType.CUT, 75.0, 70.0, -0.5, 0.5),
+        (BodyGoalType.CUT, 75.0, 70.0, -0.5, Decimal("0.5")),
         (BodyGoalType.CUT, 75.0, 70.0, 0.3, None),
-        (BodyGoalType.BULK, 65.0, 70.0, 0.4, 0.4),
+        (BodyGoalType.BULK, 65.0, 70.0, 0.4, Decimal("0.4")),
         (BodyGoalType.BULK, 65.0, 70.0, -0.2, None),
-        (BodyGoalType.MAINTAIN, 72.0, 70.0, -0.3, 0.3),
-        (BodyGoalType.MAINTAIN, 68.0, 70.0, 0.25, 0.25),
+        (BodyGoalType.MAINTAIN, 72.0, 70.0, -0.3, Decimal("0.3")),
+        (BodyGoalType.MAINTAIN, 68.0, 70.0, 0.25, Decimal("0.25")),
         (BodyGoalType.MAINTAIN, 70.0, 70.0, 0.25, None),
         (BodyGoalType.MAINTAIN, 70.0, 70.0, -0.25, None),
     ],
@@ -254,7 +255,7 @@ def test_effective_rate_toward_goal_given_direction_will_match_goal_type(
     projected: float,
     target: float,
     rate: float,
-    expected: float | None,
+    expected: Decimal | None,
 ) -> None:
     """週變化率朝向目標時回傳正值；方向錯誤或 MAINTAIN 已於目標則 None。"""
     result = _effective_rate_toward_goal_kg_per_week(
@@ -719,13 +720,15 @@ def test_eta_weeks_given_goal_and_rate_will_respect_direction(
     expected: float | None,
 ) -> None:
     """ETA：減脂負 rate、增肌正 rate 才有值；方向錯誤為 null。"""
-    result = _eta_weeks(
-        goal_type,
-        remaining,
-        rate,
-        InsightsGoalStatus.IN_PROGRESS,
-        projected,
-        target,
+    result = _display_eta_weeks(
+        _eta_duration_weeks(
+            goal_type,
+            remaining,
+            rate,
+            InsightsGoalStatus.IN_PROGRESS,
+            projected,
+            target,
+        )
     )
     if expected is None:
         assert result is None
@@ -737,7 +740,7 @@ def test_eta_weeks_given_goal_and_rate_will_respect_direction(
 def test_eta_weeks_given_reached_or_zero_rate_will_return_none() -> None:
     """已達標或速率為 0 時 ETA 為 null。"""
     assert (
-        _eta_weeks(
+        _eta_duration_weeks(
             BodyGoalType.CUT,
             0.5,
             -0.05,
@@ -748,7 +751,7 @@ def test_eta_weeks_given_reached_or_zero_rate_will_return_none() -> None:
         is None
     )
     assert (
-        _eta_weeks(
+        _eta_duration_weeks(
             BodyGoalType.CUT,
             0.5,
             0.0,
