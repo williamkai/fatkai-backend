@@ -148,8 +148,8 @@ async def test_get_users_given_repo_returns_page_will_map_to_user_read_admin(moc
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_given_existing_user_will_commit_and_return(mock_db: AsyncMock) -> None:
-    """update_user_status：更新成功時應 commit，並回傳驗證後的管理端使用者資料。"""
+async def test_update_user_status_uncommitted_given_existing_user_will_return(mock_db: AsyncMock) -> None:
+    """update_user_status_uncommitted：更新成功時應回傳驗證後的管理端使用者資料。"""
     target = SimpleNamespace(
         id=1,
         is_active=True,
@@ -165,29 +165,29 @@ async def test_update_user_status_given_existing_user_will_commit_and_return(moc
     role_repo.get_by_id = AsyncMock(return_value=SimpleNamespace(id=3, name=RoleName.USER))
 
     svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo)
-    out, new_epoch = await svc.update_user_status(1, UserUpdateAdmin(is_active=True, role_id=3))
+    out, new_epoch = await svc.update_user_status_uncommitted(1, UserUpdateAdmin(is_active=True, role_id=3))
 
-    mock_db.commit.assert_awaited_once()
+    mock_db.commit.assert_not_awaited()
     assert out.email == "new@example.com"
     assert new_epoch is not None
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_given_missing_user_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """update_user_status：目標不存在時應拋 NotFoundError。"""
+async def test_update_user_status_uncommitted_given_missing_user_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """update_user_status_uncommitted：目標不存在時應拋 NotFoundError。"""
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_full_by_id = AsyncMock(side_effect=NotFoundError(message="使用者不存在"))
 
     svc = _admin_service(mock_db, user_repo=user_repo)
 
     with pytest.raises(NotFoundError, match="使用者不存在"):
-        await svc.update_user_status(1, UserUpdateAdmin.model_validate({"is_active": False}))
+        await svc.update_user_status_uncommitted(1, UserUpdateAdmin.model_validate({"is_active": False}))
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_given_admin_deactivate_will_raise_business_error(
+async def test_update_user_status_uncommitted_given_admin_deactivate_will_raise_business_error(
     mock_db: AsyncMock,
 ) -> None:
     """唯一 admin 不可停權。"""
@@ -197,13 +197,13 @@ async def test_update_user_status_given_admin_deactivate_will_raise_business_err
 
     svc = _admin_service(mock_db, user_repo=user_repo)
     with pytest.raises(BusinessError, match="唯一的管理員"):
-        await svc.update_user_status(1, UserUpdateAdmin.model_validate({"is_active": False}))
+        await svc.update_user_status_uncommitted(1, UserUpdateAdmin.model_validate({"is_active": False}))
     user_repo.update.assert_not_awaited()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_given_admin_demote_will_raise_business_error(
+async def test_update_user_status_uncommitted_given_admin_demote_will_raise_business_error(
     mock_db: AsyncMock,
 ) -> None:
     """唯一 admin 不可降為 user。"""
@@ -215,13 +215,13 @@ async def test_update_user_status_given_admin_demote_will_raise_business_error(
 
     svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo)
     with pytest.raises(BusinessError, match="唯一的管理員"):
-        await svc.update_user_status(1, UserUpdateAdmin.model_validate({"role_id": 2}))
+        await svc.update_user_status_uncommitted(1, UserUpdateAdmin.model_validate({"role_id": 2}))
     user_repo.update.assert_not_awaited()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_given_regular_user_promote_to_admin_will_raise_business_error(
+async def test_update_user_status_uncommitted_given_regular_user_promote_to_admin_will_raise_business_error(
     mock_db: AsyncMock,
 ) -> None:
     """一般 User 不可被指派為唯一 admin。"""
@@ -233,7 +233,7 @@ async def test_update_user_status_given_regular_user_promote_to_admin_will_raise
 
     svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo)
     with pytest.raises(BusinessError, match="唯一最高權限者"):
-        await svc.update_user_status(
+        await svc.update_user_status_uncommitted(
             1,
             UserUpdateAdmin.model_validate({"role_id": 1}),
         )
@@ -361,20 +361,20 @@ async def test_get_user_access_records_given_user_will_return_validated_list(moc
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_grant_module_access_given_no_module_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """grant_module_access：系統模組代碼不存在時應拋 NotFoundError（模組不存在）。"""
+async def test_grant_module_access_uncommitted_given_no_module_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """grant_module_access_uncommitted：系統模組代碼不存在時應拋 NotFoundError（模組不存在）。"""
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
     system_module_repo.get_by_code = AsyncMock(return_value=None)
 
     svc = _admin_service(mock_db, system_module_repo=system_module_repo)
     with pytest.raises(NotFoundError, match="模組不存在"):
-        await svc.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+        await svc.grant_module_access_uncommitted(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_grant_module_access_given_no_user_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """grant_module_access：使用者不存在時應拋 NotFoundError。"""
+async def test_grant_module_access_uncommitted_given_no_user_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """grant_module_access_uncommitted：使用者不存在時應拋 NotFoundError。"""
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
     system_module_repo.get_by_code = AsyncMock(return_value=_fake_system_module())
     user_repo = AsyncMock(spec=UserRepository)
@@ -382,13 +382,15 @@ async def test_grant_module_access_given_no_user_will_raise_not_found(mock_db: A
 
     svc = _admin_service(mock_db, system_module_repo=system_module_repo, user_repo=user_repo)
     with pytest.raises(NotFoundError, match="使用者不存在"):
-        await svc.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+        await svc.grant_module_access_uncommitted(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_grant_module_access_given_existing_active_will_return_without_create(mock_db: AsyncMock) -> None:
-    """grant_module_access：授權已是 ACTIVE 時應回傳現有 epoch 並完成交易。"""
+async def test_grant_module_access_uncommitted_given_existing_active_will_return_without_create(
+    mock_db: AsyncMock,
+) -> None:
+    """grant_module_access_uncommitted：授權已是 ACTIVE 時應回傳現有狀態且不建立新紀錄。"""
     module = _fake_system_module()
     existing = _fake_module_access_row(status=ModuleAccessStatus.ACTIVE)
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
@@ -404,17 +406,17 @@ async def test_grant_module_access_given_existing_active_will_return_without_cre
         user_repo=user_repo,
         user_module_access_repo=umar,
     )
-    out, _new_epoch = await svc.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+    out, _new_epoch = await svc.grant_module_access_uncommitted(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
     umar.create.assert_not_awaited()
-    mock_db.commit.assert_awaited_once()
+    mock_db.commit.assert_not_awaited()
     assert out.status == ModuleAccessStatus.ACTIVE
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_grant_module_access_given_pending_will_activate_and_commit(mock_db: AsyncMock) -> None:
-    """grant_module_access：授權為 PENDING 時應 update_instance 為 ACTIVE、commit 並回傳最新紀錄。"""
+async def test_grant_module_access_uncommitted_given_pending_will_activate(mock_db: AsyncMock) -> None:
+    """grant_module_access_uncommitted：授權為 PENDING 時應 update_instance 為 ACTIVE 並回傳最新紀錄。"""
     module = _fake_system_module()
     pending = _fake_module_access_row(status=ModuleAccessStatus.PENDING)
     final_row = _fake_module_access_row(status=ModuleAccessStatus.ACTIVE)
@@ -433,17 +435,17 @@ async def test_grant_module_access_given_pending_will_activate_and_commit(mock_d
         user_repo=user_repo,
         user_module_access_repo=umar,
     )
-    out, _new_epoch = await svc.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+    out, _new_epoch = await svc.grant_module_access_uncommitted(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
     umar.update_instance.assert_awaited_once()
-    mock_db.commit.assert_awaited_once()
+    mock_db.commit.assert_not_awaited()
     assert out.status == ModuleAccessStatus.ACTIVE
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_grant_module_access_given_no_record_will_create_and_commit(mock_db: AsyncMock) -> None:
-    """grant_module_access：尚無授權紀錄時應 create ACTIVE、commit 並回傳 get_record 的最終結果。"""
+async def test_grant_module_access_uncommitted_given_no_record_will_create(mock_db: AsyncMock) -> None:
+    """grant_module_access_uncommitted：尚無授權紀錄時應 create ACTIVE 並回傳 get_record 的最終結果。"""
     module = _fake_system_module()
     final_row = _fake_module_access_row()
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
@@ -461,10 +463,10 @@ async def test_grant_module_access_given_no_record_will_create_and_commit(mock_d
         user_repo=user_repo,
         user_module_access_repo=umar,
     )
-    out, _new_epoch = await svc.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+    out, _new_epoch = await svc.grant_module_access_uncommitted(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
     umar.create.assert_awaited_once()
-    mock_db.commit.assert_awaited_once()
+    mock_db.commit.assert_not_awaited()
     assert out.module_id == 10
 
 
@@ -474,7 +476,7 @@ def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_grant_module_access_given_concurrent_first_insert_race_will_activate_winner(
+async def test_grant_module_access_uncommitted_given_concurrent_first_insert_race_will_activate_winner(
     mock_db: AsyncMock,
 ) -> None:
     """M-SP2-B02-01：首次無 row 時並行 INSERT（User apply 先勝出為 PENDING），
@@ -497,16 +499,17 @@ async def test_grant_module_access_given_concurrent_first_insert_race_will_activ
         user_repo=user_repo,
         user_module_access_repo=umar,
     )
-    out, _new_epoch = await svc.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+    out, _new_epoch = await svc.grant_module_access_uncommitted(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
     mock_db.rollback.assert_awaited_once()
+    mock_db.commit.assert_not_awaited()
     umar.update_instance.assert_awaited_once_with(pending_winner, {"status": ModuleAccessStatus.ACTIVE})
     assert out.module_id == 10
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_grant_module_access_given_concurrent_admin_winner_will_skip_redundant_update(
+async def test_grant_module_access_uncommitted_given_concurrent_admin_winner_will_skip_redundant_update(
     mock_db: AsyncMock,
 ) -> None:
     """另一個 Admin grant 先勝出且已是 ACTIVE 時，loser 只需維持冪等，不應再次 update_instance。"""
@@ -527,9 +530,10 @@ async def test_grant_module_access_given_concurrent_admin_winner_will_skip_redun
         user_repo=user_repo,
         user_module_access_repo=umar,
     )
-    out, _new_epoch = await svc.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+    out, _new_epoch = await svc.grant_module_access_uncommitted(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
     mock_db.rollback.assert_awaited_once()
+    mock_db.commit.assert_not_awaited()
     umar.update_instance.assert_not_awaited()
     assert out.module_id == 10
 
@@ -537,19 +541,21 @@ async def test_grant_module_access_given_concurrent_admin_winner_will_skip_redun
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_revoke_module_access_given_no_module_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """revoke_module_access：模組不存在時應拋 NotFoundError。"""
+    """revoke_module_access_uncommitted：模組不存在時應拋 NotFoundError。"""
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
     system_module_repo.get_by_code = AsyncMock(return_value=None)
 
     svc = _admin_service(mock_db, system_module_repo=system_module_repo)
     with pytest.raises(NotFoundError, match="模組不存在"):
-        await svc.revoke_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+        await svc.revoke_module_access_uncommitted(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_revoke_module_access_given_no_existing_or_revoked_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """revoke_module_access：無授權紀錄時應拋 NotFoundError（原本就沒有此模組權限）。"""
+async def test_revoke_module_access_uncommitted_given_no_existing_or_revoked_will_raise_not_found(
+    mock_db: AsyncMock,
+) -> None:
+    """revoke_module_access_uncommitted：無授權紀錄時應拋 NotFoundError（原本就沒有此模組權限）。"""
     module = _fake_system_module()
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
     system_module_repo.get_by_code = AsyncMock(return_value=module)
@@ -562,17 +568,22 @@ async def test_revoke_module_access_given_no_existing_or_revoked_will_raise_not_
         mock_db, system_module_repo=system_module_repo, user_repo=user_repo, user_module_access_repo=umar
     )
     with pytest.raises(NotFoundError, match="原本就沒有此模組權限"):
-        await svc.revoke_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+        await svc.revoke_module_access_uncommitted(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_revoke_module_access_given_active_will_revoke_and_commit(mock_db: AsyncMock) -> None:
-    """revoke_module_access：授權為 ACTIVE 時應更新為 REVOKED、commit 並回傳最終紀錄。"""
+async def test_revoke_module_access_uncommitted_given_active_will_revoke(
+    mock_db: AsyncMock,
+) -> None:
+    """revoke_module_access_uncommitted：授權為 ACTIVE 時應更新為 REVOKED 並回傳最終紀錄。"""
     module = _fake_system_module()
     user = _fake_user_read_admin()
     existing = _fake_module_access_row(status=ModuleAccessStatus.ACTIVE)
-    final_row = _fake_module_access_row(status=ModuleAccessStatus.REVOKED, admin_note="管理員手動撤銷")
+    final_row = _fake_module_access_row(
+        status=ModuleAccessStatus.REVOKED,
+        admin_note="管理員手動撤銷",
+    )
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
     system_module_repo.get_by_code = AsyncMock(return_value=module)
     user_repo = AsyncMock(spec=UserRepository)
@@ -583,11 +594,16 @@ async def test_revoke_module_access_given_active_will_revoke_and_commit(mock_db:
     umar.get_record = AsyncMock(side_effect=[existing, final_row])
 
     svc = _admin_service(
-        mock_db, system_module_repo=system_module_repo, user_repo=user_repo, user_module_access_repo=umar
+        mock_db,
+        system_module_repo=system_module_repo,
+        user_repo=user_repo,
+        user_module_access_repo=umar,
     )
-    out, _new_epoch = await svc.revoke_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
-
-    mock_db.commit.assert_awaited_once()
+    out, _new_epoch = await svc.revoke_module_access_uncommitted(
+        1,
+        ModuleAccessInput(module_code=ModuleCode.DIET_LOG),
+    )
+    mock_db.commit.assert_not_awaited()
     assert out.status == ModuleAccessStatus.REVOKED
 
 
@@ -792,8 +808,10 @@ async def test_delete_role_given_bound_users_will_raise_conflict_error(mock_db: 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_given_custom_role_id_will_raise_business_error(mock_db: AsyncMock) -> None:
-    """update_user_status：指派非 admin/user 角色時應拋 BusinessError。"""
+async def test_update_user_status_uncommitted_given_custom_role_id_will_raise_business_error(
+    mock_db: AsyncMock,
+) -> None:
+    """update_user_status_uncommitted：指派非 admin/user 角色時應拋 BusinessError。"""
     editor_role = SimpleNamespace(id=9, name="editor")
     role_repo = AsyncMock(spec=UserRoleRepository)
     role_repo.get_by_id = AsyncMock(return_value=editor_role)
@@ -801,13 +819,13 @@ async def test_update_user_status_given_custom_role_id_will_raise_business_error
 
     svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo)
     with pytest.raises(BusinessError, match="v1 僅支援 admin／user 角色"):
-        await svc.update_user_status(1, UserUpdateAdmin.model_validate({"role_id": 9}))
+        await svc.update_user_status_uncommitted(1, UserUpdateAdmin.model_validate({"role_id": 9}))
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_given_user_role_id_will_succeed(mock_db: AsyncMock) -> None:
-    """update_user_status：指派 user 角色時應成功。"""
+async def test_update_user_status_uncommitted_given_user_role_id_will_succeed(mock_db: AsyncMock) -> None:
+    """update_user_status_uncommitted：指派 user 角色時應成功。"""
     user_role = SimpleNamespace(id=2, name=RoleName.USER)
     target = SimpleNamespace(id=1, is_active=True, is_admin=False, role_name=RoleName.USER)
     user = _fake_user_read_admin(role_id=2)
@@ -818,11 +836,12 @@ async def test_update_user_status_given_user_role_id_will_succeed(mock_db: Async
     user_repo.update = AsyncMock(return_value=user)
     user_repo.increment_permission_epoch = AsyncMock(return_value=1)
     svc = _admin_service(mock_db, user_repo=user_repo, role_repo=role_repo)
-    out, new_epoch = await svc.update_user_status(1, UserUpdateAdmin.model_validate({"role_id": 2}))
+    out, new_epoch = await svc.update_user_status_uncommitted(1, UserUpdateAdmin.model_validate({"role_id": 2}))
 
     assert out.role_id == 2
     assert new_epoch == 1
     user_repo.update.assert_awaited_once()
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.unit
@@ -948,10 +967,10 @@ async def test_create_role_given_is_default_true_will_clear_flags_before_create(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_with_is_active_change_will_bump_permission_epoch(
+async def test_update_user_status_uncommitted_with_is_active_change_will_bump_permission_epoch(
     mock_db: AsyncMock,
 ) -> None:
-    """update_user_status：is_active 變更時應遞增 permission_epoch 並回傳 new_epoch。"""
+    """update_user_status_uncommitted：is_active 變更時應遞增 permission_epoch 並回傳 new_epoch。"""
     target = SimpleNamespace(id=1, is_active=True, is_admin=False, role_name=RoleName.USER)
     user = _fake_user_read_admin()
     user_repo = AsyncMock(spec=UserRepository)
@@ -960,21 +979,22 @@ async def test_update_user_status_with_is_active_change_will_bump_permission_epo
     user_repo.increment_permission_epoch = AsyncMock(return_value=1)
 
     svc = _admin_service(mock_db, user_repo=user_repo)
-    _out, new_epoch = await svc.update_user_status(
+    _out, new_epoch = await svc.update_user_status_uncommitted(
         1,
         UserUpdateAdmin.model_validate({"is_active": False}),
     )
 
     user_repo.increment_permission_epoch.assert_awaited_once_with(1)
+    mock_db.commit.assert_not_awaited()
     assert new_epoch == 1
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_without_sensitive_fields_will_not_bump_epoch(
+async def test_update_user_status_uncommitted_without_sensitive_fields_will_not_bump_epoch(
     mock_db: AsyncMock,
 ) -> None:
-    """update_user_status：僅更新非敏感欄位時不應觸發 permission epoch bump。"""
+    """update_user_status_uncommitted：僅更新非敏感欄位時不應觸發 permission epoch bump。"""
     target = SimpleNamespace(id=1, is_active=True, is_admin=False, role_name=RoleName.USER)
     user = _fake_user_read_admin()
     user_repo = AsyncMock(spec=UserRepository)
@@ -983,18 +1003,22 @@ async def test_update_user_status_without_sensitive_fields_will_not_bump_epoch(
     user_repo.increment_permission_epoch = AsyncMock(return_value=1)
 
     svc = _admin_service(mock_db, user_repo=user_repo)
-    _out, new_epoch = await svc.update_user_status(1, UserUpdateAdmin.model_validate({}))
+    _out, new_epoch = await svc.update_user_status_uncommitted(
+        1,
+        UserUpdateAdmin.model_validate({}),
+    )
 
     user_repo.increment_permission_epoch.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
     assert new_epoch is None
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_grant_module_access_given_new_record_will_bump_permission_epoch(
+async def test_grant_module_access_uncommitted_given_new_record_will_bump_permission_epoch(
     mock_db: AsyncMock,
 ) -> None:
-    """grant_module_access：成功授權新模組時應遞增 permission_epoch 並回傳 new_epoch。"""
+    """grant_module_access_uncommitted：成功授權新模組時應遞增 permission_epoch 並回傳 new_epoch。"""
     user = _fake_user_read_admin()
     final_row = _fake_module_access_row()
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
@@ -1012,18 +1036,19 @@ async def test_grant_module_access_given_new_record_will_bump_permission_epoch(
         user_repo=user_repo,
         user_module_access_repo=umar,
     )
-    _out, new_epoch = await svc.grant_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+    _out, new_epoch = await svc.grant_module_access_uncommitted(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
     user_repo.increment_permission_epoch.assert_awaited_once_with(1)
+    mock_db.commit.assert_not_awaited()
     assert new_epoch == 2
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_revoke_module_access_given_active_will_bump_permission_epoch(
+async def test_revoke_module_access_uncommitted_given_active_will_bump_permission_epoch(
     mock_db: AsyncMock,
 ) -> None:
-    """revoke_module_access：成功撤銷模組時應遞增 permission_epoch 並回傳 new_epoch。"""
+    """revoke_module_access_uncommitted：成功撤銷模組時應遞增 permission_epoch 並回傳 new_epoch。"""
     user = _fake_user_read_admin()
     module = _fake_system_module()
     existing = _fake_module_access_row(status=ModuleAccessStatus.ACTIVE)
@@ -1043,7 +1068,8 @@ async def test_revoke_module_access_given_active_will_bump_permission_epoch(
         user_repo=user_repo,
         user_module_access_repo=umar,
     )
-    _out, new_epoch = await svc.revoke_module_access(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
+    _out, new_epoch = await svc.revoke_module_access_uncommitted(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
     user_repo.increment_permission_epoch.assert_awaited_once_with(1)
+    mock_db.commit.assert_not_awaited()
     assert new_epoch == 3

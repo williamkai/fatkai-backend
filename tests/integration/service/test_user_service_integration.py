@@ -111,10 +111,11 @@ async def test_reapply_module_given_admin_grant_after_stale_read_will_keep_activ
         stale_status = ModuleAccessStatus(stale_record.status)
 
     async with transactional_session_factory() as session:
-        granted, _ = await _admin_service(session).grant_module_access(
+        granted, _ = await _admin_service(session).grant_module_access_uncommitted(
             credentials.user_id,
             ModuleAccessInput(module_code=ModuleCode.DIET_LOG),
         )
+        await session.commit()
         assert granted.status == ModuleAccessStatus.ACTIVE
 
     async with transactional_session_factory() as session:

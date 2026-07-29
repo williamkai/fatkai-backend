@@ -86,7 +86,7 @@ class FinanceAccountService:
             if obj_in.credit_card_settings is None:
                 settings = await self.cc_settings_repo.get_by_account_id(account_id)
                 if settings:
-                    await self.session.delete(settings)
+                    await self.session.delete(settings)  # 要寫repo刪除這邊呼叫他
             else:
                 cc_data = obj_in.credit_card_settings.model_dump()
                 await self._validate_default_payment_account(
