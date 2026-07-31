@@ -461,7 +461,8 @@ async def _assert_deleted_log_and_retained_fork(
         deleted_log = await session.get(DietLog, log_id)
         retained_fork = await session.get(FoodItem, fork_id)
 
-    assert deleted_log is None
+    assert deleted_log is not None
+    assert deleted_log.deleted_at is not None
     assert retained_fork is not None
     assert (retained_fork.parent_id, retained_fork.is_public, retained_fork.name) == (
         public_food_id,

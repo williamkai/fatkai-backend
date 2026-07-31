@@ -50,6 +50,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
             .options(*self._session_detail_opts())
             .execution_options(populate_existing=True)
         )
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -62,6 +63,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
             .options(*self._session_detail_opts())
             .execution_options(populate_existing=True)
         )
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -88,6 +90,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
             )
             .distinct()
         )
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return [
             WorkoutFilterMetadataRow(
@@ -122,6 +125,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
             stmt = stmt.where(or_(self.model.title.ilike(pattern), self.model.note.ilike(pattern)))
 
         stmt = stmt.order_by(desc(self.model.start_time), desc(self.model.id))
+        stmt = self._filter_not_deleted(stmt)
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def get_dashboard_flat_data(  # noqa: PLR0913
@@ -160,6 +164,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
                 start_day <= end_date,
             )
         )
+        stmt = self._filter_not_deleted(stmt)
 
         # 1. 巨觀過濾條件
         if session_titles:

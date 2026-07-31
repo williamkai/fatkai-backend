@@ -50,6 +50,7 @@ class NoteRepository(BaseRepository[Note]):
     async def get_by_id(self, record_id: int) -> Note | None:
         """覆寫：私人筆記讀取僅預載 images，不 JOIN user。"""
         stmt = select(self.model).where(self.model.id == record_id).options(*self._private_read_opts())
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -91,6 +92,7 @@ class NoteRepository(BaseRepository[Note]):
             desc(Note.updated_at),
             desc(Note.id),
         )
+        stmt = self._filter_not_deleted(stmt)
 
         return await self._paginate_projection(
             stmt,
@@ -133,6 +135,7 @@ class NoteRepository(BaseRepository[Note]):
             desc(Note.updated_at),
             desc(Note.id),
         )
+        stmt = self._filter_not_deleted(stmt)
 
         return await self._paginate_projection(
             stmt,
@@ -151,6 +154,7 @@ class NoteRepository(BaseRepository[Note]):
                 self.model.visibility == NoteVisibility.PUBLIC.value,
             )
         )
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
 

@@ -1,5 +1,6 @@
 from decimal import Decimal
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import Field, computed_field, model_validator
 
@@ -16,6 +17,7 @@ from app.features.nutrition.schemas._validators import reject_explicit_null_fiel
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import SearchScope
 from app.shared.numeric import ApiDecimal
+from app.shared.types import ClientUuid
 
 
 class FoodSearchParams(AutoSchema):
@@ -78,6 +80,7 @@ class FoodCreate(AutoSchema):
     fiber: MacroApiDecimal | None = Field(None, ge=0, description="膳食纖維 (g)")
     saturated_fat: MacroApiDecimal | None = Field(None, ge=0, description="飽和脂肪 (g)")
     trans_fat: MacroApiDecimal | None = Field(None, ge=0, description="反式脂肪 (g)")
+    client_uuid: ClientUuid = Field(default_factory=uuid4)
 
 
 class FoodUpdate(AutoSchema):

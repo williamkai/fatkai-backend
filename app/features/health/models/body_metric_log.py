@@ -7,14 +7,14 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Date, ForeignKey, Index, Integer, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database.base import Base, SyncUUIDMixin, TimestampMixin
+from app.database.base import Base, SoftDeleteMixin, SyncUUIDMixin, TimestampMixin
 from app.shared.constants import ActivityLevel, BodyGoalType
 
 if TYPE_CHECKING:
     from app.features.user.models import User
 
 
-class BodyMetricLog(Base, TimestampMixin, SyncUUIDMixin):
+class BodyMetricLog(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "body_metric_logs"
     __table_args__ = (
         UniqueConstraint("user_id", "record_date", name="uq_body_metric_user_date"),

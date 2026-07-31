@@ -36,6 +36,7 @@ class DietLogRepository(BaseRepository[DietLog]):
     async def get_by_id(self, record_id: int) -> DietLog | None:
         """覆寫：DietLogRead 僅用 snapshot 欄位，不預載 user / food_item。"""
         stmt = select(self.model).where(self.model.id == record_id).options(*self._read_opts())
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -44,6 +45,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         stmt = (
             select(self.model).where(self.model.id == log_id, self.model.user_id == user_id).options(*self._read_opts())
         )
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -71,6 +73,7 @@ class DietLogRepository(BaseRepository[DietLog]):
             stmt = stmt.where(self.model.meal_type == meal_type)
 
         stmt = stmt.order_by(desc(self.model.record_at), desc(self.model.id))
+        stmt = self._filter_not_deleted(stmt)
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def get_daily_summaries_paginated(
@@ -103,6 +106,7 @@ class DietLogRepository(BaseRepository[DietLog]):
             .options(*self._read_opts())
             .order_by(self.model.record_at)
         )
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 
@@ -148,7 +152,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         分頁版與全取版共用此 Select，避免兩份 SQL 日後不同步。
         """
         record_date_col = self._record_tpe_calendar_date()
-        return (
+        stmt = (
             select(
                 record_date_col.label("target_date"),
                 self._sum_rounded(self.model.logged_calories, 1).label("total_calories"),
@@ -166,6 +170,7 @@ class DietLogRepository(BaseRepository[DietLog]):
             .group_by(record_date_col)
             .order_by(desc(record_date_col))
         )
+        return self._filter_not_deleted(stmt)
 
     @staticmethod
     def _read_opts() -> tuple:

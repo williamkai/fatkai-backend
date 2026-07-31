@@ -497,14 +497,17 @@ async def test_delete_session_given_ok_will_delete_and_commit(mock_db: AsyncMock
     session_obj = _session_read_ns(session_id=12)
     workout_session_repo = AsyncMock(spec=WorkoutSessionRepository)
     workout_session_repo.get_session_with_details = AsyncMock(return_value=session_obj)
-    workout_session_repo.delete = AsyncMock(return_value=True)
+    workout_session_repo.soft_delete = AsyncMock(return_value=True)
+    workout_set_repo = AsyncMock(spec=WorkoutSetRepository)
+    workout_set_repo.soft_delete_by_session_id = AsyncMock()
 
-    svc = _svc(mock_db, workout_session_repo=workout_session_repo)
+    svc = _svc(mock_db, workout_session_repo=workout_session_repo, workout_set_repo=workout_set_repo)
 
     ok = await svc.delete_session(12, 1)
 
     assert ok is True
-    workout_session_repo.delete.assert_awaited_once_with(12)
+    workout_session_repo.soft_delete.assert_awaited_once_with(12)
+    workout_set_repo.soft_delete_by_session_id.assert_awaited_once_with(12)
     mock_db.commit.assert_awaited_once()
 
 
@@ -515,7 +518,7 @@ async def test_delete_session_given_repo_returns_false_will_raise_not_found(mock
     session_obj = _session_read_ns(session_id=13)
     workout_session_repo = AsyncMock(spec=WorkoutSessionRepository)
     workout_session_repo.get_session_with_details = AsyncMock(return_value=session_obj)
-    workout_session_repo.delete = AsyncMock(return_value=False)
+    workout_session_repo.soft_delete = AsyncMock(return_value=False)
     svc = _svc(mock_db, workout_session_repo=workout_session_repo)
 
     with pytest.raises(NotFoundError, match="找不到該訓練紀錄"):

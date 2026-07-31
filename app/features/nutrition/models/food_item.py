@@ -6,14 +6,14 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Boolean, ForeignKey, Index, Integer, Numeric, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database.base import Base, SoftDeleteMixin, TimestampMixin
+from app.database.base import Base, SoftDeleteMixin, SyncUUIDMixin, TimestampMixin
 
 if TYPE_CHECKING:
     from app.features.file.models import FileResource
     from app.features.user.models import User
 
 
-class FoodItem(Base, TimestampMixin, SoftDeleteMixin):
+class FoodItem(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "food_items"
     __table_args__ = (
         Index(

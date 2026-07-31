@@ -5,14 +5,14 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database.base import Base, SoftDeleteMixin, TimestampMixin
+from app.database.base import Base, SoftDeleteMixin, SyncUUIDMixin, TimestampMixin
 
 if TYPE_CHECKING:
     from app.features.file.models import FileResource
     from app.features.user.models import User
 
 
-class Exercise(Base, TimestampMixin, SoftDeleteMixin):
+class Exercise(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "exercises"
     __table_args__ = (
         Index(

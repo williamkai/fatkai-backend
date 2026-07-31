@@ -1,10 +1,12 @@
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import Field, model_validator
 
 from app.features.fitness.constants import EXERCISE_DESCRIPTION_MAX_LENGTH
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import SearchScope
+from app.shared.types import ClientUuid
 
 
 class ExerciseSearchParams(AutoSchema):
@@ -58,6 +60,7 @@ class ExerciseCreate(AutoSchema):
         max_length=EXERCISE_DESCRIPTION_MAX_LENGTH,
         description=f"動作說明，最多 {EXERCISE_DESCRIPTION_MAX_LENGTH} 字元",
     )
+    client_uuid: ClientUuid = Field(default_factory=uuid4)
 
 
 class ExerciseUpdate(AutoSchema):

@@ -80,7 +80,7 @@ class BodyMetricService:
             raise NotFoundError(message="找不到該紀錄")
         if log.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權刪除此紀錄")
-        deleted = await self.body_metric_repo.delete(log_id)
+        deleted = await self.body_metric_repo.soft_delete(log_id)
         if not deleted:
             raise NotFoundError(message="找不到該紀錄")
         await self.session.commit()
@@ -92,6 +92,11 @@ class BodyMetricService:
         profile: BodyMetricProfileContext,
         obj_in: BodyMetricCreate,
     ) -> BodyMetricLog:
+        # 離線同步冪等鍵：重送同一個 client_uuid（例如網路不確定是否已送達）直接回傳既有資源。
+        existing = await self.body_metric_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+        if existing:
+            return existing
+
         target_date = obj_in.record_date or today_tpe()
         if await self.body_metric_repo.get_by_date(user_id, target_date):
             raise ConflictError(message="該日期已存在身體數據紀錄，請使用更新功能。")
@@ -104,6 +109,11 @@ class BodyMetricService:
             return await self.body_metric_repo.create(data)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
+                # race：可能是 client_uuid 被併發請求搶先建立，也可能是日期唯一約束。
+                # 先以 client_uuid 回查，能找到就代表是前者，冪等回傳既有資源。
+                raced = await self.body_metric_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+                if raced:
+                    return raced
                 raise ConflictError(message="該日期已存在身體數據紀錄，請使用更新功能。") from db_err
             raise
 

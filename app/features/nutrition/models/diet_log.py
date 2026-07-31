@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database.base import Base, SyncUUIDMixin, TimestampMixin
+from app.database.base import Base, SoftDeleteMixin, SyncUUIDMixin, TimestampMixin
 from app.shared.constants import MealType
 
 if TYPE_CHECKING:
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from app.features.user.models import User
 
 
-class DietLog(Base, TimestampMixin, SyncUUIDMixin):
+class DietLog(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "diet_logs"
     __table_args__ = (
         Index("ix_diet_log_user_record_at", "user_id", "record_at"),

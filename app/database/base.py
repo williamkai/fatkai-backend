@@ -65,8 +65,8 @@ class Base(DeclarativeBase):
 
 class SyncUUIDMixin:
     """
-    [離線同步 Mixin] 供安卓 App 離線寫入使用。
-    client_uuid 由 App 端在建立資料時生成，用於同步時的冪等識別。
+    [離線同步 Mixin] 供離線用戶端（PWA）寫入使用。
+    client_uuid 由用戶端在建立資料時生成，用於同步時的冪等識別。
     Migration 內部已處理 backfill（gen_random_uuid()），部署一次即完成。
     """
 

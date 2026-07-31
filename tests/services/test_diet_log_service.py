@@ -723,7 +723,7 @@ async def test_delete_log_given_owner_will_delete_and_commit(mock_db: AsyncMock)
     log = _diet_log_row(user_id=1)
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_by_id = AsyncMock(return_value=log)
-    diet_repo.delete = AsyncMock(return_value=True)
+    diet_repo.soft_delete = AsyncMock(return_value=True)
     svc = _svc(mock_db, diet_log_repo=diet_repo)
     user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
 
@@ -740,7 +740,7 @@ async def test_delete_log_given_repo_returns_false_will_raise_not_found(mock_db:
     log = _diet_log_row(user_id=1)
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_by_id = AsyncMock(return_value=log)
-    diet_repo.delete = AsyncMock(return_value=False)
+    diet_repo.soft_delete = AsyncMock(return_value=False)
     svc = _svc(mock_db, diet_log_repo=diet_repo)
     user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
 
@@ -757,12 +757,12 @@ async def test_delete_log_given_other_user_admin_will_raise_access_denied(mock_d
     log = _diet_log_row(user_id=2)
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_by_id = AsyncMock(return_value=log)
-    diet_repo.delete = AsyncMock(return_value=True)
+    diet_repo.soft_delete = AsyncMock(return_value=True)
     svc = _svc(mock_db, diet_log_repo=diet_repo)
     admin = TokenUser(user_id=9, user_uuid="u", jti="test-jti", role_name=RoleName.ADMIN, active_modules=[])
 
     with pytest.raises(AccessDeniedError, match="無權刪除"):
         await svc.delete_log(1, admin)
 
-    diet_repo.delete.assert_not_called()
+    diet_repo.soft_delete.assert_not_called()
     mock_db.commit.assert_not_called()

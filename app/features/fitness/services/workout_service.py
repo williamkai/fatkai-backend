@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
@@ -118,9 +119,10 @@ class WorkoutService:
         session = await self.workout_session_repo.get_session_with_details(session_id, user_id)
         if not session:
             raise NotFoundError(message="找不到該訓練紀錄")
-        deleted = await self.workout_session_repo.delete(session.id)
+        deleted = await self.workout_session_repo.soft_delete(session_id)
         if not deleted:
             raise NotFoundError(message="找不到該訓練紀錄")
+        await self.workout_set_repo.soft_delete_by_session_id(session_id)
         await self.session.commit()
         return True
 
@@ -185,6 +187,7 @@ class WorkoutService:
             "created_at",
             "updated_at",
             "deleted_at",
+            "client_uuid",
         }
 
         exercise_data = {
@@ -199,6 +202,7 @@ class WorkoutService:
                 "last_editor_id": user_id,
                 "parent_id": original_exercise.id,
                 "is_public": False,
+                "client_uuid": uuid4(),
             }
         )
         return exercise_data

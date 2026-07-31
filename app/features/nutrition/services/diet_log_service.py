@@ -3,6 +3,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
+from uuid import uuid4
 
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
@@ -129,7 +130,7 @@ class DietLogService:
         if log.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權刪除此紀錄")
 
-        deleted = await self.diet_log_repo.delete(log_id)
+        deleted = await self.diet_log_repo.soft_delete(log_id)
         if not deleted:
             raise NotFoundError(message="找不到該飲食紀錄")
         await self.session.commit()
@@ -227,6 +228,7 @@ class DietLogService:
             "created_at",
             "updated_at",
             "deleted_at",
+            "client_uuid",
         }
 
         # 開始複製：只複製存在於 Table 的欄位
@@ -243,6 +245,7 @@ class DietLogService:
                 "last_editor_id": user_id,  # 最後編輯者是我
                 "parent_id": original_food.id,  # 標記來源 (Foreign Key)
                 "is_public": False,  # 🔥 Fork 出來的必定是私有
+                "client_uuid": uuid4(),
             }
         )
 

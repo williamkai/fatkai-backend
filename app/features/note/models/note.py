@@ -6,7 +6,7 @@ from sqlalchemy import ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database.base import Base, SyncUUIDMixin, TimestampMixin
+from app.database.base import Base, SoftDeleteMixin, SyncUUIDMixin, TimestampMixin
 from app.shared.constants import NoteVisibility
 
 if TYPE_CHECKING:
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from app.features.user.models import User
 
 
-class Note(Base, TimestampMixin, SyncUUIDMixin):
+class Note(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "notes"
     __table_args__ = (
         Index("ix_notes_visibility_updated", "visibility", "updated_at"),

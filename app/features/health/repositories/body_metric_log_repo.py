@@ -1,4 +1,5 @@
 from datetime import date
+from uuid import UUID
 
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,7 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
     async def get_by_id(self, record_id: int) -> BodyMetricLog | None:
         """覆寫：BodyMetricRead 僅用 scalar 欄位，不預載 user。"""
         stmt = select(self.model).where(self.model.id == record_id).options(*self._read_opts())
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -30,6 +32,7 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
             .options(*self._read_opts())
             .with_for_update(of=self.model)
         )
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -50,6 +53,7 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
             stmt = stmt.where(self.model.record_date <= end_date)
 
         stmt = stmt.order_by(desc(self.model.record_date))
+        stmt = self._filter_not_deleted(stmt)
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def get_latest_log(self, user_id: int, before_date: date | None = None) -> BodyMetricLog | None:
@@ -62,6 +66,7 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
             stmt = stmt.where(self.model.record_date <= before_date)
 
         stmt = stmt.order_by(desc(self.model.record_date)).limit(1)
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -75,6 +80,21 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
             )
             .options(*self._read_opts())
         )
+        stmt = self._filter_not_deleted(stmt)
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> BodyMetricLog | None:
+        """依 owner 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。"""
+        stmt = (
+            select(self.model)
+            .where(
+                self.model.user_id == user_id,
+                self.model.client_uuid == client_uuid,
+            )
+            .options(*self._read_opts())
+        )
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -95,6 +115,7 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
             .options(*self._read_opts())
             .order_by(self.model.record_date.asc())
         )
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 
@@ -109,6 +130,7 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
             .options(*self._read_opts())
             .order_by(self.model.record_date.asc())
         )
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 
