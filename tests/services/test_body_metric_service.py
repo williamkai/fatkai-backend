@@ -1,10 +1,11 @@
 # tests/services/test_body_metric_service.py
 """BodyMetricService 單元測試（計算邏輯與 CRUD 分支，Repository／Session 為 mock）。"""
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -61,6 +62,7 @@ def _fake_metric_log(**kwargs: object) -> SimpleNamespace:
     defaults: dict[str, object] = {
         "id": 1,
         "user_id": 1,
+        "client_uuid": uuid4(),
         "record_date": date(2026, 4, 1),
         "weight": Decimal("70"),
         "height": Decimal("175"),
@@ -71,6 +73,8 @@ def _fake_metric_log(**kwargs: object) -> SimpleNamespace:
         "goal_type": BodyGoalType.MAINTAIN.value,
         "calorie_offset": 0,
         "target_calories": Decimal("2400"),
+        "updated_at": datetime(2026, 4, 1, tzinfo=UTC),
+        "deleted_at": None,
     }
     defaults.update(kwargs)
     return SimpleNamespace(**defaults)

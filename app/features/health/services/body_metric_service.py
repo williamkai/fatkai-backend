@@ -16,6 +16,8 @@ from app.features.health.schemas.body_metric_schema import (
     BodyMetricLatestParams,
     BodyMetricRead,
     BodyMetricSearchParams,
+    BodyMetricSyncParams,
+    BodyMetricSyncRead,
     BodyMetricUpdate,
 )
 from app.features.health.types import BodyMetricProfileContext
@@ -53,6 +55,19 @@ class BodyMetricService:
         return PageData.from_pagination(
             page_data_models,
             [BodyMetricRead.model_validate(m) for m in page_data_models.items],
+        )
+
+    async def sync_logs(self, user_id: int, params: BodyMetricSyncParams) -> PageData[BodyMetricSyncRead]:
+        """[PWA 本地鏡像] 依 updated_at 游標回傳異動紀錄（含已刪除），供裝置分頁追上伺服器狀態。"""
+        page_data_models = await self.body_metric_repo.list_changed_since(
+            user_id=user_id,
+            since=params.since,
+            page=params.page,
+            per_page=params.per_page,
+        )
+        return PageData.from_pagination(
+            page_data_models,
+            [BodyMetricSyncRead.model_validate(m) for m in page_data_models.items],
         )
 
     async def get_latest_log(self, user_id: int, params: BodyMetricLatestParams) -> BodyMetricRead:

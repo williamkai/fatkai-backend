@@ -88,13 +88,21 @@ class BaseRepository[ModelType: Base]:
     async def soft_delete(self, record_id: Any) -> bool:
         """軟刪除：將 deleted_at 設為當前時間，僅適用於有 SoftDeleteMixin 的 Model。
         與 delete() 分開定義，讓 Service 明確選擇刪除語意（Exercise 智慧刪除仍用 delete()）。
+
+        同時明確更新 updated_at（而非依賴 Column onupdate）：這是 Core `update()`
+        bulk 語句，SQLAlchemy 的 onupdate default 不保證套用；PWA 本地鏡像的增量同步
+        （見 body-metric /sync）靠 updated_at 判斷「有異動」，沒有一起更新的話，
+        裝置離線時被刪除的紀錄會永遠追不到，本地會留下刪不掉的殭屍資料。
         """
         if not hasattr(self.model, "deleted_at"):
             raise exc.DatabaseError(message=f"模型 {self.model.__name__} 不支援軟刪除")
+        values: dict[str, Any] = {"deleted_at": now_utc()}
+        if hasattr(self.model, "updated_at"):
+            values["updated_at"] = now_utc()
         stmt = (
             update(self.model)
             .where(self.model.id == record_id)
-            .values(deleted_at=now_utc())
+            .values(**values)
             .execution_options(synchronize_session="fetch")
         )
         result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]
