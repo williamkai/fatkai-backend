@@ -1,14 +1,15 @@
 from collections.abc import Sequence
+from datetime import datetime
 from math import ceil
 from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import Select, delete, func, select, update
+from sqlalchemy import Select, asc, delete, func, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import exceptions as exc
-from app.database.base import Base, SoftDeleteMixin
+from app.database.base import Base, SoftDeleteMixin, TimestampMixin
 from app.database.postgres import save_to_db
 from app.shared.types import PaginationResult
 from app.utils.date_utils import now_utc
@@ -118,6 +119,9 @@ class BaseRepository[ModelType: Base]:
         total_result = await self.db.execute(count_stmt)
         total = total_result.scalar() or 0
 
+        # 補上主鍵作為次要排序鍵，確保 total order 穩定；呼叫端既有排序鍵不受影響。
+        stmt = stmt.order_by(self.model.id)
+
         if per_page > 0:
             stmt = stmt.offset((page - 1) * per_page).limit(per_page)
 
@@ -126,6 +130,25 @@ class BaseRepository[ModelType: Base]:
         total_pages = ceil(total / per_page) if per_page > 0 else 0
 
         return {"items": items, "total": total, "page": page, "per_page": per_page, "total_pages": total_pages}
+
+    async def _list_changed_since(
+        self,
+        *conditions: Any,
+        since: datetime | None,
+        page: int,
+        per_page: int,
+        options: tuple = (),
+    ) -> PaginationResult[ModelType]:
+        """PWA 本地鏡像同步共用查詢：依 updated_at 游標分頁查詢異動紀錄。
+        故意不呼叫 _filter_not_deleted：軟刪除的紀錄也要回傳，讓裝置知道要從本地鏡像移除。
+        since 為 None 代表裝置尚無本地鏡像，回傳全部歷史（含已刪除）當作初始化。
+        """
+        model = cast(type[TimestampMixin], self.model)
+        stmt = select(self.model).where(*conditions).options(*options)
+        if since is not None:
+            stmt = stmt.where(model.updated_at > since)
+        stmt = stmt.order_by(asc(model.updated_at), asc(self.model.id))
+        return await self._paginate(stmt, page=page, per_page=per_page)
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _save_to_db(self, instances: Any = None) -> None:

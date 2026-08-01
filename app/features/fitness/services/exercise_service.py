@@ -46,7 +46,9 @@ class ExerciseService:
         )
 
     async def sync_exercises(self, user_id: int, params: ExerciseSyncParams) -> PageData[ExerciseSyncRead]:
-        """[PWA 本地鏡像] 依 updated_at 游標回傳異動的公開動作庫與自己的私人項目（含已刪除），供裝置分頁追上伺服器狀態。"""
+        """
+        [PWA 本地鏡像] 依 updated_at 游標回傳異動的公開動作庫與自己的私人項目（含已刪除），供裝置分頁追上伺服器狀態。
+        """
         page_exercise_data = await self.exercise_repo.list_changed_since(
             user_id=user_id,
             since=params.since,
