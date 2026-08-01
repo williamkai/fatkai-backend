@@ -193,6 +193,6 @@ async def _init_finance_categories(session: AsyncSession) -> None:
     stmt = insert(FinanceCategory).values(categories_data)
     stmt = stmt.on_conflict_do_nothing(
         index_elements=["name", "category_type"],
-        index_where=text("user_id IS NULL AND parent_id IS NULL AND is_system IS TRUE"),
+        index_where=text("user_id IS NULL AND parent_id IS NULL AND is_system IS TRUE AND deleted_at IS NULL"),
     )
     await session.execute(stmt)

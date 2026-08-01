@@ -77,6 +77,10 @@ class DietLogRepository(BaseRepository[DietLog]):
             options=self._read_opts(),
         )
 
+    async def get_latest_updated_at(self, user_id: int) -> datetime | None:
+        """[PWA 同步檢查點] 這個使用者的 DietLog 最新 updated_at。"""
+        return await self._latest_changed_at(self.model.user_id == user_id)
+
     async def search_logs(  # noqa: PLR0913
         self,
         user_id: int,

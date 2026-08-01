@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database.base import Base, SyncUUIDMixin, TimestampMixin
+from app.database.base import Base, SoftDeleteMixin, SyncUUIDMixin, TimestampMixin
 from app.shared.constants import FinanceCategoryType
 
 if TYPE_CHECKING:
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from app.features.user.models import User
 
 
-class FinanceCategory(Base, TimestampMixin, SyncUUIDMixin):
+class FinanceCategory(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "finance_categories"
     __table_args__ = (
         Index(
@@ -26,7 +26,7 @@ class FinanceCategory(Base, TimestampMixin, SyncUUIDMixin):
             "name",
             "category_type",
             unique=True,
-            postgresql_where=text("user_id IS NULL AND parent_id IS NULL AND is_system IS TRUE"),
+            postgresql_where=text("user_id IS NULL AND parent_id IS NULL AND is_system IS TRUE AND deleted_at IS NULL"),
         ),
         Index(
             "uq_finance_category_user_root",
@@ -34,7 +34,7 @@ class FinanceCategory(Base, TimestampMixin, SyncUUIDMixin):
             "name",
             "category_type",
             unique=True,
-            postgresql_where=text("user_id IS NOT NULL AND parent_id IS NULL"),
+            postgresql_where=text("user_id IS NOT NULL AND parent_id IS NULL AND deleted_at IS NULL"),
         ),
         Index(
             "uq_finance_category_user_child",
@@ -43,7 +43,7 @@ class FinanceCategory(Base, TimestampMixin, SyncUUIDMixin):
             "name",
             "category_type",
             unique=True,
-            postgresql_where=text("user_id IS NOT NULL AND parent_id IS NOT NULL"),
+            postgresql_where=text("user_id IS NOT NULL AND parent_id IS NOT NULL AND deleted_at IS NULL"),
         ),
         Index("ix_finance_category_user_type", "user_id", "category_type"),
         {"comment": "記帳收支分類表"},

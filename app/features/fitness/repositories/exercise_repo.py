@@ -139,6 +139,10 @@ class ExerciseRepository(BaseRepository[Exercise]):
             options=self._read_opts(),
         )
 
+    async def get_latest_updated_at(self, user_id: int) -> datetime | None:
+        """[PWA 同步檢查點] 公開動作庫與這個使用者自己私人項目的最新 updated_at。"""
+        return await self._latest_changed_at(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))
+
     async def search_exercises_for_admin(  # noqa: PLR0913
         self,
         keyword: str | None = None,

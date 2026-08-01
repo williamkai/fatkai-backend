@@ -54,6 +54,7 @@ from .use_cases import (
     GetEnergyBalanceInsightsUseCaseDep,
     GetFinanceDashboardUseCaseDep,
     GetFinanceReportUseCaseDep,
+    GetSyncStatusUseCaseDep,
     GetWorkoutDashboardUseCaseDep,
     GetWorkoutFilterMetadataUseCaseDep,
     ManagePublicExerciseImageUseCaseDep,
@@ -129,4 +130,5 @@ __all__ = [
     "ManagePublicFoodItemImageUseCaseDep",
     "ManagePublicExerciseImageUseCaseDep",
     "PublicNoteUseCaseDep",
+    "GetSyncStatusUseCaseDep",
 ]

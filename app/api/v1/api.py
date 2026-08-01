@@ -1,6 +1,19 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import admin, auth, file, finance, fitness, health, insights, note, nutrition, options, user
+from app.api.v1.endpoints import (
+    admin,
+    auth,
+    file,
+    finance,
+    fitness,
+    health,
+    insights,
+    note,
+    nutrition,
+    options,
+    sync_status,
+    user,
+)
 
 api_router = APIRouter()
 
@@ -44,3 +57,4 @@ finance.register_routes(api_router)
 
 api_router.include_router(options.router, prefix="/options", tags=["Options"])
 api_router.include_router(file.router, prefix="/files", tags=["Files"])
+api_router.include_router(sync_status.router, prefix="/sync", tags=["Sync"])

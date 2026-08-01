@@ -127,7 +127,7 @@ class FinanceCategoryService:
         self._ensure_not_system(category)
         if await self.category_repo.has_delete_references(category.id):
             raise ConflictError(message="此分類仍被使用（子分類、交易或預算），無法刪除")
-        await self.category_repo.delete(category.id)
+        await self.category_repo.soft_delete(category.id)
         await self.session.commit()
         return True
 

@@ -27,10 +27,11 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
             select(FinanceCategory)
             .options(*self._read_opts())
             .where(
+                FinanceCategory.deleted_at.is_(None),
                 or_(
                     FinanceCategory.user_id.is_(None),
                     FinanceCategory.user_id == user_id,
-                )
+                ),
             )
         )
         if category_type:
@@ -49,6 +50,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
             .options(*self._read_opts())
             .where(
                 FinanceCategory.id == category_id,
+                FinanceCategory.deleted_at.is_(None),
                 or_(
                     FinanceCategory.user_id.is_(None),
                     FinanceCategory.user_id == user_id,
@@ -69,6 +71,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
             .options(*category_scalar_opts())
             .where(
                 FinanceCategory.id == category_id,
+                FinanceCategory.deleted_at.is_(None),
                 or_(
                     FinanceCategory.user_id.is_(None),
                     FinanceCategory.user_id == user_id,
@@ -88,6 +91,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
             .where(
                 FinanceCategory.user_id == user_id,
                 FinanceCategory.client_uuid == client_uuid,
+                FinanceCategory.deleted_at.is_(None),
             )
         )
         result = await self.db.execute(stmt)
@@ -98,7 +102,11 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         category_table = FinanceCategory.__table__
         transaction_table = FinanceTransaction.__table__
         budget_item_table = FinanceBudgetItem.__table__
-        child_exists = select(category_table.c.id).where(category_table.c.parent_id == category_id).exists()
+        child_exists = (
+            select(category_table.c.id)
+            .where(category_table.c.parent_id == category_id, category_table.c.deleted_at.is_(None))
+            .exists()
+        )
         transaction_exists = (
             select(transaction_table.c.id).where(transaction_table.c.category_id == category_id).exists()
         )
@@ -117,6 +125,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
             .options(*self._read_opts())
             .where(
                 FinanceCategory.id.in_(category_ids),
+                FinanceCategory.deleted_at.is_(None),
                 or_(
                     FinanceCategory.user_id.is_(None),
                     FinanceCategory.user_id == user_id,
@@ -138,6 +147,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
             select(FinanceCategory.parent_id, FinanceCategory.id)
             .where(
                 FinanceCategory.parent_id.in_(parent_ids),
+                FinanceCategory.deleted_at.is_(None),
                 or_(
                     FinanceCategory.user_id.is_(None),
                     FinanceCategory.user_id == user_id,
@@ -165,6 +175,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
             FinanceCategory.user_id == user_id,
             FinanceCategory.name == name,
             FinanceCategory.category_type == category_type,
+            FinanceCategory.deleted_at.is_(None),
         )
         if parent_id is None:
             cond = and_(cond, FinanceCategory.parent_id.is_(None))

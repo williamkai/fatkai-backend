@@ -333,7 +333,7 @@ async def test_system_parent_children_given_other_user_child_will_not_leak(
     assert child_id in {item["id"] for item in owner_rows_after_other_request}
 
 
-async def test_delete_category_given_unused_custom_leaf_will_hard_delete(
+async def test_delete_category_given_unused_custom_leaf_will_soft_delete(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:

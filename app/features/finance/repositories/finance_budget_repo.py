@@ -23,7 +23,11 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
         is_active: bool | None = None,
     ) -> Sequence[FinanceBudget]:
         """列出使用者的預算，可依啟用狀態篩選。"""
-        stmt = select(FinanceBudget).where(FinanceBudget.user_id == user_id).options(*self._read_opts())
+        stmt = (
+            select(FinanceBudget)
+            .where(FinanceBudget.user_id == user_id, FinanceBudget.deleted_at.is_(None))
+            .options(*self._read_opts())
+        )
         if is_active is not None:
             stmt = stmt.where(FinanceBudget.is_active == is_active)
         stmt = stmt.order_by(FinanceBudget.created_at.desc())
@@ -39,7 +43,11 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
     ) -> PaginationResult[FinanceBudget]:
         """分頁列出使用者的預算，可依啟用狀態篩選。"""
 
-        stmt = select(FinanceBudget).where(FinanceBudget.user_id == user_id).options(*self._read_opts())
+        stmt = (
+            select(FinanceBudget)
+            .where(FinanceBudget.user_id == user_id, FinanceBudget.deleted_at.is_(None))
+            .options(*self._read_opts())
+        )
         if is_active is not None:
             stmt = stmt.where(FinanceBudget.is_active == is_active)
         stmt = stmt.order_by(FinanceBudget.created_at.desc(), FinanceBudget.id.desc())
@@ -52,6 +60,7 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
             .where(
                 FinanceBudget.user_id == user_id,
                 FinanceBudget.client_uuid == client_uuid,
+                FinanceBudget.deleted_at.is_(None),
             )
             .options(*self._read_opts())
         )
@@ -65,6 +74,7 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
             .where(
                 FinanceBudget.id == budget_id,
                 FinanceBudget.user_id == user_id,
+                FinanceBudget.deleted_at.is_(None),
             )
             .options(*self._read_opts())
         )
@@ -78,6 +88,7 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
             .where(
                 FinanceBudget.id == budget_id,
                 FinanceBudget.user_id == user_id,
+                FinanceBudget.deleted_at.is_(None),
             )
             .options(*self._read_opts())
             .with_for_update(of=FinanceBudget)

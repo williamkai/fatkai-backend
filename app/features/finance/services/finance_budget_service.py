@@ -30,7 +30,7 @@ from app.features.finance.utils.budget_period import get_current_period
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceBudgetPeriodType, FinanceCategoryType, FinanceTransactionType
 from app.shared.numeric import decimal_round
-from app.utils.date_utils import TPE_TZ
+from app.utils.date_utils import TPE_TZ, now_utc
 
 
 class FinanceBudgetService:
@@ -103,6 +103,9 @@ class FinanceBudgetService:
         budget = await self._get_authorized_budget_for_update(user_id, budget_id)
         self._assert_billing_start_day_for_period(budget.period_type, obj_in.billing_start_day)
         update_data = obj_in.model_dump(exclude_unset=True, exclude={"items"})
+        # 只改 items 時 update_data 會是空字典；明確 touch updated_at，否則 PWA 同步游標偵測不到這次異動。
+        if not update_data and obj_in.items is not None:
+            update_data = {"updated_at": now_utc()}
         if update_data:
             await self.budget_repo.update(budget.id, update_data)
 
@@ -122,7 +125,7 @@ class FinanceBudgetService:
         """刪除預算（分類明細一併刪除）。"""
         budget = await self._get_authorized_budget_for_update(user_id, budget_id)
         await self.budget_repo.delete_items_by_budget(budget.id)
-        await self.budget_repo.delete(budget.id)
+        await self.budget_repo.soft_delete(budget.id)
         await self.session.commit()
         return True
 

@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +21,7 @@ from app.features.finance.schemas.account_schema import (
 from app.features.finance.utils.account_hierarchy import compute_family_balance, sum_children_balance
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
+from app.utils.date_utils import now_utc
 
 _LIABILITY_ACCOUNT_TYPES = frozenset({FinanceAccountType.CREDIT_CARD.value, FinanceAccountType.LOAN.value})
 
@@ -62,7 +64,7 @@ class FinanceAccountService:
         """更新帳戶基本資訊與信用卡設定；先鎖定未封存 row，避免並行 Close 後仍寫入 archive row。"""
         account = await self._get_authorized_account_for_update(user_id, account_id)
 
-        update_data = obj_in.model_dump(exclude_unset=True, exclude={"credit_card_settings"})
+        update_data: dict[str, Any] = obj_in.model_dump(exclude_unset=True, exclude={"credit_card_settings"})
 
         if (
             "name" in update_data
@@ -70,6 +72,11 @@ class FinanceAccountService:
             and await self.account_repo.name_exists(user_id=user_id, name=update_data["name"], exclude_id=account_id)
         ):
             raise BusinessError(message=f"已有名稱為「{update_data['name']}」的帳戶")
+
+        # 只改 credit_card_settings 時 update_data 會是空字典；明確 touch updated_at，
+        # 否則 PWA 同步游標偵測不到這次異動。
+        if not update_data and "credit_card_settings" in obj_in.model_fields_set:
+            update_data = {"updated_at": now_utc()}
 
         if update_data:
             try:

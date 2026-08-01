@@ -1,0 +1,47 @@
+from app.features.fitness.repositories import ExerciseRepository, WorkoutSessionRepository
+from app.features.health.repositories import BodyMetricLogRepository
+from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
+from app.shared.constants import ModuleCode
+from app.use_cases.sync.schemas import SyncStatusItem, SyncStatusResponse
+
+type _ModuleRepo = (
+    BodyMetricLogRepository | FoodItemRepository | ExerciseRepository | DietLogRepository | WorkoutSessionRepository
+)
+
+
+class GetSyncStatusUseCase:
+    """[跨 feature 讀取] 彙總各模組 PWA 增量同步的最新 updated_at，供前端判斷是否需要拉取。"""
+
+    def __init__(
+        self,
+        body_metric_repo: BodyMetricLogRepository,
+        food_item_repo: FoodItemRepository,
+        exercise_repo: ExerciseRepository,
+        diet_log_repo: DietLogRepository,
+        workout_session_repo: WorkoutSessionRepository,
+    ) -> None:
+        self.body_metric_repo = body_metric_repo
+        self.food_item_repo = food_item_repo
+        self.exercise_repo = exercise_repo
+        self.diet_log_repo = diet_log_repo
+        self.workout_session_repo = workout_session_repo
+
+    async def execute(self, user_id: int, active_modules: list[str]) -> SyncStatusResponse:
+        active = set(active_modules)
+        items: list[SyncStatusItem] = []
+        for module, repo in self._module_repos():
+            if module.value not in active:
+                continue
+            latest = await repo.get_latest_updated_at(user_id=user_id)
+            items.append(SyncStatusItem(module=module, latest_updated_at=latest))
+        return SyncStatusResponse(modules=items)
+
+    def _module_repos(self) -> tuple[tuple[ModuleCode, _ModuleRepo], ...]:
+        """支援 PWA 增量同步的模組清單；Finance/Note/Files 目前無 /sync 拉取端點，故意不列入。"""
+        return (
+            (ModuleCode.BODY_METRIC, self.body_metric_repo),
+            (ModuleCode.FOOD_LIB, self.food_item_repo),
+            (ModuleCode.EXERCISE_LIB, self.exercise_repo),
+            (ModuleCode.DIET_LOG, self.diet_log_repo),
+            (ModuleCode.WORKOUT_LOG, self.workout_session_repo),
+        )

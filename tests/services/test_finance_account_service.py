@@ -424,6 +424,33 @@ async def test_update_account_given_non_credit_card_with_settings_will_raise_bus
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_update_account_given_credit_card_settings_only_will_touch_updated_at(mock_db: AsyncMock) -> None:
+    """只傳 credit_card_settings（無其他欄位變更）時 update_data 會是空字典；必須明確灌 updated_at，
+    否則之後接上 /sync，只改信用卡設定這種變化其他裝置永遠偵測不到。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account = _account_ns(id=10, name="測試卡", account_type=FinanceAccountType.CREDIT_CARD.value)
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=account)
+    account_repo.get_by_user_and_id_including_archived = AsyncMock(return_value=account)
+    cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
+    svc = _svc(mock_db, account_repo, cc_settings_repo)
+
+    await svc.update_account(
+        user_id=1,
+        account_id=10,
+        obj_in=_account_update(credit_card_settings=_credit_card_settings(credit_limit=Decimal("50000"))),
+    )
+
+    account_repo.update.assert_awaited_once()
+    call_args = account_repo.update.await_args
+    assert call_args is not None
+    assert call_args.args[0] == 10
+    assert set(call_args.args[1].keys()) == {"updated_at"}
+    cc_settings_repo.upsert_by_account_id.assert_awaited_once()
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_list_account_reads_will_use_single_query_without_cross_select_skew(mock_db: AsyncMock) -> None:
     """M-SP2-B03-09：list_account_reads只能對parent／children做單一query，
     不得再對children另外發查詢，避免並行寫入夾在兩次SELECT之間組出不存在的family_balance。"""

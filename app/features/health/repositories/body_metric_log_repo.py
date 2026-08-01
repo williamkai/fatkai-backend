@@ -150,6 +150,10 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
             options=self._read_opts(),
         )
 
+    async def get_latest_updated_at(self, user_id: int) -> datetime | None:
+        """[PWA 同步檢查點] 這個使用者的 BodyMetricLog 最新 updated_at。"""
+        return await self._latest_changed_at(self.model.user_id == user_id)
+
     @staticmethod
     def _read_opts() -> tuple:
         """BodyMetricRead 僅用 scalar，不預載 user。"""

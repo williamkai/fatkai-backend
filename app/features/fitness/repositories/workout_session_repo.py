@@ -94,6 +94,10 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
             options=self._session_detail_opts(),
         )
 
+    async def get_latest_updated_at(self, user_id: int) -> datetime | None:
+        """[PWA 同步檢查點] 這個使用者的 WorkoutSession 最新 updated_at。"""
+        return await self._latest_changed_at(self.model.user_id == user_id)
+
     async def get_filter_metadata(
         self, user_id: int, start_date: date, end_date: date
     ) -> list[WorkoutFilterMetadataRow]:

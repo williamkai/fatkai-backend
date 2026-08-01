@@ -150,6 +150,12 @@ class BaseRepository[ModelType: Base]:
         stmt = stmt.order_by(asc(model.updated_at), asc(self.model.id))
         return await self._paginate(stmt, page=page, per_page=per_page)
 
+    async def _latest_changed_at(self, *conditions: Any) -> datetime | None:
+        """PWA 同步檢查點共用查詢：回傳條件範圍內最新的 updated_at（含軟刪除，語意同 _list_changed_since）。"""
+        model = cast(type[TimestampMixin], self.model)
+        stmt = select(func.max(model.updated_at)).where(*conditions)
+        return (await self.db.execute(stmt)).scalar()
+
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _save_to_db(self, instances: Any = None) -> None:
         """統一 flush 入口，commit 決策交由 get_db() 管理。"""

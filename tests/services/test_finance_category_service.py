@@ -170,18 +170,18 @@ async def test_update_category_given_refetch_returns_none_will_not_commit(mock_d
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_category_given_unused_custom_leaf_will_hard_delete_and_commit(mock_db: AsyncMock) -> None:
+async def test_delete_category_given_unused_custom_leaf_will_soft_delete_and_commit(mock_db: AsyncMock) -> None:
     category = _category_row(id=10)
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
     category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=category)
     category_repo.has_delete_references = AsyncMock(return_value=False)
-    category_repo.delete = AsyncMock(return_value=True)
+    category_repo.soft_delete = AsyncMock(return_value=True)
     svc = _svc(mock_db, category_repo)
 
     result = await svc.delete_category(user_id=1, category_id=10)
 
     assert result is True
-    category_repo.delete.assert_awaited_once_with(10)
+    category_repo.soft_delete.assert_awaited_once_with(10)
     mock_db.commit.assert_awaited_once()
 
 
@@ -196,7 +196,7 @@ async def test_delete_category_given_any_reference_will_conflict_before_delete(m
     with pytest.raises(ConflictError, match="仍被使用"):
         await svc.delete_category(user_id=1, category_id=10)
 
-    category_repo.delete.assert_not_called()
+    category_repo.soft_delete.assert_not_called()
     mock_db.commit.assert_not_awaited()
 
 
@@ -211,5 +211,5 @@ async def test_delete_category_given_system_category_will_preserve_existing_acce
         await svc.delete_category(user_id=1, category_id=10)
 
     category_repo.has_delete_references.assert_not_called()
-    category_repo.delete.assert_not_called()
+    category_repo.soft_delete.assert_not_called()
     mock_db.commit.assert_not_awaited()
