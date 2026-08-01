@@ -31,9 +31,11 @@ RUN chmod +x /app/backup.sh
 RUN mkdir -p /backup
 
 # UTC 18:00 = 台灣時間 02:00；備份工作以 backupuser 執行，cron daemon 本身仍需以 root 啟動才能切換使用者
+# 輸出導到 /backup/cron.log 而非 /proc/1/fd/1：backupuser 對 root 擁有的 PID 1 fd 沒有存取權限
+# （ptrace_scope 限制），寫入會直接 Permission denied 且 cron 不會寄信通知，導致排程整批失敗又無跡可查
 RUN printf '%s\n' \
     'SHELL=/bin/bash' \
-    '0 18 * * * backupuser . /etc/environment; /app/backup.sh >> /proc/1/fd/1 2>> /proc/1/fd/2' \
+    '0 18 * * * backupuser . /etc/environment; /app/backup.sh >> /backup/cron.log 2>&1' \
     > /etc/cron.d/db-backup \
     && chmod 0644 /etc/cron.d/db-backup
 
