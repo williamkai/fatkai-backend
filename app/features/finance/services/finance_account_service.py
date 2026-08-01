@@ -148,6 +148,12 @@ class FinanceAccountService:
 
     async def _create_account_uncommitted(self, user_id: int, obj_in: AccountCreate) -> FinanceAccount:
         """建立帳戶（含信用卡設定）；僅 flush，不 commit。供多步驟 Use Case 組合。"""
+        # 離線同步冪等鍵：重送同一個 client_uuid（例如網路不確定是否已送達）直接回傳既有資源。
+        # 必須排在 name_exists 之前——否則同一筆重送會被誤判成「名稱重複」。
+        existing = await self.account_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+        if existing:
+            return existing
+
         if await self.account_repo.name_exists(user_id=user_id, name=obj_in.name):
             raise BusinessError(message=f"已有名稱為「{obj_in.name}」的帳戶")
 
@@ -174,9 +180,15 @@ class FinanceAccountService:
                 raise BusinessError(message="子帳戶不支援信用卡設定")
 
         try:
-            account = await self.account_repo.create(data)
+            async with self.session.begin_nested():
+                account = await self.account_repo.create(data)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
+                # race：可能是 client_uuid 被併發請求搶先建立，也可能是同名帳戶唯一約束。
+                # 先以 client_uuid 回查，能找到就代表是前者，冪等回傳既有資源。
+                raced = await self.account_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+                if raced:
+                    return raced
                 raise ConflictError(message=self._duplicate_name_message(obj_in.name)) from db_err
             raise
 

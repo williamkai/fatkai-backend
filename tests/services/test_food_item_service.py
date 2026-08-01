@@ -1,8 +1,10 @@
 # tests/services/test_food_item_service.py
 """FoodItemService 單元測試（Repository 以 mock、ORM 以 SimpleNamespace 模擬）。"""
 
+from datetime import UTC, datetime
 from decimal import Decimal
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -43,6 +45,8 @@ def _food_row(
     is_public: bool = True,
     creator_id: int | None = 1,
     parent_id: int | None = None,
+    client_uuid: object = None,
+    updated_at: datetime | None = None,
 ) -> FoodItem:
     """建立可供 FoodRead.model_validate 使用的假食物物件。"""
     return FoodItem(
@@ -65,6 +69,8 @@ def _food_row(
         is_public=is_public,
         creator_id=creator_id,
         parent_id=parent_id,
+        client_uuid=client_uuid or uuid4(),
+        updated_at=updated_at or datetime(2026, 1, 1, tzinfo=UTC),
     )
 
 
@@ -92,6 +98,14 @@ def _minimal_create() -> FoodCreate:
         saturated_fat=None,
         trans_fat=None,
     )
+
+
+def _stub_begin_nested(mock_db: AsyncMock) -> None:
+    """模擬 SAVEPOINT，供 create_food 的 begin_nested 路徑使用。"""
+    nested = AsyncMock()
+    nested.__aenter__ = AsyncMock(return_value=None)
+    nested.__aexit__ = AsyncMock(return_value=None)
+    mock_db.begin_nested = MagicMock(return_value=nested)
 
 
 def _svc(mock_db: AsyncMock, food_repo: AsyncMock) -> FoodItemService:
@@ -244,6 +258,7 @@ async def test_search_food_items_for_admin_given_filters_will_map_page_data(mock
 async def test_create_food_given_duplicate_will_raise_conflict(mock_db: AsyncMock) -> None:
     """create_food：相同名稱與品牌已存在時拋 ConflictError。"""
     food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     food_repo.is_food_exists = AsyncMock(return_value=True)
     svc = _svc(mock_db, food_repo)
 
@@ -258,8 +273,10 @@ def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_food_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
-    """create_food：併發 INSERT UNIQUE 衝突時拋 ConflictError（M-11）。"""
+    """create_food：併發 INSERT UNIQUE 衝突、且非 client_uuid race 時拋 ConflictError（M-11）。"""
+    _stub_begin_nested(mock_db)
     food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     food_repo.is_food_exists = AsyncMock(return_value=False)
     food_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
     svc = _svc(mock_db, food_repo)
@@ -272,9 +289,11 @@ async def test_create_food_given_integrity_error_will_raise_conflict(mock_db: As
 @pytest.mark.asyncio
 async def test_create_food_given_ok_will_create_commit_return_read(mock_db: AsyncMock) -> None:
     """create_food：寫入 creator／公開／parent_id，並 commit。"""
+    _stub_begin_nested(mock_db)
     mock_db.commit = AsyncMock()
     created = _food_row(id=20, name="優格", brand="B")
     food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     food_repo.is_food_exists = AsyncMock(return_value=False)
     food_repo.create = AsyncMock(return_value=created)
     svc = _svc(mock_db, food_repo)
@@ -292,6 +311,43 @@ async def test_create_food_given_ok_will_create_commit_return_read(mock_db: Asyn
     assert payload["name"] == "優格"
     mock_db.commit.assert_awaited_once()
     assert result.id == 20
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_food_given_existing_client_uuid_will_short_circuit_without_create(mock_db: AsyncMock) -> None:
+    """create_food：重送相同 client_uuid 時直接回傳既有資源，不重新檢查名稱重複、不呼叫 create。"""
+    existing = _food_row(id=42, name="蛋", brand="品牌")
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_user_and_client_uuid = AsyncMock(return_value=existing)
+    svc = _svc(mock_db, food_repo)
+
+    result = await svc.create_food(1, _minimal_create())
+
+    assert result.id == 42
+    food_repo.is_food_exists.assert_not_awaited()
+    food_repo.create.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_food_given_client_uuid_race_will_return_existing(mock_db: AsyncMock) -> None:
+    """create_food：INSERT 撞到 client_uuid 唯一約束（併發重送）時，回查到既有資源並回傳，不當成名稱重複。"""
+    _stub_begin_nested(mock_db)
+    client_uuid = uuid4()
+    existing = _food_row(id=99, name="蛋", brand="品牌")
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, existing])
+    food_repo.is_food_exists = AsyncMock(return_value=False)
+    food_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, food_repo)
+
+    body = _minimal_create().model_copy(update={"client_uuid": client_uuid})
+    result = await svc.create_food(1, body)
+
+    assert result.id == 99
+    assert food_repo.get_by_user_and_client_uuid.await_count == 2
 
 
 @pytest.mark.unit
@@ -505,10 +561,11 @@ async def test_delete_food_given_creator_and_unused_public_will_hard_delete(
 async def test_delete_food_given_public_with_fork_will_soft_delete_and_preserve_source(
     mock_db: AsyncMock,
 ) -> None:
-    """已有 Fork 的 Public FoodItem 只標記軟刪除，不執行 hard delete。"""
+    """已有 Fork 的 Public FoodItem 只標記軟刪除，不執行 hard delete；updated_at 也要明確前進供 PWA sync 游標使用。"""
     mock_db.commit = AsyncMock()
 
-    food = _food_row(id=13, creator_id=1)
+    original_updated_at = datetime(2020, 1, 1, tzinfo=UTC)
+    food = _food_row(id=13, creator_id=1, updated_at=original_updated_at)
 
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id_for_update = AsyncMock(return_value=food)
@@ -520,6 +577,7 @@ async def test_delete_food_given_public_with_fork_will_soft_delete_and_preserve_
     assert await svc.delete_food(13, _token(1)) is True
 
     assert food.deleted_at is not None
+    assert food.updated_at > original_updated_at
     food_repo.has_forks.assert_awaited_once_with(13)
     food_repo.delete.assert_not_awaited()
     mock_db.commit.assert_awaited_once()

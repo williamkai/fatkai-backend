@@ -1,4 +1,6 @@
+from datetime import datetime
 from typing import Any, Literal, cast
+from uuid import UUID
 
 from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, func, or_, select, update
 from sqlalchemy.engine import CursorResult
@@ -42,6 +44,20 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         stmt = (
             select(self.model)
             .where(self.model.id == record_id, self.model.deleted_at.is_(None))
+            .options(*self._read_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> FoodItem | None:
+        """依 creator 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。"""
+        stmt = (
+            select(self.model)
+            .where(
+                self.model.creator_id == user_id,
+                self.model.client_uuid == client_uuid,
+                self.model.deleted_at.is_(None),
+            )
             .options(*self._read_opts())
         )
         result = await self.db.execute(stmt)
@@ -116,6 +132,31 @@ class FoodItemRepository(BaseRepository[FoodItem]):
 
         stmt = stmt.order_by(sort_func(self.model.id))
         stmt = stmt.options(*self._read_opts())
+        return await self._paginate(stmt, page=page, per_page=per_page)
+
+    async def list_changed_since(
+        self,
+        user_id: int,
+        since: datetime | None,
+        page: int,
+        per_page: int,
+    ) -> PaginationResult[FoodItem]:
+        """
+        [PWA 本地鏡像同步] 依 updated_at 游標分頁查詢異動的公開食物庫與自己的私人項目。
+        FoodItem 是全站共用的 wiki 目錄，不能只查自己的——裝置需要公開目錄本身，也需要自己的 Fork/私人項目。
+        故意不呼叫 _filter_not_deleted：軟刪除的紀錄也要回傳，讓裝置知道要從本地鏡像移除。
+        since 為 None 代表裝置尚無本地鏡像，回傳全部歷史（含已刪除）當作初始化。
+        """
+        stmt = (
+            select(self.model)
+            .where(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))
+            .options(*self._read_opts())
+        )
+
+        if since is not None:
+            stmt = stmt.where(self.model.updated_at > since)
+
+        stmt = stmt.order_by(asc(self.model.updated_at), asc(self.model.id))
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def search_food_items_for_admin(  # noqa: PLR0913

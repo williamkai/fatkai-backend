@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -58,6 +59,20 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
             .where(
                 FinanceGoal.id == goal_id,
                 FinanceGoal.user_id == user_id,
+                FinanceGoal.deleted_at.is_(None),
+            )
+            .options(*self._read_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> FinanceGoal | None:
+        """依 owner 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。"""
+        stmt = (
+            select(FinanceGoal)
+            .where(
+                FinanceGoal.user_id == user_id,
+                FinanceGoal.client_uuid == client_uuid,
                 FinanceGoal.deleted_at.is_(None),
             )
             .options(*self._read_opts())

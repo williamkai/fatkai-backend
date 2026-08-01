@@ -144,15 +144,29 @@ class FinanceTransactionService:
 
     async def _create_transaction_uncommitted(self, user_id: int, obj_in: TransactionCreate) -> FinanceTransaction:
         """建立交易並更新餘額／目標；僅 flush，不 commit。供多步驟 Use Case 組合。"""
+        # 離線同步冪等鍵：重送同一個 client_uuid（例如網路不確定是否已送達）直接回傳既有資源，
+        # 不重新鎖定帳戶、不重跑驗證、也絕對不能重複套用餘額異動——這是這五個 Finance 表裡
+        # 冪等性最重要的一個，餘額變動不像其他表只是回傳既有資料，重複套用會直接算錯錢。
+        existing = await self.transaction_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+        if existing:
+            return existing
+
         locked_accounts = await self._validate_create(user_id, obj_in)
 
         data = obj_in.model_dump()
         data["user_id"] = user_id
         try:
-            tx = await self.transaction_repo.create(data)
+            async with self.session.begin_nested():
+                tx = await self.transaction_repo.create(data)
         except DatabaseError as db_err:
-            if isinstance(db_err.__cause__, IntegrityError) and obj_in.category_id is not None:
-                raise NotFoundError(message="找不到分類") from db_err
+            if isinstance(db_err.__cause__, IntegrityError):
+                # race：可能是 client_uuid 被併發請求搶先建立，也可能是分類 FK 衝突。
+                # 先以 client_uuid 回查，能找到就代表對方已經建立成功並套用餘額，直接回傳，不再重複套用。
+                raced = await self.transaction_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+                if raced:
+                    return raced
+                if obj_in.category_id is not None:
+                    raise NotFoundError(message="找不到分類") from db_err
             raise
 
         await self._apply_balance(tx, multiplier=1, locked_accounts=locked_accounts)

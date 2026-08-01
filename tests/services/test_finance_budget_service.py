@@ -3,7 +3,7 @@
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -25,6 +25,14 @@ from app.utils.date_utils import now_utc
 def _raise_db_category_fk_violation(*_args: object, **_kwargs: object) -> None:
     """模擬 create_item() 走 ORM flush 時，preflight 通過後分類被並行刪除造成的 FK 違規。"""
     raise DatabaseError() from IntegrityError("insert or update violates foreign key constraint", {}, Exception())
+
+
+def _stub_begin_nested(session: AsyncMock) -> None:
+    """模擬 SAVEPOINT，供 create_budget 的 begin_nested 路徑使用。"""
+    nested = AsyncMock()
+    nested.__aenter__ = AsyncMock(return_value=None)
+    nested.__aexit__ = AsyncMock(return_value=None)
+    session.begin_nested = MagicMock(return_value=nested)
 
 
 @pytest.mark.unit
@@ -99,7 +107,9 @@ async def test_update_budget_given_yearly_billing_month_above_twelve_will_reject
 async def test_create_budget_given_category_deleted_during_race_will_raise_not_found() -> None:
     """M-SP2-B01-04：preflight 讀到分類存在後，並行 Category delete 勝出造成 FK 違規；應回 404 而非未翻譯 500。"""
     session = AsyncMock(spec=AsyncSession)
+    _stub_begin_nested(session)
     budget_repo = AsyncMock(spec=FinanceBudgetRepository)
+    budget_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     budget_repo.create = AsyncMock(return_value=SimpleNamespace(id=7))
     budget_repo.create_item = AsyncMock(side_effect=_raise_db_category_fk_violation)
 
@@ -132,7 +142,9 @@ async def test_create_budget_given_category_deleted_during_race_will_raise_not_f
 async def test_create_budget_given_refetch_returns_none_will_not_commit() -> None:
     """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
     session = AsyncMock(spec=AsyncSession)
+    _stub_begin_nested(session)
     budget_repo = AsyncMock(spec=FinanceBudgetRepository)
+    budget_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     budget_repo.create = AsyncMock(return_value=SimpleNamespace(id=7))
     budget_repo.get_by_user_and_id = AsyncMock(return_value=None)
 

@@ -6,6 +6,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -77,6 +78,8 @@ def _diet_log_row(**kwargs: object) -> DietLog:
         "logged_fat": 5.0,
         "logged_carbs": 20.0,
         "logged_sodium": 50.0,
+        "client_uuid": uuid4(),
+        "updated_at": now,
     }
     for k, v in {**defaults, **kwargs}.items():
         setattr(d, k, v)
@@ -407,6 +410,7 @@ async def test_prepare_log_data_uses_rounded_serving_count_for_nutrients(mock_db
     food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=forked)
     diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     diet_repo.create = AsyncMock(side_effect=_capture_create)
 
     svc = _svc(mock_db, diet_log_repo=diet_repo, food_item_repo=food_repo)
@@ -448,6 +452,7 @@ async def test_create_log_will_fork_prepare_commit_and_return_read(mock_db: Asyn
     food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=forked)
     diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     diet_repo.create = AsyncMock(return_value=created_log)
 
     svc = _svc(mock_db, diet_log_repo=diet_repo, food_item_repo=food_repo)
@@ -469,6 +474,7 @@ async def test_create_logs_batch_will_commit_once(mock_db: AsyncMock) -> None:
     food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=forked)
     diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     diet_repo.create = AsyncMock(side_effect=[_diet_log_row(id=1), _diet_log_row(id=2)])
 
     svc = _svc(mock_db, diet_log_repo=diet_repo, food_item_repo=food_repo)
@@ -480,6 +486,59 @@ async def test_create_logs_batch_will_commit_once(mock_db: AsyncMock) -> None:
 
     assert len(out) == 2
     mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_prepare_log_data_given_existing_client_uuid_will_short_circuit_without_fork(
+    mock_db: AsyncMock,
+) -> None:
+    """_prepare_log_data：重送相同 client_uuid 時直接回傳既有紀錄，不重跑 _fork_food。"""
+    existing = _diet_log_row(id=7, food_item_id=20)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_by_user_and_client_uuid = AsyncMock(return_value=existing)
+
+    svc = _svc(mock_db, diet_log_repo=diet_repo, food_item_repo=food_repo)
+    body = DietLogCreate(food_item_id=10, serving_count=Decimal("1.0"), meal_type=MealType.LUNCH, record_at=None)
+    result = await svc._prepare_log_data(1, body)
+
+    assert result is existing
+    food_repo.get_by_id_for_update.assert_not_awaited()
+    diet_repo.create.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_prepare_log_data_given_client_uuid_race_will_return_existing(mock_db: AsyncMock) -> None:
+    """_prepare_log_data：INSERT 撞到 client_uuid 唯一約束（併發重送）時，回查到既有資源並回傳。"""
+
+    def _raise_unique_violation(*_args: object, **_kwargs: object) -> None:
+        raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
+
+    client_uuid = uuid4()
+    forked = _food_item(id=20)
+    existing = _diet_log_row(id=99, food_item_id=20)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
+    food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
+    food_repo.create = AsyncMock(return_value=forked)
+    diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, existing])
+    diet_repo.create = AsyncMock(side_effect=_raise_unique_violation)
+
+    svc = _svc(mock_db, diet_log_repo=diet_repo, food_item_repo=food_repo)
+    body = DietLogCreate(
+        food_item_id=10,
+        serving_count=Decimal("1.0"),
+        meal_type=MealType.LUNCH,
+        record_at=None,
+        client_uuid=client_uuid,
+    )
+    result = await svc._prepare_log_data(1, body)
+
+    assert result is existing
+    assert diet_repo.get_by_user_and_client_uuid.await_count == 2
 
 
 @pytest.mark.unit

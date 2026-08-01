@@ -1,7 +1,9 @@
 # tests/services/test_exercise_service.py
 """ExerciseService 單元測試（Repository 以 mock、ORM 以 SimpleNamespace 模擬）。"""
 
-from unittest.mock import AsyncMock
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -31,6 +33,8 @@ def _exercise_row(
     is_public: bool = True,
     creator_id: int | None = 1,
     parent_id: int | None = None,
+    client_uuid: object = None,
+    updated_at: datetime | None = None,
 ) -> Exercise:
     """建立可供 ExerciseRead.model_validate 使用的假動作物件。"""
     return Exercise(
@@ -42,12 +46,22 @@ def _exercise_row(
         is_public=is_public,
         creator_id=creator_id,
         parent_id=parent_id,
+        client_uuid=client_uuid or uuid4(),
+        updated_at=updated_at or datetime(2026, 1, 1, tzinfo=UTC),
     )
 
 
 def _token(user_id: int, *, admin: bool = False) -> TokenUser:
     role = RoleName.ADMIN if admin else RoleName.USER
     return TokenUser(user_id=user_id, user_uuid="u", jti="test-jti", role_name=role, active_modules=[])
+
+
+def _stub_begin_nested(mock_db: AsyncMock) -> None:
+    """模擬 SAVEPOINT，供 create_exercise 的 begin_nested 路徑使用。"""
+    nested = AsyncMock()
+    nested.__aenter__ = AsyncMock(return_value=None)
+    nested.__aexit__ = AsyncMock(return_value=None)
+    mock_db.begin_nested = MagicMock(return_value=nested)
 
 
 def _svc(mock_db: AsyncMock, exercise_repo: AsyncMock) -> ExerciseService:
@@ -200,6 +214,7 @@ async def test_search_exercises_for_admin_given_filters_will_map_page_data(mock_
 async def test_create_exercise_given_duplicate_will_raise_conflict(mock_db: AsyncMock) -> None:
     """create_exercise：相同名稱與部位已存在時拋 ConflictError。"""
     exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     exercise_repo.is_exercise_exists = AsyncMock(return_value=True)
     svc = _svc(mock_db, exercise_repo)
 
@@ -215,8 +230,10 @@ def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_exercise_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
-    """create_exercise：併發 INSERT UNIQUE 衝突時拋 ConflictError（M-12）。"""
+    """create_exercise：併發 INSERT UNIQUE 衝突、且非 client_uuid race 時拋 ConflictError（M-12）。"""
+    _stub_begin_nested(mock_db)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     exercise_repo.is_exercise_exists = AsyncMock(return_value=False)
     exercise_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
     svc = _svc(mock_db, exercise_repo)
@@ -230,9 +247,11 @@ async def test_create_exercise_given_integrity_error_will_raise_conflict(mock_db
 @pytest.mark.asyncio
 async def test_create_exercise_given_ok_will_create_commit_return_read(mock_db: AsyncMock) -> None:
     """create_exercise：寫入 creator／公開／parent_id，並 commit。"""
+    _stub_begin_nested(mock_db)
     mock_db.commit = AsyncMock()
     created = _exercise_row(id=20, name="硬舉", part="背")
     exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     exercise_repo.is_exercise_exists = AsyncMock(return_value=False)
     exercise_repo.create = AsyncMock(return_value=created)
     svc = _svc(mock_db, exercise_repo)
@@ -249,6 +268,46 @@ async def test_create_exercise_given_ok_will_create_commit_return_read(mock_db: 
     assert payload["name"] == "硬舉"
     mock_db.commit.assert_awaited_once()
     assert result.id == 20
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_exercise_given_existing_client_uuid_will_short_circuit_without_create(
+    mock_db: AsyncMock,
+) -> None:
+    """create_exercise：重送相同 client_uuid 時直接回傳既有資源，不重新檢查名稱重複、不呼叫 create。"""
+    existing = _exercise_row(id=42, name="深蹲", part="腿")
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_user_and_client_uuid = AsyncMock(return_value=existing)
+    svc = _svc(mock_db, exercise_repo)
+
+    body = ExerciseCreate(name="深蹲", part="腿", exercise_type=None, description=None)
+    result = await svc.create_exercise(1, body)
+
+    assert result.id == 42
+    exercise_repo.is_exercise_exists.assert_not_awaited()
+    exercise_repo.create.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_exercise_given_client_uuid_race_will_return_existing(mock_db: AsyncMock) -> None:
+    """create_exercise：INSERT 撞到 client_uuid 唯一約束（併發重送）時，回查到既有資源並回傳，不當成名稱重複。"""
+    _stub_begin_nested(mock_db)
+    client_uuid = uuid4()
+    existing = _exercise_row(id=99, name="深蹲", part="腿")
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, existing])
+    exercise_repo.is_exercise_exists = AsyncMock(return_value=False)
+    exercise_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, exercise_repo)
+
+    body = ExerciseCreate(name="深蹲", part="腿", exercise_type=None, description=None, client_uuid=client_uuid)
+    result = await svc.create_exercise(1, body)
+
+    assert result.id == 99
+    assert exercise_repo.get_by_user_and_client_uuid.await_count == 2
 
 
 @pytest.mark.unit
@@ -383,9 +442,10 @@ async def test_delete_exercise_given_not_creator_nor_admin_will_raise_access_den
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_delete_exercise_given_has_dependencies_will_soft_delete(mock_db: AsyncMock) -> None:
-    """delete_exercise：有訓練紀錄關聯時標記 ORM Model 為軟刪除。"""
+    """delete_exercise：有訓練紀錄關聯時標記 ORM Model 為軟刪除；updated_at 也要明確前進供 PWA sync 游標使用。"""
     mock_db.commit = AsyncMock()
-    ex = _exercise_row(id=11, creator_id=1)
+    original_updated_at = datetime(2020, 1, 1, tzinfo=UTC)
+    ex = _exercise_row(id=11, creator_id=1, updated_at=original_updated_at)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_by_id_for_update.return_value = ex
     exercise_repo.has_dependencies.return_value = True
@@ -396,6 +456,7 @@ async def test_delete_exercise_given_has_dependencies_will_soft_delete(mock_db: 
 
     assert ok is True
     assert ex.deleted_at is not None
+    assert ex.updated_at > original_updated_at
 
     exercise_repo.has_dependencies.assert_awaited_once_with(11)
     exercise_repo.delete.assert_not_awaited()

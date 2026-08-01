@@ -3,7 +3,7 @@
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -127,8 +127,13 @@ async def test_create_goal_given_refetch_returns_none_will_not_commit() -> None:
     account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=account)
     account_repo.parent_ids_with_children = AsyncMock(return_value=frozenset())
     goal_repo.exists_non_archived_for_linked_account = AsyncMock(return_value=False)
+    goal_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     goal_repo.create = AsyncMock(return_value=SimpleNamespace(id=8))
     goal_repo.get_by_user_and_id = AsyncMock(return_value=None)
+    nested = AsyncMock()
+    nested.__aenter__ = AsyncMock(return_value=None)
+    nested.__aexit__ = AsyncMock(return_value=None)
+    session.begin_nested = MagicMock(return_value=nested)
     service = FinanceGoalService(session, goal_repo, account_repo)
 
     obj_in = GoalCreate.model_validate({"name": "旅遊基金", "target_amount": "10000", "linked_account_id": 7})

@@ -39,6 +39,18 @@ class WorkoutSearchParams(AutoSchema):
         return self
 
 
+class WorkoutSyncParams(AutoSchema):
+    """[搜尋參數封裝] PWA 離線本地鏡像的增量同步查詢"""
+
+    since: datetime | None = Field(
+        default=None,
+        title="同步游標",
+        description="只回傳 updated_at 晚於此時間的紀錄（含已刪除）；未填代表裝置尚無本地鏡像，回傳全部歷史",
+    )
+    page: int = Field(default=1, ge=1, title="頁碼")
+    per_page: int = Field(default=100, ge=1, le=200, title="每頁筆數")
+
+
 class WorkoutFilterMetadataParams(AutoSchema):
     """
     [搜尋參數封裝] 訓練圖表過濾器選項篩選
@@ -162,6 +174,8 @@ class WorkoutSessionRead(AutoSchema):
     start_time: datetime = Field(..., description="開始時間")
     end_time: datetime | None = Field(None, description="結束時間")
     sets: list[WorkoutSetRead] = Field(default_factory=list, description="訓練組數清單 (已包含動作名稱等詳細資訊)")
+    client_uuid: ClientUuid
+    updated_at: datetime = Field(..., description="最後更新時間 (UTC)，供 PWA 本地鏡像同步游標使用")
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -177,6 +191,14 @@ class WorkoutSessionRead(AutoSchema):
         if self.end_time is None:
             return None
         return int((self.end_time - self.start_time).total_seconds() / 60)
+
+
+class WorkoutSessionSyncRead(WorkoutSessionRead):
+    """[回傳格式] 增量同步專用；額外帶 deleted_at 讓裝置得知伺服器端的刪除。"""
+
+    deleted_at: datetime | None = Field(
+        None, description="刪除時間 (UTC)；非 None 代表這筆已被刪除，裝置應從本地鏡像移除"
+    )
 
 
 # 算是新功能嗎？ 這邊以下是健身圖表前參數設定

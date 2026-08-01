@@ -17,7 +17,9 @@ from app.features.fitness.schemas.workout_schema import (
     WorkoutSearchParams,
     WorkoutSessionCreate,
     WorkoutSessionRead,
+    WorkoutSessionSyncRead,
     WorkoutSessionUpdate,
+    WorkoutSyncParams,
 )
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.shared.constants import ModuleCode
@@ -41,6 +43,22 @@ async def search_sessions(
 ) -> PageResponseSchema[WorkoutSessionRead]:
     result = await service.search_sessions(user_id=current_user.user_id, params=params)
     return PageResponseSchema[WorkoutSessionRead](data=result)
+
+
+@router.get(
+    "/sync",
+    response_model=PageResponseSchema[WorkoutSessionSyncRead],
+    summary=workout_doc.SYNC_SUMMARY,
+    description=workout_doc.SYNC_DESC,
+    responses=workout_doc.SYNC_RESPONSES,
+)
+async def sync_sessions(
+    service: WorkoutServiceDep,
+    current_user: CurrentUser,
+    params: WorkoutSyncParams = Depends(),
+) -> PageResponseSchema[WorkoutSessionSyncRead]:
+    result = await service.sync_sessions(user_id=current_user.user_id, params=params)
+    return PageResponseSchema[WorkoutSessionSyncRead](data=result)
 
 
 @router.post(

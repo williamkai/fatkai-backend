@@ -25,6 +25,8 @@ from app.features.nutrition.schemas.diet_log_schema import (
     DietLogRead,
     DietLogSearchParams,
     DietLogSummaryParams,
+    DietLogSyncParams,
+    DietLogSyncRead,
     DietLogUpdate,
 )
 from app.features.nutrition.utils import nutrition_numeric_fits, round_logged_nutrients
@@ -71,6 +73,19 @@ class DietLogService:
         return PageData.from_pagination(
             page_diet_log_data,
             [DietLogRead.model_validate(m) for m in page_diet_log_data.items],
+        )
+
+    async def sync_logs(self, user_id: int, params: DietLogSyncParams) -> PageData[DietLogSyncRead]:
+        """[PWA 本地鏡像] 依 updated_at 游標回傳異動紀錄（含已刪除），供裝置分頁追上伺服器狀態。"""
+        page_diet_log_data = await self.diet_log_repo.list_changed_since(
+            user_id=user_id,
+            since=params.since,
+            page=params.page,
+            per_page=params.per_page,
+        )
+        return PageData.from_pagination(
+            page_diet_log_data,
+            [DietLogSyncRead.model_validate(m) for m in page_diet_log_data.items],
         )
 
     async def get_daily_summary(self, user_id: int, params: DietLogSummaryParams) -> PageData[DailySummary]:
@@ -264,6 +279,12 @@ class DietLogService:
 
     async def _prepare_log_data(self, user_id: int, obj_in: DietLogCreate) -> DietLog:
         """單筆建立邏輯，只 flush 不 commit，供批量操作共用"""
+        # 離線同步冪等鍵：重送同一個 client_uuid（例如網路不確定是否已送達）直接回傳既有資源。
+        # 必須排在 _fork_food 之前 —— 冪等重送不該再跑一次 Fork 判斷。
+        existing = await self.diet_log_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+        if existing:
+            return existing
+
         target_food = await self._fork_food(food_id=obj_in.food_item_id, user_id=user_id)
 
         data = obj_in.model_dump()
@@ -275,10 +296,24 @@ class DietLogService:
         data["snapshot_food_name"] = target_food.name
         data["snapshot_brand"] = target_food.brand
         data["snapshot_unit"] = target_food.serving_unit
+        data.setdefault("client_uuid", obj_in.client_uuid)
 
         nutrients = self._calculate_nutrients(rounded_count, target_food)
         data.update(nutrients)
-        return await self.diet_log_repo.create(data)
+
+        # SAVEPOINT：create_logs_batch 在同一個 session 內多筆連續 flush，
+        # 若其中一筆因 client_uuid race 撞到 IntegrityError，沒有 begin_nested()
+        # 會讓整個 session 進入 aborted 狀態，連帶影響批次中其他已 flush 成功的項目。
+        try:
+            async with self.session.begin_nested():
+                return await self.diet_log_repo.create(data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                # diet_logs 除了 client_uuid 沒有其他唯一約束，IntegrityError 只可能是 race。
+                raced = await self.diet_log_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+                if raced:
+                    return raced
+            raise
 
     def _calendar_days_in_month_overlap(self, range_start: date, range_end: date, year: int, month: int) -> int:
         """查詢區間與指定曆月交集的曆日數（含首尾）。"""

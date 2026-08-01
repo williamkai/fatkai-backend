@@ -4,7 +4,7 @@
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -53,6 +53,14 @@ def _account(
     )
 
 
+def _stub_begin_nested(session: AsyncMock) -> None:
+    """模擬 SAVEPOINT，供 _create_transaction_uncommitted 的 begin_nested 路徑使用。"""
+    nested = AsyncMock()
+    nested.__aenter__ = AsyncMock(return_value=None)
+    nested.__aexit__ = AsyncMock(return_value=None)
+    session.begin_nested = MagicMock(return_value=nested)
+
+
 def _svc(
     account_repo: AsyncMock,
     transaction_repo: AsyncMock | None = None,
@@ -61,10 +69,15 @@ def _svc(
 ) -> FinanceTransactionService:
     if transaction_repo is None:
         transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
+    # 離線同步冪等鍵查詢預設回傳 None（尚無既有資源）；需要測試冪等命中／race 的測試會在呼叫
+    # _svc() 之後再覆寫這個 stub。
+    transaction_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     if category_repo is None:
         category_repo = AsyncMock()
+    session = mock_db if mock_db is not None else AsyncMock()
+    _stub_begin_nested(session)
     return FinanceTransactionService(
-        mock_db if mock_db is not None else AsyncMock(),
+        session,
         transaction_repo,
         account_repo,
         category_repo,
@@ -169,6 +182,41 @@ async def test_update_transaction_given_category_deleted_during_race_will_raise_
         await svc.update_transaction(user_id=1, tx_id=9, obj_in=obj_in)
 
     mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_transaction_given_existing_client_uuid_will_not_reapply_balance(
+    mock_db: AsyncMock,
+) -> None:
+    """離線同步冪等性：重送同一個 client_uuid 必須直接回傳既有交易，絕對不能重新鎖帳戶或重複套用餘額——
+    這跟其他 Finance 表的冪等短路不同，這裡多套用一次餘額就是算錯錢，是本次修改最重要的正確性保證。"""
+    existing_tx = SimpleNamespace(id=42, account_id=1, transfer_account_id=None)
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
+
+    svc = _svc(account_repo, transaction_repo=transaction_repo, mock_db=mock_db)
+    # _svc() 預設把 get_by_user_and_client_uuid 設回 None，這裡要在建立 service 之後覆寫，
+    # 才能測到冪等命中分支。
+    transaction_repo.get_by_user_and_client_uuid = AsyncMock(return_value=existing_tx)
+    obj_in = TransactionCreate(
+        account_id=1,
+        category_id=5,
+        transfer_account_id=None,
+        transaction_type=FinanceTransactionType.EXPENSE,
+        amount=Decimal("100"),
+        transaction_at=now_utc(),
+        merchant=None,
+        description=None,
+        note=None,
+    )
+
+    result = await svc._create_transaction_uncommitted(user_id=1, obj_in=obj_in)
+
+    assert result is existing_tx
+    account_repo.lock_accounts_for_update_ordered.assert_not_awaited()
+    account_repo.update_instance.assert_not_awaited()
+    transaction_repo.create.assert_not_awaited()
 
 
 @pytest.mark.unit

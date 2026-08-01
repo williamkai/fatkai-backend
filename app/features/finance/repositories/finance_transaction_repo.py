@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy import asc, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -64,6 +65,20 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
             .where(
                 FinanceTransaction.id == tx_id,
                 FinanceTransaction.user_id == user_id,
+                FinanceTransaction.deleted_at.is_(None),
+            )
+            .options(*self._read_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> FinanceTransaction | None:
+        """依 owner 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源，不重複套用餘額異動）。"""
+        stmt = (
+            select(FinanceTransaction)
+            .where(
+                FinanceTransaction.user_id == user_id,
+                FinanceTransaction.client_uuid == client_uuid,
                 FinanceTransaction.deleted_at.is_(None),
             )
             .options(*self._read_opts())

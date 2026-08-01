@@ -121,7 +121,8 @@ class BodyMetricService:
         data.setdefault("client_uuid", obj_in.client_uuid)
         data = await self._process_metric_data(user_id, profile, data, target_date)
         try:
-            return await self.body_metric_repo.create(data)
+            async with self.session.begin_nested():
+                return await self.body_metric_repo.create(data)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
                 # race：可能是 client_uuid 被併發請求搶先建立，也可能是日期唯一約束。

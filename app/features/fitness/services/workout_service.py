@@ -13,10 +13,13 @@ from app.features.fitness.schemas.workout_schema import (
     WorkoutSearchParams,
     WorkoutSessionCreate,
     WorkoutSessionRead,
+    WorkoutSessionSyncRead,
     WorkoutSessionUpdate,
+    WorkoutSyncParams,
 )
 from app.shared.base_schema import PageData
 from app.shared.numeric import decimal_round, to_decimal
+from app.utils.date_utils import now_utc
 
 
 class WorkoutService:
@@ -34,9 +37,32 @@ class WorkoutService:
 
     async def create_session(self, user_id: int, obj_in: WorkoutSessionCreate) -> WorkoutSessionRead:
         """建立訓練場次與組數（含自動 Fork 機制），整個建立流程為一個原子操作"""
+        # 離線同步冪等鍵：重送同一個 client_uuid（例如網路不確定是否已送達）直接回傳既有資源，
+        # 不重跑 sets 的 Fork+建立迴圈 —— Session 連同底下 sets 視為單一不可切分的同步單位，
+        # 逐筆 set 沒有獨立的冪等身分（update_session 更新時整包刪除重建，set 的 server id 本來就不穩定）。
+        existing = await self.workout_session_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+        if existing:
+            existing_with_details = await self.workout_session_repo.get_session_with_details(existing.id, user_id)
+            if not existing_with_details:
+                raise NotFoundError(message="找不到該健身紀錄")
+            return WorkoutSessionRead.model_validate(existing_with_details)
+
         session_data = obj_in.model_dump(exclude={"sets"})
         session_data["user_id"] = user_id
-        new_session = await self.workout_session_repo.create(session_data)
+        session_data.setdefault("client_uuid", obj_in.client_uuid)
+        try:
+            async with self.session.begin_nested():
+                new_session = await self.workout_session_repo.create(session_data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                # workout_sessions 除了 client_uuid 沒有其他唯一約束，IntegrityError 只可能是 race。
+                raced = await self.workout_session_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+                if raced:
+                    raced_with_details = await self.workout_session_repo.get_session_with_details(raced.id, user_id)
+                    if not raced_with_details:
+                        raise NotFoundError(message="找不到該健身紀錄") from db_err
+                    return WorkoutSessionRead.model_validate(raced_with_details)
+            raise
 
         for index, set_in in enumerate(obj_in.sets, 1):
             forked_exercise = await self._fork_exercise(set_in.exercise_id, user_id)
@@ -54,6 +80,19 @@ class WorkoutService:
         result = WorkoutSessionRead.model_validate(workout_session_obj)
         await self.session.commit()
         return result
+
+    async def sync_sessions(self, user_id: int, params: WorkoutSyncParams) -> PageData[WorkoutSessionSyncRead]:
+        """[PWA 本地鏡像] 依 updated_at 游標回傳異動的訓練場次（含當下 sets、含已刪除），供裝置分頁追上伺服器狀態。"""
+        page_session_data = await self.workout_session_repo.list_changed_since(
+            user_id=user_id,
+            since=params.since,
+            page=params.page,
+            per_page=params.per_page,
+        )
+        return PageData.from_pagination(
+            page_session_data,
+            [WorkoutSessionSyncRead.model_validate(m) for m in page_session_data.items],
+        )
 
     async def get_session(self, session_id: int, user_id: int) -> WorkoutSessionRead:
         session = await self.workout_session_repo.get_session_with_details(session_id, user_id)
@@ -91,6 +130,10 @@ class WorkoutService:
 
         if update_data:
             await self.workout_session_repo.update_instance(session, update_data)
+        elif obj_in.sets is not None:
+            # 只改 sets、沒有任何 session 純量欄位變動時，也要讓 updated_at 前進，
+            # 否則 PWA 本地鏡像的 since 游標會漏掉「只改 sets」這種異動。
+            await self.workout_session_repo.update_instance(session, {"updated_at": now_utc()})
 
         if obj_in.sets is not None:
             # _fork_exercise 只做 flush，與後續的 delete + create 共同原子提交

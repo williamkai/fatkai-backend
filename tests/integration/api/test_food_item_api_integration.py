@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import pytest
 from httpx import AsyncClient, Response
@@ -61,6 +62,85 @@ async def test_food_item_lifecycle_given_user_with_food_library_module_will_pers
     await _delete_food_item(async_client, headers, food_id)
     await _assert_food_item_is_missing(async_client, headers, food_id)
     await _assert_food_item_list_is_empty(async_client, headers)
+
+
+async def test_sync_food_items_given_since_cursor_will_return_only_newer_changes(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """
+    注意：不像 BodyMetricLog 一律軟刪除，FoodItem 未被任何人 Fork 過的 root 是硬刪除（見 delete_food），
+    硬刪除的列直接從資料表消失，sync 端點無從得知也無需回報 tombstone，因此這裡不驗證刪除路徑。
+    軟刪除只發生在「公開且已被 Fork」的情境，需要額外的 Fork 設置，交給 DietLog 的 Fork 情境測試覆蓋。
+    """
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    initial = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    assert initial == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+    created = await _create_food_item(async_client, headers, creator_id=credentials.user_id)
+
+    first_sync = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    assert first_sync["total"] == 1
+    synced_item = first_sync["items"][0]
+    assert synced_item["id"] == created["id"]
+    assert synced_item["client_uuid"] == created["client_uuid"]
+    assert synced_item["deleted_at"] is None
+    cursor = synced_item["updated_at"]
+
+    caught_up = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": cursor}))
+    assert caught_up == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+
+async def test_sync_food_items_given_other_users_public_item_will_be_visible(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """FoodItem 是全站共用的 wiki 目錄：sync 回傳範圍是「所有 Public」加上「自己的 Private」，不是只查自己的。"""
+    owner = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    owner_headers = auth_headers(await async_login(async_client, owner))
+    created = await _create_food_item(async_client, owner_headers, creator_id=owner.user_id)
+
+    other = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    other_headers = auth_headers(await async_login(async_client, other))
+
+    other_sync = _success_data(await async_client.get(_BASE + "/sync", headers=other_headers))
+    assert created["id"] in {item["id"] for item in other_sync["items"]}
+
+
+async def test_create_food_item_given_resent_client_uuid_will_return_same_resource(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """離線同步冪等性：重送同一個 client_uuid 應回傳既有資源，而不是報名稱重複衝突或建立第二筆。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    payload = {
+        "name": "冪等測試食物",
+        "brand": "測試品牌",
+        "description": None,
+        "serving_amount": 100.0,
+        "serving_unit": "g",
+        "total_servings": 1.0,
+        "calories": 100.0,
+        "protein": 5.0,
+        "fat": 2.0,
+        "carbohydrates": 10.0,
+        "sodium": None,
+        "sugar": None,
+        "fiber": None,
+        "saturated_fat": None,
+        "trans_fat": None,
+        "client_uuid": "b6f1c8e2-6b1a-4c1a-9f1a-000000000001",
+    }
+
+    first = await async_client.post(_BASE + "/", headers=headers, json=payload)
+    second = await async_client.post(_BASE + "/", headers=headers, json=payload)
+
+    first_data = _success_data(first)
+    second_data = _success_data(second)
+    assert first_data["id"] == second_data["id"]
 
 
 async def test_create_food_item_given_calories_beyond_numeric_capacity_will_return_validation_error(
@@ -376,7 +456,7 @@ async def _create_food_item(
     )
     data = _success_data(response)
     assert isinstance(data["id"], int) and data["id"] > 0
-    assert data == _food_item_contract(data["id"], creator_id, 165.0, _INITIAL_DESCRIPTION)
+    assert _strip_sync_meta(data) == _food_item_contract(data["id"], creator_id, 165.0, _INITIAL_DESCRIPTION)
     return data
 
 
@@ -396,7 +476,9 @@ async def _assert_food_item_is_listed(
     creator_id: int,
 ) -> None:
     response = await client.get(_BASE + "/", headers=headers, params=_LIST_PARAMS)
-    assert _success_data(response) == {
+    data = _success_data(response)
+    data["items"] = [_strip_sync_meta(item) for item in data["items"]]
+    assert data == {
         "items": [_food_item_contract(food_id, creator_id, 165.0, _INITIAL_DESCRIPTION)],
         "total": 1,
         "page": 1,
@@ -414,7 +496,7 @@ async def _assert_food_item_detail(
     description: str,
 ) -> None:
     response = await client.get(f"{_BASE}/{food_id}", headers=headers)
-    assert _success_data(response) == _food_item_contract(food_id, creator_id, calories, description)
+    assert _strip_sync_meta(_success_data(response)) == _food_item_contract(food_id, creator_id, calories, description)
 
 
 async def _update_food_item(
@@ -428,7 +510,9 @@ async def _update_food_item(
         headers=headers,
         json={"calories": 160.0, "description": _UPDATED_DESCRIPTION},
     )
-    assert _success_data(response) == _food_item_contract(food_id, creator_id, 160.0, _UPDATED_DESCRIPTION)
+    assert _strip_sync_meta(_success_data(response)) == _food_item_contract(
+        food_id, creator_id, 160.0, _UPDATED_DESCRIPTION
+    )
 
 
 async def _delete_food_item(client: AsyncClient, headers: dict[str, str], food_id: int) -> None:
@@ -446,6 +530,16 @@ async def _assert_food_item_is_missing(client: AsyncClient, headers: dict[str, s
         "message": "找不到該食物項目",
         "data": None,
     }
+
+
+def _strip_sync_meta(data: dict[str, Any]) -> dict[str, Any]:
+    """驗證並移除動態的 client_uuid／updated_at，回傳可與 _food_item_contract 比較的剩餘欄位。"""
+    remaining = dict(data)
+    client_uuid = remaining.pop("client_uuid", None)
+    updated_at = remaining.pop("updated_at", None)
+    assert UUID(client_uuid)
+    assert updated_at
+    return remaining
 
 
 def _food_item_contract(

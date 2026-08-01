@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 
@@ -39,6 +40,8 @@ def _diet_log_raw(
         logged_fat=logged_fat,
         logged_carbs=logged_carbs,
         logged_sodium=100.0,
+        client_uuid=uuid4(),
+        updated_at=datetime(2026, 4, 7, 12, 0, 0, tzinfo=UTC),
     )
 
 

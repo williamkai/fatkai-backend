@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import pytest
 from httpx import AsyncClient, Response
@@ -61,6 +62,50 @@ async def test_exercise_lifecycle_given_user_with_exercise_library_module_will_c
     await _assert_exercise_list_is_empty(async_client, headers)
 
 
+async def test_sync_exercises_given_since_cursor_will_return_only_newer_changes(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """
+    注意：不像 BodyMetricLog 一律軟刪除，Exercise 未被任何人使用過的 root 是硬刪除（見 delete_exercise 智慧刪除）。
+    硬刪除的列直接從資料表消失，sync 端點無從得知也無需回報 tombstone，因此這裡不驗證刪除路徑。
+    """
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    initial = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    assert initial == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+    created = await _create_exercise(async_client, headers, creator_id=credentials.user_id)
+
+    first_sync = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    assert first_sync["total"] == 1
+    synced_item = first_sync["items"][0]
+    assert synced_item["id"] == created["id"]
+    assert synced_item["client_uuid"] == created["client_uuid"]
+    assert synced_item["deleted_at"] is None
+    cursor = synced_item["updated_at"]
+
+    caught_up = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": cursor}))
+    assert caught_up == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+
+async def test_sync_exercises_given_other_users_public_item_will_be_visible(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """Exercise 是全站共用的 wiki 目錄：sync 回傳範圍是「所有 Public」加上「自己的 Private」，不是只查自己的。"""
+    owner = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    owner_headers = auth_headers(await async_login(async_client, owner))
+    created = await _create_exercise(async_client, owner_headers, creator_id=owner.user_id)
+
+    other = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    other_headers = auth_headers(await async_login(async_client, other))
+
+    other_sync = _success_data(await async_client.get(_BASE + "/sync", headers=other_headers))
+    assert created["id"] in {item["id"] for item in other_sync["items"]}
+
+
 async def test_update_exercise_given_null_fields_will_reject_name_and_clear_nullable(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -82,6 +127,29 @@ async def test_update_exercise_given_null_fields_will_reject_name_and_clear_null
     )
     assert cleared["name"] == _EXERCISE_NAME
     assert (cleared["part"], cleared["exercise_type"], cleared["description"]) == (None, None, None)
+
+
+async def test_create_exercise_given_resent_client_uuid_will_return_same_resource(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """離線同步冪等性：重送同一個 client_uuid 應回傳既有資源，而不是報名稱重複衝突或建立第二筆。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    payload = {
+        "name": "冪等測試動作",
+        "part": "測試部位",
+        "exercise_type": None,
+        "description": None,
+        "client_uuid": "b6f1c8e2-6b1a-4c1a-9f1a-000000000002",
+    }
+
+    first = await async_client.post(_BASE + "/", headers=headers, json=payload)
+    second = await async_client.post(_BASE + "/", headers=headers, json=payload)
+
+    first_data = _success_data(first)
+    second_data = _success_data(second)
+    assert first_data["id"] == second_data["id"]
 
 
 async def test_update_exercise_given_duplicate_root_key_will_return_conflict(
@@ -382,7 +450,12 @@ def _assert_exercise_contract(
     creator_id: int,
     description: str,
 ) -> None:
-    assert data == {
+    remaining = dict(data)
+    client_uuid = remaining.pop("client_uuid", None)
+    updated_at = remaining.pop("updated_at", None)
+    assert UUID(client_uuid)
+    assert updated_at
+    assert remaining == {
         "id": exercise_id,
         "name": _EXERCISE_NAME,
         "part": "胸",

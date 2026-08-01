@@ -9,10 +9,13 @@ from app.features.fitness.schemas.exercise_schema import (
     ExerciseCreate,
     ExerciseRead,
     ExerciseSearchParams,
+    ExerciseSyncParams,
+    ExerciseSyncRead,
     ExerciseUpdate,
 )
 from app.shared.base_schema import PageData
 from app.shared.security import TokenUser
+from app.utils.date_utils import now_utc
 
 _DUPLICATE_EXERCISE_MESSAGE = "相同名稱與部位的動作已存在，請勿重複建立。"
 
@@ -42,6 +45,19 @@ class ExerciseService:
             [ExerciseRead.model_validate(m) for m in page_exercise_data.items],
         )
 
+    async def sync_exercises(self, user_id: int, params: ExerciseSyncParams) -> PageData[ExerciseSyncRead]:
+        """[PWA 本地鏡像] 依 updated_at 游標回傳異動的公開動作庫與自己的私人項目（含已刪除），供裝置分頁追上伺服器狀態。"""
+        page_exercise_data = await self.exercise_repo.list_changed_since(
+            user_id=user_id,
+            since=params.since,
+            page=params.page,
+            per_page=params.per_page,
+        )
+        return PageData.from_pagination(
+            page_exercise_data,
+            [ExerciseSyncRead.model_validate(m) for m in page_exercise_data.items],
+        )
+
     async def search_exercises_for_admin(self, params: AdminExerciseSearchParams) -> PageData[ExerciseRead]:
         page_exercise_data = await self.exercise_repo.search_exercises_for_admin(
             keyword=params.keyword,
@@ -63,6 +79,12 @@ class ExerciseService:
         return ExerciseRead.model_validate(exercise)
 
     async def create_exercise(self, user_id: int, obj_in: ExerciseCreate) -> ExerciseRead:
+        # 離線同步冪等鍵：重送同一個 client_uuid（例如網路不確定是否已送達）直接回傳既有資源。
+        # 必須排在 is_exercise_exists 之前 —— 否則同一筆重送會被誤判成「名稱重複」。
+        existing = await self.exercise_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+        if existing:
+            return ExerciseRead.model_validate(existing)
+
         if await self.exercise_repo.is_exercise_exists(name=obj_in.name, part=obj_in.part):
             raise ConflictError(message=_DUPLICATE_EXERCISE_MESSAGE)
 
@@ -71,10 +93,17 @@ class ExerciseService:
         data["last_editor_id"] = user_id
         data["is_public"] = True
         data["parent_id"] = None
+        data.setdefault("client_uuid", obj_in.client_uuid)
         try:
-            exercise_obj = await self.exercise_repo.create(data)
+            async with self.session.begin_nested():
+                exercise_obj = await self.exercise_repo.create(data)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
+                # race：可能是 client_uuid 被併發請求搶先建立，也可能是名稱/部位唯一約束。
+                # 先以 client_uuid 回查，能找到就代表是前者，冪等回傳既有資源。
+                raced = await self.exercise_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+                if raced:
+                    return ExerciseRead.model_validate(raced)
                 raise ConflictError(message=_DUPLICATE_EXERCISE_MESSAGE) from db_err
             raise
         await self.session.commit()
@@ -137,6 +166,10 @@ class ExerciseService:
 
         if await self.exercise_repo.has_dependencies(exercise_id):
             exercise.soft_delete()
+            # 明確更新 updated_at，不依賴 Column onupdate：同一 transaction 內 Postgres 的 now() 是
+            # 凍結的，光靠 onupdate=func.now() 不保證比建立當下的 updated_at 更新，PWA 本地鏡像同步的
+            # since 游標會因此漏掉這筆刪除。
+            exercise.updated_at = now_utc()
         else:
             try:
                 if not await self.exercise_repo.delete(exercise_id):

@@ -48,10 +48,25 @@ class FinanceBudgetService:
 
     async def create_budget(self, user_id: int, obj_in: BudgetCreate) -> BudgetRead:
         """建立預算及其分類明細（整個流程為一個原子操作）。"""
+        # 離線同步冪等鍵：重送同一個 client_uuid（例如網路不確定是否已送達）直接回傳既有資源。
+        # 必須排在分類驗證之前——冪等重送不該再跑一次分類存在性檢查。
+        existing = await self.budget_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+        if existing:
+            return BudgetRead.model_validate(existing)
+
         prepared_items = await self._prepare_budget_items(user_id, obj_in.items)
         data = obj_in.model_dump(exclude={"items"})
         data["user_id"] = user_id
-        budget = await self.budget_repo.create(data)
+        try:
+            async with self.session.begin_nested():
+                budget = await self.budget_repo.create(data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                # budget 本身沒有名稱唯一約束，IntegrityError 只可能是 client_uuid race。
+                raced = await self.budget_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+                if raced:
+                    return BudgetRead.model_validate(raced)
+            raise
         await self._create_budget_items_uncommitted(budget.id, prepared_items)
 
         refreshed = await self.budget_repo.get_by_user_and_id(user_id, budget.id)

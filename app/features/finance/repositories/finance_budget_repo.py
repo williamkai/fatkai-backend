@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy import delete as sa_delete
 from sqlalchemy import select
@@ -43,6 +44,19 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
             stmt = stmt.where(FinanceBudget.is_active == is_active)
         stmt = stmt.order_by(FinanceBudget.created_at.desc(), FinanceBudget.id.desc())
         return await self._paginate(stmt, page=page, per_page=per_page)  # type: ignore[return-value]
+
+    async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> FinanceBudget | None:
+        """依 owner 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。"""
+        stmt = (
+            select(FinanceBudget)
+            .where(
+                FinanceBudget.user_id == user_id,
+                FinanceBudget.client_uuid == client_uuid,
+            )
+            .options(*self._read_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
 
     async def get_by_user_and_id(self, user_id: int, budget_id: int) -> FinanceBudget | None:
         """取得使用者特定預算（含 items，IDOR 防護）。"""

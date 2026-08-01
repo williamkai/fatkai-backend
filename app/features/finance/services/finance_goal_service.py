@@ -33,6 +33,12 @@ class FinanceGoalService:
 
     async def create_goal(self, user_id: int, obj_in: GoalCreate) -> GoalRead:
         """建立財務目標（必須綁定葉子帳戶）。"""
+        # 離線同步冪等鍵：重送同一個 client_uuid（例如網路不確定是否已送達）直接回傳既有資源。
+        # 必須排在其餘驗證之前——否則同一筆重送可能被誤判成帳戶已有未封存目標等業務衝突。
+        existing = await self.goal_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+        if existing:
+            return await self._to_read(existing)
+
         linked_account = await self._assert_account_bindable_for_goal(user_id, obj_in.linked_account_id)
         await self._assert_no_non_archived_goal_on_account(user_id, obj_in.linked_account_id)
         data = obj_in.model_dump()
@@ -45,9 +51,14 @@ class FinanceGoalService:
             )
         )
         try:
-            goal = await self.goal_repo.create(data)
+            async with self.session.begin_nested():
+                goal = await self.goal_repo.create(data)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
+                # race：可能是 client_uuid 被併發請求搶先建立，也可能是帳戶已有未封存目標的唯一約束。
+                raced = await self.goal_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+                if raced:
+                    return await self._to_read(raced)
                 raise ConflictError(message="此帳戶已有未封存的財務目標，請先封存後再操作") from db_err
             raise
         created = await self.goal_repo.get_by_user_and_id(user_id, goal.id)

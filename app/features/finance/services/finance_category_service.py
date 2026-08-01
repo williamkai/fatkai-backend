@@ -23,6 +23,12 @@ class FinanceCategoryService:
 
     async def create_category(self, user_id: int, obj_in: CategoryCreate) -> CategoryRead:
         """建立自訂分類（系統分類由 bootstrap 建立，使用者不可直接建立 is_system=True）。"""
+        # 離線同步冪等鍵：重送同一個 client_uuid（例如網路不確定是否已送達）直接回傳既有資源。
+        # 必須排在其餘驗證之前——否則同一筆重送可能被誤判成名稱重複或其他業務衝突。
+        existing = await self.category_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+        if existing:
+            return CategoryRead.model_validate(existing)
+
         if obj_in.parent_id is not None:
             parent = await self.category_repo.get_by_user_and_id(user_id, obj_in.parent_id)
             if not parent:
@@ -44,9 +50,14 @@ class FinanceCategoryService:
         data["user_id"] = user_id
         data["is_system"] = False
         try:
-            category = await self.category_repo.create(data)
+            async with self.session.begin_nested():
+                category = await self.category_repo.create(data)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
+                # race：可能是 client_uuid 被併發請求搶先建立，也可能是名稱/父層唯一約束。
+                raced = await self.category_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+                if raced:
+                    return CategoryRead.model_validate(raced)
                 if obj_in.parent_id is not None and not await self.category_repo.get_by_user_and_id(
                     user_id, obj_in.parent_id
                 ):

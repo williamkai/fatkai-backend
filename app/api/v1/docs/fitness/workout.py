@@ -24,6 +24,25 @@ SEARCH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 
 
 # =========================================
+#  Sync API (PWA 本地鏡像增量同步)
+# =========================================
+SYNC_SUMMARY = "同步訓練紀錄異動（PWA 本地鏡像）"
+SYNC_DESC = """
+## 功能說明
+供 PWA 離線本地鏡像使用的增量同步端點。依 `since`（上次同步的 `updated_at` 游標）
+分頁回傳這之後有異動的訓練場次，**包含已刪除的紀錄**（`deleted_at` 非 null），
+讓裝置能正確地把本地鏡像同步到與伺服器一致的狀態。
+
+- `since` 省略：代表裝置尚無本地鏡像，回傳全部歷史（含已刪除）作為初始化。
+- 裝置應分頁呼叫直到某一頁筆數小於 `per_page`，代表已追上最新狀態。
+- 每個場次連同其底下當下的 sets 一併回傳；WorkoutSet 不做逐筆獨立同步（更新場次時 sets 會整包刪除重建）。
+"""
+SYNC_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
+
+
+# =========================================
 #  Get API (單一查詢)
 # =========================================
 GET_SUMMARY = "取得單一訓練紀錄"
