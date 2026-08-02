@@ -1,13 +1,10 @@
 from datetime import datetime
 from typing import Any
-from uuid import uuid4
 
-from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, BusinessError, DatabaseError, NotFoundError
-from app.features.fitness.models import Exercise
+from app.core.exceptions import BusinessError, DatabaseError, NotFoundError
 from app.features.fitness.repositories import ExerciseRepository, WorkoutSessionRepository, WorkoutSetRepository
 from app.features.fitness.schemas.workout_schema import (
     WorkoutSearchParams,
@@ -17,6 +14,7 @@ from app.features.fitness.schemas.workout_schema import (
     WorkoutSessionUpdate,
     WorkoutSyncParams,
 )
+from app.features.fitness.utils import fork_exercise
 from app.shared.base_schema import PageData
 from app.shared.numeric import decimal_round, to_decimal
 from app.utils.date_utils import now_utc
@@ -65,7 +63,7 @@ class WorkoutService:
             raise
 
         for index, set_in in enumerate(obj_in.sets, 1):
-            forked_exercise = await self._fork_exercise(set_in.exercise_id, user_id)
+            forked_exercise = await fork_exercise(self.session, self.exercise_repo, set_in.exercise_id, user_id)
 
             set_data = set_in.model_dump()
             set_data["session_id"] = new_session.id
@@ -136,10 +134,10 @@ class WorkoutService:
             await self.workout_session_repo.update_instance(session, {"updated_at": now_utc()})
 
         if obj_in.sets is not None:
-            # _fork_exercise 只做 flush，與後續的 delete + create 共同原子提交
+            # fork_exercise 只做 flush，與後續的 delete + create 共同原子提交
             forked_exercises = []
             for set_in in obj_in.sets:
-                forked_exercise = await self._fork_exercise(set_in.exercise_id, user_id)
+                forked_exercise = await fork_exercise(self.session, self.exercise_repo, set_in.exercise_id, user_id)
                 forked_exercises.append((set_in, forked_exercise))
 
             await self.workout_set_repo.delete_by_session_id(session_id)
@@ -180,72 +178,3 @@ class WorkoutService:
     def _validate_time_range(start_time: datetime, end_time: datetime | None) -> None:
         if end_time is not None and end_time < start_time:
             raise BusinessError(message="結束時間不可早於開始時間")
-
-    async def _fork_exercise(self, exercise_id: int, user_id: int) -> Exercise:
-        """
-        [業務邏輯] 準備將動作加入訓練紀錄前的處理 (Fork 機制)
-        與 Food 模組對齊：不處理原始項目的軟刪除復活（前端不可能傳入已刪除的 ID）。
-        """
-        # 1. 鎖定原始動作，與刪除共用排序以避免FK競態
-        original_exercise = await self.exercise_repo.get_by_id_for_update(record_id=exercise_id)
-        if not original_exercise:
-            raise NotFoundError(message="找不到該動作項目")
-
-        # 2. 邏輯判斷：如果這已經是「我的」且是「私有的」，直接回傳
-        if not original_exercise.is_public and original_exercise.creator_id == user_id:
-            return original_exercise
-
-        # 3. 私有動作但不是我的 → 拒絕存取（IDOR 防護）
-        if not original_exercise.is_public and original_exercise.creator_id != user_id:
-            raise AccessDeniedError(message="您無權使用此私人動作")
-
-        # 3. 邏輯判斷：檢查是否已經 Fork 過這個原始動作 (只抓存活狀態)
-        existing_fork = await self.exercise_repo.get_forked_item_for_update(user_id, original_exercise.id)
-        if existing_fork:
-            return existing_fork
-
-        # 4. 資料複製處理 (Data Clone)
-        exercise_data = self._clone_exercise_fields(original_exercise, user_id)
-
-        # 5. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-12）
-        try:
-            async with self.session.begin_nested():
-                return await self.exercise_repo.create(exercise_data)
-        except DatabaseError as db_err:
-            if isinstance(db_err.__cause__, IntegrityError):
-                existing_fork = await self.exercise_repo.get_forked_item_for_update(user_id, original_exercise.id)
-                if existing_fork:
-                    return existing_fork
-            raise
-
-    def _clone_exercise_fields(self, original_exercise: Exercise, user_id: int) -> dict[str, Any]:
-        """複製原始動作欄位（排除 identity／稽核／可見性欄位），並覆蓋為新 fork 的業務欄位。"""
-        mapper = inspect(Exercise)
-        exclude_fields = {
-            "id",
-            "creator_id",
-            "last_editor_id",
-            "parent_id",
-            "is_public",
-            "created_at",
-            "updated_at",
-            "deleted_at",
-            "client_uuid",
-        }
-
-        exercise_data = {
-            column.key: getattr(original_exercise, column.key)
-            for column in mapper.columns
-            if column.key not in exclude_fields
-        }
-
-        exercise_data.update(
-            {
-                "creator_id": user_id,
-                "last_editor_id": user_id,
-                "parent_id": original_exercise.id,
-                "is_public": False,
-                "client_uuid": uuid4(),
-            }
-        )
-        return exercise_data

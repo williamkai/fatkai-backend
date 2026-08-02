@@ -242,11 +242,18 @@ async def test_create_diet_logs_batch_given_nutrient_product_overflow_will_rollb
     api_user_factory: ApiUserFactory,
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
+    """公開食物由另一位使用者建立，確保送出批次的使用者這時還沒有自己的 fork——
+    這樣才能真正驗證「批次中途 rollback 時，本應在批次內建立的 fork 也一併撤銷」，
+    而不是誤用一筆早已存在的 fork（建立即分支後，同一位使用者自建食物當下就會拿到 fork）。"""
+    creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    creator_headers = auth_headers(await async_login(async_client, creator))
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
     headers = auth_headers(await async_login(async_client, credentials))
     food_payload = {**_PUBLIC_FOOD_PAYLOAD, "calories": "999999999.9"}
-    food_id = _success_data(await async_client.post(_FOOD_BASE + "/", headers=headers, json=food_payload))["id"]
-    item = {"food_item_id": food_id, "meal_type": "lunch", "record_at": _RECORD_AT}
+    public_food_id = _success_data(
+        await async_client.post(_FOOD_BASE + "/", headers=creator_headers, json=food_payload)
+    )["parent_id"]
+    item = {"food_item_id": public_food_id, "meal_type": "lunch", "record_at": _RECORD_AT}
 
     response = await async_client.post(
         _BASE + "/batch",
@@ -261,7 +268,7 @@ async def test_create_diet_logs_batch_given_nutrient_product_overflow_will_rollb
         "message": "攝取份數使營養素總量超出可儲存範圍，請調整份數",
         "data": None,
     }
-    await _assert_numeric_overflow_batch_rolled_back(transactional_session_factory, credentials.user_id, food_id)
+    await _assert_numeric_overflow_batch_rolled_back(transactional_session_factory, credentials.user_id, public_food_id)
 
 
 async def test_update_diet_log_given_null_fields_will_reject_required_and_omit_serving_count(
@@ -393,11 +400,15 @@ def _strip_sync_meta(data: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _create_public_food(client: AsyncClient, headers: dict[str, str], creator_id: int) -> int:
+    """建立即分支：回傳公開根項目的 id（data["parent_id"]），不是回應本身的 id（那是建立者自己的私人 fork）。"""
     response = await client.post(_FOOD_BASE + "/", headers=headers, json=_PUBLIC_FOOD_PAYLOAD)
     data = _success_data(response)
     assert isinstance(data["id"], int) and data["id"] > 0
-    assert _strip_sync_meta(data) == _food_contract(data["id"], creator_id, is_public=True, parent_id=None)
-    return data["id"]
+    assert isinstance(data["parent_id"], int) and data["parent_id"] > 0
+    assert _strip_sync_meta(data) == _food_contract(
+        data["id"], creator_id, is_public=False, parent_id=data["parent_id"]
+    )
+    return data["parent_id"]
 
 
 async def _create_diet_log(
@@ -574,8 +585,12 @@ async def _assert_numeric_overflow_batch_rolled_back(
 ) -> None:
     async with session_factory() as session:
         log_count = await session.scalar(select(func.count()).select_from(DietLog).where(DietLog.user_id == user_id))
+        # 只數「送出批次的這個使用者」自己名下的 fork——公開根項目底下可能還有建立者自己那筆
+        # 建立即分支自動產生、且已經正常提交的 fork，不屬於這次要驗證 rollback 的範圍。
         fork_count = await session.scalar(
-            select(func.count()).select_from(FoodItem).where(FoodItem.parent_id == public_food_id)
+            select(func.count())
+            .select_from(FoodItem)
+            .where(FoodItem.parent_id == public_food_id, FoodItem.creator_id == user_id)
         )
 
     assert log_count == 0

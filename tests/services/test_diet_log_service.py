@@ -30,7 +30,7 @@ from app.shared.security import TokenUser
 
 
 def _food_item(**kwargs: object) -> FoodItem:
-    """建立僅供屬性讀取的 FoodItem 實例（供 _fork_food 與 inspect 使用）。"""
+    """建立僅供屬性讀取的 FoodItem 實例（供 fork_food_item 與 inspect 使用）。"""
     f = FoodItem()
     defaults: dict[str, object] = {
         "id": 1,
@@ -113,7 +113,7 @@ def _analytics_daily(target_date: date, value: Decimal) -> DietLogAnalyticsDaily
 
 
 def _stub_begin_nested(mock_db: AsyncMock) -> None:
-    """模擬 SAVEPOINT，供 _fork_food 的 begin_nested 路徑使用。"""
+    """模擬 SAVEPOINT，供 create_log 內部呼叫的 begin_nested 路徑使用。"""
     nested = AsyncMock()
     nested.__aenter__ = AsyncMock(return_value=None)
     nested.__aexit__ = AsyncMock(return_value=None)
@@ -284,111 +284,6 @@ async def test_get_authorized_food_given_private_other_user_will_raise_access_de
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_fork_food_given_original_missing_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """_fork_food：原始食物不存在時拋 NotFoundError。"""
-    food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id_for_update = AsyncMock(return_value=None)
-    svc = _svc(mock_db, food_item_repo=food_repo)
-
-    with pytest.raises(NotFoundError, match="找不到該食物"):
-        await svc._fork_food(food_id=1, user_id=1)
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_fork_food_given_private_own_will_return_same_instance(mock_db: AsyncMock) -> None:
-    """_fork_food：已是本人私有食物時直接回傳，不另建 Fork。"""
-    mine = _food_item(id=5, is_public=False, creator_id=1)
-    food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id_for_update = AsyncMock(return_value=mine)
-    svc = _svc(mock_db, food_item_repo=food_repo)
-
-    got = await svc._fork_food(food_id=5, user_id=1)
-
-    assert got.id == 5
-    food_repo.get_forked_item.assert_not_awaited()
-    food_repo.create.assert_not_awaited()
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_fork_food_given_private_other_user_will_raise_access_denied(mock_db: AsyncMock) -> None:
-    """_fork_food：他人私人食物時拋 AccessDeniedError（IDOR 防護）。"""
-    others_private = _food_item(id=5, is_public=False, creator_id=99)
-    food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id_for_update = AsyncMock(return_value=others_private)
-    svc = _svc(mock_db, food_item_repo=food_repo)
-
-    with pytest.raises(AccessDeniedError, match="您無權使用此私人食物"):
-        await svc._fork_food(food_id=5, user_id=1)
-
-    food_repo.get_forked_item.assert_not_awaited()
-    food_repo.create.assert_not_awaited()
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_fork_food_given_existing_fork_will_return_fork(mock_db: AsyncMock) -> None:
-    """_fork_food：已 Fork 過則回傳既有私有複本，不重複建立。"""
-    public_src = _food_item(id=10, is_public=True, creator_id=999)
-    forked = _food_item(id=20, parent_id=10, is_public=False, creator_id=1)
-    food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id_for_update = AsyncMock(return_value=public_src)
-    food_repo.get_forked_item_for_update = AsyncMock(return_value=forked)
-    svc = _svc(mock_db, food_item_repo=food_repo)
-
-    got = await svc._fork_food(food_id=10, user_id=1)
-
-    assert got.id == 20
-    food_repo.create.assert_not_awaited()
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_fork_food_given_public_no_fork_yet_will_clone_and_create(mock_db: AsyncMock) -> None:
-    """_fork_food：公開庫食物首次引用時複製為私有並 create。"""
-    public_src = _food_item(id=10, is_public=True, creator_id=999)
-    new_fork = _food_item(id=30, parent_id=10, is_public=False, creator_id=1)
-    food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id_for_update = AsyncMock(return_value=public_src)
-    food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
-    food_repo.create = AsyncMock(return_value=new_fork)
-    svc = _svc(mock_db, food_item_repo=food_repo)
-
-    got = await svc._fork_food(food_id=10, user_id=1)
-
-    assert got.id == 30
-    food_repo.create.assert_awaited_once()
-    call_data = food_repo.create.await_args[0][0]
-    assert call_data["parent_id"] == 10
-    assert call_data["is_public"] is False
-    assert call_data["creator_id"] == 1
-
-
-def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
-    raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_fork_food_given_integrity_error_will_return_existing_fork(mock_db: AsyncMock) -> None:
-    """_fork_food：併發 UNIQUE 衝突時冪等回傳既有 fork（M-11）。"""
-    public_src = _food_item(id=10, is_public=True, creator_id=999)
-    forked = _food_item(id=20, parent_id=10, is_public=False, creator_id=1)
-    food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id_for_update = AsyncMock(return_value=public_src)
-    food_repo.get_forked_item_for_update = AsyncMock(side_effect=[None, forked])
-    food_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
-    svc = _svc(mock_db, food_item_repo=food_repo)
-
-    got = await svc._fork_food(food_id=10, user_id=1)
-
-    assert got.id == 20
-    assert food_repo.get_forked_item_for_update.await_count == 2
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
 async def test_prepare_log_data_uses_rounded_serving_count_for_nutrients(mock_db: AsyncMock) -> None:
     """_prepare_log_data：儲存與營養計算共用 round 至 2 位小數的 serving_count（M-17）。"""
     forked = _food_item(
@@ -493,7 +388,7 @@ async def test_create_logs_batch_will_commit_once(mock_db: AsyncMock) -> None:
 async def test_prepare_log_data_given_existing_client_uuid_will_short_circuit_without_fork(
     mock_db: AsyncMock,
 ) -> None:
-    """_prepare_log_data：重送相同 client_uuid 時直接回傳既有紀錄，不重跑 _fork_food。"""
+    """_prepare_log_data：重送相同 client_uuid 時直接回傳既有紀錄，不重跑 fork_food_item。"""
     existing = _diet_log_row(id=7, food_item_id=20)
     food_repo = AsyncMock(spec=FoodItemRepository)
     diet_repo = AsyncMock(spec=DietLogRepository)

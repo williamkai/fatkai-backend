@@ -211,6 +211,22 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         result = await self.db.execute(stmt)
         return result.scalars().first() is not None
 
+    async def get_public_by_name_and_brand(self, name: str, brand: str | None) -> FoodItem | None:
+        """依正規化名稱＋品牌尋找現存的 active Public root，供建立食物時判斷要不要改成 fork。"""
+        stmt = (
+            select(self.model)
+            .where(
+                func.lower(self.model.name) == name.lower(),
+                func.lower(func.coalesce(self.model.brand, "")) == (brand or "").lower(),
+                self.model.parent_id.is_(None),
+                self.model.is_public.is_(True),
+                self.model.deleted_at.is_(None),
+            )
+            .options(*self._scalar_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_forked_item(self, user_id: int, original_food_id: int) -> FoodItem | None:
         """
         查詢是否已經 Fork 過該食物

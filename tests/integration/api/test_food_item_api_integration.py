@@ -14,7 +14,9 @@ _BASE = "/v1/food-items"
 _FOOD_NAME = "交易式雞胸肉"
 _INITIAL_DESCRIPTION = "低脂高蛋白"
 _UPDATED_DESCRIPTION = "舒肥低脂高蛋白"
-_LIST_PARAMS = {"scope": "all", "keyword": _FOOD_NAME, "sort_by": "created_at", "order": "asc"}
+_LIST_PARAMS = {"scope": "mine", "keyword": _FOOD_NAME, "sort_by": "created_at", "order": "asc"}
+"""scope=mine：建立即分支後，"我建立的" 這個測試身分實際持有的是自己的私人 fork（is_public=False），
+公開根項目本身不會出現在 scope=all（只顯示 is_public 項目）——lifecycle 測試追蹤的正是這個 fork。"""
 
 pytestmark = [
     pytest.mark.transactional,
@@ -55,12 +57,19 @@ async def test_food_item_lifecycle_given_user_with_food_library_module_will_pers
     await _assert_food_item_list_is_empty(async_client, headers)
     created = await _create_food_item(async_client, headers, creator_id=credentials.user_id)
     food_id = created["id"]
-    await _assert_food_item_is_listed(async_client, headers, food_id, credentials.user_id)
-    await _assert_food_item_detail(async_client, headers, food_id, credentials.user_id, 165.0, _INITIAL_DESCRIPTION)
-    await _update_food_item(async_client, headers, food_id, credentials.user_id)
-    await _assert_food_item_detail(async_client, headers, food_id, credentials.user_id, 160.0, _UPDATED_DESCRIPTION)
+    parent_id = created["parent_id"]
+    await _assert_food_item_is_listed(async_client, headers, food_id, credentials.user_id, parent_id)
+    await _assert_food_item_detail(
+        async_client, headers, food_id, credentials.user_id, 165.0, _INITIAL_DESCRIPTION, parent_id
+    )
+    await _update_food_item(async_client, headers, food_id, credentials.user_id, parent_id)
+    await _assert_food_item_detail(
+        async_client, headers, food_id, credentials.user_id, 160.0, _UPDATED_DESCRIPTION, parent_id
+    )
     await _delete_food_item(async_client, headers, food_id)
     await _assert_food_item_is_missing(async_client, headers, food_id)
+    # 刪除自己的 fork 不影響共筆公開根項目本身；這裡沒有其他人 fork 過它，一併刪除根項目才能讓清單真正歸零。
+    await _delete_food_item(async_client, headers, parent_id)
     await _assert_food_item_list_is_empty(async_client, headers)
 
 
@@ -79,15 +88,19 @@ async def test_sync_food_items_given_since_cursor_will_return_only_newer_changes
     initial = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
     assert initial == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
 
+    # 建立即分支：一次 create 會同時產生公開根項目與自己的私人 fork，兩者都屬於「自己的 sync 範圍」。
     created = await _create_food_item(async_client, headers, creator_id=credentials.user_id)
 
     first_sync = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
-    assert first_sync["total"] == 1
-    synced_item = first_sync["items"][0]
-    assert synced_item["id"] == created["id"]
-    assert synced_item["client_uuid"] == created["client_uuid"]
-    assert synced_item["deleted_at"] is None
-    cursor = synced_item["updated_at"]
+    assert first_sync["total"] == 2
+    items_by_id = {item["id"]: item for item in first_sync["items"]}
+    assert set(items_by_id) == {created["id"], created["parent_id"]}
+    fork_item = items_by_id[created["id"]]
+    assert fork_item["client_uuid"] == created["client_uuid"]
+    assert fork_item["deleted_at"] is None
+    root_item = items_by_id[created["parent_id"]]
+    assert root_item["deleted_at"] is None
+    cursor = max(fork_item["updated_at"], root_item["updated_at"])
 
     caught_up = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": cursor}))
     assert caught_up == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
@@ -106,7 +119,10 @@ async def test_sync_food_items_given_other_users_public_item_will_be_visible(
     other_headers = auth_headers(await async_login(async_client, other))
 
     other_sync = _success_data(await async_client.get(_BASE + "/sync", headers=other_headers))
-    assert created["id"] in {item["id"] for item in other_sync["items"]}
+    other_ids = {item["id"] for item in other_sync["items"]}
+    # 公開根項目（parent_id）對其他人可見；owner 自己的私人 fork（id）不可見。
+    assert created["parent_id"] in other_ids
+    assert created["id"] not in other_ids
 
 
 async def test_create_food_item_given_resent_client_uuid_will_return_same_resource(
@@ -210,11 +226,13 @@ async def test_update_food_item_given_duplicate_root_key_will_return_conflict(
     second_user = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
     first_headers = auth_headers(await async_login(async_client, first_user))
     second_headers = auth_headers(await async_login(async_client, second_user))
+    # 名稱重複衝突檢查只套用在「公開根項目」上（見 update_food 的 food_item.is_public 判斷），
+    # _create_collision_food 回傳的是各自的私人 fork，這裡要用 parent_id 找回各自的公開根項目。
     first = await _create_collision_food(async_client, first_headers, name="Food Global PATCH甲")
     second = await _create_collision_food(async_client, second_headers, name="Food Global PATCH乙")
 
     response = await async_client.patch(
-        f"{_BASE}/{second['id']}",
+        f"{_BASE}/{second['parent_id']}",
         headers=second_headers,
         json={"name": "food global patch甲", "brand": "food patch碰撞品牌"},
     )
@@ -222,21 +240,23 @@ async def test_update_food_item_given_duplicate_root_key_will_return_conflict(
     assert response.status_code == 409
     assert response.json()["code"] == "RES_CONFLICT"
     rows = [
-        _success_data(await async_client.get(f"{_BASE}/{first['id']}", headers=first_headers)),
-        _success_data(await async_client.get(f"{_BASE}/{second['id']}", headers=second_headers)),
+        _success_data(await async_client.get(f"{_BASE}/{first['parent_id']}", headers=first_headers)),
+        _success_data(await async_client.get(f"{_BASE}/{second['parent_id']}", headers=second_headers)),
     ]
     assert [row["name"] for row in rows] == ["Food Global PATCH甲", "Food Global PATCH乙"]
 
 
-async def test_create_food_item_given_other_creator_same_public_identity_will_return_conflict(
+async def test_create_food_item_given_other_creator_same_public_identity_will_fork_shared_root(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
+    """建立即分支：不同使用者手打同名同品牌的食物時，第二個使用者會 fork 第一個人建立的公開根項目，
+    而不是回 409——回傳的是第二個使用者自己的私人 fork。"""
     first_user = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
     second_user = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
     first_headers = auth_headers(await async_login(async_client, first_user))
     second_headers = auth_headers(await async_login(async_client, second_user))
-    await _create_collision_food(async_client, first_headers, name="Global Public Food")
+    first = await _create_collision_food(async_client, first_headers, name="Global Public Food")
 
     response = await async_client.post(
         _BASE + "/",
@@ -244,8 +264,10 @@ async def test_create_food_item_given_other_creator_same_public_identity_will_re
         json=_collision_food_payload("global public food", brand="food patch碰撞品牌"),
     )
 
-    assert response.status_code == 409
-    assert response.json()["code"] == "RES_CONFLICT"
+    second = _success_data(response)
+    assert second["id"] != first["id"]
+    assert second["parent_id"] == first["parent_id"]
+    assert (second["is_public"], second["creator_id"]) == (False, second_user.user_id)
 
 
 async def test_update_food_given_already_hard_deleted_will_return_not_found(
@@ -273,20 +295,23 @@ async def test_delete_public_food_given_existing_fork_will_tombstone_source_and_
     consumer = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB, ModuleCode.DIET_LOG}))
     creator_headers = auth_headers(await async_login(async_client, creator))
     consumer_headers = auth_headers(await async_login(async_client, consumer))
+    # _create_collision_food 回傳的是 creator 自己的私人 fork；source_root_id（parent_id）才是
+    # 真正要被 consumer diet-log 引用、之後要被刪除測試 tombstone 行為的公開根項目。
     source = await _create_collision_food(async_client, creator_headers, name="Tombstone Public Food")
+    source_root_id = source["parent_id"]
     log = _success_data(
         await async_client.post(
             "/v1/diet-logs/",
             headers=consumer_headers,
-            json={"food_item_id": source["id"], "serving_count": 1, "meal_type": "lunch"},
+            json={"food_item_id": source_root_id, "serving_count": 1, "meal_type": "lunch"},
         )
     )
 
-    await _delete_food_item(async_client, creator_headers, source["id"])
+    await _delete_food_item(async_client, creator_headers, source_root_id)
 
-    await _assert_food_item_is_missing(async_client, creator_headers, source["id"])
+    await _assert_food_item_is_missing(async_client, creator_headers, source_root_id)
     fork = _success_data(await async_client.get(f"{_BASE}/{log['food_item_id']}", headers=consumer_headers))
-    assert (fork["is_public"], fork["parent_id"]) == (False, source["id"])
+    assert (fork["is_public"], fork["parent_id"]) == (False, source_root_id)
     replacement = _success_data(
         await async_client.post(
             _BASE + "/",
@@ -294,7 +319,7 @@ async def test_delete_public_food_given_existing_fork_will_tombstone_source_and_
             json=_collision_food_payload("tombstone public food", brand="food patch碰撞品牌"),
         )
     )
-    assert replacement["id"] != source["id"]
+    assert replacement["parent_id"] != source_root_id
 
 
 async def test_food_search_scope_given_public_and_private_fork_will_match_canonical_sets(
@@ -305,14 +330,16 @@ async def test_food_search_scope_given_public_and_private_fork_will_match_canoni
     other = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
     owner_headers = auth_headers(await async_login(async_client, owner))
     other_headers = auth_headers(await async_login(async_client, other))
-    own_public_id = await _create_scope_food(async_client, owner_headers, "Scope契約食物自建")
-    source_id = await _create_scope_food(async_client, other_headers, "Scope契約食物來源")
+    # 建立即分支：owner 建立自己的食物時也會立刻自動 fork 一份給自己，
+    # 所以 owner 名下這時已經有一筆私人項目（own_fork_id），不是等到後面 diet-log 別人的食物才有。
+    own_root_id, own_fork_id = await _create_scope_food(async_client, owner_headers, "Scope契約食物自建")
+    source_root_id, _source_fork_id = await _create_scope_food(async_client, other_headers, "Scope契約食物來源")
     log = _success_data(
         await async_client.post(
             "/v1/diet-logs/",
             headers=owner_headers,
             json={
-                "food_item_id": source_id,
+                "food_item_id": source_root_id,
                 "serving_count": 1,
                 "meal_type": "lunch",
                 "record_at": "2026-07-19T12:00:00+08:00",
@@ -326,9 +353,10 @@ async def test_food_search_scope_given_public_and_private_fork_will_match_canoni
     smart_ids = await _search_food_scope(async_client, owner_headers, "smart")
     omitted_ids = await _search_food_scope(async_client, owner_headers, None)
 
-    assert all_ids == omitted_ids == {own_public_id, source_id}
-    assert mine_ids == {fork_id}
-    assert smart_ids == {own_public_id, fork_id}
+    assert all_ids == omitted_ids == {own_root_id, source_root_id}
+    assert mine_ids == {own_fork_id, fork_id}
+    # own_root_id 已經被 owner 自己 fork 過（own_fork_id），所以不再出現在 smart 的 valid_public 那一半。
+    assert smart_ids == {own_fork_id, fork_id}
 
 
 async def test_food_update_given_public_and_private_will_apply_wiki_and_owner_permissions(
@@ -339,7 +367,7 @@ async def test_food_update_given_public_and_private_will_apply_wiki_and_owner_pe
     collaborator = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB, ModuleCode.DIET_LOG}))
     creator_headers = auth_headers(await async_login(async_client, creator))
     collaborator_headers = auth_headers(await async_login(async_client, collaborator))
-    public_id = await _create_scope_food(async_client, creator_headers, "Wiki契約食物")
+    public_id, _creator_fork_id = await _create_scope_food(async_client, creator_headers, "Wiki契約食物")
     log = _success_data(
         await async_client.post(
             "/v1/diet-logs/",
@@ -395,7 +423,8 @@ async def test_food_delete_openapi_will_document_tombstone_contract_not_permanen
     assert "parent_id" in description
 
 
-async def _create_scope_food(client: AsyncClient, headers: dict[str, str], name: str) -> int:
+async def _create_scope_food(client: AsyncClient, headers: dict[str, str], name: str) -> tuple[int, int]:
+    """建立即分支：回傳 (公開根項目 id, 建立者自己的私人 fork id)。"""
     data = _success_data(
         await client.post(
             _BASE + "/",
@@ -403,9 +432,9 @@ async def _create_scope_food(client: AsyncClient, headers: dict[str, str], name:
             json={"name": name, "calories": 1, "protein": 1, "fat": 1, "carbohydrates": 1},
         )
     )
-    food_id = data["id"]
-    assert isinstance(food_id, int)
-    return food_id
+    fork_id, root_id = data["id"], data["parent_id"]
+    assert isinstance(fork_id, int) and isinstance(root_id, int)
+    return root_id, fork_id
 
 
 async def _search_food_scope(client: AsyncClient, headers: dict[str, str], scope: str | None) -> set[int]:
@@ -456,7 +485,11 @@ async def _create_food_item(
     )
     data = _success_data(response)
     assert isinstance(data["id"], int) and data["id"] > 0
-    assert _strip_sync_meta(data) == _food_item_contract(data["id"], creator_id, 165.0, _INITIAL_DESCRIPTION)
+    # 建立即分支：回傳的是使用者自己的私人 fork，不是公開根項目本身；parent_id 指向那個根項目。
+    assert isinstance(data["parent_id"], int) and data["parent_id"] > 0
+    assert _strip_sync_meta(data) == _food_item_contract(
+        data["id"], creator_id, 165.0, _INITIAL_DESCRIPTION, is_public=False, parent_id=data["parent_id"]
+    )
     return data
 
 
@@ -474,12 +507,15 @@ async def _assert_food_item_is_listed(
     headers: dict[str, str],
     food_id: int,
     creator_id: int,
+    parent_id: int,
 ) -> None:
     response = await client.get(_BASE + "/", headers=headers, params=_LIST_PARAMS)
     data = _success_data(response)
     data["items"] = [_strip_sync_meta(item) for item in data["items"]]
     assert data == {
-        "items": [_food_item_contract(food_id, creator_id, 165.0, _INITIAL_DESCRIPTION)],
+        "items": [
+            _food_item_contract(food_id, creator_id, 165.0, _INITIAL_DESCRIPTION, is_public=False, parent_id=parent_id)
+        ],
         "total": 1,
         "page": 1,
         "per_page": 20,
@@ -494,9 +530,12 @@ async def _assert_food_item_detail(
     creator_id: int,
     calories: float,
     description: str,
+    parent_id: int,
 ) -> None:
     response = await client.get(f"{_BASE}/{food_id}", headers=headers)
-    assert _strip_sync_meta(_success_data(response)) == _food_item_contract(food_id, creator_id, calories, description)
+    assert _strip_sync_meta(_success_data(response)) == _food_item_contract(
+        food_id, creator_id, calories, description, is_public=False, parent_id=parent_id
+    )
 
 
 async def _update_food_item(
@@ -504,6 +543,7 @@ async def _update_food_item(
     headers: dict[str, str],
     food_id: int,
     creator_id: int,
+    parent_id: int,
 ) -> None:
     response = await client.patch(
         f"{_BASE}/{food_id}",
@@ -511,7 +551,7 @@ async def _update_food_item(
         json={"calories": 160.0, "description": _UPDATED_DESCRIPTION},
     )
     assert _strip_sync_meta(_success_data(response)) == _food_item_contract(
-        food_id, creator_id, 160.0, _UPDATED_DESCRIPTION
+        food_id, creator_id, 160.0, _UPDATED_DESCRIPTION, is_public=False, parent_id=parent_id
     )
 
 
@@ -547,6 +587,9 @@ def _food_item_contract(
     creator_id: int,
     calories: float,
     description: str,
+    *,
+    is_public: bool,
+    parent_id: int | None,
 ) -> dict[str, Any]:
     return {
         "id": food_id,
@@ -565,9 +608,9 @@ def _food_item_contract(
         "sugar": 0.0,
         "fiber": 0.0,
         "sodium": 74.0,
-        "is_public": True,
+        "is_public": is_public,
         "creator_id": creator_id,
-        "parent_id": None,
+        "parent_id": parent_id,
         "image_url": None,
         "display_title": "新鮮 交易式雞胸肉",
     }

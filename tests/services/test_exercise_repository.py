@@ -54,3 +54,29 @@ async def test_get_forked_item_for_update_will_lock_owner_source_pair() -> None:
     assert "exercises.parent_id" in where_clause
     assert "exercises.deleted_at IS NULL" in where_clause
     assert statement._for_update_arg is not None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_public_by_name_and_part_will_match_active_public_root() -> None:
+    row = SimpleNamespace(id=11)
+    db = _db_with_row(row)
+
+    result = await ExerciseRepository(db).get_public_by_name_and_part("臥推", "胸")
+
+    statement = db.execute.await_args.args[0]
+    where_clause = str(statement.whereclause)
+    assert result is row
+    assert "exercises.parent_id IS NULL" in where_clause
+    assert "exercises.is_public" in where_clause
+    assert "exercises.deleted_at IS NULL" in where_clause
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_public_by_name_and_part_given_no_match_will_return_none() -> None:
+    db = _db_with_row(None)
+
+    result = await ExerciseRepository(db).get_public_by_name_and_part("不存在", None)
+
+    assert result is None

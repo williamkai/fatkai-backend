@@ -40,6 +40,9 @@ class CatalogScenario:
     public_creator_id: int
     private_creator_id: int
     public_id: int
+    """公開根項目 id。"""
+    public_creator_fork_id: int
+    """建立即分支：public_creator 建立 public_id 時，系統立刻自動幫他自己 fork 的那一筆。"""
     private_id: int
     extra_public_id: int
 
@@ -70,15 +73,23 @@ async def test_list_admin_food_items_given_public_root_and_private_fork_will_enu
 
     data, items = _page_data(response)
     items_by_id = {_item_id(item): item for item in items}
-    _assert_page_metadata(data, total=2, page=1, per_page=20, total_pages=1)
-    assert set(items_by_id) == {scenario.public_id, scenario.private_id}
+    # 建立即分支：public_creator 建立食物當下也會立刻自動 fork 一份給自己，所以這裡是 3 筆而不是 2 筆
+    # （公開根項目 + public_creator 自己的 fork + private_creator 因 diet-log 產生的 fork）。
+    _assert_page_metadata(data, total=3, page=1, per_page=20, total_pages=1)
+    assert set(items_by_id) == {scenario.public_id, scenario.public_creator_fork_id, scenario.private_id}
     public_item = items_by_id[scenario.public_id]
+    public_creator_fork_item = items_by_id[scenario.public_creator_fork_id]
     private_item = items_by_id[scenario.private_id]
     assert (public_item["is_public"], public_item["creator_id"], public_item["parent_id"]) == (
         True,
         scenario.public_creator_id,
         None,
     )
+    assert (
+        public_creator_fork_item["is_public"],
+        public_creator_fork_item["creator_id"],
+        public_creator_fork_item["parent_id"],
+    ) == (False, scenario.public_creator_id, scenario.public_id)
     assert (private_item["is_public"], private_item["creator_id"], private_item["parent_id"]) == (
         False,
         scenario.private_creator_id,
@@ -106,7 +117,8 @@ async def test_filter_admin_food_items_given_visibility_will_return_matching_ite
     )
 
     assert [_item_id(item) for item in public] == [scenario.public_id]
-    assert [_item_id(item) for item in private] == [scenario.private_id]
+    # 建立即分支：is_public=False 現在會同時比對到 public_creator 自己的 fork 與 private_creator 的 fork。
+    assert {_item_id(item) for item in private} == {scenario.public_creator_fork_id, scenario.private_id}
 
 
 async def test_filter_admin_food_items_given_creator_id_will_return_that_users_items(
@@ -132,14 +144,16 @@ async def test_paginate_admin_food_items_given_name_desc_order_will_return_reque
 ) -> None:
     scenario = await _arrange_food_catalog(async_client, api_user_factory)
 
+    # 建立即分支：MAIN／EXTRA 兩個名字家族現在各多一筆 public_creator 自己的 fork，
+    # 符合關鍵字的總筆數從 3 變成 5；name desc 排序下 EXTRA 根項目落在最後一頁（第 5 頁）。
     response = await async_client.get(
         _ADMIN_FOOD_ITEMS,
         headers=scenario.admin_headers,
-        params={"keyword": "Admin 清單食物", "page": 3, "per_page": 1, "sort_by": "name", "order": "desc"},
+        params={"keyword": "Admin 清單食物", "page": 5, "per_page": 1, "sort_by": "name", "order": "desc"},
     )
 
     data, items = _page_data(response)
-    _assert_page_metadata(data, total=3, page=3, per_page=1, total_pages=3)
+    _assert_page_metadata(data, total=5, page=5, per_page=1, total_pages=5)
     assert [_item_id(item) for item in items] == [scenario.extra_public_id]
     assert items[0]["name"] == _FOOD_EXTRA_NAME
 
@@ -170,15 +184,23 @@ async def test_list_admin_exercises_given_public_root_and_private_fork_will_enum
 
     data, items = _page_data(response)
     items_by_id = {_item_id(item): item for item in items}
-    _assert_page_metadata(data, total=2, page=1, per_page=20, total_pages=1)
-    assert set(items_by_id) == {scenario.public_id, scenario.private_id}
+    # 建立即分支：public_creator 建立動作當下也會立刻自動 fork 一份給自己，所以這裡是 3 筆而不是 2 筆
+    # （公開根項目 + public_creator 自己的 fork + private_creator 因訓練紀錄產生的 fork）。
+    _assert_page_metadata(data, total=3, page=1, per_page=20, total_pages=1)
+    assert set(items_by_id) == {scenario.public_id, scenario.public_creator_fork_id, scenario.private_id}
     public_item = items_by_id[scenario.public_id]
+    public_creator_fork_item = items_by_id[scenario.public_creator_fork_id]
     private_item = items_by_id[scenario.private_id]
     assert (public_item["is_public"], public_item["creator_id"], public_item["parent_id"]) == (
         True,
         scenario.public_creator_id,
         None,
     )
+    assert (
+        public_creator_fork_item["is_public"],
+        public_creator_fork_item["creator_id"],
+        public_creator_fork_item["parent_id"],
+    ) == (False, scenario.public_creator_id, scenario.public_id)
     assert (private_item["is_public"], private_item["creator_id"], private_item["parent_id"]) == (
         False,
         scenario.private_creator_id,
@@ -206,7 +228,8 @@ async def test_filter_admin_exercises_given_visibility_will_return_matching_item
     )
 
     assert [_item_id(item) for item in public] == [scenario.public_id]
-    assert [_item_id(item) for item in private] == [scenario.private_id]
+    # 建立即分支：is_public=False 現在會同時比對到 public_creator 自己的 fork 與 private_creator 的 fork。
+    assert {_item_id(item) for item in private} == {scenario.public_creator_fork_id, scenario.private_id}
 
 
 async def test_filter_admin_exercises_given_creator_id_will_return_that_users_items(
@@ -232,14 +255,16 @@ async def test_paginate_admin_exercises_given_name_desc_order_will_return_reques
 ) -> None:
     scenario = await _arrange_exercise_catalog(async_client, api_user_factory)
 
+    # 建立即分支：MAIN／EXTRA 兩個名字家族現在各多一筆 public_creator 自己的 fork，
+    # 符合關鍵字的總筆數從 3 變成 5；name desc 排序下 EXTRA 根項目落在最後一頁（第 5 頁）。
     response = await async_client.get(
         _ADMIN_EXERCISES,
         headers=scenario.admin_headers,
-        params={"keyword": "Admin 清單動作", "page": 3, "per_page": 1, "sort_by": "name", "order": "desc"},
+        params={"keyword": "Admin 清單動作", "page": 5, "per_page": 1, "sort_by": "name", "order": "desc"},
     )
 
     data, items = _page_data(response)
-    _assert_page_metadata(data, total=3, page=3, per_page=1, total_pages=3)
+    _assert_page_metadata(data, total=5, page=5, per_page=1, total_pages=5)
     assert [_item_id(item) for item in items] == [scenario.extra_public_id]
     assert items[0]["name"] == _EXERCISE_EXTRA_NAME
 
@@ -291,7 +316,9 @@ async def _arrange_food_catalog(client: AsyncClient, factory: ApiUserFactory) ->
     public_item = _object_data(
         await client.post(_FOOD_ITEMS, headers=public_headers, json=_food_payload(_FOOD_MAIN_NAME))
     )
-    public_id = _required_int(public_item, "id")
+    # 建立即分支：POST 回傳的是 public_creator 自己的私人 fork，parent_id 才是公開根項目。
+    public_id = _required_int(public_item, "parent_id")
+    public_creator_fork_id = _required_int(public_item, "id")
     diet_log = _object_data(
         await client.post(
             _DIET_LOGS,
@@ -307,8 +334,9 @@ async def _arrange_food_catalog(client: AsyncClient, factory: ApiUserFactory) ->
         public_creator_id=public_creator.user_id,
         private_creator_id=private_creator.user_id,
         public_id=public_id,
+        public_creator_fork_id=public_creator_fork_id,
         private_id=_required_int(diet_log, "food_item_id"),
-        extra_public_id=_required_int(extra, "id"),
+        extra_public_id=_required_int(extra, "parent_id"),
     )
 
 
@@ -321,7 +349,9 @@ async def _arrange_exercise_catalog(client: AsyncClient, factory: ApiUserFactory
     public_item = _object_data(
         await client.post(_EXERCISES, headers=public_headers, json=_exercise_payload(_EXERCISE_MAIN_NAME))
     )
-    public_id = _required_int(public_item, "id")
+    # 建立即分支：POST 回傳的是 public_creator 自己的私人 fork，parent_id 才是公開根項目。
+    public_id = _required_int(public_item, "parent_id")
+    public_creator_fork_id = _required_int(public_item, "id")
     workout = _object_data(
         await client.post(
             _WORKOUT_LOGS,
@@ -343,8 +373,9 @@ async def _arrange_exercise_catalog(client: AsyncClient, factory: ApiUserFactory
         public_creator_id=public_creator.user_id,
         private_creator_id=private_creator.user_id,
         public_id=public_id,
+        public_creator_fork_id=public_creator_fork_id,
         private_id=_workout_exercise_id(workout),
-        extra_public_id=_required_int(extra, "id"),
+        extra_public_id=_required_int(extra, "parent_id"),
     )
 
 

@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,6 +15,7 @@ from app.features.fitness.schemas.exercise_schema import (
     ExerciseSyncRead,
     ExerciseUpdate,
 )
+from app.features.fitness.utils import fork_exercise
 from app.shared.base_schema import PageData
 from app.shared.security import TokenUser
 from app.utils.date_utils import now_utc
@@ -81,35 +84,58 @@ class ExerciseService:
         return ExerciseRead.model_validate(exercise)
 
     async def create_exercise(self, user_id: int, obj_in: ExerciseCreate) -> ExerciseRead:
+        """
+        [建立即分支] 手打全新動作一律回傳使用者自己的私人 fork，不是公開根項目本身——
+        動作庫是共筆 wiki，即使是自己剛建立的公開項目，實際要用時也要透過私人 fork，
+        避免之後有人（或自己）改動公開資料回頭影響已經在用的紀錄。
+        """
         # 離線同步冪等鍵：重送同一個 client_uuid（例如網路不確定是否已送達）直接回傳既有資源。
-        # 必須排在 is_exercise_exists 之前 —— 否則同一筆重送會被誤判成「名稱重複」。
+        # 必須排在名稱／部位查詢之前 —— 否則同一筆重送會被誤判成新建立。
         existing = await self.exercise_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
         if existing:
             return ExerciseRead.model_validate(existing)
 
-        if await self.exercise_repo.is_exercise_exists(name=obj_in.name, part=obj_in.part):
-            raise ConflictError(message=_DUPLICATE_EXERCISE_MESSAGE)
+        existing_public = await self.exercise_repo.get_public_by_name_and_part(obj_in.name, obj_in.part)
+        if existing_public:
+            forked = await fork_exercise(
+                self.session, self.exercise_repo, existing_public.id, user_id, client_uuid=obj_in.client_uuid
+            )
+            await self.session.commit()
+            return ExerciseRead.model_validate(forked)
 
         data = obj_in.model_dump()
         data["creator_id"] = user_id
         data["last_editor_id"] = user_id
         data["is_public"] = True
         data["parent_id"] = None
-        data.setdefault("client_uuid", obj_in.client_uuid)
+        # 根項目自己的 client_uuid 用新產生的值，把 obj_in.client_uuid 留給下面的 fork——
+        # 這樣離線重送時的冪等查詢才會直接命中 fork，而不是命中公開根項目本身。
+        data["client_uuid"] = uuid4()
         try:
             async with self.session.begin_nested():
                 exercise_obj = await self.exercise_repo.create(data)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
-                # race：可能是 client_uuid 被併發請求搶先建立，也可能是名稱/部位唯一約束。
-                # 先以 client_uuid 回查，能找到就代表是前者，冪等回傳既有資源。
+                # race：可能是同一個 client_uuid 的重送已經完成（fork 已建立），
+                # 也可能是另一個併發請求搶先建立了同名同部位的公開項目。
                 raced = await self.exercise_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
                 if raced:
                     return ExerciseRead.model_validate(raced)
+                raced_public = await self.exercise_repo.get_public_by_name_and_part(obj_in.name, obj_in.part)
+                if raced_public:
+                    forked = await fork_exercise(
+                        self.session, self.exercise_repo, raced_public.id, user_id, client_uuid=obj_in.client_uuid
+                    )
+                    await self.session.commit()
+                    return ExerciseRead.model_validate(forked)
                 raise ConflictError(message=_DUPLICATE_EXERCISE_MESSAGE) from db_err
             raise
+
+        forked = await fork_exercise(
+            self.session, self.exercise_repo, exercise_obj.id, user_id, client_uuid=obj_in.client_uuid
+        )
         await self.session.commit()
-        return ExerciseRead.model_validate(exercise_obj)
+        return ExerciseRead.model_validate(forked)
 
     async def update_exercise(self, exercise_id: int, current_user: TokenUser, obj_in: ExerciseUpdate) -> ExerciseRead:
         """

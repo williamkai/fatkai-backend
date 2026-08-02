@@ -1,6 +1,14 @@
 from decimal import Decimal
+from uuid import UUID, uuid4
 
+from sqlalchemy import inspect
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import AccessDeniedError, DatabaseError, NotFoundError
 from app.features.nutrition.constants import PLACES_CALORIES, PLACES_MACROS, PLACES_SERVING, PLACES_SODIUM
+from app.features.nutrition.models import FoodItem
+from app.features.nutrition.repositories import FoodItemRepository
 from app.shared.numeric import decimal_round, to_decimal
 
 
@@ -38,3 +46,85 @@ def normalize_food_nutrients(data: dict[str, object]) -> None:
     for field, places in decimal_fields.items():
         if field in data and data[field] is not None:
             data[field] = decimal_round(to_decimal(data[field]), places)
+
+
+async def fork_food_item(
+    session: AsyncSession,
+    food_item_repo: FoodItemRepository,
+    food_id: int,
+    user_id: int,
+    *,
+    client_uuid: UUID | None = None,
+) -> FoodItem:
+    """
+    [業務邏輯] 準備使用某個食物前的處理 (Fork 機制)。
+    共用邏輯：`DietLogService`（引用既有食物記錄飲食）與 `FoodItemService`（建立全新食物即分支）都靠這個函式
+    確保「使用者實際在用的一定是自己的私人 fork」。
+
+    `client_uuid` 只在呼叫端要求 fork 具備特定身分時才給（例如 `FoodItemService.create_food` 把
+    使用者送出的 client_uuid 指定給新建的 fork，讓離線重送的冪等查詢能直接命中 fork）；
+    預設 `None` 時沿用原本行為，隨機產生一個新的 UUID。
+    """
+    # 1. 取得原始食物
+    original_food = await food_item_repo.get_by_id_for_update(record_id=food_id)
+    if not original_food:
+        raise NotFoundError(message="找不到該食物項目")
+    # 2. 私人食物：非建立者拒絕（IDOR 防護）；本人的直接回傳（已 Fork 或自建）
+    if not original_food.is_public:
+        if original_food.creator_id != user_id:
+            raise AccessDeniedError(message="您無權使用此私人食物")
+        return original_food
+
+    # 3. 邏輯判斷：檢查是否已經 Fork 過這個原始食物
+    # (避免每次加入飲食紀錄都產生一個新的 Snapshot)
+    existing_fork = await food_item_repo.get_forked_item_for_update(user_id, original_food.id)
+    if existing_fork:
+        return existing_fork
+
+    # 4. 資料複製處理 (Data Clone)
+    # 使用 SQLAlchemy 的 inspect 來獲取真正的資料表欄位，避免複製到 relationship 或其他屬性
+    mapper = inspect(FoodItem)
+
+    # 這些欄位絕對不能複製，必須重設或忽略
+    exclude_fields = {
+        "id",
+        "creator_id",
+        "last_editor_id",
+        "parent_id",
+        "is_public",
+        "created_at",
+        "updated_at",
+        "deleted_at",
+        "client_uuid",
+    }
+
+    # 開始複製：只複製存在於 Table 的欄位
+    food_data = {}
+    for column in mapper.columns:
+        key = column.key
+        if key not in exclude_fields:
+            food_data[key] = getattr(original_food, key)
+
+    # 5. 覆蓋關鍵業務欄位
+    food_data.update(
+        {
+            "creator_id": user_id,  # 變成我的
+            "last_editor_id": user_id,  # 最後編輯者是我
+            "parent_id": original_food.id,  # 標記來源 (Foreign Key)
+            "is_public": False,  # 🔥 Fork 出來的必定是私有
+            "client_uuid": client_uuid or uuid4(),
+        }
+    )
+
+    # image_file_id 刻意隨 Public FoodItem 複製，讓新 Fork 直接共用同一個 FileResource。
+
+    # 6. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-11）
+    try:
+        async with session.begin_nested():
+            return await food_item_repo.create(food_data)
+    except DatabaseError as db_err:
+        if isinstance(db_err.__cause__, IntegrityError):
+            existing_fork = await food_item_repo.get_forked_item_for_update(user_id, original_food.id)
+            if existing_fork:
+                return existing_fork
+        raise

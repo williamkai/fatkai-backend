@@ -71,7 +71,8 @@ async def test_patch_food_image_given_public_food_item_will_upload_and_display_i
 ) -> None:
     headers = await _admin_headers(async_client)
     created = _object_data(await async_client.post(_FOOD_ITEMS + "/", headers=headers, json=_food_payload()))
-    food_id = cast(int, created["id"])
+    # 建立即分支：POST 回傳的是 admin 自己的私人 fork，parent_id 才是公開根項目。
+    food_id = cast(int, created["parent_id"])
 
     response = await async_client.patch(
         f"{_ADMIN_FOOD_ITEMS}/{food_id}/image",
@@ -94,7 +95,8 @@ async def test_patch_food_image_given_existing_public_image_will_preserve_file_r
 ) -> None:
     headers = await _admin_headers(async_client)
     created = _object_data(await async_client.post(_FOOD_ITEMS + "/", headers=headers, json=_food_payload()))
-    food_id = cast(int, created["id"])
+    # 建立即分支：POST 回傳的是 admin 自己的私人 fork，parent_id 才是公開根項目。
+    food_id = cast(int, created["parent_id"])
     first = _object_data(
         await async_client.patch(
             f"{_ADMIN_FOOD_ITEMS}/{food_id}/image",
@@ -124,7 +126,8 @@ async def test_sync_food_image_given_empty_private_fork_will_assign_public_file_
 ) -> None:
     admin_headers = await _admin_headers(async_client)
     public_food = _object_data(await async_client.post(_FOOD_ITEMS + "/", headers=admin_headers, json=_food_payload()))
-    food_id = cast(int, public_food["id"])
+    # 建立即分支：POST 回傳的是 admin 自己的私人 fork，parent_id 才是公開根項目。
+    food_id = cast(int, public_food["parent_id"])
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
     user_headers = auth_headers(await async_login(async_client, credentials))
     log = _object_data(
@@ -148,7 +151,9 @@ async def test_sync_food_image_given_empty_private_fork_will_assign_public_file_
 
     response = await async_client.post(f"{_ADMIN_FOOD_ITEMS}/{food_id}/image/sync-forks", headers=admin_headers)
 
-    assert _object_data(response) == {"updated_count": 1}
+    # 這裡有兩筆 fork 建立當下圖片都還不存在，都需要靠 sync-forks 補上：
+    # admin 自己的（建立即分支自動產生）與 credentials 的（diet-log 建立，早於圖片上傳）。
+    assert _object_data(response) == {"updated_count": 2}
     fork = _object_data(await async_client.get(f"{_FOOD_ITEMS}/{fork_id}", headers=user_headers))
     assert fork["image_url"] == image["url"]
     assert any(upload_dir.iterdir())
@@ -161,7 +166,11 @@ async def test_create_food_fork_given_public_image_will_copy_file_resource_witho
 ) -> None:
     admin_headers = await _admin_headers(async_client)
     public_food = _object_data(await async_client.post(_FOOD_ITEMS + "/", headers=admin_headers, json=_food_payload()))
-    food_id = cast(int, public_food["id"])
+    # 建立即分支：POST 回傳的是 admin 自己的私人 fork，parent_id 才是公開根項目。
+    # 這個 fork 建立當下圖片還不存在（image_file_id 為 null），下面上傳圖片不會回填給它，
+    # 所以稍後 sync-forks 仍然會抓到它、把 updated_count 從 0 變成 1——這是新增的公開即分支行為，
+    # 不影響本測試真正要驗證的重點：diet-log 建立的 fork 在「建立當下」就直接共用了圖片，不用手動 sync。
+    food_id = cast(int, public_food["parent_id"])
     image = _object_data(
         await async_client.patch(
             f"{_ADMIN_FOOD_ITEMS}/{food_id}/image",
@@ -185,7 +194,7 @@ async def test_create_food_fork_given_public_image_will_copy_file_resource_witho
     synced = _object_data(
         await async_client.post(f"{_ADMIN_FOOD_ITEMS}/{food_id}/image/sync-forks", headers=admin_headers)
     )
-    assert synced == {"updated_count": 0}
+    assert synced == {"updated_count": 1}
     assert any(upload_dir.iterdir())
 
 
@@ -196,7 +205,8 @@ async def test_replace_food_image_given_shared_fork_will_show_latest_admin_asset
 ) -> None:
     admin_headers = await _admin_headers(async_client)
     public = _object_data(await async_client.post(_FOOD_ITEMS + "/", headers=admin_headers, json=_food_payload()))
-    food_id = cast(int, public["id"])
+    # 建立即分支：POST 回傳的是 admin 自己的私人 fork，parent_id 才是公開根項目。
+    food_id = cast(int, public["parent_id"])
     image_endpoint = f"{_ADMIN_FOOD_ITEMS}/{food_id}/image"
     first = await _patch_image(async_client, image_endpoint, admin_headers, "food-first.png")
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
@@ -250,7 +260,8 @@ async def test_patch_exercise_image_given_public_exercise_will_upload_and_displa
             json={"name": "Admin 圖片深蹲", "part": "腿", "exercise_type": "槓鈴"},
         )
     )
-    exercise_id = cast(int, created["id"])
+    # 建立即分支：POST 回傳的是 admin 自己的私人 fork，parent_id 才是公開根項目。
+    exercise_id = cast(int, created["parent_id"])
 
     response = await async_client.patch(
         f"{_ADMIN_EXERCISES}/{exercise_id}/image",
@@ -278,7 +289,8 @@ async def test_patch_exercise_image_given_existing_image_will_preserve_id_withou
             json={"name": "Admin 替換硬舉", "part": "背", "exercise_type": "槓鈴"},
         )
     )
-    exercise_id = cast(int, created["id"])
+    # 建立即分支：POST 回傳的是 admin 自己的私人 fork，parent_id 才是公開根項目。
+    exercise_id = cast(int, created["parent_id"])
     endpoint = f"{_ADMIN_EXERCISES}/{exercise_id}/image"
     first = _object_data(
         await async_client.patch(endpoint, headers=headers, files={"file": ("first.png", _MINIMAL_PNG, "image/png")})
@@ -306,7 +318,8 @@ async def test_sync_exercise_image_given_empty_private_fork_will_assign_public_f
             json={"name": "Admin 同步硬舉", "part": "背", "exercise_type": "槓鈴"},
         )
     )
-    exercise_id = cast(int, public_exercise["id"])
+    # 建立即分支：POST 回傳的是 admin 自己的私人 fork，parent_id 才是公開根項目。
+    exercise_id = cast(int, public_exercise["parent_id"])
     credentials = await api_user_factory.create(
         module_codes=frozenset({ModuleCode.WORKOUT_LOG, ModuleCode.EXERCISE_LIB})
     )
@@ -336,7 +349,9 @@ async def test_sync_exercise_image_given_empty_private_fork_will_assign_public_f
         headers=admin_headers,
     )
 
-    assert _object_data(response) == {"updated_count": 1}
+    # 這裡有兩筆 fork 建立當下圖片都還不存在，都需要靠 sync-forks 補上：
+    # admin 自己的（建立即分支自動產生）與 credentials 的（訓練紀錄建立，早於圖片上傳）。
+    assert _object_data(response) == {"updated_count": 2}
     fork = _object_data(await async_client.get(f"{_EXERCISES}/{fork_id}", headers=user_headers))
     assert fork["image_url"] == image["url"]
     assert any(upload_dir.iterdir())
@@ -355,7 +370,8 @@ async def test_replace_exercise_image_given_shared_fork_will_show_latest_admin_a
             json={"name": "Admin shared image動作", "part": "背", "exercise_type": "槓鈴"},
         )
     )
-    exercise_id = cast(int, public["id"])
+    # 建立即分支：POST 回傳的是 admin 自己的私人 fork，parent_id 才是公開根項目。
+    exercise_id = cast(int, public["parent_id"])
     image_endpoint = f"{_ADMIN_EXERCISES}/{exercise_id}/image"
     first = await _patch_image(async_client, image_endpoint, admin_headers, "exercise-first.png")
     credentials = await api_user_factory.create(

@@ -3,9 +3,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
-from uuid import uuid4
 
-from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,7 +27,7 @@ from app.features.nutrition.schemas.diet_log_schema import (
     DietLogSyncRead,
     DietLogUpdate,
 )
-from app.features.nutrition.utils import nutrition_numeric_fits, round_logged_nutrients
+from app.features.nutrition.utils import fork_food_item, nutrition_numeric_fits, round_logged_nutrients
 from app.shared.base_schema import PageData
 from app.shared.numeric import decimal_round, to_decimal
 from app.shared.security import TokenUser
@@ -209,83 +207,15 @@ class DietLogService:
                 raise BusinessError(message="攝取份數使營養素總量超出可儲存範圍，請調整份數")
         return rounded
 
-    async def _fork_food(self, food_id: int, user_id: int) -> FoodItem:
-        """
-        [業務邏輯] 準備將食物加入飲食紀錄前的處理 (Fork 機制)
-        """
-        # 1. 取得原始食物
-        original_food = await self.food_item_repo.get_by_id_for_update(record_id=food_id)
-        if not original_food:
-            raise NotFoundError(message="找不到該食物項目")
-        # 2. 私人食物：非建立者拒絕（IDOR 防護）；本人的直接回傳（已 Fork 或自建）
-        if not original_food.is_public:
-            if original_food.creator_id != user_id:
-                raise AccessDeniedError(message="您無權使用此私人食物")
-            return original_food
-
-        # 3. 邏輯判斷：檢查是否已經 Fork 過這個原始食物
-        # (避免每次加入飲食紀錄都產生一個新的 Snapshot)
-        existing_fork = await self.food_item_repo.get_forked_item_for_update(user_id, original_food.id)
-        if existing_fork:
-            return existing_fork
-
-        # 4. 資料複製處理 (Data Clone)
-        # 使用 SQLAlchemy 的 inspect 來獲取真正的資料表欄位，避免複製到 relationship 或其他屬性
-        mapper = inspect(FoodItem)
-
-        # 這些欄位絕對不能複製，必須重設或忽略
-        exclude_fields = {
-            "id",
-            "creator_id",
-            "last_editor_id",
-            "parent_id",
-            "is_public",
-            "created_at",
-            "updated_at",
-            "deleted_at",
-            "client_uuid",
-        }
-
-        # 開始複製：只複製存在於 Table 的欄位
-        food_data = {}
-        for column in mapper.columns:
-            key = column.key
-            if key not in exclude_fields:
-                food_data[key] = getattr(original_food, key)
-
-        # 5. 覆蓋關鍵業務欄位
-        food_data.update(
-            {
-                "creator_id": user_id,  # 變成我的
-                "last_editor_id": user_id,  # 最後編輯者是我
-                "parent_id": original_food.id,  # 標記來源 (Foreign Key)
-                "is_public": False,  # 🔥 Fork 出來的必定是私有
-                "client_uuid": uuid4(),
-            }
-        )
-
-        # image_file_id 刻意隨 Public FoodItem 複製，讓新 Fork 直接共用同一個 FileResource。
-
-        # 6. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-11）
-        try:
-            async with self.session.begin_nested():
-                return await self.food_item_repo.create(food_data)
-        except DatabaseError as db_err:
-            if isinstance(db_err.__cause__, IntegrityError):
-                existing_fork = await self.food_item_repo.get_forked_item_for_update(user_id, original_food.id)
-                if existing_fork:
-                    return existing_fork
-            raise
-
     async def _prepare_log_data(self, user_id: int, obj_in: DietLogCreate) -> DietLog:
         """單筆建立邏輯，只 flush 不 commit，供批量操作共用"""
         # 離線同步冪等鍵：重送同一個 client_uuid（例如網路不確定是否已送達）直接回傳既有資源。
-        # 必須排在 _fork_food 之前 —— 冪等重送不該再跑一次 Fork 判斷。
+        # 必須排在 fork_food_item 之前 —— 冪等重送不該再跑一次 Fork 判斷。
         existing = await self.diet_log_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
         if existing:
             return existing
 
-        target_food = await self._fork_food(food_id=obj_in.food_item_id, user_id=user_id)
+        target_food = await fork_food_item(self.session, self.food_item_repo, obj_in.food_item_id, user_id)
 
         data = obj_in.model_dump()
         rounded_count = decimal_round(to_decimal(obj_in.serving_count), PLACES_SERVING)

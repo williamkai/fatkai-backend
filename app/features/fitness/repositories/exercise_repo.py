@@ -198,6 +198,22 @@ class ExerciseRepository(BaseRepository[Exercise]):
         result = await self.db.execute(stmt)
         return result.scalars().first() is not None
 
+    async def get_public_by_name_and_part(self, name: str, part: str | None) -> Exercise | None:
+        """依正規化名稱＋部位尋找現存的 active Public root，供建立動作時判斷要不要改成 fork。"""
+        stmt = (
+            select(self.model)
+            .where(
+                func.lower(self.model.name) == name.lower(),
+                func.lower(func.coalesce(self.model.part, "")) == (part or "").lower(),
+                self.model.parent_id.is_(None),
+                self.model.is_public.is_(True),
+                self.model.deleted_at.is_(None),
+            )
+            .options(*exercise_scalar_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> Exercise | None:
         """依 creator 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。"""
         stmt = (
