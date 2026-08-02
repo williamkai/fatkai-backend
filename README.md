@@ -1,33 +1,33 @@
 # Fatkai API
 
-FastAPI backend for personal health and finance management. Fatkai covers nutrition logs, body metrics, workouts, Notes, file uploads, and Finance, authenticating the Web client through HttpOnly Cookies.
+個人健康與財務管理用的 FastAPI 後端。Fatkai 涵蓋飲食紀錄、體態數據、健身紀錄、筆記、檔案上傳與財務記帳，Web 前端透過 HttpOnly Cookie 進行驗證。
 
-## Technology
+## 技術棧
 
-| Category | Technology |
+| 類別 | 技術 |
 |---|---|
-| Language | Python 3.14+ |
-| Web framework | FastAPI |
-| ORM and database | SQLAlchemy 2.0 async, PostgreSQL, asyncpg |
-| Cache and ephemeral state | Redis |
-| Validation | Pydantic v2 |
-| Migrations | Alembic |
-| Package manager | uv |
-| Quality | Ruff, Pyright, pytest |
-| Authentication | JWT HS256, Google OAuth2 PKCE |
-| External services | Resend, Cloudflare Turnstile, Sentry |
-| File storage | Local `UPLOAD_DIR`, replaceable behind the File feature |
+| 語言 | Python 3.14+ |
+| Web 框架 | FastAPI |
+| ORM 與資料庫 | SQLAlchemy 2.0 async、PostgreSQL、asyncpg |
+| 快取與暫存狀態 | Redis |
+| 驗證 | Pydantic v2 |
+| Migration | Alembic |
+| 套件管理 | uv |
+| 品質工具 | Ruff、Pyright、pytest |
+| 身分驗證 | JWT HS256、Google OAuth2 PKCE |
+| 外部服務 | Resend、Cloudflare Turnstile、Sentry |
+| 檔案儲存 | 本機 `UPLOAD_DIR`，可替換成其他實作，封裝在 File feature 底下 |
 
-## Architecture
+## 架構
 
-The project uses Feature-Oriented Architecture and keeps HTTP, business logic, and persistence responsibilities separate:
+本專案採用 Feature-Oriented Architecture，HTTP、商業邏輯、持久化三層職責分開：
 
 ```text
 HTTP Request
   -> Endpoint
-    -> Service              # one-feature business logic
-    -> Use Case             # multi-step or cross-feature coordination
-      -> Repository         # SQL access; flush only
+    -> Service              # 單一 feature 的商業邏輯
+    -> Use Case             # 多步驟或跨 feature 的協調
+      -> Repository         # SQL 存取；只 flush
         -> ORM Model
   <- ResponseSchema[T]
 ```
@@ -35,84 +35,86 @@ HTTP Request
 ```text
 app/
 ├── api/
-│   ├── v1/endpoints/       # route parsing, dependencies, response wrapping
-│   ├── v1/docs/            # OpenAPI summaries and response metadata
-│   └── dependencies/       # providers and guards
+│   ├── v1/endpoints/       # 路由解析、依賴注入、回應包裝
+│   ├── v1/docs/            # OpenAPI 摘要與回應 metadata
+│   └── dependencies/       # provider 與權限守衛
 ├── features/
-│   ├── auth/               # identity and authentication flows
-│   ├── user/               # User, profile, Role, and Module access
-│   ├── nutrition/          # FoodItems and DietLogs
-│   ├── health/             # BodyMetrics and TDEE
-│   ├── fitness/            # Exercises and Workout Logs
-│   ├── note/               # Notes and attachments
-│   ├── finance/            # Accounts, Categories, Budgets, Goals, Transactions
-│   └── file/               # infrastructure feature for file management
-├── use_cases/              # cross-feature coordination
-├── shared/                 # pure utilities, constants, schemas, and types
-├── core/                   # configuration, exceptions, bootstrap, app factory
-├── database/               # PostgreSQL sessions, ORM base, Redis
-└── models/                 # ORM import aggregation for Alembic
+│   ├── auth/               # 身分與驗證流程
+│   ├── user/               # User、個人資料、Role、Module 權限
+│   ├── nutrition/          # FoodItem 與 DietLog
+│   ├── health/             # BodyMetric 與 TDEE
+│   ├── fitness/            # Exercise 與 Workout Log
+│   ├── note/                # 筆記與附件
+│   ├── finance/            # 帳戶、分類、預算、目標、交易
+│   └── file/               # 檔案管理的基礎設施 feature
+├── use_cases/              # 跨 feature 的協調
+├── shared/                 # 純工具函式、常數、schema、型別
+├── core/                   # 設定、例外、啟動流程、app factory
+├── database/               # PostgreSQL session、ORM base、Redis
+└── models/                 # 供 Alembic 使用的 ORM 匯入彙整
 ```
 
-Key dependency rules:
+關鍵依賴規則：
 
-- Business feature Services do not depend horizontally on another business feature Service.
-- Cross-feature work belongs in `app/use_cases/`.
-- Complex multi-step work within one feature belongs in `app/features/<name>/use_cases/`.
-- Repositories flush but never commit.
-- A public Service write commits once; a multi-step Use Case owns the single final commit.
-- `file/` is the only Infrastructure Feature that any Service may inject directly.
-- Model relationships use `lazy="raise"`; repositories choose explicit loaders.
+- 商業 feature 的 Service 之間不可水平依賴另一個商業 feature 的 Service。
+- 跨 feature 的工作要放在 `app/use_cases/`。
+- 單一 feature 內的複雜多步驟工作要放在 `app/features/<name>/use_cases/`。
+- Repository 只 flush，不 commit。
+- 一般 Service 的寫入操作 commit 一次；多步驟 Use Case 負責唯一的最終 commit。
+- `file/` 是唯一允許任何 Service 直接注入的基礎設施 feature。
+- Model 關聯一律用 `lazy="raise"`；由 repository 明確選擇 loader。
 
-The complete engineering rules and examples are in [`AGENTS.md`](AGENTS.md).
+完整的工程規範與範例在 [`AGENTS.md`](AGENTS.md)。
 
-## Domain Capabilities
+## 領域能力
 
-| Capability | Main concepts |
+| 能力 | 主要概念 |
 |---|---|
-| Identity and access | User, Role, Module, permission epoch, token rotation |
-| Nutrition | Public and Private FoodItems, Fork-on-Log, DietLog Snapshots |
-| Health | BodyMetrics, BMR, TDEE, target calories |
-| Fitness | Public and Private Exercises, Workout Sessions and Sets |
-| Note | Private, profile, and public Notes with file attachments |
-| Finance | Asset and Liability Accounts, child Accounts, Transactions, Categories, Budgets, linked Goals |
-| Files | Upload lifecycle, Note attachments, orphan administration |
+| 身分與權限 | User、Role、Module、permission epoch、token 輪替 |
+| 飲食 | 公開／私人 FoodItem、建立即分支與 Fork-on-Log 兩種 Fork 時機、DietLog Snapshot |
+| 健康 | BodyMetric、BMR、TDEE、熱量目標 |
+| 健身 | 公開／私人 Exercise、Workout Session 與 Set |
+| 筆記 | 私人、個人檔案、公開三種可見度，含附件 |
+| 財務 | 資產／負債帳戶、子帳戶、交易、分類、預算、連結目標 |
+| 檔案 | 上傳生命週期、筆記附件、孤兒檔案管理 |
 
-Canonical terminology is defined in [`CONTEXT.md`](CONTEXT.md). Architecture decisions live in [`docs/adr/`](docs/adr/), and implementation tradeoffs live in [`docs/decisions/known-design-decisions.md`](docs/decisions/known-design-decisions.md).
+正式網域用語定義在 [`CONTEXT.md`](CONTEXT.md)。架構決策在 [`docs/adr/`](docs/adr/)，實作取捨在 [`docs/decisions/known-design-decisions.md`](docs/decisions/known-design-decisions.md)。
 
-## Authentication
+**Fork 機制小補充**：食物庫／動作庫是所有使用者共筆維護的公開 wiki。除了既有的 Fork-on-Log（透過飲食/健身紀錄第一次引用公開項目時自動 fork），`POST /v1/food-items/`／`POST /v1/exercises/` 手打全新項目時，現在也會立即自動 fork 一份給建立者自己——確保使用者實際在用的永遠是自己的私人副本，不會被其他人（或自己）後續的 wiki 編輯影響。
+
+## 驗證機制
 
 ```text
-Web: HttpOnly access_token and refresh_token Cookies
+Web：HttpOnly 的 access_token 與 refresh_token Cookie
 ```
 
-- `AccessTokenCookie` reads the `access_token` HttpOnly Cookie only; it never accepts an `Authorization` header.
-- Access tokens contain Role, active Modules, and permission epoch so Module guards avoid a database query.
-- Redis stores JTI revocation, permission epochs, OAuth state, email-verification state, and rate-limit state.
-- Refresh reloads current User permissions before issuing new tokens.
-- Web Google OAuth uses Authorization Code with PKCE.
-- Login, registration, and verification resend flows use Cloudflare Turnstile.
+- `AccessTokenCookie` 只讀取 `access_token` 這個 HttpOnly Cookie，不接受 `Authorization` header。
+- Access token 內含 Role、已啟用的 Module、permission epoch，Module 權限守衛因此不用查資料庫。
+- Redis 儲存 JTI 撤銷清單、permission epoch、OAuth state、email 驗證 state、rate-limit state。
+- Refresh 時會重新載入使用者當下的權限，才核發新 token。
+- Web 版 Google OAuth 使用帶 PKCE 的 Authorization Code 流程。
+- 登入、註冊、重寄驗證信流程都套用 Cloudflare Turnstile。
 
-See [ADR-0001](docs/adr/0001-module-access-in-jwt-with-redis-reauth.md) and [ADR-0004](docs/adr/0004-dual-bearer-cookie-and-header-auth.md) for the authorization decisions.
+授權機制的設計決策見 [ADR-0001](docs/adr/0001-module-access-in-jwt-with-redis-reauth.md) 與 [ADR-0004](docs/adr/0004-dual-bearer-cookie-and-header-auth.md)。
 
-## Quick Start
+## 快速開始
 
-Prerequisites:
+前置需求：
 
 - [Docker](https://www.docker.com/)
 - [uv](https://docs.astral.sh/uv/)
 - Python 3.14+
 
-Install dependencies and configure the environment:
+安裝相依套件並設定環境變數：
 
 ```bash
 uv sync
 cp .env.example .env
 ```
 
-At minimum, configure `SECRET_KEY`, `DATABASE__POSTGRES__*`, and `DATABASE__REDIS__*`. Google OAuth, Resend, and Sentry settings are optional for the corresponding integrations.
+至少要設定 `SECRET_KEY`、`DATABASE__POSTGRES__*`、`DATABASE__REDIS__*`。Google OAuth、Resend、Sentry 相關設定只在要用到對應整合時才需要。
 
-Start infrastructure, migrate, and run the development server:
+啟動基礎設施、跑 migration、啟動開發伺服器：
 
 ```bash
 make db-up
@@ -120,55 +122,55 @@ make mig-up
 make run
 ```
 
-- Swagger UI: <http://localhost:8000/docs>
-- ReDoc: <http://localhost:8000/redoc>
-- Health endpoint: <http://localhost:8000/health>
+- Swagger UI：<http://localhost:8000/docs>
+- ReDoc：<http://localhost:8000/redoc>
+- Health endpoint：<http://localhost:8000/health>
 
-## Development Commands
+## 開發指令
 
 ```bash
-# Application
+# 應用程式
 make run
 make run-workers
 
-# Quality
+# 品質檢查
 make lint
 make format
 make typecheck
 
-# Tests; Makefile loads .env.test
+# 測試；Makefile 會載入 .env.test
 make test
 make test-services
 make test-only f=tests/path/to/test_file.py
 make test-cov
 
-# Database migrations
+# 資料庫 migration
 make mig-gen m="add_new_table"
 make mig-up
 make mig-down
 make mig-status
 
-# Infrastructure
+# 基礎設施
 make db-up
 make db-down
 make db-clean
 ```
 
-Tests must run through the `make test*` targets; do not invoke pytest directly. `make db-clean` removes database volumes.
+測試一律透過 `make test*` 指令執行，不要直接呼叫 pytest。`make db-clean` 會移除資料庫 volume。
 
-## Documentation
+## 文件索引
 
-| Purpose | Source |
+| 用途 | 來源 |
 |---|---|
-| AI agent and engineering rules | [`AGENTS.md`](AGENTS.md) |
-| Canonical domain language | [`CONTEXT.md`](CONTEXT.md) |
-| Architecture decisions | [`docs/adr/`](docs/adr/) |
-| Known implementation tradeoffs | [`known-design-decisions.md`](docs/decisions/known-design-decisions.md) |
-| Production backup and restore | [`backup-and-restore.md`](docs/operations/backup-and-restore.md) |
-| Active review continuation | [`docs/code-review/current.md`](docs/code-review/current.md) |
-| OpenAPI contract text | `app/api/v1/docs/` and the running `/docs` UI |
+| AI agent 與工程規範 | [`AGENTS.md`](AGENTS.md) |
+| 正式網域用語 | [`CONTEXT.md`](CONTEXT.md) |
+| 架構決策 | [`docs/adr/`](docs/adr/) |
+| 已知的實作取捨 | [`known-design-decisions.md`](docs/decisions/known-design-decisions.md) |
+| 正式環境備份與還原 | [`backup-and-restore.md`](docs/operations/backup-and-restore.md) |
+| 目前待續的 code review | [`docs/code-review/current.md`](docs/code-review/current.md) |
+| OpenAPI 契約文字 | `app/api/v1/docs/` 與執行中的 `/docs` UI |
 
-Feature behavior is authoritative in `app/features/<name>/`, `app/use_cases/`, tests, and OpenAPI documentation. Keep this README as an overview rather than duplicating endpoint or table contracts.
+功能實際行為以 `app/features/<name>/`、`app/use_cases/`、測試與 OpenAPI 文件為準。這份 README 只維持總覽層級，不要在這裡重複 endpoint 或資料表的完整契約。
 
 ## License
 
