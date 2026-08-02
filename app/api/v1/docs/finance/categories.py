@@ -43,7 +43,18 @@ CATEGORY_DELETE_DESC = """
 本操作不會提升子分類、把歷史 Transaction 改成未分類，或連帶刪除 BudgetItem。
 """
 
+CATEGORY_DEFAULTS_SUMMARY = "取得系統預設分類清單（不需 FINANCE 模組權限）"
+CATEGORY_DEFAULTS_DESC = """
+## 功能說明
+回傳全站共用的系統預設收支分類（`is_system=true`），只需要登入即可呼叫，**不需要 FINANCE 模組權限**。
+
+## 使用情境
+供尚未開通財務記帳模組、只能使用 Local-Only 本機模式的裝置，種子本機分類表時對齊伺服器的系統預設分類
+（名稱、圖示、顏色、真正的伺服器 id），避免之後真的開通同步時把本機預設分類當成新分類重複回填。
+"""
+
 CATEGORY_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
+CATEGORY_DEFAULTS_RESPONSES = CATEGORY_RESPONSES
 CATEGORY_CREATE_RESPONSES = cast(
     dict[int | str, dict[str, Any]],
     NOT_FOUND_RESPONSES | BUSINESS_ERROR_RESPONSES | CONFLICT_ERROR_RESPONSES,

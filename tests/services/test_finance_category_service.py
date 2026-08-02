@@ -20,7 +20,7 @@ def _category_row(
     category_type: str = "expense",
     parent_id: int | None = None,
     is_system: bool = False,
-    user_id: int = 1,
+    user_id: int | None = 1,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         id=id,
@@ -54,6 +54,25 @@ def _svc(mock_db: AsyncMock, category_repo: AsyncMock) -> FinanceCategoryService
 
 def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
     raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_list_system_categories_will_map_repo_rows_to_category_read(mock_db: AsyncMock) -> None:
+    """list_system_categories：不需要 user_id，直接把 repo 回傳的系統分類轉成 CategoryRead。"""
+    rows = [
+        _category_row(id=1, name="薪資收入", category_type="income", is_system=True, user_id=None),
+        _category_row(id=2, name="餐飲", category_type="expense", is_system=True, user_id=None),
+    ]
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.list_system_categories = AsyncMock(return_value=rows)
+    svc = _svc(mock_db, category_repo)
+
+    result = await svc.list_system_categories()
+
+    category_repo.list_system_categories.assert_awaited_once_with()
+    assert [c.id for c in result] == [1, 2]
+    assert all(c.is_system for c in result)
 
 
 @pytest.mark.unit

@@ -69,6 +69,11 @@ class FinanceCategoryService:
         await self.session.commit()
         return result
 
+    async def list_system_categories(self) -> list[CategoryRead]:
+        """[分類預設] 系統預設分類清單，跟使用者無關；供不需要 FINANCE 模組權限的 category_defaults 端點使用。"""
+        categories = await self.category_repo.list_system_categories()
+        return [CategoryRead.model_validate(c) for c in categories]
+
     async def list_categories(
         self,
         user_id: int,

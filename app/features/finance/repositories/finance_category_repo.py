@@ -43,6 +43,17 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         )
         return await self._paginate(stmt, page=page, per_page=per_page)  # type: ignore[return-value]
 
+    async def list_system_categories(self) -> list[FinanceCategory]:
+        """[分類預設] 回傳全部啟用中的系統分類，供不具備 FINANCE 權限的裝置種子本機分類表。"""
+        stmt = (
+            select(FinanceCategory)
+            .options(*self._read_opts())
+            .where(FinanceCategory.user_id.is_(None), FinanceCategory.deleted_at.is_(None))
+            .order_by(FinanceCategory.category_type, FinanceCategory.sort_order, FinanceCategory.id)
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().unique().all())
+
     async def get_by_user_and_id(self, user_id: int, category_id: int) -> FinanceCategory | None:
         """取得使用者可存取的分類（含系統分類）。"""
         stmt = (
