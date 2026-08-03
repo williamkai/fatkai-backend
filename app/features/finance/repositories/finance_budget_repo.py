@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -96,6 +97,26 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
+
+    async def list_changed_since(
+        self,
+        user_id: int,
+        since: datetime | None,
+        page: int,
+        per_page: int,
+    ) -> PaginationResult[FinanceBudget]:
+        """[PWA 本地鏡像同步] 依 updated_at 游標分頁查詢異動預算（含 items、含軟刪除）。"""
+        return await self._list_changed_since(
+            self.model.user_id == user_id,
+            since=since,
+            page=page,
+            per_page=per_page,
+            options=self._read_opts(),
+        )
+
+    async def get_latest_updated_at(self, user_id: int) -> datetime | None:
+        """[PWA 同步檢查點] 這個使用者預算的最新 updated_at。"""
+        return await self._latest_changed_at(self.model.user_id == user_id)
 
     async def create_item(self, budget_id: int, category_id: int, limit_amount: Decimal) -> FinanceBudgetItem:
         """新增預算分類明細。"""

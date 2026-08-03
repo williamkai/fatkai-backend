@@ -46,6 +46,7 @@ async def test_update_budget_given_full_replace_will_lock_budget_before_items_wr
         FinanceBudget,
         SimpleNamespace(
             id=7,
+            client_uuid="11111111-1111-1111-1111-111111111111",
             user_id=3,
             name="生活費",
             period_type=FinanceBudgetPeriodType.MONTHLY.value,
@@ -210,6 +211,7 @@ async def test_update_budget_given_items_only_will_touch_updated_at() -> None:
         FinanceBudget,
         SimpleNamespace(
             id=7,
+            client_uuid="11111111-1111-1111-1111-111111111111",
             user_id=3,
             name="生活費",
             period_type=FinanceBudgetPeriodType.MONTHLY.value,

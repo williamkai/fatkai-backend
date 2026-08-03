@@ -25,6 +25,7 @@ def _account_ns(**overrides: object) -> SimpleNamespace:
     now = datetime.now(UTC)
     base = {
         "id": 1,
+        "client_uuid": "11111111-1111-1111-1111-111111111111",
         "name": "測試卡",
         "account_type": FinanceAccountType.CREDIT_CARD.value,
         "account_nature": FinanceAccountNature.LIABILITY.value,

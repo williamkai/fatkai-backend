@@ -245,6 +245,26 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         result = await self.db.execute(stmt)
         return [(int(row.yr), int(row.mo), to_decimal(row.total)) for row in result.all()]
 
+    async def list_changed_since(
+        self,
+        user_id: int,
+        since: datetime | None,
+        page: int,
+        per_page: int,
+    ) -> PaginationResult[FinanceTransaction]:
+        """[PWA 本地鏡像同步] 依 updated_at 游標分頁查詢異動的交易（含軟刪除）。"""
+        return await self._list_changed_since(
+            self.model.user_id == user_id,
+            since=since,
+            page=page,
+            per_page=per_page,
+            options=self._read_opts(),
+        )
+
+    async def get_latest_updated_at(self, user_id: int) -> datetime | None:
+        """[PWA 同步檢查點] 這個使用者交易的最新 updated_at。"""
+        return await self._latest_changed_at(self.model.user_id == user_id)
+
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod
     def _read_opts() -> tuple:

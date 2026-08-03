@@ -16,6 +16,8 @@ from app.features.finance.schemas.account_schema import (
     AccountBriefRead,
     AccountCreate,
     AccountRead,
+    AccountSyncParams,
+    AccountSyncRead,
     AccountUpdate,
 )
 from app.features.finance.utils.account_hierarchy import compute_family_balance, sum_children_balance
@@ -59,6 +61,21 @@ class FinanceAccountService:
         """取得單一帳戶詳細資訊。"""
         account = await self._get_authorized_account(user_id, account_id)
         return await self._to_read(user_id, account)
+
+    async def sync_accounts(self, user_id: int, params: AccountSyncParams) -> PageData[AccountSyncRead]:
+        """[PWA 本地鏡像] 依 updated_at 游標回傳異動帳戶（含已刪除），供裝置分頁追上伺服器狀態。
+        v1 Local-Only 不支援帳戶階層，這裡故意不重算 is_leaf/family_balance/children
+        （比照 _build_read），本地鏡像也不會使用這幾個欄位。"""
+        page_data_models = await self.account_repo.list_changed_since(
+            user_id=user_id,
+            since=params.since,
+            page=params.page,
+            per_page=params.per_page,
+        )
+        return PageData.from_pagination(
+            page_data_models,
+            [AccountSyncRead.model_validate(m) for m in page_data_models.items],
+        )
 
     async def update_account(self, user_id: int, account_id: int, obj_in: AccountUpdate) -> AccountRead:
         """更新帳戶基本資訊與信用卡設定；先鎖定未封存 row，避免並行 Close 後仍寫入 archive row。"""

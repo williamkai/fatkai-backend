@@ -9,6 +9,7 @@ from .repos import (
     FinanceCategoryRepoDep,
     FinanceCreditCardSettingsRepoDep,
     FinanceGoalRepoDep,
+    FinanceSyncStatusRepoDep,
     FinanceTransactionRepoDep,
     FoodItemRepoDep,
     NoteFileAttachmentRepoDep,
@@ -90,6 +91,7 @@ __all__ = [
     "FinanceTransactionRepoDep",
     "FinanceBudgetRepoDep",
     "FinanceGoalRepoDep",
+    "FinanceSyncStatusRepoDep",
     # Service Dependencies
     "TokenServiceDep",
     "EmailSenderDep",

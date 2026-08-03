@@ -20,6 +20,8 @@ from app.features.finance.schemas.budget_schema import (
     BudgetItemSummaryRead,
     BudgetRead,
     BudgetSummaryRead,
+    BudgetSyncParams,
+    BudgetSyncRead,
     BudgetUpdate,
 )
 from app.features.finance.utils.budget_category import (
@@ -75,6 +77,19 @@ class FinanceBudgetService:
         result = BudgetRead.model_validate(refreshed)
         await self.session.commit()
         return result
+
+    async def sync_budgets(self, user_id: int, params: BudgetSyncParams) -> PageData[BudgetSyncRead]:
+        """[PWA 本地鏡像] 依 updated_at 游標回傳異動預算（含 items、含已刪除）。"""
+        page_data_models = await self.budget_repo.list_changed_since(
+            user_id=user_id,
+            since=params.since,
+            page=params.page,
+            per_page=params.per_page,
+        )
+        return PageData.from_pagination(
+            page_data_models,
+            [BudgetSyncRead.model_validate(m) for m in page_data_models.items],
+        )
 
     async def list_budgets(
         self, user_id: int, is_active: bool | None = None, page: int = 1, per_page: int = 50

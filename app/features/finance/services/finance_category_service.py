@@ -7,6 +7,8 @@ from app.features.finance.repositories import FinanceCategoryRepository
 from app.features.finance.schemas.category_schema import (
     CategoryCreate,
     CategoryRead,
+    CategorySyncParams,
+    CategorySyncRead,
     CategoryUpdate,
 )
 from app.shared.base_schema import PageData
@@ -94,6 +96,20 @@ class FinanceCategoryService:
         """取得單一分類詳細資訊。"""
         category = await self._get_accessible_category(user_id, category_id)
         return CategoryRead.model_validate(category)
+
+    async def sync_categories(self, user_id: int, params: CategorySyncParams) -> PageData[CategorySyncRead]:
+        """[PWA 本地鏡像] 依 updated_at 游標回傳異動的自訂分類（含已刪除），不含系統分類（見
+        repo.list_changed_since 的說明）。"""
+        page_data_models = await self.category_repo.list_changed_since(
+            user_id=user_id,
+            since=params.since,
+            page=params.page,
+            per_page=params.per_page,
+        )
+        return PageData.from_pagination(
+            page_data_models,
+            [CategorySyncRead.model_validate(m) for m in page_data_models.items],
+        )
 
     async def update_category(self, user_id: int, category_id: int, obj_in: CategoryUpdate) -> CategoryRead:
         """修改自訂分類（系統分類不可修改）。"""

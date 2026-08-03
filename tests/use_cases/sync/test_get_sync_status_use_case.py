@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.features.finance.repositories import FinanceSyncStatusRepo
 from app.features.fitness.repositories import ExerciseRepository, WorkoutSessionRepository
 from app.features.health.repositories import BodyMetricLogRepository
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
@@ -20,8 +21,16 @@ def _use_case() -> GetSyncStatusUseCase:
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     diet_log_repo = AsyncMock(spec=DietLogRepository)
     workout_session_repo = AsyncMock(spec=WorkoutSessionRepository)
+    finance_sync_status_repo = AsyncMock(spec=FinanceSyncStatusRepo)
 
-    for repo in (body_metric_repo, food_item_repo, exercise_repo, diet_log_repo, workout_session_repo):
+    for repo in (
+        body_metric_repo,
+        food_item_repo,
+        exercise_repo,
+        diet_log_repo,
+        workout_session_repo,
+        finance_sync_status_repo,
+    ):
         repo.get_latest_updated_at = AsyncMock(return_value=None)
 
     return GetSyncStatusUseCase(
@@ -30,6 +39,7 @@ def _use_case() -> GetSyncStatusUseCase:
         exercise_repo=exercise_repo,
         diet_log_repo=diet_log_repo,
         workout_session_repo=workout_session_repo,
+        finance_sync_status_repo=finance_sync_status_repo,
     )
 
 
@@ -59,8 +69,8 @@ async def test_execute_given_active_module_with_no_data_will_return_none_latest_
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_execute_given_finance_active_will_not_include_finance() -> None:
-    """execute：FINANCE 目前沒有 PWA 增量同步端點，即使使用者已開通也不會出現在回應中。"""
+async def test_execute_given_finance_active_will_include_finance() -> None:
+    """execute：FINANCE 底下 Account 已接上 PWA 增量同步，使用者開通時應出現在回應中。"""
     uc = _use_case()
 
     result = await uc.execute(
@@ -68,7 +78,7 @@ async def test_execute_given_finance_active_will_not_include_finance() -> None:
         active_modules=[ModuleCode.FINANCE.value, ModuleCode.WORKOUT_LOG.value],
     )
 
-    assert [item.module for item in result.modules] == [ModuleCode.WORKOUT_LOG]
+    assert {item.module for item in result.modules} == {ModuleCode.FINANCE, ModuleCode.WORKOUT_LOG}
 
 
 @pytest.mark.unit
@@ -86,6 +96,8 @@ async def test_execute_given_all_modules_active_will_return_each_repos_latest_up
     diet_log_repo.get_latest_updated_at = AsyncMock(return_value=None)
     workout_session_repo = AsyncMock(spec=WorkoutSessionRepository)
     workout_session_repo.get_latest_updated_at = AsyncMock(return_value=None)
+    finance_sync_status_repo = AsyncMock(spec=FinanceSyncStatusRepo)
+    finance_sync_status_repo.get_latest_updated_at = AsyncMock(return_value=None)
 
     uc = GetSyncStatusUseCase(
         body_metric_repo=body_metric_repo,
@@ -93,6 +105,7 @@ async def test_execute_given_all_modules_active_will_return_each_repos_latest_up
         exercise_repo=exercise_repo,
         diet_log_repo=diet_log_repo,
         workout_session_repo=workout_session_repo,
+        finance_sync_status_repo=finance_sync_status_repo,
     )
 
     result = await uc.execute(
@@ -103,11 +116,13 @@ async def test_execute_given_all_modules_active_will_return_each_repos_latest_up
             ModuleCode.EXERCISE_LIB.value,
             ModuleCode.DIET_LOG.value,
             ModuleCode.WORKOUT_LOG.value,
+            ModuleCode.FINANCE.value,
         ],
     )
 
     by_module = {item.module: item.latest_updated_at for item in result.modules}
     assert by_module[ModuleCode.BODY_METRIC] == expected
     assert by_module[ModuleCode.FOOD_LIB] is None
-    assert len(result.modules) == 5
+    assert by_module[ModuleCode.FINANCE] is None
+    assert len(result.modules) == 6
     body_metric_repo.get_latest_updated_at.assert_awaited_once_with(user_id=1)

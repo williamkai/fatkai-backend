@@ -1,8 +1,14 @@
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
 from app.api.dependencies import CurrentUser, FinanceGoalServiceDep
 from app.api.v1.docs.finance import goals as finance_doc
-from app.features.finance.schemas.goal_schema import GoalCreate, GoalRead, GoalUpdate
+from app.features.finance.schemas.goal_schema import (
+    GoalCreate,
+    GoalRead,
+    GoalSyncParams,
+    GoalSyncRead,
+    GoalUpdate,
+)
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.shared.constants import FinanceGoalStatus
 
@@ -41,6 +47,22 @@ async def create_goal(
 ) -> ResponseSchema[GoalRead]:
     result = await service.create_goal(user_id=current_user.user_id, obj_in=data)
     return ResponseSchema[GoalRead](data=result)
+
+
+@router.get(
+    "/sync",
+    response_model=PageResponseSchema[GoalSyncRead],
+    summary=finance_doc.GOAL_SYNC_SUMMARY,
+    description=finance_doc.GOAL_SYNC_DESC,
+    responses=finance_doc.GOAL_RESPONSES,
+)
+async def sync_goals(
+    service: FinanceGoalServiceDep,
+    current_user: CurrentUser,
+    params: GoalSyncParams = Depends(),
+) -> PageResponseSchema[GoalSyncRead]:
+    result = await service.sync_goals(user_id=current_user.user_id, params=params)
+    return PageResponseSchema[GoalSyncRead](data=result)
 
 
 @router.get(

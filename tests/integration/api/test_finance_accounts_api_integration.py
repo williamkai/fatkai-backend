@@ -46,6 +46,38 @@ async def test_create_account_given_non_twd_currency_will_return_422(
     assert response_items(await api.get("/accounts/")) == []
 
 
+async def test_sync_accounts_given_since_cursor_will_return_only_newer_changes_including_deletes(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+
+    initial = response_object(await api.get("/accounts/sync"))
+    assert initial == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+    created = await create_account(api, name="同步測試帳戶", initial_balance="100.00")
+    account_id = resource_id(created)
+
+    first_sync = response_object(await api.get("/accounts/sync"))
+    assert first_sync["total"] == 1
+    synced_item = first_sync["items"][0]
+    assert synced_item["id"] == account_id
+    assert synced_item["client_uuid"] == created["client_uuid"]
+    assert synced_item["deleted_at"] is None
+    cursor = synced_item["updated_at"]
+
+    caught_up = response_object(await api.get("/accounts/sync", params={"since": cursor}))
+    assert caught_up == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+    await api.delete(f"/accounts/{account_id}")
+
+    after_delete = response_object(await api.get("/accounts/sync", params={"since": cursor}))
+    assert after_delete["total"] == 1
+    deleted_item = after_delete["items"][0]
+    assert deleted_item["id"] == account_id
+    assert deleted_item["deleted_at"] is not None
+
+
 async def test_archive_account_given_same_name_will_allow_recreate(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

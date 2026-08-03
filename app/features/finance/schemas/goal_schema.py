@@ -53,6 +53,7 @@ class GoalRead(AutoSchema):
     """[回傳格式] 財務目標詳細資訊"""
 
     id: int = Field(..., description="目標 ID")
+    client_uuid: ClientUuid
     name: str = Field(..., description="目標名稱")
     target_amount: ApiDecimal = Field(..., description="目標金額")
     current_amount: ApiDecimal = Field(
@@ -74,3 +75,23 @@ class GoalRead(AutoSchema):
             return 0.0
         pct = decimal_round(to_decimal(self.current_amount) / to_decimal(self.target_amount) * Decimal(100), 1)
         return float(min(max(pct, Decimal(0)), Decimal(100)))
+
+
+class GoalSyncParams(AutoSchema):
+    """[搜尋參數封裝] PWA 離線本地鏡像的增量同步查詢"""
+
+    since: datetime | None = Field(
+        default=None,
+        title="同步游標",
+        description="只回傳 updated_at 晚於此時間的紀錄（含已刪除）；未填代表裝置尚無本地鏡像，回傳全部歷史",
+    )
+    page: int = Field(default=1, ge=1, title="頁碼")
+    per_page: int = Field(default=100, ge=1, le=200, title="每頁筆數")
+
+
+class GoalSyncRead(GoalRead):
+    """[回傳格式] 增量同步專用；額外帶 deleted_at 讓裝置得知伺服器端的刪除。"""
+
+    deleted_at: datetime | None = Field(
+        None, description="刪除時間 (UTC)；非 None 代表這筆已被刪除，裝置應從本地鏡像移除"
+    )

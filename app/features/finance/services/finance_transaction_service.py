@@ -30,6 +30,8 @@ from app.features.finance.schemas.transaction_schema import (
     TransactionCreate,
     TransactionListParams,
     TransactionRead,
+    TransactionSyncParams,
+    TransactionSyncRead,
     TransactionUpdate,
 )
 from app.features.finance.utils.linked_goal_sync import build_linked_goal_sync_update
@@ -90,6 +92,19 @@ class FinanceTransactionService:
         """取得單一交易詳細資訊。"""
         tx = await self._get_authorized_tx(user_id, tx_id)
         return TransactionRead.model_validate(tx)
+
+    async def sync_transactions(self, user_id: int, params: TransactionSyncParams) -> PageData[TransactionSyncRead]:
+        """[PWA 本地鏡像] 依 updated_at 游標回傳異動交易（含已刪除）。"""
+        page_data_models = await self.transaction_repo.list_changed_since(
+            user_id=user_id,
+            since=params.since,
+            page=params.page,
+            per_page=params.per_page,
+        )
+        return PageData.from_pagination(
+            page_data_models,
+            [TransactionSyncRead.model_validate(m) for m in page_data_models.items],
+        )
 
     async def update_transaction(self, user_id: int, tx_id: int, obj_in: TransactionUpdate) -> TransactionRead:
         """更新交易可編輯欄位，同步修正帳戶餘額與綁定目標進度（原子操作）。

@@ -52,6 +52,7 @@ class CategoryRead(AutoSchema):
     """[回傳格式] 收支分類詳細資訊"""
 
     id: int = Field(..., description="分類 ID")
+    client_uuid: ClientUuid
     name: str = Field(..., description="分類名稱")
     category_type: str = Field(..., description="分類類型 (income/expense)")
     icon: str | None = Field(None, description="圖示")
@@ -61,4 +62,24 @@ class CategoryRead(AutoSchema):
     parent_id: int | None = Field(None, description="父層分類 ID")
     parent: CategoryBriefRead | None = Field(None, description="父層分類摘要")
     created_at: datetime = Field(..., description="建立時間")
-    updated_at: datetime = Field(..., description="最後更新時間")
+    updated_at: datetime = Field(..., description="最後更新時間，供 PWA 本地鏡像同步游標使用")
+
+
+class CategorySyncParams(AutoSchema):
+    """[搜尋參數封裝] PWA 離線本地鏡像的增量同步查詢"""
+
+    since: datetime | None = Field(
+        default=None,
+        title="同步游標",
+        description="只回傳 updated_at 晚於此時間的紀錄（含已刪除）；未填代表裝置尚無本地鏡像，回傳全部歷史",
+    )
+    page: int = Field(default=1, ge=1, title="頁碼")
+    per_page: int = Field(default=100, ge=1, le=200, title="每頁筆數")
+
+
+class CategorySyncRead(CategoryRead):
+    """[回傳格式] 增量同步專用；額外帶 deleted_at 讓裝置得知伺服器端的刪除。"""
+
+    deleted_at: datetime | None = Field(
+        None, description="刪除時間 (UTC)；非 None 代表這筆已被刪除，裝置應從本地鏡像移除"
+    )

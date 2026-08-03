@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import Any, cast
+from typing import Any, TypeVar, cast
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,7 +7,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.finance.models import FinanceAccount, FinanceGoal
 from app.features.finance.repositories import FinanceAccountRepository, FinanceGoalRepository
-from app.features.finance.schemas.goal_schema import GoalCreate, GoalRead, GoalUpdate
+from app.features.finance.schemas.goal_schema import (
+    GoalCreate,
+    GoalRead,
+    GoalSyncParams,
+    GoalSyncRead,
+    GoalUpdate,
+)
 from app.features.finance.utils.linked_goal_sync import build_linked_goal_sync_update
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceAccountNature, FinanceGoalStatus
@@ -18,6 +24,8 @@ _NON_ARCHIVED_GOAL_STATUSES = frozenset(
         FinanceGoalStatus.COMPLETED.value,
     }
 )
+
+_GoalReadT = TypeVar("_GoalReadT", bound=GoalRead)
 
 
 class FinanceGoalService:
@@ -201,7 +209,11 @@ class FinanceGoalService:
 
     async def _to_read(self, goal: FinanceGoal) -> GoalRead:
         """將 ORM 轉為 GoalRead，以綁定帳戶餘額覆蓋 current_amount 與 status。"""
-        read = GoalRead.model_validate(goal)
+        return self._apply_linked_account_overrides(GoalRead.model_validate(goal), goal)
+
+    @staticmethod
+    def _apply_linked_account_overrides(read: _GoalReadT, goal: FinanceGoal) -> _GoalReadT:
+        """以綁定帳戶餘額覆蓋 current_amount 與 status；GoalRead／GoalSyncRead 共用同一套規則。"""
         acc = goal.linked_account
         if acc and acc.deleted_at is None:
             current = Decimal(str(acc.current_balance))
@@ -211,6 +223,20 @@ class FinanceGoalService:
             elif current < read.target_amount and goal.status == FinanceGoalStatus.COMPLETED.value:
                 read = read.model_copy(update={"status": FinanceGoalStatus.ACTIVE.value})
         return read
+
+    async def sync_goals(self, user_id: int, params: GoalSyncParams) -> PageData[GoalSyncRead]:
+        """[PWA 本地鏡像] 依 updated_at 游標回傳異動目標（含已刪除），套用跟一般讀取端點一致的
+        帳戶餘額覆蓋規則。"""
+        page_data_models = await self.goal_repo.list_changed_since(
+            user_id=user_id,
+            since=params.since,
+            page=params.page,
+            per_page=params.per_page,
+        )
+        items = [
+            self._apply_linked_account_overrides(GoalSyncRead.model_validate(m), m) for m in page_data_models.items
+        ]
+        return PageData.from_pagination(page_data_models, items)
 
     async def _persist_linked_goal_sync(self, goal: FinanceGoal, account: FinanceAccount) -> None:
         """將綁定帳戶餘額與衍生 status 寫入 DB。"""

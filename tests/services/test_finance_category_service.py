@@ -24,6 +24,7 @@ def _category_row(
 ) -> SimpleNamespace:
     return SimpleNamespace(
         id=id,
+        client_uuid="11111111-1111-1111-1111-111111111111",
         name=name,
         category_type=category_type,
         parent_id=parent_id,

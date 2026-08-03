@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import and_, or_, select
@@ -172,6 +173,28 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
             if row.parent_id is not None:
                 child_map.setdefault(row.parent_id, []).append(row.id)
         return child_map
+
+    async def list_changed_since(
+        self,
+        user_id: int,
+        since: datetime | None,
+        page: int,
+        per_page: int,
+    ) -> PaginationResult[FinanceCategory]:
+        """[PWA 本地鏡像同步] 依 updated_at 游標分頁查詢異動的「使用者自訂」分類（含軟刪除）。
+        故意不含系統分類（user_id is null）——系統分類另有 category_defaults 端點做全量種子，
+        不是逐使用者的 cursor 同步範圍。"""
+        return await self._list_changed_since(
+            self.model.user_id == user_id,
+            since=since,
+            page=page,
+            per_page=per_page,
+            options=self._read_opts(),
+        )
+
+    async def get_latest_updated_at(self, user_id: int) -> datetime | None:
+        """[PWA 同步檢查點] 這個使用者自訂分類的最新 updated_at（不含系統分類，理由同上）。"""
+        return await self._latest_changed_at(self.model.user_id == user_id)
 
     async def name_exists(
         self,
