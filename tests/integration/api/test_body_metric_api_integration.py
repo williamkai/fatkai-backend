@@ -90,6 +90,30 @@ async def test_create_body_metric_given_duplicate_date_will_return_conflict_and_
     assert listed["items"][0]["weight"] == 70.5
 
 
+async def test_create_body_metric_given_same_date_after_soft_delete_will_create_new_record(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """H-01 迴歸測試：軟刪除後同一天必須能重新建立，不可永久卡在 uq_body_metric_user_date。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    original = await _create_body_metric(async_client, headers)
+    await _delete_body_metric(async_client, headers, original["id"])
+
+    recreated = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=headers,
+            json={"record_date": _RECORD_DATE, "weight": 65.0, "height": 175.0, "body_fat": 15.0},
+        )
+    )
+
+    assert recreated["id"] != original["id"]
+    assert recreated["client_uuid"] != original["client_uuid"]
+    _assert_body_metric_contract(recreated, log_id=recreated["id"], expected_weight=65.0)
+    await _assert_body_metric_is_listed(async_client, headers, recreated["id"], expected_weight=65.0)
+
+
 async def test_sync_body_metrics_given_since_cursor_will_return_only_newer_changes_including_deletes(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

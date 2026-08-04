@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient, Response
@@ -103,6 +104,54 @@ async def test_archive_account_given_same_name_will_allow_recreate(
     assert recreated["account_nature"] == "liability"
     assert resource_id(recreated) != original_id
     assert float(recreated["current_balance"]) == pytest.approx(2000.0)
+    assert (await api.get(f"/accounts/{original_id}")).status_code == 404
+
+
+async def test_create_account_given_client_uuid_reused_after_close_will_not_resurrect_closed_account(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-01 迴歸測試：帳戶封存後，同一 client_uuid 的離線重送不可把已封存的舊帳戶當成這次建立的結果回傳。
+
+    修復前 `get_by_user_and_client_uuid` 沒有排除已封存資料，會把封存的舊帳戶當成「找到既有資源」，
+    但下游 `create_account` 用 active-only 查詢重新讀取時找不到它，最終回傳令人困惑的 404（對一個
+    POST 建立請求而言，404 是不合理的狀態碼）。修復後改成落到 DB `client_uuid` 全域唯一約束，
+    回傳 409 Conflict——雖然訊息文字沿用既有的「名稱重複」措辭（與 Budget/Goal/Category/Transaction
+    四個姊妹端點在同一種極窄競態下的既有行為一致），但至少不再是「建立請求卻 404」的錯誤狀態碼，
+    且已封存帳戶本身維持封存、不會被誤當成復活的資源回傳給呼叫端。
+    """
+    api = await create_finance_api(async_client, api_user_factory)
+    retry_client_uuid = str(uuid4())
+    original = response_object(
+        await api.post(
+            "/accounts/",
+            json={
+                "name": "冪等重送測試帳戶",
+                "account_type": "bank",
+                "initial_balance": "100.00",
+                "client_uuid": retry_client_uuid,
+            },
+        )
+    )
+    original_id = resource_id(original)
+
+    close_response = await api.delete(f"/accounts/{original_id}")
+    assert close_response.status_code == 200
+    assert (await api.get(f"/accounts/{original_id}")).status_code == 404
+
+    retried = await api.post(
+        "/accounts/",
+        json={
+            "name": "冪等重送測試帳戶",
+            "account_type": "bank",
+            "initial_balance": "100.00",
+            "client_uuid": retry_client_uuid,
+        },
+    )
+
+    assert retried.status_code == 409
+    assert retried.json()["code"] == "RES_CONFLICT"
+    # 已封存的舊帳戶不會被誤當成這次建立的結果復活回傳。
     assert (await api.get(f"/accounts/{original_id}")).status_code == 404
 
 

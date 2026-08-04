@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Date, ForeignKey, Index, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import Date, ForeignKey, Index, Integer, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, SoftDeleteMixin, SyncUUIDMixin, TimestampMixin
@@ -17,7 +17,15 @@ if TYPE_CHECKING:
 class BodyMetricLog(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "body_metric_logs"
     __table_args__ = (
-        UniqueConstraint("user_id", "record_date", name="uq_body_metric_user_date"),
+        # 排除已軟刪除的列，否則使用者刪除某天紀錄後無法重新建立同一天
+        # （比照 finance_categories 的 uq_finance_category_user_root，見 migration fe923af69393）。
+        Index(
+            "uq_body_metric_user_date",
+            "user_id",
+            "record_date",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
         Index("ix_body_metric_user_date", "user_id", "record_date"),
         {"comment": "身體數據紀錄表 (用於追蹤體重、體脂、計算TDEE)"},
     )
