@@ -236,20 +236,25 @@ async def test_create_exercise_given_existing_client_uuid_will_short_circuit_wit
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_exercise_given_existing_public_root_not_forked_yet_will_fork_it(mock_db: AsyncMock) -> None:
-    """create_exercise：同名同部位的公開項目已存在、我還沒 fork 過時，建立 fork 並回傳（不是回傳公開根項目本身）。"""
+    """create_exercise：同名同部位的公開項目已存在、我還沒 fork 過時，建立 fork（不是回傳公開根項目本身），
+    並用我送出的動作類型/說明覆寫這筆私人 fork——分支的意義是讓我的版本可以跟公開版分道揚鑣。"""
     _stub_begin_nested(mock_db)
     mock_db.commit = AsyncMock()
     existing_public = _exercise_row(id=10, name="深蹲", part="腿", is_public=True)
     new_fork = _exercise_row(id=50, name="深蹲", part="腿", is_public=False, creator_id=3, parent_id=10)
+    overwritten_fork = _exercise_row(
+        id=50, name="深蹲", part="腿", is_public=False, creator_id=3, parent_id=10, exercise_type="機械"
+    )
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     exercise_repo.get_public_by_name_and_part = AsyncMock(return_value=existing_public)
     exercise_repo.get_by_id_for_update = AsyncMock(return_value=existing_public)
     exercise_repo.get_forked_item_for_update = AsyncMock(return_value=None)
     exercise_repo.create = AsyncMock(return_value=new_fork)
+    exercise_repo.update_instance = AsyncMock(return_value=overwritten_fork)
     svc = _svc(mock_db, exercise_repo)
 
-    body = ExerciseCreate(name="深蹲", part="腿", exercise_type=None, description=None)
+    body = ExerciseCreate(name="深蹲", part="腿", exercise_type="機械", description="我自己的備註")
     result = await svc.create_exercise(3, body)
 
     assert result.id == 50
@@ -258,6 +263,15 @@ async def test_create_exercise_given_existing_public_root_not_forked_yet_will_fo
     assert payload["is_public"] is False
     assert payload["parent_id"] == 10
     assert payload["client_uuid"] == body.client_uuid
+
+    exercise_repo.update_instance.assert_awaited_once()
+    fork_arg, own_data = exercise_repo.update_instance.await_args[0]
+    assert fork_arg is new_fork
+    assert "name" not in own_data
+    assert "part" not in own_data
+    assert "client_uuid" not in own_data
+    assert own_data["exercise_type"] == "機械"
+    assert own_data["description"] == "我自己的備註"
     mock_db.commit.assert_awaited_once()
 
 
@@ -266,7 +280,8 @@ async def test_create_exercise_given_existing_public_root_not_forked_yet_will_fo
 async def test_create_exercise_given_existing_public_root_already_forked_will_return_existing_fork(
     mock_db: AsyncMock,
 ) -> None:
-    """create_exercise：同名同部位的公開項目已存在、我已經 fork 過時，直接回傳既有 fork，不重複建立。"""
+    """create_exercise：同名同部位的公開項目已存在、我已經 fork 過時，不重複建立，但仍會用這次送出的
+    動作類型/說明覆寫既有 fork（fork 內容永遠反映使用者最後一次送出的資料）。"""
     _stub_begin_nested(mock_db)
     mock_db.commit = AsyncMock()
     existing_public = _exercise_row(id=10, name="深蹲", part="腿", is_public=True)
@@ -276,6 +291,7 @@ async def test_create_exercise_given_existing_public_root_already_forked_will_re
     exercise_repo.get_public_by_name_and_part = AsyncMock(return_value=existing_public)
     exercise_repo.get_by_id_for_update = AsyncMock(return_value=existing_public)
     exercise_repo.get_forked_item_for_update = AsyncMock(return_value=existing_fork)
+    exercise_repo.update_instance = AsyncMock(return_value=existing_fork)
     svc = _svc(mock_db, exercise_repo)
 
     body = ExerciseCreate(name="深蹲", part="腿", exercise_type=None, description=None)
@@ -283,6 +299,8 @@ async def test_create_exercise_given_existing_public_root_already_forked_will_re
 
     assert result.id == 55
     exercise_repo.create.assert_not_awaited()
+    exercise_repo.update_instance.assert_awaited_once()
+    assert exercise_repo.update_instance.await_args[0][0] is existing_fork
     mock_db.commit.assert_awaited_once()
 
 
@@ -371,6 +389,7 @@ async def test_create_exercise_given_integrity_error_and_race_public_found_will_
     exercise_repo.create = AsyncMock(side_effect=_create_side_effect)
     exercise_repo.get_by_id_for_update = AsyncMock(return_value=raced_public)
     exercise_repo.get_forked_item_for_update = AsyncMock(return_value=None)
+    exercise_repo.update_instance = AsyncMock(return_value=new_fork)
     svc = _svc(mock_db, exercise_repo)
 
     body = ExerciseCreate(name="划船", part=None, exercise_type=None, description=None)
@@ -378,6 +397,8 @@ async def test_create_exercise_given_integrity_error_and_race_public_found_will_
 
     assert result.id == 31
     assert exercise_repo.get_public_by_name_and_part.await_count == 2
+    exercise_repo.update_instance.assert_awaited_once()
+    assert exercise_repo.update_instance.await_args[0][0] is new_fork
     mock_db.commit.assert_awaited_once()
 
 

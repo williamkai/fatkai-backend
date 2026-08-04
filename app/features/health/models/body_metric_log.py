@@ -17,8 +17,6 @@ if TYPE_CHECKING:
 class BodyMetricLog(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "body_metric_logs"
     __table_args__ = (
-        # 排除已軟刪除的列，否則使用者刪除某天紀錄後無法重新建立同一天
-        # （比照 finance_categories 的 uq_finance_category_user_root，見 migration fe923af69393）。
         Index(
             "uq_body_metric_user_date",
             "user_id",

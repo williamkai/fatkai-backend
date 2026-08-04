@@ -104,6 +104,7 @@ class NoteRepository(BaseRepository[Note]):
     async def list_public_notes(
         self,
         keyword: str | None = None,
+        tag: str | None = None,
         page: int = 1,
         per_page: int = 20,
     ) -> PaginationResult[PublicNoteListProjection]:
@@ -130,6 +131,9 @@ class NoteRepository(BaseRepository[Note]):
                     Note.content.ilike(pattern),
                 )
             )
+
+        if tag:
+            stmt = stmt.where(Note.tags.op("@>")(cast([tag], JSONB)))
 
         stmt = stmt.order_by(
             desc(Note.updated_at),

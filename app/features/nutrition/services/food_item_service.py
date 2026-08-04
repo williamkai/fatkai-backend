@@ -105,6 +105,7 @@ class FoodItemService:
             forked = await fork_food_item(
                 self.session, self.food_item_repo, existing_public.id, user_id, client_uuid=obj_in.client_uuid
             )
+            forked = await self._apply_own_nutrients(forked, obj_in)
             await self.session.commit()
             return FoodRead.model_validate(forked)
 
@@ -132,6 +133,7 @@ class FoodItemService:
                     forked = await fork_food_item(
                         self.session, self.food_item_repo, raced_public.id, user_id, client_uuid=obj_in.client_uuid
                     )
+                    forked = await self._apply_own_nutrients(forked, obj_in)
                     await self.session.commit()
                     return FoodRead.model_validate(forked)
                 raise ConflictError(message=_DUPLICATE_FOOD_MESSAGE) from db_err
@@ -142,6 +144,15 @@ class FoodItemService:
         )
         await self.session.commit()
         return FoodRead.model_validate(forked)
+
+    async def _apply_own_nutrients(self, forked: FoodItem, obj_in: FoodCreate) -> FoodItem:
+        """
+        撞名分支後，把使用者送出的營養素/業務欄位覆寫進私人 fork——分支的意義就是讓使用者的版本可以
+        跟公開版分道揚鑣，不該被既有公開項目的舊數值蓋過。name/brand 不覆寫（本來就是靠這兩者查到撞名）。
+        """
+        own_data = obj_in.model_dump(exclude={"name", "brand", "client_uuid"})
+        normalize_food_nutrients(own_data)
+        return await self.food_item_repo.update_instance(forked, own_data)
 
     async def update_food(self, food_id: int, current_user: TokenUser, obj_in: FoodUpdate) -> FoodRead:
         """

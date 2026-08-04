@@ -277,17 +277,20 @@ async def test_create_food_given_existing_client_uuid_will_short_circuit_without
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_food_given_existing_public_root_not_forked_yet_will_fork_it(mock_db: AsyncMock) -> None:
-    """create_food：同名同品牌的公開項目已存在、我還沒 fork 過時，建立 fork 並回傳（不是回傳公開根項目本身）。"""
+    """create_food：同名同品牌的公開項目已存在、我還沒 fork 過時，建立 fork（不是回傳公開根項目本身），
+    並用我送出的營養素覆寫這筆私人 fork——分支的意義是讓我的版本可以跟公開版分道揚鑣，不繼承對方的舊數值。"""
     _stub_begin_nested(mock_db)
     mock_db.commit = AsyncMock()
-    existing_public = _food_row(id=10, name="蛋", brand="品牌", is_public=True)
-    new_fork = _food_row(id=50, name="蛋", brand="品牌", is_public=False, creator_id=3, parent_id=10)
+    existing_public = _food_row(id=10, name="蛋", brand="品牌", is_public=True, calories=999.0)
+    new_fork = _food_row(id=50, name="蛋", brand="品牌", is_public=False, creator_id=3, parent_id=10, calories=999.0)
+    overwritten_fork = _food_row(id=50, name="蛋", brand="品牌", is_public=False, creator_id=3, parent_id=10)
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     food_repo.get_public_by_name_and_brand = AsyncMock(return_value=existing_public)
     food_repo.get_by_id_for_update = AsyncMock(return_value=existing_public)
     food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=new_fork)
+    food_repo.update_instance = AsyncMock(return_value=overwritten_fork)
     svc = _svc(mock_db, food_repo)
 
     body = _minimal_create().model_copy(update={"name": "蛋", "brand": "品牌"})
@@ -299,6 +302,14 @@ async def test_create_food_given_existing_public_root_not_forked_yet_will_fork_i
     assert payload["is_public"] is False
     assert payload["parent_id"] == 10
     assert payload["client_uuid"] == body.client_uuid
+
+    food_repo.update_instance.assert_awaited_once()
+    fork_arg, own_data = food_repo.update_instance.await_args[0]
+    assert fork_arg is new_fork
+    assert "name" not in own_data
+    assert "brand" not in own_data
+    assert "client_uuid" not in own_data
+    assert own_data["calories"] == body.calories
     mock_db.commit.assert_awaited_once()
 
 
@@ -307,7 +318,8 @@ async def test_create_food_given_existing_public_root_not_forked_yet_will_fork_i
 async def test_create_food_given_existing_public_root_already_forked_will_return_existing_fork(
     mock_db: AsyncMock,
 ) -> None:
-    """create_food：同名同品牌的公開項目已存在、我已經 fork 過時，直接回傳既有 fork，不重複建立。"""
+    """create_food：同名同品牌的公開項目已存在、我已經 fork 過時，不重複建立，但仍會用這次送出的營養素
+    覆寫既有 fork（fork 內容永遠反映使用者最後一次送出的資料，不是凍結在第一次 fork 當下）。"""
     _stub_begin_nested(mock_db)
     mock_db.commit = AsyncMock()
     existing_public = _food_row(id=10, name="蛋", brand="品牌", is_public=True)
@@ -317,6 +329,7 @@ async def test_create_food_given_existing_public_root_already_forked_will_return
     food_repo.get_public_by_name_and_brand = AsyncMock(return_value=existing_public)
     food_repo.get_by_id_for_update = AsyncMock(return_value=existing_public)
     food_repo.get_forked_item_for_update = AsyncMock(return_value=existing_fork)
+    food_repo.update_instance = AsyncMock(return_value=existing_fork)
     svc = _svc(mock_db, food_repo)
 
     body = _minimal_create().model_copy(update={"name": "蛋", "brand": "品牌"})
@@ -324,6 +337,8 @@ async def test_create_food_given_existing_public_root_already_forked_will_return
 
     assert result.id == 55
     food_repo.create.assert_not_awaited()
+    food_repo.update_instance.assert_awaited_once()
+    assert food_repo.update_instance.await_args[0][0] is existing_fork
     mock_db.commit.assert_awaited_once()
 
 
@@ -412,6 +427,7 @@ async def test_create_food_given_integrity_error_and_race_public_found_will_fork
     food_repo.create = AsyncMock(side_effect=_create_side_effect)
     food_repo.get_by_id_for_update = AsyncMock(return_value=raced_public)
     food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
+    food_repo.update_instance = AsyncMock(return_value=new_fork)
     svc = _svc(mock_db, food_repo)
 
     body = _minimal_create().model_copy(update={"name": "吐司", "brand": None})
@@ -419,6 +435,8 @@ async def test_create_food_given_integrity_error_and_race_public_found_will_fork
 
     assert result.id == 31
     assert food_repo.get_public_by_name_and_brand.await_count == 2
+    food_repo.update_instance.assert_awaited_once()
+    assert food_repo.update_instance.await_args[0][0] is new_fork
     mock_db.commit.assert_awaited_once()
 
 
