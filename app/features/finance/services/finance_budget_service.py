@@ -20,6 +20,8 @@ from app.features.finance.schemas.budget_schema import (
     BudgetItemSummaryRead,
     BudgetRead,
     BudgetSummaryRead,
+    BudgetSyncParams,
+    BudgetSyncRead,
     BudgetUpdate,
 )
 from app.features.finance.utils.budget_category import (
@@ -30,7 +32,7 @@ from app.features.finance.utils.budget_period import get_current_period
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceBudgetPeriodType, FinanceCategoryType, FinanceTransactionType
 from app.shared.numeric import decimal_round
-from app.utils.date_utils import TPE_TZ
+from app.utils.date_utils import TPE_TZ, now_utc
 
 
 class FinanceBudgetService:
@@ -48,10 +50,25 @@ class FinanceBudgetService:
 
     async def create_budget(self, user_id: int, obj_in: BudgetCreate) -> BudgetRead:
         """建立預算及其分類明細（整個流程為一個原子操作）。"""
+        # 離線同步冪等鍵：重送同一個 client_uuid（例如網路不確定是否已送達）直接回傳既有資源。
+        # 必須排在分類驗證之前——冪等重送不該再跑一次分類存在性檢查。
+        existing = await self.budget_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+        if existing:
+            return BudgetRead.model_validate(existing)
+
         prepared_items = await self._prepare_budget_items(user_id, obj_in.items)
         data = obj_in.model_dump(exclude={"items"})
         data["user_id"] = user_id
-        budget = await self.budget_repo.create(data)
+        try:
+            async with self.session.begin_nested():
+                budget = await self.budget_repo.create(data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                # budget 本身沒有名稱唯一約束，IntegrityError 只可能是 client_uuid race。
+                raced = await self.budget_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+                if raced:
+                    return BudgetRead.model_validate(raced)
+            raise
         await self._create_budget_items_uncommitted(budget.id, prepared_items)
 
         refreshed = await self.budget_repo.get_by_user_and_id(user_id, budget.id)
@@ -60,6 +77,19 @@ class FinanceBudgetService:
         result = BudgetRead.model_validate(refreshed)
         await self.session.commit()
         return result
+
+    async def sync_budgets(self, user_id: int, params: BudgetSyncParams) -> PageData[BudgetSyncRead]:
+        """[PWA 本地鏡像] 依 updated_at 游標回傳異動預算（含 items、含已刪除）。"""
+        page_data_models = await self.budget_repo.list_changed_since(
+            user_id=user_id,
+            since=params.since,
+            page=params.page,
+            per_page=params.per_page,
+        )
+        return PageData.from_pagination(
+            page_data_models,
+            [BudgetSyncRead.model_validate(m) for m in page_data_models.items],
+        )
 
     async def list_budgets(
         self, user_id: int, is_active: bool | None = None, page: int = 1, per_page: int = 50
@@ -88,6 +118,9 @@ class FinanceBudgetService:
         budget = await self._get_authorized_budget_for_update(user_id, budget_id)
         self._assert_billing_start_day_for_period(budget.period_type, obj_in.billing_start_day)
         update_data = obj_in.model_dump(exclude_unset=True, exclude={"items"})
+        # 只改 items 時 update_data 會是空字典；明確 touch updated_at，否則 PWA 同步游標偵測不到這次異動。
+        if not update_data and obj_in.items is not None:
+            update_data = {"updated_at": now_utc()}
         if update_data:
             await self.budget_repo.update(budget.id, update_data)
 
@@ -107,7 +140,7 @@ class FinanceBudgetService:
         """刪除預算（分類明細一併刪除）。"""
         budget = await self._get_authorized_budget_for_update(user_id, budget_id)
         await self.budget_repo.delete_items_by_budget(budget.id)
-        await self.budget_repo.delete(budget.id)
+        await self.budget_repo.soft_delete(budget.id)
         await self.session.commit()
         return True
 

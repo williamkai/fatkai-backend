@@ -9,6 +9,7 @@ from .repos import (
     FinanceCategoryRepoDep,
     FinanceCreditCardSettingsRepoDep,
     FinanceGoalRepoDep,
+    FinanceSyncStatusRepoDep,
     FinanceTransactionRepoDep,
     FoodItemRepoDep,
     NoteFileAttachmentRepoDep,
@@ -54,6 +55,7 @@ from .use_cases import (
     GetEnergyBalanceInsightsUseCaseDep,
     GetFinanceDashboardUseCaseDep,
     GetFinanceReportUseCaseDep,
+    GetSyncStatusUseCaseDep,
     GetWorkoutDashboardUseCaseDep,
     GetWorkoutFilterMetadataUseCaseDep,
     ManagePublicExerciseImageUseCaseDep,
@@ -89,6 +91,7 @@ __all__ = [
     "FinanceTransactionRepoDep",
     "FinanceBudgetRepoDep",
     "FinanceGoalRepoDep",
+    "FinanceSyncStatusRepoDep",
     # Service Dependencies
     "TokenServiceDep",
     "EmailSenderDep",
@@ -129,4 +132,5 @@ __all__ = [
     "ManagePublicFoodItemImageUseCaseDep",
     "ManagePublicExerciseImageUseCaseDep",
     "PublicNoteUseCaseDep",
+    "GetSyncStatusUseCaseDep",
 ]

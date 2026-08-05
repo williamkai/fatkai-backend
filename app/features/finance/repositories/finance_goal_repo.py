@@ -1,4 +1,6 @@
 from collections.abc import Sequence
+from datetime import datetime
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -58,6 +60,20 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
             .where(
                 FinanceGoal.id == goal_id,
                 FinanceGoal.user_id == user_id,
+                FinanceGoal.deleted_at.is_(None),
+            )
+            .options(*self._read_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> FinanceGoal | None:
+        """依 owner 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。"""
+        stmt = (
+            select(FinanceGoal)
+            .where(
+                FinanceGoal.user_id == user_id,
+                FinanceGoal.client_uuid == client_uuid,
                 FinanceGoal.deleted_at.is_(None),
             )
             .options(*self._read_opts())
@@ -154,6 +170,26 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
             stmt = stmt.where(FinanceGoal.id != exclude_goal_id)
         result = await self.db.execute(stmt.limit(1))
         return result.scalar_one_or_none() is not None
+
+    async def list_changed_since(
+        self,
+        user_id: int,
+        since: datetime | None,
+        page: int,
+        per_page: int,
+    ) -> PaginationResult[FinanceGoal]:
+        """[PWA 本地鏡像同步] 依 updated_at 游標分頁查詢異動的目標（含軟刪除）。"""
+        return await self._list_changed_since(
+            self.model.user_id == user_id,
+            since=since,
+            page=page,
+            per_page=per_page,
+            options=self._read_opts(),
+        )
+
+    async def get_latest_updated_at(self, user_id: int) -> datetime | None:
+        """[PWA 同步檢查點] 這個使用者目標的最新 updated_at。"""
+        return await self._latest_changed_at(self.model.user_id == user_id)
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod

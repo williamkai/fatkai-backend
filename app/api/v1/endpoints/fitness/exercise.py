@@ -6,6 +6,8 @@ from app.features.fitness.schemas.exercise_schema import (
     ExerciseCreate,
     ExerciseRead,
     ExerciseSearchParams,
+    ExerciseSyncParams,
+    ExerciseSyncRead,
     ExerciseUpdate,
 )
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
@@ -28,6 +30,22 @@ async def search_exercises(
 ) -> PageResponseSchema[ExerciseRead]:
     result = await service.search_exercises(user_id=current_user.user_id, params=params)
     return PageResponseSchema[ExerciseRead](data=result)
+
+
+@router.get(
+    "/sync",
+    response_model=PageResponseSchema[ExerciseSyncRead],
+    summary=exercise_doc.SYNC_SUMMARY,
+    description=exercise_doc.SYNC_DESC,
+    responses=exercise_doc.SYNC_RESPONSES,
+)
+async def sync_exercises(
+    service: ExerciseServiceDep,
+    current_user: CurrentUser,
+    params: ExerciseSyncParams = Depends(),
+) -> PageResponseSchema[ExerciseSyncRead]:
+    result = await service.sync_exercises(user_id=current_user.user_id, params=params)
+    return PageResponseSchema[ExerciseSyncRead](data=result)
 
 
 @router.post(

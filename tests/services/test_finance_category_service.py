@@ -2,7 +2,7 @@
 """FinanceCategoryService 單元測試（Repository 以 mock）。"""
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -20,10 +20,11 @@ def _category_row(
     category_type: str = "expense",
     parent_id: int | None = None,
     is_system: bool = False,
-    user_id: int = 1,
+    user_id: int | None = 1,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         id=id,
+        client_uuid="11111111-1111-1111-1111-111111111111",
         name=name,
         category_type=category_type,
         parent_id=parent_id,
@@ -38,12 +39,41 @@ def _category_row(
     )
 
 
+def _stub_begin_nested(mock_db: AsyncMock) -> None:
+    """模擬 SAVEPOINT，供 create_category 的 begin_nested 路徑使用。"""
+    nested = AsyncMock()
+    nested.__aenter__ = AsyncMock(return_value=None)
+    nested.__aexit__ = AsyncMock(return_value=None)
+    mock_db.begin_nested = MagicMock(return_value=nested)
+
+
 def _svc(mock_db: AsyncMock, category_repo: AsyncMock) -> FinanceCategoryService:
+    _stub_begin_nested(mock_db)
+    category_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     return FinanceCategoryService(session=mock_db, category_repo=category_repo)
 
 
 def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
     raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_list_system_categories_will_map_repo_rows_to_category_read(mock_db: AsyncMock) -> None:
+    """list_system_categories：不需要 user_id，直接把 repo 回傳的系統分類轉成 CategoryRead。"""
+    rows = [
+        _category_row(id=1, name="薪資收入", category_type="income", is_system=True, user_id=None),
+        _category_row(id=2, name="餐飲", category_type="expense", is_system=True, user_id=None),
+    ]
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.list_system_categories = AsyncMock(return_value=rows)
+    svc = _svc(mock_db, category_repo)
+
+    result = await svc.list_system_categories()
+
+    category_repo.list_system_categories.assert_awaited_once_with()
+    assert [c.id for c in result] == [1, 2]
+    assert all(c.is_system for c in result)
 
 
 @pytest.mark.unit
@@ -160,18 +190,18 @@ async def test_update_category_given_refetch_returns_none_will_not_commit(mock_d
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_category_given_unused_custom_leaf_will_hard_delete_and_commit(mock_db: AsyncMock) -> None:
+async def test_delete_category_given_unused_custom_leaf_will_soft_delete_and_commit(mock_db: AsyncMock) -> None:
     category = _category_row(id=10)
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
     category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=category)
     category_repo.has_delete_references = AsyncMock(return_value=False)
-    category_repo.delete = AsyncMock(return_value=True)
+    category_repo.soft_delete = AsyncMock(return_value=True)
     svc = _svc(mock_db, category_repo)
 
     result = await svc.delete_category(user_id=1, category_id=10)
 
     assert result is True
-    category_repo.delete.assert_awaited_once_with(10)
+    category_repo.soft_delete.assert_awaited_once_with(10)
     mock_db.commit.assert_awaited_once()
 
 
@@ -186,7 +216,7 @@ async def test_delete_category_given_any_reference_will_conflict_before_delete(m
     with pytest.raises(ConflictError, match="仍被使用"):
         await svc.delete_category(user_id=1, category_id=10)
 
-    category_repo.delete.assert_not_called()
+    category_repo.soft_delete.assert_not_called()
     mock_db.commit.assert_not_awaited()
 
 
@@ -201,5 +231,5 @@ async def test_delete_category_given_system_category_will_preserve_existing_acce
         await svc.delete_category(user_id=1, category_id=10)
 
     category_repo.has_delete_references.assert_not_called()
-    category_repo.delete.assert_not_called()
+    category_repo.soft_delete.assert_not_called()
     mock_db.commit.assert_not_awaited()

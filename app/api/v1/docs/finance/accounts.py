@@ -130,6 +130,22 @@ ACCOUNT_PARTITION_DESC = """
 - 仍可分別呼叫 `POST /accounts/`（空子帳）與 `POST /transactions`（transfer）；UI 分割請走本端點
 """
 
+ACCOUNT_SYNC_SUMMARY = "同步帳戶異動（PWA 本地鏡像）"
+ACCOUNT_SYNC_DESC = """
+## 功能說明
+供 PWA 離線本地鏡像使用的增量同步端點。依 `since`（上次同步的 `updated_at` 游標）
+分頁回傳這之後有異動的帳戶，**包含已刪除的帳戶**（`deleted_at` 非 null），
+讓裝置能正確地把本地鏡像同步到與伺服器一致的狀態。
+
+- `since` 省略：代表裝置尚無本地鏡像，回傳全部歷史（含已刪除）作為初始化。
+- 裝置應分頁呼叫直到某一頁筆數小於 `per_page`，代表已追上最新狀態。
+- v1 Local-Only 不支援帳戶階層，回傳的 `is_leaf` / `family_balance` / `children` 等
+  階層衍生欄位固定為預設值，不代表實際階層狀態；本機鏡像也不會使用這幾個欄位。
+"""
+ACCOUNT_SYNC_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
+
 ACCOUNT_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
 ACCOUNT_ITEM_RESPONSES = NOT_FOUND_RESPONSES
 ACCOUNT_WRITE_RESPONSES = cast(

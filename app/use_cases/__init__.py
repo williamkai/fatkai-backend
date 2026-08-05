@@ -5,6 +5,7 @@ from .health import BodyMetricUseCase
 from .insights import GetEnergyBalanceInsightsUseCase
 from .note import PublicNoteUseCase
 from .options import GetAppOptionsUseCase
+from .sync import GetSyncStatusUseCase
 
 __all__ = [
     "GetAppOptionsUseCase",
@@ -14,4 +15,5 @@ __all__ = [
     "AdminPermissionChangeUseCase",
     "AdminFileUseCase",
     "PublicNoteUseCase",
+    "GetSyncStatusUseCase",
 ]

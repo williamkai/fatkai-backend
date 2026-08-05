@@ -1,10 +1,11 @@
 # tests/services/test_body_metric_service.py
 """BodyMetricService 單元測試（計算邏輯與 CRUD 分支，Repository／Session 為 mock）。"""
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -35,6 +36,14 @@ def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
     raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
 
 
+def _stub_begin_nested(mock_db: AsyncMock) -> None:
+    """模擬 SAVEPOINT，供 _create_log_uncommitted 的 begin_nested 路徑使用。"""
+    nested = AsyncMock()
+    nested.__aenter__ = AsyncMock(return_value=None)
+    nested.__aexit__ = AsyncMock(return_value=None)
+    mock_db.begin_nested = MagicMock(return_value=nested)
+
+
 def test_body_metric_update_schema_has_no_record_date() -> None:
     """BodyMetricUpdate：PATCH 不可變更 record_date（M-16）。"""
     assert "record_date" not in BodyMetricUpdate.model_fields
@@ -61,6 +70,7 @@ def _fake_metric_log(**kwargs: object) -> SimpleNamespace:
     defaults: dict[str, object] = {
         "id": 1,
         "user_id": 1,
+        "client_uuid": uuid4(),
         "record_date": date(2026, 4, 1),
         "weight": Decimal("70"),
         "height": Decimal("175"),
@@ -71,6 +81,8 @@ def _fake_metric_log(**kwargs: object) -> SimpleNamespace:
         "goal_type": BodyGoalType.MAINTAIN.value,
         "calorie_offset": 0,
         "target_calories": Decimal("2400"),
+        "updated_at": datetime(2026, 4, 1, tzinfo=UTC),
+        "deleted_at": None,
     }
     defaults.update(kwargs)
     return SimpleNamespace(**defaults)
@@ -234,6 +246,7 @@ async def test_create_log_given_duplicate_date_will_raise_conflict(mock_db: Asyn
     """create_log：該日已有紀錄時拋 ConflictError。"""
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_date = AsyncMock(return_value=_fake_metric_log())
+    repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
 
     svc = BodyMetricService(mock_db, repo)
     body = BodyMetricCreate(
@@ -251,9 +264,11 @@ async def test_create_log_given_duplicate_date_will_raise_conflict(mock_db: Asyn
 @pytest.mark.asyncio
 async def test_create_log_given_new_date_will_commit_and_return_read(mock_db: AsyncMock) -> None:
     """create_log：日期可用時建立紀錄、commit 並回傳 BodyMetricRead。"""
+    _stub_begin_nested(mock_db)
     created = _fake_metric_log()
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_date = AsyncMock(return_value=None)
+    repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     repo.create = AsyncMock(return_value=created)
 
     svc = BodyMetricService(mock_db, repo)
@@ -274,9 +289,11 @@ async def test_create_log_given_new_date_will_commit_and_return_read(mock_db: As
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_log_uncommitted_given_valid_input_will_flush_without_commit(mock_db: AsyncMock) -> None:
+    _stub_begin_nested(mock_db)
     created = _fake_metric_log()
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_date = AsyncMock(return_value=None)
+    repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     repo.create = AsyncMock(return_value=created)
     body = BodyMetricCreate.model_validate(
         {
@@ -298,6 +315,7 @@ async def test_create_log_uncommitted_given_valid_input_will_flush_without_commi
 async def test_create_log_given_record_before_birthday_will_reject_without_write(mock_db: AsyncMock) -> None:
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_date = AsyncMock(return_value=None)
+    repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     body = BodyMetricCreate(
         weight=Decimal("70"),
         height=Decimal("175"),
@@ -321,8 +339,10 @@ async def test_create_log_given_record_before_birthday_will_reject_without_write
 @pytest.mark.asyncio
 async def test_create_log_given_wrapped_unique_race_will_raise_conflict(mock_db: AsyncMock) -> None:
     """fast precheck後撞DB unique時，race loser應回Conflict而非DatabaseError。"""
+    _stub_begin_nested(mock_db)
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_date = AsyncMock(return_value=None)
+    repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
     body = BodyMetricCreate(
         weight=Decimal("70"),
@@ -342,9 +362,11 @@ async def test_create_log_given_wrapped_unique_race_will_raise_conflict(mock_db:
 @pytest.mark.asyncio
 async def test_create_log_given_non_integrity_database_error_will_propagate(mock_db: AsyncMock) -> None:
     """非constraint DB failure不得被誤報成同日衝突。"""
+    _stub_begin_nested(mock_db)
     db_error = DatabaseError()
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_date = AsyncMock(return_value=None)
+    repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     repo.create = AsyncMock(side_effect=db_error)
     body = BodyMetricCreate(
         weight=Decimal("70"),
@@ -660,7 +682,7 @@ async def test_delete_log_given_owner_will_delete_and_commit(mock_db: AsyncMock)
     log.user_id = 1
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_id = AsyncMock(return_value=log)
-    repo.delete = AsyncMock(return_value=True)
+    repo.soft_delete = AsyncMock(return_value=True)
 
     svc = BodyMetricService(mock_db, repo)
     user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
@@ -668,7 +690,7 @@ async def test_delete_log_given_owner_will_delete_and_commit(mock_db: AsyncMock)
 
     assert ok is True
     mock_db.commit.assert_awaited_once()
-    repo.delete.assert_awaited_once_with(1)
+    repo.soft_delete.assert_awaited_once_with(1)
 
 
 @pytest.mark.unit
@@ -679,7 +701,7 @@ async def test_delete_log_given_repo_returns_false_will_raise_not_found(mock_db:
     log.user_id = 1
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_id = AsyncMock(return_value=log)
-    repo.delete = AsyncMock(return_value=False)
+    repo.soft_delete = AsyncMock(return_value=False)
     svc = BodyMetricService(mock_db, repo)
     user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
 

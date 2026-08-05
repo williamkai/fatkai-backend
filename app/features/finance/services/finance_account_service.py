@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,11 +16,14 @@ from app.features.finance.schemas.account_schema import (
     AccountBriefRead,
     AccountCreate,
     AccountRead,
+    AccountSyncParams,
+    AccountSyncRead,
     AccountUpdate,
 )
 from app.features.finance.utils.account_hierarchy import compute_family_balance, sum_children_balance
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
+from app.utils.date_utils import now_utc
 
 _LIABILITY_ACCOUNT_TYPES = frozenset({FinanceAccountType.CREDIT_CARD.value, FinanceAccountType.LOAN.value})
 
@@ -58,11 +62,26 @@ class FinanceAccountService:
         account = await self._get_authorized_account(user_id, account_id)
         return await self._to_read(user_id, account)
 
+    async def sync_accounts(self, user_id: int, params: AccountSyncParams) -> PageData[AccountSyncRead]:
+        """[PWA 本地鏡像] 依 updated_at 游標回傳異動帳戶（含已刪除），供裝置分頁追上伺服器狀態。
+        v1 Local-Only 不支援帳戶階層，這裡故意不重算 is_leaf/family_balance/children
+        （比照 _build_read），本地鏡像也不會使用這幾個欄位。"""
+        page_data_models = await self.account_repo.list_changed_since(
+            user_id=user_id,
+            since=params.since,
+            page=params.page,
+            per_page=params.per_page,
+        )
+        return PageData.from_pagination(
+            page_data_models,
+            [AccountSyncRead.model_validate(m) for m in page_data_models.items],
+        )
+
     async def update_account(self, user_id: int, account_id: int, obj_in: AccountUpdate) -> AccountRead:
         """更新帳戶基本資訊與信用卡設定；先鎖定未封存 row，避免並行 Close 後仍寫入 archive row。"""
         account = await self._get_authorized_account_for_update(user_id, account_id)
 
-        update_data = obj_in.model_dump(exclude_unset=True, exclude={"credit_card_settings"})
+        update_data: dict[str, Any] = obj_in.model_dump(exclude_unset=True, exclude={"credit_card_settings"})
 
         if (
             "name" in update_data
@@ -70,6 +89,11 @@ class FinanceAccountService:
             and await self.account_repo.name_exists(user_id=user_id, name=update_data["name"], exclude_id=account_id)
         ):
             raise BusinessError(message=f"已有名稱為「{update_data['name']}」的帳戶")
+
+        # 只改 credit_card_settings 時 update_data 會是空字典；明確 touch updated_at，
+        # 否則 PWA 同步游標偵測不到這次異動。
+        if not update_data and "credit_card_settings" in obj_in.model_fields_set:
+            update_data = {"updated_at": now_utc()}
 
         if update_data:
             try:
@@ -148,6 +172,12 @@ class FinanceAccountService:
 
     async def _create_account_uncommitted(self, user_id: int, obj_in: AccountCreate) -> FinanceAccount:
         """建立帳戶（含信用卡設定）；僅 flush，不 commit。供多步驟 Use Case 組合。"""
+        # 離線同步冪等鍵：重送同一個 client_uuid（例如網路不確定是否已送達）直接回傳既有資源。
+        # 必須排在 name_exists 之前——否則同一筆重送會被誤判成「名稱重複」。
+        existing = await self.account_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+        if existing:
+            return existing
+
         if await self.account_repo.name_exists(user_id=user_id, name=obj_in.name):
             raise BusinessError(message=f"已有名稱為「{obj_in.name}」的帳戶")
 
@@ -174,9 +204,15 @@ class FinanceAccountService:
                 raise BusinessError(message="子帳戶不支援信用卡設定")
 
         try:
-            account = await self.account_repo.create(data)
+            async with self.session.begin_nested():
+                account = await self.account_repo.create(data)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
+                # race：可能是 client_uuid 被併發請求搶先建立，也可能是同名帳戶唯一約束。
+                # 先以 client_uuid 回查，能找到就代表是前者，冪等回傳既有資源。
+                raced = await self.account_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+                if raced:
+                    return raced
                 raise ConflictError(message=self._duplicate_name_message(obj_in.name)) from db_err
             raise
 

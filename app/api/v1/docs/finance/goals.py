@@ -34,6 +34,17 @@ GOAL_UPDATE_DESC = """
 GOAL_DELETE_SUMMARY = "刪除財務目標"
 GOAL_DELETE_DESC = "軟刪除財務目標。刪除後自列表隱藏，目標歷史資料仍保留。"
 
+GOAL_SYNC_SUMMARY = "同步財務目標異動（PWA 本地鏡像）"
+GOAL_SYNC_DESC = """
+## 功能說明
+供 PWA 離線本地鏡像使用的增量同步端點。依 `since`（上次同步的 `updated_at` 游標）
+分頁回傳這之後有異動的目標，**包含已刪除的目標**（`deleted_at` 非 null），
+讓裝置能正確地把本地鏡像同步到與伺服器一致的狀態。
+
+- `since` 省略：代表裝置尚無本地鏡像，回傳全部歷史（含已刪除）作為初始化。
+- 裝置應分頁呼叫直到某一頁筆數小於 `per_page`，代表已追上最新狀態。
+"""
+
 GOAL_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
 GOAL_ITEM_RESPONSES = NOT_FOUND_RESPONSES
 GOAL_WRITE_RESPONSES = cast(

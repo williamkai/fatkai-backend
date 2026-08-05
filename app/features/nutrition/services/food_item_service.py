@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,11 +11,14 @@ from app.features.nutrition.schemas.food_item_schema import (
     FoodCreate,
     FoodRead,
     FoodSearchParams,
+    FoodSyncParams,
+    FoodSyncRead,
     FoodUpdate,
 )
-from app.features.nutrition.utils import normalize_food_nutrients
+from app.features.nutrition.utils import fork_food_item, normalize_food_nutrients
 from app.shared.base_schema import PageData
 from app.shared.security import TokenUser
+from app.utils.date_utils import now_utc
 
 _DUPLICATE_FOOD_MESSAGE = "相同名稱與品牌的食物已存在，請勿重複建立。"
 
@@ -46,6 +51,21 @@ class FoodItemService:
             [FoodRead.model_validate(m) for m in page_food_item_data.items],
         )
 
+    async def sync_foods(self, user_id: int, params: FoodSyncParams) -> PageData[FoodSyncRead]:
+        """
+        [PWA 本地鏡像] 依 updated_at 游標回傳異動的公開食物庫與自己的私人項目（含已刪除），供裝置分頁追上伺服器狀態。
+        """
+        page_food_item_data = await self.food_item_repo.list_changed_since(
+            user_id=user_id,
+            since=params.since,
+            page=params.page,
+            per_page=params.per_page,
+        )
+        return PageData.from_pagination(
+            page_food_item_data,
+            [FoodSyncRead.model_validate(m) for m in page_food_item_data.items],
+        )
+
     async def search_food_items_for_admin(self, params: AdminFoodSearchParams) -> PageData[FoodRead]:
         """查詢 Admin 可管理的全部 Public 與 Private FoodItem。"""
         page_data = await self.food_item_repo.search_food_items_for_admin(
@@ -69,9 +89,25 @@ class FoodItemService:
         return FoodRead.model_validate(food_item)
 
     async def create_food(self, user_id: int, obj_in: FoodCreate) -> FoodRead:
-        """建立食物"""
-        if await self.food_item_repo.is_food_exists(obj_in.name, obj_in.brand):
-            raise ConflictError(message=_DUPLICATE_FOOD_MESSAGE)
+        """
+        [建立即分支] 手打全新食物一律回傳使用者自己的私人 fork，不是公開根項目本身——
+        食物庫是共筆 wiki，即使是自己剛建立的公開項目，實際要用時也要透過私人 fork，
+        避免之後有人（或自己）改動公開資料回頭影響已經在用的紀錄。
+        """
+        # 離線同步冪等鍵：重送同一個 client_uuid（例如網路不確定是否已送達）直接回傳既有資源。
+        # 必須排在名稱／品牌查詢之前 —— 否則同一筆重送會被誤判成新建立。
+        existing = await self.food_item_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+        if existing:
+            return FoodRead.model_validate(existing)
+
+        existing_public = await self.food_item_repo.get_public_by_name_and_brand(obj_in.name, obj_in.brand)
+        if existing_public:
+            forked = await fork_food_item(
+                self.session, self.food_item_repo, existing_public.id, user_id, client_uuid=obj_in.client_uuid
+            )
+            forked = await self._apply_own_nutrients(forked, obj_in)
+            await self.session.commit()
+            return FoodRead.model_validate(forked)
 
         data = obj_in.model_dump()
         normalize_food_nutrients(data)
@@ -79,14 +115,44 @@ class FoodItemService:
         data["last_editor_id"] = user_id
         data["is_public"] = True
         data["parent_id"] = None
+        # 根項目自己的 client_uuid 用新產生的值，把 obj_in.client_uuid 留給下面的 fork——
+        # 這樣離線重送時的冪等查詢才會直接命中 fork，而不是命中公開根項目本身。
+        data["client_uuid"] = uuid4()
         try:
-            food_item = await self.food_item_repo.create(data)
+            async with self.session.begin_nested():
+                food_item = await self.food_item_repo.create(data)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
+                # race：可能是同一個 client_uuid 的重送已經完成（fork 已建立），
+                # 也可能是另一個併發請求搶先建立了同名同品牌的公開項目。
+                raced = await self.food_item_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+                if raced:
+                    return FoodRead.model_validate(raced)
+                raced_public = await self.food_item_repo.get_public_by_name_and_brand(obj_in.name, obj_in.brand)
+                if raced_public:
+                    forked = await fork_food_item(
+                        self.session, self.food_item_repo, raced_public.id, user_id, client_uuid=obj_in.client_uuid
+                    )
+                    forked = await self._apply_own_nutrients(forked, obj_in)
+                    await self.session.commit()
+                    return FoodRead.model_validate(forked)
                 raise ConflictError(message=_DUPLICATE_FOOD_MESSAGE) from db_err
             raise
+
+        forked = await fork_food_item(
+            self.session, self.food_item_repo, food_item.id, user_id, client_uuid=obj_in.client_uuid
+        )
         await self.session.commit()
-        return FoodRead.model_validate(food_item)
+        return FoodRead.model_validate(forked)
+
+    async def _apply_own_nutrients(self, forked: FoodItem, obj_in: FoodCreate) -> FoodItem:
+        """
+        撞名分支後，把使用者送出的營養素/業務欄位覆寫進私人 fork——分支的意義就是讓使用者的版本可以
+        跟公開版分道揚鑣，不該被既有公開項目的舊數值蓋過。name/brand 不覆寫（本來就是靠這兩者查到撞名）。
+        """
+        own_data = obj_in.model_dump(exclude={"name", "brand", "client_uuid"})
+        normalize_food_nutrients(own_data)
+        return await self.food_item_repo.update_instance(forked, own_data)
 
     async def update_food(self, food_id: int, current_user: TokenUser, obj_in: FoodUpdate) -> FoodRead:
         """
@@ -137,6 +203,10 @@ class FoodItemService:
 
         if food.is_public and await self.food_item_repo.has_forks(food_id):
             food.soft_delete()
+            # 明確更新 updated_at，不依賴 Column onupdate：這裡走的是同一個 transaction 內的 ORM
+            # instance flush，Postgres 的 now() 在同一 transaction 內是凍結的，光靠 onupdate=func.now()
+            # 不保證比建立當下的 updated_at 更新，PWA 本地鏡像同步的 since 游標會因此漏掉這筆刪除。
+            food.updated_at = now_utc()
 
         else:
             try:

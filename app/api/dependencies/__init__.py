@@ -56,6 +56,7 @@ from .providers import (
     GetEnergyBalanceInsightsUseCaseDep,
     GetFinanceDashboardUseCaseDep,
     GetFinanceReportUseCaseDep,
+    GetSyncStatusUseCaseDep,
     GetWorkoutDashboardUseCaseDep,
     GetWorkoutFilterMetadataUseCaseDep,
     GoogleOAuthServiceDep,
@@ -139,4 +140,5 @@ __all__ = [
     "PartitionFinanceAccountUseCaseDep",
     "GetFinanceDashboardUseCaseDep",
     "GetFinanceReportUseCaseDep",
+    "GetSyncStatusUseCaseDep",
 ]

@@ -1,8 +1,14 @@
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
 from app.api.dependencies import CurrentUser, FinanceCategoryServiceDep
 from app.api.v1.docs.finance import categories as finance_doc
-from app.features.finance.schemas.category_schema import CategoryCreate, CategoryRead, CategoryUpdate
+from app.features.finance.schemas.category_schema import (
+    CategoryCreate,
+    CategoryRead,
+    CategorySyncParams,
+    CategorySyncRead,
+    CategoryUpdate,
+)
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.shared.constants import FinanceCategoryType
 
@@ -27,6 +33,22 @@ async def list_categories(
         user_id=current_user.user_id, category_type=category_type, page=page, per_page=per_page
     )
     return PageResponseSchema[CategoryRead](data=result)
+
+
+@router.get(
+    "/sync",
+    response_model=PageResponseSchema[CategorySyncRead],
+    summary=finance_doc.CATEGORY_SYNC_SUMMARY,
+    description=finance_doc.CATEGORY_SYNC_DESC,
+    responses=finance_doc.CATEGORY_SYNC_RESPONSES,
+)
+async def sync_categories(
+    service: FinanceCategoryServiceDep,
+    current_user: CurrentUser,
+    params: CategorySyncParams = Depends(),
+) -> PageResponseSchema[CategorySyncRead]:
+    result = await service.sync_categories(user_id=current_user.user_id, params=params)
+    return PageResponseSchema[CategorySyncRead](data=result)
 
 
 @router.post(

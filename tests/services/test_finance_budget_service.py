@@ -3,7 +3,7 @@
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -27,6 +27,14 @@ def _raise_db_category_fk_violation(*_args: object, **_kwargs: object) -> None:
     raise DatabaseError() from IntegrityError("insert or update violates foreign key constraint", {}, Exception())
 
 
+def _stub_begin_nested(session: AsyncMock) -> None:
+    """模擬 SAVEPOINT，供 create_budget 的 begin_nested 路徑使用。"""
+    nested = AsyncMock()
+    nested.__aenter__ = AsyncMock(return_value=None)
+    nested.__aexit__ = AsyncMock(return_value=None)
+    session.begin_nested = MagicMock(return_value=nested)
+
+
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_budget_given_full_replace_will_lock_budget_before_items_write() -> None:
@@ -38,6 +46,7 @@ async def test_update_budget_given_full_replace_will_lock_budget_before_items_wr
         FinanceBudget,
         SimpleNamespace(
             id=7,
+            client_uuid="11111111-1111-1111-1111-111111111111",
             user_id=3,
             name="生活費",
             period_type=FinanceBudgetPeriodType.MONTHLY.value,
@@ -99,7 +108,9 @@ async def test_update_budget_given_yearly_billing_month_above_twelve_will_reject
 async def test_create_budget_given_category_deleted_during_race_will_raise_not_found() -> None:
     """M-SP2-B01-04：preflight 讀到分類存在後，並行 Category delete 勝出造成 FK 違規；應回 404 而非未翻譯 500。"""
     session = AsyncMock(spec=AsyncSession)
+    _stub_begin_nested(session)
     budget_repo = AsyncMock(spec=FinanceBudgetRepository)
+    budget_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     budget_repo.create = AsyncMock(return_value=SimpleNamespace(id=7))
     budget_repo.create_item = AsyncMock(side_effect=_raise_db_category_fk_violation)
 
@@ -132,7 +143,9 @@ async def test_create_budget_given_category_deleted_during_race_will_raise_not_f
 async def test_create_budget_given_refetch_returns_none_will_not_commit() -> None:
     """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
     session = AsyncMock(spec=AsyncSession)
+    _stub_begin_nested(session)
     budget_repo = AsyncMock(spec=FinanceBudgetRepository)
+    budget_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     budget_repo.create = AsyncMock(return_value=SimpleNamespace(id=7))
     budget_repo.get_by_user_and_id = AsyncMock(return_value=None)
 
@@ -184,3 +197,69 @@ async def test_update_budget_given_refetch_returns_none_will_raise_not_found_and
         await service.update_budget(3, 7, BudgetUpdate.model_validate({"items": []}))
 
     session.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_budget_given_items_only_will_touch_updated_at() -> None:
+    """只傳 items（無其他欄位變更）時 update_data 會是空字典；必須明確灌 updated_at，
+    否則之後接上 /sync，只改預算明細這種變化其他裝置永遠偵測不到。"""
+    session = AsyncMock(spec=AsyncSession)
+    budget_repo = AsyncMock(spec=FinanceBudgetRepository)
+    now = now_utc()
+    budget = cast(
+        FinanceBudget,
+        SimpleNamespace(
+            id=7,
+            client_uuid="11111111-1111-1111-1111-111111111111",
+            user_id=3,
+            name="生活費",
+            period_type=FinanceBudgetPeriodType.MONTHLY.value,
+            billing_start_day=1,
+            total_limit_amount=None,
+            is_active=True,
+            items=[],
+            created_at=now,
+            updated_at=now,
+        ),
+    )
+    budget_repo.get_by_user_and_id_for_update = AsyncMock(return_value=budget)
+    budget_repo.get_by_user_and_id = AsyncMock(return_value=budget)
+    service = FinanceBudgetService(
+        session,
+        budget_repo,
+        AsyncMock(spec=FinanceCategoryRepository),
+        AsyncMock(spec=FinanceTransactionRepository),
+    )
+
+    await service.update_budget(3, 7, BudgetUpdate.model_validate({"items": []}))
+
+    budget_repo.update.assert_awaited_once()
+    call_args = budget_repo.update.await_args
+    assert call_args is not None
+    assert call_args.args[0] == 7
+    assert set(call_args.args[1].keys()) == {"updated_at"}
+    session.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_budget_will_soft_delete_and_commit() -> None:
+    """刪除預算改軟刪除，明細仍整批硬刪除（明細非獨立同步實體）。"""
+    session = AsyncMock(spec=AsyncSession)
+    budget_repo = AsyncMock(spec=FinanceBudgetRepository)
+    budget = cast(FinanceBudget, SimpleNamespace(id=7, user_id=3))
+    budget_repo.get_by_user_and_id_for_update = AsyncMock(return_value=budget)
+    service = FinanceBudgetService(
+        session,
+        budget_repo,
+        AsyncMock(spec=FinanceCategoryRepository),
+        AsyncMock(spec=FinanceTransactionRepository),
+    )
+
+    result = await service.delete_budget(user_id=3, budget_id=7)
+
+    assert result is True
+    budget_repo.delete_items_by_budget.assert_awaited_once_with(7)
+    budget_repo.soft_delete.assert_awaited_once_with(7)
+    session.commit.assert_awaited_once()

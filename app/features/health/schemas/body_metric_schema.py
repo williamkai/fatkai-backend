@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from uuid import uuid4
 
 from pydantic import Field, model_validator
@@ -34,6 +34,18 @@ class BodyMetricLatestParams(AutoSchema):
         description="尋找此日期(含)以前的最新紀錄。未填則預設為台北曆日今日",
         examples=["2026-04-01"],
     )
+
+
+class BodyMetricSyncParams(AutoSchema):
+    """[搜尋參數封裝] PWA 離線本地鏡像的增量同步查詢"""
+
+    since: datetime | None = Field(
+        default=None,
+        title="同步游標",
+        description="只回傳 updated_at 晚於此時間的紀錄（含已刪除）；未填代表裝置尚無本地鏡像，回傳全部歷史",
+    )
+    page: int = Field(default=1, ge=1, title="頁碼")
+    per_page: int = Field(default=100, ge=1, le=200, title="每頁筆數")
 
 
 class BodyMetricCreate(AutoSchema):
@@ -81,6 +93,7 @@ class BodyMetricRead(AutoSchema):
     """[回傳格式] 單筆身體數據紀錄詳情"""
 
     id: int = Field(..., description="紀錄 ID (用於更新/刪除 API)")
+    client_uuid: ClientUuid
     record_date: date = Field(..., description="測量日期")
     weight: ApiDecimal = Field(..., description="體重 (kg)")
     height: ApiDecimal | None = Field(None, description="身高 (cm)")
@@ -98,4 +111,13 @@ class BodyMetricRead(AutoSchema):
     target_calories: ApiDecimal | None = Field(
         None,
         description="目標熱量 (kcal) = max(TDEE + calorie_offset, BMR)；TDEE 不可計算時為 None",
+    )
+    updated_at: datetime = Field(..., description="最後更新時間 (UTC)，供 PWA 本地鏡像同步游標使用")
+
+
+class BodyMetricSyncRead(BodyMetricRead):
+    """[回傳格式] 增量同步專用；額外帶 deleted_at 讓裝置得知伺服器端的刪除。"""
+
+    deleted_at: datetime | None = Field(
+        None, description="刪除時間 (UTC)；非 None 代表這筆已被刪除，裝置應從本地鏡像移除"
     )

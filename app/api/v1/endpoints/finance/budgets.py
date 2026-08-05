@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
 from app.api.dependencies import CurrentUser, FinanceBudgetServiceDep, FinanceBudgetWriteRateLimitDep
 from app.api.v1.docs.finance import budgets as finance_doc
@@ -6,6 +6,8 @@ from app.features.finance.schemas.budget_schema import (
     BudgetCreate,
     BudgetRead,
     BudgetSummaryRead,
+    BudgetSyncParams,
+    BudgetSyncRead,
     BudgetUpdate,
 )
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
@@ -61,6 +63,22 @@ async def list_active_summaries(
 ) -> ResponseSchema[list[BudgetSummaryRead]]:
     result = await service.list_active_summaries(user_id=current_user.user_id)
     return ResponseSchema[list[BudgetSummaryRead]](data=result)
+
+
+@router.get(
+    "/sync",
+    response_model=PageResponseSchema[BudgetSyncRead],
+    summary=finance_doc.BUDGET_SYNC_SUMMARY,
+    description=finance_doc.BUDGET_SYNC_DESC,
+    responses=finance_doc.BUDGET_RESPONSES,
+)
+async def sync_budgets(
+    service: FinanceBudgetServiceDep,
+    current_user: CurrentUser,
+    params: BudgetSyncParams = Depends(),
+) -> PageResponseSchema[BudgetSyncRead]:
+    result = await service.sync_budgets(user_id=current_user.user_id, params=params)
+    return PageResponseSchema[BudgetSyncRead](data=result)
 
 
 @router.get(

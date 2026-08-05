@@ -1,4 +1,6 @@
 from collections.abc import Sequence
+from datetime import datetime
+from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -48,6 +50,22 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
             .where(
                 FinanceAccount.id == account_id,
                 FinanceAccount.user_id == user_id,
+                FinanceAccount.deleted_at.is_(None),
+            )
+            .options(*self._read_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> FinanceAccount | None:
+        """依 owner 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。
+        排除已封存帳戶：與 Budget/Goal/Category/Transaction 對齊，避免延遲重送命中已關閉的舊帳戶。
+        """
+        stmt = (
+            select(FinanceAccount)
+            .where(
+                FinanceAccount.user_id == user_id,
+                FinanceAccount.client_uuid == client_uuid,
                 FinanceAccount.deleted_at.is_(None),
             )
             .options(*self._read_opts())
@@ -175,6 +193,26 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
             if child.parent_id is not None:
                 child_map.setdefault(child.parent_id, []).append(child)
         return child_map
+
+    async def list_changed_since(
+        self,
+        user_id: int,
+        since: datetime | None,
+        page: int,
+        per_page: int,
+    ) -> PaginationResult[FinanceAccount]:
+        """[PWA 本地鏡像同步] 依 updated_at 游標分頁查詢異動帳戶（含軟刪除）。"""
+        return await self._list_changed_since(
+            self.model.user_id == user_id,
+            since=since,
+            page=page,
+            per_page=per_page,
+            options=self._read_opts(),
+        )
+
+    async def get_latest_updated_at(self, user_id: int) -> datetime | None:
+        """[PWA 同步檢查點] 這個使用者的 FinanceAccount 最新 updated_at。"""
+        return await self._latest_changed_at(self.model.user_id == user_id)
 
     async def count_active_children(self, user_id: int, parent_id: int) -> int:
         """未刪除的直接子帳數量。"""

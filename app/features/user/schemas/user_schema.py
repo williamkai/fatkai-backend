@@ -160,6 +160,7 @@ class UserProfileRead(AutoSchema):
 
 
 class UserRead(AutoSchema):
+    id: int = Field(..., description="使用者 ID（供前端與 creator_id 等欄位比對身分用）")
     user_uuid: PublicUserUuid
     username: str | None = Field(None, description="使用者帳號")
     email: str = Field(..., description="電子信箱")

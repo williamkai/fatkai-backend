@@ -105,6 +105,8 @@ services:
     restart: always
     env_file:
       - ../../.env
+    environment:
+      - RCLONE_CONFIG=/home/backupuser/.config/rclone/rclone.conf
     volumes:
       - ../../backup:/backup
       - ../../uploads:/uploads:ro

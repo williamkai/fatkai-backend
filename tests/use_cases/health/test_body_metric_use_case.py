@@ -1,8 +1,9 @@
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +31,7 @@ def _user() -> User:
 def _metric_log(**overrides: object) -> SimpleNamespace:
     values: dict[str, object] = {
         "id": 7,
+        "client_uuid": uuid4(),
         "record_date": date(2026, 7, 19),
         "weight": Decimal("70"),
         "height": Decimal("175"),
@@ -40,6 +42,8 @@ def _metric_log(**overrides: object) -> SimpleNamespace:
         "goal_type": BodyGoalType.CUT,
         "calorie_offset": -300,
         "target_calories": Decimal("2200"),
+        "updated_at": datetime(2026, 7, 19, tzinfo=UTC),
+        "deleted_at": None,
     }
     values.update(overrides)
     return SimpleNamespace(**values)

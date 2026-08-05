@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import pytest
 from httpx import AsyncClient, Response
@@ -97,6 +98,89 @@ async def test_diet_log_lifecycle_given_public_food_item_will_persist_fork_snaps
     await _assert_deleted_log_and_retained_fork(transactional_session_factory, log_id, fork_id, public_food_id)
 
 
+async def test_sync_diet_logs_given_since_cursor_will_return_only_newer_changes_including_deletes(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """DietLog 刪除一律軟刪除（delete_log 直接呼叫 soft_delete，無硬刪除分支），可完整驗證 tombstone 路徑。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    initial = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    assert initial == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+    public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
+    log_id, _fork_id = await _create_diet_log(async_client, headers, public_food_id)
+
+    first_sync = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    assert first_sync["total"] == 1
+    synced_item = first_sync["items"][0]
+    assert synced_item["id"] == log_id
+    assert synced_item["deleted_at"] is None
+    cursor = synced_item["updated_at"]
+
+    caught_up = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": cursor}))
+    assert caught_up == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+    await _delete_diet_log(async_client, headers, log_id)
+
+    after_delete = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": cursor}))
+    assert after_delete["total"] == 1
+    deleted_item = after_delete["items"][0]
+    assert deleted_item["id"] == log_id
+    assert deleted_item["deleted_at"] is not None
+
+
+async def test_sync_food_items_given_public_root_with_fork_deleted_will_return_tombstone(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """公開食物一旦被 Fork 過，刪除就會走軟刪除（見 delete_food），FoodItem sync 端點應能回報 tombstone。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
+    await _create_diet_log(async_client, headers, public_food_id)
+
+    cursor_sync = _success_data(await async_client.get(_FOOD_BASE + "/sync", headers=headers))
+    root_item = next(item for item in cursor_sync["items"] if item["id"] == public_food_id)
+    cursor = root_item["updated_at"]
+
+    response = await async_client.delete(f"{_FOOD_BASE}/{public_food_id}", headers=headers)
+    assert response.status_code == 200
+    assert response.json()["data"] is True
+
+    after_delete = _success_data(
+        await async_client.get(_FOOD_BASE + "/sync", headers=headers, params={"since": cursor})
+    )
+    deleted_item = next(item for item in after_delete["items"] if item["id"] == public_food_id)
+    assert deleted_item["deleted_at"] is not None
+
+
+async def test_create_diet_log_given_resent_client_uuid_will_return_same_resource_without_double_fork(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """離線同步冪等性：重送同一個 client_uuid 應回傳既有紀錄，且不重跑 Fork（同一個 forked food_item_id）。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
+    payload = {
+        "food_item_id": public_food_id,
+        "serving_count": 1.5,
+        "meal_type": "lunch",
+        "record_at": _RECORD_AT,
+        "client_uuid": "b6f1c8e2-6b1a-4c1a-9f1a-000000000003",
+    }
+
+    first = await async_client.post(_BASE + "/", headers=headers, json=payload)
+    second = await async_client.post(_BASE + "/", headers=headers, json=payload)
+
+    first_data = _success_data(first)
+    second_data = _success_data(second)
+    assert first_data["id"] == second_data["id"]
+    assert first_data["food_item_id"] == second_data["food_item_id"]
+
+
 async def test_private_nutrition_resources_given_admin_uses_regular_routes_will_preserve_owner_boundary(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -158,11 +242,18 @@ async def test_create_diet_logs_batch_given_nutrient_product_overflow_will_rollb
     api_user_factory: ApiUserFactory,
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
+    """公開食物由另一位使用者建立，確保送出批次的使用者這時還沒有自己的 fork——
+    這樣才能真正驗證「批次中途 rollback 時，本應在批次內建立的 fork 也一併撤銷」，
+    而不是誤用一筆早已存在的 fork（建立即分支後，同一位使用者自建食物當下就會拿到 fork）。"""
+    creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    creator_headers = auth_headers(await async_login(async_client, creator))
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
     headers = auth_headers(await async_login(async_client, credentials))
     food_payload = {**_PUBLIC_FOOD_PAYLOAD, "calories": "999999999.9"}
-    food_id = _success_data(await async_client.post(_FOOD_BASE + "/", headers=headers, json=food_payload))["id"]
-    item = {"food_item_id": food_id, "meal_type": "lunch", "record_at": _RECORD_AT}
+    public_food_id = _success_data(
+        await async_client.post(_FOOD_BASE + "/", headers=creator_headers, json=food_payload)
+    )["parent_id"]
+    item = {"food_item_id": public_food_id, "meal_type": "lunch", "record_at": _RECORD_AT}
 
     response = await async_client.post(
         _BASE + "/batch",
@@ -177,7 +268,7 @@ async def test_create_diet_logs_batch_given_nutrient_product_overflow_will_rollb
         "message": "攝取份數使營養素總量超出可儲存範圍，請調整份數",
         "data": None,
     }
-    await _assert_numeric_overflow_batch_rolled_back(transactional_session_factory, credentials.user_id, food_id)
+    await _assert_numeric_overflow_batch_rolled_back(transactional_session_factory, credentials.user_id, public_food_id)
 
 
 async def test_update_diet_log_given_null_fields_will_reject_required_and_omit_serving_count(
@@ -298,12 +389,26 @@ async def _assert_diet_log_list_is_empty(client: AsyncClient, headers: dict[str,
     }
 
 
+def _strip_sync_meta(data: dict[str, Any]) -> dict[str, Any]:
+    """驗證並移除 FoodItem 回應動態的 client_uuid／updated_at，回傳可與 _food_contract 比較的剩餘欄位。"""
+    remaining = dict(data)
+    client_uuid = remaining.pop("client_uuid", None)
+    updated_at = remaining.pop("updated_at", None)
+    assert UUID(client_uuid)
+    assert updated_at
+    return remaining
+
+
 async def _create_public_food(client: AsyncClient, headers: dict[str, str], creator_id: int) -> int:
+    """建立即分支：回傳公開根項目的 id（data["parent_id"]），不是回應本身的 id（那是建立者自己的私人 fork）。"""
     response = await client.post(_FOOD_BASE + "/", headers=headers, json=_PUBLIC_FOOD_PAYLOAD)
     data = _success_data(response)
     assert isinstance(data["id"], int) and data["id"] > 0
-    assert data == _food_contract(data["id"], creator_id, is_public=True, parent_id=None)
-    return data["id"]
+    assert isinstance(data["parent_id"], int) and data["parent_id"] > 0
+    assert _strip_sync_meta(data) == _food_contract(
+        data["id"], creator_id, is_public=False, parent_id=data["parent_id"]
+    )
+    return data["parent_id"]
 
 
 async def _create_diet_log(
@@ -324,7 +429,7 @@ async def _create_diet_log(
     data = _success_data(response)
     assert isinstance(data["id"], int) and data["id"] > 0
     assert isinstance(data["food_item_id"], int) and data["food_item_id"] != public_food_id
-    assert data == _diet_log_contract(data["id"], data["food_item_id"], 1.5, "lunch", "午餐")
+    assert _strip_sync_meta(data) == _diet_log_contract(data["id"], data["food_item_id"], 1.5, "lunch", "午餐")
     return data["id"], data["food_item_id"]
 
 
@@ -336,7 +441,7 @@ async def _assert_private_fork_contract(
     creator_id: int,
 ) -> None:
     detail = _success_data(await client.get(f"{_FOOD_BASE}/{fork_id}", headers=headers))
-    assert detail == _food_contract(fork_id, creator_id, is_public=False, parent_id=public_food_id)
+    assert _strip_sync_meta(detail) == _food_contract(fork_id, creator_id, is_public=False, parent_id=public_food_id)
 
     response = await client.get(
         _FOOD_BASE + "/",
@@ -384,7 +489,7 @@ async def _update_diet_log(
         headers=headers,
         json={"serving_count": 2.0, "meal_type": "dinner"},
     )
-    assert _success_data(response) == _diet_log_contract(log_id, fork_id, 2.0, "dinner", "晚餐")
+    assert _strip_sync_meta(_success_data(response)) == _diet_log_contract(log_id, fork_id, 2.0, "dinner", "晚餐")
 
 
 async def _assert_diet_log_is_listed(
@@ -397,7 +502,9 @@ async def _assert_diet_log_is_listed(
     meal_type_label: str,
 ) -> None:
     response = await client.get(_BASE + "/", headers=headers, params=_LIST_PARAMS)
-    assert _success_data(response) == {
+    data = _success_data(response)
+    data["items"] = [_strip_sync_meta(item) for item in data["items"]]
+    assert data == {
         "items": [_diet_log_contract(log_id, fork_id, serving_count, meal_type, meal_type_label)],
         "total": 1,
         "page": 1,
@@ -461,7 +568,8 @@ async def _assert_deleted_log_and_retained_fork(
         deleted_log = await session.get(DietLog, log_id)
         retained_fork = await session.get(FoodItem, fork_id)
 
-    assert deleted_log is None
+    assert deleted_log is not None
+    assert deleted_log.deleted_at is not None
     assert retained_fork is not None
     assert (retained_fork.parent_id, retained_fork.is_public, retained_fork.name) == (
         public_food_id,
@@ -477,8 +585,12 @@ async def _assert_numeric_overflow_batch_rolled_back(
 ) -> None:
     async with session_factory() as session:
         log_count = await session.scalar(select(func.count()).select_from(DietLog).where(DietLog.user_id == user_id))
+        # 只數「送出批次的這個使用者」自己名下的 fork——公開根項目底下可能還有建立者自己那筆
+        # 建立即分支自動產生、且已經正常提交的 fork，不屬於這次要驗證 rollback 的範圍。
         fork_count = await session.scalar(
-            select(func.count()).select_from(FoodItem).where(FoodItem.parent_id == public_food_id)
+            select(func.count())
+            .select_from(FoodItem)
+            .where(FoodItem.parent_id == public_food_id, FoodItem.creator_id == user_id)
         )
 
     assert log_count == 0

@@ -24,6 +24,7 @@ class PublicNoteUseCase:
     async def list_public_notes(self, params: NotePublicSearchParams) -> PageData[NotePublicListRead]:
         page_data = await self.note_repo.list_public_notes(
             keyword=params.keyword,
+            tag=params.tag,
             page=params.page,
             per_page=params.per_page,
         )

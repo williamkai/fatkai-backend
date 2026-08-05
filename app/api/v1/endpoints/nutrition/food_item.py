@@ -2,7 +2,14 @@ from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser, FoodItemServiceDep, require_module
 from app.api.v1.docs.nutrition import food_item as food_item_doc
-from app.features.nutrition.schemas.food_item_schema import FoodCreate, FoodRead, FoodSearchParams, FoodUpdate
+from app.features.nutrition.schemas.food_item_schema import (
+    FoodCreate,
+    FoodRead,
+    FoodSearchParams,
+    FoodSyncParams,
+    FoodSyncRead,
+    FoodUpdate,
+)
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.shared.constants import ModuleCode
 
@@ -21,6 +28,22 @@ async def search_foods(
 ) -> PageResponseSchema[FoodRead]:
     result = await service.search_foods(user_id=current_user.user_id, params=params)
     return PageResponseSchema[FoodRead](data=result)
+
+
+@router.get(
+    "/sync",
+    response_model=PageResponseSchema[FoodSyncRead],
+    summary=food_item_doc.SYNC_SUMMARY,
+    description=food_item_doc.SYNC_DESC,
+    responses=food_item_doc.SYNC_RESPONSES,
+)
+async def sync_foods(
+    service: FoodItemServiceDep,
+    current_user: CurrentUser,
+    params: FoodSyncParams = Depends(),
+) -> PageResponseSchema[FoodSyncRead]:
+    result = await service.sync_foods(user_id=current_user.user_id, params=params)
+    return PageResponseSchema[FoodSyncRead](data=result)
 
 
 @router.post(

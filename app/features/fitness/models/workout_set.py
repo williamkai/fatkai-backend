@@ -6,13 +6,13 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ForeignKey, Integer, Numeric
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database.base import Base, SyncUUIDMixin, TimestampMixin
+from app.database.base import Base, SoftDeleteMixin, SyncUUIDMixin, TimestampMixin
 
 if TYPE_CHECKING:
     from app.features.fitness.models import Exercise, WorkoutSession
 
 
-class WorkoutSet(Base, TimestampMixin, SyncUUIDMixin):
+class WorkoutSet(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "workout_sets"
     __table_args__ = ({"comment": "訓練組數 (Workout Detail)"},)
 

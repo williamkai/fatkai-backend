@@ -6,6 +6,8 @@ from app.features.finance.schemas.transaction_schema import (
     TransactionCreate,
     TransactionListParams,
     TransactionRead,
+    TransactionSyncParams,
+    TransactionSyncRead,
     TransactionUpdate,
 )
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
@@ -43,6 +45,22 @@ async def create_transaction(
 ) -> ResponseSchema[TransactionRead]:
     result = await service.create_transaction(user_id=current_user.user_id, obj_in=data)
     return ResponseSchema[TransactionRead](data=result)
+
+
+@router.get(
+    "/sync",
+    response_model=PageResponseSchema[TransactionSyncRead],
+    summary=finance_doc.TX_SYNC_SUMMARY,
+    description=finance_doc.TX_SYNC_DESC,
+    responses=finance_doc.TX_RESPONSES,
+)
+async def sync_transactions(
+    service: FinanceTransactionServiceDep,
+    current_user: CurrentUser,
+    params: TransactionSyncParams = Depends(),
+) -> PageResponseSchema[TransactionSyncRead]:
+    result = await service.sync_transactions(user_id=current_user.user_id, params=params)
+    return PageResponseSchema[TransactionSyncRead](data=result)
 
 
 @router.get(

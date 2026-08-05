@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import pytest
 from httpx import AsyncClient, Response
@@ -11,7 +12,9 @@ from tests.utility.factory import ApiUserFactory
 
 _BASE = "/v1/exercises"
 _EXERCISE_NAME = "交易式槓鈴臥推"
-_LIST_PARAMS = {"scope": "all", "keyword": _EXERCISE_NAME, "sort_by": "name", "order": "asc"}
+_LIST_PARAMS = {"scope": "mine", "keyword": _EXERCISE_NAME, "sort_by": "name", "order": "asc"}
+"""scope=mine：建立即分支後，"我建立的" 這個測試身分實際持有的是自己的私人 fork（is_public=False），
+公開根項目本身不會出現在 scope=all（只顯示 is_public 項目）——lifecycle 測試追蹤的正是這個 fork。"""
 
 pytestmark = [
     pytest.mark.transactional,
@@ -52,13 +55,69 @@ async def test_exercise_lifecycle_given_user_with_exercise_library_module_will_c
     await _assert_exercise_list_is_empty(async_client, headers)
     created = await _create_exercise(async_client, headers, creator_id=credentials.user_id)
     exercise_id = created["id"]
-    await _assert_exercise_is_listed(async_client, headers, exercise_id, credentials.user_id)
-    await _assert_exercise_detail(async_client, headers, exercise_id, credentials.user_id, "基礎胸部訓練")
-    await _update_exercise(async_client, headers, exercise_id, credentials.user_id)
-    await _assert_exercise_detail(async_client, headers, exercise_id, credentials.user_id, "更新後的動作說明")
+    parent_id = created["parent_id"]
+    await _assert_exercise_is_listed(async_client, headers, exercise_id, credentials.user_id, parent_id)
+    await _assert_exercise_detail(async_client, headers, exercise_id, credentials.user_id, "基礎胸部訓練", parent_id)
+    await _update_exercise(async_client, headers, exercise_id, credentials.user_id, parent_id)
+    await _assert_exercise_detail(
+        async_client, headers, exercise_id, credentials.user_id, "更新後的動作說明", parent_id
+    )
     await _delete_exercise(async_client, headers, exercise_id)
     await _assert_exercise_is_missing(async_client, headers, exercise_id)
+    # 刪除自己的 fork 不影響共筆公開根項目本身；這裡沒有其他人 fork 過它，一併刪除根項目才能讓清單真正歸零。
+    await _delete_exercise(async_client, headers, parent_id)
     await _assert_exercise_list_is_empty(async_client, headers)
+
+
+async def test_sync_exercises_given_since_cursor_will_return_only_newer_changes(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """
+    注意：不像 BodyMetricLog 一律軟刪除，Exercise 未被任何人使用過的 root 是硬刪除（見 delete_exercise 智慧刪除）。
+    硬刪除的列直接從資料表消失，sync 端點無從得知也無需回報 tombstone，因此這裡不驗證刪除路徑。
+    """
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    initial = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    assert initial == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+    # 建立即分支：一次 create 會同時產生公開根項目與自己的私人 fork，兩者都屬於「自己的 sync 範圍」。
+    created = await _create_exercise(async_client, headers, creator_id=credentials.user_id)
+
+    first_sync = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    assert first_sync["total"] == 2
+    items_by_id = {item["id"]: item for item in first_sync["items"]}
+    assert set(items_by_id) == {created["id"], created["parent_id"]}
+    fork_item = items_by_id[created["id"]]
+    assert fork_item["client_uuid"] == created["client_uuid"]
+    assert fork_item["deleted_at"] is None
+    root_item = items_by_id[created["parent_id"]]
+    assert root_item["deleted_at"] is None
+    cursor = max(fork_item["updated_at"], root_item["updated_at"])
+
+    caught_up = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": cursor}))
+    assert caught_up == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+
+async def test_sync_exercises_given_other_users_public_item_will_be_visible(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """Exercise 是全站共用的 wiki 目錄：sync 回傳範圍是「所有 Public」加上「自己的 Private」，不是只查自己的。"""
+    owner = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    owner_headers = auth_headers(await async_login(async_client, owner))
+    created = await _create_exercise(async_client, owner_headers, creator_id=owner.user_id)
+
+    other = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    other_headers = auth_headers(await async_login(async_client, other))
+
+    other_sync = _success_data(await async_client.get(_BASE + "/sync", headers=other_headers))
+    other_ids = {item["id"] for item in other_sync["items"]}
+    # 公開根項目（parent_id）對其他人可見；owner 自己的私人 fork（id）不可見。
+    assert created["parent_id"] in other_ids
+    assert created["id"] not in other_ids
 
 
 async def test_update_exercise_given_null_fields_will_reject_name_and_clear_nullable(
@@ -84,6 +143,29 @@ async def test_update_exercise_given_null_fields_will_reject_name_and_clear_null
     assert (cleared["part"], cleared["exercise_type"], cleared["description"]) == (None, None, None)
 
 
+async def test_create_exercise_given_resent_client_uuid_will_return_same_resource(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """離線同步冪等性：重送同一個 client_uuid 應回傳既有資源，而不是報名稱重複衝突或建立第二筆。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    payload = {
+        "name": "冪等測試動作",
+        "part": "測試部位",
+        "exercise_type": None,
+        "description": None,
+        "client_uuid": "b6f1c8e2-6b1a-4c1a-9f1a-000000000002",
+    }
+
+    first = await async_client.post(_BASE + "/", headers=headers, json=payload)
+    second = await async_client.post(_BASE + "/", headers=headers, json=payload)
+
+    first_data = _success_data(first)
+    second_data = _success_data(second)
+    assert first_data["id"] == second_data["id"]
+
+
 async def test_update_exercise_given_duplicate_root_key_will_return_conflict(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -92,11 +174,13 @@ async def test_update_exercise_given_duplicate_root_key_will_return_conflict(
     second_user = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
     first_headers = auth_headers(await async_login(async_client, first_user))
     second_headers = auth_headers(await async_login(async_client, second_user))
+    # 名稱重複衝突檢查只套用在「公開根項目」上（見 update_exercise 的 exercise.is_public 判斷），
+    # _create_collision_exercise 回傳的是各自的私人 fork，這裡要用 parent_id 找回各自的公開根項目。
     first = await _create_collision_exercise(async_client, first_headers, name="Exercise Global PATCH甲")
     second = await _create_collision_exercise(async_client, second_headers, name="Exercise Global PATCH乙")
 
     response = await async_client.patch(
-        f"{_BASE}/{second['id']}",
+        f"{_BASE}/{second['parent_id']}",
         headers=second_headers,
         json={"name": "exercise global patch甲", "part": "碰撞部位"},
     )
@@ -104,21 +188,23 @@ async def test_update_exercise_given_duplicate_root_key_will_return_conflict(
     assert response.status_code == 409
     assert response.json()["code"] == "RES_CONFLICT"
     rows = [
-        _success_data(await async_client.get(f"{_BASE}/{first['id']}", headers=first_headers)),
-        _success_data(await async_client.get(f"{_BASE}/{second['id']}", headers=second_headers)),
+        _success_data(await async_client.get(f"{_BASE}/{first['parent_id']}", headers=first_headers)),
+        _success_data(await async_client.get(f"{_BASE}/{second['parent_id']}", headers=second_headers)),
     ]
     assert [row["name"] for row in rows] == ["Exercise Global PATCH甲", "Exercise Global PATCH乙"]
 
 
-async def test_create_exercise_given_other_creator_same_public_identity_will_return_conflict(
+async def test_create_exercise_given_other_creator_same_public_identity_will_fork_shared_root(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
+    """建立即分支：不同使用者手打同名同部位的動作時，第二個使用者會 fork 第一個人建立的公開根項目，
+    而不是回 409——回傳的是第二個使用者自己的私人 fork。"""
     first_user = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
     second_user = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
     first_headers = auth_headers(await async_login(async_client, first_user))
     second_headers = auth_headers(await async_login(async_client, second_user))
-    await _create_collision_exercise(async_client, first_headers, name="Global Public Exercise")
+    first = await _create_collision_exercise(async_client, first_headers, name="Global Public Exercise")
 
     response = await async_client.post(
         _BASE + "/",
@@ -126,8 +212,10 @@ async def test_create_exercise_given_other_creator_same_public_identity_will_ret
         json={"name": "global public exercise", "part": "碰撞部位", "exercise_type": "另一類型"},
     )
 
-    assert response.status_code == 409
-    assert response.json()["code"] == "RES_CONFLICT"
+    second = _success_data(response)
+    assert second["id"] != first["id"]
+    assert second["parent_id"] == first["parent_id"]
+    assert (second["is_public"], second["creator_id"]) == (False, second_user.user_id)
 
 
 async def test_delete_public_exercise_given_existing_fork_will_tombstone_source_and_preserve_lineage(
@@ -138,21 +226,24 @@ async def test_delete_public_exercise_given_existing_fork_will_tombstone_source_
     consumer = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG}))
     creator_headers = auth_headers(await async_login(async_client, creator))
     consumer_headers = auth_headers(await async_login(async_client, consumer))
+    # _create_collision_exercise 回傳的是 creator 自己的私人 fork；source_root_id（parent_id）才是
+    # 真正要被 consumer 訓練紀錄引用、之後要被刪除測試 tombstone 行為的公開根項目。
     source = await _create_collision_exercise(async_client, creator_headers, name="Tombstone Public Exercise")
+    source_root_id = source["parent_id"]
     workout = _success_data(
         await async_client.post(
             "/v1/workout-logs/",
             headers=consumer_headers,
-            json={"start_time": "2026-07-19T12:00:00+08:00", "sets": [{"exercise_id": source["id"], "reps": 8}]},
+            json={"start_time": "2026-07-19T12:00:00+08:00", "sets": [{"exercise_id": source_root_id, "reps": 8}]},
         )
     )
 
-    await _delete_exercise(async_client, creator_headers, source["id"])
+    await _delete_exercise(async_client, creator_headers, source_root_id)
 
-    await _assert_exercise_is_missing(async_client, creator_headers, source["id"])
+    await _assert_exercise_is_missing(async_client, creator_headers, source_root_id)
     fork_id = workout["sets"][0]["exercise_id"]
     fork = _success_data(await async_client.get(f"{_BASE}/{fork_id}", headers=consumer_headers))
-    assert (fork["is_public"], fork["parent_id"]) == (False, source["id"])
+    assert (fork["is_public"], fork["parent_id"]) == (False, source_root_id)
     replacement = _success_data(
         await async_client.post(
             _BASE + "/",
@@ -160,7 +251,7 @@ async def test_delete_public_exercise_given_existing_fork_will_tombstone_source_
             json={"name": "tombstone public exercise", "part": "碰撞部位", "exercise_type": "替代類型"},
         )
     )
-    assert replacement["id"] != source["id"]
+    assert replacement["parent_id"] != source_root_id
 
 
 async def test_exercise_search_scope_given_public_and_private_fork_will_match_canonical_sets(
@@ -171,8 +262,10 @@ async def test_exercise_search_scope_given_public_and_private_fork_will_match_ca
     other = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
     owner_headers = auth_headers(await async_login(async_client, owner))
     other_headers = auth_headers(await async_login(async_client, other))
-    own_public_id = await _create_scope_exercise(async_client, owner_headers, "Scope契約動作自建")
-    source_id = await _create_scope_exercise(async_client, other_headers, "Scope契約動作來源")
+    # 建立即分支：owner 建立自己的動作時也會立刻自動 fork 一份給自己，
+    # 所以 owner 名下這時已經有一筆私人項目（own_fork_id），不是等到後面訓練紀錄別人的動作才有。
+    own_root_id, own_fork_id = await _create_scope_exercise(async_client, owner_headers, "Scope契約動作自建")
+    source_root_id, _source_fork_id = await _create_scope_exercise(async_client, other_headers, "Scope契約動作來源")
     workout = _success_data(
         await async_client.post(
             "/v1/workout-logs/",
@@ -180,7 +273,7 @@ async def test_exercise_search_scope_given_public_and_private_fork_will_match_ca
             json={
                 "title": "Scope契約訓練",
                 "start_time": "2026-07-19T12:00:00+08:00",
-                "sets": [{"exercise_id": source_id, "reps": 10}],
+                "sets": [{"exercise_id": source_root_id, "reps": 10}],
             },
         )
     )
@@ -191,9 +284,10 @@ async def test_exercise_search_scope_given_public_and_private_fork_will_match_ca
     smart_ids = await _search_exercise_scope(async_client, owner_headers, "smart")
     omitted_ids = await _search_exercise_scope(async_client, owner_headers, None)
 
-    assert all_ids == omitted_ids == {own_public_id, source_id}
-    assert mine_ids == {fork_id}
-    assert smart_ids == {own_public_id, fork_id}
+    assert all_ids == omitted_ids == {own_root_id, source_root_id}
+    assert mine_ids == {own_fork_id, fork_id}
+    # own_root_id 已經被 owner 自己 fork 過（own_fork_id），所以不再出現在 smart 的 valid_public 那一半。
+    assert smart_ids == {own_fork_id, fork_id}
 
 
 async def test_public_exercise_given_other_user_will_wiki_edit_but_not_delete_and_workout_will_fork(
@@ -204,7 +298,7 @@ async def test_public_exercise_given_other_user_will_wiki_edit_but_not_delete_an
     editor = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG}))
     creator_headers = auth_headers(await async_login(async_client, creator))
     editor_headers = auth_headers(await async_login(async_client, editor))
-    source_id = await _create_scope_exercise(async_client, creator_headers, "Wiki協作動作")
+    source_id, _creator_fork_id = await _create_scope_exercise(async_client, creator_headers, "Wiki協作動作")
 
     edited = _success_data(
         await async_client.patch(
@@ -258,7 +352,8 @@ async def _create_collision_exercise(client: AsyncClient, headers: dict[str, str
     )
 
 
-async def _create_scope_exercise(client: AsyncClient, headers: dict[str, str], name: str) -> int:
+async def _create_scope_exercise(client: AsyncClient, headers: dict[str, str], name: str) -> tuple[int, int]:
+    """建立即分支：回傳 (公開根項目 id, 建立者自己的私人 fork id)。"""
     data = _success_data(
         await client.post(
             _BASE + "/",
@@ -266,9 +361,9 @@ async def _create_scope_exercise(client: AsyncClient, headers: dict[str, str], n
             json={"name": name, "part": "Scope部位", "exercise_type": "Scope類型"},
         )
     )
-    exercise_id = data["id"]
-    assert isinstance(exercise_id, int)
-    return exercise_id
+    fork_id, root_id = data["id"], data["parent_id"]
+    assert isinstance(fork_id, int) and isinstance(root_id, int)
+    return root_id, fork_id
 
 
 async def _search_exercise_scope(client: AsyncClient, headers: dict[str, str], scope: str | None) -> set[int]:
@@ -297,7 +392,16 @@ async def _create_exercise(client: AsyncClient, headers: dict[str, str], *, crea
     )
     data = _success_data(response)
     assert isinstance(data["id"], int) and data["id"] > 0
-    _assert_exercise_contract(data, exercise_id=data["id"], creator_id=creator_id, description="基礎胸部訓練")
+    # 建立即分支：回傳的是使用者自己的私人 fork，不是公開根項目本身；parent_id 指向那個根項目。
+    assert isinstance(data["parent_id"], int) and data["parent_id"] > 0
+    _assert_exercise_contract(
+        data,
+        exercise_id=data["id"],
+        creator_id=creator_id,
+        description="基礎胸部訓練",
+        is_public=False,
+        parent_id=data["parent_id"],
+    )
     return data
 
 
@@ -306,6 +410,7 @@ async def _assert_exercise_is_listed(
     headers: dict[str, str],
     exercise_id: int,
     creator_id: int,
+    parent_id: int,
 ) -> None:
     data = _success_data(await client.get(_BASE + "/", headers=headers, params=_LIST_PARAMS))
     assert {key: data[key] for key in ("total", "page", "per_page", "total_pages")} == {
@@ -320,6 +425,8 @@ async def _assert_exercise_is_listed(
         exercise_id=exercise_id,
         creator_id=creator_id,
         description="基礎胸部訓練",
+        is_public=False,
+        parent_id=parent_id,
     )
 
 
@@ -329,6 +436,7 @@ async def _assert_exercise_detail(
     exercise_id: int,
     creator_id: int,
     description: str,
+    parent_id: int,
 ) -> None:
     response = await client.get(f"{_BASE}/{exercise_id}", headers=headers)
     _assert_exercise_contract(
@@ -336,6 +444,8 @@ async def _assert_exercise_detail(
         exercise_id=exercise_id,
         creator_id=creator_id,
         description=description,
+        is_public=False,
+        parent_id=parent_id,
     )
 
 
@@ -344,6 +454,7 @@ async def _update_exercise(
     headers: dict[str, str],
     exercise_id: int,
     creator_id: int,
+    parent_id: int,
 ) -> None:
     response = await client.patch(
         f"{_BASE}/{exercise_id}",
@@ -355,6 +466,8 @@ async def _update_exercise(
         exercise_id=exercise_id,
         creator_id=creator_id,
         description="更新後的動作說明",
+        is_public=False,
+        parent_id=parent_id,
     )
 
 
@@ -381,16 +494,23 @@ def _assert_exercise_contract(
     exercise_id: int,
     creator_id: int,
     description: str,
+    is_public: bool,
+    parent_id: int | None,
 ) -> None:
-    assert data == {
+    remaining = dict(data)
+    client_uuid = remaining.pop("client_uuid", None)
+    updated_at = remaining.pop("updated_at", None)
+    assert UUID(client_uuid)
+    assert updated_at
+    assert remaining == {
         "id": exercise_id,
         "name": _EXERCISE_NAME,
         "part": "胸",
         "exercise_type": "槓鈴",
         "description": description,
-        "is_public": True,
+        "is_public": is_public,
         "creator_id": creator_id,
-        "parent_id": None,
+        "parent_id": parent_id,
         "image_url": None,
     }
 

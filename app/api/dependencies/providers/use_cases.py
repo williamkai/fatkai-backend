@@ -16,7 +16,12 @@ from app.features.fitness.use_cases import (
     ManagePublicExerciseImageUseCase,
 )
 from app.features.nutrition.use_cases import ManagePublicFoodItemImageUseCase
-from app.use_cases import GetAppOptionsUseCase, GetDailyDashboardUseCase, GetEnergyBalanceInsightsUseCase
+from app.use_cases import (
+    GetAppOptionsUseCase,
+    GetDailyDashboardUseCase,
+    GetEnergyBalanceInsightsUseCase,
+    GetSyncStatusUseCase,
+)
 from app.use_cases.admin import AdminPermissionChangeUseCase
 from app.use_cases.file import AdminFileUseCase
 from app.use_cases.health import BodyMetricUseCase
@@ -29,6 +34,7 @@ from .repos import (
     ExerciseRepoDep,
     FileResourceRepoDep,
     FinanceCategoryRepoDep,
+    FinanceSyncStatusRepoDep,
     FinanceTransactionRepoDep,
     FoodItemRepoDep,
     NoteFileAttachmentRepoDep,
@@ -89,6 +95,27 @@ def get_energy_balance_insights_use_case(
 GetEnergyBalanceInsightsUseCaseDep = Annotated[
     GetEnergyBalanceInsightsUseCase, Depends(get_energy_balance_insights_use_case)
 ]
+
+
+def get_sync_status_use_case(  # noqa: PLR0913
+    body_metric_repo: BodyMetricRepoDep,
+    food_item_repo: FoodItemRepoDep,
+    exercise_repo: ExerciseRepoDep,
+    diet_log_repo: DietLogRepoDep,
+    workout_session_repo: WorkoutSessionRepoDep,
+    finance_sync_status_repo: FinanceSyncStatusRepoDep,
+) -> GetSyncStatusUseCase:
+    return GetSyncStatusUseCase(
+        body_metric_repo=body_metric_repo,
+        food_item_repo=food_item_repo,
+        exercise_repo=exercise_repo,
+        diet_log_repo=diet_log_repo,
+        workout_session_repo=workout_session_repo,
+        finance_sync_status_repo=finance_sync_status_repo,
+    )
+
+
+GetSyncStatusUseCaseDep = Annotated[GetSyncStatusUseCase, Depends(get_sync_status_use_case)]
 
 
 def get_workout_filter_metadata_use_case(

@@ -1,3 +1,6 @@
+from datetime import datetime
+from uuid import UUID
+
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload
@@ -25,10 +28,11 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
             select(FinanceCategory)
             .options(*self._read_opts())
             .where(
+                FinanceCategory.deleted_at.is_(None),
                 or_(
                     FinanceCategory.user_id.is_(None),
                     FinanceCategory.user_id == user_id,
-                )
+                ),
             )
         )
         if category_type:
@@ -40,6 +44,17 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         )
         return await self._paginate(stmt, page=page, per_page=per_page)  # type: ignore[return-value]
 
+    async def list_system_categories(self) -> list[FinanceCategory]:
+        """[分類預設] 回傳全部啟用中的系統分類，供不具備 FINANCE 權限的裝置種子本機分類表。"""
+        stmt = (
+            select(FinanceCategory)
+            .options(*self._read_opts())
+            .where(FinanceCategory.user_id.is_(None), FinanceCategory.deleted_at.is_(None))
+            .order_by(FinanceCategory.category_type, FinanceCategory.sort_order, FinanceCategory.id)
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().unique().all())
+
     async def get_by_user_and_id(self, user_id: int, category_id: int) -> FinanceCategory | None:
         """取得使用者可存取的分類（含系統分類）。"""
         stmt = (
@@ -47,6 +62,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
             .options(*self._read_opts())
             .where(
                 FinanceCategory.id == category_id,
+                FinanceCategory.deleted_at.is_(None),
                 or_(
                     FinanceCategory.user_id.is_(None),
                     FinanceCategory.user_id == user_id,
@@ -67,6 +83,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
             .options(*category_scalar_opts())
             .where(
                 FinanceCategory.id == category_id,
+                FinanceCategory.deleted_at.is_(None),
                 or_(
                     FinanceCategory.user_id.is_(None),
                     FinanceCategory.user_id == user_id,
@@ -78,12 +95,30 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> FinanceCategory | None:
+        """依 owner 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。"""
+        stmt = (
+            select(FinanceCategory)
+            .options(*self._read_opts())
+            .where(
+                FinanceCategory.user_id == user_id,
+                FinanceCategory.client_uuid == client_uuid,
+                FinanceCategory.deleted_at.is_(None),
+            )
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def has_delete_references(self, category_id: int) -> bool:
         """確認分類是否仍被子分類、交易或預算明細引用。"""
         category_table = FinanceCategory.__table__
         transaction_table = FinanceTransaction.__table__
         budget_item_table = FinanceBudgetItem.__table__
-        child_exists = select(category_table.c.id).where(category_table.c.parent_id == category_id).exists()
+        child_exists = (
+            select(category_table.c.id)
+            .where(category_table.c.parent_id == category_id, category_table.c.deleted_at.is_(None))
+            .exists()
+        )
         transaction_exists = (
             select(transaction_table.c.id).where(transaction_table.c.category_id == category_id).exists()
         )
@@ -102,6 +137,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
             .options(*self._read_opts())
             .where(
                 FinanceCategory.id.in_(category_ids),
+                FinanceCategory.deleted_at.is_(None),
                 or_(
                     FinanceCategory.user_id.is_(None),
                     FinanceCategory.user_id == user_id,
@@ -123,6 +159,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
             select(FinanceCategory.parent_id, FinanceCategory.id)
             .where(
                 FinanceCategory.parent_id.in_(parent_ids),
+                FinanceCategory.deleted_at.is_(None),
                 or_(
                     FinanceCategory.user_id.is_(None),
                     FinanceCategory.user_id == user_id,
@@ -137,6 +174,28 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
                 child_map.setdefault(row.parent_id, []).append(row.id)
         return child_map
 
+    async def list_changed_since(
+        self,
+        user_id: int,
+        since: datetime | None,
+        page: int,
+        per_page: int,
+    ) -> PaginationResult[FinanceCategory]:
+        """[PWA 本地鏡像同步] 依 updated_at 游標分頁查詢異動的「使用者自訂」分類（含軟刪除）。
+        故意不含系統分類（user_id is null）——系統分類另有 category_defaults 端點做全量種子，
+        不是逐使用者的 cursor 同步範圍。"""
+        return await self._list_changed_since(
+            self.model.user_id == user_id,
+            since=since,
+            page=page,
+            per_page=per_page,
+            options=self._read_opts(),
+        )
+
+    async def get_latest_updated_at(self, user_id: int) -> datetime | None:
+        """[PWA 同步檢查點] 這個使用者自訂分類的最新 updated_at（不含系統分類，理由同上）。"""
+        return await self._latest_changed_at(self.model.user_id == user_id)
+
     async def name_exists(
         self,
         user_id: int,
@@ -150,6 +209,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
             FinanceCategory.user_id == user_id,
             FinanceCategory.name == name,
             FinanceCategory.category_type == category_type,
+            FinanceCategory.deleted_at.is_(None),
         )
         if parent_id is None:
             cond = and_(cond, FinanceCategory.parent_id.is_(None))

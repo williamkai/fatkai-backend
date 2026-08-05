@@ -44,6 +44,17 @@ BUDGET_UPDATE_DESC = (
 BUDGET_DELETE_SUMMARY = "刪除預算"
 BUDGET_DELETE_DESC = "刪除預算及其所有分類明細。已發生的交易不受影響。"
 
+BUDGET_SYNC_SUMMARY = "同步預算異動（PWA 本地鏡像）"
+BUDGET_SYNC_DESC = """
+## 功能說明
+供 PWA 離線本地鏡像使用的增量同步端點。依 `since`（上次同步的 `updated_at` 游標）
+分頁回傳這之後有異動的預算（含分類明細 `items`），**包含已刪除的預算**（`deleted_at` 非 null），
+讓裝置能正確地把本地鏡像同步到與伺服器一致的狀態。
+
+- `since` 省略：代表裝置尚無本地鏡像，回傳全部歷史（含已刪除）作為初始化。
+- 裝置應分頁呼叫直到某一頁筆數小於 `per_page`，代表已追上最新狀態。
+"""
+
 BUDGET_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
 BUDGET_ITEM_RESPONSES = NOT_FOUND_RESPONSES
 BUDGET_WRITE_RESPONSES = cast(

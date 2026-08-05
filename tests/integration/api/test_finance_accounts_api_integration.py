@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient, Response
@@ -46,6 +47,38 @@ async def test_create_account_given_non_twd_currency_will_return_422(
     assert response_items(await api.get("/accounts/")) == []
 
 
+async def test_sync_accounts_given_since_cursor_will_return_only_newer_changes_including_deletes(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+
+    initial = response_object(await api.get("/accounts/sync"))
+    assert initial == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+    created = await create_account(api, name="同步測試帳戶", initial_balance="100.00")
+    account_id = resource_id(created)
+
+    first_sync = response_object(await api.get("/accounts/sync"))
+    assert first_sync["total"] == 1
+    synced_item = first_sync["items"][0]
+    assert synced_item["id"] == account_id
+    assert synced_item["client_uuid"] == created["client_uuid"]
+    assert synced_item["deleted_at"] is None
+    cursor = synced_item["updated_at"]
+
+    caught_up = response_object(await api.get("/accounts/sync", params={"since": cursor}))
+    assert caught_up == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+    await api.delete(f"/accounts/{account_id}")
+
+    after_delete = response_object(await api.get("/accounts/sync", params={"since": cursor}))
+    assert after_delete["total"] == 1
+    deleted_item = after_delete["items"][0]
+    assert deleted_item["id"] == account_id
+    assert deleted_item["deleted_at"] is not None
+
+
 async def test_archive_account_given_same_name_will_allow_recreate(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -71,6 +104,54 @@ async def test_archive_account_given_same_name_will_allow_recreate(
     assert recreated["account_nature"] == "liability"
     assert resource_id(recreated) != original_id
     assert float(recreated["current_balance"]) == pytest.approx(2000.0)
+    assert (await api.get(f"/accounts/{original_id}")).status_code == 404
+
+
+async def test_create_account_given_client_uuid_reused_after_close_will_not_resurrect_closed_account(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-01 迴歸測試：帳戶封存後，同一 client_uuid 的離線重送不可把已封存的舊帳戶當成這次建立的結果回傳。
+
+    修復前 `get_by_user_and_client_uuid` 沒有排除已封存資料，會把封存的舊帳戶當成「找到既有資源」，
+    但下游 `create_account` 用 active-only 查詢重新讀取時找不到它，最終回傳令人困惑的 404（對一個
+    POST 建立請求而言，404 是不合理的狀態碼）。修復後改成落到 DB `client_uuid` 全域唯一約束，
+    回傳 409 Conflict——雖然訊息文字沿用既有的「名稱重複」措辭（與 Budget/Goal/Category/Transaction
+    四個姊妹端點在同一種極窄競態下的既有行為一致），但至少不再是「建立請求卻 404」的錯誤狀態碼，
+    且已封存帳戶本身維持封存、不會被誤當成復活的資源回傳給呼叫端。
+    """
+    api = await create_finance_api(async_client, api_user_factory)
+    retry_client_uuid = str(uuid4())
+    original = response_object(
+        await api.post(
+            "/accounts/",
+            json={
+                "name": "冪等重送測試帳戶",
+                "account_type": "bank",
+                "initial_balance": "100.00",
+                "client_uuid": retry_client_uuid,
+            },
+        )
+    )
+    original_id = resource_id(original)
+
+    close_response = await api.delete(f"/accounts/{original_id}")
+    assert close_response.status_code == 200
+    assert (await api.get(f"/accounts/{original_id}")).status_code == 404
+
+    retried = await api.post(
+        "/accounts/",
+        json={
+            "name": "冪等重送測試帳戶",
+            "account_type": "bank",
+            "initial_balance": "100.00",
+            "client_uuid": retry_client_uuid,
+        },
+    )
+
+    assert retried.status_code == 409
+    assert retried.json()["code"] == "RES_CONFLICT"
+    # 已封存的舊帳戶不會被誤當成這次建立的結果復活回傳。
     assert (await api.get(f"/accounts/{original_id}")).status_code == 404
 
 

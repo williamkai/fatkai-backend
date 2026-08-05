@@ -595,13 +595,13 @@ async def test_delete_note_given_other_user_admin_will_raise_access_denied(mock_
     note = _note_row(id=15, user_id=2)
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
-    note_repo.delete = AsyncMock()
+    note_repo.soft_delete = AsyncMock()
     svc = _svc(mock_db, note_repo)
 
     with pytest.raises(AccessDeniedError, match="無權刪除"):
         await svc.delete_note(15, _token(9, admin=True))
 
-    note_repo.delete.assert_not_called()
+    note_repo.soft_delete.assert_not_called()
     mock_db.commit.assert_not_called()
 
 
@@ -615,7 +615,7 @@ async def test_delete_note_given_images_will_delete_note_without_deleting_files(
     note = _note_row(id=13, user_id=1, content=f"![]({u})")
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
-    note_repo.delete = AsyncMock(return_value=True)
+    note_repo.soft_delete = AsyncMock(return_value=True)
     svc = _svc(mock_db, note_repo)
     svc._sync_note_content = AsyncMock()
 
@@ -623,7 +623,7 @@ async def test_delete_note_given_images_will_delete_note_without_deleting_files(
 
     assert ok is True
     svc._sync_note_content.assert_not_called()
-    note_repo.delete.assert_awaited_once_with(13)
+    note_repo.soft_delete.assert_awaited_once_with(13)
     mock_db.commit.assert_awaited_once()
 
 
@@ -635,14 +635,14 @@ async def test_delete_note_given_no_urls_will_delete_without_syncing_attachments
     note = _note_row(id=14, user_id=1, content="無圖")
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
-    note_repo.delete = AsyncMock(return_value=True)
+    note_repo.soft_delete = AsyncMock(return_value=True)
     svc = _svc(mock_db, note_repo)
     svc._sync_note_content = AsyncMock()
 
     await svc.delete_note(14, _token(1))
 
     svc._sync_note_content.assert_not_called()
-    note_repo.delete.assert_awaited_once_with(14)
+    note_repo.soft_delete.assert_awaited_once_with(14)
 
 
 @pytest.mark.unit
@@ -652,7 +652,7 @@ async def test_delete_note_given_repo_returns_false_will_raise_not_found(mock_db
     note = _note_row(id=17, user_id=1, content="無圖")
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
-    note_repo.delete = AsyncMock(return_value=False)
+    note_repo.soft_delete = AsyncMock(return_value=False)
     svc = _svc(mock_db, note_repo)
 
     with pytest.raises(NotFoundError, match="找不到該筆記"):

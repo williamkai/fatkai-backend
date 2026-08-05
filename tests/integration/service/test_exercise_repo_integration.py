@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +37,7 @@ async def _create_root_exercise(
             "last_editor_id": user_id,
             "is_public": True,
             "parent_id": None,
+            "client_uuid": uuid4(),
         }
     )
     await session.flush()

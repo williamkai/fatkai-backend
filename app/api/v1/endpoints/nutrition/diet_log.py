@@ -18,6 +18,8 @@ from app.features.nutrition.schemas.diet_log_schema import (
     DietLogRead,
     DietLogSearchParams,
     DietLogSummaryParams,
+    DietLogSyncParams,
+    DietLogSyncRead,
     DietLogUpdate,
 )
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
@@ -47,6 +49,22 @@ async def search_logs(
 ) -> PageResponseSchema[DietLogRead]:
     result = await service.search_logs(user_id=current_user.user_id, params=params)
     return PageResponseSchema[DietLogRead](data=result)
+
+
+@router.get(
+    "/sync",
+    response_model=PageResponseSchema[DietLogSyncRead],
+    summary=diet_log_doc.SYNC_SUMMARY,
+    description=diet_log_doc.SYNC_DESC,
+    responses=diet_log_doc.SYNC_RESPONSES,
+)
+async def sync_logs(
+    service: DietLogServiceDep,
+    current_user: CurrentUser,
+    params: DietLogSyncParams = Depends(),
+) -> PageResponseSchema[DietLogSyncRead]:
+    result = await service.sync_logs(user_id=current_user.user_id, params=params)
+    return PageResponseSchema[DietLogSyncRead](data=result)
 
 
 @router.post(

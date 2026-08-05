@@ -112,7 +112,7 @@ class NoteService:
         if note.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權刪除此筆記")
 
-        deleted = await self.note_repo.delete(note.id)
+        deleted = await self.note_repo.soft_delete(note.id)
         if not deleted:
             raise NotFoundError(message="找不到該筆記")
         await self.session.commit()

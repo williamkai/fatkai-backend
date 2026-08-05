@@ -1,4 +1,6 @@
+from datetime import datetime
 from typing import Any, Literal, cast
+from uuid import UUID
 
 from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, func, or_, select, update
 from sqlalchemy.engine import CursorResult
@@ -118,6 +120,29 @@ class ExerciseRepository(BaseRepository[Exercise]):
         stmt = stmt.options(*self._read_opts())
         return await self._paginate(stmt, page, per_page)
 
+    async def list_changed_since(
+        self,
+        user_id: int,
+        since: datetime | None,
+        page: int,
+        per_page: int,
+    ) -> PaginationResult[Exercise]:
+        """
+        [PWA 本地鏡像同步] 依 updated_at 游標分頁查詢異動的公開動作庫與自己的私人項目。
+        Exercise 是全站共用的 wiki 目錄，不能只查自己的——裝置需要公開目錄本身，也需要自己的 Fork/私人項目。
+        """
+        return await self._list_changed_since(
+            or_(self.model.is_public.is_(True), self.model.creator_id == user_id),
+            since=since,
+            page=page,
+            per_page=per_page,
+            options=self._read_opts(),
+        )
+
+    async def get_latest_updated_at(self, user_id: int) -> datetime | None:
+        """[PWA 同步檢查點] 公開動作庫與這個使用者自己私人項目的最新 updated_at。"""
+        return await self._latest_changed_at(or_(self.model.is_public.is_(True), self.model.creator_id == user_id))
+
     async def search_exercises_for_admin(  # noqa: PLR0913
         self,
         keyword: str | None = None,
@@ -172,6 +197,36 @@ class ExerciseRepository(BaseRepository[Exercise]):
         stmt = select(self.model.id).where(*conditions)
         result = await self.db.execute(stmt)
         return result.scalars().first() is not None
+
+    async def get_public_by_name_and_part(self, name: str, part: str | None) -> Exercise | None:
+        """依正規化名稱＋部位尋找現存的 active Public root，供建立動作時判斷要不要改成 fork。"""
+        stmt = (
+            select(self.model)
+            .where(
+                func.lower(self.model.name) == name.lower(),
+                func.lower(func.coalesce(self.model.part, "")) == (part or "").lower(),
+                self.model.parent_id.is_(None),
+                self.model.is_public.is_(True),
+                self.model.deleted_at.is_(None),
+            )
+            .options(*exercise_scalar_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> Exercise | None:
+        """依 creator 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。"""
+        stmt = (
+            select(self.model)
+            .where(
+                self.model.creator_id == user_id,
+                self.model.client_uuid == client_uuid,
+                self.model.deleted_at.is_(None),
+            )
+            .options(*self._read_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
 
     async def get_forked_item(self, user_id: int, original_exercise_id: int) -> Exercise | None:
         stmt = (

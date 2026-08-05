@@ -43,7 +43,33 @@ CATEGORY_DELETE_DESC = """
 本操作不會提升子分類、把歷史 Transaction 改成未分類，或連帶刪除 BudgetItem。
 """
 
+CATEGORY_DEFAULTS_SUMMARY = "取得系統預設分類清單（不需 FINANCE 模組權限）"
+CATEGORY_DEFAULTS_DESC = """
+## 功能說明
+回傳全站共用的系統預設收支分類（`is_system=true`），只需要登入即可呼叫，**不需要 FINANCE 模組權限**。
+
+## 使用情境
+供尚未開通財務記帳模組、只能使用 Local-Only 本機模式的裝置，種子本機分類表時對齊伺服器的系統預設分類
+（名稱、圖示、顏色、真正的伺服器 id），避免之後真的開通同步時把本機預設分類當成新分類重複回填。
+"""
+
+CATEGORY_SYNC_SUMMARY = "同步自訂分類異動（PWA 本地鏡像）"
+CATEGORY_SYNC_DESC = """
+## 功能說明
+供 PWA 離線本地鏡像使用的增量同步端點。依 `since`（上次同步的 `updated_at` 游標）
+分頁回傳這之後有異動的「使用者自訂分類」，**包含已刪除的分類**（`deleted_at` 非 null），
+讓裝置能正確地把本地鏡像同步到與伺服器一致的狀態。
+
+- 不含系統分類（`is_system=true`）——系統分類請改用 `GET /category-defaults/` 種子本機分類表。
+- `since` 省略：代表裝置尚無本地鏡像，回傳全部歷史（含已刪除）作為初始化。
+- 裝置應分頁呼叫直到某一頁筆數小於 `per_page`，代表已追上最新狀態。
+"""
+CATEGORY_SYNC_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
+
 CATEGORY_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
+CATEGORY_DEFAULTS_RESPONSES = CATEGORY_RESPONSES
 CATEGORY_CREATE_RESPONSES = cast(
     dict[int | str, dict[str, Any]],
     NOT_FOUND_RESPONSES | BUSINESS_ERROR_RESPONSES | CONFLICT_ERROR_RESPONSES,

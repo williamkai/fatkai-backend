@@ -31,6 +31,7 @@ _TEST_USER_UUID = UUID("00000000-0000-0000-0000-000000000001")
 def _user_read_source() -> SimpleNamespace:
     """可供 UserRead.model_validate 使用的最小假 ORM 屬性集合。"""
     return SimpleNamespace(
+        id=1,
         user_uuid=_TEST_USER_UUID,
         username="kai",
         email="kai@example.com",
@@ -57,6 +58,7 @@ def _user_with_profile_source(*, preferences: dict | None = None) -> SimpleNames
         preferences=preferences or {},
     )
     return SimpleNamespace(
+        id=1,
         user_uuid=_TEST_USER_UUID,
         username="kai",
         email="kai@example.com",

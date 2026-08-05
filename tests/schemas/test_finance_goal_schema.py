@@ -30,6 +30,7 @@ def test_goal_read_given_balance_and_target_will_clamp_progress_percentage(
     goal = GoalRead.model_validate(
         {
             "id": 1,
+            "client_uuid": "11111111-1111-1111-1111-111111111111",
             "name": "測試目標",
             "target_amount": target_amount,
             "current_amount": current_amount,

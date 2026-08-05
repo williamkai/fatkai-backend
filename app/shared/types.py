@@ -29,7 +29,7 @@ class OAuthUserInfo:
 
 ClientUuid = Annotated[
     UUID,
-    Field(description="客戶端唯一識別碼（Android 離線同步用；Web 端自動產生）"),
+    Field(description="客戶端唯一識別碼（PWA 離線同步用；Web 端自動產生）"),
 ]
 PublicUserUuid = Annotated[UUID, Field(description="使用者公開 UUID")]
 BcryptPassword = Annotated[

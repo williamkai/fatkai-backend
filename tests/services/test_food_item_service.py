@@ -1,8 +1,10 @@
 # tests/services/test_food_item_service.py
 """FoodItemService 單元測試（Repository 以 mock、ORM 以 SimpleNamespace 模擬）。"""
 
+from datetime import UTC, datetime
 from decimal import Decimal
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -43,6 +45,8 @@ def _food_row(
     is_public: bool = True,
     creator_id: int | None = 1,
     parent_id: int | None = None,
+    client_uuid: object = None,
+    updated_at: datetime | None = None,
 ) -> FoodItem:
     """建立可供 FoodRead.model_validate 使用的假食物物件。"""
     return FoodItem(
@@ -65,6 +69,8 @@ def _food_row(
         is_public=is_public,
         creator_id=creator_id,
         parent_id=parent_id,
+        client_uuid=client_uuid or uuid4(),
+        updated_at=updated_at or datetime(2026, 1, 1, tzinfo=UTC),
     )
 
 
@@ -92,6 +98,14 @@ def _minimal_create() -> FoodCreate:
         saturated_fat=None,
         trans_fat=None,
     )
+
+
+def _stub_begin_nested(mock_db: AsyncMock) -> None:
+    """模擬 SAVEPOINT，供 create_food 的 begin_nested 路徑使用。"""
+    nested = AsyncMock()
+    nested.__aenter__ = AsyncMock(return_value=None)
+    nested.__aexit__ = AsyncMock(return_value=None)
+    mock_db.begin_nested = MagicMock(return_value=nested)
 
 
 def _svc(mock_db: AsyncMock, food_repo: AsyncMock) -> FoodItemService:
@@ -239,59 +253,209 @@ async def test_search_food_items_for_admin_given_filters_will_map_page_data(mock
     assert result.items[0].id == 11
 
 
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_create_food_given_duplicate_will_raise_conflict(mock_db: AsyncMock) -> None:
-    """create_food：相同名稱與品牌已存在時拋 ConflictError。"""
-    food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.is_food_exists = AsyncMock(return_value=True)
-    svc = _svc(mock_db, food_repo)
-
-    with pytest.raises(ConflictError, match="重複建立"):
-        await svc.create_food(1, _minimal_create())
-
-
 def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
     raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_create_food_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
-    """create_food：併發 INSERT UNIQUE 衝突時拋 ConflictError（M-11）。"""
+async def test_create_food_given_existing_client_uuid_will_short_circuit_without_create(mock_db: AsyncMock) -> None:
+    """create_food：重送相同 client_uuid 時直接回傳既有資源，不查名稱、不呼叫 create。"""
+    existing = _food_row(id=42, name="蛋", brand="品牌")
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.is_food_exists = AsyncMock(return_value=False)
+    food_repo.get_by_user_and_client_uuid = AsyncMock(return_value=existing)
+    svc = _svc(mock_db, food_repo)
+
+    result = await svc.create_food(1, _minimal_create())
+
+    assert result.id == 42
+    food_repo.get_public_by_name_and_brand.assert_not_awaited()
+    food_repo.create.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_food_given_existing_public_root_not_forked_yet_will_fork_it(mock_db: AsyncMock) -> None:
+    """create_food：同名同品牌的公開項目已存在、我還沒 fork 過時，建立 fork（不是回傳公開根項目本身），
+    並用我送出的營養素覆寫這筆私人 fork——分支的意義是讓我的版本可以跟公開版分道揚鑣，不繼承對方的舊數值。"""
+    _stub_begin_nested(mock_db)
+    mock_db.commit = AsyncMock()
+    existing_public = _food_row(id=10, name="蛋", brand="品牌", is_public=True, calories=999.0)
+    new_fork = _food_row(id=50, name="蛋", brand="品牌", is_public=False, creator_id=3, parent_id=10, calories=999.0)
+    overwritten_fork = _food_row(id=50, name="蛋", brand="品牌", is_public=False, creator_id=3, parent_id=10)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
+    food_repo.get_public_by_name_and_brand = AsyncMock(return_value=existing_public)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=existing_public)
+    food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
+    food_repo.create = AsyncMock(return_value=new_fork)
+    food_repo.update_instance = AsyncMock(return_value=overwritten_fork)
+    svc = _svc(mock_db, food_repo)
+
+    body = _minimal_create().model_copy(update={"name": "蛋", "brand": "品牌"})
+    result = await svc.create_food(3, body)
+
+    assert result.id == 50
+    food_repo.create.assert_awaited_once()
+    payload = food_repo.create.await_args[0][0]
+    assert payload["is_public"] is False
+    assert payload["parent_id"] == 10
+    assert payload["client_uuid"] == body.client_uuid
+
+    food_repo.update_instance.assert_awaited_once()
+    fork_arg, own_data = food_repo.update_instance.await_args[0]
+    assert fork_arg is new_fork
+    assert "name" not in own_data
+    assert "brand" not in own_data
+    assert "client_uuid" not in own_data
+    assert own_data["calories"] == body.calories
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_food_given_existing_public_root_already_forked_will_return_existing_fork(
+    mock_db: AsyncMock,
+) -> None:
+    """create_food：同名同品牌的公開項目已存在、我已經 fork 過時，不重複建立，但仍會用這次送出的營養素
+    覆寫既有 fork（fork 內容永遠反映使用者最後一次送出的資料，不是凍結在第一次 fork 當下）。"""
+    _stub_begin_nested(mock_db)
+    mock_db.commit = AsyncMock()
+    existing_public = _food_row(id=10, name="蛋", brand="品牌", is_public=True)
+    existing_fork = _food_row(id=55, name="蛋", brand="品牌", is_public=False, creator_id=3, parent_id=10)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
+    food_repo.get_public_by_name_and_brand = AsyncMock(return_value=existing_public)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=existing_public)
+    food_repo.get_forked_item_for_update = AsyncMock(return_value=existing_fork)
+    food_repo.update_instance = AsyncMock(return_value=existing_fork)
+    svc = _svc(mock_db, food_repo)
+
+    body = _minimal_create().model_copy(update={"name": "蛋", "brand": "品牌"})
+    result = await svc.create_food(3, body)
+
+    assert result.id == 55
+    food_repo.create.assert_not_awaited()
+    food_repo.update_instance.assert_awaited_once()
+    assert food_repo.update_instance.await_args[0][0] is existing_fork
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_food_given_no_existing_public_will_create_root_then_fork(mock_db: AsyncMock) -> None:
+    """create_food：全新食物時建立公開根項目後立刻幫自己 fork，回傳 fork 而非根項目。
+    根項目自己的 client_uuid 用新產生的值，obj_in.client_uuid 留給 fork。"""
+    _stub_begin_nested(mock_db)
+    mock_db.commit = AsyncMock()
+    new_root = _food_row(id=20, name="優格", brand="B", is_public=True, creator_id=3, parent_id=None)
+    new_fork = _food_row(id=21, name="優格", brand="B", is_public=False, creator_id=3, parent_id=20)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
+    food_repo.get_public_by_name_and_brand = AsyncMock(return_value=None)
+    food_repo.create = AsyncMock(side_effect=[new_root, new_fork])
+    food_repo.get_by_id_for_update = AsyncMock(return_value=new_root)
+    food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
+    svc = _svc(mock_db, food_repo)
+
+    body = _minimal_create().model_copy(update={"name": "優格", "brand": "B"})
+    result = await svc.create_food(3, body)
+
+    assert food_repo.create.await_count == 2
+    root_payload = food_repo.create.await_args_list[0][0][0]
+    assert root_payload["creator_id"] == 3
+    assert root_payload["last_editor_id"] == 3
+    assert root_payload["is_public"] is True
+    assert root_payload["parent_id"] is None
+    assert root_payload["name"] == "優格"
+    assert root_payload["client_uuid"] != body.client_uuid
+
+    fork_payload = food_repo.create.await_args_list[1][0][0]
+    assert fork_payload["is_public"] is False
+    assert fork_payload["parent_id"] == 20
+    assert fork_payload["client_uuid"] == body.client_uuid
+
+    mock_db.commit.assert_awaited_once()
+    assert result.id == 21
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_food_given_client_uuid_race_after_integrity_error_will_return_existing_fork(
+    mock_db: AsyncMock,
+) -> None:
+    """create_food：根項目 INSERT 因併發撞到唯一約束，但這時另一個相同 client_uuid 的重送已經完成（fork 已建立）
+    時，直接回查回傳那個 fork，不再嘗試用名稱／品牌找公開項目。"""
+    _stub_begin_nested(mock_db)
+    client_uuid = uuid4()
+    existing_fork = _food_row(id=99, name="蛋", brand="品牌", is_public=False, parent_id=10)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, existing_fork])
+    food_repo.get_public_by_name_and_brand = AsyncMock(return_value=None)
+    food_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, food_repo)
+
+    body = _minimal_create().model_copy(update={"client_uuid": client_uuid})
+    result = await svc.create_food(1, body)
+
+    assert result.id == 99
+    assert food_repo.get_by_user_and_client_uuid.await_count == 2
+    food_repo.get_public_by_name_and_brand.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_food_given_integrity_error_and_race_public_found_will_fork_it(mock_db: AsyncMock) -> None:
+    """create_food：根項目 INSERT 撞到名稱／品牌唯一約束（另一個併發請求搶先建立同名公開項目）時，
+    改用剛出現的公開項目來 fork，不拋 409。"""
+    _stub_begin_nested(mock_db)
+    mock_db.commit = AsyncMock()
+    raced_public = _food_row(id=30, name="吐司", brand=None, is_public=True)
+    new_fork = _food_row(id=31, name="吐司", brand=None, is_public=False, creator_id=1, parent_id=30)
+    create_calls = {"count": 0}
+
+    def _create_side_effect(*_args: object, **_kwargs: object) -> FoodItem:
+        create_calls["count"] += 1
+        if create_calls["count"] == 1:
+            _raise_db_unique_violation()
+        return new_fork
+
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, None])
+    food_repo.get_public_by_name_and_brand = AsyncMock(side_effect=[None, raced_public])
+    food_repo.create = AsyncMock(side_effect=_create_side_effect)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=raced_public)
+    food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
+    food_repo.update_instance = AsyncMock(return_value=new_fork)
+    svc = _svc(mock_db, food_repo)
+
+    body = _minimal_create().model_copy(update={"name": "吐司", "brand": None})
+    result = await svc.create_food(1, body)
+
+    assert result.id == 31
+    assert food_repo.get_public_by_name_and_brand.await_count == 2
+    food_repo.update_instance.assert_awaited_once()
+    assert food_repo.update_instance.await_args[0][0] is new_fork
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_food_given_integrity_error_and_no_race_public_found_will_raise_conflict(
+    mock_db: AsyncMock,
+) -> None:
+    """create_food：INSERT 撞到唯一約束，但事後查不到 client_uuid 也查不到同名公開項目（理論上不該發生的
+    邊界狀況）時，才 fallback 拋 ConflictError。"""
+    _stub_begin_nested(mock_db)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, None])
+    food_repo.get_public_by_name_and_brand = AsyncMock(side_effect=[None, None])
     food_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
     svc = _svc(mock_db, food_repo)
 
     with pytest.raises(ConflictError, match="重複建立"):
         await svc.create_food(1, _minimal_create())
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_create_food_given_ok_will_create_commit_return_read(mock_db: AsyncMock) -> None:
-    """create_food：寫入 creator／公開／parent_id，並 commit。"""
-    mock_db.commit = AsyncMock()
-    created = _food_row(id=20, name="優格", brand="B")
-    food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.is_food_exists = AsyncMock(return_value=False)
-    food_repo.create = AsyncMock(return_value=created)
-    svc = _svc(mock_db, food_repo)
-
-    body = _minimal_create()
-    body = body.model_copy(update={"name": "優格", "brand": "B"})
-    result = await svc.create_food(3, body)
-
-    food_repo.create.assert_awaited_once()
-    payload = food_repo.create.await_args[0][0]
-    assert payload["creator_id"] == 3
-    assert payload["last_editor_id"] == 3
-    assert payload["is_public"] is True
-    assert payload["parent_id"] is None
-    assert payload["name"] == "優格"
-    mock_db.commit.assert_awaited_once()
-    assert result.id == 20
 
 
 @pytest.mark.unit
@@ -505,10 +669,11 @@ async def test_delete_food_given_creator_and_unused_public_will_hard_delete(
 async def test_delete_food_given_public_with_fork_will_soft_delete_and_preserve_source(
     mock_db: AsyncMock,
 ) -> None:
-    """已有 Fork 的 Public FoodItem 只標記軟刪除，不執行 hard delete。"""
+    """已有 Fork 的 Public FoodItem 只標記軟刪除，不執行 hard delete；updated_at 也要明確前進供 PWA sync 游標使用。"""
     mock_db.commit = AsyncMock()
 
-    food = _food_row(id=13, creator_id=1)
+    original_updated_at = datetime(2020, 1, 1, tzinfo=UTC)
+    food = _food_row(id=13, creator_id=1, updated_at=original_updated_at)
 
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id_for_update = AsyncMock(return_value=food)
@@ -520,6 +685,7 @@ async def test_delete_food_given_public_with_fork_will_soft_delete_and_preserve_
     assert await svc.delete_food(13, _token(1)) is True
 
     assert food.deleted_at is not None
+    assert food.updated_at > original_updated_at
     food_repo.has_forks.assert_awaited_once_with(13)
     food_repo.delete.assert_not_awaited()
     mock_db.commit.assert_awaited_once()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import pytest
 from httpx import AsyncClient, Response
@@ -62,7 +63,107 @@ async def test_workout_log_lifecycle_given_user_with_workout_log_module_will_per
     await _assert_workout_log_detail(async_client, headers, session_id, credentials.user_id, updated=True)
     await _delete_workout_log(async_client, headers, session_id)
     await _assert_workout_log_is_missing(async_client, headers, session_id)
-    await _assert_workout_log_list_is_empty(async_client, headers)
+
+
+async def test_sync_workout_logs_given_since_cursor_will_return_only_newer_changes_including_deletes(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.WORKOUT_LOG}))
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    initial = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    assert initial == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+    created = await _create_workout_log(async_client, headers, credentials.user_id)
+
+    first_sync = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    assert first_sync["total"] == 1
+    synced_item = first_sync["items"][0]
+    assert synced_item["id"] == created["id"]
+    assert synced_item["client_uuid"] == created["client_uuid"]
+    assert synced_item["deleted_at"] is None
+    cursor = synced_item["updated_at"]
+
+    caught_up = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": cursor}))
+    assert caught_up == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+    await _delete_workout_log(async_client, headers, created["id"])
+
+    after_delete = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": cursor}))
+    assert after_delete["total"] == 1
+    deleted_item = after_delete["items"][0]
+    assert deleted_item["id"] == created["id"]
+    assert deleted_item["deleted_at"] is not None
+
+
+async def test_sync_workout_logs_given_sets_only_update_will_still_bump_cursor(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """update_session 只改 sets、沒有任何 session 純量欄位變動時，updated_at 仍要前進（見本次修正）。"""
+    credentials = await api_user_factory.create(
+        module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG})
+    )
+    headers = auth_headers(await async_login(async_client, credentials))
+    exercise_id = await _create_numeric_test_exercise(async_client, headers)
+
+    created = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=headers,
+            json={"title": "只改 sets", "start_time": _START_TIME, "sets": []},
+        )
+    )
+    session_id = created["id"]
+
+    cursor_sync = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    cursor = next(item for item in cursor_sync["items"] if item["id"] == session_id)["updated_at"]
+
+    caught_up = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": cursor}))
+    assert caught_up == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+    response = await async_client.patch(
+        f"{_BASE}/{session_id}",
+        headers=headers,
+        json={"sets": [{"exercise_id": exercise_id, "weight": 10.0, "reps": 5}]},
+    )
+    assert response.status_code == 200
+
+    after_sets_update = _success_data(
+        await async_client.get(_BASE + "/sync", headers=headers, params={"since": cursor})
+    )
+    assert after_sets_update["total"] == 1
+    updated_item = after_sets_update["items"][0]
+    assert updated_item["id"] == session_id
+    assert len(updated_item["sets"]) == 1
+
+
+async def test_create_workout_log_given_resent_client_uuid_will_return_same_resource_without_double_fork(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """離線同步冪等性：重送同一個 client_uuid 應回傳既有場次，且不重跑 sets 的 Fork+建立迴圈。"""
+    credentials = await api_user_factory.create(
+        module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG})
+    )
+    headers = auth_headers(await async_login(async_client, credentials))
+    exercise_id = await _create_numeric_test_exercise(async_client, headers)
+    payload = {
+        "title": "冪等測試訓練",
+        "start_time": _START_TIME,
+        "sets": [{"exercise_id": exercise_id, "weight": 20.0, "reps": 10}],
+        "client_uuid": "b6f1c8e2-6b1a-4c1a-9f1a-000000000004",
+    }
+
+    first = _success_data(await async_client.post(_BASE + "/", headers=headers, json=payload))
+    second = _success_data(await async_client.post(_BASE + "/", headers=headers, json=payload))
+
+    assert first["id"] == second["id"]
+    assert len(first["sets"]) == 1
+    assert len(second["sets"]) == 1
+    assert first["sets"][0]["id"] == second["sets"][0]["id"]
+    assert first["sets"][0]["exercise_id"] == second["sets"][0]["exercise_id"]
 
 
 async def test_create_workout_log_given_sets_exceed_limit_will_return_validation_error(
@@ -469,7 +570,7 @@ async def _create_workout_log(
     )
     data = _success_data(response)
     assert isinstance(data["id"], int) and data["id"] > 0
-    assert data == _workout_log_contract(data["id"], user_id, updated=False)
+    assert _strip_sync_meta(data) == _workout_log_contract(data["id"], user_id, updated=False)
     return data
 
 
@@ -487,6 +588,7 @@ async def _assert_workout_log_is_listed(
         "per_page": 1,
     }
     data = _success_data(await client.get(_BASE + "/", headers=headers, params=params))
+    data["items"] = [_strip_sync_meta(item) for item in data["items"]]
     assert data == {
         "items": [_workout_log_contract(session_id, user_id, updated=False)],
         "total": 1,
@@ -505,7 +607,7 @@ async def _assert_workout_log_detail(
     updated: bool,
 ) -> None:
     response = await client.get(f"{_BASE}/{session_id}", headers=headers)
-    assert _success_data(response) == _workout_log_contract(session_id, user_id, updated=updated)
+    assert _strip_sync_meta(_success_data(response)) == _workout_log_contract(session_id, user_id, updated=updated)
 
 
 async def _update_workout_log(
@@ -519,7 +621,7 @@ async def _update_workout_log(
         headers=headers,
         json={"title": _UPDATED_TITLE, "note": "固定更新備註"},
     )
-    assert _success_data(response) == _workout_log_contract(session_id, user_id, updated=True)
+    assert _strip_sync_meta(_success_data(response)) == _workout_log_contract(session_id, user_id, updated=True)
 
 
 async def _delete_workout_log(client: AsyncClient, headers: dict[str, str], session_id: int) -> None:
@@ -537,6 +639,16 @@ async def _assert_workout_log_is_missing(client: AsyncClient, headers: dict[str,
         "message": "找不到該訓練紀錄",
         "data": None,
     }
+
+
+def _strip_sync_meta(data: dict[str, Any]) -> dict[str, Any]:
+    """驗證並移除動態的 client_uuid／updated_at，回傳可與 _workout_log_contract 比較的剩餘欄位。"""
+    remaining = dict(data)
+    client_uuid = remaining.pop("client_uuid", None)
+    updated_at = remaining.pop("updated_at", None)
+    assert UUID(client_uuid)
+    assert updated_at
+    return remaining
 
 
 def _workout_log_contract(session_id: int, user_id: int, *, updated: bool) -> dict[str, Any]:

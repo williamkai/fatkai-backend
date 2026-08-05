@@ -12,6 +12,7 @@ from app.features.finance.repositories import (
     FinanceCategoryRepository,
     FinanceCreditCardSettingsRepository,
     FinanceGoalRepository,
+    FinanceSyncStatusRepo,
     FinanceTransactionRepository,
 )
 from app.features.fitness.repositories import (
@@ -68,3 +69,24 @@ FinanceCreditCardSettingsRepoDep = Annotated[
 FinanceTransactionRepoDep = Annotated[FinanceTransactionRepository, Depends(get_repo(FinanceTransactionRepository))]
 FinanceBudgetRepoDep = Annotated[FinanceBudgetRepository, Depends(get_repo(FinanceBudgetRepository))]
 FinanceGoalRepoDep = Annotated[FinanceGoalRepository, Depends(get_repo(FinanceGoalRepository))]
+
+
+def _get_finance_sync_status_repo(  # noqa: PLR0913
+    account_repo: FinanceAccountRepoDep,
+    category_repo: FinanceCategoryRepoDep,
+    budget_repo: FinanceBudgetRepoDep,
+    goal_repo: FinanceGoalRepoDep,
+    transaction_repo: FinanceTransactionRepoDep,
+) -> FinanceSyncStatusRepo:
+    """FinanceSyncStatusRepo 聚合多張 Finance 資料表，不是單一 (db) 建構的 BaseRepository，
+    不套用泛型 get_repo 工廠。"""
+    return FinanceSyncStatusRepo(
+        account_repo=account_repo,
+        category_repo=category_repo,
+        budget_repo=budget_repo,
+        goal_repo=goal_repo,
+        transaction_repo=transaction_repo,
+    )
+
+
+FinanceSyncStatusRepoDep = Annotated[FinanceSyncStatusRepo, Depends(_get_finance_sync_status_repo)]

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
 from app.api.dependencies import (
     CloseFinanceAccountUseCaseDep,
@@ -12,6 +12,8 @@ from app.features.finance.schemas.account_schema import (
     AccountCreate,
     AccountPartition,
     AccountRead,
+    AccountSyncParams,
+    AccountSyncRead,
     AccountUpdate,
 )
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
@@ -34,6 +36,22 @@ async def list_accounts(
 ) -> PageResponseSchema[AccountRead]:
     result = await service.list_accounts(user_id=current_user.user_id, page=page, per_page=per_page)
     return PageResponseSchema[AccountRead](data=result)
+
+
+@router.get(
+    "/sync",
+    response_model=PageResponseSchema[AccountSyncRead],
+    summary=finance_doc.ACCOUNT_SYNC_SUMMARY,
+    description=finance_doc.ACCOUNT_SYNC_DESC,
+    responses=finance_doc.ACCOUNT_SYNC_RESPONSES,
+)
+async def sync_accounts(
+    service: FinanceAccountServiceDep,
+    current_user: CurrentUser,
+    params: AccountSyncParams = Depends(),
+) -> PageResponseSchema[AccountSyncRead]:
+    result = await service.sync_accounts(user_id=current_user.user_id, params=params)
+    return PageResponseSchema[AccountSyncRead](data=result)
 
 
 @router.post(

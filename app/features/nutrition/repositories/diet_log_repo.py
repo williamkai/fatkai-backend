@@ -1,7 +1,8 @@
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import Numeric, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +37,7 @@ class DietLogRepository(BaseRepository[DietLog]):
     async def get_by_id(self, record_id: int) -> DietLog | None:
         """覆寫：DietLogRead 僅用 snapshot 欄位，不預載 user / food_item。"""
         stmt = select(self.model).where(self.model.id == record_id).options(*self._read_opts())
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -44,8 +46,40 @@ class DietLogRepository(BaseRepository[DietLog]):
         stmt = (
             select(self.model).where(self.model.id == log_id, self.model.user_id == user_id).options(*self._read_opts())
         )
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalars().first()
+
+    async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> DietLog | None:
+        """依 owner 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.user_id == user_id, self.model.client_uuid == client_uuid)
+            .options(*self._read_opts())
+        )
+        stmt = self._filter_not_deleted(stmt)
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def list_changed_since(
+        self,
+        user_id: int,
+        since: datetime | None,
+        page: int,
+        per_page: int,
+    ) -> PaginationResult[DietLog]:
+        """[PWA 本地鏡像同步] 依 updated_at 游標分頁查詢異動紀錄。"""
+        return await self._list_changed_since(
+            self.model.user_id == user_id,
+            since=since,
+            page=page,
+            per_page=per_page,
+            options=self._read_opts(),
+        )
+
+    async def get_latest_updated_at(self, user_id: int) -> datetime | None:
+        """[PWA 同步檢查點] 這個使用者的 DietLog 最新 updated_at。"""
+        return await self._latest_changed_at(self.model.user_id == user_id)
 
     async def search_logs(  # noqa: PLR0913
         self,
@@ -71,6 +105,7 @@ class DietLogRepository(BaseRepository[DietLog]):
             stmt = stmt.where(self.model.meal_type == meal_type)
 
         stmt = stmt.order_by(desc(self.model.record_at), desc(self.model.id))
+        stmt = self._filter_not_deleted(stmt)
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def get_daily_summaries_paginated(
@@ -103,6 +138,7 @@ class DietLogRepository(BaseRepository[DietLog]):
             .options(*self._read_opts())
             .order_by(self.model.record_at)
         )
+        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 
@@ -148,7 +184,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         分頁版與全取版共用此 Select，避免兩份 SQL 日後不同步。
         """
         record_date_col = self._record_tpe_calendar_date()
-        return (
+        stmt = (
             select(
                 record_date_col.label("target_date"),
                 self._sum_rounded(self.model.logged_calories, 1).label("total_calories"),
@@ -166,6 +202,7 @@ class DietLogRepository(BaseRepository[DietLog]):
             .group_by(record_date_col)
             .order_by(desc(record_date_col))
         )
+        return self._filter_not_deleted(stmt)
 
     @staticmethod
     def _read_opts() -> tuple:

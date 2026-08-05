@@ -7,6 +7,8 @@ from app.features.health.schemas.body_metric_schema import (
     BodyMetricLatestParams,
     BodyMetricRead,
     BodyMetricSearchParams,
+    BodyMetricSyncParams,
+    BodyMetricSyncRead,
     BodyMetricUpdate,
 )
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
@@ -45,6 +47,22 @@ async def get_latest_log(
 ) -> ResponseSchema[BodyMetricRead]:
     result = await service.get_latest_log(user_id=current_user.user_id, params=params)
     return ResponseSchema[BodyMetricRead](data=result)
+
+
+@router.get(
+    "/sync",
+    response_model=PageResponseSchema[BodyMetricSyncRead],
+    summary=body_metric_doc.SYNC_SUMMARY,
+    description=body_metric_doc.SYNC_DESC,
+    responses=body_metric_doc.SYNC_RESPONSES,
+)
+async def sync_logs(
+    service: BodyMetricServiceDep,
+    current_user: CurrentUser,
+    params: BodyMetricSyncParams = Depends(),
+) -> PageResponseSchema[BodyMetricSyncRead]:
+    result = await service.sync_logs(user_id=current_user.user_id, params=params)
+    return PageResponseSchema[BodyMetricSyncRead](data=result)
 
 
 @router.post(

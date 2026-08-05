@@ -100,7 +100,7 @@ async def test_list_public_notes_given_repo_page_will_map_to_page_data() -> None
     params = NotePublicSearchParams.model_validate({"keyword": "k", "page": 1, "per_page": 20})
     result = await uc.list_public_notes(params)
 
-    note_repo.list_public_notes.assert_awaited_once_with(keyword="k", page=1, per_page=20)
+    note_repo.list_public_notes.assert_awaited_once_with(keyword="k", tag=None, page=1, per_page=20)
     user_repo.map_nicknames_by_user_ids.assert_awaited_once_with([5])
     assert result.items[0].id == 30
     assert result.items[0].content_preview == "公開摘要內容"
