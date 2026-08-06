@@ -32,6 +32,9 @@ def _use_case() -> GetSyncStatusUseCase:
         finance_sync_status_repo,
     ):
         repo.get_latest_updated_at = AsyncMock(return_value=None)
+    finance_sync_status_repo.get_latest_updated_at_breakdown = AsyncMock(
+        return_value={"account": None, "category": None, "budget": None, "goal": None, "transaction": None}
+    )
 
     return GetSyncStatusUseCase(
         body_metric_repo=body_metric_repo,
@@ -97,7 +100,9 @@ async def test_execute_given_all_modules_active_will_return_each_repos_latest_up
     workout_session_repo = AsyncMock(spec=WorkoutSessionRepository)
     workout_session_repo.get_latest_updated_at = AsyncMock(return_value=None)
     finance_sync_status_repo = AsyncMock(spec=FinanceSyncStatusRepo)
-    finance_sync_status_repo.get_latest_updated_at = AsyncMock(return_value=None)
+    finance_sync_status_repo.get_latest_updated_at_breakdown = AsyncMock(
+        return_value={"account": None, "category": None, "budget": None, "goal": None, "transaction": None}
+    )
 
     uc = GetSyncStatusUseCase(
         body_metric_repo=body_metric_repo,
@@ -126,3 +131,44 @@ async def test_execute_given_all_modules_active_will_return_each_repos_latest_up
     assert by_module[ModuleCode.FINANCE] is None
     assert len(result.modules) == 6
     body_metric_repo.get_latest_updated_at.assert_awaited_once_with(user_id=1)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_finance_active_will_populate_sub_items_per_table() -> None:
+    """FINANCE 底下 5 張獨立資料表要各自出現在 sub_items，供前端逐表比對游標；latest_updated_at
+    則維持是這 5 個值的 max（衍生自同一份 breakdown，不會各查一次資料庫）。其餘模組不受影響，
+    sub_items 固定是 None。"""
+    account_at = datetime(2026, 7, 20, 12, 0, 0, tzinfo=UTC)
+    transaction_at = datetime(2026, 8, 1, 12, 0, 0, tzinfo=UTC)
+    uc = _use_case()
+    finance_repo = uc.finance_sync_status_repo
+    finance_repo.get_latest_updated_at_breakdown = AsyncMock(
+        return_value={
+            "account": account_at,
+            "category": None,
+            "budget": None,
+            "goal": None,
+            "transaction": transaction_at,
+        }
+    )
+    body_metric_repo = uc.body_metric_repo
+    body_metric_repo.get_latest_updated_at = AsyncMock(return_value=None)
+
+    result = await uc.execute(
+        user_id=1,
+        active_modules=[ModuleCode.FINANCE.value, ModuleCode.BODY_METRIC.value],
+    )
+
+    by_module = {item.module: item for item in result.modules}
+    finance_item = by_module[ModuleCode.FINANCE]
+    assert finance_item.latest_updated_at == transaction_at
+    assert finance_item.sub_items is not None
+    assert {sub.key: sub.latest_updated_at for sub in finance_item.sub_items} == {
+        "account": account_at,
+        "category": None,
+        "budget": None,
+        "goal": None,
+        "transaction": transaction_at,
+    }
+    assert by_module[ModuleCode.BODY_METRIC].sub_items is None

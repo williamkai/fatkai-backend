@@ -12,12 +12,15 @@ GET_STATUS_DESC = """
 只對真的落後的模組才呼叫該模組既有的 `/sync` 端點，避免每次啟動都對全部模組硬拉一輪。
 
 ## 涵蓋模組
-`BODY_METRIC`、`FOOD_LIB`、`EXERCISE_LIB`、`DIET_LOG`、`WORKOUT_LOG`。
-`FINANCE`／`NOTE`／`FILES` 目前沒有 PWA 增量同步端點，即使使用者已開通也不會出現在回應中。
+`BODY_METRIC`、`FOOD_LIB`、`EXERCISE_LIB`、`DIET_LOG`、`WORKOUT_LOG`、`FINANCE`。
+`NOTE`／`FILES` 目前沒有 PWA 增量同步端點，即使使用者已開通也不會出現在回應中。
 
 ## 回應語意
 - `latest_updated_at` 為 `None`：代表這個使用者在伺服器端該模組尚無任何資料（含已刪除），
   裝置端本地鏡像理應也是空的，可視為不需要同步。
 - 只回傳 `active_modules` 內的模組；未開通的模組不會出現在 `modules` 陣列中。
+- `sub_items`：只有 `FINANCE` 會有值（底下帳戶／分類／預算／目標／交易 5 張獨立資料表各自的
+  檢查點，`key` 分別是 `account`／`category`／`budget`／`goal`／`transaction`）；其餘模組固定是
+  `None`，前端直接用 `latest_updated_at` 判斷即可，不用理會 `sub_items`。
 """
 GET_STATUS_RESPONSES: dict[int | str, dict[str, Any]] = BASE_RESPONSES
