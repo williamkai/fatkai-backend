@@ -94,7 +94,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         elif scope == SearchScope.SMART:
             stmt = self._filter_smart_scope(stmt, user_id)
         else:
-            stmt = self._filter_all_scope(stmt)
+            stmt = self._filter_all_scope(stmt, user_id)
 
         if keyword:
             pattern = f"%{keyword}%"
@@ -316,15 +316,23 @@ class ExerciseRepository(BaseRepository[Exercise]):
         return stmt.where(or_(my_private, valid_public))
 
     def _filter_mine_scope(self, stmt: Select, user_id: int) -> Select:
-        """Mine Scope: 只顯示該User的Private Exercise。"""
-        return stmt.where(
+        """
+        Mine Scope: 我的私人 Exercise + 我自己建立、但還沒被我 Fork 過的公開 Exercise。
+        同 Smart Scope，但公開那段只留「建立者是我自己」的（排除他人建立的公開項目）。
+        """
+        forked_subquery = self._get_forked_parent_ids(user_id)
+        my_private = and_(self.model.creator_id == user_id, self.model.is_public.is_(False))
+        my_public_not_forked = and_(
             self.model.creator_id == user_id,
-            self.model.is_public.is_(False),
+            self.model.is_public.is_(True),
+            self.model.id.not_in(forked_subquery),
         )
+        return stmt.where(or_(my_private, my_public_not_forked))
 
-    def _filter_all_scope(self, stmt: Select) -> Select:
-        """All Scope: 只顯示所有Public Exercise。"""
-        return stmt.where(self.model.is_public.is_(True))
+    def _filter_all_scope(self, stmt: Select, user_id: int) -> Select:
+        """All Scope: 所有 Public Exercise + 我自己的私人 Exercise（不做 Fork 排除，單純聯集）。"""
+        my_private = and_(self.model.creator_id == user_id, self.model.is_public.is_(False))
+        return stmt.where(or_(self.model.is_public.is_(True), my_private))
 
     @staticmethod
     def _read_opts() -> tuple:
