@@ -120,7 +120,12 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
             .exists()
         )
         transaction_exists = (
-            select(transaction_table.c.id).where(transaction_table.c.category_id == category_id).exists()
+            select(transaction_table.c.id)
+            .where(
+                transaction_table.c.category_id == category_id,
+                transaction_table.c.deleted_at.is_(None),
+            )
+            .exists()
         )
         budget_item_exists = (
             select(budget_item_table.c.id).where(budget_item_table.c.category_id == category_id).exists()
