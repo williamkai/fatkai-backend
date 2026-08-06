@@ -15,8 +15,8 @@ _FOOD_NAME = "交易式雞胸肉"
 _INITIAL_DESCRIPTION = "低脂高蛋白"
 _UPDATED_DESCRIPTION = "舒肥低脂高蛋白"
 _LIST_PARAMS = {"scope": "mine", "keyword": _FOOD_NAME, "sort_by": "created_at", "order": "asc"}
-"""scope=mine：建立即分支後，"我建立的" 這個測試身分實際持有的是自己的私人 fork（is_public=False），
-公開根項目本身不會出現在 scope=all（只顯示 is_public 項目）——lifecycle 測試追蹤的正是這個 fork。"""
+"""scope=mine：建立即分支後，"我建立的" 這個測試身分實際持有的是自己的私人 fork（is_public=False，
+且已被自己 Fork 過，不會落在 mine 額外納入的「尚未 Fork 的公開」那段）——lifecycle 測試追蹤的正是這個 fork。"""
 
 pytestmark = [
     pytest.mark.transactional,
@@ -353,7 +353,8 @@ async def test_food_search_scope_given_public_and_private_fork_will_match_canoni
     smart_ids = await _search_food_scope(async_client, owner_headers, "smart")
     omitted_ids = await _search_food_scope(async_client, owner_headers, None)
 
-    assert all_ids == omitted_ids == {own_root_id, source_root_id}
+    # all：所有公開項目 ∪ owner 自己的私人項目（own_fork_id／fork_id），不做 Fork 排除。
+    assert all_ids == omitted_ids == {own_root_id, source_root_id, own_fork_id, fork_id}
     assert mine_ids == {own_fork_id, fork_id}
     # own_root_id 已經被 owner 自己 fork 過（own_fork_id），所以不再出現在 smart 的 valid_public 那一半。
     assert smart_ids == {own_fork_id, fork_id}

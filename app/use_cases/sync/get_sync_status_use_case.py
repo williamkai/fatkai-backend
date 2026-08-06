@@ -3,7 +3,7 @@ from app.features.fitness.repositories import ExerciseRepository, WorkoutSession
 from app.features.health.repositories import BodyMetricLogRepository
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
 from app.shared.constants import ModuleCode
-from app.use_cases.sync.schemas import SyncStatusItem, SyncStatusResponse
+from app.use_cases.sync.schemas import SyncStatusItem, SyncStatusResponse, SyncStatusSubItem
 
 type _ModuleRepo = (
     BodyMetricLogRepository
@@ -40,8 +40,15 @@ class GetSyncStatusUseCase:
         for module, repo in self._module_repos():
             if module.value not in active:
                 continue
-            latest = await repo.get_latest_updated_at(user_id=user_id)
-            items.append(SyncStatusItem(module=module, latest_updated_at=latest))
+            if isinstance(repo, FinanceSyncStatusRepo):
+                breakdown = await repo.get_latest_updated_at_breakdown(user_id=user_id)
+                non_null = [v for v in breakdown.values() if v is not None]
+                latest = max(non_null) if non_null else None
+                sub_items = [SyncStatusSubItem(key=key, latest_updated_at=value) for key, value in breakdown.items()]
+            else:
+                latest = await repo.get_latest_updated_at(user_id=user_id)
+                sub_items = None
+            items.append(SyncStatusItem(module=module, latest_updated_at=latest, sub_items=sub_items))
         return SyncStatusResponse(modules=items)
 
     def _module_repos(self) -> tuple[tuple[ModuleCode, _ModuleRepo], ...]:
