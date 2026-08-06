@@ -51,3 +51,6 @@ async def test_has_delete_references_will_check_children_transactions_and_budget
     assert "finance_categories.parent_id" in statement_sql
     assert "finance_transactions.category_id" in statement_sql
     assert "finance_budget_items.category_id" in statement_sql
+    # 交易的軟刪除必須被排除，否則刪光引用某分類的交易後，分類仍會被誤判成「still referenced」永遠刪不掉
+    # （子分類那段已經有排除 deleted_at，這裡曾經漏掉、budget_items 沒有軟刪除機制故不需要）。
+    assert "finance_transactions.deleted_at IS NULL" in statement_sql

@@ -389,6 +389,32 @@ async def test_delete_category_given_transaction_reference_will_conflict_and_pre
     assert persisted_tx["category_id"] == category_id
 
 
+async def test_delete_category_given_only_referencing_transaction_was_soft_deleted_will_succeed(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """回歸測試：has_delete_references() 曾經沒有排除已軟刪除的交易，導致刪光引用某分類的交易後，
+    分類仍被誤判成「still referenced」永遠刪不掉。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = resource_id(await create_category(api, name="交易分類", category_type="expense"))
+    account_id = resource_id(await create_account(api, name="交易帳戶", initial_balance="1000.00"))
+    transaction = await create_transaction(
+        api,
+        account_id=account_id,
+        category_id=category_id,
+        transaction_type="expense",
+        amount="100.00",
+    )
+
+    delete_tx_response = await api.delete(f"/transactions/{transaction['id']}")
+    delete_category_response = await api.delete(f"/categories/{category_id}")
+
+    assert delete_tx_response.status_code == 200
+    assert delete_category_response.status_code == 200
+    assert delete_category_response.json()["data"] is True
+    assert (await api.get(f"/categories/{category_id}")).status_code == 404
+
+
 async def test_delete_category_given_budget_item_reference_will_conflict_and_preserve_rows(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
