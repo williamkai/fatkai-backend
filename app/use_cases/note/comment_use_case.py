@@ -1,6 +1,9 @@
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
+from app.core.realtime import publish_event
+from app.features.note.constants import CommentEventType, note_comments_channel
 from app.features.note.models import Comment
 from app.features.note.repositories import CommentRepository, NoteRepository
 from app.features.note.schemas.comment_schema import CommentCreate, CommentListParams, CommentUpdate
@@ -14,19 +17,21 @@ from app.use_cases.note.schemas import CommentRead, CommentThreadRead
 class CommentUseCase:
     """留言讀寫聚合：Note 可留言性檢查（僅限公開筆記）+ Comment 讀寫 + User 公開識別資訊 projection。"""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         session: AsyncSession,
         note_repo: NoteRepository,
         comment_repo: CommentRepository,
         comment_service: CommentService,
         user_repo: UserRepository,
+        redis: Redis,
     ) -> None:
         self.session = session
         self.note_repo = note_repo
         self.comment_repo = comment_repo
         self.comment_service = comment_service
         self.user_repo = user_repo
+        self.redis = redis
 
     async def create_comment(self, note_id: int, current_user: TokenUser, obj_in: CommentCreate) -> CommentRead:
         await self._ensure_commentable_note(note_id)
@@ -37,7 +42,9 @@ class CommentUseCase:
         )
         await self.session.commit()
         identity = await self._resolve_identity(comment)
-        return self._to_read(comment, identity)
+        comment_read = self._to_read(comment, identity)
+        await self._publish(note_id, CommentEventType.CREATED, comment_read)
+        return comment_read
 
     async def update_comment(
         self, note_id: int, comment_id: int, current_user: TokenUser, obj_in: CommentUpdate
@@ -50,7 +57,13 @@ class CommentUseCase:
         )
         await self.session.commit()
         identity = await self._resolve_identity(comment)
-        return self._to_read(comment, identity)
+        comment_read = self._to_read(comment, identity)
+        await self._publish(note_id, CommentEventType.UPDATED, comment_read)
+        return comment_read
+
+    async def ensure_commentable_note(self, note_id: int) -> None:
+        """供留言 WebSocket endpoint 在 accept 連線前驗證 note_id 為公開筆記；找不到則拋 NotFoundError。"""
+        await self._ensure_commentable_note(note_id)
 
     async def list_comments(self, note_id: int, params: CommentListParams) -> PageData[CommentThreadRead]:
         await self._ensure_commentable_note(note_id)
@@ -80,6 +93,9 @@ class CommentUseCase:
         return PageData.from_pagination(page_data, items)
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _publish(self, note_id: int, event: CommentEventType, comment_read: CommentRead) -> None:
+        await publish_event(self.redis, note_comments_channel(note_id), event.value, comment_read)
+
     async def _ensure_commentable_note(self, note_id: int) -> None:
         """留言僅開放於 visibility=public 的筆記；私人筆記無其他使用者可見，故不開放留言。"""
         note = await self.note_repo.get_public_by_id(note_id)

@@ -1,4 +1,4 @@
-from .core import DBSessionDep, RedisDep
+from .core import ConnectionManagerDep, DBSessionDep, RedisDep
 from .repos import (
     BodyMetricRepoDep,
     CommentRepoDep,
@@ -73,6 +73,7 @@ __all__ = [
     # Database & Cache
     "DBSessionDep",
     "RedisDep",
+    "ConnectionManagerDep",
     # Repository Dependencies
     "UserRepoDep",
     "RoleRepoDep",

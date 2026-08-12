@@ -342,12 +342,13 @@ def get_public_note_use_case(
 PublicNoteUseCaseDep = Annotated[PublicNoteUseCase, Depends(get_public_note_use_case)]
 
 
-def get_comment_use_case(
+def get_comment_use_case(  # noqa: PLR0913
     session: DBSessionDep,
     note_repo: NoteRepoDep,
     comment_repo: CommentRepoDep,
     comment_service: CommentServiceDep,
     user_repo: UserRepoDep,
+    redis: RedisDep,
 ) -> CommentUseCase:
     return CommentUseCase(
         session=session,
@@ -355,6 +356,7 @@ def get_comment_use_case(
         comment_repo=comment_repo,
         comment_service=comment_service,
         user_repo=user_repo,
+        redis=redis,
     )
 
 

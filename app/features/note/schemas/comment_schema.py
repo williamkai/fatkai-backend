@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import Field
 
 from app.features.note.constants import COMMENT_CONTENT_MAX_LENGTH
@@ -23,6 +25,19 @@ class CommentUpdate(AutoSchema):
     """
 
     content: str = Field(..., min_length=1, max_length=COMMENT_CONTENT_MAX_LENGTH, description="留言內容")
+
+
+class CommentPatch(AutoSchema):
+    """
+    [即時推播] comment_updated / comment_deleted 共用的局部異動內容；
+    前端已持有完整項目，只需覆寫這幾個欄位（刪除時 content 為 null，語意比照 CommentRead）。
+    """
+
+    id: int = Field(..., description="留言 ID")
+    note_id: int = Field(..., description="所屬筆記 ID")
+    content: str | None = Field(None, description="留言內容；已刪除則為 null")
+    is_deleted: bool = Field(..., description="是否已刪除")
+    updated_at: datetime = Field(..., description="最後更新時間")
 
 
 class CommentListParams(AutoSchema):

@@ -42,6 +42,7 @@ from .providers import (
     CloseFinanceAccountUseCaseDep,
     CommentServiceDep,
     CommentUseCaseDep,
+    ConnectionManagerDep,
     DBSessionDep,
     DietLogServiceDep,
     EmailSenderDep,
@@ -94,6 +95,7 @@ __all__ = [
     # Core
     "DBSessionDep",
     "RedisDep",
+    "ConnectionManagerDep",
     # Rate Limit
     "LoginRateLimitDep",
     "RegisterRateLimitDep",
