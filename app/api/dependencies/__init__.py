@@ -14,6 +14,7 @@ FastAPI 依賴注入統一入口。
 from .guards import (
     AccessTokenCookie,
     AccessTokenCookieDocDep,
+    CommentWriteRateLimitDep,
     CurrentSuperUser,
     CurrentUser,
     DietLogBatchRateLimitDep,
@@ -39,6 +40,8 @@ from .providers import (
     BodyMetricServiceDep,
     BodyMetricUseCaseDep,
     CloseFinanceAccountUseCaseDep,
+    CommentServiceDep,
+    CommentUseCaseDep,
     DBSessionDep,
     DietLogServiceDep,
     EmailSenderDep,
@@ -102,6 +105,7 @@ __all__ = [
     "WorkoutWriteRateLimitDep",
     "PublicNoteReadRateLimitDep",
     "FinanceBudgetWriteRateLimitDep",
+    "CommentWriteRateLimitDep",
     # Permissions
     "require_module",
     # Services
@@ -114,6 +118,7 @@ __all__ = [
     "FileServiceDep",
     "FoodItemServiceDep",
     "NoteServiceDep",
+    "CommentServiceDep",
     "UserServiceDep",
     "WorkoutServiceDep",
     # Finance Services
@@ -141,4 +146,5 @@ __all__ = [
     "GetFinanceDashboardUseCaseDep",
     "GetFinanceReportUseCaseDep",
     "GetSyncStatusUseCaseDep",
+    "CommentUseCaseDep",
 ]

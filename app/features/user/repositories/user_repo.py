@@ -19,6 +19,12 @@ class RegistrationConflictState:
     username_exists: bool
 
 
+@dataclass(frozen=True, slots=True)
+class PublicUserIdentity:
+    user_uuid: UUID
+    nickname: str | None
+
+
 class UserRepository(BaseRepository[User]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=User, db=db)
@@ -123,6 +129,22 @@ class UserRepository(BaseRepository[User]):
         result = await self.db.execute(stmt)
         nickname_by_user_id = {user_id: nickname for user_id, nickname in result.all()}
         return {user_id: nickname_by_user_id.get(user_id) for user_id in unique_ids}
+
+    async def map_public_identity_by_user_ids(self, user_ids: list[int]) -> dict[int, PublicUserIdentity]:
+        """批次回傳 user_id → (user_uuid, profile.nickname)，一次 JOIN 查詢取得留言等場景所需的公開識別資訊。"""
+        if not user_ids:
+            return {}
+        unique_ids = list(dict.fromkeys(user_ids))
+        stmt = (
+            select(User.id, User.user_uuid, UserProfile.nickname)
+            .outerjoin(UserProfile, UserProfile.user_id == User.id)
+            .where(User.id.in_(unique_ids))
+        )
+        result = await self.db.execute(stmt)
+        return {
+            user_id: PublicUserIdentity(user_uuid=user_uuid, nickname=nickname)
+            for user_id, user_uuid, nickname in result.all()
+        }
 
     async def get_by_email(self, email: str) -> User | None:
         stmt = select(self.model).options(*user_scalar_opts()).where(self.model.email == email)

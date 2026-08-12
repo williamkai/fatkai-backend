@@ -1,6 +1,7 @@
 from .core import DBSessionDep, RedisDep
 from .repos import (
     BodyMetricRepoDep,
+    CommentRepoDep,
     DietLogRepoDep,
     ExerciseRepoDep,
     FileResourceRepoDep,
@@ -26,6 +27,7 @@ from .services import (
     AdminServiceDep,
     AuthServiceDep,
     BodyMetricServiceDep,
+    CommentServiceDep,
     DietLogServiceDep,
     EmailSenderDep,
     EmailVerificationServiceDep,
@@ -50,6 +52,7 @@ from .use_cases import (
     AdminPermissionChangeUseCaseDep,
     BodyMetricUseCaseDep,
     CloseFinanceAccountUseCaseDep,
+    CommentUseCaseDep,
     GetAppOptionsUseCaseDep,
     GetDailyDashboardUseCaseDep,
     GetEnergyBalanceInsightsUseCaseDep,
@@ -83,6 +86,7 @@ __all__ = [
     "FileResourceRepoDep",
     "NoteRepoDep",
     "NoteFileAttachmentRepoDep",
+    "CommentRepoDep",
     "BodyMetricRepoDep",
     "UserSocialAccountRepoDep",
     "FinanceAccountRepoDep",
@@ -109,6 +113,7 @@ __all__ = [
     "BodyMetricServiceDep",
     "FileServiceDep",
     "NoteServiceDep",
+    "CommentServiceDep",
     "FinanceAccountServiceDep",
     "FinanceCategoryServiceDep",
     "FinanceTransactionServiceDep",
@@ -133,4 +138,5 @@ __all__ = [
     "ManagePublicExerciseImageUseCaseDep",
     "PublicNoteUseCaseDep",
     "GetSyncStatusUseCaseDep",
+    "CommentUseCaseDep",
 ]

@@ -21,7 +21,7 @@ from app.features.fitness.repositories import (
     WorkoutSetRepository,
 )
 from app.features.health.repositories import BodyMetricLogRepository
-from app.features.note.repositories import NoteFileAttachmentRepository, NoteRepository
+from app.features.note.repositories import CommentRepository, NoteFileAttachmentRepository, NoteRepository
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
 from app.features.user.repositories import (
     SystemModuleRepository,
@@ -58,6 +58,7 @@ WorkoutSetRepoDep = Annotated[WorkoutSetRepository, Depends(get_repo(WorkoutSetR
 FileResourceRepoDep = Annotated[FileResourceRepository, Depends(get_repo(FileResourceRepository))]
 NoteRepoDep = Annotated[NoteRepository, Depends(get_repo(NoteRepository))]
 NoteFileAttachmentRepoDep = Annotated[NoteFileAttachmentRepository, Depends(get_repo(NoteFileAttachmentRepository))]
+CommentRepoDep = Annotated[CommentRepository, Depends(get_repo(CommentRepository))]
 BodyMetricRepoDep = Annotated[BodyMetricLogRepository, Depends(get_repo(BodyMetricLogRepository))]
 UserSocialAccountRepoDep = Annotated[UserSocialAccountRepository, Depends(get_repo(UserSocialAccountRepository))]
 FinanceAccountRepoDep = Annotated[FinanceAccountRepository, Depends(get_repo(FinanceAccountRepository))]

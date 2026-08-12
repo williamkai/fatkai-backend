@@ -124,6 +124,8 @@ class RateLimitConfig(BaseModel):
     public_note_read_seconds: int = 60
     finance_budget_write_times: int = 30
     finance_budget_write_seconds: int = 60
+    comment_write_times: int = 10
+    comment_write_seconds: int = 60
 
 
 class GoogleOAuthConfig(BaseModel):
@@ -203,6 +205,8 @@ class Settings(BaseSettings):
                     public_note_read_seconds=60,
                     finance_budget_write_times=10000,
                     finance_budget_write_seconds=60,
+                    comment_write_times=10000,
+                    comment_write_seconds=60,
                 ),
             )
             return self

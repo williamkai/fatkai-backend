@@ -23,13 +23,14 @@ from app.features.finance.services import (
 )
 from app.features.fitness.services import ExerciseService, WorkoutService
 from app.features.health.services import BodyMetricService
-from app.features.note.services import NoteService
+from app.features.note.services import CommentService, NoteService
 from app.features.nutrition.services import DietLogService, FoodItemService
 from app.features.user.services import AdminService, UserService
 
 from .core import DBSessionDep, RedisDep
 from .repos import (
     BodyMetricRepoDep,
+    CommentRepoDep,
     DietLogRepoDep,
     ExerciseRepoDep,
     FileResourceRepoDep,
@@ -281,6 +282,16 @@ def get_note_service(
 
 
 NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]
+
+
+def get_comment_service(
+    session: DBSessionDep,
+    comment_repo: CommentRepoDep,
+) -> CommentService:
+    return CommentService(session=session, comment_repo=comment_repo)
+
+
+CommentServiceDep = Annotated[CommentService, Depends(get_comment_service)]
 
 
 # ==========================================

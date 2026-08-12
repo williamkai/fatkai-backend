@@ -86,6 +86,10 @@ _Avoid_: Image Snapshot, Personal Fork Image
 A personal article or record written by a User. It can embed images and has three visibility levels: `private` (owner only), `profile` (visible on the future public profile), and `public` (accessible to anyone).
 _Avoid_: Post, Article, Journal
 
+**Comment**:
+A remark a User leaves under a `public` Note. There is no dedicated model for a wish-board item; it is simply a `public` Note whose title/content states its purpose, so a Comment always attaches to exactly one Note through `note_id` and needs no polymorphic target. A Comment may reply to one top-level Comment through `parent_comment_id`; nesting is limited to one level, and a reply's `parent_comment_id` must reference a top-level Comment in the same Note. The system always records the real `user_id`; `is_anonymous` only controls whether the API response withholds the commenter's `user_uuid` and nickname, not whether the identity is stored. `author_uuid` (the User's public `user_uuid`, never the internal integer id) lets the client recognize its own Comments; it is `null` whenever `is_anonymous=true` so an anonymous Comment cannot be correlated across threads. The author nickname is resolved live from `UserProfile` at read time (never snapshotted), so a later nickname change is reflected on old Comments. A soft-deleted Comment stays at its original position in the thread instead of being filtered out of list queries; the API redacts it (`is_deleted=true`, `content=null`) rather than removing it, so replies under a deleted top-level Comment remain visible. A soft-deleted top-level Comment can no longer receive new replies. Only `content` is editable after creation; `is_anonymous` and `parent_comment_id` are fixed at creation time.
+_Avoid_: Reply, Message
+
 ---
 
 ### Finance

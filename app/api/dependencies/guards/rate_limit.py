@@ -117,3 +117,14 @@ FinanceBudgetWriteRateLimitDep = Annotated[
         )
     ),
 ]
+
+CommentWriteRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.comment_write_times,
+            seconds=_RATE_LIMIT.comment_write_seconds,
+            bucket="comment_write",
+        )
+    ),
+]
