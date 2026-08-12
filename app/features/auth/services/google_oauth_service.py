@@ -5,7 +5,7 @@ app/features/auth/services/google_oauth_service.py
 from __future__ import annotations
 
 import secrets
-from typing import Any, NoReturn
+from typing import Any, NoReturn, cast
 
 import httpx
 from authlib.integrations.httpx_client import AsyncOAuth2Client
@@ -97,7 +97,9 @@ class GoogleOAuthService:
         """
         key = f"{_PKCE_PREFIX}{state}"
         try:
-            code_verifier: str | None = await self.redis.getdel(key)
+            # redis client 連線池設定 decode_responses=True，實際回傳一定是 str；
+            # 型別標註因套件升級變寬鬆（bytes | str | None），此處用 cast 收斂回實際型別
+            code_verifier = cast("str | None", await self.redis.getdel(key))
         except RedisError as error:
             self._raise_redis_unavailable("pkce_pop", error)
 
