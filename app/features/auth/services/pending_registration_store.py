@@ -52,16 +52,14 @@ class PendingRegistrationStore:
         return f"{_USERNAME_PREFIX}{username}"
 
     async def get_raw_by_token(self, token: str) -> str | None:
-        # redis client 連線池設定 decode_responses=True，實際回傳一定是 str；
-        # 型別標註因套件升級變寬鬆（bytes | str | None），此處用 cast 收斂回實際型別
         try:
-            return cast("str | None", await self.redis.get(self.token_key(token)))
+            return await self._get_str(self.redis, self.token_key(token))
         except RedisError as error:
             raise RedisUnavailableError() from error
 
     async def get_token_by_email(self, email: str) -> str | None:
         try:
-            return cast("str | None", await self.redis.get(self.email_key(email)))
+            return await self._get_str(self.redis, self.email_key(email))
         except RedisError as error:
             raise RedisUnavailableError() from error
 
@@ -210,6 +208,14 @@ class PendingRegistrationStore:
                 except RedisError as error:
                     raise RedisUnavailableError() from error
         raise RedisUnavailableError()
+
+    @staticmethod
+    async def _get_str(redis: Redis, key: str) -> str | None:
+        """
+        連線池設定 decode_responses=True，執行期回傳一定是 str；
+        redis-py 8.x 型別標註變寬鬆（統一含 bytes），此處用 cast 收斂回實際型別。
+        """
+        return cast("str | None", await redis.get(key))
 
     @staticmethod
     def _parse_registration_data(raw: str) -> PendingRegistrationData | None:
