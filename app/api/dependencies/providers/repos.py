@@ -5,6 +5,7 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.postgres import get_db
+from app.features.chat.repositories import ChatMessageRepository, ChatRoomMemberRepository, ChatRoomRepository
 from app.features.file.repositories import FileResourceRepository
 from app.features.finance.repositories import (
     FinanceAccountRepository,
@@ -70,6 +71,9 @@ FinanceCreditCardSettingsRepoDep = Annotated[
 FinanceTransactionRepoDep = Annotated[FinanceTransactionRepository, Depends(get_repo(FinanceTransactionRepository))]
 FinanceBudgetRepoDep = Annotated[FinanceBudgetRepository, Depends(get_repo(FinanceBudgetRepository))]
 FinanceGoalRepoDep = Annotated[FinanceGoalRepository, Depends(get_repo(FinanceGoalRepository))]
+ChatRoomRepoDep = Annotated[ChatRoomRepository, Depends(get_repo(ChatRoomRepository))]
+ChatRoomMemberRepoDep = Annotated[ChatRoomMemberRepository, Depends(get_repo(ChatRoomMemberRepository))]
+ChatMessageRepoDep = Annotated[ChatMessageRepository, Depends(get_repo(ChatMessageRepository))]
 
 
 def _get_finance_sync_status_repo(  # noqa: PLR0913

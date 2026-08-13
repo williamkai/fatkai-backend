@@ -7,6 +7,7 @@ Alembic env.py 執行 `import app.models` 時，
 ⚠️  Model 本體定義在各 features/ 下，此處僅做匯聚，請勿在其他地方引用此包。
 """
 
+from app.features.chat.models import ChatMessage, ChatRoom, ChatRoomMember
 from app.features.file.models import FileResource
 from app.features.finance.models import (
     FinanceAccount,
@@ -47,4 +48,7 @@ __all__ = [
     "FileResource",
     "BodyMetricLog",
     "UserSocialAccount",
+    "ChatRoom",
+    "ChatRoomMember",
+    "ChatMessage",
 ]

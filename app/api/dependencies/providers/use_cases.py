@@ -23,6 +23,7 @@ from app.use_cases import (
     GetSyncStatusUseCase,
 )
 from app.use_cases.admin import AdminPermissionChangeUseCase
+from app.use_cases.chat import KickMemberUseCase
 from app.use_cases.file import AdminFileUseCase
 from app.use_cases.health import BodyMetricUseCase
 from app.use_cases.note import CommentUseCase, PublicNoteUseCase
@@ -48,6 +49,7 @@ from .services import (
     AdminServiceDep,
     AuthServiceDep,
     BodyMetricServiceDep,
+    ChatRoomServiceDep,
     CommentServiceDep,
     FileServiceDep,
     FinanceAccountServiceDep,
@@ -361,3 +363,15 @@ def get_comment_use_case(  # noqa: PLR0913
 
 
 CommentUseCaseDep = Annotated[CommentUseCase, Depends(get_comment_use_case)]
+
+
+def get_kick_member_use_case(
+    session: DBSessionDep,
+    room_service: ChatRoomServiceDep,
+    user_repo: UserRepoDep,
+    redis: RedisDep,
+) -> KickMemberUseCase:
+    return KickMemberUseCase(session=session, room_service=room_service, user_repo=user_repo, redis=redis)
+
+
+KickMemberUseCaseDep = Annotated[KickMemberUseCase, Depends(get_kick_member_use_case)]

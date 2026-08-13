@@ -1,9 +1,12 @@
 import asyncio
 import contextlib
+import json
+from typing import Any
 
 from loguru import logger
 from redis.asyncio import Redis
 
+from app.core.realtime._constants import FORCE_DISCONNECT_EVENT
 from app.core.realtime.connection_manager import ConnectionManager
 
 
@@ -38,7 +41,7 @@ class RealtimeSubscriber:
             async for message in pubsub.listen():
                 if message["type"] != "pmessage":
                     continue
-                await self._connection_manager.broadcast_local(message["channel"], message["data"])
+                await self._dispatch(message["channel"], message["data"])
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -47,3 +50,22 @@ class RealtimeSubscriber:
         finally:
             await pubsub.punsubscribe(self._pattern)
             await pubsub.aclose()
+
+    async def _dispatch(self, channel: str, raw: str) -> None:
+        envelope = self._try_parse(raw)
+        if envelope is not None and envelope.get("event") == FORCE_DISCONNECT_EVENT:
+            data = envelope["data"]
+            user_id = data.get("user_id")
+            if user_id is None:
+                await self._connection_manager.disconnect_room(channel, code=data["code"])
+            else:
+                await self._connection_manager.disconnect_user(channel, user_id, code=data["code"])
+            return
+        await self._connection_manager.broadcast_local(channel, raw)
+
+    @staticmethod
+    def _try_parse(raw: str) -> dict[str, Any] | None:
+        try:
+            return json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            return None

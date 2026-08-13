@@ -7,9 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload, selectinload
 
 from app.core.exceptions import NotFoundError
-from app.features.user.models import User, UserModuleAccess, UserProfile
+from app.features.user.models import User, UserModuleAccess, UserProfile, UserRole
 from app.features.user.repositories._loaders import user_scalar_opts
 from app.shared.base_repository import BaseRepository
+from app.shared.constants import RoleName
 from app.shared.types import PaginationResult
 
 
@@ -145,6 +146,12 @@ class UserRepository(BaseRepository[User]):
             user_id: PublicUserIdentity(user_uuid=user_uuid, nickname=nickname)
             for user_id, user_uuid, nickname in result.all()
         }
+
+    async def is_admin_by_id(self, user_id: int) -> bool:
+        """檢查指定使用者是否為 admin 角色；供跨 feature 授權判斷使用（例如聊天室踢人不可踢管理員）。"""
+        stmt = select(UserRole.name).join(User, User.role_id == UserRole.id).where(User.id == user_id)
+        role_name = (await self.db.execute(stmt)).scalar()
+        return role_name == RoleName.ADMIN
 
     async def get_by_email(self, email: str) -> User | None:
         stmt = select(self.model).options(*user_scalar_opts()).where(self.model.email == email)

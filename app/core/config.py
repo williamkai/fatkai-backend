@@ -126,6 +126,21 @@ class RateLimitConfig(BaseModel):
     finance_budget_write_seconds: int = 60
     comment_write_times: int = 10
     comment_write_seconds: int = 60
+    note_comments_ws_connect_times: int = 10
+    note_comments_ws_connect_seconds: int = 60
+    chat_room_create_times: int = 10
+    chat_room_create_seconds: int = 60
+    chat_ws_connect_times: int = 10
+    chat_ws_connect_seconds: int = 60
+    chat_message_send_times: int = 20
+    chat_message_send_seconds: int = 60
+
+
+class RealtimeConfig(BaseModel):
+    """WebSocket 即時推播：單一 worker 的同時連線數上限，防止資源耗盡。"""
+
+    max_connections_per_room: int = 200
+    max_connections_per_ip: int = 20
 
 
 class GoogleOAuthConfig(BaseModel):
@@ -176,6 +191,9 @@ class Settings(BaseSettings):
     # --- Rate Limit（fastapi-limiter）---
     RATE_LIMIT: RateLimitConfig = RateLimitConfig()
 
+    # --- Realtime（WebSocket 連線數上限）---
+    REALTIME: RealtimeConfig = RealtimeConfig()
+
     @model_validator(mode="after")
     def _validate_security_settings(self) -> Self:
         """測試模式關閉 Turnstile、放寬限流；啟用 Turnstile 時必須有 Secret。"""
@@ -207,6 +225,14 @@ class Settings(BaseSettings):
                     finance_budget_write_seconds=60,
                     comment_write_times=10000,
                     comment_write_seconds=60,
+                    note_comments_ws_connect_times=10000,
+                    note_comments_ws_connect_seconds=60,
+                    chat_room_create_times=10000,
+                    chat_room_create_seconds=60,
+                    chat_ws_connect_times=10000,
+                    chat_ws_connect_seconds=60,
+                    chat_message_send_times=10000,
+                    chat_message_send_seconds=60,
                 ),
             )
             return self

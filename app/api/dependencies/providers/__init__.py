@@ -1,6 +1,9 @@
 from .core import ConnectionManagerDep, DBSessionDep, RedisDep
 from .repos import (
     BodyMetricRepoDep,
+    ChatMessageRepoDep,
+    ChatRoomMemberRepoDep,
+    ChatRoomRepoDep,
     CommentRepoDep,
     DietLogRepoDep,
     ExerciseRepoDep,
@@ -27,6 +30,8 @@ from .services import (
     AdminServiceDep,
     AuthServiceDep,
     BodyMetricServiceDep,
+    ChatMessageServiceDep,
+    ChatRoomServiceDep,
     CommentServiceDep,
     DietLogServiceDep,
     EmailSenderDep,
@@ -61,6 +66,7 @@ from .use_cases import (
     GetSyncStatusUseCaseDep,
     GetWorkoutDashboardUseCaseDep,
     GetWorkoutFilterMetadataUseCaseDep,
+    KickMemberUseCaseDep,
     ManagePublicExerciseImageUseCaseDep,
     ManagePublicFoodItemImageUseCaseDep,
     PartitionFinanceAccountUseCaseDep,
@@ -97,6 +103,9 @@ __all__ = [
     "FinanceBudgetRepoDep",
     "FinanceGoalRepoDep",
     "FinanceSyncStatusRepoDep",
+    "ChatRoomRepoDep",
+    "ChatRoomMemberRepoDep",
+    "ChatMessageRepoDep",
     # Service Dependencies
     "TokenServiceDep",
     "EmailSenderDep",
@@ -120,6 +129,8 @@ __all__ = [
     "FinanceTransactionServiceDep",
     "FinanceBudgetServiceDep",
     "FinanceGoalServiceDep",
+    "ChatRoomServiceDep",
+    "ChatMessageServiceDep",
     # Usecase Dependencies
     "GetAppOptionsUseCaseDep",
     "GetDailyDashboardUseCaseDep",
@@ -140,4 +151,5 @@ __all__ = [
     "PublicNoteUseCaseDep",
     "GetSyncStatusUseCaseDep",
     "CommentUseCaseDep",
+    "KickMemberUseCaseDep",
 ]

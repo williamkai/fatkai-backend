@@ -1,4 +1,5 @@
 from .admin import AdminPermissionChangeUseCase
+from .chat import KickMemberUseCase
 from .dashboard import GetDailyDashboardUseCase
 from .file import AdminFileUseCase
 from .health import BodyMetricUseCase
@@ -17,4 +18,5 @@ __all__ = [
     "PublicNoteUseCase",
     "GetSyncStatusUseCase",
     "CommentUseCase",
+    "KickMemberUseCase",
 ]

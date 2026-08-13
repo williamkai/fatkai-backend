@@ -128,3 +128,14 @@ CommentWriteRateLimitDep = Annotated[
         )
     ),
 ]
+
+ChatRoomCreateRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.chat_room_create_times,
+            seconds=_RATE_LIMIT.chat_room_create_seconds,
+            bucket="chat_room_create",
+        )
+    ),
+]

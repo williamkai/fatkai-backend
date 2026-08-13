@@ -15,16 +15,16 @@ Key 格式：rate_limit:{scope}:{ip}
 import time
 from uuid import uuid4
 
-from fastapi import Request
 from loguru import logger
 from redis.asyncio import Redis
+from starlette.requests import HTTPConnection
 
 from app.core.exceptions.types import RateLimitError
 from app.core.setup.request_ip import get_client_ip
 
 
 async def check_rate_limit(
-    request: Request,
+    connection: HTTPConnection,
     redis: Redis,
     *,
     times: int,
@@ -35,7 +35,7 @@ async def check_rate_limit(
     Sliding window rate limit 檢查。
 
     Args:
-        request: FastAPI Request
+        connection: FastAPI Request 或 WebSocket（共同基底 HTTPConnection）
         redis: Redis client
         times: 時間窗口內允許的最大請求次數
         seconds: 時間窗口大小（秒）
@@ -44,8 +44,8 @@ async def check_rate_limit(
     Raises:
         RateLimitError: 超過限制時拋出
     """
-    ip = get_client_ip(request)
-    scope_name = bucket or request.scope["path"]
+    ip = get_client_ip(connection)
+    scope_name = bucket or connection.scope["path"]
     key = f"rate_limit:{scope_name}:{ip}"
 
     now = time.time()

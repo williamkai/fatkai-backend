@@ -14,6 +14,7 @@ FastAPI 依賴注入統一入口。
 from .guards import (
     AccessTokenCookie,
     AccessTokenCookieDocDep,
+    ChatRoomCreateRateLimitDep,
     CommentWriteRateLimitDep,
     CurrentSuperUser,
     CurrentUser,
@@ -30,6 +31,7 @@ from .guards import (
     VerifyEmailRateLimitDep,
     WorkoutWriteRateLimitDep,
     get_current_superuser,
+    get_ws_current_user,
     require_module,
 )
 from .providers import (
@@ -39,6 +41,8 @@ from .providers import (
     AuthServiceDep,
     BodyMetricServiceDep,
     BodyMetricUseCaseDep,
+    ChatMessageServiceDep,
+    ChatRoomServiceDep,
     CloseFinanceAccountUseCaseDep,
     CommentServiceDep,
     CommentUseCaseDep,
@@ -64,6 +68,7 @@ from .providers import (
     GetWorkoutDashboardUseCaseDep,
     GetWorkoutFilterMetadataUseCaseDep,
     GoogleOAuthServiceDep,
+    KickMemberUseCaseDep,
     ManagePublicExerciseImageUseCaseDep,
     ManagePublicFoodItemImageUseCaseDep,
     NoteServiceDep,
@@ -92,6 +97,7 @@ __all__ = [
     "AccessTokenCookieDocDep",
     "RefreshCookieDep",
     "get_current_superuser",
+    "get_ws_current_user",
     # Core
     "DBSessionDep",
     "RedisDep",
@@ -108,6 +114,7 @@ __all__ = [
     "PublicNoteReadRateLimitDep",
     "FinanceBudgetWriteRateLimitDep",
     "CommentWriteRateLimitDep",
+    "ChatRoomCreateRateLimitDep",
     # Permissions
     "require_module",
     # Services
@@ -129,6 +136,8 @@ __all__ = [
     "FinanceTransactionServiceDep",
     "FinanceBudgetServiceDep",
     "FinanceGoalServiceDep",
+    "ChatRoomServiceDep",
+    "ChatMessageServiceDep",
     # UseCase
     "AdminFileUseCaseDep",
     "AdminPermissionChangeUseCaseDep",
@@ -149,4 +158,5 @@ __all__ = [
     "GetFinanceReportUseCaseDep",
     "GetSyncStatusUseCaseDep",
     "CommentUseCaseDep",
+    "KickMemberUseCaseDep",
 ]

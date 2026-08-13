@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1.endpoints import (
     admin,
     auth,
+    chat,
     file,
     finance,
     fitness,
@@ -52,6 +53,10 @@ note.register_routes(api_router)
 # ── 記帳 Finance ── /finance/*
 
 finance.register_routes(api_router)
+
+# ── 聊天室 Chat ── /chat/rooms
+
+chat.register_routes(api_router)
 
 # ── 基礎設施 ── /options、/files
 

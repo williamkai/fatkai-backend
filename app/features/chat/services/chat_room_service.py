@@ -1,0 +1,168 @@
+from typing import cast
+
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette import status
+
+from app.core.exceptions import AccessDeniedError, ConflictError, NotFoundError
+from app.core.realtime import publish_force_disconnect
+from app.features.chat.constants import chat_room_channel, chat_room_online_key
+from app.features.chat.models import ChatRoom
+from app.features.chat.repositories import ChatRoomMemberRepository, ChatRoomRepository
+from app.features.chat.schemas.chat_room_schema import (
+    ChatRoomCreate,
+    ChatRoomDetailRead,
+    ChatRoomListItemRead,
+    ChatRoomListParams,
+)
+from app.shared.base_schema import PageData
+from app.shared.security import TokenUser, hash_password, verify_password
+from app.utils.date_utils import now_utc
+
+
+class ChatRoomService:
+    def __init__(
+        self,
+        session: AsyncSession,
+        room_repo: ChatRoomRepository,
+        member_repo: ChatRoomMemberRepository,
+        redis: Redis,
+    ) -> None:
+        self.session = session
+        self.room_repo = room_repo
+        self.member_repo = member_repo
+        self.redis = redis
+
+    async def create_room(self, current_user: TokenUser, obj_in: ChatRoomCreate) -> ChatRoomListItemRead:
+        password_hash = hash_password(obj_in.password) if obj_in.password else None
+        room = await self.room_repo.create(
+            {
+                "owner_id": current_user.user_id,
+                "name": obj_in.name,
+                "is_public": obj_in.is_public,
+                "password_hash": password_hash,
+            }
+        )
+        await self.session.commit()
+        return ChatRoomListItemRead(
+            id=room.id,
+            name=room.name,
+            is_public=room.is_public,
+            member_count=0,
+            online_count=0,
+            created_at=room.created_at,
+        )
+
+    async def list_rooms(self, params: ChatRoomListParams) -> PageData[ChatRoomListItemRead]:
+        page_data = await self.room_repo.list_rooms(page=params.page, per_page=params.per_page)
+        rooms = list(page_data.items)
+        room_ids = [room.id for room in rooms]
+        member_counts = await self.member_repo.count_members_by_room_ids(room_ids)
+        online_counts = await self._batch_online_counts(room_ids)
+        items = [
+            ChatRoomListItemRead(
+                id=room.id,
+                name=room.name,
+                is_public=room.is_public,
+                member_count=member_counts.get(room.id, 0),
+                online_count=online_counts.get(room.id, 0),
+                created_at=room.created_at,
+            )
+            for room in rooms
+        ]
+        return PageData.from_pagination(page_data, items)
+
+    async def get_room_detail(self, current_user: TokenUser, room_id: int) -> ChatRoomDetailRead:
+        room = await self._get_room_or_raise(room_id)
+        member = await self.member_repo.get_by_room_and_user(room_id, current_user.user_id)
+        active_member = member if member is not None and member.banned_at is None else None
+        member_counts = await self.member_repo.count_members_by_room_ids([room_id])
+        online_count = self._parse_online_count(await self.redis.get(chat_room_online_key(room_id)))
+        return ChatRoomDetailRead(
+            id=room.id,
+            name=room.name,
+            is_public=room.is_public,
+            member_count=member_counts.get(room_id, 0),
+            online_count=online_count,
+            is_member=active_member is not None,
+            is_owner=current_user.user_id == room.owner_id,
+            my_display_name=active_member.display_name if active_member is not None else None,
+        )
+
+    async def authorize_and_join(self, current_user: TokenUser, room_id: int, password: str | None) -> ChatRoom:
+        """WS 連線建立前呼叫：驗證封鎖狀態與密碼，第一次連線則建立成員紀錄；每次連線都重新驗證。"""
+        room = await self._get_room_or_raise(room_id)
+        is_privileged = current_user.is_admin or current_user.user_id == room.owner_id
+        member = await self.member_repo.get_by_room_and_user(room_id, current_user.user_id)
+
+        if not is_privileged:
+            if member is not None and member.banned_at is not None:
+                raise AccessDeniedError(message="您已被移出此聊天室")
+            if not room.is_public and (
+                not password or not room.password_hash or not verify_password(password, room.password_hash)
+            ):
+                raise AccessDeniedError(message="密碼錯誤")
+
+        if member is None:
+            await self.member_repo.create({"room_id": room_id, "user_id": current_user.user_id})
+            await self.session.commit()
+        return room
+
+    async def set_display_name(self, current_user: TokenUser, room_id: int, display_name: str) -> None:
+        member = await self.member_repo.get_by_room_and_user(room_id, current_user.user_id)
+        if member is None or member.banned_at is not None:
+            raise AccessDeniedError(message="您尚未加入此聊天室")
+        if await self.member_repo.is_display_name_taken(room_id, display_name, exclude_user_id=current_user.user_id):
+            raise ConflictError(message="這個名稱已經有人在用，請換一個")
+        await self.member_repo.update_instance(member, {"display_name": display_name})
+        await self.session.commit()
+
+    async def delete_room(self, current_user: TokenUser, room_id: int) -> None:
+        room = await self._get_room_or_raise(room_id)
+        if not current_user.is_admin and current_user.user_id != room.owner_id:
+            raise AccessDeniedError(message="僅房主可刪除此聊天室")
+        await self.room_repo.soft_delete(room_id)
+        await self.session.commit()
+        await publish_force_disconnect(
+            self.redis, chat_room_channel(room_id), code=status.WS_1001_GOING_AWAY
+        )
+
+    async def kick_member_uncommitted(
+        self, current_user: TokenUser, room_id: int, target_user_id: int, *, target_is_admin: bool
+    ) -> None:
+        """踢人但不 commit；target_is_admin 由呼叫端（跨 feature Use Case）查詢後傳入，
+        Service 本身不得直接查詢 user feature。"""
+        room = await self._get_room_or_raise(room_id)
+        if not current_user.is_admin and current_user.user_id != room.owner_id:
+            raise AccessDeniedError(message="僅房主可移除成員")
+        if target_user_id == room.owner_id:
+            raise AccessDeniedError(message="無法移除房主")
+        if target_is_admin:
+            raise AccessDeniedError(message="無法將管理員移出聊天室")
+        member = await self.member_repo.get_by_room_and_user(room_id, target_user_id)
+        if member is None:
+            raise NotFoundError(message="該使用者不是此聊天室成員")
+        await self.member_repo.update_instance(member, {"banned_at": now_utc()})
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _get_room_or_raise(self, room_id: int) -> ChatRoom:
+        room = await self.room_repo.get_by_id(room_id)
+        if room is None:
+            raise NotFoundError(message="找不到該聊天室")
+        return room
+
+    async def _batch_online_counts(self, room_ids: list[int]) -> dict[int, int]:
+        if not room_ids:
+            return {}
+        keys = [chat_room_online_key(room_id) for room_id in room_ids]
+        raw_values = await self.redis.mget(keys)
+        return {
+            room_id: self._parse_online_count(raw) for room_id, raw in zip(room_ids, raw_values, strict=True)
+        }
+
+    @staticmethod
+    def _parse_online_count(raw: object) -> int:
+        """連線池設定 decode_responses=True，執行期回傳一定是 str；
+        redis-py 8.x 型別標註變寬鬆（統一含 bytes），此處用 cast 收斂回實際型別。"""
+        value = cast("str | None", raw)
+        return int(value) if value else 0
