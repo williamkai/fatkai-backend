@@ -1,9 +1,8 @@
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette import status
 
 from app.core.realtime import publish_force_disconnect
-from app.features.chat.constants import chat_room_channel
+from app.features.chat.constants import CHAT_WS_CLOSE_BANNED, chat_room_channel
 from app.features.chat.services import ChatRoomService
 from app.features.user.repositories import UserRepository
 from app.shared.security import TokenUser
@@ -35,5 +34,5 @@ class KickMemberUseCase:
             self.redis,
             chat_room_channel(room_id),
             user_id=target_user_id,
-            code=status.WS_1008_POLICY_VIOLATION,
+            code=CHAT_WS_CLOSE_BANNED,
         )

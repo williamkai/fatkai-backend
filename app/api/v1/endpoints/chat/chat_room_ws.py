@@ -12,11 +12,24 @@ from app.api.dependencies import (
     get_ws_current_user,
 )
 from app.core.config import settings
-from app.core.exceptions import AccessDeniedError, AuthenticationError, BusinessError, NotFoundError, TokenExpiredError
+from app.core.exceptions import (
+    AuthenticationError,
+    BusinessError,
+    ChatRoomBannedError,
+    ChatRoomPasswordError,
+    NotFoundError,
+    TokenExpiredError,
+)
 from app.core.exceptions.types import RateLimitError
 from app.core.setup.rate_limit import check_rate_limit
 from app.core.setup.request_ip import get_client_ip
-from app.features.chat.constants import ChatEventType, chat_room_channel, chat_room_online_key
+from app.features.chat.constants import (
+    CHAT_WS_CLOSE_BANNED,
+    CHAT_WS_CLOSE_PASSWORD_INCORRECT,
+    ChatEventType,
+    chat_room_channel,
+    chat_room_online_key,
+)
 from app.features.chat.schemas.chat_message_schema import ChatMessageCreate
 from app.shared.security import TokenUser
 
@@ -53,14 +66,20 @@ async def chat_room_ws(  # noqa: PLR0913
 
     try:
         current_user = await get_ws_current_user(websocket, auth_service)
-    except (AuthenticationError, TokenExpiredError):
+    except AuthenticationError, TokenExpiredError:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
     try:
         await room_service.authorize_and_join(current_user, room_id, password)
-    except (NotFoundError, AccessDeniedError):
+    except NotFoundError:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+    except ChatRoomBannedError:
+        await websocket.close(code=CHAT_WS_CLOSE_BANNED)
+        return
+    except ChatRoomPasswordError:
+        await websocket.close(code=CHAT_WS_CLOSE_PASSWORD_INCORRECT)
         return
 
     ip = get_client_ip(websocket)

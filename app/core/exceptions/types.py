@@ -20,6 +20,18 @@ class AccessDeniedError(AppExceptionError):
     status_code, code, message = 403, "AUTH_ACCESS_DENIED", "權限不足"
 
 
+class ChatRoomBannedError(AccessDeniedError):
+    """使用者已被房主／管理員移出聊天室（member.banned_at 不為 None）。"""
+
+    code, message = "CHAT_ROOM_BANNED", "您已被移出此聊天室"
+
+
+class ChatRoomPasswordError(AccessDeniedError):
+    """非公開聊天室密碼未帶或錯誤。"""
+
+    code, message = "CHAT_ROOM_PASSWORD_INCORRECT", "密碼錯誤"
+
+
 # ==========================================
 # 2. 資源操作相關 (404, 409)
 # ==========================================

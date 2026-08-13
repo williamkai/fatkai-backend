@@ -46,6 +46,7 @@ class ChatRoomDetailRead(AutoSchema):
     online_count: int = Field(..., description="目前在線人數")
     is_member: bool = Field(..., description="目前登入者是否已是成員")
     is_owner: bool = Field(..., description="目前登入者是否為房主；前端據此決定是否顯示刪房/踢人等管理操作")
+    is_banned: bool = Field(..., description="目前登入者是否已被移出此聊天室；true 時前端不應顯示密碼輸入")
     my_display_name: str | None = Field(None, description="目前登入者在此房間的顯示名稱；尚未設定則為 null")
 
 

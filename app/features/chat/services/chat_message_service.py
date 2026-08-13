@@ -25,9 +25,7 @@ class ChatMessageService:
         self.room_repo = room_repo
         self.redis = redis
 
-    async def send_message(
-        self, current_user: TokenUser, room_id: int, obj_in: ChatMessageCreate
-    ) -> ChatMessageRead:
+    async def send_message(self, current_user: TokenUser, room_id: int, obj_in: ChatMessageCreate) -> ChatMessageRead:
         member = await self._get_active_member_or_raise(room_id, current_user.user_id)
         if member.display_name is None:
             raise BusinessError(message="請先設定暱稱才能發言")
@@ -46,9 +44,7 @@ class ChatMessageService:
             content=message.content,
             created_at=message.created_at,
         )
-        await publish_event(
-            self.redis, chat_room_channel(room_id), ChatEventType.MESSAGE_CREATED.value, message_read
-        )
+        await publish_event(self.redis, chat_room_channel(room_id), ChatEventType.MESSAGE_CREATED.value, message_read)
         return message_read
 
     async def list_messages(

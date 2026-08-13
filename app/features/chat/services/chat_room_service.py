@@ -4,7 +4,13 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
-from app.core.exceptions import AccessDeniedError, ConflictError, NotFoundError
+from app.core.exceptions import (
+    AccessDeniedError,
+    ChatRoomBannedError,
+    ChatRoomPasswordError,
+    ConflictError,
+    NotFoundError,
+)
 from app.core.realtime import publish_force_disconnect
 from app.features.chat.constants import chat_room_channel, chat_room_online_key
 from app.features.chat.models import ChatRoom
@@ -76,6 +82,8 @@ class ChatRoomService:
         room = await self._get_room_or_raise(room_id)
         member = await self.member_repo.get_by_room_and_user(room_id, current_user.user_id)
         active_member = member if member is not None and member.banned_at is None else None
+        is_privileged = current_user.is_admin or current_user.user_id == room.owner_id
+        is_banned = not is_privileged and member is not None and member.banned_at is not None
         member_counts = await self.member_repo.count_members_by_room_ids([room_id])
         online_count = self._parse_online_count(await self.redis.get(chat_room_online_key(room_id)))
         return ChatRoomDetailRead(
@@ -86,6 +94,7 @@ class ChatRoomService:
             online_count=online_count,
             is_member=active_member is not None,
             is_owner=current_user.user_id == room.owner_id,
+            is_banned=is_banned,
             my_display_name=active_member.display_name if active_member is not None else None,
         )
 
@@ -97,11 +106,11 @@ class ChatRoomService:
 
         if not is_privileged:
             if member is not None and member.banned_at is not None:
-                raise AccessDeniedError(message="您已被移出此聊天室")
+                raise ChatRoomBannedError()
             if not room.is_public and (
                 not password or not room.password_hash or not verify_password(password, room.password_hash)
             ):
-                raise AccessDeniedError(message="密碼錯誤")
+                raise ChatRoomPasswordError()
 
         if member is None:
             await self.member_repo.create({"room_id": room_id, "user_id": current_user.user_id})
@@ -123,9 +132,7 @@ class ChatRoomService:
             raise AccessDeniedError(message="僅房主可刪除此聊天室")
         await self.room_repo.soft_delete(room_id)
         await self.session.commit()
-        await publish_force_disconnect(
-            self.redis, chat_room_channel(room_id), code=status.WS_1001_GOING_AWAY
-        )
+        await publish_force_disconnect(self.redis, chat_room_channel(room_id), code=status.WS_1001_GOING_AWAY)
 
     async def kick_member_uncommitted(
         self, current_user: TokenUser, room_id: int, target_user_id: int, *, target_is_admin: bool
@@ -156,9 +163,7 @@ class ChatRoomService:
             return {}
         keys = [chat_room_online_key(room_id) for room_id in room_ids]
         raw_values = await self.redis.mget(keys)
-        return {
-            room_id: self._parse_online_count(raw) for room_id, raw in zip(room_ids, raw_values, strict=True)
-        }
+        return {room_id: self._parse_online_count(raw) for room_id, raw in zip(room_ids, raw_values, strict=True)}
 
     @staticmethod
     def _parse_online_count(raw: object) -> int:

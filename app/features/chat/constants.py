@@ -24,6 +24,13 @@ CHAT_ROOM_CHANNEL_PATTERN = "chat:*:events"
 """worker 啟動時 psubscribe 用的 pattern；涵蓋所有聊天室，避免逐房間動態訂閱/取消訂閱。"""
 
 
+CHAT_WS_CLOSE_BANNED = 4001
+"""自訂 WS close code（4000-4999 為私有保留區間）：使用者已被移出聊天室，前端需與密碼錯誤區分顯示。"""
+
+CHAT_WS_CLOSE_PASSWORD_INCORRECT = 4002
+"""自訂 WS close code：非公開聊天室密碼未帶或錯誤。"""
+
+
 def chat_room_channel(room_id: int) -> str:
     """單一聊天室即時推播的 Redis 頻道名稱；WS room key 與實際 publish 的頻道皆比照此格式。"""
     return f"chat:{room_id}:events"
