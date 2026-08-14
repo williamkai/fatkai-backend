@@ -24,7 +24,11 @@ from app.core.exceptions import (
 )
 from app.core.realtime.connection_manager import ConnectionManager
 from app.features.auth.services.auth_service import AuthService
-from app.features.chat.constants import CHAT_WS_CLOSE_BANNED, CHAT_WS_CLOSE_PASSWORD_INCORRECT
+from app.features.chat.constants import (
+    CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS,
+    CHAT_WS_CLOSE_BANNED,
+    CHAT_WS_CLOSE_PASSWORD_INCORRECT,
+)
 from app.features.chat.services.chat_message_service import ChatMessageService
 from app.features.chat.services.chat_room_service import ChatRoomService
 from app.shared.constants import RoleName
@@ -55,6 +59,7 @@ def _ok_redis() -> AsyncMock:
     pipe.execute = AsyncMock(return_value=[0, 1, 1, True])  # zcard 結果（index 2）= 1，未超過限制
     redis.pipeline = MagicMock(return_value=pipe)
     redis.hincrby = AsyncMock(return_value=1)
+    redis.expire = AsyncMock(return_value=True)
     redis.hgetall = AsyncMock(return_value={})
     redis.publish = AsyncMock()
     return redis
@@ -191,14 +196,18 @@ async def test_chat_room_ws_given_normal_disconnect_will_mark_online_then_offlin
     assert deps.redis.hincrby.await_count == 2
     online_call, offline_call = deps.redis.hincrby.await_args_list
     assert online_call.args[-1] == 1
+    # 兩次寫入都必須續 TTL，否則完全沒有其他連線異動的房間永遠不會過期（殘餘風險迴歸測試）
+    assert deps.redis.expire.await_count == 2
+    for expire_call in deps.redis.expire.await_args_list:
+        assert expire_call.args[-1] == CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS
     assert offline_call.args[-1] == -1
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_chat_room_ws_given_unexpected_exception_in_receive_loop_will_still_mark_offline() -> None:
-    """finally 區塊必須確保即使收訊迴圈拋出非 WebSocketDisconnect 的例外，仍會執行離線清理與
-    hub.disconnect，避免 worker 記憶體洩漏（既有已知結構性風險，這裡驗證目前實作的 finally 語意）。"""
+    """finally 區塊必須確保即使收訊迴圈拋出非 WebSocketDisconnect 的例外（例如
+    ChatMessageService.send_message 內部 publish_event 失敗），仍會執行離線清理與 hub.disconnect。"""
     ws = _ws()
     ws.receive_text = AsyncMock(side_effect=RuntimeError("boom"))
     deps = _deps()
@@ -211,3 +220,21 @@ async def test_chat_room_ws_given_unexpected_exception_in_receive_loop_will_stil
 
     deps.hub.disconnect.assert_called_once_with(ws)
     assert deps.redis.hincrby.await_count == 2
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_mark_offline_redis_failure_will_still_disconnect_from_hub() -> None:
+    """殘餘風險迴歸測試：`_mark_offline` 本身因 Redis 斷線拋例外時，`hub.disconnect()`
+    仍必須執行，否則該 WebSocket 永遠留在單一 worker 的記憶體連線清單造成洩漏。"""
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token(user_id=11))
+    deps.room_service.authorize_and_join = AsyncMock(return_value=SimpleNamespace(id=1))
+    deps.hub.can_connect = MagicMock(return_value=True)
+    # 第一次 hincrby（_mark_online）成功；第二次（_mark_offline）模擬 Redis 斷線失敗。
+    deps.redis.hincrby = AsyncMock(side_effect=[1, ConnectionError("redis down")])
+
+    await _call(ws, deps)
+
+    deps.hub.disconnect.assert_called_once_with(ws)

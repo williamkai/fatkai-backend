@@ -2,6 +2,7 @@ import json
 from typing import cast
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
+from loguru import logger
 from pydantic import ValidationError
 
 from app.api.dependencies import (
@@ -26,6 +27,7 @@ from app.core.realtime import publish_event
 from app.core.setup.rate_limit import check_rate_limit
 from app.core.setup.request_ip import get_client_ip
 from app.features.chat.constants import (
+    CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS,
     CHAT_WS_CLOSE_BANNED,
     CHAT_WS_CLOSE_PASSWORD_INCORRECT,
     ChatEventType,
@@ -110,12 +112,27 @@ async def chat_room_ws(  # noqa: PLR0913
     except WebSocketDisconnect:
         pass
     finally:
-        await _mark_offline(redis, channel, room_id, current_user.user_id)
-        hub.disconnect(websocket)
+        # _mark_offline 若因 Redis 斷線等原因拋例外，仍必須執行 hub.disconnect()，否則這個
+        # WebSocket 物件永遠留在單一 worker 的記憶體連線清單裡，造成洩漏且拉高 can_connect()
+        # 的容量計數；失敗只記錄，不重新拋出（在線人數的暫時性不精確可接受，見 known-design）。
+        try:
+            await _mark_offline(redis, channel, room_id, current_user.user_id)
+        except Exception as error:
+            logger.bind(
+                room_id=room_id,
+                user_id=current_user.user_id,
+                redis_exception=type(error).__name__,
+            ).warning("chat WS 下線標記失敗，連線仍會從記憶體清單移除")
+        finally:
+            hub.disconnect(websocket)
 
 
 async def _mark_online(redis: RedisDep, channel: str, room_id: int, user_id: int) -> None:
-    await redis.hincrby(chat_room_online_members_key(room_id), str(user_id), 1)
+    key = chat_room_online_members_key(room_id)
+    await redis.hincrby(key, str(user_id), 1)
+    # 滑動 TTL：只要這個房間仍有連線異動就會續命；完全沒有動靜的房間最終自然過期，
+    # 避免 worker 異常中止時的殘值永久留存（見 known-design-decisions.md）。
+    await redis.expire(key, CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS)
     await _publish_online_members(redis, channel, room_id)
 
 
@@ -124,7 +141,9 @@ async def _mark_offline(redis: RedisDep, channel: str, room_id: int, user_id: in
     剛好在另一個請求重新連線（hincrby +1），用遞減當下讀到的舊值判斷要不要刪除會有競態，
     把剛寫回的在線狀態整個誤刪。field 是否在線一律由讀取端（_online_user_ids）看目前值
     是否 > 0 決定，field 數量上限即為房間成員數，不會無界增長。"""
-    await redis.hincrby(chat_room_online_members_key(room_id), str(user_id), -1)
+    key = chat_room_online_members_key(room_id)
+    await redis.hincrby(key, str(user_id), -1)
+    await redis.expire(key, CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS)
     await _publish_online_members(redis, channel, room_id)
 
 

@@ -10,6 +10,10 @@ CHAT_MESSAGE_CONTENT_MAX_LENGTH = 1000
 CHAT_MESSAGE_EDIT_WINDOW_MINUTES = 60
 """訊息可編輯的時間窗（從 created_at 起算）；僅限制編輯，刪除不受此限。"""
 
+CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS = 24 * 60 * 60
+"""在線名單 Hash 的滑動 TTL（見 known-design-decisions.md）：每次 _mark_online／_mark_offline
+寫入時一併續命，讓完全沒有連線異動的房間 Hash 最終自然過期，避免 worker 異常中止時的殘值永久留存。"""
+
 
 class ChatEventType(StrEnum):
     """聊天室 WS 事件類型。
