@@ -19,11 +19,16 @@ class ChatEventType(StrEnum):
     """聊天室 WS 事件類型。
 
     MESSAGE_CREATED、MESSAGE_UPDATED、MESSAGE_DELETED、MEMBER_LIST_CHANGED、ONLINE_COUNT_CHANGED
-    皆透過 Redis Pub/Sub 廣播給房間內所有連線；ERROR 只回給觸發錯誤的單一連線（例如發言頻率超限、
-    尚未設定暱稱），不經過 Redis。踢人／房間刪除的強制斷線走 app/core/realtime 的獨立保留事件，
-    不使用這裡的列舉。
+    皆透過 Redis Pub/Sub 廣播給房間內所有連線；JOINED、ERROR 只回給觸發的單一連線，不經過 Redis。
+    踢人／房間刪除的強制斷線走 app/core/realtime 的獨立保留事件，不使用這裡的列舉。
     """
 
+    JOINED = "joined"
+    """連線建立完成、authorize_and_join 已 commit（成員資格已確實存在）後才送出；websocket.accept()
+    會讓瀏覽器端 onopen 立刻觸發，但 accept() 之後才做的業務驗證（含第一次加入時的 member INSERT）
+    是非同步的，onopen 當下不保證已經跑完。前端必須等到收到這個事件，才可以打歷史訊息／成員清單
+    這類要求「成員資格已存在」的 REST API，否則第一次加入時可能在 member 列還沒 commit 前就送出
+    REST 請求，收到 AUTH_ACCESS_DENIED。"""
     MESSAGE_CREATED = "message_created"
     MESSAGE_UPDATED = "message_updated"
     """訊息內容被編輯（僅本人、且須在 CHAT_MESSAGE_EDIT_WINDOW_MINUTES 內）；data 為完整 ChatMessageRead。"""

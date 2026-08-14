@@ -105,6 +105,9 @@ async def chat_room_ws(  # noqa: PLR0913
 
     await _mark_online(redis, channel, room_id, current_user.user_id)
     hub.connect(channel, ip, websocket, user_id=current_user.user_id)
+    # 成員資格（authorize_and_join）此刻已確實 commit，前端在收到這個事件前不應打歷史訊息／
+    # 成員清單這類要求「成員資格已存在」的 REST API（見 ChatEventType.JOINED 的說明）。
+    await _send_joined(websocket)
     try:
         while True:
             raw = await websocket.receive_text()
@@ -196,4 +199,9 @@ async def _handle_incoming_message(  # noqa: PLR0913
 
 async def _send_error(websocket: WebSocket, message: str) -> None:
     payload = {"event": ChatEventType.ERROR.value, "data": {"message": message}}
+    await websocket.send_text(json.dumps(payload))
+
+
+async def _send_joined(websocket: WebSocket) -> None:
+    payload = {"event": ChatEventType.JOINED.value, "data": {}}
     await websocket.send_text(json.dumps(payload))

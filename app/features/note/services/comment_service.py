@@ -5,23 +5,28 @@ from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 from app.core.realtime import publish_event
 from app.features.note.constants import CommentEventType, note_comments_channel
 from app.features.note.models import Comment
-from app.features.note.repositories import CommentRepository
+from app.features.note.repositories import CommentRepository, NoteRepository
 from app.features.note.schemas.comment_schema import CommentCreate, CommentPatch, CommentUpdate
 from app.shared.security import TokenUser
 from app.utils.date_utils import now_utc
 
 
 class CommentService:
-    def __init__(self, session: AsyncSession, comment_repo: CommentRepository, redis: Redis) -> None:
+    def __init__(
+        self, session: AsyncSession, comment_repo: CommentRepository, note_repo: NoteRepository, redis: Redis
+    ) -> None:
         self.session = session
         self.comment_repo = comment_repo
+        self.note_repo = note_repo
         self.redis = redis
 
     async def list_my_comment_ids(self, note_id: int, current_user: TokenUser) -> list[int]:
         return await self.comment_repo.list_owned_comment_ids(note_id=note_id, user_id=current_user.user_id)
 
     async def delete_comment(self, note_id: int, comment_id: int, current_user: TokenUser) -> bool:
-        comment = await self._get_owned_comment(note_id, comment_id, current_user)
+        comment = await self._get_comment_or_raise(note_id, comment_id)
+        if comment.user_id != current_user.user_id and not await self._is_note_privileged(note_id, current_user):
+            raise AccessDeniedError(message="無權操作此留言")
         deleted = await self.comment_repo.soft_delete(comment.id)
         if not deleted:
             raise NotFoundError(message="找不到該留言")
@@ -59,13 +64,25 @@ class CommentService:
         return await self.comment_repo.update_instance(comment, {"content": obj_in.content})
 
     # ── 私有 ────────────────────────────────────────────────────────────────
-    async def _get_owned_comment(self, note_id: int, comment_id: int, current_user: TokenUser) -> Comment:
+    async def _get_comment_or_raise(self, note_id: int, comment_id: int) -> Comment:
         comment = await self.comment_repo.get_by_id(comment_id)
         if not comment or comment.note_id != note_id:
             raise NotFoundError(message="找不到該留言")
+        return comment
+
+    async def _get_owned_comment(self, note_id: int, comment_id: int, current_user: TokenUser) -> Comment:
+        """編輯用：僅本人可編輯，筆記作者／admin 不可代編（跟 delete_comment 的代刪權限不同）。"""
+        comment = await self._get_comment_or_raise(note_id, comment_id)
         if comment.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權操作此留言")
         return comment
+
+    async def _is_note_privileged(self, note_id: int, current_user: TokenUser) -> bool:
+        """筆記作者／admin 可代刪他人留言（比照 chat 房主／admin 代刪訊息的設計）。"""
+        if current_user.is_admin:
+            return True
+        note = await self.note_repo.get_by_id(note_id)
+        return note is not None and note.user_id == current_user.user_id
 
     async def _validate_parent(self, note_id: int, parent_comment_id: int | None) -> int | None:
         if parent_comment_id is None:

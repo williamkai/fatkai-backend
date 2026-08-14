@@ -8,6 +8,7 @@ message_service／auth_service／hub／redis），驗證 accept-before-close 順
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -28,6 +29,7 @@ from app.features.chat.constants import (
     CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS,
     CHAT_WS_CLOSE_BANNED,
     CHAT_WS_CLOSE_PASSWORD_INCORRECT,
+    ChatEventType,
 )
 from app.features.chat.services.chat_message_service import ChatMessageService
 from app.features.chat.services.chat_room_service import ChatRoomService
@@ -201,6 +203,31 @@ async def test_chat_room_ws_given_normal_disconnect_will_mark_online_then_offlin
     for expire_call in deps.redis.expire.await_args_list:
         assert expire_call.args[-1] == CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS
     assert offline_call.args[-1] == -1
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_joined_will_send_joined_event_after_hub_connect() -> None:
+    """race condition 迴歸測試：websocket.accept() 讓瀏覽器端 onopen 立刻觸發，但
+    authorize_and_join（含第一次加入時的 member INSERT）是非同步的；前端不能靠 onopen 判斷
+    「成員資格已存在」，必須等 joined 事件。這裡驗證 joined 事件確實在 hub.connect() 之後才送出
+    （此時 authorize_and_join 早已 commit），且是直接 send_text 給這個連線本身。"""
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token(user_id=7))
+    deps.room_service.authorize_and_join = AsyncMock(return_value=SimpleNamespace(id=1))
+    deps.hub.can_connect = MagicMock(return_value=True)
+
+    connect_order: list[str] = []
+    deps.hub.connect = MagicMock(side_effect=lambda *a, **kw: connect_order.append("hub.connect"))  # noqa: ARG005
+    ws.send_text = AsyncMock(side_effect=lambda _: connect_order.append("send_text"))
+
+    await _call(ws, deps)
+
+    assert connect_order == ["hub.connect", "send_text"]
+    ws.send_text.assert_awaited_once()
+    payload = json.loads(ws.send_text.await_args.args[0])
+    assert payload == {"event": ChatEventType.JOINED.value, "data": {}}
 
 
 @pytest.mark.unit

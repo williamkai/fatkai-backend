@@ -291,9 +291,10 @@ NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]
 def get_comment_service(
     session: DBSessionDep,
     comment_repo: CommentRepoDep,
+    note_repo: NoteRepoDep,
     redis: RedisDep,
 ) -> CommentService:
-    return CommentService(session=session, comment_repo=comment_repo, redis=redis)
+    return CommentService(session=session, comment_repo=comment_repo, note_repo=note_repo, redis=redis)
 
 
 CommentServiceDep = Annotated[CommentService, Depends(get_comment_service)]

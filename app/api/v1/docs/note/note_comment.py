@@ -111,7 +111,8 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 DELETE_SUMMARY = "刪除留言"
 DELETE_DESC = """
 ## 功能說明
-軟刪除一則留言，僅留言本人可刪除。刪除後該留言仍保留在原本的串位置（`GET` 列表中 `is_deleted=true`、
+軟刪除一則留言；留言本人、該筆記作者、或 admin 皆可刪除（筆記作者／admin 可代刪他人在自己筆記下的留言，
+比照聊天室房主／admin 代刪訊息的設計）。刪除後該留言仍保留在原本的串位置（`GET` 列表中 `is_deleted=true`、
 `content=null`），不會連動刪除其下回覆，回覆也不會受影響。已刪除的頂層留言無法再被回覆。
 """
 DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(

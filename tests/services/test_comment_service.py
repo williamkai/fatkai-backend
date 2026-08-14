@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
-from app.features.note.repositories import CommentRepository
+from app.features.note.repositories import CommentRepository, NoteRepository
 from app.features.note.schemas.comment_schema import CommentCreate, CommentUpdate
 from app.features.note.services.comment_service import CommentService
 from app.shared.constants import RoleName
@@ -19,8 +19,12 @@ from app.shared.security import TokenUser
 from app.utils.date_utils import now_utc
 
 
-def _token(user_id: int) -> TokenUser:
-    return TokenUser(user_id=user_id, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
+def _token(user_id: int, *, role_name: RoleName = RoleName.USER) -> TokenUser:
+    return TokenUser(user_id=user_id, user_uuid="u", jti="test-jti", role_name=role_name, active_modules=[])
+
+
+def _note_row(*, user_id: int) -> SimpleNamespace:
+    return SimpleNamespace(user_id=user_id)
 
 
 def _comment_row(
@@ -50,10 +54,16 @@ def _svc(
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
     comment_repo: AsyncMock | None = None,
+    note_repo: AsyncMock | None = None,
 ) -> CommentService:
     # AsyncMock(spec=Redis) 不會自動把 publish 判定成 async，比照 test_chat_message_service.py 的作法明確指定。
     mock_redis.publish = AsyncMock()
-    return CommentService(mock_db, comment_repo or AsyncMock(spec=CommentRepository), mock_redis)
+    return CommentService(
+        mock_db,
+        comment_repo or AsyncMock(spec=CommentRepository),
+        note_repo or AsyncMock(spec=NoteRepository),
+        mock_redis,
+    )
 
 
 # ── create_comment_uncommitted ────────────────────────────────────────────
@@ -220,7 +230,9 @@ async def test_delete_comment_given_not_owner_will_raise_access_denied_without_s
     comment = _comment_row(id=1, note_id=1, user_id=2)
     comment_repo = AsyncMock(spec=CommentRepository)
     comment_repo.get_by_id = AsyncMock(return_value=comment)
-    svc = _svc(mock_db, mock_redis, comment_repo=comment_repo)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(return_value=_note_row(user_id=99))
+    svc = _svc(mock_db, mock_redis, comment_repo=comment_repo, note_repo=note_repo)
 
     with pytest.raises(AccessDeniedError, match="無權操作此留言"):
         await svc.delete_comment(1, 1, _token(1))
@@ -228,6 +240,47 @@ async def test_delete_comment_given_not_owner_will_raise_access_denied_without_s
     comment_repo.soft_delete.assert_not_called()
     mock_db.commit.assert_not_awaited()
     mock_redis.publish.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_comment_given_note_owner_not_comment_owner_will_soft_delete(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """筆記作者可代刪他人在自己筆記下的留言，比照 chat 房主代刪訊息的設計。"""
+    comment = _comment_row(id=1, note_id=1, user_id=2)
+    comment_repo = AsyncMock(spec=CommentRepository)
+    comment_repo.get_by_id = AsyncMock(return_value=comment)
+    comment_repo.soft_delete = AsyncMock(return_value=True)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(return_value=_note_row(user_id=1))
+    svc = _svc(mock_db, mock_redis, comment_repo=comment_repo, note_repo=note_repo)
+
+    result = await svc.delete_comment(1, 1, _token(1))
+
+    assert result is True
+    comment_repo.soft_delete.assert_awaited_once_with(1)
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_comment_given_admin_not_comment_owner_will_soft_delete_without_querying_note(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """admin 可代刪任何留言；is_admin 短路判斷，不需要查筆記歸屬。"""
+    comment = _comment_row(id=1, note_id=1, user_id=2)
+    comment_repo = AsyncMock(spec=CommentRepository)
+    comment_repo.get_by_id = AsyncMock(return_value=comment)
+    comment_repo.soft_delete = AsyncMock(return_value=True)
+    note_repo = AsyncMock(spec=NoteRepository)
+    svc = _svc(mock_db, mock_redis, comment_repo=comment_repo, note_repo=note_repo)
+
+    result = await svc.delete_comment(1, 1, _token(99, role_name=RoleName.ADMIN))
+
+    assert result is True
+    comment_repo.soft_delete.assert_awaited_once_with(1)
+    note_repo.get_by_id.assert_not_called()
 
 
 @pytest.mark.unit

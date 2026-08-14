@@ -106,9 +106,7 @@ async def test_create_comment_given_non_anonymous_will_publish_with_author_uuid_
     user_repo.map_public_identity_by_user_ids = AsyncMock(
         return_value={1: PublicUserIdentity(user_uuid=author_uuid, nickname="凱哥")}
     )
-    use_case = _use_case(
-        mock_db, mock_redis, note_repo=note_repo, comment_service=comment_service, user_repo=user_repo
-    )
+    use_case = _use_case(mock_db, mock_redis, note_repo=note_repo, comment_service=comment_service, user_repo=user_repo)
 
     result = await use_case.create_comment(1, _token(1), CommentCreate(content="hi"))
 
@@ -131,9 +129,7 @@ async def test_create_comment_given_anonymous_will_publish_with_null_identity(
     comment_service = AsyncMock(spec=CommentService)
     comment_service.create_comment_uncommitted = AsyncMock(return_value=created)
     user_repo = AsyncMock(spec=UserRepository)
-    use_case = _use_case(
-        mock_db, mock_redis, note_repo=note_repo, comment_service=comment_service, user_repo=user_repo
-    )
+    use_case = _use_case(mock_db, mock_redis, note_repo=note_repo, comment_service=comment_service, user_repo=user_repo)
 
     result = await use_case.create_comment(1, _token(1), CommentCreate(content="hi", is_anonymous=True))
 
@@ -197,9 +193,7 @@ async def test_list_comments_will_group_replies_and_mask_anonymous_identity(
             2: PublicUserIdentity(user_uuid=identity_uuid_2, nickname="使用者2"),
         }
     )
-    use_case = _use_case(
-        mock_db, mock_redis, note_repo=note_repo, comment_repo=comment_repo, user_repo=user_repo
-    )
+    use_case = _use_case(mock_db, mock_redis, note_repo=note_repo, comment_repo=comment_repo, user_repo=user_repo)
 
     result = await use_case.list_comments(1, CommentListParams())
 
