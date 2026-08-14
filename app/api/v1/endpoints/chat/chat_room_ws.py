@@ -120,17 +120,21 @@ async def _mark_online(redis: RedisDep, channel: str, room_id: int, user_id: int
 
 
 async def _mark_offline(redis: RedisDep, channel: str, room_id: int, user_id: int) -> None:
-    """連線數歸零（含以下）才視為離線並移除 Hash field；同一人開多分頁時關掉其中一個不會被誤判為離線。"""
-    key = chat_room_online_members_key(room_id)
-    remaining = await redis.hincrby(key, str(user_id), -1)
-    if remaining <= 0:
-        await redis.hdel(key, str(user_id))
+    """只遞減連線數，刻意不刪除 Hash field：若在「遞減」與「刪除」這兩步之間，同一使用者
+    剛好在另一個請求重新連線（hincrby +1），用遞減當下讀到的舊值判斷要不要刪除會有競態，
+    把剛寫回的在線狀態整個誤刪。field 是否在線一律由讀取端（_online_user_ids）看目前值
+    是否 > 0 決定，field 數量上限即為房間成員數，不會無界增長。"""
+    await redis.hincrby(chat_room_online_members_key(room_id), str(user_id), -1)
     await _publish_online_members(redis, channel, room_id)
 
 
+async def _online_user_ids(redis: RedisDep, room_id: int) -> list[int]:
+    raw = cast("dict[str, str]", await redis.hgetall(chat_room_online_members_key(room_id)))
+    return [int(user_id) for user_id, value in raw.items() if int(value) > 0]
+
+
 async def _publish_online_members(redis: RedisDep, channel: str, room_id: int) -> None:
-    raw_ids = cast("list[str]", await redis.hkeys(chat_room_online_members_key(room_id)))
-    online_user_ids = [int(raw_id) for raw_id in raw_ids]
+    online_user_ids = await _online_user_ids(redis, room_id)
     await publish_event(
         redis,
         channel,

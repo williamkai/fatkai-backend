@@ -225,16 +225,24 @@ class ChatRoomService:
         return room
 
     async def _batch_online_counts(self, room_ids: list[int]) -> dict[int, int]:
-        """批次查詢多個房間的在線人數；HLEN 無法像 MGET 一次查多個 key，改用 pipeline 單次往返。"""
+        """批次查詢多個房間的在線人數。不用 HLEN：field 遞減到 <=0 時刻意保留（避免刪除造成的
+        競態，見 chat_room_ws.py 的 _mark_offline），HLEN 會把這些已離線的殘值也算進去，
+        改用 HGETALL 取回後過濾 value > 0 才是真正在線人數；HLEN 無法像 MGET 一次查多個 key，
+        改用 pipeline 單次往返。"""
         if not room_ids:
             return {}
         pipe = self.redis.pipeline(transaction=False)
         for room_id in room_ids:
-            pipe.hlen(chat_room_online_members_key(room_id))
-        results = await pipe.execute()
-        return dict(zip(room_ids, cast("list[int]", results), strict=True))
+            pipe.hgetall(chat_room_online_members_key(room_id))
+        results = cast("list[dict[str, str]]", await pipe.execute())
+        return {
+            room_id: sum(1 for value in mapping.values() if int(value) > 0)
+            for room_id, mapping in zip(room_ids, results, strict=True)
+        }
 
     async def _get_online_user_ids(self, room_id: int) -> list[int]:
-        """該房間目前在線（連線數 > 0）的使用者 id 清單；同一人開多個分頁只會出現一次。"""
-        raw_ids = cast("list[str]", await self.redis.hkeys(chat_room_online_members_key(room_id)))
-        return [int(raw_id) for raw_id in raw_ids]
+        """該房間目前在線（連線數 > 0）的使用者 id 清單；同一人開多個分頁只會出現一次。
+        不用 HKEYS：field 遞減到 <=0 時刻意保留不刪除，HKEYS 會把已離線的使用者也列進來，
+        一律以 value > 0 才視為在線（見 chat_room_ws.py 的 _mark_offline）。"""
+        raw = cast("dict[str, str]", await self.redis.hgetall(chat_room_online_members_key(room_id)))
+        return [int(user_id) for user_id, value in raw.items() if int(value) > 0]

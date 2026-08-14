@@ -71,6 +71,14 @@ class ChatRoomUpdate(AutoSchema):
         description="新的加入密碼；不修改則留空，僅非公開房間可設定",
     )
 
+    @model_validator(mode="after")
+    def _reject_explicit_null_fields(self) -> ChatRoomUpdate:
+        if "name" in self.model_fields_set and self.name is None:
+            raise ValueError("name 不可設為 null")
+        if "password" in self.model_fields_set and self.password is None:
+            raise ValueError("password 不可設為 null")
+        return self
+
 
 class ChatRoomListParams(AutoSchema):
     """[查詢參數封裝] 房間列表分頁"""

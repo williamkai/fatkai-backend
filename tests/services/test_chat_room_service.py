@@ -1,0 +1,188 @@
+# tests/services/test_chat_room_service.py
+"""ChatRoomService 單元測試（Repository／Redis 以 mock，房間/成員以 SimpleNamespace 模擬）。
+
+聚焦 update_room 的房主授權矩陣，以及在線名單讀取端的正值過濾邏輯
+（deep-code-review M-02 迴歸測試：確認 <=0 的殘值不會被算進在線名單）。
+"""
+
+from types import SimpleNamespace
+from unittest.mock import ANY, AsyncMock, MagicMock
+
+import pytest
+from pydantic import ValidationError
+
+from app.core.exceptions import AccessDeniedError, BusinessError
+from app.features.chat.repositories import ChatRoomMemberRepository, ChatRoomRepository
+from app.features.chat.schemas.chat_room_schema import ChatRoomUpdate
+from app.features.chat.services.chat_room_service import ChatRoomService
+from app.shared.constants import RoleName
+from app.shared.security import TokenUser, verify_password
+
+
+def _token(user_id: int, *, admin: bool = False) -> TokenUser:
+    role = RoleName.ADMIN if admin else RoleName.USER
+    return TokenUser(user_id=user_id, user_uuid="u", jti="test-jti", role_name=role, active_modules=[])
+
+
+def _room_row(*, id: int = 1, owner_id: int = 1, is_public: bool = False) -> SimpleNamespace:
+    return SimpleNamespace(id=id, owner_id=owner_id, is_public=is_public)
+
+
+def _svc(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+    room_repo: AsyncMock | None = None,
+    member_repo: AsyncMock | None = None,
+) -> ChatRoomService:
+    return ChatRoomService(
+        mock_db,
+        room_repo or AsyncMock(spec=ChatRoomRepository),
+        member_repo or AsyncMock(spec=ChatRoomMemberRepository),
+        mock_redis,
+    )
+
+
+# ── ChatRoomUpdate schema（L-01：explicit null 一律拒絕，比照 UserUpdateAdmin）────────────────
+
+
+@pytest.mark.unit
+def test_chat_room_update_given_explicit_null_name_will_raise_validation_error() -> None:
+    """ChatRoomUpdate：明確傳 name: null 拒絕，跟省略該欄位（不修改）語意不同。"""
+    with pytest.raises(ValidationError, match="name 不可設為 null"):
+        ChatRoomUpdate.model_validate({"name": None})
+
+
+@pytest.mark.unit
+def test_chat_room_update_given_explicit_null_password_will_raise_validation_error() -> None:
+    """ChatRoomUpdate：明確傳 password: null 拒絕。"""
+    with pytest.raises(ValidationError, match="password 不可設為 null"):
+        ChatRoomUpdate.model_validate({"password": None})
+
+
+@pytest.mark.unit
+def test_chat_room_update_given_omitted_fields_will_not_raise() -> None:
+    """ChatRoomUpdate：完全省略欄位（PATCH 不修改）仍合法。"""
+    obj_in = ChatRoomUpdate.model_validate({})
+    assert obj_in.name is None
+    assert obj_in.password is None
+
+
+# ── update_room ──────────────────────────────────────────────────────────────
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_room_given_not_owner_will_raise_access_denied(mock_db: AsyncMock, mock_redis: AsyncMock) -> None:
+    """update_room：非房主且非 admin 拒絕，不 commit。"""
+    room_repo = AsyncMock(spec=ChatRoomRepository)
+    room_repo.get_by_id = AsyncMock(return_value=_room_row(owner_id=2))
+    svc = _svc(mock_db, mock_redis, room_repo=room_repo)
+
+    with pytest.raises(AccessDeniedError, match="僅房主可修改"):
+        await svc.update_room(_token(1), 1, ChatRoomUpdate(name="新名字"))
+
+    room_repo.update_instance.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_room_given_public_room_with_password_will_raise_business_error(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """update_room：公開房間不可設定密碼。"""
+    room_repo = AsyncMock(spec=ChatRoomRepository)
+    room_repo.get_by_id = AsyncMock(return_value=_room_row(owner_id=1, is_public=True))
+    svc = _svc(mock_db, mock_redis, room_repo=room_repo)
+
+    with pytest.raises(BusinessError, match="公開房間不需要設定密碼"):
+        await svc.update_room(_token(1), 1, ChatRoomUpdate(password="secret"))
+
+    room_repo.update_instance.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_room_given_owner_name_only_will_update_name(mock_db: AsyncMock, mock_redis: AsyncMock) -> None:
+    """update_room：房主只改名稱，不動密碼欄位。"""
+    room = _room_row(owner_id=1)
+    room_repo = AsyncMock(spec=ChatRoomRepository)
+    room_repo.get_by_id = AsyncMock(return_value=room)
+    svc = _svc(mock_db, mock_redis, room_repo=room_repo)
+
+    await svc.update_room(_token(1), 1, ChatRoomUpdate(name="新名字"))
+
+    room_repo.update_instance.assert_awaited_once_with(room, {"name": "新名字"})
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_room_given_admin_non_owner_password_will_hash_and_update(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """update_room：admin 可代房主修改非公開房間密碼，寫入的是雜湊值而非明文。"""
+    room = _room_row(owner_id=2, is_public=False)
+    room_repo = AsyncMock(spec=ChatRoomRepository)
+    room_repo.get_by_id = AsyncMock(return_value=room)
+    svc = _svc(mock_db, mock_redis, room_repo=room_repo)
+
+    await svc.update_room(_token(9, admin=True), 1, ChatRoomUpdate(password="new-secret"))
+
+    room_repo.update_instance.assert_awaited_once_with(room, {"password_hash": ANY})
+    written = room_repo.update_instance.await_args.args[1]["password_hash"]
+    assert written != "new-secret"
+    assert verify_password("new-secret", written)
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_room_given_no_fields_will_not_call_repo_or_commit(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """update_room：沒有任何欄位時不呼叫 repo、不 commit。"""
+    room_repo = AsyncMock(spec=ChatRoomRepository)
+    room_repo.get_by_id = AsyncMock(return_value=_room_row(owner_id=1))
+    svc = _svc(mock_db, mock_redis, room_repo=room_repo)
+
+    await svc.update_room(_token(1), 1, ChatRoomUpdate())
+
+    room_repo.update_instance.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+
+
+# ── 在線名單讀取（M-02 迴歸：<=0 的殘值不可被算進在線）─────────────────────────
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_online_user_ids_given_zero_or_negative_value_will_be_filtered_out(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """M-02 迴歸：_mark_offline 刻意不刪除 <=0 的 field，讀取端必須自行過濾，不能再用 HKEYS。"""
+    mock_redis.hgetall = AsyncMock(return_value={"1": "2", "2": "0", "3": "-1"})
+    svc = _svc(mock_db, mock_redis)
+
+    online_user_ids = await svc._get_online_user_ids(1)
+
+    assert online_user_ids == [1]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_batch_online_counts_given_zero_or_negative_value_will_not_be_counted(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """M-02 迴歸：批次計數同樣要過濾 <=0 的殘值，不能再用 HLEN。"""
+    # redis-py 的 pipeline()／pipe.hgetall() 皆為同步呼叫（只有 execute() 是 async），
+    # 故用 MagicMock 而非 AsyncMock，避免產生從未被 await 的 coroutine。
+    pipe = MagicMock()
+    pipe.execute = AsyncMock(return_value=[{"1": "1", "2": "0"}, {"3": "-1"}])
+    mock_redis.pipeline = MagicMock(return_value=pipe)
+    svc = _svc(mock_db, mock_redis)
+
+    counts = await svc._batch_online_counts([10, 20])
+
+    assert counts == {10: 1, 20: 0}

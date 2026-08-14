@@ -50,6 +50,7 @@ def chat_room_channel(room_id: int) -> str:
 
 def chat_room_online_members_key(room_id: int) -> str:
     """聊天室目前在線成員的 Redis key（Hash：field=user_id、value=該使用者目前開著的連線數，非持久資料）。
-    用連線數而非單純存在與否，是為了讓同一人開多個分頁時，關掉其中一個分頁不會被誤判為離線；
-    HLEN 即為目前在線人數，HKEYS 即為目前在線的使用者 id 清單。"""
+    用連線數而非單純存在與否，是為了讓同一人開多個分頁時，關掉其中一個分頁不會被誤判為離線。
+    遞減到 <=0 時刻意不刪除 field（避免刪除與並行重新連線之間的競態），因此不可用 HLEN／HKEYS
+    判斷在線；一律要用 HGETALL 取回後過濾 value > 0 才是目前真正在線的使用者。"""
     return f"chat_room_online:{room_id}"

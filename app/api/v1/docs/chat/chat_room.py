@@ -68,6 +68,7 @@ UPDATE_DESC = """
 ## 限制
 - 公開房間不可設定密碼；若要讓非公開房間改為公開，需另外調整（目前僅開放名稱／密碼）。
 - 修改後不會即時廣播給房間內正在連線的其他人，需重新整理頁面才會看到新名稱。
+- `name`／`password` 皆不可明確傳 `null`（回 422）；不修改該欄位請直接省略該欄位。
 """
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
