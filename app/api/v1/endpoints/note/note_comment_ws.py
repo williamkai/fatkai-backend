@@ -24,6 +24,11 @@ async def note_comments_ws(
     hub: ConnectionManagerDep,
     redis: RedisDep,
 ) -> None:
+    # 先完成 handshake 再做業務驗證：uvicorn 在 accept() 前收到 websocket.close() 只會回一個
+    # 通用 HTTP 403，自訂 close code 會被整個丟棄，瀏覽器端只看得到 code=1006（原因不明斷線）。
+    # accept() 之後才 close() 才是真正帶 code 的關閉幀。
+    await websocket.accept()
+
     try:
         await check_rate_limit(
             websocket,
@@ -53,7 +58,6 @@ async def note_comments_ws(
         await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
         return
 
-    await websocket.accept()
     hub.connect(room, ip, websocket)
     try:
         while True:
