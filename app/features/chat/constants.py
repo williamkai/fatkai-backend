@@ -7,16 +7,24 @@ CHAT_ROOM_PASSWORD_MAX_LENGTH = 100
 CHAT_DISPLAY_NAME_MAX_LENGTH = 50
 CHAT_MESSAGE_CONTENT_MAX_LENGTH = 1000
 
+CHAT_MESSAGE_EDIT_WINDOW_MINUTES = 60
+"""訊息可編輯的時間窗（從 created_at 起算）；僅限制編輯，刪除不受此限。"""
+
 
 class ChatEventType(StrEnum):
     """聊天室 WS 事件類型。
 
-    MESSAGE_CREATED、MEMBER_LIST_CHANGED、ONLINE_COUNT_CHANGED 皆透過 Redis Pub/Sub
-    廣播給房間內所有連線；ERROR 只回給觸發錯誤的單一連線（例如發言頻率超限、尚未設定暱稱），不經過 Redis。
-    踢人／房間刪除的強制斷線走 app/core/realtime 的獨立保留事件，不使用這裡的列舉。
+    MESSAGE_CREATED、MESSAGE_UPDATED、MESSAGE_DELETED、MEMBER_LIST_CHANGED、ONLINE_COUNT_CHANGED
+    皆透過 Redis Pub/Sub 廣播給房間內所有連線；ERROR 只回給觸發錯誤的單一連線（例如發言頻率超限、
+    尚未設定暱稱），不經過 Redis。踢人／房間刪除的強制斷線走 app/core/realtime 的獨立保留事件，
+    不使用這裡的列舉。
     """
 
     MESSAGE_CREATED = "message_created"
+    MESSAGE_UPDATED = "message_updated"
+    """訊息內容被編輯（僅本人、且須在 CHAT_MESSAGE_EDIT_WINDOW_MINUTES 內）；data 為完整 ChatMessageRead。"""
+    MESSAGE_DELETED = "message_deleted"
+    """訊息被刪除（本人或房主／admin 代刪，不限時間）；data 為 ChatMessagePatch，content 固定為 null。"""
     MEMBER_LIST_CHANGED = "member_list_changed"
     """成員名單有變動（加入／被移出／被解除封鎖）；前端收到後應重新呼叫成員清單 API，本事件不帶名單內容。"""
     ONLINE_COUNT_CHANGED = "online_count_changed"
@@ -40,6 +48,8 @@ def chat_room_channel(room_id: int) -> str:
     return f"chat:{room_id}:events"
 
 
-def chat_room_online_key(room_id: int) -> str:
-    """聊天室目前在線人數計數器的 Redis key（INCR/DECR，非持久資料）。"""
+def chat_room_online_members_key(room_id: int) -> str:
+    """聊天室目前在線成員的 Redis key（Hash：field=user_id、value=該使用者目前開著的連線數，非持久資料）。
+    用連線數而非單純存在與否，是為了讓同一人開多個分頁時，關掉其中一個分頁不會被誤判為離線；
+    HLEN 即為目前在線人數，HKEYS 即為目前在線的使用者 id 清單。"""
     return f"chat_room_online:{room_id}"

@@ -11,6 +11,7 @@ from .auth import (
 )
 from .permissions import require_module
 from .rate_limit import (
+    ChatMessageWriteRateLimitDep,
     ChatRoomCreateRateLimitDep,
     CommentWriteRateLimitDep,
     DietLogBatchRateLimitDep,
@@ -48,4 +49,5 @@ __all__ = [
     "FinanceBudgetWriteRateLimitDep",
     "CommentWriteRateLimitDep",
     "ChatRoomCreateRateLimitDep",
+    "ChatMessageWriteRateLimitDep",
 ]

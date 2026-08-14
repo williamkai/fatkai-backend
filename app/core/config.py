@@ -134,6 +134,8 @@ class RateLimitConfig(BaseModel):
     chat_ws_connect_seconds: int = 60
     chat_message_send_times: int = 20
     chat_message_send_seconds: int = 60
+    chat_message_write_times: int = 20
+    chat_message_write_seconds: int = 60
 
 
 class RealtimeConfig(BaseModel):
@@ -233,6 +235,8 @@ class Settings(BaseSettings):
                     chat_ws_connect_seconds=60,
                     chat_message_send_times=10000,
                     chat_message_send_seconds=60,
+                    chat_message_write_times=10000,
+                    chat_message_write_seconds=60,
                 ),
             )
             return self

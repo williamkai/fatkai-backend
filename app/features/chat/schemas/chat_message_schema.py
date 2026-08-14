@@ -12,8 +12,14 @@ class ChatMessageCreate(AutoSchema):
     content: str = Field(..., min_length=1, max_length=CHAT_MESSAGE_CONTENT_MAX_LENGTH, description="訊息內容")
 
 
+class ChatMessageUpdate(AutoSchema):
+    """[更新請求] 修改訊息內容（僅本人，且須在 CHAT_MESSAGE_EDIT_WINDOW_MINUTES 內）"""
+
+    content: str = Field(..., min_length=1, max_length=CHAT_MESSAGE_CONTENT_MAX_LENGTH, description="訊息內容")
+
+
 class ChatMessageRead(AutoSchema):
-    """[回應/推播] 單則訊息；REST 歷史訊息列表與 WS message_created 事件共用同一形狀"""
+    """[回應/推播] 單則訊息；REST 歷史訊息列表與 WS message_created／message_updated 事件共用同一形狀"""
 
     id: int = Field(..., description="訊息 ID")
     room_id: int = Field(..., description="所屬房間 ID")
@@ -22,6 +28,18 @@ class ChatMessageRead(AutoSchema):
     is_deleted: bool = Field(..., description="是否已刪除；已刪除時 content 為 null")
     content: str | None = Field(None, description="訊息內容；已刪除則為 null")
     created_at: datetime = Field(..., description="建立時間")
+    updated_at: datetime = Field(..., description="最後更新時間；等於 created_at 代表尚未被編輯過")
+
+
+class ChatMessagePatch(AutoSchema):
+    """[即時推播] message_deleted 事件的局部異動內容；前端已持有完整項目，只需覆寫這幾個欄位
+    （刪除時 content 為 null，語意比照 ChatMessageRead）。"""
+
+    id: int = Field(..., description="訊息 ID")
+    room_id: int = Field(..., description="所屬房間 ID")
+    content: str | None = Field(None, description="訊息內容；已刪除則為 null")
+    is_deleted: bool = Field(..., description="是否已刪除")
+    updated_at: datetime = Field(..., description="最後更新時間")
 
 
 class ChatMessageListParams(AutoSchema):
