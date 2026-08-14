@@ -7,7 +7,10 @@ from app.api.dependencies import (
     KickMemberUseCaseDep,
 )
 from app.api.v1.docs.chat import chat_room as chat_room_doc
-from app.features.chat.schemas.chat_room_member_schema import ChatRoomMemberDisplayNameUpdate
+from app.features.chat.schemas.chat_room_member_schema import (
+    ChatRoomMemberDisplayNameUpdate,
+    ChatRoomMemberRead,
+)
 from app.features.chat.schemas.chat_room_schema import (
     ChatRoomCreate,
     ChatRoomDetailRead,
@@ -115,4 +118,37 @@ async def kick_member(
     current_user: CurrentUser,
 ) -> ResponseSchema[None]:
     await use_case.execute(current_user, room_id, user_id)
+    return ResponseSchema[None](data=None)
+
+
+@router.get(
+    "/{room_id}/members",
+    response_model=ResponseSchema[list[ChatRoomMemberRead]],
+    summary=chat_room_doc.LIST_MEMBERS_SUMMARY,
+    description=chat_room_doc.LIST_MEMBERS_DESC,
+    responses=chat_room_doc.LIST_MEMBERS_RESPONSES,
+)
+async def list_members(
+    room_id: int,
+    service: ChatRoomServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[list[ChatRoomMemberRead]]:
+    result = await service.list_members(current_user, room_id)
+    return ResponseSchema[list[ChatRoomMemberRead]](data=result)
+
+
+@router.post(
+    "/{room_id}/members/{user_id}/unban",
+    response_model=ResponseSchema[None],
+    summary=chat_room_doc.UNBAN_SUMMARY,
+    description=chat_room_doc.UNBAN_DESC,
+    responses=chat_room_doc.UNBAN_RESPONSES,
+)
+async def unban_member(
+    room_id: int,
+    user_id: int,
+    service: ChatRoomServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[None]:
+    await service.unban_member(current_user, room_id, user_id)
     return ResponseSchema[None](data=None)

@@ -101,7 +101,7 @@ KICK_SUMMARY = "將成員移出聊天室"
 KICK_DESC = """
 ## 功能說明
 房主（或管理員）將指定成員移出聊天室，並強制中斷其現有連線。被移除者之後無法憑密碼重新加入，
-除非重新被允許（`banned_at` 被清除，目前無對應 API，需後台手動處理）。
+除非房主透過解除封鎖 API（`POST /{room_id}/members/{user_id}/unban`）清除其 `banned_at`。
 
 ## 限制
 - 無法移除房主本人。
@@ -117,4 +117,42 @@ KICK_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         description="權限不足",
         examples={"非房主": "僅房主可移除成員", "移除管理員": "無法將管理員移出聊天室"},
     ),
+)
+
+
+# =========================================
+#  List Members API
+# =========================================
+LIST_MEMBERS_SUMMARY = "取得聊天室成員清單"
+LIST_MEMBERS_DESC = """
+## 功能說明
+列出此聊天室的成員。房主（或管理員）會看到全部成員，包含已被封鎖的成員；一般成員只看得到未被封鎖的成員。
+
+## 權限
+一般成員必須自己也是未封鎖的成員才可查詢（需先透過 WebSocket 建立成員資格）。
+"""
+LIST_MEMBERS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    AUTH_ERROR_401
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到房間": "找不到該聊天室"})
+    | doc_from_exc(AccessDeniedError, description="權限不足", examples={"尚未加入": "您尚未加入此聊天室"}),
+)
+
+
+# =========================================
+#  Unban API
+# =========================================
+UNBAN_SUMMARY = "解除成員的封鎖"
+UNBAN_DESC = """
+## 功能說明
+房主（或管理員）解除指定成員的封鎖狀態，解除後對方可重新以密碼加入此聊天室。
+"""
+UNBAN_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    AUTH_ERROR_401
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"非成員": "該使用者不是此聊天室成員"})
+    | doc_from_exc(AccessDeniedError, description="權限不足", examples={"非房主": "僅房主可解除封鎖"})
+    | doc_from_exc(ConflictError, description="狀態衝突", examples={"未被封鎖": "該成員未被封鎖"}),
 )

@@ -50,6 +50,12 @@ class ChatRoomDetailRead(AutoSchema):
     my_display_name: str | None = Field(None, description="目前登入者在此房間的顯示名稱；尚未設定則為 null")
 
 
+class ChatRoomOnlineCountChanged(AutoSchema):
+    """[WS 推播] 即時在線人數變動；有連線建立或中斷時發送，前端可直接用 online_count 更新畫面"""
+
+    online_count: int = Field(..., description="目前在線人數")
+
+
 class ChatRoomListParams(AutoSchema):
     """[查詢參數封裝] 房間列表分頁"""
 

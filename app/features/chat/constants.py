@@ -11,12 +11,16 @@ CHAT_MESSAGE_CONTENT_MAX_LENGTH = 1000
 class ChatEventType(StrEnum):
     """聊天室 WS 事件類型。
 
-    MESSAGE_CREATED 透過 Redis Pub/Sub 廣播給房間內所有連線；
-    ERROR 只回給觸發錯誤的單一連線（例如發言頻率超限、尚未設定暱稱），不經過 Redis。
+    MESSAGE_CREATED、MEMBER_LIST_CHANGED、ONLINE_COUNT_CHANGED 皆透過 Redis Pub/Sub
+    廣播給房間內所有連線；ERROR 只回給觸發錯誤的單一連線（例如發言頻率超限、尚未設定暱稱），不經過 Redis。
     踢人／房間刪除的強制斷線走 app/core/realtime 的獨立保留事件，不使用這裡的列舉。
     """
 
     MESSAGE_CREATED = "message_created"
+    MEMBER_LIST_CHANGED = "member_list_changed"
+    """成員名單有變動（加入／被移出／被解除封鎖）；前端收到後應重新呼叫成員清單 API，本事件不帶名單內容。"""
+    ONLINE_COUNT_CHANGED = "online_count_changed"
+    """即時在線人數變動（有連線建立／中斷）；data 直接帶最新人數，前端不需額外呼叫 API。"""
     ERROR = "error"
 
 

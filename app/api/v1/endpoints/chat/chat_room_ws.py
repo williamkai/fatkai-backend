@@ -21,6 +21,7 @@ from app.core.exceptions import (
     TokenExpiredError,
 )
 from app.core.exceptions.types import RateLimitError
+from app.core.realtime import publish_event
 from app.core.setup.rate_limit import check_rate_limit
 from app.core.setup.request_ip import get_client_ip
 from app.features.chat.constants import (
@@ -31,6 +32,7 @@ from app.features.chat.constants import (
     chat_room_online_key,
 )
 from app.features.chat.schemas.chat_message_schema import ChatMessageCreate
+from app.features.chat.schemas.chat_room_schema import ChatRoomOnlineCountChanged
 from app.shared.security import TokenUser
 
 # 聊天室即時收發；須登入，密碼每次連線都重新驗證；掛載於 /v1/chat/rooms
@@ -94,7 +96,8 @@ async def chat_room_ws(  # noqa: PLR0913
         return
 
     await websocket.accept()
-    await redis.incr(chat_room_online_key(room_id))
+    online_count = await redis.incr(chat_room_online_key(room_id))
+    await _publish_online_count(redis, channel, online_count)
     hub.connect(channel, ip, websocket, user_id=current_user.user_id)
     try:
         while True:
@@ -103,8 +106,15 @@ async def chat_room_ws(  # noqa: PLR0913
     except WebSocketDisconnect:
         pass
     finally:
-        await redis.decr(chat_room_online_key(room_id))
+        online_count = await redis.decr(chat_room_online_key(room_id))
+        await _publish_online_count(redis, channel, online_count)
         hub.disconnect(websocket)
+
+
+async def _publish_online_count(redis: RedisDep, channel: str, online_count: int) -> None:
+    await publish_event(
+        redis, channel, ChatEventType.ONLINE_COUNT_CHANGED.value, ChatRoomOnlineCountChanged(online_count=online_count)
+    )
 
 
 async def _handle_incoming_message(  # noqa: PLR0913

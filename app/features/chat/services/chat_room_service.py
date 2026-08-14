@@ -11,10 +11,11 @@ from app.core.exceptions import (
     ConflictError,
     NotFoundError,
 )
-from app.core.realtime import publish_force_disconnect
-from app.features.chat.constants import chat_room_channel, chat_room_online_key
+from app.core.realtime import publish_event, publish_force_disconnect
+from app.features.chat.constants import ChatEventType, chat_room_channel, chat_room_online_key
 from app.features.chat.models import ChatRoom
 from app.features.chat.repositories import ChatRoomMemberRepository, ChatRoomRepository
+from app.features.chat.schemas.chat_room_member_schema import ChatRoomMemberListChanged, ChatRoomMemberRead
 from app.features.chat.schemas.chat_room_schema import (
     ChatRoomCreate,
     ChatRoomDetailRead,
@@ -115,6 +116,12 @@ class ChatRoomService:
         if member is None:
             await self.member_repo.create({"room_id": room_id, "user_id": current_user.user_id})
             await self.session.commit()
+            await publish_event(
+                self.redis,
+                chat_room_channel(room_id),
+                ChatEventType.MEMBER_LIST_CHANGED.value,
+                ChatRoomMemberListChanged(),
+            )
         return room
 
     async def set_display_name(self, current_user: TokenUser, room_id: int, display_name: str) -> None:
@@ -150,6 +157,42 @@ class ChatRoomService:
         if member is None:
             raise NotFoundError(message="該使用者不是此聊天室成員")
         await self.member_repo.update_instance(member, {"banned_at": now_utc()})
+
+    async def list_members(self, current_user: TokenUser, room_id: int) -> list[ChatRoomMemberRead]:
+        """房主／管理員可看到全部成員（含已封鎖）；一般成員只看得到未封鎖成員，且必須自己也是未封鎖成員。"""
+        room = await self._get_room_or_raise(room_id)
+        is_privileged = current_user.is_admin or current_user.user_id == room.owner_id
+        member = await self.member_repo.get_by_room_and_user(room_id, current_user.user_id)
+        if not is_privileged and (member is None or member.banned_at is not None):
+            raise AccessDeniedError(message="您尚未加入此聊天室")
+        members = await self.member_repo.list_by_room(room_id)
+        if not is_privileged:
+            members = [m for m in members if m.banned_at is None]
+        return [
+            ChatRoomMemberRead(
+                user_id=m.user_id,
+                display_name=m.display_name,
+                is_owner=m.user_id == room.owner_id,
+                is_banned=m.banned_at is not None,
+                joined_at=m.created_at,
+            )
+            for m in members
+        ]
+
+    async def unban_member(self, current_user: TokenUser, room_id: int, target_user_id: int) -> None:
+        room = await self._get_room_or_raise(room_id)
+        if not current_user.is_admin and current_user.user_id != room.owner_id:
+            raise AccessDeniedError(message="僅房主可解除封鎖")
+        member = await self.member_repo.get_by_room_and_user(room_id, target_user_id)
+        if member is None:
+            raise NotFoundError(message="該使用者不是此聊天室成員")
+        if member.banned_at is None:
+            raise ConflictError(message="該成員未被封鎖")
+        await self.member_repo.update_instance(member, {"banned_at": None})
+        await self.session.commit()
+        await publish_event(
+            self.redis, chat_room_channel(room_id), ChatEventType.MEMBER_LIST_CHANGED.value, ChatRoomMemberListChanged()
+        )
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _get_room_or_raise(self, room_id: int) -> ChatRoom:

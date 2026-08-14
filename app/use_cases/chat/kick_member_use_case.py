@@ -1,8 +1,9 @@
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.realtime import publish_force_disconnect
-from app.features.chat.constants import CHAT_WS_CLOSE_BANNED, chat_room_channel
+from app.core.realtime import publish_event, publish_force_disconnect
+from app.features.chat.constants import CHAT_WS_CLOSE_BANNED, ChatEventType, chat_room_channel
+from app.features.chat.schemas.chat_room_member_schema import ChatRoomMemberListChanged
 from app.features.chat.services import ChatRoomService
 from app.features.user.repositories import UserRepository
 from app.shared.security import TokenUser
@@ -30,9 +31,6 @@ class KickMemberUseCase:
             current_user, room_id, target_user_id, target_is_admin=target_is_admin
         )
         await self.session.commit()
-        await publish_force_disconnect(
-            self.redis,
-            chat_room_channel(room_id),
-            user_id=target_user_id,
-            code=CHAT_WS_CLOSE_BANNED,
-        )
+        channel = chat_room_channel(room_id)
+        await publish_force_disconnect(self.redis, channel, user_id=target_user_id, code=CHAT_WS_CLOSE_BANNED)
+        await publish_event(self.redis, channel, ChatEventType.MEMBER_LIST_CHANGED.value, ChatRoomMemberListChanged())

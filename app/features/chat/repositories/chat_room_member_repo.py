@@ -25,6 +25,15 @@ class ChatRoomMemberRepository(BaseRepository[ChatRoomMember]):
         )
         return (await self.db.execute(stmt)).scalars().first() is not None
 
+    async def list_by_room(self, room_id: int) -> list[ChatRoomMember]:
+        """房間成員清單：未封鎖排前面，同組內依加入時間排序。"""
+        stmt = (
+            select(ChatRoomMember)
+            .where(ChatRoomMember.room_id == room_id)
+            .order_by(ChatRoomMember.banned_at.is_not(None), ChatRoomMember.created_at.asc())
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
+
     async def count_members_by_room_ids(self, room_ids: list[int]) -> dict[int, int]:
         """批次查詢多個房間的成員數，避免房間列表逐一查詢造成 N+1。"""
         if not room_ids:
