@@ -4,6 +4,7 @@ from pydantic import Field
 
 from app.features.note.schemas.note_schema import NoteSearchParams
 from app.shared.base_schema import AutoSchema
+from app.shared.types import PublicUserUuid
 
 
 class NotePublicSearchParams(NoteSearchParams):
@@ -52,6 +53,7 @@ class CommentRead(AutoSchema):
     parent_comment_id: int | None = Field(None, description="回覆對象的頂層留言 ID；頂層留言為 null")
     is_anonymous: bool = Field(..., description="是否匿名顯示")
     is_deleted: bool = Field(..., description="是否已刪除；已刪除時 content 為 null，但仍保留在留言串中的原位置")
+    author_uuid: PublicUserUuid | None = Field(None, description="留言者的公開 user_uuid；匿名時固定為 null")
     author_nickname: str | None = Field(None, description="留言者目前的 profile 暱稱；匿名或未設定則為 null")
     content: str | None = Field(None, description="留言內容；已刪除則為 null")
     created_at: datetime = Field(..., description="建立時間")

@@ -242,8 +242,8 @@ class ExerciseService:
         if not (exercise := await self.exercise_repo.get_read_by_id_for_update(record_id=exercise_id)):
             raise NotFoundError(message="找不到該動作項目")
 
-        # 修正：補上原本就有的 current_user.is_admin 判斷，並修正錯誤訊息
-        if not exercise.is_public and exercise.creator_id != current_user.user_id:
+        # 比對 _get_authorized_exercise（讀取路徑）的 is_admin 放行，維持兩者一致（deep-code-review L-01）
+        if not exercise.is_public and exercise.creator_id != current_user.user_id and not current_user.is_admin:
             raise AccessDeniedError(message="您無權查看或修改此私人動作")
 
         return exercise

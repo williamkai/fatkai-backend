@@ -12,6 +12,7 @@ from tests.integration.api.finance_test_support import (
     create_child_account,
     create_finance_api,
     create_goal,
+    create_transaction,
     expense_category_id,
     get_account,
     resource_id,
@@ -349,6 +350,35 @@ async def test_close_child_account_given_balance_will_auto_transfer_to_parent(
     assert float(parent["children_balance_sum"]) == pytest.approx(0.0)
     assert float(parent["family_balance"]) == pytest.approx(5000.0)
     assert parent["is_leaf"] is True
+
+
+async def test_close_child_account_given_negative_balance_will_pull_deficit_from_parent(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """M-01 迴歸：子帳戶透支關閉時，父帳戶須反向撥款吸收虧空，family total 不可憑空增加。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    parent_id = resource_id(await create_account(api, name="活儲", initial_balance="5000.00"))
+    child_id = resource_id(await create_child_account(api, parent_id=parent_id, name="旅遊子帳"))
+    category_id = await expense_category_id(api)
+    await create_transaction(
+        api,
+        account_id=child_id,
+        transaction_type="expense",
+        amount="2000",
+        category_id=category_id,
+    )
+    child_before = await get_account(api, child_id)
+    assert float(child_before["current_balance"]) == pytest.approx(-2000.0)
+
+    response = await _close_account(api, child_id)
+    parent = await get_account(api, parent_id)
+
+    assert response.status_code == 200
+    assert (await api.get(f"/accounts/{child_id}")).status_code == 404
+    assert float(parent["current_balance"]) == pytest.approx(3000.0)
+    assert float(parent["children_balance_sum"]) == pytest.approx(0.0)
+    assert float(parent["family_balance"]) == pytest.approx(3000.0)
 
 
 async def test_close_parent_account_given_active_child_will_reject(

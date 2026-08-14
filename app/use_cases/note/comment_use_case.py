@@ -117,6 +117,7 @@ class CommentUseCase:
             parent_comment_id=comment.parent_comment_id,
             is_anonymous=comment.is_anonymous,
             is_deleted=is_deleted,
+            author_uuid=identity.user_uuid if identity else None,
             author_nickname=identity.nickname if identity else None,
             content=None if is_deleted else comment.content,
             created_at=comment.created_at,
