@@ -3,6 +3,8 @@ from fastapi import APIRouter, Depends
 from app.api.dependencies import AdminPermissionChangeUseCaseDep, AdminServiceDep
 from app.api.v1.docs.admin import system_module as admin_doc
 from app.features.user.schemas.admin_schema import (
+    ModuleAccessBulkGrantInput,
+    ModuleAccessBulkGrantResult,
     ModuleAccessInput,
     ModuleAccessSearchParams,
     SystemModuleRead,
@@ -78,6 +80,21 @@ async def grant_user_module(
 ) -> ResponseSchema[UserModuleAccessRead]:
     result = await use_case.grant_module_access(user_id=user_id, obj_in=module_code)
     return ResponseSchema[UserModuleAccessRead](data=result)
+
+
+@router.post(
+    "/grant-bulk",
+    response_model=ResponseSchema[ModuleAccessBulkGrantResult],
+    summary=admin_doc.GRANT_BULK_SUMMARY,
+    description=admin_doc.GRANT_BULK_DESC,
+    responses=admin_doc.GRANT_BULK_RESPONSES,
+)
+async def grant_module_bulk(
+    use_case: AdminPermissionChangeUseCaseDep,
+    data: ModuleAccessBulkGrantInput,
+) -> ResponseSchema[ModuleAccessBulkGrantResult]:
+    result = await use_case.grant_module_access_bulk(data)
+    return ResponseSchema[ModuleAccessBulkGrantResult](data=result)
 
 
 @router.post(

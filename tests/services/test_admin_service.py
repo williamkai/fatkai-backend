@@ -332,6 +332,34 @@ async def test_delete_module_given_existing_will_delete_commit(mock_db: AsyncMoc
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_get_target_user_ids_for_bulk_grant_given_none_will_delegate_to_repo(mock_db: AsyncMock) -> None:
+    """user_ids 為 None：原樣轉交給 repo（repo 負責回傳全部使用者 id），不在 Service 層另外查詢。"""
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_existing_user_ids = AsyncMock(return_value=[1, 2, 3])
+    svc = _admin_service(mock_db, user_repo=user_repo)
+
+    result = await svc.get_target_user_ids_for_bulk_grant(None)
+
+    assert result == [1, 2, 3]
+    user_repo.get_existing_user_ids.assert_awaited_once_with(None)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_target_user_ids_for_bulk_grant_given_ids_will_filter_via_repo(mock_db: AsyncMock) -> None:
+    """帶入 id 清單：轉交給 repo 過濾出實際存在的 id（不存在的靜默略過）。"""
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_existing_user_ids = AsyncMock(return_value=[1])
+    svc = _admin_service(mock_db, user_repo=user_repo)
+
+    result = await svc.get_target_user_ids_for_bulk_grant([1, 999])
+
+    assert result == [1]
+    user_repo.get_existing_user_ids.assert_awaited_once_with([1, 999])
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_get_user_access_records_given_unknown_user_will_raise_not_found(mock_db: AsyncMock) -> None:
     """get_user_access_records：使用者不存在時應拋 NotFoundError，不查授權列表。"""
     user_repo = AsyncMock(spec=UserRepository)

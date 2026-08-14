@@ -82,6 +82,10 @@ class AdminService:
     # =========================
     # User Module Access 授權管理
     # =========================
+    async def get_target_user_ids_for_bulk_grant(self, user_ids: list[int] | None) -> list[int]:
+        """`user_ids` 為 None 代表全部使用者；否則過濾出實際存在的 id（不存在的靜默略過）。"""
+        return await self.user_repo.get_existing_user_ids(user_ids)
+
     async def get_user_access_records(self, user_id: int) -> list[UserModuleAccessRead]:
         user = await self.user_repo.get_by_id(user_id)
         if not user:
