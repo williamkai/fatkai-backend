@@ -67,5 +67,5 @@ class RealtimeSubscriber:
     def _try_parse(raw: str) -> dict[str, Any] | None:
         try:
             return json.loads(raw)
-        except (json.JSONDecodeError, TypeError):
+        except json.JSONDecodeError, TypeError:
             return None
