@@ -43,7 +43,8 @@ class ChatRoomDetailRead(AutoSchema):
     name: str = Field(..., description="房間名稱")
     is_public: bool = Field(..., description="是否公開")
     member_count: int = Field(..., description="累計加入過的成員數")
-    online_count: int = Field(..., description="目前在線人數")
+    online_count: int = Field(..., description="目前在線人數（不重複計算同一人開多個分頁）")
+    online_user_ids: list[int] = Field(..., description="目前在線的使用者 id 清單，供前端標示成員名單裡誰在線")
     is_member: bool = Field(..., description="目前登入者是否已是成員")
     is_owner: bool = Field(..., description="目前登入者是否為房主；前端據此決定是否顯示刪房/踢人等管理操作")
     is_banned: bool = Field(..., description="目前登入者是否已被移出此聊天室；true 時前端不應顯示密碼輸入")
@@ -51,9 +52,24 @@ class ChatRoomDetailRead(AutoSchema):
 
 
 class ChatRoomOnlineCountChanged(AutoSchema):
-    """[WS 推播] 即時在線人數變動；有連線建立或中斷時發送，前端可直接用 online_count 更新畫面"""
+    """[WS 推播] 即時在線狀態變動；有連線建立或中斷時發送，前端可直接用這兩個欄位更新畫面"""
 
-    online_count: int = Field(..., description="目前在線人數")
+    online_count: int = Field(..., description="目前在線人數（不重複計算同一人開多個分頁）")
+    online_user_ids: list[int] = Field(..., description="目前在線的使用者 id 清單")
+
+
+class ChatRoomUpdate(AutoSchema):
+    """[更新請求] 修改房間設定；僅房主／admin 可用，PATCH 語意，未帶的欄位不變動"""
+
+    name: str | None = Field(
+        default=None, min_length=1, max_length=CHAT_ROOM_NAME_MAX_LENGTH, description="房間名稱；不修改則留空"
+    )
+    password: str | None = Field(
+        default=None,
+        min_length=4,
+        max_length=CHAT_ROOM_PASSWORD_MAX_LENGTH,
+        description="新的加入密碼；不修改則留空，僅非公開房間可設定",
+    )
 
 
 class ChatRoomListParams(AutoSchema):

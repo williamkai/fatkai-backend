@@ -1,4 +1,5 @@
 import json
+from typing import cast
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 from pydantic import ValidationError
@@ -29,7 +30,7 @@ from app.features.chat.constants import (
     CHAT_WS_CLOSE_PASSWORD_INCORRECT,
     ChatEventType,
     chat_room_channel,
-    chat_room_online_key,
+    chat_room_online_members_key,
 )
 from app.features.chat.schemas.chat_message_schema import ChatMessageCreate
 from app.features.chat.schemas.chat_room_schema import ChatRoomOnlineCountChanged
@@ -54,6 +55,11 @@ async def chat_room_ws(  # noqa: PLR0913
     redis: RedisDep,
     password: str | None = None,
 ) -> None:
+    # 先完成 handshake 再做業務驗證：uvicorn 在 accept() 前收到 websocket.close() 只會回一個
+    # 通用 HTTP 403，自訂 close code 會被整個丟棄，瀏覽器端只看得到 code=1006（原因不明斷線），
+    # 前端沒辦法區分密碼錯誤／被封鎖／其他錯誤。accept() 之後才 close() 才是真正帶 code 的關閉幀。
+    await websocket.accept()
+
     try:
         await check_rate_limit(
             websocket,
@@ -95,9 +101,7 @@ async def chat_room_ws(  # noqa: PLR0913
         await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
         return
 
-    await websocket.accept()
-    online_count = await redis.incr(chat_room_online_key(room_id))
-    await _publish_online_count(redis, channel, online_count)
+    await _mark_online(redis, channel, room_id, current_user.user_id)
     hub.connect(channel, ip, websocket, user_id=current_user.user_id)
     try:
         while True:
@@ -106,14 +110,32 @@ async def chat_room_ws(  # noqa: PLR0913
     except WebSocketDisconnect:
         pass
     finally:
-        online_count = await redis.decr(chat_room_online_key(room_id))
-        await _publish_online_count(redis, channel, online_count)
+        await _mark_offline(redis, channel, room_id, current_user.user_id)
         hub.disconnect(websocket)
 
 
-async def _publish_online_count(redis: RedisDep, channel: str, online_count: int) -> None:
+async def _mark_online(redis: RedisDep, channel: str, room_id: int, user_id: int) -> None:
+    await redis.hincrby(chat_room_online_members_key(room_id), str(user_id), 1)
+    await _publish_online_members(redis, channel, room_id)
+
+
+async def _mark_offline(redis: RedisDep, channel: str, room_id: int, user_id: int) -> None:
+    """連線數歸零（含以下）才視為離線並移除 Hash field；同一人開多分頁時關掉其中一個不會被誤判為離線。"""
+    key = chat_room_online_members_key(room_id)
+    remaining = await redis.hincrby(key, str(user_id), -1)
+    if remaining <= 0:
+        await redis.hdel(key, str(user_id))
+    await _publish_online_members(redis, channel, room_id)
+
+
+async def _publish_online_members(redis: RedisDep, channel: str, room_id: int) -> None:
+    raw_ids = cast("list[str]", await redis.hkeys(chat_room_online_members_key(room_id)))
+    online_user_ids = [int(raw_id) for raw_id in raw_ids]
     await publish_event(
-        redis, channel, ChatEventType.ONLINE_COUNT_CHANGED.value, ChatRoomOnlineCountChanged(online_count=online_count)
+        redis,
+        channel,
+        ChatEventType.ONLINE_COUNT_CHANGED.value,
+        ChatRoomOnlineCountChanged(online_count=len(online_user_ids), online_user_ids=online_user_ids),
     )
 
 

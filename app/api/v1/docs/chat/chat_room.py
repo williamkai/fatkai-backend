@@ -1,7 +1,7 @@
 from typing import Any, cast
 
 from app.api.v1.docs.base_doc import AUTH_ERROR_401, VALIDATION_ERROR_422, doc_from_exc
-from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError, RateLimitError
+from app.core.exceptions.types import AccessDeniedError, BusinessError, ConflictError, NotFoundError, RateLimitError
 
 # =========================================
 #  List API
@@ -54,6 +54,28 @@ CREATE_DESC = """
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     AUTH_ERROR_401 | VALIDATION_ERROR_422 | doc_from_exc(RateLimitError, description="建立次數超過限制"),
+)
+
+
+# =========================================
+#  Update API
+# =========================================
+UPDATE_SUMMARY = "修改房間設定（名稱／密碼）"
+UPDATE_DESC = """
+## 功能說明
+修改房間名稱或加入密碼，僅房主（或管理員）可執行。PATCH 語意，未帶的欄位不變動。
+
+## 限制
+- 公開房間不可設定密碼；若要讓非公開房間改為公開，需另外調整（目前僅開放名稱／密碼）。
+- 修改後不會即時廣播給房間內正在連線的其他人，需重新整理頁面才會看到新名稱。
+"""
+UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    AUTH_ERROR_401
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到房間": "找不到該聊天室"})
+    | doc_from_exc(AccessDeniedError, description="權限不足", examples={"非房主": "僅房主可修改房間設定"})
+    | doc_from_exc(BusinessError, description="業務規則錯誤", examples={"公開房間設密碼": "公開房間不需要設定密碼"}),
 )
 
 

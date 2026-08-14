@@ -16,6 +16,7 @@ from app.features.chat.schemas.chat_room_schema import (
     ChatRoomDetailRead,
     ChatRoomListItemRead,
     ChatRoomListParams,
+    ChatRoomUpdate,
 )
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
@@ -69,6 +70,23 @@ async def create_room(
 ) -> ResponseSchema[ChatRoomListItemRead]:
     result = await service.create_room(current_user, data)
     return ResponseSchema[ChatRoomListItemRead](data=result)
+
+
+@router.patch(
+    "/{room_id}",
+    response_model=ResponseSchema[None],
+    summary=chat_room_doc.UPDATE_SUMMARY,
+    description=chat_room_doc.UPDATE_DESC,
+    responses=chat_room_doc.UPDATE_RESPONSES,
+)
+async def update_room(
+    room_id: int,
+    data: ChatRoomUpdate,
+    service: ChatRoomServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[None]:
+    await service.update_room(current_user, room_id, data)
+    return ResponseSchema[None](data=None)
 
 
 @router.delete(

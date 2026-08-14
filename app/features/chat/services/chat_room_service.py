@@ -1,4 +1,4 @@
-from typing import cast
+from typing import Any, cast
 
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,13 +6,14 @@ from starlette import status
 
 from app.core.exceptions import (
     AccessDeniedError,
+    BusinessError,
     ChatRoomBannedError,
     ChatRoomPasswordError,
     ConflictError,
     NotFoundError,
 )
 from app.core.realtime import publish_event, publish_force_disconnect
-from app.features.chat.constants import ChatEventType, chat_room_channel, chat_room_online_key
+from app.features.chat.constants import ChatEventType, chat_room_channel, chat_room_online_members_key
 from app.features.chat.models import ChatRoom
 from app.features.chat.repositories import ChatRoomMemberRepository, ChatRoomRepository
 from app.features.chat.schemas.chat_room_member_schema import ChatRoomMemberListChanged, ChatRoomMemberRead
@@ -21,6 +22,7 @@ from app.features.chat.schemas.chat_room_schema import (
     ChatRoomDetailRead,
     ChatRoomListItemRead,
     ChatRoomListParams,
+    ChatRoomUpdate,
 )
 from app.shared.base_schema import PageData
 from app.shared.security import TokenUser, hash_password, verify_password
@@ -60,6 +62,23 @@ class ChatRoomService:
             created_at=room.created_at,
         )
 
+    async def update_room(self, current_user: TokenUser, room_id: int, obj_in: ChatRoomUpdate) -> None:
+        room = await self._get_room_or_raise(room_id)
+        if not current_user.is_admin and current_user.user_id != room.owner_id:
+            raise AccessDeniedError(message="僅房主可修改房間設定")
+        if obj_in.password is not None and room.is_public:
+            raise BusinessError(message="公開房間不需要設定密碼")
+
+        updates: dict[str, Any] = {}
+        if obj_in.name is not None:
+            updates["name"] = obj_in.name
+        if obj_in.password is not None:
+            updates["password_hash"] = hash_password(obj_in.password)
+        if not updates:
+            return
+        await self.room_repo.update_instance(room, updates)
+        await self.session.commit()
+
     async def list_rooms(self, params: ChatRoomListParams) -> PageData[ChatRoomListItemRead]:
         page_data = await self.room_repo.list_rooms(page=params.page, per_page=params.per_page)
         rooms = list(page_data.items)
@@ -86,13 +105,14 @@ class ChatRoomService:
         is_privileged = current_user.is_admin or current_user.user_id == room.owner_id
         is_banned = not is_privileged and member is not None and member.banned_at is not None
         member_counts = await self.member_repo.count_members_by_room_ids([room_id])
-        online_count = self._parse_online_count(await self.redis.get(chat_room_online_key(room_id)))
+        online_user_ids = await self._get_online_user_ids(room_id)
         return ChatRoomDetailRead(
             id=room.id,
             name=room.name,
             is_public=room.is_public,
             member_count=member_counts.get(room_id, 0),
-            online_count=online_count,
+            online_count=len(online_user_ids),
+            online_user_ids=online_user_ids,
             is_member=active_member is not None,
             is_owner=current_user.user_id == room.owner_id,
             is_banned=is_banned,
@@ -132,6 +152,9 @@ class ChatRoomService:
             raise ConflictError(message="這個名稱已經有人在用，請換一個")
         await self.member_repo.update_instance(member, {"display_name": display_name})
         await self.session.commit()
+        await publish_event(
+            self.redis, chat_room_channel(room_id), ChatEventType.MEMBER_LIST_CHANGED.value, ChatRoomMemberListChanged()
+        )
 
     async def delete_room(self, current_user: TokenUser, room_id: int) -> None:
         room = await self._get_room_or_raise(room_id)
@@ -202,15 +225,16 @@ class ChatRoomService:
         return room
 
     async def _batch_online_counts(self, room_ids: list[int]) -> dict[int, int]:
+        """批次查詢多個房間的在線人數；HLEN 無法像 MGET 一次查多個 key，改用 pipeline 單次往返。"""
         if not room_ids:
             return {}
-        keys = [chat_room_online_key(room_id) for room_id in room_ids]
-        raw_values = await self.redis.mget(keys)
-        return {room_id: self._parse_online_count(raw) for room_id, raw in zip(room_ids, raw_values, strict=True)}
+        pipe = self.redis.pipeline(transaction=False)
+        for room_id in room_ids:
+            pipe.hlen(chat_room_online_members_key(room_id))
+        results = await pipe.execute()
+        return dict(zip(room_ids, cast("list[int]", results), strict=True))
 
-    @staticmethod
-    def _parse_online_count(raw: object) -> int:
-        """連線池設定 decode_responses=True，執行期回傳一定是 str；
-        redis-py 8.x 型別標註變寬鬆（統一含 bytes），此處用 cast 收斂回實際型別。"""
-        value = cast("str | None", raw)
-        return int(value) if value else 0
+    async def _get_online_user_ids(self, room_id: int) -> list[int]:
+        """該房間目前在線（連線數 > 0）的使用者 id 清單；同一人開多個分頁只會出現一次。"""
+        raw_ids = cast("list[str]", await self.redis.hkeys(chat_room_online_members_key(room_id)))
+        return [int(raw_id) for raw_id in raw_ids]
