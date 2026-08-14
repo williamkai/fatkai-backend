@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppExceptionError
+from app.features.chat.models import ChatMessage, ChatRoom, ChatRoomMember
 from app.features.note.models import Note
 from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole
 from app.shared.constants import ModuleAccessStatus, ModuleCode, NoteVisibility, RoleName
@@ -193,6 +194,55 @@ class LegacyRoleFactory:
             session.add(user)
             await session.commit()
             return role.id
+
+
+class ChatFactory:
+    """直接以 ORM 建立聊天室 / 成員 / 訊息，繞過 WS `authorize_and_join`，
+    供 REST 端點授權矩陣測試的 arrange 使用（deep-code-review 殘餘風險：
+    chat REST 端點層級 make test-api 授權矩陣）。"""
+
+    def __init__(self, session_factory: AsyncSessionFactory) -> None:
+        self._session_factory = session_factory
+
+    async def create_room(
+        self,
+        *,
+        owner_id: int,
+        name: str = "測試房間",
+        is_public: bool = True,
+    ) -> int:
+        async with self._session_factory() as session:
+            room = ChatRoom(owner_id=owner_id, name=name, is_public=is_public)
+            session.add(room)
+            await session.flush()
+            room_id = room.id
+            await session.commit()
+            return room_id
+
+    async def add_member(
+        self,
+        *,
+        room_id: int,
+        user_id: int,
+        display_name: str | None = "成員",
+        banned_at: datetime | None = None,
+    ) -> int:
+        async with self._session_factory() as session:
+            member = ChatRoomMember(room_id=room_id, user_id=user_id, display_name=display_name, banned_at=banned_at)
+            session.add(member)
+            await session.flush()
+            member_id = member.id
+            await session.commit()
+            return member_id
+
+    async def create_message(self, *, room_id: int, user_id: int, content: str = "hello") -> int:
+        async with self._session_factory() as session:
+            message = ChatMessage(room_id=room_id, user_id=user_id, content=content)
+            session.add(message)
+            await session.flush()
+            message_id = message.id
+            await session.commit()
+            return message_id
 
 
 class NoteFactory:

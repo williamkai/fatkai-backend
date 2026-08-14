@@ -1,0 +1,213 @@
+"""chat_room_ws 端點層級測試（deep-code-review 殘餘風險：WS 層本身無測試）。
+
+直接呼叫 endpoint coroutine 並以 mock 取代所有依賴（websocket／room_service／
+message_service／auth_service／hub／redis），驗證 accept-before-close 順序、
+各種提早關閉分支的 close code，以及 connect/disconnect 的 finally 清理是否
+在正常斷線與例外狀況下都會執行。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from fastapi import WebSocketDisconnect, status
+
+from app.api.v1.endpoints.chat.chat_room_ws import chat_room_ws
+from app.core.exceptions import (
+    AuthenticationError,
+    ChatRoomBannedError,
+    ChatRoomPasswordError,
+    NotFoundError,
+)
+from app.core.realtime.connection_manager import ConnectionManager
+from app.features.auth.services.auth_service import AuthService
+from app.features.chat.constants import CHAT_WS_CLOSE_BANNED, CHAT_WS_CLOSE_PASSWORD_INCORRECT
+from app.features.chat.services.chat_message_service import ChatMessageService
+from app.features.chat.services.chat_room_service import ChatRoomService
+from app.shared.constants import RoleName
+from app.shared.security import TokenUser
+
+
+def _token(user_id: int = 1) -> TokenUser:
+    return TokenUser(user_id=user_id, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
+
+
+def _ws() -> AsyncMock:
+    ws = AsyncMock()
+    ws.headers = {}
+    ws.client = SimpleNamespace(host="1.2.3.4")
+    ws.scope = {"path": "/v1/chat/rooms/1/ws"}
+    ws.cookies = {"access_token": "dummy"}
+    ws.accept = AsyncMock()
+    ws.close = AsyncMock()
+    ws.send_text = AsyncMock()
+    ws.receive_text = AsyncMock(side_effect=WebSocketDisconnect())
+    return ws
+
+
+def _ok_redis() -> AsyncMock:
+    """建立一個讓 check_rate_limit 判定「未超過限制」的 Redis mock（pipeline 為同步呼叫）。"""
+    redis = AsyncMock()
+    pipe = MagicMock()
+    pipe.execute = AsyncMock(return_value=[0, 1, 1, True])  # zcard 結果（index 2）= 1，未超過限制
+    redis.pipeline = MagicMock(return_value=pipe)
+    redis.hincrby = AsyncMock(return_value=1)
+    redis.hgetall = AsyncMock(return_value={})
+    redis.publish = AsyncMock()
+    return redis
+
+
+@dataclass(slots=True)
+class _Deps:
+    room_service: AsyncMock
+    message_service: AsyncMock
+    auth_service: AsyncMock
+    hub: MagicMock
+    redis: AsyncMock
+
+
+def _deps() -> _Deps:
+    return _Deps(
+        room_service=AsyncMock(spec=ChatRoomService),
+        message_service=AsyncMock(spec=ChatMessageService),
+        auth_service=AsyncMock(spec=AuthService),
+        hub=MagicMock(spec=ConnectionManager),
+        redis=_ok_redis(),
+    )
+
+
+async def _call(ws: AsyncMock, deps: _Deps) -> None:
+    await chat_room_ws(ws, 1, deps.room_service, deps.message_service, deps.auth_service, deps.hub, deps.redis)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_connect_rate_limited_will_accept_then_close_with_try_again_later() -> None:
+    """accept() 必須先發生，才能讓自訂 close code 真正送達（見 endpoint 註解）；
+    rate limit 超過時不得呼叫 room_service.authorize_and_join。"""
+    ws = _ws()
+    deps = _deps()
+    pipe = MagicMock()
+    # 測試模式的 chat_ws_connect_times 放寬至 10000（見 config.py 測試模式限流設定），
+    # zcard 結果（index 2）須遠超過此值才會觸發 RateLimitError。
+    pipe.execute = AsyncMock(return_value=[0, 1, 20000, True])
+    deps.redis.pipeline = MagicMock(return_value=pipe)
+
+    await _call(ws, deps)
+
+    ws.accept.assert_awaited_once()
+    ws.close.assert_awaited_once_with(code=status.WS_1013_TRY_AGAIN_LATER)
+    deps.room_service.authorize_and_join.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_invalid_auth_will_close_with_policy_violation() -> None:
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(side_effect=AuthenticationError())
+
+    await _call(ws, deps)
+
+    ws.accept.assert_awaited_once()
+    ws.close.assert_awaited_once_with(code=status.WS_1008_POLICY_VIOLATION)
+    deps.room_service.authorize_and_join.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_room_not_found_will_close_with_policy_violation() -> None:
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token())
+    deps.room_service.authorize_and_join = AsyncMock(side_effect=NotFoundError())
+
+    await _call(ws, deps)
+
+    ws.close.assert_awaited_once_with(code=status.WS_1008_POLICY_VIOLATION)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_banned_member_will_close_with_banned_code() -> None:
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token())
+    deps.room_service.authorize_and_join = AsyncMock(side_effect=ChatRoomBannedError())
+
+    await _call(ws, deps)
+
+    ws.close.assert_awaited_once_with(code=CHAT_WS_CLOSE_BANNED)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_wrong_password_will_close_with_password_incorrect_code() -> None:
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token())
+    deps.room_service.authorize_and_join = AsyncMock(side_effect=ChatRoomPasswordError())
+
+    await _call(ws, deps)
+
+    ws.close.assert_awaited_once_with(code=CHAT_WS_CLOSE_PASSWORD_INCORRECT)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_room_at_capacity_will_close_with_try_again_later() -> None:
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token())
+    deps.room_service.authorize_and_join = AsyncMock(return_value=SimpleNamespace(id=1))
+    deps.hub.can_connect = MagicMock(return_value=False)
+
+    await _call(ws, deps)
+
+    ws.close.assert_awaited_once_with(code=status.WS_1013_TRY_AGAIN_LATER)
+    deps.hub.connect.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_normal_disconnect_will_mark_online_then_offline_and_disconnect() -> None:
+    """happy path：連線成功後立即斷線（WebSocketDisconnect），finally 必須執行上線/下線清理。"""
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token(user_id=7))
+    deps.room_service.authorize_and_join = AsyncMock(return_value=SimpleNamespace(id=1))
+    deps.hub.can_connect = MagicMock(return_value=True)
+
+    await _call(ws, deps)
+
+    deps.hub.connect.assert_called_once()
+    connect_kwargs = deps.hub.connect.call_args.kwargs
+    assert connect_kwargs.get("user_id") == 7
+    deps.hub.disconnect.assert_called_once_with(ws)
+    # hincrby 呼叫兩次：連線時 +1（_mark_online）、斷線時 -1（_mark_offline）
+    assert deps.redis.hincrby.await_count == 2
+    online_call, offline_call = deps.redis.hincrby.await_args_list
+    assert online_call.args[-1] == 1
+    assert offline_call.args[-1] == -1
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_unexpected_exception_in_receive_loop_will_still_mark_offline() -> None:
+    """finally 區塊必須確保即使收訊迴圈拋出非 WebSocketDisconnect 的例外，仍會執行離線清理與
+    hub.disconnect，避免 worker 記憶體洩漏（既有已知結構性風險，這裡驗證目前實作的 finally 語意）。"""
+    ws = _ws()
+    ws.receive_text = AsyncMock(side_effect=RuntimeError("boom"))
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token(user_id=9))
+    deps.room_service.authorize_and_join = AsyncMock(return_value=SimpleNamespace(id=1))
+    deps.hub.can_connect = MagicMock(return_value=True)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        await _call(ws, deps)
+
+    deps.hub.disconnect.assert_called_once_with(ws)
+    assert deps.redis.hincrby.await_count == 2
