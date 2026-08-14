@@ -5,6 +5,7 @@ from app.api.dependencies import (
     ChatRoomServiceDep,
     CurrentUser,
     KickMemberUseCaseDep,
+    require_module,
 )
 from app.api.v1.docs.chat import chat_room as chat_room_doc
 from app.features.chat.schemas.chat_room_member_schema import (
@@ -19,6 +20,7 @@ from app.features.chat.schemas.chat_room_schema import (
     ChatRoomUpdate,
 )
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
+from app.shared.constants import ModuleCode
 
 router = APIRouter()
 
@@ -61,6 +63,7 @@ async def get_room_detail(
     summary=chat_room_doc.CREATE_SUMMARY,
     description=chat_room_doc.CREATE_DESC,
     responses=chat_room_doc.CREATE_RESPONSES,
+    dependencies=[Depends(require_module(ModuleCode.CHAT))],
 )
 async def create_room(
     data: ChatRoomCreate,

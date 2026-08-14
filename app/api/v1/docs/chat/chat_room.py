@@ -1,6 +1,11 @@
 from typing import Any, cast
 
-from app.api.v1.docs.base_doc import AUTH_ERROR_401, VALIDATION_ERROR_422, doc_from_exc
+from app.api.v1.docs.base_doc import (
+    AUTH_ERROR_401,
+    PERMISSION_ERROR_403,
+    VALIDATION_ERROR_422,
+    doc_from_exc,
+)
 from app.core.exceptions.types import AccessDeniedError, BusinessError, ConflictError, NotFoundError, RateLimitError
 
 # =========================================
@@ -49,11 +54,15 @@ CREATE_DESC = """
 建立一個新聊天室，建立者即為房主。非公開房間必須設定密碼。
 
 ## 權限
+需要 `CHAT`（聊天室建立）模組權限，未開通會回 403；瀏覽/加入既有聊天室不受此限制。
 房主不受自己房間的密碼與封鎖規則約束，之後連線一律直接放行。
 """
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
-    AUTH_ERROR_401 | VALIDATION_ERROR_422 | doc_from_exc(RateLimitError, description="建立次數超過限制"),
+    AUTH_ERROR_401
+    | PERMISSION_ERROR_403
+    | VALIDATION_ERROR_422
+    | doc_from_exc(RateLimitError, description="建立次數超過限制"),
 )
 
 

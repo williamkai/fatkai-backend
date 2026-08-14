@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 import pytest
 from httpx import AsyncClient
 
+from app.shared.constants import ModuleCode
 from tests.support.api_client import async_login, auth_headers
 from tests.utility.factory import ApiUserFactory, ChatFactory
 
@@ -30,6 +31,39 @@ async def _login_headers(async_client: AsyncClient, api_user_factory: ApiUserFac
     credentials = await api_user_factory.create()
     token = await async_login(async_client, credentials)
     return auth_headers(token), credentials.user_id
+
+
+# ── 建立聊天室：需要 CHAT 模組權限 ────────────────────────────────────────
+
+
+async def test_create_room_given_no_chat_module_will_return_access_denied(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """沒有 CHAT 模組權限的一般使用者不可建立聊天室，需先申請或由 admin 開通。"""
+    credentials = await api_user_factory.create()
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    response = await async_client.post(_BASE, headers=headers, json={"name": "測試房間", "is_public": True})
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "AUTH_ACCESS_DENIED"
+
+
+async def test_create_room_given_chat_module_will_succeed_and_become_owner(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """持有 CHAT 模組權限的使用者可建立聊天室，建立者即為房主。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.CHAT}))
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    response = await async_client.post(_BASE, headers=headers, json={"name": "測試房間", "is_public": True})
+    assert response.status_code == 200
+    room_id = response.json()["data"]["id"]
+
+    detail = await async_client.get(f"{_BASE}/{room_id}", headers=headers)
+    assert detail.json()["data"]["is_owner"] is True
 
 
 # ── 訊息：封鎖成員的 REST 繞過（M-01 迴歸，前一輪 chat 深度審查記錄的殘餘風險）───────

@@ -81,6 +81,7 @@ class ModuleCode(StrEnum):
     FILES = "FILES"
     NOTE = "NOTE"
     FINANCE = "FINANCE"
+    CHAT = "CHAT"
 
 
 class ModuleMeta(TypedDict):
@@ -99,6 +100,10 @@ MODULE_CATALOG: dict[ModuleCode, ModuleMeta] = {
     ModuleCode.FILES: {"name": "檔案管理", "description": "上傳與管理個人檔案"},
     ModuleCode.NOTE: {"name": "個人筆記", "description": "建立與管理個人筆記"},
     ModuleCode.FINANCE: {"name": "個人記帳", "description": "記錄收支、管理預算與財務目標"},
+    ModuleCode.CHAT: {
+        "name": "聊天室建立",
+        "description": "建立聊天室並擔任房主；瀏覽/加入既有聊天室不需要此模組",
+    },
 }
 
 DEFAULT_ACTIVE_MODULES: frozenset[ModuleCode] = frozenset(
