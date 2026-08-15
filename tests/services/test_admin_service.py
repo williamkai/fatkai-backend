@@ -3,7 +3,7 @@
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
@@ -332,20 +332,6 @@ async def test_delete_module_given_existing_will_delete_commit(mock_db: AsyncMoc
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_target_user_ids_for_bulk_grant_given_none_will_delegate_to_repo(mock_db: AsyncMock) -> None:
-    """user_ids 為 None：原樣轉交給 repo（repo 負責回傳全部使用者 id），不在 Service 層另外查詢。"""
-    user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_existing_user_ids = AsyncMock(return_value=[1, 2, 3])
-    svc = _admin_service(mock_db, user_repo=user_repo)
-
-    result = await svc.get_target_user_ids_for_bulk_grant(None)
-
-    assert result == [1, 2, 3]
-    user_repo.get_existing_user_ids.assert_awaited_once_with(None)
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
 async def test_get_target_user_ids_for_bulk_grant_given_ids_will_filter_via_repo(mock_db: AsyncMock) -> None:
     """帶入 id 清單：轉交給 repo 過濾出實際存在的 id（不存在的靜默略過）。"""
     user_repo = AsyncMock(spec=UserRepository)
@@ -502,13 +488,23 @@ def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
     raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
 
 
+def _stub_begin_nested(mock_db: AsyncMock) -> None:
+    """模擬 SAVEPOINT，供 grant_module_access_uncommitted 的 begin_nested 路徑使用。"""
+    nested = AsyncMock()
+    nested.__aenter__ = AsyncMock(return_value=None)
+    nested.__aexit__ = AsyncMock(return_value=None)
+    mock_db.begin_nested = MagicMock(return_value=nested)
+
+
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_grant_module_access_uncommitted_given_concurrent_first_insert_race_will_activate_winner(
     mock_db: AsyncMock,
 ) -> None:
-    """M-SP2-B02-01：首次無 row 時並行 INSERT（User apply 先勝出為 PENDING），
-    Admin grant 應 rollback 後把 winner row 升為 ACTIVE，維持 Admin ACTIVE 優先，而非未翻譯 500。"""
+    """M-SP2-B02-01／H-01 修復後：首次無 row 時並行 INSERT（User apply 先勝出為 PENDING），
+    Admin grant 應僅回滾該筆 SAVEPOINT（不影響共用 session 中其他已 flush 的資料）後
+    把 winner row 升為 ACTIVE，維持 Admin ACTIVE 優先，而非未翻譯 500。"""
+    _stub_begin_nested(mock_db)
     module = _fake_system_module()
     pending_winner = _fake_module_access_row(status=ModuleAccessStatus.PENDING)
     final_row = _fake_module_access_row(status=ModuleAccessStatus.ACTIVE)
@@ -529,7 +525,8 @@ async def test_grant_module_access_uncommitted_given_concurrent_first_insert_rac
     )
     out, _new_epoch = await svc.grant_module_access_uncommitted(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
-    mock_db.rollback.assert_awaited_once()
+    mock_db.begin_nested.assert_called_once()
+    mock_db.rollback.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
     umar.update_instance.assert_awaited_once_with(pending_winner, {"status": ModuleAccessStatus.ACTIVE})
     assert out.module_id == 10
@@ -541,6 +538,7 @@ async def test_grant_module_access_uncommitted_given_concurrent_admin_winner_wil
     mock_db: AsyncMock,
 ) -> None:
     """另一個 Admin grant 先勝出且已是 ACTIVE 時，loser 只需維持冪等，不應再次 update_instance。"""
+    _stub_begin_nested(mock_db)
     module = _fake_system_module()
     active_winner = _fake_module_access_row(status=ModuleAccessStatus.ACTIVE)
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
@@ -560,7 +558,8 @@ async def test_grant_module_access_uncommitted_given_concurrent_admin_winner_wil
     )
     out, _new_epoch = await svc.grant_module_access_uncommitted(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
-    mock_db.rollback.assert_awaited_once()
+    mock_db.begin_nested.assert_called_once()
+    mock_db.rollback.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
     umar.update_instance.assert_not_awaited()
     assert out.module_id == 10

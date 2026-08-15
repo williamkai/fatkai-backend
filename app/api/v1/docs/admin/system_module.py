@@ -3,6 +3,7 @@ from typing import Any, cast
 from app.api.v1.docs.admin._shared import BASE_RESPONSES
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.core.exceptions.types import NotFoundError
+from app.shared.constants import MODULE_ACCESS_BULK_GRANT_MAX_USERS
 
 # =========================================
 # 系統模組管理 (System Modules)
@@ -73,12 +74,12 @@ GRANT_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     ),
 )
 
-GRANT_BULK_SUMMARY = "[Admin] 批量開通模組給多個使用者，或全部使用者"
-GRANT_BULK_DESC = """
+GRANT_BULK_SUMMARY = "[Admin] 批量開通模組給多個指定使用者"
+GRANT_BULK_DESC = f"""
 ## 功能說明
-管理員一次性為多個使用者、或全部使用者開通特定模組，不需要使用者各自申請。
+管理員一次性為多個指定使用者開通特定模組，不需要使用者各自申請。
 
-`user_ids` 省略或傳 `null` 代表開通給**目前全部使用者**；帶入使用者 id 清單則只開通給指定對象。
+`user_ids` 為必填，1 至 {MODULE_ACCESS_BULK_GRANT_MAX_USERS} 筆；若要開通給大量使用者，請自行分批呼叫。
 這是**一次性補發**給現有使用者的動作，不會影響之後新註冊使用者的預設模組（預設模組由後端
 `DEFAULT_ACTIVE_MODULES` 設定決定）。
 

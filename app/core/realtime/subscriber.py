@@ -52,8 +52,8 @@ class RealtimeSubscriber:
 
     async def _listen_once(self) -> None:
         pubsub = self._redis.pubsub()
-        await pubsub.psubscribe(self._pattern)
         try:
+            await pubsub.psubscribe(self._pattern)
             async for message in pubsub.listen():
                 if message["type"] != "pmessage":
                     continue

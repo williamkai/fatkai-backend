@@ -289,6 +289,50 @@ async def test_admin_user_modules_given_pending_rejected_and_active_will_transit
     _assert_record_status(after_revoke, credentials, active_code, ModuleAccessStatus.REVOKED)
 
 
+async def test_admin_module_access_grant_bulk_given_admin_will_grant_all_targets(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-03 修復：grant-bulk 對多個指定使用者一次開通同一模組，且都能在各自的存取清單中看到 ACTIVE。"""
+    module_code = ModuleCode.FOOD_LIB
+    user_a = await api_user_factory.create()
+    user_b = await api_user_factory.create()
+    headers = await _admin_auth_headers(async_client)
+
+    response = await async_client.post(
+        f"{_MODULES}grant-bulk",
+        headers=headers,
+        json={"module_code": module_code.value, "user_ids": [user_a.user_id, user_b.user_id]},
+    )
+
+    result = _object_data(response)
+    assert result["granted_count"] == 2
+    assert result["already_active_count"] == 0
+    assert result["failed_count"] == 0
+    assert result["total_user_count"] == 2
+    records_a = await _get_user_accesses(async_client, headers, user_a.user_id)
+    _assert_access_set(records_a, user_a, {module_code: ModuleAccessStatus.ACTIVE})
+    records_b = await _get_user_accesses(async_client, headers, user_b.user_id)
+    _assert_access_set(records_b, user_b, {module_code: ModuleAccessStatus.ACTIVE})
+
+
+async def test_admin_module_access_grant_bulk_given_regular_user_will_be_forbidden(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-03 修復：非管理員呼叫 grant-bulk 應得 403，比照既有 users 路由的守門驗證方式。"""
+    credentials = await api_user_factory.create()
+    user_token = await async_login(async_client, credentials)
+
+    response = await async_client.post(
+        f"{_MODULES}grant-bulk",
+        headers=auth_headers(user_token),
+        json={"module_code": ModuleCode.FOOD_LIB.value, "user_ids": [credentials.user_id]},
+    )
+
+    _assert_app_error(response, 403, "AUTH_ACCESS_DENIED", "權限不足：需要管理員權限")
+
+
 async def _admin_auth_headers(client: AsyncClient) -> dict[str, str]:
     token = await async_cookie_login(
         client,

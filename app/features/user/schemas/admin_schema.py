@@ -4,7 +4,7 @@ from typing import Self
 from pydantic import Field, model_validator
 
 from app.shared.base_schema import AutoSchema
-from app.shared.constants import ModuleAccessStatus, ModuleCode, RoleName
+from app.shared.constants import MODULE_ACCESS_BULK_GRANT_MAX_USERS, ModuleAccessStatus, ModuleCode, RoleName
 from app.shared.types import PublicUserUuid
 
 
@@ -100,20 +100,16 @@ class SystemModuleRead(AutoSchema):
 
 
 class ModuleAccessBulkGrantInput(AutoSchema):
-    """管理員批量開通模組給多個使用者，或全部使用者"""
+    """管理員批量開通模組給多個指定使用者"""
 
     module_code: ModuleCode = Field(..., description="要開通的模組代碼", examples=["FOOD_LIB"])
-    user_ids: list[int] | None = Field(
-        default=None,
-        description="要開通的使用者 id 清單；省略或 null 代表開通給全部使用者",
+    user_ids: list[int] = Field(
+        ...,
+        min_length=1,
+        max_length=MODULE_ACCESS_BULK_GRANT_MAX_USERS,
+        description=f"要開通的使用者 id 清單（1 至 {MODULE_ACCESS_BULK_GRANT_MAX_USERS} 筆）",
         examples=[[1, 2, 3]],
     )
-
-    @model_validator(mode="after")
-    def reject_empty_user_ids(self) -> Self:
-        if self.user_ids is not None and len(self.user_ids) == 0:
-            raise ValueError("user_ids 不可為空陣列，若要開通給全部使用者請省略此欄位")
-        return self
 
 
 class ModuleAccessBulkGrantResult(AutoSchema):

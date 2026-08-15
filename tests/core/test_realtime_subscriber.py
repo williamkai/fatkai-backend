@@ -1,0 +1,149 @@
+# tests/core/test_realtime_subscriber.py
+"""RealtimeSubscriber 單元測試（L-06 迴歸：重連 supervisor 先前零測試覆蓋）。
+
+同時驗證 M-02 修復：`psubscribe` 移入 `try` 區塊後，即使訂閱本身失敗，
+既有的 `finally`（`punsubscribe` + `aclose`）仍必須被呼叫，不會洩漏連線。
+"""
+
+import asyncio
+from typing import Any
+from unittest.mock import AsyncMock
+
+import pytest
+
+from app.core.realtime._constants import FORCE_DISCONNECT_EVENT
+from app.core.realtime.connection_manager import ConnectionManager
+from app.core.realtime.subscriber import RealtimeSubscriber
+
+
+class _FakePubSub:
+    """模擬 redis.asyncio 的 PubSub：`listen()` 回傳可控制的訊息序列。"""
+
+    def __init__(self, messages: list[dict[str, Any]] | None = None, psubscribe_error: Exception | None = None) -> None:
+        self.psubscribe = AsyncMock(side_effect=psubscribe_error)
+        self.punsubscribe = AsyncMock()
+        self.aclose = AsyncMock()
+        self._messages = messages or []
+
+    def listen(self) -> _FakePubSub:
+        return self
+
+    def __aiter__(self) -> _FakePubSub:
+        self._iter = iter(self._messages)
+        return self
+
+    async def __anext__(self) -> dict[str, Any]:
+        try:
+            return next(self._iter)
+        except StopIteration as exc:
+            raise StopAsyncIteration from exc
+
+
+def _subscriber(pubsub: _FakePubSub) -> tuple[RealtimeSubscriber, AsyncMock]:
+    redis = AsyncMock()
+    connection_manager = AsyncMock(spec=ConnectionManager)
+    subscriber = RealtimeSubscriber(redis, connection_manager, "chat:*")
+    subscriber._redis.pubsub = lambda: pubsub  # type: ignore[method-assign]
+    return subscriber, connection_manager
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_listen_once_given_psubscribe_fails_will_still_cleanup_and_propagate() -> None:
+    """M-02 迴歸：psubscribe 本身拋例外時，finally 的 punsubscribe／aclose 仍要被呼叫，不洩漏連線。"""
+    pubsub = _FakePubSub(psubscribe_error=ConnectionError("redis 中斷"))
+    subscriber, _connection_manager = _subscriber(pubsub)
+
+    with pytest.raises(ConnectionError, match="redis 中斷"):
+        await subscriber._listen_once()
+
+    pubsub.punsubscribe.assert_awaited_once_with("chat:*")
+    pubsub.aclose.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_listen_once_given_normal_completion_will_cleanup() -> None:
+    """正常結束（訊息序列耗盡）時，psubscribe 成功且 finally 清理仍會執行一次。"""
+    pmessage = {"type": "pmessage", "channel": "chat:1", "data": '{"foo": "bar"}'}
+    pubsub = _FakePubSub(messages=[{"type": "psubscribe", "channel": "chat:*", "data": 1}, pmessage])
+    subscriber, connection_manager = _subscriber(pubsub)
+
+    await subscriber._listen_once()
+
+    pubsub.psubscribe.assert_awaited_once_with("chat:*")
+    pubsub.punsubscribe.assert_awaited_once_with("chat:*")
+    pubsub.aclose.assert_awaited_once()
+    connection_manager.broadcast_local.assert_awaited_once_with("chat:1", pmessage["data"])
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_listen_given_cancelled_error_will_propagate_not_swallow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """重連 supervisor：CancelledError 是正常關閉流程的訊號，不可被 `except Exception` 吞掉。"""
+    subscriber, _connection_manager = _subscriber(_FakePubSub())
+    subscriber._listen_once = AsyncMock(side_effect=asyncio.CancelledError())  # type: ignore[method-assign]
+    sleep_mock = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", sleep_mock)
+
+    with pytest.raises(asyncio.CancelledError):
+        await subscriber._listen()
+
+    sleep_mock.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_listen_given_unexpected_exception_will_backoff_then_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """重連 supervisor：非預期例外觸發 backoff 後重試 `_listen_once`，直到之後乾淨地被取消為止。"""
+    subscriber, _connection_manager = _subscriber(_FakePubSub())
+    listen_once_mock = AsyncMock(side_effect=[ConnectionError("redis 中斷"), asyncio.CancelledError()])
+    subscriber._listen_once = listen_once_mock  # type: ignore[method-assign]
+    sleep_mock = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", sleep_mock)
+
+    with pytest.raises(asyncio.CancelledError):
+        await subscriber._listen()
+
+    assert listen_once_mock.await_count == 2
+    sleep_mock.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_dispatch_given_force_disconnect_with_user_id_will_disconnect_user() -> None:
+    subscriber, connection_manager = _subscriber(_FakePubSub())
+    raw = f'{{"event": "{FORCE_DISCONNECT_EVENT}", "data": {{"user_id": 7, "code": 4001}}}}'
+
+    await subscriber._dispatch("chat:1", raw)
+
+    connection_manager.disconnect_user.assert_awaited_once_with("chat:1", 7, code=4001)
+    connection_manager.disconnect_room.assert_not_awaited()
+    connection_manager.broadcast_local.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_dispatch_given_force_disconnect_without_user_id_will_disconnect_room() -> None:
+    subscriber, connection_manager = _subscriber(_FakePubSub())
+    raw = f'{{"event": "{FORCE_DISCONNECT_EVENT}", "data": {{"code": 4002}}}}'
+
+    await subscriber._dispatch("chat:1", raw)
+
+    connection_manager.disconnect_room.assert_awaited_once_with("chat:1", code=4002)
+    connection_manager.broadcast_local.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_dispatch_given_normal_message_will_broadcast_local() -> None:
+    subscriber, connection_manager = _subscriber(_FakePubSub())
+
+    await subscriber._dispatch("chat:1", '{"type": "message", "id": 1}')
+
+    connection_manager.broadcast_local.assert_awaited_once_with("chat:1", '{"type": "message", "id": 1}')
+
+
+@pytest.mark.unit
+def test_try_parse_given_invalid_json_will_return_none() -> None:
+    assert RealtimeSubscriber._try_parse("not json") is None

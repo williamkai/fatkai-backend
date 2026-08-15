@@ -1,7 +1,7 @@
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AppExceptionError
+from app.core.exceptions import AppExceptionError, EpochSyncError
 from app.features.auth.services.permission_epoch_service import PermissionEpochService
 from app.features.user.schemas.admin_schema import (
     ModuleAccessBulkGrantInput,
@@ -106,4 +106,10 @@ class AdminPermissionChangeUseCase:
         await self.session.commit()
 
         for user_id, new_epoch in pending_epochs:
-            await self.permission_epoch_service.repair_epoch(user_id, new_epoch)
+            try:
+                await self.permission_epoch_service.repair_epoch(user_id, new_epoch)
+            except EpochSyncError:
+                logger.bind(user_id=user_id, new_epoch=new_epoch).warning(
+                    "批量開通已成功 commit，但單一使用者的 repair_epoch 失敗，"
+                    "該使用者的 Redis epoch 將在 60 秒 TTL 到期後由 Cache-Aside 自動回填 DB 真實值"
+                )
