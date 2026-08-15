@@ -1,6 +1,7 @@
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import AppExceptionError
 from app.features.auth.services.permission_epoch_service import PermissionEpochService
 from app.features.user.schemas.admin_schema import (
     ModuleAccessBulkGrantInput,
@@ -43,15 +44,17 @@ class AdminPermissionChangeUseCase:
         return result
 
     async def grant_module_access_bulk(self, obj_in: ModuleAccessBulkGrantInput) -> ModuleAccessBulkGrantResult:
-        """對每個目標使用者重用單筆 grant_module_access（各自獨立 commit + epoch prepublish/repair），
-        不做成單一 transaction 批次寫入——單一使用者失敗需要另外設計 savepoint/rollback 才能不拖垮
-        整批，這裡刻意保持簡單：失敗的使用者記入 failed_count，繼續處理下一位，不中止整批操作。"""
+        """對每個目標使用者呼叫 grant_module_access_uncommitted（僅 flush，不各自 commit），
+        整批僅在最後 commit 一次；epoch prepublish 於 commit 前逐一發布、repair 於 commit 後逐一補齊，
+        維持 fail-closed 語意。單一使用者的預期業務例外（AppExceptionError）計入 failed_count，
+        繼續處理下一位、不中止整批操作；非預期例外則直接往外拋出，不吞掉。"""
         target_user_ids = await self.admin_service.get_target_user_ids_for_bulk_grant(obj_in.user_ids)
         module_input = ModuleAccessInput(module_code=obj_in.module_code)
 
         granted_count = 0
         already_active_count = 0
         failed_count = 0
+        pending_epochs: list[tuple[int, int]] = []
 
         for user_id in target_user_ids:
             try:
@@ -60,8 +63,8 @@ class AdminPermissionChangeUseCase:
                     r.module_code == obj_in.module_code and r.status == ModuleAccessStatus.ACTIVE
                     for r in existing_records
                 )
-                await self.grant_module_access(user_id, module_input)
-            except Exception as error:
+                _, new_epoch = await self.admin_service.grant_module_access_uncommitted(user_id, module_input)
+            except AppExceptionError as error:
                 failed_count += 1
                 logger.bind(
                     user_id=user_id,
@@ -70,10 +73,13 @@ class AdminPermissionChangeUseCase:
                 ).warning("批量開通模組時，單一使用者處理失敗，略過並繼續處理下一位")
                 continue
 
+            pending_epochs.append((user_id, new_epoch))
             if was_active:
                 already_active_count += 1
             else:
                 granted_count += 1
+
+        await self._commit_bulk_with_epochs(pending_epochs)
 
         return ModuleAccessBulkGrantResult(
             granted_count=granted_count,
@@ -90,3 +96,14 @@ class AdminPermissionChangeUseCase:
         await self.permission_epoch_service.prepublish_epoch(user_id, new_epoch)
         await self.session.commit()
         await self.permission_epoch_service.repair_epoch(user_id, new_epoch)
+
+    async def _commit_bulk_with_epochs(self, pending_epochs: list[tuple[int, int]]) -> None:
+        """整批僅一次 commit：commit 前逐一 prepublish 每位使用者的新 epoch（fail-closed），
+        commit 後逐一 repair 補上無 TTL 的最終值。"""
+        for user_id, new_epoch in pending_epochs:
+            await self.permission_epoch_service.prepublish_epoch(user_id, new_epoch)
+
+        await self.session.commit()
+
+        for user_id, new_epoch in pending_epochs:
+            await self.permission_epoch_service.repair_epoch(user_id, new_epoch)

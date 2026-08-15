@@ -92,6 +92,26 @@ _Avoid_: Reply, Message
 
 ---
 
+### Chat
+
+**ChatRoom**:
+A realtime chat room created by a User (the **Owner**, `owner_id`). Creating a room requires the `CHAT` Module, but browsing the room list or joining an existing room does not — the Module only gates who may create a room and become an Owner. A room is either **Public** (`is_public=true`, no password) or **Private** (`is_public=false`, guarded by `password_hash`); a Public room must not carry a password. Only the Owner (or an `admin`) may rename the room, change its password, or delete it. A deleted room is soft-deleted and force-disconnects every connected WebSocket.
+_Avoid_: Channel, Group, Chatroom (one word)
+
+**ChatRoomMember**:
+A User's membership row in one ChatRoom, created the first time that User successfully joins (`authorize_and_join`); `created_at` doubles as the join time, so there is no separate `joined_at`. A member must set a **Display Name** (`display_name`, unique per room) before sending any message; the name is scoped to the room, not global, so the same User can use a different Display Name in a different room. **Banned** (`banned_at` not null) means the Owner (or an `admin`) removed the member from the room: a banned member cannot rejoin, read, or send messages, but the row is kept (not deleted) so history and moderation state survive; **unban** clears `banned_at` back to null and lets the member rejoin. The Owner is never a regular member subject to ban and cannot be kicked.
+_Avoid_: Participant, Subscriber, Kick (use Ban/Banned for the persisted state; "kick" is only the action name)
+
+**ChatMessage**:
+One message sent by a member into a ChatRoom. Only the author may edit their own message's `content`, and only within `CHAT_MESSAGE_EDIT_WINDOW_MINUTES` (60 minutes) of `created_at`; deletion has no time limit. The author or a privileged actor (Owner or `admin`) may delete a message; deletion is a soft delete that keeps the row in place in the list order rather than removing it, redacting `content` to `null` and marking `is_deleted=true` in the API response — mirroring how a soft-deleted Note Comment stays visible-but-redacted instead of disappearing from the thread.
+_Avoid_: Post, Chat log
+
+**Realtime push**:
+Every state change that other connected clients must see (new/edited/deleted message, member-list change such as join/ban/unban, online-count change) is broadcast through Redis Pub/Sub to every worker process subscribed to that room's channel (`chat:{room_id}:events`), then fanned out to the room's local WebSocket connections. Kicking a member or deleting a room additionally force-disconnects the affected WebSocket(s) with a dedicated close code, distinct from the normal event broadcast.
+_Avoid_: Notification (this is in-room live sync, not a User-facing notification feature)
+
+---
+
 ### Finance
 
 **Account**:

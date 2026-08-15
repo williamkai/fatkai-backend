@@ -10,13 +10,18 @@ from unittest.mock import ANY, AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import AccessDeniedError, BusinessError
+from app.core.exceptions import AccessDeniedError, BusinessError, ConflictError, DatabaseError
 from app.features.chat.repositories import ChatRoomMemberRepository, ChatRoomRepository
 from app.features.chat.schemas.chat_room_schema import ChatRoomUpdate
 from app.features.chat.services.chat_room_service import ChatRoomService
 from app.shared.constants import RoleName
 from app.shared.security import TokenUser, verify_password
+
+
+def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
+    raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
 
 
 def _token(user_id: int, *, admin: bool = False) -> TokenUser:
@@ -150,6 +155,29 @@ async def test_update_room_given_no_fields_will_not_call_repo_or_commit(
     await svc.update_room(_token(1), 1, ChatRoomUpdate())
 
     room_repo.update_instance.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+
+
+# ── set_display_name（S5 迴歸：TOCTOU race 轉為 409 而非未捕捉 500）───────────
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_set_display_name_given_concurrent_integrity_error_will_raise_conflict(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """set_display_name：is_display_name_taken 檢查通過後，另一併發請求搶先寫入同名，
+    唯一索引擋下並轉為 ConflictError（S5），而非讓 IntegrityError 直接冒出變成 500。"""
+    member = SimpleNamespace(banned_at=None)
+    member_repo = AsyncMock(spec=ChatRoomMemberRepository)
+    member_repo.get_by_room_and_user = AsyncMock(return_value=member)
+    member_repo.is_display_name_taken = AsyncMock(return_value=False)
+    member_repo.update_instance = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, mock_redis, member_repo=member_repo)
+
+    with pytest.raises(ConflictError, match="這個名稱已經有人在用"):
+        await svc.set_display_name(_token(1), 1, "搶手暱稱")
+
     mock_db.commit.assert_not_awaited()
 
 

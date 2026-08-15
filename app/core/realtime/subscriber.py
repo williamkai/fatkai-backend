@@ -9,6 +9,8 @@ from redis.asyncio import Redis
 from app.core.realtime._constants import FORCE_DISCONNECT_EVENT
 from app.core.realtime.connection_manager import ConnectionManager
 
+_RECONNECT_DELAY_SECONDS = 3.0
+
 
 class RealtimeSubscriber:
     """啟動時對指定 pattern 做 psubscribe；收到訊息後轉發給本 worker 的 ConnectionManager。
@@ -35,6 +37,20 @@ class RealtimeSubscriber:
         self._task = None
 
     async def _listen(self) -> None:
+        """監聽迴圈的 supervisor：意外斷線（如 Redis pub/sub 連線中斷）時記錄警告、
+        稍作等待後重新 psubscribe，避免單次斷線就讓整個 worker process 永久失去
+        realtime 推播能力。CancelledError 是正常關閉流程的訊號，直接往外拋出，
+        讓 stop() 能完成收尾，不會被此重連機制吞掉。"""
+        while True:
+            try:
+                await self._listen_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Realtime pub/sub 監聽意外中斷，將於稍後重新連線")
+                await asyncio.sleep(_RECONNECT_DELAY_SECONDS)
+
+    async def _listen_once(self) -> None:
         pubsub = self._redis.pubsub()
         await pubsub.psubscribe(self._pattern)
         try:
@@ -42,11 +58,6 @@ class RealtimeSubscriber:
                 if message["type"] != "pmessage":
                     continue
                 await self._dispatch(message["channel"], message["data"])
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("Realtime pub/sub 監聽發生未預期錯誤")
-            raise
         finally:
             await pubsub.punsubscribe(self._pattern)
             await pubsub.aclose()

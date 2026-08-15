@@ -1,6 +1,7 @@
 from typing import Any, cast
 
 from redis.asyncio import Redis
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
@@ -10,6 +11,7 @@ from app.core.exceptions import (
     ChatRoomBannedError,
     ChatRoomPasswordError,
     ConflictError,
+    DatabaseError,
     NotFoundError,
 )
 from app.core.realtime import publish_event, publish_force_disconnect
@@ -150,7 +152,13 @@ class ChatRoomService:
             raise AccessDeniedError(message="您尚未加入此聊天室")
         if await self.member_repo.is_display_name_taken(room_id, display_name, exclude_user_id=current_user.user_id):
             raise ConflictError(message="這個名稱已經有人在用，請換一個")
-        await self.member_repo.update_instance(member, {"display_name": display_name})
+        try:
+            await self.member_repo.update_instance(member, {"display_name": display_name})
+        except DatabaseError as db_err:
+            # 併發時 is_display_name_taken 檢查後仍可能被搶先寫入；由唯一索引擋下並轉為 409。
+            if isinstance(db_err.__cause__, IntegrityError):
+                raise ConflictError(message="這個名稱已經有人在用，請換一個") from db_err
+            raise
         await self.session.commit()
         await publish_event(
             self.redis, chat_room_channel(room_id), ChatEventType.MEMBER_LIST_CHANGED.value, ChatRoomMemberListChanged()

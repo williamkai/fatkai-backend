@@ -173,7 +173,10 @@ async def test_grant_module_access_bulk_given_mixed_users_will_count_correctly()
     assert result.already_active_count == 1
     assert result.granted_count == 2
     assert result.failed_count == 0
-    assert session.commit.await_count == 3
+    # S1 修復：整批只 commit 一次，不再每位使用者各自 commit。
+    assert session.commit.await_count == 1
+    assert epoch_service.prepublish_epoch.await_count == 3
+    assert epoch_service.repair_epoch.await_count == 3
 
 
 @pytest.mark.unit
@@ -183,9 +186,7 @@ async def test_grant_module_access_bulk_given_no_user_ids_will_target_all_users(
     admin_service = AsyncMock(spec=AdminService)
     admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[5])
     admin_service.get_user_access_records = AsyncMock(return_value=[])
-    admin_service.grant_module_access_uncommitted = AsyncMock(
-        return_value=(_fake_module_access_row(user_id=5), 1)
-    )
+    admin_service.grant_module_access_uncommitted = AsyncMock(return_value=(_fake_module_access_row(user_id=5), 1))
     epoch_service = AsyncMock(spec=PermissionEpochService)
     epoch_service.prepublish_epoch = AsyncMock(return_value=None)
     epoch_service.repair_epoch = AsyncMock(return_value=None)
@@ -227,6 +228,25 @@ async def test_grant_module_access_bulk_given_one_user_fails_will_continue_other
     assert result.total_user_count == 2
     assert result.failed_count == 1
     assert result.granted_count == 1
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_grant_module_access_bulk_given_unexpected_error_will_propagate_not_swallow() -> None:
+    """N1 修復：非 AppExceptionError（未預期的程式錯誤）必須往外拋出，不可被計入 failed_count。"""
+    session = AsyncMock(spec=AsyncSession)
+    admin_service = AsyncMock(spec=AdminService)
+    admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[1])
+    admin_service.get_user_access_records = AsyncMock(return_value=[])
+    admin_service.grant_module_access_uncommitted = AsyncMock(side_effect=RuntimeError("未預期的程式錯誤"))
+    use_case = _use_case(session=session, admin_service=admin_service)
+
+    with pytest.raises(RuntimeError, match="未預期的程式錯誤"):
+        await use_case.grant_module_access_bulk(
+            ModuleAccessBulkGrantInput(module_code=ModuleCode.DIET_LOG, user_ids=[1])
+        )
+
+    session.commit.assert_not_awaited()
 
 
 @pytest.mark.unit
