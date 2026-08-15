@@ -122,6 +122,45 @@ async def test_get_exercise_by_id_given_private_admin_will_return_read(mock_db: 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_update_exercise_given_admin_and_other_private_exercise_will_succeed(mock_db: AsyncMock) -> None:
+    """update_exercise：admin 對他人私人動作的 PATCH 授權須比對 get_exercise_by_id 的 is_admin 放行
+    （deep-code-review L-01 迴歸測試：read／update 兩路徑的 is_admin 政策必須一致）。"""
+    mock_db.commit = AsyncMock()
+    ex = _exercise_row(id=15, name="私人動作", part="背", is_public=False, creator_id=2)
+    updated = _exercise_row(id=15, name="改過的名字", part="背", is_public=False, creator_id=2)
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_read_by_id_for_update = AsyncMock(return_value=ex)
+    exercise_repo.is_exercise_exists = AsyncMock(return_value=False)
+    exercise_repo.update = AsyncMock(return_value=updated)
+    exercise_repo.get_read_by_id_fresh = AsyncMock(return_value=updated)
+    svc = _svc(mock_db, exercise_repo)
+
+    obj_in = ExerciseUpdate.model_validate({"name": "改過的名字"})
+    result = await svc.update_exercise(15, _token(9, admin=True), obj_in)
+
+    assert result.name == "改過的名字"
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_exercise_given_non_admin_other_private_exercise_will_raise_access_denied(
+    mock_db: AsyncMock,
+) -> None:
+    """update_exercise：非建立者、非 admin 的一般使用者仍應被拒絕。"""
+    ex = _exercise_row(id=16, name="私人動作", part="背", is_public=False, creator_id=2)
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_read_by_id_for_update = AsyncMock(return_value=ex)
+    svc = _svc(mock_db, exercise_repo)
+
+    with pytest.raises(AccessDeniedError, match="無權查看或修改"):
+        await svc.update_exercise(16, _token(9), ExerciseUpdate.model_validate({"name": "改過的名字"}))
+
+    exercise_repo.update.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_get_exercise_by_id_given_public_will_return_read(mock_db: AsyncMock) -> None:
     """get_exercise_by_id：公開動作任何登入使用者皆可讀。"""
     ex = _exercise_row(id=6, is_public=True, creator_id=99)

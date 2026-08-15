@@ -5,6 +5,7 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.postgres import get_db
+from app.features.chat.repositories import ChatMessageRepository, ChatRoomMemberRepository, ChatRoomRepository
 from app.features.file.repositories import FileResourceRepository
 from app.features.finance.repositories import (
     FinanceAccountRepository,
@@ -21,7 +22,7 @@ from app.features.fitness.repositories import (
     WorkoutSetRepository,
 )
 from app.features.health.repositories import BodyMetricLogRepository
-from app.features.note.repositories import NoteFileAttachmentRepository, NoteRepository
+from app.features.note.repositories import CommentRepository, NoteFileAttachmentRepository, NoteRepository
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
 from app.features.user.repositories import (
     SystemModuleRepository,
@@ -58,6 +59,7 @@ WorkoutSetRepoDep = Annotated[WorkoutSetRepository, Depends(get_repo(WorkoutSetR
 FileResourceRepoDep = Annotated[FileResourceRepository, Depends(get_repo(FileResourceRepository))]
 NoteRepoDep = Annotated[NoteRepository, Depends(get_repo(NoteRepository))]
 NoteFileAttachmentRepoDep = Annotated[NoteFileAttachmentRepository, Depends(get_repo(NoteFileAttachmentRepository))]
+CommentRepoDep = Annotated[CommentRepository, Depends(get_repo(CommentRepository))]
 BodyMetricRepoDep = Annotated[BodyMetricLogRepository, Depends(get_repo(BodyMetricLogRepository))]
 UserSocialAccountRepoDep = Annotated[UserSocialAccountRepository, Depends(get_repo(UserSocialAccountRepository))]
 FinanceAccountRepoDep = Annotated[FinanceAccountRepository, Depends(get_repo(FinanceAccountRepository))]
@@ -69,6 +71,9 @@ FinanceCreditCardSettingsRepoDep = Annotated[
 FinanceTransactionRepoDep = Annotated[FinanceTransactionRepository, Depends(get_repo(FinanceTransactionRepository))]
 FinanceBudgetRepoDep = Annotated[FinanceBudgetRepository, Depends(get_repo(FinanceBudgetRepository))]
 FinanceGoalRepoDep = Annotated[FinanceGoalRepository, Depends(get_repo(FinanceGoalRepository))]
+ChatRoomRepoDep = Annotated[ChatRoomRepository, Depends(get_repo(ChatRoomRepository))]
+ChatRoomMemberRepoDep = Annotated[ChatRoomMemberRepository, Depends(get_repo(ChatRoomMemberRepository))]
+ChatMessageRepoDep = Annotated[ChatMessageRepository, Depends(get_repo(ChatMessageRepository))]
 
 
 def _get_finance_sync_status_repo(  # noqa: PLR0913

@@ -85,7 +85,7 @@ mig-status:
 	@$(UV_RUN) alembic -c deploy/alembic.ini current
 	@echo "------------------------------------------------"
 	@echo "最後產生的遷移檔位於："
-	@ls -t deploy/migrations/versions/*.py | head -1
+	@ls deploy/migrations/versions/*.py | sort | tail -1
 # ===== 4. 程式碼品質 (Ruff) =====
 lint:
 	$(UV_RUN) ruff check . --fix

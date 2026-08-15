@@ -1,10 +1,11 @@
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Request, WebSocket
 from fastapi.security import APIKeyCookie
 
 from app.api.dependencies.providers.services import AuthServiceDep
 from app.core.exceptions.types import AccessDeniedError, AuthenticationError, TokenExpiredError
+from app.features.auth.services.auth_service import AuthService
 from app.shared.security import TokenUser
 
 
@@ -66,3 +67,18 @@ async def get_current_superuser(current_user: CurrentUser) -> TokenUser:
 
 
 CurrentSuperUser = Annotated[TokenUser, Depends(get_current_superuser)]
+
+
+async def get_ws_current_user(websocket: WebSocket, auth_service: AuthService) -> TokenUser:
+    """
+    WebSocket 專用登入驗證；`Depends()` 無法注入 `Request` 型別依賴到 WS route
+    （FastAPI 對連線物件做 isinstance(Request) 檢查，WebSocket 一律不通過），
+    故不透過 `Depends()`，改由 handler 在 accept() 前手動呼叫。
+
+    Cookie 讀取邏輯與 AccessTokenCookie 相同（`.cookies` 是 Request／WebSocket
+    共同基底 HTTPConnection 的屬性），實際 token 驗證完全重用既有 AuthService。
+    """
+    token = websocket.cookies.get("access_token")
+    if not token:
+        raise AuthenticationError(message="未提供認證 Cookie")
+    return await auth_service.get_current_user(token)

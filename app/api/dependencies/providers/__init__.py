@@ -1,6 +1,10 @@
-from .core import DBSessionDep, RedisDep
+from .core import ConnectionManagerDep, DBSessionDep, RedisDep
 from .repos import (
     BodyMetricRepoDep,
+    ChatMessageRepoDep,
+    ChatRoomMemberRepoDep,
+    ChatRoomRepoDep,
+    CommentRepoDep,
     DietLogRepoDep,
     ExerciseRepoDep,
     FileResourceRepoDep,
@@ -26,6 +30,9 @@ from .services import (
     AdminServiceDep,
     AuthServiceDep,
     BodyMetricServiceDep,
+    ChatMessageServiceDep,
+    ChatRoomServiceDep,
+    CommentServiceDep,
     DietLogServiceDep,
     EmailSenderDep,
     EmailVerificationServiceDep,
@@ -50,6 +57,7 @@ from .use_cases import (
     AdminPermissionChangeUseCaseDep,
     BodyMetricUseCaseDep,
     CloseFinanceAccountUseCaseDep,
+    CommentUseCaseDep,
     GetAppOptionsUseCaseDep,
     GetDailyDashboardUseCaseDep,
     GetEnergyBalanceInsightsUseCaseDep,
@@ -58,6 +66,7 @@ from .use_cases import (
     GetSyncStatusUseCaseDep,
     GetWorkoutDashboardUseCaseDep,
     GetWorkoutFilterMetadataUseCaseDep,
+    KickMemberUseCaseDep,
     ManagePublicExerciseImageUseCaseDep,
     ManagePublicFoodItemImageUseCaseDep,
     PartitionFinanceAccountUseCaseDep,
@@ -70,6 +79,7 @@ __all__ = [
     # Database & Cache
     "DBSessionDep",
     "RedisDep",
+    "ConnectionManagerDep",
     # Repository Dependencies
     "UserRepoDep",
     "RoleRepoDep",
@@ -83,6 +93,7 @@ __all__ = [
     "FileResourceRepoDep",
     "NoteRepoDep",
     "NoteFileAttachmentRepoDep",
+    "CommentRepoDep",
     "BodyMetricRepoDep",
     "UserSocialAccountRepoDep",
     "FinanceAccountRepoDep",
@@ -92,6 +103,9 @@ __all__ = [
     "FinanceBudgetRepoDep",
     "FinanceGoalRepoDep",
     "FinanceSyncStatusRepoDep",
+    "ChatRoomRepoDep",
+    "ChatRoomMemberRepoDep",
+    "ChatMessageRepoDep",
     # Service Dependencies
     "TokenServiceDep",
     "EmailSenderDep",
@@ -109,11 +123,14 @@ __all__ = [
     "BodyMetricServiceDep",
     "FileServiceDep",
     "NoteServiceDep",
+    "CommentServiceDep",
     "FinanceAccountServiceDep",
     "FinanceCategoryServiceDep",
     "FinanceTransactionServiceDep",
     "FinanceBudgetServiceDep",
     "FinanceGoalServiceDep",
+    "ChatRoomServiceDep",
+    "ChatMessageServiceDep",
     # Usecase Dependencies
     "GetAppOptionsUseCaseDep",
     "GetDailyDashboardUseCaseDep",
@@ -133,4 +150,6 @@ __all__ = [
     "ManagePublicExerciseImageUseCaseDep",
     "PublicNoteUseCaseDep",
     "GetSyncStatusUseCaseDep",
+    "CommentUseCaseDep",
+    "KickMemberUseCaseDep",
 ]

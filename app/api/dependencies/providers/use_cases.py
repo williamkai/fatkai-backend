@@ -23,13 +23,15 @@ from app.use_cases import (
     GetSyncStatusUseCase,
 )
 from app.use_cases.admin import AdminPermissionChangeUseCase
+from app.use_cases.chat import KickMemberUseCase
 from app.use_cases.file import AdminFileUseCase
 from app.use_cases.health import BodyMetricUseCase
-from app.use_cases.note import PublicNoteUseCase
+from app.use_cases.note import CommentUseCase, PublicNoteUseCase
 
 from .core import DBSessionDep, RedisDep
 from .repos import (
     BodyMetricRepoDep,
+    CommentRepoDep,
     DietLogRepoDep,
     ExerciseRepoDep,
     FileResourceRepoDep,
@@ -47,6 +49,8 @@ from .services import (
     AdminServiceDep,
     AuthServiceDep,
     BodyMetricServiceDep,
+    ChatRoomServiceDep,
+    CommentServiceDep,
     FileServiceDep,
     FinanceAccountServiceDep,
     FinanceBudgetServiceDep,
@@ -338,3 +342,36 @@ def get_public_note_use_case(
 
 
 PublicNoteUseCaseDep = Annotated[PublicNoteUseCase, Depends(get_public_note_use_case)]
+
+
+def get_comment_use_case(  # noqa: PLR0913
+    session: DBSessionDep,
+    note_repo: NoteRepoDep,
+    comment_repo: CommentRepoDep,
+    comment_service: CommentServiceDep,
+    user_repo: UserRepoDep,
+    redis: RedisDep,
+) -> CommentUseCase:
+    return CommentUseCase(
+        session=session,
+        note_repo=note_repo,
+        comment_repo=comment_repo,
+        comment_service=comment_service,
+        user_repo=user_repo,
+        redis=redis,
+    )
+
+
+CommentUseCaseDep = Annotated[CommentUseCase, Depends(get_comment_use_case)]
+
+
+def get_kick_member_use_case(
+    session: DBSessionDep,
+    room_service: ChatRoomServiceDep,
+    user_repo: UserRepoDep,
+    redis: RedisDep,
+) -> KickMemberUseCase:
+    return KickMemberUseCase(session=session, room_service=room_service, user_repo=user_repo, redis=redis)
+
+
+KickMemberUseCaseDep = Annotated[KickMemberUseCase, Depends(get_kick_member_use_case)]

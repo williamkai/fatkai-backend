@@ -14,6 +14,9 @@ FastAPI 依賴注入統一入口。
 from .guards import (
     AccessTokenCookie,
     AccessTokenCookieDocDep,
+    ChatMessageWriteRateLimitDep,
+    ChatRoomCreateRateLimitDep,
+    CommentWriteRateLimitDep,
     CurrentSuperUser,
     CurrentUser,
     DietLogBatchRateLimitDep,
@@ -29,6 +32,7 @@ from .guards import (
     VerifyEmailRateLimitDep,
     WorkoutWriteRateLimitDep,
     get_current_superuser,
+    get_ws_current_user,
     require_module,
 )
 from .providers import (
@@ -38,7 +42,12 @@ from .providers import (
     AuthServiceDep,
     BodyMetricServiceDep,
     BodyMetricUseCaseDep,
+    ChatMessageServiceDep,
+    ChatRoomServiceDep,
     CloseFinanceAccountUseCaseDep,
+    CommentServiceDep,
+    CommentUseCaseDep,
+    ConnectionManagerDep,
     DBSessionDep,
     DietLogServiceDep,
     EmailSenderDep,
@@ -60,6 +69,7 @@ from .providers import (
     GetWorkoutDashboardUseCaseDep,
     GetWorkoutFilterMetadataUseCaseDep,
     GoogleOAuthServiceDep,
+    KickMemberUseCaseDep,
     ManagePublicExerciseImageUseCaseDep,
     ManagePublicFoodItemImageUseCaseDep,
     NoteServiceDep,
@@ -88,9 +98,11 @@ __all__ = [
     "AccessTokenCookieDocDep",
     "RefreshCookieDep",
     "get_current_superuser",
+    "get_ws_current_user",
     # Core
     "DBSessionDep",
     "RedisDep",
+    "ConnectionManagerDep",
     # Rate Limit
     "LoginRateLimitDep",
     "RegisterRateLimitDep",
@@ -102,6 +114,9 @@ __all__ = [
     "WorkoutWriteRateLimitDep",
     "PublicNoteReadRateLimitDep",
     "FinanceBudgetWriteRateLimitDep",
+    "CommentWriteRateLimitDep",
+    "ChatRoomCreateRateLimitDep",
+    "ChatMessageWriteRateLimitDep",
     # Permissions
     "require_module",
     # Services
@@ -114,6 +129,7 @@ __all__ = [
     "FileServiceDep",
     "FoodItemServiceDep",
     "NoteServiceDep",
+    "CommentServiceDep",
     "UserServiceDep",
     "WorkoutServiceDep",
     # Finance Services
@@ -122,6 +138,8 @@ __all__ = [
     "FinanceTransactionServiceDep",
     "FinanceBudgetServiceDep",
     "FinanceGoalServiceDep",
+    "ChatRoomServiceDep",
+    "ChatMessageServiceDep",
     # UseCase
     "AdminFileUseCaseDep",
     "AdminPermissionChangeUseCaseDep",
@@ -141,4 +159,6 @@ __all__ = [
     "GetFinanceDashboardUseCaseDep",
     "GetFinanceReportUseCaseDep",
     "GetSyncStatusUseCaseDep",
+    "CommentUseCaseDep",
+    "KickMemberUseCaseDep",
 ]

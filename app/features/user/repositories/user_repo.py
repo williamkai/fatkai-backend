@@ -7,9 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload, selectinload
 
 from app.core.exceptions import NotFoundError
-from app.features.user.models import User, UserModuleAccess, UserProfile
+from app.features.user.models import User, UserModuleAccess, UserProfile, UserRole
 from app.features.user.repositories._loaders import user_scalar_opts
 from app.shared.base_repository import BaseRepository
+from app.shared.constants import RoleName
 from app.shared.types import PaginationResult
 
 
@@ -17,6 +18,12 @@ from app.shared.types import PaginationResult
 class RegistrationConflictState:
     email_exists: bool
     username_exists: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PublicUserIdentity:
+    user_uuid: UUID
+    nickname: str | None
 
 
 class UserRepository(BaseRepository[User]):
@@ -55,6 +62,15 @@ class UserRepository(BaseRepository[User]):
         if user is None:
             raise NotFoundError(message="使用者不存在")
         return user
+
+    async def get_existing_user_ids(self, user_ids: list[int] | None) -> list[int]:
+        """`user_ids` 為 None 時回傳全部使用者 id；否則過濾出實際存在的 id（不存在的靜默略過，
+        供批量授權模組使用——避免處理過程中某個 id 已被刪除就讓整批操作失敗）。"""
+        stmt = select(User.id)
+        if user_ids is not None:
+            stmt = stmt.where(User.id.in_(user_ids))
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
 
     async def get_permission_epoch_by_id(self, user_id: int) -> int:
         """僅查 permission_epoch scalar，供 epoch 驗證 Cache-Aside miss 時使用。"""
@@ -123,6 +139,28 @@ class UserRepository(BaseRepository[User]):
         result = await self.db.execute(stmt)
         nickname_by_user_id = {user_id: nickname for user_id, nickname in result.all()}
         return {user_id: nickname_by_user_id.get(user_id) for user_id in unique_ids}
+
+    async def map_public_identity_by_user_ids(self, user_ids: list[int]) -> dict[int, PublicUserIdentity]:
+        """批次回傳 user_id → (user_uuid, profile.nickname)，一次 JOIN 查詢取得留言等場景所需的公開識別資訊。"""
+        if not user_ids:
+            return {}
+        unique_ids = list(dict.fromkeys(user_ids))
+        stmt = (
+            select(User.id, User.user_uuid, UserProfile.nickname)
+            .outerjoin(UserProfile, UserProfile.user_id == User.id)
+            .where(User.id.in_(unique_ids))
+        )
+        result = await self.db.execute(stmt)
+        return {
+            user_id: PublicUserIdentity(user_uuid=user_uuid, nickname=nickname)
+            for user_id, user_uuid, nickname in result.all()
+        }
+
+    async def is_admin_by_id(self, user_id: int) -> bool:
+        """檢查指定使用者是否為 admin 角色；供跨 feature 授權判斷使用（例如聊天室踢人不可踢管理員）。"""
+        stmt = select(UserRole.name).join(User, User.role_id == UserRole.id).where(User.id == user_id)
+        role_name = (await self.db.execute(stmt)).scalar()
+        return role_name == RoleName.ADMIN
 
     async def get_by_email(self, email: str) -> User | None:
         stmt = select(self.model).options(*user_scalar_opts()).where(self.model.email == email)

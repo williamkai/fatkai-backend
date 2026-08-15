@@ -13,6 +13,7 @@ from app.features.auth.services import (
 )
 from app.features.auth.services.pending_registration_store import PendingRegistrationStore
 from app.features.auth.services.turnstile_service import TurnstileService
+from app.features.chat.services import ChatMessageService, ChatRoomService
 from app.features.file.services import FileService
 from app.features.finance.services import (
     FinanceAccountService,
@@ -23,13 +24,17 @@ from app.features.finance.services import (
 )
 from app.features.fitness.services import ExerciseService, WorkoutService
 from app.features.health.services import BodyMetricService
-from app.features.note.services import NoteService
+from app.features.note.services import CommentService, NoteService
 from app.features.nutrition.services import DietLogService, FoodItemService
 from app.features.user.services import AdminService, UserService
 
 from .core import DBSessionDep, RedisDep
 from .repos import (
     BodyMetricRepoDep,
+    ChatMessageRepoDep,
+    ChatRoomMemberRepoDep,
+    ChatRoomRepoDep,
+    CommentRepoDep,
     DietLogRepoDep,
     ExerciseRepoDep,
     FileResourceRepoDep,
@@ -283,6 +288,18 @@ def get_note_service(
 NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]
 
 
+def get_comment_service(
+    session: DBSessionDep,
+    comment_repo: CommentRepoDep,
+    note_repo: NoteRepoDep,
+    redis: RedisDep,
+) -> CommentService:
+    return CommentService(session=session, comment_repo=comment_repo, note_repo=note_repo, redis=redis)
+
+
+CommentServiceDep = Annotated[CommentService, Depends(get_comment_service)]
+
+
 # ==========================================
 #  記帳 (Finance)
 # ==========================================
@@ -364,3 +381,39 @@ def get_finance_goal_service(
 
 
 FinanceGoalServiceDep = Annotated[FinanceGoalService, Depends(get_finance_goal_service)]
+
+
+# ==========================================
+#  聊天室 (Chat)
+# ==========================================
+
+
+def get_chat_room_service(
+    session: DBSessionDep,
+    room_repo: ChatRoomRepoDep,
+    member_repo: ChatRoomMemberRepoDep,
+    redis: RedisDep,
+) -> ChatRoomService:
+    return ChatRoomService(session=session, room_repo=room_repo, member_repo=member_repo, redis=redis)
+
+
+ChatRoomServiceDep = Annotated[ChatRoomService, Depends(get_chat_room_service)]
+
+
+def get_chat_message_service(
+    session: DBSessionDep,
+    message_repo: ChatMessageRepoDep,
+    member_repo: ChatRoomMemberRepoDep,
+    room_repo: ChatRoomRepoDep,
+    redis: RedisDep,
+) -> ChatMessageService:
+    return ChatMessageService(
+        session=session,
+        message_repo=message_repo,
+        member_repo=member_repo,
+        room_repo=room_repo,
+        redis=redis,
+    )
+
+
+ChatMessageServiceDep = Annotated[ChatMessageService, Depends(get_chat_message_service)]

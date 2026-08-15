@@ -17,6 +17,12 @@ from app.shared.types import PaginationResult
 
 ProjectionType = TypeVar("ProjectionType")
 
+# UTF-8 每字元最多 4 bytes;Alpine/musl 版 PostgreSQL 的 left()/substring() 文字層裁切
+# 對複合 Unicode 序列(如 ZWJ 組合表情符號)計算字元邊界有缺陷,會切出無效位元組序列並拋
+# CharacterNotInRepertoireError。改在 bytea 層級以位元組裁切(不受此缺陷影響),
+# 保留足夠緩衝後於 Python 端安全解碼並精確裁切至字元數上限。
+_CONTENT_EXCERPT_BYTE_BUDGET = NOTE_LIST_CONTENT_SCAN_MAX_CHARS * 4
+
 
 @dataclass(frozen=True, slots=True)
 class PrivateNoteListProjection:
@@ -68,9 +74,10 @@ class NoteRepository(BaseRepository[Note]):
             Note.title,
             Note.tags,
             Note.visibility,
-            func.left(
-                Note.content,
-                NOTE_LIST_CONTENT_SCAN_MAX_CHARS,
+            func.substring(
+                func.convert_to(Note.content, "UTF8"),
+                1,
+                _CONTENT_EXCERPT_BYTE_BUDGET,
             ).label("content_excerpt"),
             Note.created_at,
             Note.updated_at,
@@ -115,9 +122,10 @@ class NoteRepository(BaseRepository[Note]):
             Note.title,
             Note.tags,
             Note.visibility,
-            func.left(
-                Note.content,
-                NOTE_LIST_CONTENT_SCAN_MAX_CHARS,
+            func.substring(
+                func.convert_to(Note.content, "UTF8"),
+                1,
+                _CONTENT_EXCERPT_BYTE_BUDGET,
             ).label("content_excerpt"),
             Note.created_at,
             Note.updated_at,
@@ -209,7 +217,7 @@ class NoteRepository(BaseRepository[Note]):
             title=row["title"],
             tags=row["tags"],
             visibility=row["visibility"],
-            content_excerpt=row["content_excerpt"] or "",
+            content_excerpt=NoteRepository._decode_content_excerpt(row["content_excerpt"]),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -224,7 +232,15 @@ class NoteRepository(BaseRepository[Note]):
             title=row["title"],
             tags=row["tags"],
             visibility=row["visibility"],
-            content_excerpt=row["content_excerpt"] or "",
+            content_excerpt=NoteRepository._decode_content_excerpt(row["content_excerpt"]),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
+
+    @staticmethod
+    def _decode_content_excerpt(raw: bytes | None) -> str:
+        """安全解碼有界 bytea 摘要;截斷處若落在多位元組字元中間,以 errors="ignore"
+        捨棄該不完整的結尾位元組(至多 3 bytes),不影響其餘已完整字元。"""
+        if not raw:
+            return ""
+        return raw.decode("utf-8", errors="ignore")[:NOTE_LIST_CONTENT_SCAN_MAX_CHARS]

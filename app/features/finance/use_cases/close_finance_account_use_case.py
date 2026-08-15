@@ -71,13 +71,23 @@ class CloseFinanceAccountUseCase:
     ) -> None:
         if transfer_to is not None and transfer_to != parent_id:
             raise BusinessError(message="子帳戶封存時餘額僅能轉回母帳戶")
-        if balance <= 0:
+        if balance == 0:
             return
+        if balance > 0:
+            await self._transfer_balance(
+                user_id=user_id,
+                from_account_id=account_id,
+                to_account_id=parent_id,
+                amount=balance,
+            )
+            return
+        # 子帳戶為負餘額（透支）：母帳戶反向撥款吸收虧空，維持「Partitioning 是內部
+        # Transfer、family total 不變」的不變量，而不是任由虧空隨軟刪除消失。
         await self._transfer_balance(
             user_id=user_id,
-            from_account_id=account_id,
-            to_account_id=parent_id,
-            amount=balance,
+            from_account_id=parent_id,
+            to_account_id=account_id,
+            amount=-balance,
         )
 
     async def _transfer_balance_on_close(

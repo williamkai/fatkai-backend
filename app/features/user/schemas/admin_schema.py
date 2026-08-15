@@ -99,6 +99,32 @@ class SystemModuleRead(AutoSchema):
     is_active: bool = Field(..., description="全域啟用狀態")
 
 
+class ModuleAccessBulkGrantInput(AutoSchema):
+    """管理員批量開通模組給多個使用者，或全部使用者"""
+
+    module_code: ModuleCode = Field(..., description="要開通的模組代碼", examples=["FOOD_LIB"])
+    user_ids: list[int] | None = Field(
+        default=None,
+        description="要開通的使用者 id 清單；省略或 null 代表開通給全部使用者",
+        examples=[[1, 2, 3]],
+    )
+
+    @model_validator(mode="after")
+    def reject_empty_user_ids(self) -> Self:
+        if self.user_ids is not None and len(self.user_ids) == 0:
+            raise ValueError("user_ids 不可為空陣列，若要開通給全部使用者請省略此欄位")
+        return self
+
+
+class ModuleAccessBulkGrantResult(AutoSchema):
+    """[回傳格式] 批量開通結果摘要"""
+
+    granted_count: int = Field(..., description="本次新開通（原本沒有或非 active）的使用者數")
+    already_active_count: int = Field(..., description="原本就已是 active、未變動的使用者數")
+    failed_count: int = Field(..., description="處理失敗的使用者數（例如處理過程中被刪除）")
+    total_user_count: int = Field(..., description="這次處理的使用者總數")
+
+
 class ModuleAccessInput(AutoSchema):
     """管理員開通或撤銷使用者的模組"""
 

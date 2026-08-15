@@ -73,6 +73,25 @@ GRANT_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     ),
 )
 
+GRANT_BULK_SUMMARY = "[Admin] 批量開通模組給多個使用者，或全部使用者"
+GRANT_BULK_DESC = """
+## 功能說明
+管理員一次性為多個使用者、或全部使用者開通特定模組，不需要使用者各自申請。
+
+`user_ids` 省略或傳 `null` 代表開通給**目前全部使用者**；帶入使用者 id 清單則只開通給指定對象。
+這是**一次性補發**給現有使用者的動作，不會影響之後新註冊使用者的預設模組（預設模組由後端
+`DEFAULT_ACTIVE_MODULES` 設定決定）。
+
+處理過程中若某個使用者的 id 已不存在會靜默略過；若某個使用者處理失敗（例如處理當下被刪除），
+不會讓整批操作失敗，會計入回應的 `failed_count`，其餘使用者照常處理。
+"""
+GRANT_BULK_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到模組": "模組不存在"}),
+)
+
 REVOKE_SUMMARY = "[Admin] 撤銷/停用使用者權限"
 REVOKE_DESC = """
 ## 功能說明

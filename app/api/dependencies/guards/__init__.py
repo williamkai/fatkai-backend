@@ -7,9 +7,13 @@ from .auth import (
     TokenDep,
     get_current_superuser,
     get_current_user,
+    get_ws_current_user,
 )
 from .permissions import require_module
 from .rate_limit import (
+    ChatMessageWriteRateLimitDep,
+    ChatRoomCreateRateLimitDep,
+    CommentWriteRateLimitDep,
     DietLogBatchRateLimitDep,
     FinanceBudgetWriteRateLimitDep,
     GoogleOAuthCallbackRateLimitDep,
@@ -29,6 +33,7 @@ __all__ = [
     "TokenDep",
     "get_current_user",
     "get_current_superuser",
+    "get_ws_current_user",
     "CurrentUser",
     "CurrentSuperUser",
     "require_module",
@@ -42,4 +47,7 @@ __all__ = [
     "WorkoutWriteRateLimitDep",
     "PublicNoteReadRateLimitDep",
     "FinanceBudgetWriteRateLimitDep",
+    "CommentWriteRateLimitDep",
+    "ChatRoomCreateRateLimitDep",
+    "ChatMessageWriteRateLimitDep",
 ]

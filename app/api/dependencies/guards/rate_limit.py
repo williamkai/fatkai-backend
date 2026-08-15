@@ -117,3 +117,36 @@ FinanceBudgetWriteRateLimitDep = Annotated[
         )
     ),
 ]
+
+CommentWriteRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.comment_write_times,
+            seconds=_RATE_LIMIT.comment_write_seconds,
+            bucket="comment_write",
+        )
+    ),
+]
+
+ChatRoomCreateRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.chat_room_create_times,
+            seconds=_RATE_LIMIT.chat_room_create_seconds,
+            bucket="chat_room_create",
+        )
+    ),
+]
+
+ChatMessageWriteRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.chat_message_write_times,
+            seconds=_RATE_LIMIT.chat_message_write_seconds,
+            bucket="chat_message_write",
+        )
+    ),
+]

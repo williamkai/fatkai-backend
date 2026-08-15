@@ -5,7 +5,7 @@ app/features/auth/services/google_oauth_service.py
 from __future__ import annotations
 
 import secrets
-from typing import Any, NoReturn
+from typing import Any, NoReturn, cast
 
 import httpx
 from authlib.integrations.httpx_client import AsyncOAuth2Client
@@ -97,7 +97,7 @@ class GoogleOAuthService:
         """
         key = f"{_PKCE_PREFIX}{state}"
         try:
-            code_verifier: str | None = await self.redis.getdel(key)
+            code_verifier = await self._getdel_str(self.redis, key)
         except RedisError as error:
             self._raise_redis_unavailable("pkce_pop", error)
 
@@ -185,6 +185,14 @@ class GoogleOAuthService:
             operation=operation,
             exception_type=type(error).__name__,
         ).warning("Google OAuth upstream request failed")
+
+    @staticmethod
+    async def _getdel_str(redis: Redis, key: str) -> str | None:
+        """
+        連線池設定 decode_responses=True，執行期回傳一定是 str；
+        redis-py 8.x 型別標註變寬鬆（統一含 bytes），此處用 cast 收斂回實際型別。
+        """
+        return cast("str | None", await redis.getdel(key))
 
     @staticmethod
     def _raise_redis_unavailable(operation: str, error: RedisError) -> NoReturn:
