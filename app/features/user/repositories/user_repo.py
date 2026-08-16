@@ -63,12 +63,10 @@ class UserRepository(BaseRepository[User]):
             raise NotFoundError(message="使用者不存在")
         return user
 
-    async def get_existing_user_ids(self, user_ids: list[int] | None) -> list[int]:
-        """`user_ids` 為 None 時回傳全部使用者 id；否則過濾出實際存在的 id（不存在的靜默略過，
+    async def get_existing_user_ids(self, user_ids: list[int]) -> list[int]:
+        """過濾出 `user_ids` 中實際存在的 id（不存在的靜默略過，
         供批量授權模組使用——避免處理過程中某個 id 已被刪除就讓整批操作失敗）。"""
-        stmt = select(User.id)
-        if user_ids is not None:
-            stmt = stmt.where(User.id.in_(user_ids))
+        stmt = select(User.id).where(User.id.in_(user_ids))
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 

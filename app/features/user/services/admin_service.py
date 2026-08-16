@@ -82,8 +82,8 @@ class AdminService:
     # =========================
     # User Module Access 授權管理
     # =========================
-    async def get_target_user_ids_for_bulk_grant(self, user_ids: list[int] | None) -> list[int]:
-        """`user_ids` 為 None 代表全部使用者；否則過濾出實際存在的 id（不存在的靜默略過）。"""
+    async def get_target_user_ids_for_bulk_grant(self, user_ids: list[int]) -> list[int]:
+        """過濾出 `user_ids` 中實際存在的 id（不存在的靜默略過）。"""
         return await self.user_repo.get_existing_user_ids(user_ids)
 
     async def get_user_access_records(self, user_id: int) -> list[UserModuleAccessRead]:
@@ -205,9 +205,10 @@ class AdminService:
             await self.user_module_access_repo.update_instance(existing, {"status": ModuleAccessStatus.ACTIVE})
         else:
             try:
-                await self.user_module_access_repo.create(
-                    {"user_id": user_id, "module_id": module.id, "status": ModuleAccessStatus.ACTIVE}
-                )
+                async with self.session.begin_nested():
+                    await self.user_module_access_repo.create(
+                        {"user_id": user_id, "module_id": module.id, "status": ModuleAccessStatus.ACTIVE}
+                    )
             except DatabaseError as db_err:
                 if not isinstance(db_err.__cause__, IntegrityError):
                     raise
@@ -241,8 +242,8 @@ class AdminService:
 
     async def _resolve_grant_insert_conflict(self, user_id: int, module_id: int, cause: Exception) -> None:
         """首次無 row 時的並行 INSERT 競態（User apply 或另一個 Admin grant 皆可能）：
-        rollback 後對 winner row 套用 Admin ACTIVE 優先語意，同操作維持冪等而非未翻譯 500。"""
-        await self.session.rollback()
+        SAVEPOINT 已因例外自動回滾單筆，不影響同一 session 中其他已 flush 的資料；
+        對 winner row 套用 Admin ACTIVE 優先語意，同操作維持冪等而非未翻譯 500。"""
         winner = await self.user_module_access_repo.get_record(user_id, module_id)
         if winner is None:
             raise DatabaseError(message="模組授權寫入失敗") from cause
