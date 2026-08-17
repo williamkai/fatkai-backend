@@ -16,7 +16,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi import WebSocketDisconnect, status
 
-from app.api.v1.endpoints.chat.chat_room_ws import chat_room_ws
+from app.api.v1.endpoints.chat.chat_room_ws import _notify_offline_members, chat_room_ws
 from app.core.exceptions import (
     AuthenticationError,
     ChatRoomBannedError,
@@ -31,11 +31,13 @@ from app.features.chat.constants import (
     CHAT_WS_CLOSE_PASSWORD_INCORRECT,
     ChatEventType,
 )
+from app.features.chat.schemas.chat_message_schema import ChatMessageRead
 from app.features.chat.services.chat_message_service import ChatMessageService
 from app.features.chat.services.chat_room_service import ChatRoomService
 from app.shared.constants import RoleName
 from app.shared.security import TokenUser
 from app.use_cases.chat import NotifyOfflineMembersUseCase
+from app.utils.date_utils import now_utc
 
 
 def _token(user_id: int = 1) -> TokenUser:
@@ -277,3 +279,36 @@ async def test_chat_room_ws_given_mark_offline_redis_failure_will_still_disconne
     await _call(ws, deps)
 
     deps.hub.disconnect.assert_called_once_with(ws)
+
+
+def _message(*, display_name: str | None = "小明", content: str | None = "hi") -> ChatMessageRead:
+    return ChatMessageRead(
+        id=1,
+        room_id=1,
+        user_id=9,
+        display_name=display_name,
+        is_deleted=False,
+        content=content,
+        created_at=now_utc(),
+        updated_at=now_utc(),
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_notify_offline_members_will_execute_use_case_with_message_fields() -> None:
+    use_case = AsyncMock(spec=NotifyOfflineMembersUseCase)
+
+    await _notify_offline_members(use_case, room_id=1, sender_user_id=9, message=_message())
+
+    use_case.execute.assert_awaited_once_with(1, 9, "小明", "hi")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_notify_offline_members_given_use_case_failure_will_not_raise() -> None:
+    """M-01 迴歸：推播是訊息送出後的附加效果，失敗不能影響訊息本身已經送出成功的結果。"""
+    use_case = AsyncMock(spec=NotifyOfflineMembersUseCase)
+    use_case.execute = AsyncMock(side_effect=RuntimeError("push provider down"))
+
+    await _notify_offline_members(use_case, room_id=1, sender_user_id=9, message=_message())

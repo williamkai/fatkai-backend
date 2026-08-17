@@ -1,0 +1,125 @@
+# tests/integration/api/test_notification_api_integration.py
+"""Notification 推播訂閱 REST 端點整合測試（真實 DB，經 HTTP）。
+
+聚焦 M-01 迴歸：`subscribe`/`unsubscribe` 先前完全沒有測試覆蓋。核對 subscribe 的
+endpoint 全站唯一覆寫語意、unsubscribe 的 owner-scoped 刪除語意都真的落地於 DB。
+"""
+
+from __future__ import annotations
+
+from uuid import uuid4
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import select
+
+from app.features.notification.models import PushSubscription
+from tests.support.api_client import async_login, auth_headers
+from tests.support.integration_database import AsyncSessionFactory
+from tests.utility.factory import ApiUserFactory
+
+_BASE = "/v1/notifications/subscriptions"
+
+pytestmark = [
+    pytest.mark.transactional,
+    pytest.mark.integration,
+    pytest.mark.api,
+    pytest.mark.db,
+    pytest.mark.redis,
+    pytest.mark.asyncio(loop_scope="session"),
+]
+
+
+def _subscribe_payload(endpoint: str) -> dict[str, str]:
+    return {"endpoint": endpoint, "p256dh": "p256dh-key", "auth": "auth-key", "user_agent": "pytest-agent"}
+
+
+async def _login_headers(async_client: AsyncClient, api_user_factory: ApiUserFactory) -> dict[str, str]:
+    credentials = await api_user_factory.create()
+    return auth_headers(await async_login(async_client, credentials))
+
+
+async def test_subscribe_given_new_endpoint_will_persist_and_return_it(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    headers = await _login_headers(async_client, api_user_factory)
+    endpoint = f"https://push.example.com/{uuid4().hex}"
+
+    response = await async_client.post(_BASE, headers=headers, json=_subscribe_payload(endpoint))
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["endpoint"] == endpoint
+    assert data["user_agent"] == "pytest-agent"
+
+    async with transactional_session_factory() as session:
+        row = await session.scalar(select(PushSubscription).where(PushSubscription.endpoint == endpoint))
+        assert row is not None
+
+
+async def test_subscribe_given_endpoint_already_owned_by_another_user_will_overwrite_ownership(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """同一裝置換帳號登入時直接覆寫既有 row 的歸屬，而不是回錯誤或建立第二筆。"""
+    first_credentials = await api_user_factory.create()
+    first_headers = auth_headers(await async_login(async_client, first_credentials))
+    endpoint = f"https://push.example.com/{uuid4().hex}"
+    await async_client.post(_BASE, headers=first_headers, json=_subscribe_payload(endpoint))
+
+    second_headers = await _login_headers(async_client, api_user_factory)
+    response = await async_client.post(_BASE, headers=second_headers, json=_subscribe_payload(endpoint))
+    assert response.status_code == 200
+
+    async with transactional_session_factory() as session:
+        stmt = select(PushSubscription).where(PushSubscription.endpoint == endpoint)
+        rows = list((await session.scalars(stmt)).all())
+        assert len(rows) == 1
+        assert rows[0].user_id != first_credentials.user_id
+
+
+async def test_unsubscribe_given_owner_will_delete_and_return_true(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    headers = await _login_headers(async_client, api_user_factory)
+    endpoint = f"https://push.example.com/{uuid4().hex}"
+    await async_client.post(_BASE, headers=headers, json=_subscribe_payload(endpoint))
+
+    response = await async_client.delete(_BASE, headers=headers, params={"endpoint": endpoint})
+
+    assert response.status_code == 200
+    assert response.json()["data"] is True
+    async with transactional_session_factory() as session:
+        row = await session.scalar(select(PushSubscription).where(PushSubscription.endpoint == endpoint))
+        assert row is None
+
+
+async def test_unsubscribe_given_endpoint_owned_by_another_user_will_return_false_and_not_delete(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """owner-scoped：別人的 endpoint 視同不存在，回傳 false 而非洩漏或誤刪。"""
+    owner_credentials = await api_user_factory.create()
+    owner_headers = auth_headers(await async_login(async_client, owner_credentials))
+    endpoint = f"https://push.example.com/{uuid4().hex}"
+    await async_client.post(_BASE, headers=owner_headers, json=_subscribe_payload(endpoint))
+
+    attacker_headers = await _login_headers(async_client, api_user_factory)
+    response = await async_client.delete(_BASE, headers=attacker_headers, params={"endpoint": endpoint})
+
+    assert response.status_code == 200
+    assert response.json()["data"] is False
+    async with transactional_session_factory() as session:
+        row = await session.scalar(select(PushSubscription).where(PushSubscription.endpoint == endpoint))
+        assert row is not None
+
+
+async def test_subscribe_given_unauthenticated_will_return_401(async_client: AsyncClient) -> None:
+    response = await async_client.post(_BASE, json=_subscribe_payload("https://push.example.com/anon"))
+    assert response.status_code == 401

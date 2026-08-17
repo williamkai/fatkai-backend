@@ -17,6 +17,10 @@ _EXPIRED_SUBSCRIPTION_STATUS_CODES = {404, 410}
 """推播服務回這兩碼代表該 endpoint 已失效（使用者解除瀏覽器授權、清除瀏覽器資料等），
 應直接刪除訂閱，而非視為暫時性錯誤重試。"""
 
+_PUSH_TIMEOUT_SECONDS = 10
+"""單次推播請求逾時秒數；逾時視同單一裝置推播失敗，記錄後直接跳過，不重試——這條呼叫鏈與
+呼叫方（WebSocket 收訊迴圈）共用同一個 AsyncSession，重試只會放大連線被卡住的最壞時間。"""
+
 
 class NotificationService:
     def __init__(self, session: AsyncSession, subscription_repo: PushSubscriptionRepository) -> None:
@@ -64,9 +68,14 @@ class NotificationService:
                 data=payload.model_dump_json(),
                 vapid_private_key=settings.VAPID.private_key,
                 vapid_claims={"sub": settings.VAPID.subject},
+                timeout=_PUSH_TIMEOUT_SECONDS,
             )
         except WebPushException as error:
             await self._handle_send_failure(subscription, error)
+        except TimeoutError:
+            logger.bind(subscription_id=subscription.id, timeout_seconds=_PUSH_TIMEOUT_SECONDS).warning(
+                "推播發送逾時，已跳過"
+            )
 
     async def _handle_send_failure(self, subscription: PushSubscription, error: WebPushException) -> None:
         status_code = getattr(error.response, "status", None)
