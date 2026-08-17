@@ -7,10 +7,11 @@
 
 import asyncio
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from app.core.realtime import subscriber as subscriber_module
 from app.core.realtime._constants import FORCE_DISCONNECT_EVENT
 from app.core.realtime.connection_manager import ConnectionManager
 from app.core.realtime.subscriber import RealtimeSubscriber
@@ -107,6 +108,69 @@ async def test_listen_given_unexpected_exception_will_backoff_then_retry(monkeyp
 
     assert listen_once_mock.await_count == 2
     sleep_mock.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_listen_given_failures_below_alert_threshold_will_only_warn(monkeypatch: pytest.MonkeyPatch) -> None:
+    """降噪：未達 _ALERT_AFTER_CONSECUTIVE_FAILURES 門檻的斷線只留本機 warning，不送 Sentry（logger.exception）。"""
+    subscriber, _connection_manager = _subscriber(_FakePubSub())
+    listen_once_mock = AsyncMock(
+        side_effect=[ConnectionError("redis 中斷"), ConnectionError("redis 中斷"), asyncio.CancelledError()]
+    )
+    subscriber._listen_once = listen_once_mock  # type: ignore[method-assign]
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    warning_mock = Mock()
+    exception_mock = Mock()
+    monkeypatch.setattr(subscriber_module.logger, "warning", warning_mock)
+    monkeypatch.setattr(subscriber_module.logger, "exception", exception_mock)
+
+    with pytest.raises(asyncio.CancelledError):
+        await subscriber._listen()
+
+    assert warning_mock.call_count == 2
+    exception_mock.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_listen_given_failures_reach_alert_threshold_will_escalate_to_exception(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """降噪：連續失敗到第 3 次才真正升級成 logger.exception 告警，不漏掉持續性的問題。"""
+    subscriber, _connection_manager = _subscriber(_FakePubSub())
+    listen_once_mock = AsyncMock(
+        side_effect=[
+            ConnectionError("redis 中斷"),
+            ConnectionError("redis 中斷"),
+            ConnectionError("redis 中斷"),
+            asyncio.CancelledError(),
+        ]
+    )
+    subscriber._listen_once = listen_once_mock  # type: ignore[method-assign]
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    warning_mock = Mock()
+    exception_mock = Mock()
+    monkeypatch.setattr(subscriber_module.logger, "warning", warning_mock)
+    monkeypatch.setattr(subscriber_module.logger, "exception", exception_mock)
+
+    with pytest.raises(asyncio.CancelledError):
+        await subscriber._listen()
+
+    assert warning_mock.call_count == 2
+    exception_mock.assert_called_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_listen_once_given_resubscribe_succeeds_will_reset_failure_count() -> None:
+    """降噪：重新 psubscribe 成功代表真的連上了，失敗計數要歸零，下次斷線重新從第 1 次算起。"""
+    subscriber, _connection_manager = _subscriber(_FakePubSub())
+    subscriber._consecutive_failures = 2
+
+    await subscriber._listen_once()
+
+    assert subscriber._consecutive_failures == 0
 
 
 @pytest.mark.unit
