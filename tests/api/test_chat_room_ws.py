@@ -35,6 +35,7 @@ from app.features.chat.services.chat_message_service import ChatMessageService
 from app.features.chat.services.chat_room_service import ChatRoomService
 from app.shared.constants import RoleName
 from app.shared.security import TokenUser
+from app.use_cases.chat import NotifyOfflineMembersUseCase
 
 
 def _token(user_id: int = 1) -> TokenUser:
@@ -74,6 +75,7 @@ class _Deps:
     auth_service: AsyncMock
     hub: MagicMock
     redis: AsyncMock
+    notify_offline_members_use_case: AsyncMock
 
 
 def _deps() -> _Deps:
@@ -83,11 +85,21 @@ def _deps() -> _Deps:
         auth_service=AsyncMock(spec=AuthService),
         hub=MagicMock(spec=ConnectionManager),
         redis=_ok_redis(),
+        notify_offline_members_use_case=AsyncMock(spec=NotifyOfflineMembersUseCase),
     )
 
 
 async def _call(ws: AsyncMock, deps: _Deps) -> None:
-    await chat_room_ws(ws, 1, deps.room_service, deps.message_service, deps.auth_service, deps.hub, deps.redis)
+    await chat_room_ws(
+        ws,
+        1,
+        deps.room_service,
+        deps.message_service,
+        deps.auth_service,
+        deps.hub,
+        deps.redis,
+        deps.notify_offline_members_use_case,
+    )
 
 
 @pytest.mark.unit

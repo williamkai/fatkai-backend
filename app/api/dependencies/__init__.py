@@ -73,6 +73,8 @@ from .providers import (
     ManagePublicExerciseImageUseCaseDep,
     ManagePublicFoodItemImageUseCaseDep,
     NoteServiceDep,
+    NotificationServiceDep,
+    NotifyOfflineMembersUseCaseDep,
     PartitionFinanceAccountUseCaseDep,
     PublicNoteUseCaseDep,
     RedisDep,
@@ -140,6 +142,7 @@ __all__ = [
     "FinanceGoalServiceDep",
     "ChatRoomServiceDep",
     "ChatMessageServiceDep",
+    "NotificationServiceDep",
     # UseCase
     "AdminFileUseCaseDep",
     "AdminPermissionChangeUseCaseDep",
@@ -161,4 +164,5 @@ __all__ = [
     "GetSyncStatusUseCaseDep",
     "CommentUseCaseDep",
     "KickMemberUseCaseDep",
+    "NotifyOfflineMembersUseCaseDep",
 ]

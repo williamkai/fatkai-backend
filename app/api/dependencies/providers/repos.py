@@ -23,6 +23,7 @@ from app.features.fitness.repositories import (
 )
 from app.features.health.repositories import BodyMetricLogRepository
 from app.features.note.repositories import CommentRepository, NoteFileAttachmentRepository, NoteRepository
+from app.features.notification.repositories import PushSubscriptionRepository
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
 from app.features.user.repositories import (
     SystemModuleRepository,
@@ -74,6 +75,7 @@ FinanceGoalRepoDep = Annotated[FinanceGoalRepository, Depends(get_repo(FinanceGo
 ChatRoomRepoDep = Annotated[ChatRoomRepository, Depends(get_repo(ChatRoomRepository))]
 ChatRoomMemberRepoDep = Annotated[ChatRoomMemberRepository, Depends(get_repo(ChatRoomMemberRepository))]
 ChatMessageRepoDep = Annotated[ChatMessageRepository, Depends(get_repo(ChatMessageRepository))]
+PushSubscriptionRepoDep = Annotated[PushSubscriptionRepository, Depends(get_repo(PushSubscriptionRepository))]
 
 
 def _get_finance_sync_status_repo(  # noqa: PLR0913

@@ -107,7 +107,7 @@ class ChatRoomService:
         is_privileged = current_user.is_admin or current_user.user_id == room.owner_id
         is_banned = not is_privileged and member is not None and member.banned_at is not None
         member_counts = await self.member_repo.count_members_by_room_ids([room_id])
-        online_user_ids = await self._get_online_user_ids(room_id)
+        online_user_ids = await self.get_online_user_ids(room_id)
         return ChatRoomDetailRead(
             id=room.id,
             name=room.name,
@@ -225,6 +225,13 @@ class ChatRoomService:
             self.redis, chat_room_channel(room_id), ChatEventType.MEMBER_LIST_CHANGED.value, ChatRoomMemberListChanged()
         )
 
+    async def get_online_user_ids(self, room_id: int) -> list[int]:
+        """該房間目前在線（連線數 > 0）的使用者 id 清單；同一人開多個分頁只會出現一次。
+        不用 HKEYS：field 遞減到 <=0 時刻意保留不刪除，HKEYS 會把已離線的使用者也列進來，
+        一律以 value > 0 才視為在線（見 chat_room_ws.py 的 _mark_offline）。"""
+        raw = cast("dict[str, str]", await self.redis.hgetall(chat_room_online_members_key(room_id)))
+        return [int(user_id) for user_id, value in raw.items() if int(value) > 0]
+
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _get_room_or_raise(self, room_id: int) -> ChatRoom:
         room = await self.room_repo.get_by_id(room_id)
@@ -247,10 +254,3 @@ class ChatRoomService:
             room_id: sum(1 for value in mapping.values() if int(value) > 0)
             for room_id, mapping in zip(room_ids, results, strict=True)
         }
-
-    async def _get_online_user_ids(self, room_id: int) -> list[int]:
-        """該房間目前在線（連線數 > 0）的使用者 id 清單；同一人開多個分頁只會出現一次。
-        不用 HKEYS：field 遞減到 <=0 時刻意保留不刪除，HKEYS 會把已離線的使用者也列進來，
-        一律以 value > 0 才視為在線（見 chat_room_ws.py 的 _mark_offline）。"""
-        raw = cast("dict[str, str]", await self.redis.hgetall(chat_room_online_members_key(room_id)))
-        return [int(user_id) for user_id, value in raw.items() if int(value) > 0]

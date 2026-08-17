@@ -10,6 +10,7 @@ from app.api.dependencies import (
     ChatMessageServiceDep,
     ChatRoomServiceDep,
     ConnectionManagerDep,
+    NotifyOfflineMembersUseCaseDep,
     RedisDep,
     get_ws_current_user,
 )
@@ -34,7 +35,7 @@ from app.features.chat.constants import (
     chat_room_channel,
     chat_room_online_members_key,
 )
-from app.features.chat.schemas.chat_message_schema import ChatMessageCreate
+from app.features.chat.schemas.chat_message_schema import ChatMessageCreate, ChatMessageRead
 from app.features.chat.schemas.chat_room_schema import ChatRoomOnlineCountChanged
 from app.shared.security import TokenUser
 
@@ -55,6 +56,7 @@ async def chat_room_ws(  # noqa: PLR0913
     auth_service: AuthServiceDep,
     hub: ConnectionManagerDep,
     redis: RedisDep,
+    notify_offline_members_use_case: NotifyOfflineMembersUseCaseDep,
     password: str | None = None,
 ) -> None:
     # 先完成 handshake 再做業務驗證：uvicorn 在 accept() 前收到 websocket.close() 只會回一個
@@ -111,7 +113,9 @@ async def chat_room_ws(  # noqa: PLR0913
     try:
         while True:
             raw = await websocket.receive_text()
-            await _handle_incoming_message(websocket, redis, message_service, current_user, room_id, raw)
+            await _handle_incoming_message(
+                websocket, redis, message_service, notify_offline_members_use_case, current_user, room_id, raw
+            )
     except WebSocketDisconnect:
         pass
     finally:
@@ -169,6 +173,7 @@ async def _handle_incoming_message(  # noqa: PLR0913
     websocket: WebSocket,
     redis: RedisDep,
     message_service: ChatMessageServiceDep,
+    notify_offline_members_use_case: NotifyOfflineMembersUseCaseDep,
     current_user: TokenUser,
     room_id: int,
     raw: str,
@@ -192,9 +197,23 @@ async def _handle_incoming_message(  # noqa: PLR0913
         return
 
     try:
-        await message_service.send_message(current_user, room_id, payload)
+        message = await message_service.send_message(current_user, room_id, payload)
     except BusinessError as error:
         await _send_error(websocket, error.message)
+        return
+
+    await _notify_offline_members(notify_offline_members_use_case, room_id, current_user.user_id, message)
+
+
+async def _notify_offline_members(
+    use_case: NotifyOfflineMembersUseCaseDep, room_id: int, sender_user_id: int, message: ChatMessageRead
+) -> None:
+    """推播是聊天訊息送出後的附加效果，失敗（例如推播服務暫時不可用）不應影響訊息本身已經
+    送出成功的結果，故獨立 try/except 只記錄警告，不往外拋。"""
+    try:
+        await use_case.execute(room_id, sender_user_id, message.display_name or "使用者", message.content or "")
+    except Exception as error:
+        logger.bind(room_id=room_id, exception=type(error).__name__).warning("聊天室離線推播發送失敗")
 
 
 async def _send_error(websocket: WebSocket, message: str) -> None:

@@ -145,6 +145,14 @@ class RealtimeConfig(BaseModel):
     max_connections_per_ip: int = 20
 
 
+class VapidConfig(BaseModel):
+    """Web Push 用 VAPID 金鑰對；未設定時 NotificationService 送推播會拋 NotificationNotConfiguredError。"""
+
+    public_key: str | None = None
+    private_key: str | None = None
+    subject: str = "mailto:admin@example.com"
+
+
 class GoogleOAuthConfig(BaseModel):
     client_id: str | None = None
     client_secret: str | None = None
@@ -195,6 +203,9 @@ class Settings(BaseSettings):
 
     # --- Realtime（WebSocket 連線數上限）---
     REALTIME: RealtimeConfig = RealtimeConfig()
+
+    # --- Web Push（VAPID）---
+    VAPID: VapidConfig = VapidConfig()
 
     @model_validator(mode="after")
     def _validate_security_settings(self) -> Self:

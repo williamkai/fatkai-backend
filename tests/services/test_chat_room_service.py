@@ -193,7 +193,7 @@ async def test_get_online_user_ids_given_zero_or_negative_value_will_be_filtered
     mock_redis.hgetall = AsyncMock(return_value={"1": "2", "2": "0", "3": "-1"})
     svc = _svc(mock_db, mock_redis)
 
-    online_user_ids = await svc._get_online_user_ids(1)
+    online_user_ids = await svc.get_online_user_ids(1)
 
     assert online_user_ids == [1]
 

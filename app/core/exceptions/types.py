@@ -58,6 +58,12 @@ class BusinessError(AppExceptionError):
     status_code, code, message = 400, "BIZ_RULE_VIOLATION", "違反業務規則"
 
 
+class NotificationNotConfiguredError(BusinessError):
+    """VAPID 金鑰未設定（settings.VAPID.public_key / private_key 任一為空）時嘗試送推播。"""
+
+    code, message = "NOTIFICATION_NOT_CONFIGURED", "推播服務尚未設定 VAPID 金鑰"
+
+
 class PasswordTooLongError(BusinessError):
     code, message = "PASSWORD_TOO_LONG", "密碼的UTF-8編碼不可超過72 bytes"
 
