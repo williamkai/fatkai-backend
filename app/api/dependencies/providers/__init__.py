@@ -46,6 +46,7 @@ from .services import (
     FoodItemServiceDep,
     GoogleOAuthServiceDep,
     NoteServiceDep,
+    NotificationServiceDep,
     TokenServiceDep,
     TurnstileServiceDep,
     UserProvisioningServiceDep,
@@ -69,6 +70,7 @@ from .use_cases import (
     KickMemberUseCaseDep,
     ManagePublicExerciseImageUseCaseDep,
     ManagePublicFoodItemImageUseCaseDep,
+    NotifyOfflineMembersUseCaseDep,
     PartitionFinanceAccountUseCaseDep,
     PublicNoteUseCaseDep,
     SocialLoginUseCaseDep,
@@ -131,6 +133,7 @@ __all__ = [
     "FinanceGoalServiceDep",
     "ChatRoomServiceDep",
     "ChatMessageServiceDep",
+    "NotificationServiceDep",
     # Usecase Dependencies
     "GetAppOptionsUseCaseDep",
     "GetDailyDashboardUseCaseDep",
@@ -152,4 +155,5 @@ __all__ = [
     "GetSyncStatusUseCaseDep",
     "CommentUseCaseDep",
     "KickMemberUseCaseDep",
+    "NotifyOfflineMembersUseCaseDep",
 ]

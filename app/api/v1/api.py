@@ -10,6 +10,7 @@ from app.api.v1.endpoints import (
     health,
     insights,
     note,
+    notification,
     nutrition,
     options,
     sync_status,
@@ -57,6 +58,10 @@ finance.register_routes(api_router)
 # ── 聊天室 Chat ── /chat/rooms
 
 chat.register_routes(api_router)
+
+# ── 推播通知 Notification ── /notifications/subscriptions
+
+notification.register_routes(api_router)
 
 # ── 基礎設施 ── /options、/files
 

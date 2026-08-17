@@ -23,7 +23,7 @@ from app.use_cases import (
     GetSyncStatusUseCase,
 )
 from app.use_cases.admin import AdminPermissionChangeUseCase
-from app.use_cases.chat import KickMemberUseCase
+from app.use_cases.chat import KickMemberUseCase, NotifyOfflineMembersUseCase
 from app.use_cases.file import AdminFileUseCase
 from app.use_cases.health import BodyMetricUseCase
 from app.use_cases.note import CommentUseCase, PublicNoteUseCase
@@ -31,6 +31,7 @@ from app.use_cases.note import CommentUseCase, PublicNoteUseCase
 from .core import DBSessionDep, RedisDep
 from .repos import (
     BodyMetricRepoDep,
+    ChatRoomMemberRepoDep,
     CommentRepoDep,
     DietLogRepoDep,
     ExerciseRepoDep,
@@ -57,6 +58,7 @@ from .services import (
     FinanceGoalServiceDep,
     FinanceTransactionServiceDep,
     GoogleOAuthServiceDep,
+    NotificationServiceDep,
     PermissionEpochServiceDep,
     UserProvisioningServiceDep,
 )
@@ -375,3 +377,16 @@ def get_kick_member_use_case(
 
 
 KickMemberUseCaseDep = Annotated[KickMemberUseCase, Depends(get_kick_member_use_case)]
+
+
+def get_notify_offline_members_use_case(
+    member_repo: ChatRoomMemberRepoDep,
+    room_service: ChatRoomServiceDep,
+    notification_service: NotificationServiceDep,
+) -> NotifyOfflineMembersUseCase:
+    return NotifyOfflineMembersUseCase(
+        member_repo=member_repo, room_service=room_service, notification_service=notification_service
+    )
+
+
+NotifyOfflineMembersUseCaseDep = Annotated[NotifyOfflineMembersUseCase, Depends(get_notify_offline_members_use_case)]

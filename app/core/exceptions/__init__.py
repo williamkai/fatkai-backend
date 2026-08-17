@@ -15,6 +15,7 @@ from .types import (
     GoogleOAuthUnavailableError,
     LogoutRevocationError,
     NotFoundError,
+    NotificationNotConfiguredError,
     PasswordTooLongError,
     RedisUnavailableError,
     RoleMissingError,
@@ -52,6 +53,7 @@ __all__ = [
     "FinanceAccountArchivedError",
     "GoogleOAuthUnavailableError",
     "LogoutRevocationError",
+    "NotificationNotConfiguredError",
     "RedisUnavailableError",
     "ServiceUnavailableError",
 ]

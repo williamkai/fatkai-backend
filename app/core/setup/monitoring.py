@@ -12,7 +12,7 @@ from app.core.config import settings
 from app.core.setup.sql_debug import register_sql_debug_listeners
 from app.database.postgres import engine
 
-_NOISY_HTTP_LOGGERS = ("httpx", "httpcore", "authlib", "urllib3")
+_NOISY_THIRD_PARTY_LOGGERS = ("httpx", "httpcore", "authlib", "urllib3", "redis")
 _DB_REDACTED_MESSAGE = "Database operation failed (details hidden)"
 _DB_DETAIL_MARKERS = ("[sql:", "[parameters:", "sqlalchemy.exc.", "db flush error", "bootstrap failed")
 
@@ -98,7 +98,7 @@ def _intercept_standard_logging() -> None:
 
 def _silence_noisy_loggers() -> None:
     """壓制第三方 HTTP 套件 DEBUG trace，避免 dev 日誌被外部請求細節淹沒。"""
-    for name in _NOISY_HTTP_LOGGERS:
+    for name in _NOISY_THIRD_PARTY_LOGGERS:
         logging.getLogger(name).setLevel(logging.WARNING)
 
 

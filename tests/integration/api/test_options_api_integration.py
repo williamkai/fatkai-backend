@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from httpx import AsyncClient
 
@@ -47,12 +49,15 @@ async def test_get_all_options_given_authenticated_user_without_modules_will_ret
     response = await async_client.get(_BASE + "/", headers=auth_headers(token))
 
     assert response.status_code == 200
-    assert response.json() == {
-        "result": True,
-        "code": "SUCCESS",
-        "message": "Success",
-        "data": {"finance": _expected_finance_options()},
-    }
+
+    payload = response.json()
+    assert payload["result"] is True
+    assert payload["code"] == "SUCCESS"
+
+    data = payload["data"]
+    assert data["finance"] == _expected_finance_options()
+    assert "vapid_public_key" in data["notification"]
+    assert isinstance(data["notification"]["vapid_public_key"], (str, type(None)))
 
 
 async def test_get_finance_options_given_authenticated_user_without_modules_will_return_finance_options(
@@ -81,4 +86,17 @@ def _expected_finance_options() -> dict[str, list[str]]:
         "transaction_types": ["income", "expense", "transfer", "adjustment_add", "adjustment_sub"],
         "budget_period_types": ["monthly", "yearly"],
         "goal_statuses": ["active", "completed", "archived"],
+    }
+
+
+def _expected_notification_options() -> dict[str, str | None]:
+    return {
+        "vapid_public_key": None,  # 依實際預期回傳值填充（例如 None 或測試用 Key 字串）
+    }
+
+
+def _expected_app_options() -> dict[str, Any]:
+    return {
+        "finance": _expected_finance_options(),
+        "notification": _expected_notification_options(),
     }

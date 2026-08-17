@@ -25,6 +25,7 @@ from app.features.finance.services import (
 from app.features.fitness.services import ExerciseService, WorkoutService
 from app.features.health.services import BodyMetricService
 from app.features.note.services import CommentService, NoteService
+from app.features.notification.services import NotificationService
 from app.features.nutrition.services import DietLogService, FoodItemService
 from app.features.user.services import AdminService, UserService
 
@@ -47,6 +48,7 @@ from .repos import (
     FoodItemRepoDep,
     NoteFileAttachmentRepoDep,
     NoteRepoDep,
+    PushSubscriptionRepoDep,
     RoleRepoDep,
     SystemModuleRepoDep,
     UserModuleAccessRepoDep,
@@ -417,3 +419,18 @@ def get_chat_message_service(
 
 
 ChatMessageServiceDep = Annotated[ChatMessageService, Depends(get_chat_message_service)]
+
+
+# ==========================================
+#  推播通知 (Notification)
+# ==========================================
+
+
+def get_notification_service(
+    session: DBSessionDep,
+    subscription_repo: PushSubscriptionRepoDep,
+) -> NotificationService:
+    return NotificationService(session=session, subscription_repo=subscription_repo)
+
+
+NotificationServiceDep = Annotated[NotificationService, Depends(get_notification_service)]
