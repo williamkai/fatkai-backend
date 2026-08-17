@@ -10,6 +10,7 @@ from app.core.realtime._constants import FORCE_DISCONNECT_EVENT
 from app.core.realtime.connection_manager import ConnectionManager
 
 _RECONNECT_DELAY_SECONDS = 3.0
+_ALERT_AFTER_CONSECUTIVE_FAILURES = 3
 
 
 class RealtimeSubscriber:
@@ -24,6 +25,7 @@ class RealtimeSubscriber:
         self._connection_manager = connection_manager
         self._pattern = pattern
         self._task: asyncio.Task[None] | None = None
+        self._consecutive_failures = 0
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._listen())
@@ -40,20 +42,32 @@ class RealtimeSubscriber:
         """監聽迴圈的 supervisor：意外斷線（如 Redis pub/sub 連線中斷）時記錄警告、
         稍作等待後重新 psubscribe，避免單次斷線就讓整個 worker process 永久失去
         realtime 推播能力。CancelledError 是正常關閉流程的訊號，直接往外拋出，
-        讓 stop() 能完成收尾，不會被此重連機制吞掉。"""
+        讓 stop() 能完成收尾，不會被此重連機制吞掉。
+
+        部署換版時舊容器網路被拆掉會觸發一次性的斷線，屬預期內且會自動復原；未達
+        _ALERT_AFTER_CONSECUTIVE_FAILURES 前只留本機 log，避免每次發版都送一則無害
+        的 Sentry 新 issue，連續失敗到門檻才真正告警。"""
         while True:
             try:
                 await self._listen_once()
             except asyncio.CancelledError:
                 raise
             except Exception:
-                logger.exception("Realtime pub/sub 監聽意外中斷，將於稍後重新連線")
+                self._consecutive_failures += 1
+                if self._consecutive_failures >= _ALERT_AFTER_CONSECUTIVE_FAILURES:
+                    logger.exception("Realtime pub/sub 監聽持續中斷，將於稍後重新連線")
+                else:
+                    logger.warning(
+                        "Realtime pub/sub 監聽意外中斷，將於稍後重新連線（第 {} 次，未達告警門檻）",
+                        self._consecutive_failures,
+                    )
                 await asyncio.sleep(_RECONNECT_DELAY_SECONDS)
 
     async def _listen_once(self) -> None:
         pubsub = self._redis.pubsub()
         try:
             await pubsub.psubscribe(self._pattern)
+            self._consecutive_failures = 0
             async for message in pubsub.listen():
                 if message["type"] != "pmessage":
                     continue
