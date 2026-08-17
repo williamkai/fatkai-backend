@@ -69,7 +69,9 @@ async def test_subscribe_given_existing_endpoint_owned_by_other_user_will_overwr
     repo.update_instance = AsyncMock(return_value=_subscription(id=5, user_id=1))
     svc = _svc(mock_db, repo)
 
-    await svc.subscribe(_token(1), PushSubscriptionCreate(endpoint="https://push.example.com/a", p256dh="p", auth="a", user_agent=None))
+    await svc.subscribe(
+        _token(1), PushSubscriptionCreate(endpoint="https://push.example.com/a", p256dh="p", auth="a", user_agent=None)
+    )
 
     repo.update_instance.assert_awaited_once()
     values = repo.update_instance.await_args.args[1]
