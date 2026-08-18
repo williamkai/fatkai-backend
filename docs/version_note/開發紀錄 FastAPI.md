@@ -1,0 +1,246 @@
+# 後端版本演進紀錄（v0.1.0 → v0.18.1）
+
+> 這份文件是把 `fatkai-api` 這個 private repo 裡，從第一版到目前最新版的所有 release commit 訊息，重新整理成一篇適合公開分享的開發歷程文章。內容以「這個版本做了什麼、為什麼做」為主軸，技術名詞盡量保留（方便同好對照），但拿掉了純內部工程細節（例如個別 migration revision id、逐條 finding 編號）。
+>
+> 這是後端部分，會跟前端（`williamkai-vue-frontend`）的版本歷程整併，變成完整的全端開發紀錄。
+
+## 這個專案是什麼
+
+**Kai Studio** 是一個個人開發的全端 Web App，把飲食紀錄、健身紀錄、身體數據、記帳理財、Markdown 筆記整合在一起。後端 **fatkai-api** 是用 FastAPI（Python）+ PostgreSQL（SQLAlchemy 2.0 async / asyncpg）+ Redis 打造的個人健康與生活紀錄後端，採 Feature-Oriented Architecture（依業務功能切模組，各自管理自己的 Model、Repository、Service），從 2026 年 3 月的第一版部署，一路演進到現在支援 Cookie-only Session 認證、Decimal 精度金融級運算、PWA 離線同步全模組收斂的版本。
+
+以下依版號從舊到新整理，每個版本都附上發版日期與該版的重點摘要。
+
+---
+
+## 開發階段總覽
+
+在 28 個版本裡，大致可以分成幾個階段：
+
+
+| 階段                         | 版本範圍           | 這個階段在做什麼                                                                                                                       |
+| ---------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 起步期                       | v0.1.0 – v0.4.0   | 初版部署、Cloudflare Turnstile／Redis 限流、事務邊界重構、雙模認證雛形、Feature 分層架構定型                                           |
+| 認證深化與功能擴張           | v0.5.0 – v0.6.0   | Google OAuth 2.0、JTI 黑名單登出、權限即時生效（Permission Reauth）、飲食分析 API、熱量平衡 Insights、公開筆記                         |
+| 記帳理財上線                 | v0.7.0 – v0.8.2   | Finance 模組完整後端上線、PostgreSQL 定時備份上雲                                                                                      |
+| 數值精度與架構強化           | v0.9.0 – v0.11.0  | 全面 Decimal 精度管線、SQLAlchemy`lazy="raise"` 顯式載入架構、UUID 原生型別、第一輪 Code Review 結案、使用者偏好 JSONB                 |
+| Finance 深化與 Use Case 分層 | v0.12.0 – v0.13.0 | 帳戶父子階層、目標必綁帳戶、跨 feature 業務編排上移至 Use Case 層                                                                      |
+| 安全性與資料一致性總體修正   | v0.14.0 – v0.15.1 | Cookie-only Session、權限 epoch 同步、公開目錄與 Fork 生命週期、備份還原能力、第二輪 Code Review、login timing side-channel 等安全修補 |
+| PWA 離線同步後端收斂         | v0.16.0 – v0.16.2 | 全業務模組補上`/sync` 增量端點、建立即分支（Fork-on-Create）覆寫、Finance 同步檢查點細顆粒化                                           |
+| 即時互動與推播基礎設施       | v0.17.0 – v0.18.1 | 新增 Redis Pub/Sub 跨 worker 即時推播基礎設施、聊天室、公開筆記留言、管理員批量授權、Web Push 離線通知，並完成兩輪全 codebase 深度審查與跨專案發版前 review |
+
+---
+
+## v0.1.0 — 初版部署（2026-03-22）
+
+第一版上線部署，是整個後端服務的起點。
+
+## v0.2.0 — 安全防護、飲食儀表板與事務邊界重構（2026-04-06）
+
+- **安全性與防護**：整合 Cloudflare Turnstile，並實作 Redis 滑動視窗 API 限流機制，精準解析客戶端 IP
+- **飲食與身體數據**：新增單日飲食儀表板（Daily Dashboard）聚合 API，支援個人化三大營養素比例設定；新增取得最新身體數據紀錄 API
+- **認證與授權**：導入 Redis 優化 Email 驗證流程（暫存註冊資料），為後續 JWT 黑名單機制鋪路
+- **事務管理邊界重構**：把資料庫 `commit` 職責從 Dependency 轉移至 Service 層，解決非同步請求引發的競態條件與讀到舊資料的問題
+- **認證結構升級**：重構 `TokenUser`，JWT Payload 直接解析 `user_id`，移除每次請求都要查 DB 換 UUID 的效能瓶頸。(其實也沒有效能瓶頸，就是覺得個人專案這樣少一次查表後續邏輯都直接不用再用uuid換id，id露出就露出吧)
+- 全面導入強型別泛型分頁結構（`PaginationResult`、`PageData[T]`）
+- 修正 ORM 懶載入導致的 `MissingGreenlet` 錯誤，改用顯式關聯查詢；修復檔案路徑解析的路徑穿越（Path Traversal）漏洞
+
+## v0.3.0 — 雙模認證整合、全面測試補齊與時區校正（2026-04-19）
+
+- 導入雙模認證 `OAuth2DualBearer`：同時支援原生 App 的 Authorization Header 與 Web 端的 HttpOnly Cookie
+- 新增 `sql_local_date.py`：利用 PostgreSQL `timezone` 將 `timestamptz` 強制轉換為台北曆日，徹底解決飲食與訓練紀錄的跨日誤判
+- 測試覆蓋率大躍進：新增超過 5000 行測試程式碼，全面補齊核心 Service 的單元測試與整合測試
+- 專案環境鎖定 Python >= 3.14
+
+## v0.4.0 — 架構重構、Bug 修復與文件全面更新（2026-05-02）
+
+- 引入 `use_cases/health/` 層，消除 `BodyMetricService` 跨 feature 依賴；建立 Feature 分類規則（Business / Infrastructure / Platform / Use Case 協調層）
+- 修正 `WorkoutSessionRead` 統計欄位永遠回傳 null 的問題，改用 Pydantic v2 `@computed_field` 即時計算
+- Email 驗證 username race condition 加上三層防護（Redis pending key、DB 重複查詢、`IntegrityError` 轉 409 安全網）
+- CI/CD 觸發條件從 push main 改為 push tag `v*.*.*`，Docker image 補上 semver tag，新增部署成功後自動回流 dev 的 job
+
+## v0.5.0 — Google OAuth、JTI 黑名單、權限即時生效與模組初始化（2026-05-13）
+
+- 實作 Google OAuth 2.0 登入，導入 PKCE 安全驗證與第三方帳號自動綁定
+- 實作基於 JTI 的權杖黑名單，重構登出邏輯，支援 Access/Refresh Token 精確撤銷
+- 實作基於 Redis 的 **Permission Reauth**：管理員變更權限後，強制使用者換證才能拿到新權限
+- 實作系統模組初始化與新使用者預設權限自動分配
+
+## v0.5.1 — 修正舊版 Token 缺少 jti 導致 KeyError（2026-05-13）
+
+v0.5.0 上線後的緊急修正：舊版本簽發、尚未過期的 Token 沒有 `jti` 欄位，導致黑名單檢查時直接拋 KeyError。
+
+## v0.5.2 — 擴展使用者資訊與註冊驗證後自動建立 UserProfile（2026-05-14）
+
+- User 模型新增 `gender`、`purpose`，經 profile 關聯代理以利序列化
+- Email 驗證成功後自動初始化 `UserProfile`，避免前端拿到空的個人資料
+
+## v0.5.3 — 新增飲食分析 API 與區間彙總（2026-05-17）
+
+新增 `GET /analytics`：每日明細、區間平均、按月彙總（上限 365 曆日）。Repository 抽出共用每日聚合 SQL，營養加總改為 DB 端四捨五入，422 驗證錯誤格式統一。
+
+## v0.6.0 — 熱量平衡綜合分析、筆記公開 API 與目標體重（2026-05-19）
+
+- 新增 `GET /v1/insights/energy-balance`：整合身體數據 LOCF 目標熱量、飲食日加總與缺日補值，計算逐日熱量差、體重推估、目標進度與 verdict
+- 個人化 TDEE 校正（`tdee_calibration`），高信心時提供 `calibrated_target_kcal`
+- `user_profiles` 新增 `target_weight_kg`
+- `notes` 新增 `visibility`（private/public），新增免登入的 `GET /v1/notes/public/` 列表與單篇 API
+
+## v0.7.0 — 記帳模組、認證強化與安全修復（2026-06-01）
+
+**Finance（記帳理財）模組正式上線**，這是這個階段最大的新功能：
+
+- 新增帳戶、分類、交易、預算、目標、儀表板、報表 REST API（`/v1/finance/*`），模組權限集中於 `finance_router`
+- ORM 七張表、金額全程 `Numeric(14,2)`；交易支援轉帳、調整加減與回滾、目標進度與綁定帳戶
+- 帳戶／交易改軟刪除；預算明細支援批次刪除；bootstrap 建立系統預設分類
+- 新增 `POST /auth/google/android`；登出改為公開端點，同時支援 Cookie 與 Bearer
+- 安全修復：Finance 交易 PATCH 補上 `category_id`／`goal_id` 擁有權驗證（IDOR）；餘額計算改 Decimal 運算 + `SELECT FOR UPDATE`；`DietLog` serving_count 為 0 時避免除以零錯誤
+
+## v0.8.0 — 部署備份、Bootstrap 冪等修正與核心維運強化（2026-06-14）
+
+- 新增備份容器：每日 UTC 18:00（台灣 02:00）執行 `pg_dump`，壓縮後以 rclone 上傳 Google Drive，本地依保留天數自動清理
+- 修正系統財務分類重複插入的 bootstrap 邏輯（先查後插、固定 `client_uuid`）
+- PostgreSQL 密碼改用 `SecretStr`；Bootstrap 初始化改批次 insert，降低啟動時的 O(N) 查詢
+
+## v0.8.1 / v0.8.2 — 備份容器修正（2026-06-14）
+
+小版本連發：v0.8.1 修正備份容器 `pg_dump` 版本與正式環境 PostgreSQL 18 不符的問題；v0.8.2 修正 v0.8.1 上線後備份服務環境變數／掛載設定錯誤，兩支都是純部署層級的緊急修正，不影響業務邏輯。
+
+## v0.9.0 — 數值精度、記帳語意、安全修補與架構重構（2026-06-27）
+
+一次規模很大的架構收斂版本：
+
+- **記帳語意**：定義負債帳戶（信用卡、貸款）餘額語意（欠款為正數），交易 delta 計算隨帳戶性質反轉方向
+- **數值精度**：資料庫欄位 Float 全面改 Numeric，新增 `app/shared/numeric.py`（`to_decimal`、`decimal_round` 等），營養／健康／健身／記帳業務層全程 Decimal 運算；引入 `ApiDecimal` 讓內部 Decimal 序列化為 JSON number
+- **時區入口統一**：`app/utils/date_utils.py` 區分「Instant」（`now_utc()`）與「Calendar」（`today_tpe()` / `now_tpe()`）兩種語意
+- **SQLAlchemy 架構**：全專案 relationship 改 `lazy="raise"`，Repository 以 `joinedload` / `selectinload` / `noload` 顯式載入，避免隱性 N+1
+- **安全性**：修補 Fork IDOR 漏洞（複製他人私人食物／動作被拒絕）
+- **API 重組**：endpoints／docs 依領域子目錄重組，導入 Endpoint 三層註解契約
+
+## v0.10.0 — 安全強化、Note/File 重構、UUID 原生型別與 Code Review 結案（2026-07-02）
+
+第一輪深度 Code Review 工程修復收尾：
+
+- **安全性與認證**：Permission Epoch 取代舊版 reauth flag，JWT 直接嵌入 `perm_epoch`；`refresh_token` 改用 Redis `SET NX` 原子佔用舊 JTI，修復併發換證問題；Google OAuth 拒絕未驗證 Email 與已停用帳號
+- **Note / File**：筆記圖片改走 `note_file_attachments` 中介表，不再綁定/清除 `FileResource`；上傳大小上限 10MB 提升到 50MB；Admin 檔案列表改分頁
+- **Nutrition / Health / Fitness**：FoodItem／Exercise 補上併發冪等（partial unique index + SAVEPOINT 重查）；`BodyMetric` 量測日建立後不可變
+- **資料庫**：`client_uuid`、`user_uuid` 全面改為 PostgreSQL 原生 UUID 型別
+
+## v0.11.0 — 使用者偏好 JSONB 與 Google OAuth 文件對齊（2026-07-07）
+
+- `user_profiles` 新增 `preferences` JSONB 欄位，`PATCH /users/me` 支援 partial merge，前端飲食紀錄搜尋捷徑（`search_keywords`，最多 12 筆）就是靠這個欄位存
+- Google OAuth 系列端點的 OpenAPI 錯誤回應改對齊實際會拋出的 `AppExceptionError`
+
+## v0.12.0 — Finance 帳戶階層、目標必綁帳戶與安全／不變式結案（2026-07-08）
+
+- **帳戶階層**：`finance_accounts` 新增自關聯 `parent_id`，父帳 `current_balance` 為自有餘額、`family_balance` 為本戶＋子帳總額；新增帳戶結案（close）API
+- **目標模型**：儲蓄目標的 `linked_account_id` 改為必填、僅允許葉子帳戶；移除手動進度 PATCH API，進度一律由帳戶餘額變動同步
+- **安全與不變式**：非轉帳交易不得帶 `transfer_account_id`；目標改軟刪除以保留歷史交易連結
+
+## v0.13.0 — Use Case 分層收斂、型別安全整理與 Code Review 全項結案（2026-07-13）
+
+- 把 File、Note、Auth 的跨 feature 業務編排上移至 `use_cases/` 層：新增 `AdminFileUseCase`、`PublicNoteUseCase`，File feature 不再直接 import Note／Food／Exercise model
+- 移除 `FileResource` 已廢棄的 `resource_type`／`resource_id` 欄位，綁定狀態全面改由業務實體 `is_bound` 判定
+- Token、註冊流程改用 `TypedDict` 取代裸字典傳遞；拆分多個超過 50 行的函式
+- Insights TDEE 校正改為早晨量測半開區間，修正短區間分子分母不一致造成的系統性偏差
+- `docs/code-review/` 改為單一 `current.md` 活文件，取代輪次歸檔流程
+
+## v0.14.0 — 認證、資料完整性與資源生命週期更新（2026-07-19）
+
+一次涵蓋面很廣的安全與資料完整性版本，包含一個 **BREAKING CHANGE**：
+
+- **認證**：受保護 API 統一改為 **HttpOnly Cookie Session**，移除 Bearer Header fallback、JSON JWT 回傳及 Android Google Sign-In endpoint；新增權限 epoch 預發布與單調遞增 Redis 同步機制，Redis 預發布失敗時 fail-closed
+- **Finance 完整性**：涉及封存帳戶的歷史交易改為唯讀；交易建立/修改/刪除統一鎖定完整帳戶關係圖；修正轉帳其中一側缺失時可能產生的單邊餘額回沖
+- **公開目錄與 Fork**：新增 Exercise／FoodItem Admin 全域列表查詢 API；公開資源 identity 定義為大小寫不敏感的 `name + brand`／`name + part`；用資料庫 partial unique index 防止並行建立重複公開資源；代表圖片定義為 Admin 管理的共享 live asset
+- **Note／File 生命週期**：限制單篇筆記最多引用 100 個唯一本站檔案；孤兒檔案清理加上 24 小時 grace period
+- **備份與還原**：uploads 圖片納入資料庫備份的相符 recovery set；要求 production restore 後輪替 `SECRET_KEY` 並撤銷還原前簽發的 Token
+
+## v0.15.0 — 後端安全性、資料一致性與架構修正（2026-07-28）
+
+第二輪 Backend Code Review 全面修復收尾：
+
+- **Auth**：Google OAuth／Redis／Turnstile 等外部依賴的 failure path 統一轉譯為 typed 503；修正 Permission Epoch 的 DB commit／Redis 同步時序，避免權限撤銷後因 TTL 過期回填舊 epoch；收斂「唯一 Admin」不變量，防止一般 User 被提升為 Admin 或唯一 Admin 被停權
+- **Finance**：統一 Account／Transaction／Category／Budget／Goal 寫入路徑為「寫入 → refetch → DTO → commit」；修正分頁缺少 id tie-breaker 的跨頁不穩定問題；禁止負債帳戶綁定儲蓄目標
+- **Nutrition／Health／Fitness／File**：分頁查詢全面補上 id tie-breaker；修正 Exercise PATCH 因 stale loader 導致 `image_url` 誤顯示為 null 的問題
+- **架構**：修復 `shared/numeric.py` 洩漏 nutrition 專屬業務邏輯的架構問題；移除確認無呼叫端的死程式碼
+- 測試：`make test` 1178 項全數通過
+
+## v0.15.1 — 強化認證安全性與部署權限控管（2026-07-29）
+
+- 修復 login timing side-channel：統一帳號不存在與密碼錯誤的回應耗時，避免被用來枚舉帳號
+- 修復登出時 JTI 黑名單寫入耦合問題，避免 access token 撤銷失敗連帶阻擋 refresh token 撤銷
+- `pending_registration_store` 樂觀鎖迴圈加上最大重試次數與退避機制
+- 備份容器改以非 root 使用者執行；Dockerfile 與 GitHub Actions 供應鏈釘選（digest／commit SHA）
+- 強化 Nginx 安全標頭並停用版本資訊揭露
+
+## v0.16.0 — PWA 離線同步全模組收斂、建立即分支覆寫與系統分類端點（2026-08-05）
+
+呼應前端 v0.25.0 的離線架構升級，這是後端把 **PWA 本地鏡像離線同步**補齊到全部業務模組的版本：
+
+- `BodyMetricLog`／`Exercise`／`WorkoutSession`／`DietLog`／`FoodItem`／Finance（Account、Category、Budget、Goal、Transaction）全部補上 `/sync` 增量端點，依 `updated_at` 游標分頁回傳異動紀錄（含已刪除）
+- 上述資源皆補上 `client_uuid` 冪等建立鍵，離線裝置重送同一筆請求可安全重試
+- 新增跨模組 `GET /sync-status`，彙總各模組最新 `updated_at` 供前端判斷是否需要拉取
+- 新增 `GET /finance/category-defaults`：系統預設分類清單，故意不掛 FINANCE 模組權限，只需登入即可讀取，供尚未開通記帳模組的裝置種子本機分類表
+- **建立即分支（Fork-on-Create）**：Exercise／FoodItem 手動建立撞名時一律回傳私人 fork，並用使用者本次送出的內容覆寫 fork（不論是新建立還是既有的 fork）
+- 修正 PWA 同步 code review 過程中發現的軟刪除唯一約束問題（`body_metric_logs` 與 Finance 五項資源的 `get_by_user_and_client_uuid` 補上 `deleted_at` 過濾），避免離線重送誤判已封存/已刪除資源為既有資源
+
+## v0.16.1 — 細化 Finance 同步檢查點與調整 Catalog scope 行為（2026-08-06）
+
+- Finance `GET /sync-status` 改為提供各子資源（Account／Category／Budget／Goal／Transaction）獨立的 `latest_updated_at`，避免交易資料頻繁更新時誤觸五張表全部重新同步
+- 重新定義 FoodItem／Exercise 的 mine/all 查詢範圍：`mine` 改為「我的私人項目 + 我建立且尚未 Fork 的公開項目」，`all` 改為「所有公開項目 + 我的私人項目」，更符合 Fork-on-Create 的實際使用情境
+
+## v0.16.2 — 修正 Finance 分類刪除誤判軟刪除交易引用（2026-08-06）
+
+修正一個資料一致性小 bug：先前判斷分類是否仍被交易使用時，沒有排除已軟刪除的交易，導致使用者刪完所有引用交易後，分類仍被誤判為「仍有引用」而無法刪除。本次修正讓交易引用檢查與子分類檢查邏輯保持一致。
+
+## v0.17.0 — 新增聊天室、公開筆記留言與管理員批量授權功能（2026-08-15）
+
+自 v0.16.2 以來規模最大的一次功能擴張，新增兩個即時互動功能與一項管理效率工具：
+
+- **即時推播基礎設施**：新增 `app/core/realtime/`，以 Redis Pub/Sub 讓正式環境多個 uvicorn worker 之間互通即時事件——`ConnectionManager` 在單一 worker 記憶體內管理連線並依 room 分組，`RealtimeSubscriber` 於啟動時 `psubscribe` 訂閱頻道並轉發給本 worker 連線，這套基礎設施同時被留言與聊天室兩個功能共用
+- **公開筆記留言（新功能）**：`comments` 併入既有 `note` feature（無獨立領域身份），支援頂層留言與一層回覆、匿名顯示、軟刪除保留串位置；筆記作者與 admin 可代刪他人留言；WebSocket（`GET /notes/{note_id}/ws`，免登入）即時推播新增／編輯／刪除
+- **聊天室（新功能，`app/features/chat/`）**：房間建立（需 CHAT 模組權限）／查詢／改名／刪除，公開或密碼保護；房主可踢人、解封、代刪訊息、編輯房間設定；訊息 CRUD（編輯限時窗、刪除無時限）；WebSocket 即時收發訊息／成員名單／在線人數，採 accept-before-authorize 搭配自訂 close code（4001 封鎖／4002 密碼錯誤）區分斷線原因；新增 `ChatEventType.JOINED` 事件解決「`accept()` 後 `authorize_and_join()` 尚未 commit 就被前端拉資料」的 race condition；在線人數採 Redis Hash + 滑動 TTL
+- **管理員批量授權**：新增 `POST /admin/modules/grant-bulk`，一次為多個或全部使用者開通指定模組，不必等使用者各自申請
+- **既有模組修正**：Finance 分類刪除排除已軟刪除交易引用、子帳戶關閉時的透支反向轉帳處理；Fitness Exercise PATCH 授權補上 admin 放行
+- **文件與測試**：完成一輪全 codebase 深度審查（BE-01～BE-10）並修復全部發現，CONTEXT.md 補上 Chat 網域語言章節，補齊 REST 授權矩陣與 WS 端點層級測試
+- 部署需執行 `alembic upgrade head`（新增 comments、chat_rooms/chat_room_members/chat_messages 表），並需搭配前端同步的 `ModuleCode.CHAT`、Chat WS `joined` 事件契約
+
+## v0.17.1 — 批量授權併發資料遺失修復與即時推播連線洩漏修復（2026-08-15）
+
+v0.17.0 上線後一輪深度程式碼審查的修復版本：
+
+- **批量授權併發資料遺失（High）**：`_resolve_grant_insert_conflict` 原本用整個交易 `rollback()` 處理併發 INSERT 衝突，會靜默抹除同批次其他已 flush 使用者的授權資料；改用 `session.begin_nested()`（SAVEPOINT），比照專案既有慣例
+- **API 契約收斂**：`grant-bulk` 的 `user_ids` 改為必填、上限 100 筆，移除「省略代表全部使用者」語意，避免無上限批次造成單一巨大交易
+- **即時推播連線洩漏（Medium）**：`RealtimeSubscriber._listen_once` 的 `psubscribe` 移入 try 區塊，修正重連迴圈下 Redis 共用 connection pool 的洩漏
+- 批量授權 commit 後的 epoch 修復迴圈個別失敗只記錄警告，不再讓已成功 commit 的操作對外回傳失敗
+
+## v0.18.0 — 聊天室離線訊息 Web Push 推播（2026-08-17）
+
+聊天室原本只有連著 WebSocket 才收得到即時訊息，這版補上「App／分頁沒開著也能收到通知」的能力：
+
+- **Notification（新 feature）**：新增 `push_subscriptions` 表，`endpoint` 全站唯一、換裝置或帳號重新訂閱直接覆寫歸屬；`NotificationService` 用 `pywebpush` 的 `webpush_async` 非阻塞送出，遇到 404／410 自動清除失效訂閱；新增 `POST`/`DELETE /v1/notifications/subscriptions`
+- **跨 feature 整合**：新增 `app/use_cases/chat/notify_offline_members_use_case.py`，聊天室訊息送出時過濾在線／被封鎖／發送者本人後對其餘離線成員推播，避免 `ChatMessageService` 直接依賴 `NotificationService`（違反 Service 禁止跨 feature 依賴的規則）；推播失敗只記 warning，不影響訊息本身送出
+- **穩定性**：`webpush_async()` 補上 10 秒逾時保護，避免此呼叫鏈與聊天室 WebSocket 共用同一個 `AsyncSession` 時，因無逾時的第三方呼叫卡住整條連線
+- 新增 `VapidConfig`，公鑰透過既有 `GET /options` 曝光給前端
+- 新增跨專案發版前 review SOP（以 dev 上最近一筆 `chore: back-merge main` commit 為基準點解析待審範圍）
+
+## v0.18.1 — 修正正式環境 307 redirect 協定錯誤與部署告警降噪（2026-08-18）
+
+最新版本，修正正式環境完全打不開的路由問題，附帶部署告警降噪：
+
+- **307 redirect 協定錯誤**：nginx 這個 server block 只服務 Cloudflare 終止 TLS 後轉來的流量、本身沒有 `listen 443`，先前 `X-Forwarded-Proto` 用 `$scheme` 永遠送出 `http`；uvicorn 又沒帶 `--proxy-headers`，導致 FastAPI 自動補結尾斜線的 307 redirect 組出 `http://` 開頭的 Location，瀏覽器從 https 頁面過去會被擋掉——任何漏斜線的請求在正式環境上都會整個失敗（由前端推播設定頁的 `GET /v1/options` 觸發並發現）。修正為 nginx 寫死 `X-Forwarded-Proto: https`，uvicorn 加上 `--proxy-headers --forwarded-allow-ips='*'`
+- **部署告警降噪**：`RealtimeSubscriber` 重連新增 `_ALERT_AFTER_CONSECUTIVE_FAILURES=3`，未達門檻只留本機 warning、不送 Sentry，連續失敗到門檻才真正告警，避免部署換版時舊容器網路被拆掉造成的一次性、會自動復原的斷線，每次發版都變成一則無害卻嚇人的 Sentry 新 issue
+
+---
+
+## 小結
+
+從 v0.1.0 的初版部署，到 v0.18.1 支援 Cookie-only Session、Decimal 全鏈路精度、PWA 全模組離線同步、Redis Pub/Sub 跨 worker 即時推播的個人健康與記帳理財後端，中間經過了幾次比較關鍵的架構轉折：
+
+1. **v0.3.0**：雙模認證雛形（Header + Cookie）與時區處理標準化
+2. **v0.7.0**：Finance 記帳理財模組上線，業務複雜度大幅提升
+3. **v0.9.0**：全面 Decimal 精度管線與 SQLAlchemy `lazy="raise"` 顯式載入架構定型
+4. **v0.14.0**：認證機制收斂為純 Cookie Session（移除 Bearer Header），是這個階段最大的一次 Breaking Change
+5. **v0.16.0**：PWA 離線同步從單一模組推廣到全部業務模組，呼應前端的離線優先架構升級
+6. **v0.17.0**：新增 `app/core/realtime/` Redis Pub/Sub 即時推播基礎設施，第一次讓 API 之外的 WebSocket 長連線成為正式支援的架構元件，聊天室與筆記留言兩個即時功能皆建立於此之上
+
+這份紀錄會跟前端的版本演進整併，變成一篇完整記錄這個個人專案從 0 到 1 的全端開發文章。
