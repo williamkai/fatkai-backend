@@ -18,7 +18,7 @@ from app.api.dependencies import (
 from app.api.v1.docs import auth_doc
 from app.core.config import settings
 from app.core.exceptions.types import AuthenticationError, ExternalServiceError
-from app.core.setup.request_ip import get_client_ip
+from app.core.request_ip import get_client_ip
 from app.features.auth.schemas.auth_schema import (
     AuthSessionRead,
     GoogleCallbackRequest,

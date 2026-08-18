@@ -20,7 +20,7 @@ from redis.asyncio import Redis
 from starlette.requests import HTTPConnection
 
 from app.core.exceptions.types import RateLimitError
-from app.core.setup.request_ip import get_client_ip
+from app.core.request_ip import get_client_ip
 
 
 async def check_rate_limit(

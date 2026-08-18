@@ -24,9 +24,9 @@ from app.core.exceptions import (
     TokenExpiredError,
 )
 from app.core.exceptions.types import RateLimitError
+from app.core.rate_limit import check_rate_limit
 from app.core.realtime import publish_event
-from app.core.setup.rate_limit import check_rate_limit
-from app.core.setup.request_ip import get_client_ip
+from app.core.request_ip import get_client_ip
 from app.features.chat.constants import (
     CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS,
     CHAT_WS_CLOSE_BANNED,

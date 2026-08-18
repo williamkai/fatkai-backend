@@ -4,8 +4,8 @@ from app.api.dependencies import CommentUseCaseDep, ConnectionManagerDep, RedisD
 from app.core.config import settings
 from app.core.exceptions import NotFoundError
 from app.core.exceptions.types import RateLimitError
-from app.core.setup.rate_limit import check_rate_limit
-from app.core.setup.request_ip import get_client_ip
+from app.core.rate_limit import check_rate_limit
+from app.core.request_ip import get_client_ip
 from app.features.note.constants import note_comments_channel
 
 # 留言即時推播；比照 note_comment 的讀取語意免登入，只驗證 note_id 為公開筆記；掛載於 /v1/notes
@@ -25,9 +25,11 @@ async def note_comments_ws(
     redis: RedisDep,
 ) -> None:
     # Step 1／Handshake：完成 WebSocket 交握，把這條 HTTP 連線升級成雙向、持續開啟的連線。
-    # 先完成 handshake 再做業務驗證：uvicorn 在 accept() 前收到 websocket.close() 只會回一個
-    # 通用 HTTP 403，自訂 close code 會被整個丟棄，瀏覽器端只看得到 code=1006（原因不明斷線）。
-    # accept() 之後才 close() 才是真正帶 code 的關閉幀。
+    # 為什麼要先 accept() 再做業務驗證：如果 close() 是在 accept() 之前呼叫的（也就是握手還沒
+    # 完成、協定上都還是 HTTP、根本還不是 WebSocket 連線），uvicorn 就沒辦法送出真正的 WebSocket
+    # Close Frame，只能回一個通用的 HTTP 403，自訂的 close code 會整個被丟掉，瀏覽器端只看得到
+    # code=1006（原因不明斷線）。只有 accept() 完成、協定正式升級成 WS 之後才呼叫 close()，
+    # 才能送出真正帶著明確 code 的 Close Frame，讓前端分辨得出斷線原因。
     await websocket.accept()
 
     # Step 2／流量保護：握手後的第一項業務檢查，避免同一來源短時間內開太多連線。

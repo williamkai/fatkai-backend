@@ -8,7 +8,7 @@ from app.api.dependencies import (
     UserServiceDep,
 )
 from app.api.v1.docs import user_doc
-from app.core.setup.request_ip import get_client_ip
+from app.core.request_ip import get_client_ip
 from app.features.user.schemas.user_schema import (
     AvailableModuleRead,
     ModuleApplyResult,
