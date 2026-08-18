@@ -30,7 +30,9 @@ class RedisManager:
             self._pool = None
 
     def get_client(self) -> Redis:
-        """取得 Redis client"""
+        """取得 Redis client。這個 client 是通用的，WS 推播（RealtimeSubscriber／publish_event，
+        見 app/core/realtime/）只是眾多用途之一，跟 rate limit、token 黑名單、OTP 等共用同一個
+        連線池；WS 沒有專屬的 Redis 實例。"""
         if self._pool is None:
             raise DatabaseError(message="Redis 連線池尚未初始化")
         return Redis(connection_pool=self._pool)

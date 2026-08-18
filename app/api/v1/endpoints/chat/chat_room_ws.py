@@ -59,11 +59,13 @@ async def chat_room_ws(  # noqa: PLR0913
     notify_offline_members_use_case: NotifyOfflineMembersUseCaseDep,
     password: str | None = None,
 ) -> None:
+    # Step 1／Handshake：跟 note_comment_ws 同一個理由，握手要先於任何業務驗證。
     # 先完成 handshake 再做業務驗證：uvicorn 在 accept() 前收到 websocket.close() 只會回一個
     # 通用 HTTP 403，自訂 close code 會被整個丟棄，瀏覽器端只看得到 code=1006（原因不明斷線），
     # 前端沒辦法區分密碼錯誤／被封鎖／其他錯誤。accept() 之後才 close() 才是真正帶 code 的關閉幀。
     await websocket.accept()
 
+    # Step 2／流量保護：跟 note 版一樣的 rate limit 機制，只是換一組 bucket／設定值。
     try:
         await check_rate_limit(
             websocket,
@@ -76,12 +78,17 @@ async def chat_room_ws(  # noqa: PLR0913
         await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
         return
 
+    # Step 3／身份驗證：跟 note 留言 WS 最大的不同——聊天室必須登入，這裡驗證 Cookie 帶的
+    # access_token 並解出 current_user；note 版完全沒有這一步（留言 WS 免登入）。
+    # `except A, B:` 是 PEP 758／Python 3.14 新語法（等同 except (A, B):），非 Python 2 殘留。
     try:
         current_user = await get_ws_current_user(websocket, auth_service)
     except AuthenticationError, TokenExpiredError:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
+    # Step 4／房間層級授權：note 版只檢查「筆記存在且公開」，chat 版還要多檢查是否被封鎖、
+    # 房間密碼是否正確，三種失敗各自對應不同的 close code，讓前端能分辨真正的失敗原因。
     try:
         await room_service.authorize_and_join(current_user, room_id, password)
     except NotFoundError:
@@ -94,6 +101,7 @@ async def chat_room_ws(  # noqa: PLR0913
         await websocket.close(code=CHAT_WS_CLOSE_PASSWORD_INCORRECT)
         return
 
+    # Step 5／房間容量檢查：跟 note 版邏輯相同，只是 channel 換成 chat_room_channel(room_id)。
     ip = get_client_ip(websocket)
     channel = chat_room_channel(room_id)
     if not hub.can_connect(
@@ -105,12 +113,21 @@ async def chat_room_ws(  # noqa: PLR0913
         await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
         return
 
+    # Step 6／加入房間並標記在線：這裡是跟 note 版第二個明顯差異——chat_room_ws 把 user_id
+    # 一併傳給 hub.connect()（note 版是免登入場景，不傳 user_id），讓之後 hub 可以依使用者
+    # 身份強制踢人（disconnect_user）；同時把「這個使用者在線」寫進 Redis Hash 並推播在線人數。
     await _mark_online(redis, channel, room_id, current_user.user_id)
     hub.connect(channel, ip, websocket, user_id=current_user.user_id)
     # 成員資格（authorize_and_join）此刻已確實 commit，前端在收到這個事件前不應打歷史訊息／
     # 成員清單這類要求「成員資格已存在」的 REST API（見 ChatEventType.JOINED 的說明）。
     await _send_joined(websocket)
     try:
+        # Step 7／保持連線並「真正處理」前端傳來的內容：這是跟 note 版最根本的不同！
+        # note_comment_ws 的 receive_text() 迴圈只是把連線卡住、完全不理會收到的內容
+        # （留言是走另一支 REST API 送出的）；這裡的 receive_text() 收到的是聊天訊息本體，
+        # 每收到一行就丟給 _handle_incoming_message() 驗證、寫入資料庫、再推播出去——
+        # 也就是說，chat 這支 WS endpoint 同時扮演「接收前端訊息」跟「推播訊息」兩種角色，
+        # note 那支只扮演「推播」，接收留言內容完全不經過 WS。
         while True:
             raw = await websocket.receive_text()
             await _handle_incoming_message(
@@ -119,6 +136,8 @@ async def chat_room_ws(  # noqa: PLR0913
     except WebSocketDisconnect:
         pass
     finally:
+        # Step 8／清理：比 note 版多一步「標記離線」（因為 Step 6 有標記在線，需要對稱收尾），
+        # 最後仍然跟 note 版一樣呼叫 hub.disconnect() 把連線從記憶體清單移除。
         # _mark_offline 若因 Redis 斷線等原因拋例外，仍必須執行 hub.disconnect()，否則這個
         # WebSocket 物件永遠留在單一 worker 的記憶體連線清單裡，造成洩漏且拉高 can_connect()
         # 的容量計數；失敗只記錄，不重新拋出（在線人數的暫時性不精確可接受，見 known-design）。
@@ -135,6 +154,8 @@ async def chat_room_ws(  # noqa: PLR0913
 
 
 async def _mark_online(redis: RedisDep, channel: str, room_id: int, user_id: int) -> None:
+    """WS Step 6 呼叫：把「這個使用者在這個房間多了一條連線」寫進 Redis Hash（用 hincrby +1，
+    同一使用者可能開多個分頁/裝置各自算一條），再推播最新在線人數／名單給房間內所有連線。"""
     key = chat_room_online_members_key(room_id)
     await redis.hincrby(key, str(user_id), 1)
     # 滑動 TTL：只要這個房間仍有連線異動就會續命；完全沒有動靜的房間最終自然過期，
@@ -155,11 +176,16 @@ async def _mark_offline(redis: RedisDep, channel: str, room_id: int, user_id: in
 
 
 async def _online_user_ids(redis: RedisDep, room_id: int) -> list[int]:
+    """讀取端：不管 Hash 裡的計數怎麼變動過，一律以「目前值 > 0」判定是否在線（見 _mark_offline
+    docstring 說明為何用這個判斷方式，而不是看 field 存不存在）。"""
     raw = cast("dict[str, str]", await redis.hgetall(chat_room_online_members_key(room_id)))
     return [int(user_id) for user_id, value in raw.items() if int(value) > 0]
 
 
 async def _publish_online_members(redis: RedisDep, channel: str, room_id: int) -> None:
+    """這裡是 chat 特有的另一個 publish_event() 呼叫點：跟真正的聊天訊息推播（見
+    chat_message_service.py）走同一條 Redis Pub/Sub → RealtimeSubscriber → 前端的路徑，
+    只是這裡推播的是「在線人數變化」而不是訊息內容。"""
     online_user_ids = await _online_user_ids(redis, room_id)
     await publish_event(
         redis,
@@ -178,6 +204,11 @@ async def _handle_incoming_message(  # noqa: PLR0913
     room_id: int,
     raw: str,
 ) -> None:
+    """Step 7 迴圈每收到一行 raw text 就呼叫這裡：依序做「發言頻率限制」→「JSON 格式驗證」→
+    「呼叫 Service 寫入資料庫（內部會自己 publish_event() 推播訊息本體，不在這裡）」→
+    「額外通知離線成員（Web Push，跟 WS 推播是兩條不同的路徑）」。
+    前三步任何一步失敗都用 _send_error() 只回錯誤訊息給「這一條」連線，不會斷線、
+    也不會影響其他人；跟 Step 1-6 驗證失敗會直接 close() 整條連線的處理方式不同。"""
     try:
         await check_rate_limit(
             websocket,
@@ -197,6 +228,8 @@ async def _handle_incoming_message(  # noqa: PLR0913
         return
 
     try:
+        # send_message() 內部會寫資料庫並呼叫 publish_event()（見 chat_message_service.py），
+        # 訊息本體是透過 Redis Pub/Sub → RealtimeSubscriber 廣播出去，不是這裡直接 send_text()。
         message = await message_service.send_message(current_user, room_id, payload)
     except BusinessError as error:
         await _send_error(websocket, error.message)
@@ -217,10 +250,15 @@ async def _notify_offline_members(
 
 
 async def _send_error(websocket: WebSocket, message: str) -> None:
+    """直接對這一條 websocket send_text()，不經過 Redis／hub，因為錯誤只跟這條連線有關，
+    不需要也不該廣播給房間內其他人。訊息信封格式跟 publish_event() 產生的一致（{event, data}），
+    方便前端用同一套 parse 邏輯處理。"""
     payload = {"event": ChatEventType.ERROR.value, "data": {"message": message}}
     await websocket.send_text(json.dumps(payload))
 
 
 async def _send_joined(websocket: WebSocket) -> None:
+    """同樣是只送給這一條連線的訊息，不廣播；讓前端知道「握手/授權都通過了，可以開始動作」，
+    避免前端在成員資格真正 commit 前就搶著打歷史訊息等 REST API（見上方呼叫處註解）。"""
     payload = {"event": ChatEventType.JOINED.value, "data": {}}
     await websocket.send_text(json.dumps(payload))

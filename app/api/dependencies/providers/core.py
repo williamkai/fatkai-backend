@@ -14,7 +14,10 @@ RedisDep = Annotated[Redis, Depends(get_redis)]
 
 
 def get_connection_manager() -> ConnectionManager:
-    """回傳跨 request 共用的單一 worker 內連線清單（app 啟動時建立的 singleton）。"""
+    """回傳跨 request 共用的單一 worker 內連線清單（app 啟動時建立的 singleton）。
+    WS endpoint（note_comment_ws／chat_room_ws）透過 ConnectionManagerDep 注入，
+    RealtimeSubscriber（見 lifespan.py）也是拿同一個 connection_manager 物件，
+    兩邊操作的是同一份記憶體資料，不是各自的副本。"""
     return connection_manager
 
 
