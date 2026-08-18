@@ -20,7 +20,7 @@ router = APIRouter()
 )
 async def get_all_options(
     use_case: GetAppOptionsUseCaseDep,
-    current_user: CurrentUser,
+    _: CurrentUser,
 ) -> ResponseSchema[AppOptionsRead]:
     result = use_case.execute()
     return ResponseSchema[AppOptionsRead](data=result)
@@ -41,6 +41,6 @@ async def get_all_options(
 )
 async def get_finance_options(
     use_case: GetAppOptionsUseCaseDep,
-    current_user: CurrentUser,
+    _: CurrentUser,
 ) -> ResponseSchema[FinanceOptionsRead]:
     return ResponseSchema[FinanceOptionsRead](data=use_case.execute().finance)
