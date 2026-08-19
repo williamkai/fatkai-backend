@@ -5,12 +5,10 @@ from fastapi import FastAPI
 from loguru import logger
 
 from app.core.bootstrap import init_system_data
-from app.core.realtime import RealtimeSubscriber, connection_manager
+from app.core.realtime import connection_manager, start_realtime_subscribers, stop_realtime_subscribers
 from app.core.utils.banner import print_banner
 from app.database import AsyncSessionLocal, close_databases, init_databases
 from app.database.redis import redis_manager
-from app.features.chat.constants import CHAT_ROOM_CHANNEL_PATTERN
-from app.features.note.constants import NOTE_COMMENTS_CHANNEL_PATTERN
 
 
 @asynccontextmanager
@@ -27,31 +25,17 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
         async with AsyncSessionLocal() as session:
             await init_system_data(session)
 
-        # 這裡是整條「WS 推播」架構在 app 啟動時真正被接上的地方：
-        # 每個 RealtimeSubscriber 各自對一個 Redis pattern 做 psubscribe，收到訊息後
+        # 這裡是整條「WS 推播」架構在 app 啟動時真正被接上的地方：依 registry.py 的
+        # REALTIME_CHANNEL_PATTERNS 清單逐一建立並啟動 RealtimeSubscriber，收到訊息後
         # 呼叫 connection_manager（全 app 共用的同一個 singleton）把訊息 send_text() 給
-        # 本 worker 手上對應的 WebSocket 連線。note 留言跟 chat 訊息用兩個獨立的
-        # pattern／實例，彼此不會互相收到對方的訊息。
-        note_comments_subscriber = RealtimeSubscriber(
-            redis=redis_manager.get_client(),
-            connection_manager=connection_manager,
-            pattern=NOTE_COMMENTS_CHANNEL_PATTERN,
-        )
-        note_comments_subscriber.start()
-
-        chat_subscriber = RealtimeSubscriber(
-            redis=redis_manager.get_client(),
-            connection_manager=connection_manager,
-            pattern=CHAT_ROOM_CHANNEL_PATTERN,
-        )
-        chat_subscriber.start()
+        # 本 worker 手上對應的 WebSocket 連線。新增訂閱者只需要改 registry.py，這裡不用動。
+        realtime_subscribers = start_realtime_subscribers(redis_manager.get_client(), connection_manager)
         logger.info("✅ Realtime pub/sub subscribers started!")
 
         yield
 
-        # app 關閉時對稱地停止兩個背景監聽任務，避免 process 退出時留下還在跑的 asyncio.Task。
-        await note_comments_subscriber.stop()
-        await chat_subscriber.stop()
+        # app 關閉時對稱地停止所有背景監聽任務，避免 process 退出時留下還在跑的 asyncio.Task。
+        await stop_realtime_subscribers(realtime_subscribers)
 
     finally:
         logger.info("🛑 System shutting down...")
