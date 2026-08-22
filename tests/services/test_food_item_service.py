@@ -291,6 +291,7 @@ async def test_create_food_given_existing_public_root_not_forked_yet_will_fork_i
     food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
     food_repo.create = AsyncMock(return_value=new_fork)
     food_repo.update_instance = AsyncMock(return_value=overwritten_fork)
+    food_repo.get_read_by_id_fresh = AsyncMock(return_value=overwritten_fork)
     svc = _svc(mock_db, food_repo)
 
     body = _minimal_create().model_copy(update={"name": "蛋", "brand": "品牌"})
@@ -330,6 +331,7 @@ async def test_create_food_given_existing_public_root_already_forked_will_return
     food_repo.get_by_id_for_update = AsyncMock(return_value=existing_public)
     food_repo.get_forked_item_for_update = AsyncMock(return_value=existing_fork)
     food_repo.update_instance = AsyncMock(return_value=existing_fork)
+    food_repo.get_read_by_id_fresh = AsyncMock(return_value=existing_fork)
     svc = _svc(mock_db, food_repo)
 
     body = _minimal_create().model_copy(update={"name": "蛋", "brand": "品牌"})
@@ -357,6 +359,7 @@ async def test_create_food_given_no_existing_public_will_create_root_then_fork(m
     food_repo.create = AsyncMock(side_effect=[new_root, new_fork])
     food_repo.get_by_id_for_update = AsyncMock(return_value=new_root)
     food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
+    food_repo.get_read_by_id_fresh = AsyncMock(return_value=new_fork)
     svc = _svc(mock_db, food_repo)
 
     body = _minimal_create().model_copy(update={"name": "優格", "brand": "B"})
@@ -428,6 +431,7 @@ async def test_create_food_given_integrity_error_and_race_public_found_will_fork
     food_repo.get_by_id_for_update = AsyncMock(return_value=raced_public)
     food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
     food_repo.update_instance = AsyncMock(return_value=new_fork)
+    food_repo.get_read_by_id_fresh = AsyncMock(return_value=new_fork)
     svc = _svc(mock_db, food_repo)
 
     body = _minimal_create().model_copy(update={"name": "吐司", "brand": None})

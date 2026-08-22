@@ -36,6 +36,17 @@ def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
     raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
 
 
+class _ClientUuidUniqueViolationError(Exception):
+    """模擬 asyncpg 回報的 client_uuid 唯一索引違反，附上可辨識的 constraint_name（比照
+    tests/core/test_database_error_redaction.py 的 `_UniqueViolationError` 慣例）。"""
+
+    constraint_name = "ix_body_metric_logs_client_uuid"
+
+
+def _raise_db_client_uuid_violation(*_args: object, **_kwargs: object) -> None:
+    raise DatabaseError() from IntegrityError("unique violation", {}, _ClientUuidUniqueViolationError("duplicate"))
+
+
 def _stub_begin_nested(mock_db: AsyncMock) -> None:
     """模擬 SAVEPOINT，供 _create_log_uncommitted 的 begin_nested 路徑使用。"""
     nested = AsyncMock()
@@ -312,6 +323,58 @@ async def test_create_log_uncommitted_given_valid_input_will_flush_without_commi
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_create_log_uncommitted_given_existing_client_uuid_will_return_existing_without_create(
+    mock_db: AsyncMock,
+) -> None:
+    """離線同步冪等鍵：重送同一個 client_uuid 直接回傳既有列，不重複建立、不查日期唯一性（HEALTH-L2）。"""
+    existing = _fake_metric_log()
+    repo = AsyncMock(spec=BodyMetricLogRepository)
+    repo.get_by_user_and_client_uuid = AsyncMock(return_value=existing)
+    body = BodyMetricCreate.model_validate(
+        {
+            "record_date": "2026-04-02",
+            "weight": 70,
+            "height": 175,
+            "activity_level": "moderate",
+        }
+    )
+
+    result = await BodyMetricService(mock_db, repo)._create_log_uncommitted(1, _profile_context(), body)
+
+    assert result is existing
+    repo.create.assert_not_awaited()
+    repo.get_by_date.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_log_uncommitted_given_race_then_client_uuid_lookup_hit_will_return_existing(
+    mock_db: AsyncMock,
+) -> None:
+    """DB unique 違反後以 client_uuid 回查命中：代表併發重送已成功，冪等回傳既有列而非拋 Conflict（HEALTH-L2）。"""
+    _stub_begin_nested(mock_db)
+    existing = _fake_metric_log()
+    repo = AsyncMock(spec=BodyMetricLogRepository)
+    repo.get_by_date = AsyncMock(return_value=None)
+    repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, existing])
+    repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    body = BodyMetricCreate.model_validate(
+        {
+            "record_date": "2026-04-02",
+            "weight": 70,
+            "height": 175,
+            "activity_level": "moderate",
+        }
+    )
+
+    result = await BodyMetricService(mock_db, repo)._create_log_uncommitted(1, _profile_context(), body)
+
+    assert result is existing
+    assert repo.get_by_user_and_client_uuid.await_count == 2
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_create_log_given_record_before_birthday_will_reject_without_write(mock_db: AsyncMock) -> None:
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_date = AsyncMock(return_value=None)
@@ -353,6 +416,32 @@ async def test_create_log_given_wrapped_unique_race_will_raise_conflict(mock_db:
     )
 
     with pytest.raises(ConflictError, match="該日期已存在"):
+        await BodyMetricService(mock_db, repo).create_log(1, _profile_context(), body)
+
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_log_given_client_uuid_collision_across_users_will_raise_distinct_conflict(
+    mock_db: AsyncMock,
+) -> None:
+    """client_uuid 全站唯一，跨使用者碰撞時 owner-scope 回查落空：應精準回報用戶端識別碼衝突，
+    不誤判為同日重複（HEALTH-L1）。"""
+    _stub_begin_nested(mock_db)
+    repo = AsyncMock(spec=BodyMetricLogRepository)
+    repo.get_by_date = AsyncMock(return_value=None)
+    repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
+    repo.create = AsyncMock(side_effect=_raise_db_client_uuid_violation)
+    body = BodyMetricCreate(
+        weight=Decimal("70"),
+        height=Decimal("175"),
+        body_fat=None,
+        activity_level=ActivityLevel.MODERATE,
+        record_date=date(2026, 4, 1),
+    )
+
+    with pytest.raises(ConflictError, match="用戶端識別碼衝突"):
         await BodyMetricService(mock_db, repo).create_log(1, _profile_context(), body)
 
     mock_db.commit.assert_not_awaited()

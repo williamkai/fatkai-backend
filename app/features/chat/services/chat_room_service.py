@@ -136,7 +136,14 @@ class ChatRoomService:
                 raise ChatRoomPasswordError()
 
         if member is None:
-            await self.member_repo.create({"room_id": room_id, "user_id": current_user.user_id})
+            try:
+                async with self.session.begin_nested():
+                    await self.member_repo.create({"room_id": room_id, "user_id": current_user.user_id})
+            except DatabaseError as db_err:
+                if not isinstance(db_err.__cause__, IntegrityError):
+                    raise
+                # race：同一使用者兩條連線同時搶第一次加入，唯一索引擋下重複建立；
+                # 對方已經成功加入，視為加入成功即可，不需要讓這條連線的握手失敗。
             await self.session.commit()
             await publish_event(
                 self.redis,

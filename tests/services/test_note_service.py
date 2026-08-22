@@ -607,8 +607,12 @@ async def test_delete_note_given_other_user_admin_will_raise_access_denied(mock_
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_note_given_images_will_delete_note_without_deleting_files(mock_db: AsyncMock) -> None:
-    """delete_note：只刪筆記；附件由 DB cascade，FileResource 與實體檔保留。"""
+async def test_delete_note_given_images_will_clear_file_attachments_without_deleting_files(
+    mock_db: AsyncMock,
+) -> None:
+    """NOTE-M1 回歸測試：delete_note 只做軟刪除，從未觸發 DB cascade（Note 沒有 hard delete 路徑），
+    所以必須自己解除附件引用（讓孤兒清除／Admin 手動刪除能重新抓到這些檔案），
+    但不觸碰 FileResource 本身——只解除綁定，不刪檔案。"""
     mock_db.commit = AsyncMock()
     base = settings.API_V1_STR
     u = f"{base}/files/public/d.png"
@@ -616,13 +620,16 @@ async def test_delete_note_given_images_will_delete_note_without_deleting_files(
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
     note_repo.soft_delete = AsyncMock(return_value=True)
-    svc = _svc(mock_db, note_repo)
-    svc._sync_note_content = AsyncMock()
+    existing_attachment = SimpleNamespace(file_resource_id=99, sort_order=0)
+    attachment_repo = AsyncMock(spec=NoteFileAttachmentRepository)
+    attachment_repo.list_by_note_id = AsyncMock(return_value=[existing_attachment])
+    file_svc = AsyncMock(spec=FileService)
+    svc = _svc(mock_db, note_repo, attachment_repo=attachment_repo, file_svc=file_svc)
 
     ok = await svc.delete_note(13, _token(1))
 
     assert ok is True
-    svc._sync_note_content.assert_not_called()
+    attachment_repo.delete_by_note_id_and_file_ids.assert_awaited_once_with(note_id=13, file_ids={99})
     note_repo.soft_delete.assert_awaited_once_with(13)
     mock_db.commit.assert_awaited_once()
 

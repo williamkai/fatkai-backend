@@ -76,6 +76,12 @@ class NotificationService:
             logger.bind(subscription_id=subscription.id, timeout_seconds=_PUSH_TIMEOUT_SECONDS).warning(
                 "推播發送逾時，已跳過"
             )
+        except Exception as error:
+            # pywebpush 底層網路層例外（如連線被拒絕、DNS 失敗）不是 WebPushException 的子類，
+            # 但同樣屬於「這一台裝置」的暫時性失敗，不應中斷同一批次其餘裝置的推播。
+            logger.bind(subscription_id=subscription.id, exception_type=type(error).__name__).warning(
+                "推播發送因網路層例外失敗，已跳過"
+            )
 
     async def _handle_send_failure(self, subscription: PushSubscription, error: WebPushException) -> None:
         status_code = getattr(error.response, "status", None)

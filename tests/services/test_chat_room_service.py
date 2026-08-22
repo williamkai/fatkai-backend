@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import AccessDeniedError, BusinessError, ConflictError, DatabaseError
 from app.features.chat.repositories import ChatRoomMemberRepository, ChatRoomRepository
-from app.features.chat.schemas.chat_room_schema import ChatRoomUpdate
+from app.features.chat.schemas.chat_room_schema import ChatRoomCreate, ChatRoomUpdate
 from app.features.chat.services.chat_room_service import ChatRoomService
 from app.shared.constants import RoleName
 from app.shared.security import TokenUser, verify_password
@@ -45,6 +45,39 @@ def _svc(
         member_repo or AsyncMock(spec=ChatRoomMemberRepository),
         mock_redis,
     )
+
+
+# ── ChatRoomCreate schema（CHAT-M1：is_public 與 password 互斥）────────────────────────────
+
+
+@pytest.mark.unit
+def test_chat_room_create_given_public_room_with_password_will_raise_validation_error() -> None:
+    """ChatRoomCreate：公開房間不可帶密碼——CONTEXT.md「Public room must not carry a password」
+    不變量；修正前 `{"is_public": true, "password": "1234"}` 會成功建立帶 password_hash 的
+    Public 房間（見 CHAT-M1）。"""
+    with pytest.raises(ValidationError, match="公開房間不需要設定密碼"):
+        ChatRoomCreate.model_validate({"name": "測試房間", "is_public": True, "password": "1234"})
+
+
+@pytest.mark.unit
+def test_chat_room_create_given_private_room_without_password_will_raise_validation_error() -> None:
+    """ChatRoomCreate：非公開房間必須設定密碼（既有規則，CHAT-M1 修正時保持不變）。"""
+    with pytest.raises(ValidationError, match="非公開房間必須設定密碼"):
+        ChatRoomCreate.model_validate({"name": "測試房間", "is_public": False})
+
+
+@pytest.mark.unit
+def test_chat_room_create_given_private_room_with_password_will_not_raise() -> None:
+    """ChatRoomCreate：非公開房間帶密碼是合法組合。"""
+    obj_in = ChatRoomCreate.model_validate({"name": "測試房間", "is_public": False, "password": "1234"})
+    assert obj_in.password == "1234"
+
+
+@pytest.mark.unit
+def test_chat_room_create_given_public_room_without_password_will_not_raise() -> None:
+    """ChatRoomCreate：公開房間不帶密碼是合法組合。"""
+    obj_in = ChatRoomCreate.model_validate({"name": "測試房間", "is_public": True})
+    assert obj_in.password is None
 
 
 # ── ChatRoomUpdate schema（L-01：explicit null 一律拒絕，比照 UserUpdateAdmin）────────────────

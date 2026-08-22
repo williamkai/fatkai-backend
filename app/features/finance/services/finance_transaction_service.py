@@ -118,7 +118,7 @@ class FinanceTransactionService:
         if "category_id" in update_data and update_data["category_id"] is not None:
             if tx.transaction_type == FinanceTransactionType.TRANSFER.value:
                 raise BusinessError(message="transfer 交易不可指定 category_id")
-            category = await self.category_repo.get_by_user_and_id(user_id, update_data["category_id"])
+            category = await self.category_repo.get_by_user_and_id_for_update(user_id, update_data["category_id"])
             if not category:
                 raise NotFoundError(message="找不到分類")
             self._assert_category_matches_transaction(tx.transaction_type, category.category_type)
@@ -192,13 +192,9 @@ class FinanceTransactionService:
         return tx
 
     async def _validate_create(self, user_id: int, obj_in: TransactionCreate) -> dict[int, FinanceAccount]:
-        """建立前鎖定完整Account graph，再驗證歸屬、轉帳帳戶與分類。"""
-        category = None
-        if obj_in.category_id is not None:
-            category = await self.category_repo.get_by_user_and_id(user_id, obj_in.category_id)
-            if not category:
-                raise NotFoundError(message="找不到分類")
-
+        """建立前鎖定完整Account graph，再鎖定分類、驗證歸屬、轉帳帳戶與分類。
+        Account 一律先鎖、Category 後鎖——跟 `update_transaction`（先鎖 Account 再鎖 Category）
+        維持同一個跨資源鎖定順序，避免兩條路徑對向鎖定造成死鎖（見 known-design §34）。"""
         if obj_in.transaction_type != FinanceTransactionType.TRANSFER.value and obj_in.transfer_account_id is not None:
             raise BusinessError(message="非 transfer 類型不可指定 transfer_account_id")
 
@@ -220,6 +216,12 @@ class FinanceTransactionService:
             to_account = locked[target_account_id]
             if account.currency != to_account.currency:
                 raise BusinessError(message="轉帳來源與目標帳戶幣別須相同")
+
+        category = None
+        if obj_in.category_id is not None:
+            category = await self.category_repo.get_by_user_and_id_for_update(user_id, obj_in.category_id)
+            if not category:
+                raise NotFoundError(message="找不到分類")
 
         if obj_in.transaction_type in {
             FinanceTransactionType.INCOME.value,

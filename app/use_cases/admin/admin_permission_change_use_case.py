@@ -73,7 +73,8 @@ class AdminPermissionChangeUseCase:
                 ).warning("批量開通模組時，單一使用者處理失敗，略過並繼續處理下一位")
                 continue
 
-            pending_epochs.append((user_id, new_epoch))
+            if new_epoch is not None:
+                pending_epochs.append((user_id, new_epoch))
             if was_active:
                 already_active_count += 1
             else:

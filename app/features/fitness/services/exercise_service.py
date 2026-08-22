@@ -101,8 +101,9 @@ class ExerciseService:
                 self.session, self.exercise_repo, existing_public.id, user_id, client_uuid=obj_in.client_uuid
             )
             forked = await self._apply_own_details(forked, obj_in)
+            result = await self._serialize_forked(forked.id)
             await self.session.commit()
-            return ExerciseRead.model_validate(forked)
+            return result
 
         data = obj_in.model_dump()
         data["creator_id"] = user_id
@@ -128,16 +129,28 @@ class ExerciseService:
                         self.session, self.exercise_repo, raced_public.id, user_id, client_uuid=obj_in.client_uuid
                     )
                     forked = await self._apply_own_details(forked, obj_in)
+                    result = await self._serialize_forked(forked.id)
                     await self.session.commit()
-                    return ExerciseRead.model_validate(forked)
+                    return result
                 raise ConflictError(message=_DUPLICATE_EXERCISE_MESSAGE) from db_err
             raise
 
         forked = await fork_exercise(
             self.session, self.exercise_repo, exercise_obj.id, user_id, client_uuid=obj_in.client_uuid
         )
+        result = await self._serialize_forked(forked.id)
         await self.session.commit()
-        return ExerciseRead.model_validate(forked)
+        return result
+
+    async def _serialize_forked(self, forked_id: int) -> ExerciseRead:
+        """Fork 完成、commit 前重新查詢：`create()`/`update_instance()` 的 `db.refresh()` 不會
+        補載入從未載入過的 `image_file` relationship，直接序列化剛建立的 Fork 在代表圖片非
+        null 時會因 `lazy="raise"` 500（M-NUT/FIT-01）；改用已有 joinedload(image_file) 的
+        `get_read_by_id_fresh()`（PATCH 流程已在用同一個方法）重查後再序列化。"""
+        fresh = await self.exercise_repo.get_read_by_id_fresh(forked_id)
+        if not fresh:
+            raise NotFoundError(message="找不到該動作項目")
+        return ExerciseRead.model_validate(fresh)
 
     async def _apply_own_details(self, forked: Exercise, obj_in: ExerciseCreate) -> Exercise:
         """

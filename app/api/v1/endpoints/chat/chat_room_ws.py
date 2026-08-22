@@ -116,7 +116,17 @@ async def chat_room_ws(  # noqa: PLR0913
     # Step 6／加入房間並標記在線：這裡是跟 note 版第二個明顯差異——chat_room_ws 把 user_id
     # 一併傳給 hub.connect()（note 版是免登入場景，不傳 user_id），讓之後 hub 可以依使用者
     # 身份強制踢人（disconnect_user）；同時把「這個使用者在線」寫進 Redis Hash 並推播在線人數。
-    await _mark_online(redis, channel, room_id, current_user.user_id)
+    # _mark_online 失敗（例如 Redis 短暫中斷）只記錄警告、不中斷握手：成員資格已在
+    # authorize_and_join 內 commit，DB 才是真相來源，在線人數統計只是盡力而為的旁路資訊，
+    # 對稱於下方 finally 區塊裡 _mark_offline 已有的保護（見 Step 8 註解）。
+    try:
+        await _mark_online(redis, channel, room_id, current_user.user_id)
+    except Exception as error:
+        logger.bind(
+            room_id=room_id,
+            user_id=current_user.user_id,
+            redis_exception=type(error).__name__,
+        ).warning("chat WS 上線標記失敗，仍會繼續建立連線")
     hub.connect(channel, ip, websocket, user_id=current_user.user_id)
     # 成員資格（authorize_and_join）此刻已確實 commit，前端在收到這個事件前不應打歷史訊息／
     # 成員清單這類要求「成員資格已存在」的 REST API（見 ChatEventType.JOINED 的說明）。

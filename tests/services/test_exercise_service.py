@@ -291,6 +291,7 @@ async def test_create_exercise_given_existing_public_root_not_forked_yet_will_fo
     exercise_repo.get_forked_item_for_update = AsyncMock(return_value=None)
     exercise_repo.create = AsyncMock(return_value=new_fork)
     exercise_repo.update_instance = AsyncMock(return_value=overwritten_fork)
+    exercise_repo.get_read_by_id_fresh = AsyncMock(return_value=overwritten_fork)
     svc = _svc(mock_db, exercise_repo)
 
     body = ExerciseCreate(name="深蹲", part="腿", exercise_type="機械", description="我自己的備註")
@@ -331,6 +332,7 @@ async def test_create_exercise_given_existing_public_root_already_forked_will_re
     exercise_repo.get_by_id_for_update = AsyncMock(return_value=existing_public)
     exercise_repo.get_forked_item_for_update = AsyncMock(return_value=existing_fork)
     exercise_repo.update_instance = AsyncMock(return_value=existing_fork)
+    exercise_repo.get_read_by_id_fresh = AsyncMock(return_value=existing_fork)
     svc = _svc(mock_db, exercise_repo)
 
     body = ExerciseCreate(name="深蹲", part="腿", exercise_type=None, description=None)
@@ -358,6 +360,7 @@ async def test_create_exercise_given_no_existing_public_will_create_root_then_fo
     exercise_repo.create = AsyncMock(side_effect=[new_root, new_fork])
     exercise_repo.get_by_id_for_update = AsyncMock(return_value=new_root)
     exercise_repo.get_forked_item_for_update = AsyncMock(return_value=None)
+    exercise_repo.get_read_by_id_fresh = AsyncMock(return_value=new_fork)
     svc = _svc(mock_db, exercise_repo)
 
     body = ExerciseCreate(name="硬舉", part="背", exercise_type="槓鈴", description="測試")
@@ -429,6 +432,7 @@ async def test_create_exercise_given_integrity_error_and_race_public_found_will_
     exercise_repo.get_by_id_for_update = AsyncMock(return_value=raced_public)
     exercise_repo.get_forked_item_for_update = AsyncMock(return_value=None)
     exercise_repo.update_instance = AsyncMock(return_value=new_fork)
+    exercise_repo.get_read_by_id_fresh = AsyncMock(return_value=new_fork)
     svc = _svc(mock_db, exercise_repo)
 
     body = ExerciseCreate(name="划船", part=None, exercise_type=None, description=None)

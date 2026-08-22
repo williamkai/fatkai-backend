@@ -32,7 +32,7 @@ async def list_accounts(
     service: FinanceAccountServiceDep,
     current_user: CurrentUser,
     page: int = Query(default=1, ge=1, description="當前頁碼"),
-    per_page: int = Query(default=50, ge=1, le=100, description="每頁筆數"),
+    per_page: int = Query(default=20, ge=1, le=100, description="每頁筆數"),
 ) -> PageResponseSchema[AccountRead]:
     result = await service.list_accounts(user_id=current_user.user_id, page=page, per_page=per_page)
     return PageResponseSchema[AccountRead](data=result)

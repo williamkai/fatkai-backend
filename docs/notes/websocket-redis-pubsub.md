@@ -191,9 +191,9 @@ connecting → open → (等收到後端的 JOINED 事件才算「真正可用�
 ```python
 async def _mark_online(redis, channel, room_id, user_id) -> None:
     key = chat_room_online_members_key(room_id)
-    await redis.hincrby(key, str(user_id), 1)     # 連線數 +1
+    await redis.hincrby(key, str(user_id), 1)  # 連線數 +1
     await redis.expire(key, CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS)  # 滑動 TTL 續命
-    await _publish_online_members(redis, channel, room_id)         # 推播最新在線名單
+    await _publish_online_members(redis, channel, room_id)  # 推播最新在線名單
 ```
 
 `_mark_offline()` 結構完全對稱，差別只是 `hincrby(..., -1)`。這裡有個容易忽略但很重要的設計：**遞減到 0 甚至負數時，刻意不刪除這個 field**。原因是如果用「遞減後歸零就刪除 field」，會跟「同一使用者剛好在另一個請求重新連線（+1）」形成競態——遞減判斷用的是讀到的舊值，跟另一個並行請求的寫入交錯時，可能把剛寫回的在線狀態整個誤刪。所以讀取端（`_online_user_ids()`）一律用**「目前值 > 0」**判斷是否在線，不看 field 存不存在；field 數量上限就是房間成員數，不會無界增長，也不需要額外清理。

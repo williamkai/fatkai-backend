@@ -27,7 +27,7 @@ async def list_budgets(
     current_user: CurrentUser,
     is_active: bool | None = Query(None, description="篩選啟用狀態 (true=啟用中 / false=停用)"),
     page: int = Query(default=1, ge=1, description="當前頁碼"),
-    per_page: int = Query(default=50, ge=1, le=100, description="每頁筆數"),
+    per_page: int = Query(default=20, ge=1, le=100, description="每頁筆數"),
 ) -> PageResponseSchema[BudgetRead]:
     result = await service.list_budgets(user_id=current_user.user_id, is_active=is_active, page=page, per_page=per_page)
     return PageResponseSchema[BudgetRead](data=result)
