@@ -103,7 +103,9 @@ SYNC_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 DELETE_SUMMARY = "刪除身體數據"
 DELETE_DESC = """
 ## 功能說明
-永久刪除該筆身體數據紀錄。
+軟刪除該筆身體數據紀錄（設定 `deleted_at`，不會從資料庫實際移除）。
+該筆記錄仍會透過 `/sync` 端點以 `deleted_at` 非 null 的形式回傳給裝置，
+供本地鏡像同步刪除狀態。
 """
 DELETE_RESPONSES = (
     BASE_RESPONSES

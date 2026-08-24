@@ -6,12 +6,13 @@
 """
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pywebpush import WebPushException
+from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import NotificationNotConfiguredError
+from app.core.exceptions import DatabaseError, NotificationNotConfiguredError
 from app.features.notification.repositories import PushSubscriptionRepository
 from app.features.notification.schemas.push_subscription_schema import (
     PushNotificationPayload,
@@ -34,6 +35,18 @@ def _subscription(*, id: int = 1, user_id: int = 1, endpoint: str = "https://pus
 
 def _svc(mock_db: AsyncMock, repo: AsyncMock | None = None) -> NotificationService:
     return NotificationService(session=mock_db, subscription_repo=repo or AsyncMock(spec=PushSubscriptionRepository))
+
+
+def _stub_begin_nested(mock_db: AsyncMock) -> None:
+    """模擬 SAVEPOINT，供 subscribe() 的 begin_nested 併發保護路徑使用。"""
+    nested = AsyncMock()
+    nested.__aenter__ = AsyncMock(return_value=None)
+    nested.__aexit__ = AsyncMock(return_value=None)
+    mock_db.begin_nested = MagicMock(return_value=nested)
+
+
+def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
+    raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
 
 
 # ── subscribe ────────────────────────────────────────────────────────────
@@ -78,6 +91,38 @@ async def test_subscribe_given_existing_endpoint_owned_by_other_user_will_overwr
     assert values["user_id"] == 1
     repo.create.assert_not_called()
     mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_subscribe_given_concurrent_create_race_on_new_endpoint_will_recover_instead_of_500(
+    mock_db: AsyncMock,
+) -> None:
+    """M-05 迴歸測試：兩個並發請求都讀到 existing=None 後其中一個先 create() 成功，
+    另一個在 flush 時撞 endpoint UNIQUE 約束；不得讓 IntegrityError 裸露成不透明 500，
+    應改為重新查詢贏得競態的那一筆並覆寫（比照 known-design §10／§20 的既有慣例）。"""
+    repo = AsyncMock(spec=PushSubscriptionRepository)
+    repo.get_by_endpoint = AsyncMock(
+        side_effect=[
+            None,  # subscribe() 一開始的查詢：尚無既有訂閱
+            _subscription(id=7, user_id=999, endpoint="https://push.example.com/a"),  # race 後重查：對方已建立
+        ]
+    )
+    repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    repo.update_instance = AsyncMock(return_value=_subscription(id=7, user_id=1, endpoint="https://push.example.com/a"))
+    _stub_begin_nested(mock_db)
+    svc = _svc(mock_db, repo)
+
+    result = await svc.subscribe(
+        _token(1), PushSubscriptionCreate(endpoint="https://push.example.com/a", p256dh="p", auth="a", user_agent=None)
+    )
+
+    repo.create.assert_awaited_once()
+    repo.update_instance.assert_awaited_once()
+    values = repo.update_instance.await_args.args[1]
+    assert values["user_id"] == 1
+    mock_db.commit.assert_awaited_once()
+    assert result.id == 7
 
 
 # ── unsubscribe ──────────────────────────────────────────────────────────

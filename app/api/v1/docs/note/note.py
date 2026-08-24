@@ -96,7 +96,8 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[st
 DELETE_SUMMARY = "刪除筆記"
 DELETE_DESC = """
 ## 功能說明
-刪除筆記。資料庫會 cascade 刪除該筆記的 `note_file_attachments` 關聯列。
+筆記為軟刪除（設定 `deleted_at`，不會從資料庫實際移除）；系統會另外以應用層邏輯清除該筆記的
+`note_file_attachments` 關聯列（非資料庫 cascade）。
 **不會**刪除 `FileResource` 紀錄或磁碟上的實體檔案。
 """
 DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], GET_RESPONSES)

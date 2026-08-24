@@ -157,7 +157,7 @@ DELETE_DESC = """
   source row 與既有 Fork 的 `parent_id` 血緣關係不會被移除，避免破壞他人的分支資料。
 - 無論哪種刪除方式，既有飲食紀錄 (DietLog) 都不受影響，其 `food_item_id` 會自動變為 null 但紀錄本身保留。
 
-僅能刪除**自己建立**的食物。
+僅能刪除**自己建立**的食物；例外：**公版根項目 (Public root)** 額外允許 **admin** 代為刪除。
 """
 
 DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(

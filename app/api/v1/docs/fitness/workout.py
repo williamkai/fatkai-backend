@@ -135,10 +135,12 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 DELETE_SUMMARY = "刪除訓練紀錄"
 DELETE_DESC = """
 ## 功能說明
-徹底刪除指定的訓練場次。
+軟刪除指定的訓練場次（設定 `deleted_at`，不會從資料庫實際移除）。
 
-## ⚠️ 關聯刪除 (Cascade Delete)
-刪除主表 (Session) 時，系統會自動觸發資料庫的 Cascade 機制，**連帶刪除該場次底下的所有訓練組數**(Sets)，無需逐一刪除。
+## 關聯刪除
+系統會另外以應用層邏輯，將該場次底下的所有訓練組數（Sets）一併標記刪除（非資料庫 cascade），
+無需前端逐一刪除。該場次與其 Sets 仍會透過 `/sync` 端點以 `deleted_at` 非 null 的形式回傳給裝置，
+供本地鏡像同步刪除狀態。
 """
 DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],

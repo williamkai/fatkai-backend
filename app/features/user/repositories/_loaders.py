@@ -9,6 +9,5 @@ def user_scalar_opts() -> tuple:
         noload(User.role),
         noload(User.profile),
         noload(User.module_access),
-        noload(User.metric_logs),
         noload(User.social_accounts),
     )
