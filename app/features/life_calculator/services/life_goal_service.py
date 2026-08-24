@@ -1,0 +1,111 @@
+from typing import Any
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import AccessDeniedError, BusinessError, DatabaseError, NotFoundError
+from app.features.life_calculator.models import LifeGoal
+from app.features.life_calculator.repositories import LifeCalculatorPersonRepository, LifeGoalRepository
+from app.features.life_calculator.schemas.life_goal_schema import (
+    LifeGoalCreate,
+    LifeGoalRead,
+    LifeGoalSearchParams,
+    LifeGoalSyncParams,
+    LifeGoalSyncRead,
+    LifeGoalUpdate,
+)
+from app.shared.base_schema import PageData
+from app.shared.security import TokenUser
+
+
+class LifeGoalService:
+    def __init__(
+        self,
+        session: AsyncSession,
+        goal_repo: LifeGoalRepository,
+        person_repo: LifeCalculatorPersonRepository,
+    ) -> None:
+        self.session = session
+        self.goal_repo = goal_repo
+        self.person_repo = person_repo
+
+    async def create_goal(self, user_id: int, obj_in: LifeGoalCreate) -> LifeGoalRead:
+        goal = await self._create_goal_uncommitted(user_id, obj_in)
+        await self.session.commit()
+        return LifeGoalRead.model_validate(goal)
+
+    async def search_goals(self, user_id: int, params: LifeGoalSearchParams) -> PageData[LifeGoalRead]:
+        page_data = await self.goal_repo.search_goals(
+            user_id=user_id,
+            person_id=params.person_id,
+            status=params.status.value if params.status else None,
+            page=params.page,
+            per_page=params.per_page,
+        )
+        return PageData.from_pagination(page_data, [LifeGoalRead.model_validate(m) for m in page_data.items])
+
+    async def sync_goals(self, user_id: int, params: LifeGoalSyncParams) -> PageData[LifeGoalSyncRead]:
+        """[PWA 本地鏡像] 依 updated_at 游標回傳異動紀錄（含已刪除），供裝置分頁追上伺服器狀態。"""
+        page_data = await self.goal_repo.list_changed_since(
+            user_id=user_id,
+            since=params.since,
+            page=params.page,
+            per_page=params.per_page,
+        )
+        return PageData.from_pagination(page_data, [LifeGoalSyncRead.model_validate(m) for m in page_data.items])
+
+    async def update_goal(self, goal_id: int, current_user: TokenUser, obj_in: LifeGoalUpdate) -> LifeGoalRead:
+        goal = await self.goal_repo.get_by_id(goal_id)
+        if not goal:
+            raise NotFoundError(message="找不到該目標")
+        if goal.user_id != current_user.user_id:
+            raise AccessDeniedError(message="無權修改此目標")
+
+        update_data = obj_in.model_dump(exclude_unset=True)
+        if "person_id" in update_data and update_data["person_id"] is not None:
+            await self._assert_person_owned(current_user.user_id, update_data["person_id"])
+
+        updated = await self.goal_repo.update(goal_id, update_data)
+        if updated is None:
+            raise NotFoundError(message="找不到該目標")
+        await self.session.commit()
+        return LifeGoalRead.model_validate(updated)
+
+    async def delete_goal(self, goal_id: int, current_user: TokenUser) -> bool:
+        goal = await self.goal_repo.get_by_id(goal_id)
+        if not goal:
+            raise NotFoundError(message="找不到該目標")
+        if goal.user_id != current_user.user_id:
+            raise AccessDeniedError(message="無權刪除此目標")
+        deleted = await self.goal_repo.soft_delete(goal_id)
+        if not deleted:
+            raise NotFoundError(message="找不到該目標")
+        await self.session.commit()
+        return True
+
+    async def _create_goal_uncommitted(self, user_id: int, obj_in: LifeGoalCreate) -> LifeGoal:
+        # 離線同步冪等鍵：重送同一個 client_uuid（例如網路不確定是否已送達）直接回傳既有資源。
+        existing = await self.goal_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+        if existing:
+            return existing
+
+        if obj_in.person_id is not None:
+            await self._assert_person_owned(user_id, obj_in.person_id)
+
+        data: dict[str, Any] = obj_in.model_dump()
+        data["user_id"] = user_id
+        try:
+            async with self.session.begin_nested():
+                return await self.goal_repo.create(data)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                # life_goals 除了 client_uuid 沒有其他唯一約束，IntegrityError 只可能是 race。
+                raced = await self.goal_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+                if raced:
+                    return raced
+            raise
+
+    async def _assert_person_owned(self, user_id: int, person_id: int) -> None:
+        person = await self.person_repo.get_by_id(person_id)
+        if not person or person.user_id != user_id:
+            raise BusinessError(message="指定的追蹤對象不存在或不屬於此使用者")

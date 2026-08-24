@@ -22,6 +22,7 @@ from app.features.fitness.repositories import (
     WorkoutSetRepository,
 )
 from app.features.health.repositories import BodyMetricLogRepository
+from app.features.life_calculator.repositories import LifeCalculatorPersonRepository, LifeGoalRepository
 from app.features.note.repositories import CommentRepository, NoteFileAttachmentRepository, NoteRepository
 from app.features.notification.repositories import PushSubscriptionRepository
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
@@ -62,6 +63,10 @@ NoteRepoDep = Annotated[NoteRepository, Depends(get_repo(NoteRepository))]
 NoteFileAttachmentRepoDep = Annotated[NoteFileAttachmentRepository, Depends(get_repo(NoteFileAttachmentRepository))]
 CommentRepoDep = Annotated[CommentRepository, Depends(get_repo(CommentRepository))]
 BodyMetricRepoDep = Annotated[BodyMetricLogRepository, Depends(get_repo(BodyMetricLogRepository))]
+LifeCalculatorPersonRepoDep = Annotated[
+    LifeCalculatorPersonRepository, Depends(get_repo(LifeCalculatorPersonRepository))
+]
+LifeGoalRepoDep = Annotated[LifeGoalRepository, Depends(get_repo(LifeGoalRepository))]
 UserSocialAccountRepoDep = Annotated[UserSocialAccountRepository, Depends(get_repo(UserSocialAccountRepository))]
 FinanceAccountRepoDep = Annotated[FinanceAccountRepository, Depends(get_repo(FinanceAccountRepository))]
 FinanceCategoryRepoDep = Annotated[FinanceCategoryRepository, Depends(get_repo(FinanceCategoryRepository))]
