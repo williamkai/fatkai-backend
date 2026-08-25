@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from pydantic import Field, model_validator
 
+from app.features.life_calculator.schemas._validators import reject_explicit_null_fields
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import Gender
 from app.shared.types import ClientUuid
@@ -47,9 +48,7 @@ class LifeCalculatorPersonUpdate(AutoSchema):
 
     @model_validator(mode="after")
     def reject_required_field_nulls(self) -> LifeCalculatorPersonUpdate:
-        for field in ("relation_label", "birthday"):
-            if field in self.model_fields_set and getattr(self, field) is None:
-                raise ValueError(f"{field} 不可設為 null")
+        reject_explicit_null_fields(self, ("relation_label", "birthday"))
         return self
 
 

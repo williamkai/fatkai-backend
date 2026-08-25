@@ -1,13 +1,14 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
 
 from app.features.life_calculator.models import LifeGoal
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
+from app.utils.date_utils import now_utc
 
 
 class LifeGoalRepository(BaseRepository[LifeGoal]):
@@ -72,6 +73,17 @@ class LifeGoalRepository(BaseRepository[LifeGoal]):
     async def get_latest_updated_at(self, user_id: int) -> datetime | None:
         """[PWA 同步檢查點] 這個使用者的 LifeGoal 最新 updated_at。"""
         return await self._latest_changed_at(self.model.user_id == user_id)
+
+    async def unbind_person(self, person_id: int) -> None:
+        """刪除追蹤對象時，將所有綁定該對象的目標 person_id 清空（flush only，不 commit）。"""
+        stmt = (
+            update(self.model)
+            .where(self.model.person_id == person_id)
+            .values(person_id=None, updated_at=now_utc())
+            .execution_options(synchronize_session="fetch")
+        )
+        await self.db.execute(stmt)
+        await self._save_to_db()
 
     @staticmethod
     def _read_opts() -> tuple:

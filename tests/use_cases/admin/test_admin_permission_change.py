@@ -146,20 +146,22 @@ async def test_revoke_module_access_given_prepublish_failure_will_not_commit() -
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_grant_module_access_bulk_given_mixed_users_will_count_correctly() -> None:
-    """user 1 已經是 active（略過不變動），user 2／3 是新開通。"""
+    """user 1 已經是 active（grant_module_access_uncommitted no-op 回傳 new_epoch=None），user 2／3 是新開通。
+
+    M-09 修復：was_active 改由 new_epoch is None 推導，不再額外呼叫 get_user_access_records
+    重查一次（該方法對已是 ACTIVE 的 no-op 路徑固定回傳 new_epoch=None，其餘路徑恆回傳 int，
+    語意等價於「原本沒查詢」時期的判斷結果，見 admin_permission_change_use_case.py 對應註解）。
+    """
     session = AsyncMock(spec=AsyncSession)
     admin_service = AsyncMock(spec=AdminService)
     admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[1, 2, 3])
 
-    def _access_records(user_id: int) -> list[SimpleNamespace]:
+    def _grant_uncommitted(user_id: int, obj_in: ModuleAccessInput) -> tuple[SimpleNamespace, int | None]:  # noqa: ARG001
         if user_id == 1:
-            return [_fake_module_access_row(user_id=1, status=ModuleAccessStatus.ACTIVE)]
-        return []
+            return _fake_module_access_row(user_id=1), None
+        return _fake_module_access_row(user_id=user_id), user_id + 10
 
-    admin_service.get_user_access_records = AsyncMock(side_effect=_access_records)
-    admin_service.grant_module_access_uncommitted = AsyncMock(
-        side_effect=lambda user_id, obj_in: (_fake_module_access_row(user_id=user_id), user_id + 10)  # noqa: ARG005
-    )
+    admin_service.grant_module_access_uncommitted = AsyncMock(side_effect=_grant_uncommitted)
     epoch_service = AsyncMock(spec=PermissionEpochService)
     epoch_service.prepublish_epoch = AsyncMock(return_value=None)
     epoch_service.repair_epoch = AsyncMock(return_value=None)
@@ -175,8 +177,9 @@ async def test_grant_module_access_bulk_given_mixed_users_will_count_correctly()
     assert result.failed_count == 0
     # S1 修復：整批只 commit 一次，不再每位使用者各自 commit。
     assert session.commit.await_count == 1
-    assert epoch_service.prepublish_epoch.await_count == 3
-    assert epoch_service.repair_epoch.await_count == 3
+    admin_service.get_user_access_records.assert_not_awaited()
+    assert epoch_service.prepublish_epoch.await_count == 2
+    assert epoch_service.repair_epoch.await_count == 2
 
 
 @pytest.mark.unit
@@ -186,7 +189,6 @@ async def test_grant_module_access_bulk_given_target_ids_will_pass_them_through_
     session = AsyncMock(spec=AsyncSession)
     admin_service = AsyncMock(spec=AdminService)
     admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[5])
-    admin_service.get_user_access_records = AsyncMock(return_value=[])
     admin_service.grant_module_access_uncommitted = AsyncMock(return_value=(_fake_module_access_row(user_id=5), 1))
     epoch_service = AsyncMock(spec=PermissionEpochService)
     epoch_service.prepublish_epoch = AsyncMock(return_value=None)
@@ -209,7 +211,6 @@ async def test_grant_module_access_bulk_given_one_user_fails_will_continue_other
     session = AsyncMock(spec=AsyncSession)
     admin_service = AsyncMock(spec=AdminService)
     admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[1, 2])
-    admin_service.get_user_access_records = AsyncMock(return_value=[])
 
     async def _grant_uncommitted(user_id: int, obj_in: ModuleAccessInput) -> tuple[SimpleNamespace, int]:
         if user_id == 1:
@@ -238,7 +239,6 @@ async def test_grant_module_access_bulk_given_unexpected_error_will_propagate_no
     session = AsyncMock(spec=AsyncSession)
     admin_service = AsyncMock(spec=AdminService)
     admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[1])
-    admin_service.get_user_access_records = AsyncMock(return_value=[])
     admin_service.grant_module_access_uncommitted = AsyncMock(side_effect=RuntimeError("未預期的程式錯誤"))
     use_case = _use_case(session=session, admin_service=admin_service)
 
@@ -274,7 +274,6 @@ async def test_grant_module_access_bulk_given_one_repair_epoch_failure_will_stil
     session = AsyncMock(spec=AsyncSession)
     admin_service = AsyncMock(spec=AdminService)
     admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[1, 2])
-    admin_service.get_user_access_records = AsyncMock(return_value=[])
     admin_service.grant_module_access_uncommitted = AsyncMock(
         side_effect=lambda user_id, obj_in: (_fake_module_access_row(user_id=user_id), user_id + 10)  # noqa: ARG005
     )

@@ -185,6 +185,7 @@ async def test_send_to_users_given_one_device_expired_will_delete_subscription_a
 
     assert calls == [expired.endpoint, alive.endpoint]
     repo.delete.assert_awaited_once_with(1)
+    mock_db.commit.assert_awaited_once()
 
 
 @pytest.mark.unit
@@ -214,6 +215,7 @@ async def test_send_to_users_given_one_device_times_out_will_log_and_still_send_
 
     assert calls == [slow.endpoint, alive.endpoint]
     repo.delete.assert_not_called()
+    mock_db.commit.assert_not_called()
 
 
 @pytest.mark.unit
@@ -237,6 +239,7 @@ async def test_send_to_users_given_non_expired_failure_will_log_without_deleting
     await svc.send_to_users([1], PushNotificationPayload(title="t", body="b", url=None))
 
     repo.delete.assert_not_called()
+    mock_db.commit.assert_not_called()
 
 
 @pytest.mark.unit

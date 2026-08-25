@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from pydantic import Field, model_validator
 
+from app.features.life_calculator.schemas._validators import reject_explicit_null_fields
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import LifeGoalStatus
 from app.shared.types import ClientUuid
@@ -76,9 +77,15 @@ class LifeGoalUpdate(AutoSchema):
 
     @model_validator(mode="after")
     def reject_required_field_nulls(self) -> LifeGoalUpdate:
-        for field in ("title", "status"):
-            if field in self.model_fields_set and getattr(self, field) is None:
-                raise ValueError(f"{field} 不可設為 null")
+        reject_explicit_null_fields(self, ("title", "status"))
+        return self
+
+    @model_validator(mode="after")
+    def normalize_quantity_fields(self) -> LifeGoalUpdate:
+        if "target_quantity" in self.model_fields_set and self.target_quantity is None:
+            self.current_quantity = None
+            self.quantity_unit = None
+            self.quantity_step = None
         return self
 
 

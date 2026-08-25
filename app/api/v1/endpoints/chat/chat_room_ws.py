@@ -119,14 +119,7 @@ async def chat_room_ws(  # noqa: PLR0913
     # _mark_online 失敗（例如 Redis 短暫中斷）只記錄警告、不中斷握手：成員資格已在
     # authorize_and_join 內 commit，DB 才是真相來源，在線人數統計只是盡力而為的旁路資訊，
     # 對稱於下方 finally 區塊裡 _mark_offline 已有的保護（見 Step 8 註解）。
-    try:
-        await _mark_online(redis, channel, room_id, current_user.user_id)
-    except Exception as error:
-        logger.bind(
-            room_id=room_id,
-            user_id=current_user.user_id,
-            redis_exception=type(error).__name__,
-        ).warning("chat WS 上線標記失敗，仍會繼續建立連線")
+    marked_online = await _try_mark_online(redis, channel, room_id, current_user.user_id)
     hub.connect(channel, ip, websocket, user_id=current_user.user_id)
     # 成員資格（authorize_and_join）此刻已確實 commit，前端在收到這個事件前不應打歷史訊息／
     # 成員清單這類要求「成員資格已存在」的 REST API（見 ChatEventType.JOINED 的說明）。
@@ -151,14 +144,10 @@ async def chat_room_ws(  # noqa: PLR0913
         # _mark_offline 若因 Redis 斷線等原因拋例外，仍必須執行 hub.disconnect()，否則這個
         # WebSocket 物件永遠留在單一 worker 的記憶體連線清單裡，造成洩漏且拉高 can_connect()
         # 的容量計數；失敗只記錄，不重新拋出（在線人數的暫時性不精確可接受，見 known-design）。
+        # 只有在上線標記確實成功過時才遞減，避免 Redis 短暫失敗導致的「未曾 +1 卻執行 -1」
+        # 把計數器打成負值（負值會讓仍在線的使用者被 _online_user_ids 誤判為離線）。
         try:
-            await _mark_offline(redis, channel, room_id, current_user.user_id)
-        except Exception as error:
-            logger.bind(
-                room_id=room_id,
-                user_id=current_user.user_id,
-                redis_exception=type(error).__name__,
-            ).warning("chat WS 下線標記失敗，連線仍會從記憶體清單移除")
+            await _try_mark_offline_if_needed(redis, channel, room_id, current_user.user_id, marked_online)
         finally:
             hub.disconnect(websocket)
 
@@ -183,6 +172,36 @@ async def _mark_offline(redis: RedisDep, channel: str, room_id: int, user_id: in
     await redis.hincrby(key, str(user_id), -1)
     await redis.expire(key, CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS)
     await _publish_online_members(redis, channel, room_id)
+
+
+async def _try_mark_online(redis: RedisDep, channel: str, room_id: int, user_id: int) -> bool:
+    """嘗試標記上線；失敗只記錄警告、不中斷握手，回傳是否成功，供下線時對稱判斷是否要遞減。"""
+    try:
+        await _mark_online(redis, channel, room_id, user_id)
+    except Exception as error:
+        logger.bind(
+            room_id=room_id,
+            user_id=user_id,
+            redis_exception=type(error).__name__,
+        ).warning("chat WS 上線標記失敗，仍會繼續建立連線")
+        return False
+    return True
+
+
+async def _try_mark_offline_if_needed(
+    redis: RedisDep, channel: str, room_id: int, user_id: int, marked_online: bool
+) -> None:
+    """只有在上線標記確實成功過時才嘗試標記離線，避免計數器被打成負值；失敗只記錄警告。"""
+    if not marked_online:
+        return
+    try:
+        await _mark_offline(redis, channel, room_id, user_id)
+    except Exception as error:
+        logger.bind(
+            room_id=room_id,
+            user_id=user_id,
+            redis_exception=type(error).__name__,
+        ).warning("chat WS 下線標記失敗，連線仍會從記憶體清單移除")
 
 
 async def _online_user_ids(redis: RedisDep, room_id: int) -> list[int]:

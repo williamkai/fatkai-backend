@@ -65,9 +65,7 @@ class LifeGoalService:
         if "person_id" in update_data and update_data["person_id"] is not None:
             await self._assert_person_owned(current_user.user_id, update_data["person_id"])
 
-        updated = await self.goal_repo.update(goal_id, update_data)
-        if updated is None:
-            raise NotFoundError(message="找不到該目標")
+        updated = await self.goal_repo.update_instance(goal, update_data)
         await self.session.commit()
         return LifeGoalRead.model_validate(updated)
 

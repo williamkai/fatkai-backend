@@ -1,0 +1,43 @@
+"""LifeCalculatorPersonUpdate schema 驗證單元測試（L-09：改用共用 reject_explicit_null_fields 後的行為回歸）。"""
+
+from datetime import date
+
+import pytest
+from pydantic import ValidationError
+
+from app.features.life_calculator.schemas.life_calculator_person_schema import (
+    LifeCalculatorPersonUpdate,
+)
+from app.shared.constants import Gender
+
+
+@pytest.mark.unit
+def test_life_calculator_person_update_given_relation_label_explicit_null_will_raise_validation_error() -> None:
+    """relation_label 為必填欄位，PATCH 明確傳 null 應 422。"""
+    with pytest.raises(ValidationError):
+        LifeCalculatorPersonUpdate(
+            relation_label=None, birthday=date(2000, 1, 1), gender=Gender.MALE, expected_age=80
+        )
+
+
+@pytest.mark.unit
+def test_life_calculator_person_update_given_birthday_explicit_null_will_raise_validation_error() -> None:
+    """birthday 為必填欄位，PATCH 明確傳 null 應 422。"""
+    with pytest.raises(ValidationError):
+        LifeCalculatorPersonUpdate(relation_label="媽媽", birthday=None, gender=Gender.FEMALE, expected_age=85)
+
+
+@pytest.mark.unit
+def test_life_calculator_person_update_given_expected_age_explicit_null_will_succeed() -> None:
+    """expected_age 非必填欄位，PATCH 明確傳 null 應允許（清除手動覆寫值）。"""
+    update = LifeCalculatorPersonUpdate(
+        relation_label="爸爸", birthday=date(1970, 5, 1), gender=Gender.MALE, expected_age=None
+    )
+
+    assert update.expected_age is None
+    assert update.model_dump(exclude_unset=True) == {
+        "relation_label": "爸爸",
+        "birthday": date(1970, 5, 1),
+        "gender": Gender.MALE,
+        "expected_age": None,
+    }

@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser, LifeGoalServiceDep
+from app.api.v1.docs.life_calculator import goals as goals_doc
 from app.features.life_calculator.schemas.life_goal_schema import (
     LifeGoalCreate,
     LifeGoalRead,
@@ -17,8 +18,8 @@ router = APIRouter()
 @router.get(
     "/",
     response_model=PageResponseSchema[LifeGoalRead],
-    summary="搜尋人生目標",
-    description="分頁列出目前使用者的人生目標，可依追蹤對象或狀態篩選。",
+    summary=goals_doc.SEARCH_GOALS_SUMMARY,
+    description=goals_doc.SEARCH_GOALS_DESC,
 )
 async def search_goals(
     service: LifeGoalServiceDep,
@@ -32,8 +33,8 @@ async def search_goals(
 @router.get(
     "/sync",
     response_model=PageResponseSchema[LifeGoalSyncRead],
-    summary="[PWA] 人生目標增量同步",
-    description="依 updated_at 游標分頁查詢異動紀錄（含已刪除），供裝置本地鏡像追上伺服器狀態。",
+    summary=goals_doc.SYNC_GOALS_SUMMARY,
+    description=goals_doc.SYNC_GOALS_DESC,
 )
 async def sync_goals(
     service: LifeGoalServiceDep,
@@ -47,8 +48,8 @@ async def sync_goals(
 @router.post(
     "/",
     response_model=ResponseSchema[LifeGoalRead],
-    summary="新增人生目標",
-    description="新增一個人生目標，可選擇綁定某個追蹤對象。",
+    summary=goals_doc.CREATE_GOAL_SUMMARY,
+    description=goals_doc.CREATE_GOAL_DESC,
 )
 async def create_goal(
     data: LifeGoalCreate,
@@ -62,8 +63,8 @@ async def create_goal(
 @router.patch(
     "/{goal_id}",
     response_model=ResponseSchema[LifeGoalRead],
-    summary="修改人生目標",
-    description="修改指定人生目標的標題、目標日期、狀態、備註或綁定對象。",
+    summary=goals_doc.UPDATE_GOAL_SUMMARY,
+    description=goals_doc.UPDATE_GOAL_DESC,
 )
 async def update_goal(
     goal_id: int,
@@ -78,8 +79,8 @@ async def update_goal(
 @router.delete(
     "/{goal_id}",
     response_model=ResponseSchema[bool],
-    summary="刪除人生目標",
-    description="軟刪除指定人生目標。",
+    summary=goals_doc.DELETE_GOAL_SUMMARY,
+    description=goals_doc.DELETE_GOAL_DESC,
 )
 async def delete_goal(
     goal_id: int,

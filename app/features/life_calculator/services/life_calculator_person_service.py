@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AccessDeniedError, DatabaseError, NotFoundError
 from app.features.life_calculator.models import LifeCalculatorPerson
-from app.features.life_calculator.repositories import LifeCalculatorPersonRepository
+from app.features.life_calculator.repositories import LifeCalculatorPersonRepository, LifeGoalRepository
 from app.features.life_calculator.schemas.life_calculator_person_schema import (
     LifeCalculatorPersonCreate,
     LifeCalculatorPersonRead,
@@ -19,9 +19,15 @@ from app.shared.security import TokenUser
 
 
 class LifeCalculatorPersonService:
-    def __init__(self, session: AsyncSession, person_repo: LifeCalculatorPersonRepository) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        person_repo: LifeCalculatorPersonRepository,
+        goal_repo: LifeGoalRepository,
+    ) -> None:
         self.session = session
         self.person_repo = person_repo
+        self.goal_repo = goal_repo
 
     async def create_person(self, user_id: int, obj_in: LifeCalculatorPersonCreate) -> LifeCalculatorPersonRead:
         person = await self._create_person_uncommitted(user_id, obj_in)
@@ -58,9 +64,7 @@ class LifeCalculatorPersonService:
             raise AccessDeniedError(message="無權修改此追蹤對象")
 
         update_data = obj_in.model_dump(exclude_unset=True)
-        updated = await self.person_repo.update(person_id, update_data)
-        if updated is None:
-            raise NotFoundError(message="找不到該追蹤對象")
+        updated = await self.person_repo.update_instance(person, update_data)
         await self.session.commit()
         return LifeCalculatorPersonRead.model_validate(updated)
 
@@ -73,6 +77,8 @@ class LifeCalculatorPersonService:
         deleted = await self.person_repo.soft_delete(person_id)
         if not deleted:
             raise NotFoundError(message="找不到該追蹤對象")
+        # 軟刪除是 UPDATE 而非真正 DELETE，DB 的 ON DELETE SET NULL 不會觸發，需顯式解除綁定。
+        await self.goal_repo.unbind_person(person_id)
         await self.session.commit()
         return True
 

@@ -61,9 +61,12 @@ class NotificationService:
         # 避免序列疊加逾時卡住呼叫方（見 _PUSH_TIMEOUT_SECONDS 說明）；但失效訂閱的刪除／commit
         # 共用同一個 AsyncSession，不可併發，因此 _send_one 只回傳失敗例外，DB 清理另外序列處理。
         errors = await asyncio.gather(*(self._send_one(subscription, payload) for subscription in subscriptions))
+        has_expired = False
         for subscription, error in zip(subscriptions, errors, strict=True):
             if error is not None:
-                await self._handle_send_failure(subscription, error)
+                has_expired |= await self._handle_send_failure(subscription, error)
+        if has_expired:
+            await self.session.commit()
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _create_or_recover(self, endpoint: str, values: dict[str, str | int | None]) -> PushSubscription:
@@ -110,10 +113,11 @@ class NotificationService:
             )
         return None
 
-    async def _handle_send_failure(self, subscription: PushSubscription, error: WebPushException) -> None:
+    async def _handle_send_failure(self, subscription: PushSubscription, error: WebPushException) -> bool:
+        """回傳是否刪除了失效訂閱；`send_to_users` 依此在迴圈外統一 commit 一次，避免 N 個失效裝置產生 N 次 commit。"""
         status_code = getattr(error.response, "status", None)
         if status_code in _EXPIRED_SUBSCRIPTION_STATUS_CODES:
             await self.subscription_repo.delete(subscription.id)
-            await self.session.commit()
-            return
+            return True
         logger.bind(subscription_id=subscription.id, status_code=status_code).warning(f"推播發送失敗: {error}")
+        return False

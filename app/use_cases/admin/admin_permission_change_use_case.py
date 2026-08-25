@@ -12,7 +12,6 @@ from app.features.user.schemas.admin_schema import (
     UserUpdateAdmin,
 )
 from app.features.user.services import AdminService
-from app.shared.constants import ModuleAccessStatus
 
 
 class AdminPermissionChangeUseCase:
@@ -58,12 +57,11 @@ class AdminPermissionChangeUseCase:
 
         for user_id in target_user_ids:
             try:
-                existing_records = await self.admin_service.get_user_access_records(user_id)
-                was_active = any(
-                    r.module_code == obj_in.module_code and r.status == ModuleAccessStatus.ACTIVE
-                    for r in existing_records
-                )
+                # grant_module_access_uncommitted 對「已是 ACTIVE」的 no-op 情況固定回傳 new_epoch=None
+                # （其餘每一條建立/更新路徑都會呼叫 increment_permission_epoch，恆回傳 int），故不必
+                # 額外呼叫 get_user_access_records 重查一次是否已啟用，避免每位使用者多打 2 次查詢。
                 _, new_epoch = await self.admin_service.grant_module_access_uncommitted(user_id, module_input)
+                was_active = new_epoch is None
             except AppExceptionError as error:
                 failed_count += 1
                 logger.bind(

@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser, LifeCalculatorPersonServiceDep
+from app.api.v1.docs.life_calculator import people as people_doc
 from app.features.life_calculator.schemas.life_calculator_person_schema import (
     LifeCalculatorPersonCreate,
     LifeCalculatorPersonRead,
@@ -16,8 +17,8 @@ router = APIRouter()
 @router.get(
     "/",
     response_model=ResponseSchema[list[LifeCalculatorPersonRead]],
-    summary="列出追蹤對象",
-    description="列出目前使用者的人生計算器追蹤對象（自己與家人），數量通常很少，不分頁。",
+    summary=people_doc.LIST_PEOPLE_SUMMARY,
+    description=people_doc.LIST_PEOPLE_DESC,
 )
 async def list_people(
     service: LifeCalculatorPersonServiceDep,
@@ -30,8 +31,8 @@ async def list_people(
 @router.get(
     "/sync",
     response_model=PageResponseSchema[LifeCalculatorPersonSyncRead],
-    summary="[PWA] 追蹤對象增量同步",
-    description="依 updated_at 游標分頁查詢異動紀錄（含已刪除），供裝置本地鏡像追上伺服器狀態。",
+    summary=people_doc.SYNC_PEOPLE_SUMMARY,
+    description=people_doc.SYNC_PEOPLE_DESC,
 )
 async def sync_people(
     service: LifeCalculatorPersonServiceDep,
@@ -45,8 +46,8 @@ async def sync_people(
 @router.post(
     "/",
     response_model=ResponseSchema[LifeCalculatorPersonRead],
-    summary="新增追蹤對象",
-    description="新增一個人生計算器追蹤對象（自己或家人）。",
+    summary=people_doc.CREATE_PERSON_SUMMARY,
+    description=people_doc.CREATE_PERSON_DESC,
 )
 async def create_person(
     data: LifeCalculatorPersonCreate,
@@ -60,8 +61,8 @@ async def create_person(
 @router.patch(
     "/{person_id}",
     response_model=ResponseSchema[LifeCalculatorPersonRead],
-    summary="修改追蹤對象",
-    description="修改指定追蹤對象的關係/稱謂、生日或性別。",
+    summary=people_doc.UPDATE_PERSON_SUMMARY,
+    description=people_doc.UPDATE_PERSON_DESC,
 )
 async def update_person(
     person_id: int,
@@ -76,8 +77,8 @@ async def update_person(
 @router.delete(
     "/{person_id}",
     response_model=ResponseSchema[bool],
-    summary="刪除追蹤對象",
-    description="軟刪除指定追蹤對象；綁定此對象的目標會保留但解除綁定。",
+    summary=people_doc.DELETE_PERSON_SUMMARY,
+    description=people_doc.DELETE_PERSON_DESC,
 )
 async def delete_person(
     person_id: int,

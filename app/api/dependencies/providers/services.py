@@ -269,8 +269,9 @@ BodyMetricServiceDep = Annotated[BodyMetricService, Depends(get_body_metric_serv
 def get_life_calculator_person_service(
     session: DBSessionDep,
     person_repo: LifeCalculatorPersonRepoDep,
+    goal_repo: LifeGoalRepoDep,
 ) -> LifeCalculatorPersonService:
-    return LifeCalculatorPersonService(session=session, person_repo=person_repo)
+    return LifeCalculatorPersonService(session=session, person_repo=person_repo, goal_repo=goal_repo)
 
 
 LifeCalculatorPersonServiceDep = Annotated[LifeCalculatorPersonService, Depends(get_life_calculator_person_service)]
