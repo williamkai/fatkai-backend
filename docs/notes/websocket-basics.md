@@ -123,11 +123,25 @@ async def chat_room_ws(websocket: WebSocket, ...) -> None:
 | Close code                   | 關閉連線時附帶的數字，1000-1015 是協定保留、4000-4999 給應用程式自訂 |
 | Polling / Long Polling / SSE | 在 WebSocket 之外，其他做「即時」功能的替代方案，各有取捨            |
 
-## 7. 訊框（Frame）格式再深入一點
+## 7. 訊框（Frame）格式（背景知識，選讀）
 
-第 3 節說過「handshake 完成後，同一條 TCP 連線改用 WebSocket 的訊框格式」，這節把「訊框」拆開來看。你不需要背 bit 位置，但知道有哪些種類、各自用途，能幫你看懂瀏覽器 DevTools 的 Network → WS 分頁在顯示什麼。
+> **這節在講什麼、為什麼只需要「知道」就好**：這節講的是 WebSocket 協定底層怎麼包資料，跟你實際開發時會摸到的東西是不同層次。**這些細節從頭到尾都由瀏覽器跟後端 library（uvicorn / `websockets`）自動處理，你的程式碼不會讀到、也不會設定 opcode**，不需要背 bit 位置，更不用期待能在 DevTools 裡直接看到「0x1」這種數字寫在畫面上。實務開發只要知道「有這一層、大致在幹嘛」就夠了，真正要花心力的是第 8、9 節「怎麼用」跟「斷線怎麼辦」。類比開車：這節等於是「引擎大概怎麼運作」，知道一點有助於理解車子的行為，但開車不需要先懂引擎——第 8、9 節才是方向盤、油門、煞車。
 
-每個 frame 都有一個 **opcode**，決定這個 frame 是什麼類型：
+先釐清一個最容易搞混的地方：**你在 DevTools 或程式碼裡實際看到的 JSON（例如 `{"event": "message_created", "data": {...}}`）跟這節講的 frame，是完全不同的兩層**：
+
+```text
+┌──────────────────────────────────────────┐
+│ WebSocket Frame（協定層，opcode 在這裡）    │ ← 瀏覽器／後端 library 自動處理，你的程式碼碰不到
+│  ┌──────────────────────────────────┐    │
+│  │ {"event": ..., "data": {...}}     │    │ ← 應用層信封，這個專案自己設計的格式
+│  └──────────────────────────────────┘    │
+└──────────────────────────────────────────┘
+```
+
+- **外層（frame / opcode）**：協定怎麼包這包資料——文字、二進位、還是心跳。你呼叫 `send_text()` / `ws.send(JSON.stringify(...))` 的當下，library 就自動包成 Text frame，全程你不會經手，也不需要經手。
+- **內層（`{event, data}`）**：這是這個專案自己發明的應用層格式，跟 WebSocket 協定本身沒有關係——這才是你平常寫程式真正會處理、會關心的東西。
+
+下面這張表只是讓你知道「外層信封上會分哪幾種類別」，知道有這回事即可，實務上幾乎不會主動去查它：
 
 | opcode | 名稱 | 用途 |
 | --- | --- | --- |
@@ -137,6 +151,8 @@ async def chat_room_ws(websocket: WebSocket, ...) -> None:
 | `0x8` | Close | 關閉連線，帶 close code（見第 4 節） |
 | `0x9` | Ping | 心跳探測 |
 | `0xA` | Pong | 回應 Ping |
+
+> 對照 DevTools：Network → WS → 點進連線 → **Messages**（有些版本叫 Frames）分頁，才會看到一行一個 frame 的清單；只看 Headers 分頁是看不到任何 frame 的，那邊顯示的是 handshake 那個 HTTP request/response，跟這節講的 frame 是第 3 節提過的「升級之前」那個階段。而且 Messages 分頁也不會寫「opcode: 0x1」這種字樣——它已經幫你翻譯成 Text/Binary，或直接顯示 Ping/Pong，你看到的內容就是解開 frame 之後的 payload（也就是上面說的內層 JSON）。真的想肉眼看到 raw 的 0x1 bit，要用 Wireshark 之類的工具抓 TCP 封包，這對日常開發沒有實際幫助，純粹是背景原理。
 
 **Text frame vs Binary frame**
 
