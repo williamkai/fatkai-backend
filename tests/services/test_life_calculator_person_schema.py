@@ -15,9 +15,7 @@ from app.shared.constants import Gender
 def test_life_calculator_person_update_given_relation_label_explicit_null_will_raise_validation_error() -> None:
     """relation_label 為必填欄位，PATCH 明確傳 null 應 422。"""
     with pytest.raises(ValidationError):
-        LifeCalculatorPersonUpdate(
-            relation_label=None, birthday=date(2000, 1, 1), gender=Gender.MALE, expected_age=80
-        )
+        LifeCalculatorPersonUpdate(relation_label=None, birthday=date(2000, 1, 1), gender=Gender.MALE, expected_age=80)
 
 
 @pytest.mark.unit
