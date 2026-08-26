@@ -68,7 +68,8 @@ CREATE_DESC = """
 
 ## 參數限制
 - `name` (名稱) 為必填。
-- 相同名稱與部位的動作不可重複建立。
+- 若已存在相同名稱與部位的 Public Exercise，會自動改為建立／重用你自己的 Private Fork
+  並回傳 200，**不會**回傳錯誤；`ConflictError` 僅在極罕見的併發競態下才會發生。
 """
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
@@ -76,7 +77,7 @@ CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | VALIDATION_ERROR_422
     | doc_from_exc(
         ConflictError,
-        description="建立失敗 (資料衝突)",
+        description="極罕見併發競態下的建立失敗",
         examples={"動作已存在": "相同名稱與部位的動作已存在，請勿重複建立。"},
     ),
 )

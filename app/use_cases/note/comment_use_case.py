@@ -34,6 +34,10 @@ class CommentUseCase:
         self.redis = redis
 
     async def create_comment(self, note_id: int, current_user: TokenUser, obj_in: CommentCreate) -> CommentRead:
+        # 這支方法是 REST POST /notes/{note_id}/comments 的實作，跟 WebSocket 完全無關的一般
+        # HTTP request-response；只有最後一行 self._publish(...) 才是跟 WS 接上的地方——
+        # 資料庫寫入、commit、組好回傳給發文者自己的 CommentRead 之後，「順便」推播給所有
+        # 正連著這篇筆記 WS 的前端（包含發文者自己那條連線也會收到，前端靠比對 id 避免重複插入）。
         await self._ensure_commentable_note(note_id)
         comment = await self.comment_service.create_comment_uncommitted(
             note_id=note_id,
@@ -49,6 +53,7 @@ class CommentUseCase:
     async def update_comment(
         self, note_id: int, comment_id: int, current_user: TokenUser, obj_in: CommentUpdate
     ) -> CommentRead:
+        # 跟 create_comment 同一套模式：REST PATCH 完成寫入後，最後一行 _publish() 才是接上 WS 的地方。
         comment = await self.comment_service.update_comment_uncommitted(
             note_id=note_id,
             comment_id=comment_id,
@@ -62,7 +67,9 @@ class CommentUseCase:
         return comment_read
 
     async def ensure_commentable_note(self, note_id: int) -> None:
-        """供留言 WebSocket endpoint 在 accept 連線前驗證 note_id 為公開筆記；找不到則拋 NotFoundError。"""
+        """供留言 WebSocket endpoint 在 accept 連線前驗證 note_id 為公開筆記；找不到則拋 NotFoundError。
+        這是 WS endpoint（note_comment_ws.py 的 Step 3）唯一直接呼叫這個 Use Case 的地方；
+        WS 本身完全不觸碰留言的讀寫，讀寫都是走各自獨立的 REST endpoint。"""
         await self._ensure_commentable_note(note_id)
 
     async def list_comments(self, note_id: int, params: CommentListParams) -> PageData[CommentThreadRead]:
@@ -94,6 +101,8 @@ class CommentUseCase:
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _publish(self, note_id: int, event: CommentEventType, comment_read: CommentRead) -> None:
+        """create_comment／update_comment 共用的推播出口；note_comments_channel(note_id) 算出的
+        頻道字串要跟 note_comment_ws.py 用同一個函式算出的 room key 一致，兩邊才能對上。"""
         await publish_event(self.redis, note_comments_channel(note_id), event.value, comment_read)
 
     async def _ensure_commentable_note(self, note_id: int) -> None:

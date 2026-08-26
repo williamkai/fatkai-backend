@@ -120,7 +120,7 @@ class RateLimitConfig(BaseModel):
     diet_log_batch_seconds: int = 60
     workout_write_times: int = 30
     workout_write_seconds: int = 60
-    public_note_read_times: int = 20
+    public_note_read_times: int = 60
     public_note_read_seconds: int = 60
     finance_budget_write_times: int = 30
     finance_budget_write_seconds: int = 60

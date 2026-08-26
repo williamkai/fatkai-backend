@@ -304,3 +304,11 @@ class BodyGoalType(StrEnum):
     CUT = "cut"  # 長期目標為減脂
     MAINTAIN = "maintain"  # 長期目標為體重維持
     BULK = "bulk"  # 長期目標為增肌
+
+
+class LifeGoalStatus(StrEnum):
+    """人生目標狀態 (對應 life_goals.status)"""
+
+    NOT_STARTED = "not_started"  # 未開始
+    IN_PROGRESS = "in_progress"  # 進行中
+    DONE = "done"  # 已完成

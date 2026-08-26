@@ -27,7 +27,7 @@ async def list_goals(
     current_user: CurrentUser,
     status: FinanceGoalStatus | None = Query(None, description="篩選狀態 (active / completed / archived)"),
     page: int = Query(default=1, ge=1, description="當前頁碼"),
-    per_page: int = Query(default=50, ge=1, le=100, description="每頁筆數"),
+    per_page: int = Query(default=20, ge=1, le=100, description="每頁筆數"),
 ) -> PageResponseSchema[GoalRead]:
     result = await service.list_goals(user_id=current_user.user_id, status=status, page=page, per_page=per_page)
     return PageResponseSchema[GoalRead](data=result)

@@ -13,7 +13,7 @@ from redis.asyncio import Redis
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.core.exceptions.types import RateLimitError
-from app.core.setup.rate_limit import check_rate_limit
+from app.core.rate_limit import check_rate_limit
 
 
 class _FakeZsetPipeline:
@@ -132,7 +132,7 @@ async def test_check_rate_limit_given_same_clock_tick_will_count_every_request()
     redis = cast(Redis, fake_redis)
     request = _http_request("/v1/auth/login")
 
-    with patch("app.core.setup.rate_limit.time.time", return_value=1234.5):
+    with patch("app.core.rate_limit.time.time", return_value=1234.5):
         await check_rate_limit(request, redis, times=2, seconds=60)
         await check_rate_limit(request, redis, times=2, seconds=60)
         with pytest.raises(RateLimitError):

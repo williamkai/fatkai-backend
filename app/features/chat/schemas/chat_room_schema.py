@@ -22,6 +22,8 @@ class ChatRoomCreate(AutoSchema):
     def _validate_password_required(self) -> ChatRoomCreate:
         if not self.is_public and not self.password:
             raise ValueError("非公開房間必須設定密碼")
+        if self.is_public and self.password:
+            raise ValueError("公開房間不需要設定密碼")
         return self
 
 

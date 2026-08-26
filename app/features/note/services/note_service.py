@@ -112,9 +112,15 @@ class NoteService:
         if note.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權刪除此筆記")
 
-        deleted = await self.note_repo.soft_delete(note.id)
+        deleted = await self.note_repo.soft_delete(note_id)
         if not deleted:
             raise NotFoundError(message="找不到該筆記")
+        # 解除檔案引用，讓孤兒清除（§33）與 Admin 手動刪除能重新抓到這些附件；
+        # 圖片本身不在此刪除，只是解除「仍被此筆記使用中」的綁定狀態。
+        # 用參數 note_id 而非 note.id：soft_delete() 內部呼叫 expire_all() 後，note 這個 ORM
+        # 物件的屬性已過期，此刻在 async context 外同步存取 note.id 會觸發隱式 reload 而丟
+        # MissingGreenlet（僅整合測試會抓到，mock 測試不會）；note_id 是原始參數，不受影響。
+        await self._sync_file_ids(note_id=note_id, file_ids=[])
         await self.session.commit()
         return True
 

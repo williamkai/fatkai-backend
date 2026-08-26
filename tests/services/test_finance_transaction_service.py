@@ -124,7 +124,7 @@ async def test_create_transaction_given_category_deleted_during_race_will_raise_
 
     category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_user_and_id = AsyncMock(return_value=category)
+    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=category)
 
     transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
     transaction_repo.create = AsyncMock(side_effect=_raise_db_category_fk_violation)
@@ -144,6 +144,38 @@ async def test_create_transaction_given_category_deleted_during_race_will_raise_
 
     with pytest.raises(NotFoundError, match="找不到分類"):
         await svc._create_transaction_uncommitted(user_id=1, obj_in=obj_in)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_validate_create_given_category_id_will_lock_category_row_for_update() -> None:
+    """FIN-M1 回歸測試：建立交易讀分類必須走 FOR UPDATE 版本，才能跟 delete_category 的
+    FOR UPDATE 序列化，避免分類被同時軟刪除卻仍被新交易引用成孤兒資料。"""
+    account = _account(account_id=1, balance=Decimal("1000"))
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={1: account})
+
+    category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=category)
+
+    svc = _svc(account_repo, category_repo=category_repo)
+    obj_in = TransactionCreate(
+        account_id=1,
+        category_id=5,
+        transfer_account_id=None,
+        transaction_type=FinanceTransactionType.EXPENSE,
+        amount=Decimal("100"),
+        transaction_at=now_utc(),
+        merchant=None,
+        description=None,
+        note=None,
+    )
+
+    await svc._validate_create(user_id=1, obj_in=obj_in)
+
+    category_repo.get_by_user_and_id_for_update.assert_awaited_once_with(1, 5)
+    category_repo.get_by_user_and_id.assert_not_called()
 
 
 @pytest.mark.unit
@@ -168,7 +200,7 @@ async def test_update_transaction_given_category_deleted_during_race_will_raise_
 
     category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_user_and_id = AsyncMock(return_value=category)
+    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=category)
 
     transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
     transaction_repo.get_by_user_and_id_for_update = AsyncMock(return_value=tx)
@@ -230,7 +262,7 @@ async def test_create_transaction_given_refetch_returns_none_will_not_commit(moc
 
     category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_user_and_id = AsyncMock(return_value=category)
+    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=category)
 
     created_tx = SimpleNamespace(
         id=9,

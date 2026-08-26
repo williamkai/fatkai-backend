@@ -35,6 +35,11 @@ class ChatMessageService:
         self.redis = redis
 
     async def send_message(self, current_user: TokenUser, room_id: int, obj_in: ChatMessageCreate) -> ChatMessageRead:
+        """跟 note 留言的 create 流程關鍵不同：這支方法沒有對應的 REST POST endpoint
+        （chat_message.py 只有 GET/PATCH/DELETE），唯一呼叫入口是 chat_room_ws.py 的
+        _handle_incoming_message()——也就是說，聊天訊息的「建立」本身就是走 WebSocket，
+        不像 note 留言建立是走 REST、WS 只負責推播。寫入完成後一樣呼叫 publish_event()
+        推播訊息本體給房間內所有連線（包含自己），沿用同一條 Redis Pub/Sub 路徑。"""
         member = await self._get_active_member_or_raise(room_id, current_user.user_id)
         if member.display_name is None:
             raise BusinessError(message="請先設定暱稱才能發言")

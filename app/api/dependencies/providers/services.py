@@ -24,6 +24,7 @@ from app.features.finance.services import (
 )
 from app.features.fitness.services import ExerciseService, WorkoutService
 from app.features.health.services import BodyMetricService
+from app.features.life_calculator.services import LifeCalculatorPersonService, LifeGoalService
 from app.features.note.services import CommentService, NoteService
 from app.features.notification.services import NotificationService
 from app.features.nutrition.services import DietLogService, FoodItemService
@@ -46,6 +47,8 @@ from .repos import (
     FinanceGoalRepoDep,
     FinanceTransactionRepoDep,
     FoodItemRepoDep,
+    LifeCalculatorPersonRepoDep,
+    LifeGoalRepoDep,
     NoteFileAttachmentRepoDep,
     NoteRepoDep,
     PushSubscriptionRepoDep,
@@ -256,6 +259,33 @@ def get_body_metric_service(
 
 
 BodyMetricServiceDep = Annotated[BodyMetricService, Depends(get_body_metric_service)]
+
+
+# ==========================================
+#  人生計算器 (Life Calculator)
+# ==========================================
+
+
+def get_life_calculator_person_service(
+    session: DBSessionDep,
+    person_repo: LifeCalculatorPersonRepoDep,
+    goal_repo: LifeGoalRepoDep,
+) -> LifeCalculatorPersonService:
+    return LifeCalculatorPersonService(session=session, person_repo=person_repo, goal_repo=goal_repo)
+
+
+LifeCalculatorPersonServiceDep = Annotated[LifeCalculatorPersonService, Depends(get_life_calculator_person_service)]
+
+
+def get_life_goal_service(
+    session: DBSessionDep,
+    goal_repo: LifeGoalRepoDep,
+    person_repo: LifeCalculatorPersonRepoDep,
+) -> LifeGoalService:
+    return LifeGoalService(session=session, goal_repo=goal_repo, person_repo=person_repo)
+
+
+LifeGoalServiceDep = Annotated[LifeGoalService, Depends(get_life_goal_service)]
 
 
 # ==========================================

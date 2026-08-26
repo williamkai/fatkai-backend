@@ -20,6 +20,7 @@ from app.features.finance.models import (
 )
 from app.features.fitness.models import Exercise, WorkoutSession, WorkoutSet
 from app.features.health.models import BodyMetricLog
+from app.features.life_calculator.models import LifeCalculatorPerson, LifeGoal
 from app.features.note.models import Comment, Note, NoteFileAttachment
 from app.features.notification.models import PushSubscription
 from app.features.nutrition.models import DietLog, FoodItem
@@ -48,6 +49,8 @@ __all__ = [
     "Comment",
     "FileResource",
     "BodyMetricLog",
+    "LifeCalculatorPerson",
+    "LifeGoal",
     "UserSocialAccount",
     "ChatRoom",
     "ChatRoomMember",

@@ -5,7 +5,7 @@ from fastapi import Depends, Request
 
 from app.api.dependencies.providers.core import RedisDep
 from app.core.config import settings
-from app.core.setup.rate_limit import check_rate_limit
+from app.core.rate_limit import check_rate_limit
 
 _RATE_LIMIT = settings.RATE_LIMIT
 

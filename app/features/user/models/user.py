@@ -11,7 +11,6 @@ from app.database.base import Base, TimestampMixin
 from app.shared.constants import ModuleAccessStatus, RoleName
 
 if TYPE_CHECKING:
-    from app.features.health.models import BodyMetricLog
     from app.features.user.models import UserModuleAccess, UserProfile, UserRole, UserSocialAccount
 
 
@@ -51,9 +50,6 @@ class User(Base, TimestampMixin):
     role: Mapped[UserRole] = relationship(lazy="raise")
     profile: Mapped[UserProfile] = relationship(back_populates="user", cascade="all, delete-orphan", lazy="raise")
     module_access: Mapped[list[UserModuleAccess]] = relationship(
-        back_populates="user", cascade="all, delete-orphan", lazy="raise"
-    )
-    metric_logs: Mapped[list[BodyMetricLog]] = relationship(
         back_populates="user", cascade="all, delete-orphan", lazy="raise"
     )
     social_accounts: Mapped[list[UserSocialAccount]] = relationship(

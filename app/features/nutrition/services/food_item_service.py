@@ -106,8 +106,9 @@ class FoodItemService:
                 self.session, self.food_item_repo, existing_public.id, user_id, client_uuid=obj_in.client_uuid
             )
             forked = await self._apply_own_nutrients(forked, obj_in)
+            result = await self._serialize_forked(forked.id)
             await self.session.commit()
-            return FoodRead.model_validate(forked)
+            return result
 
         data = obj_in.model_dump()
         normalize_food_nutrients(data)
@@ -134,16 +135,28 @@ class FoodItemService:
                         self.session, self.food_item_repo, raced_public.id, user_id, client_uuid=obj_in.client_uuid
                     )
                     forked = await self._apply_own_nutrients(forked, obj_in)
+                    result = await self._serialize_forked(forked.id)
                     await self.session.commit()
-                    return FoodRead.model_validate(forked)
+                    return result
                 raise ConflictError(message=_DUPLICATE_FOOD_MESSAGE) from db_err
             raise
 
         forked = await fork_food_item(
             self.session, self.food_item_repo, food_item.id, user_id, client_uuid=obj_in.client_uuid
         )
+        result = await self._serialize_forked(forked.id)
         await self.session.commit()
-        return FoodRead.model_validate(forked)
+        return result
+
+    async def _serialize_forked(self, forked_id: int) -> FoodRead:
+        """Fork 完成、commit 前重新查詢：`create()`/`update_instance()` 的 `db.refresh()` 不會
+        補載入從未載入過的 `image_file` relationship，直接序列化剛建立的 Fork 在代表圖片非
+        null 時會因 `lazy="raise"` 500（M-NUT-01）；改用有 joinedload(image_file) 且
+        populate_existing 的 `get_read_by_id_fresh()` 重查後再序列化。"""
+        fresh = await self.food_item_repo.get_read_by_id_fresh(forked_id)
+        if not fresh:
+            raise NotFoundError(message="找不到該食物項目")
+        return FoodRead.model_validate(fresh)
 
     async def _apply_own_nutrients(self, forked: FoodItem, obj_in: FoodCreate) -> FoodItem:
         """

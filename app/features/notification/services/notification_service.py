@@ -1,9 +1,12 @@
+import asyncio
+
 from loguru import logger
 from pywebpush import WebPushException, webpush_async
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import NotificationNotConfiguredError
+from app.core.exceptions import DatabaseError, NotificationNotConfiguredError
 from app.features.notification.models import PushSubscription
 from app.features.notification.repositories import PushSubscriptionRepository
 from app.features.notification.schemas.push_subscription_schema import (
@@ -40,7 +43,7 @@ class NotificationService:
         if existing is not None:
             subscription = await self.subscription_repo.update_instance(existing, values)
         else:
-            subscription = await self.subscription_repo.create({"endpoint": obj_in.endpoint, **values})
+            subscription = await self._create_or_recover(obj_in.endpoint, values)
         await self.session.commit()
         return PushSubscriptionRead.model_validate(subscription)
 
@@ -54,11 +57,37 @@ class NotificationService:
         if not settings.VAPID.public_key or not settings.VAPID.private_key:
             raise NotificationNotConfiguredError()
         subscriptions = await self.subscription_repo.list_by_user_ids(user_ids)
-        for subscription in subscriptions:
-            await self._send_one(subscription, payload)
+        # 各裝置的推播 HTTP 呼叫互相獨立、不觸碰 DB，符合 known-design §1 的允許例外，故併發送出，
+        # 避免序列疊加逾時卡住呼叫方（見 _PUSH_TIMEOUT_SECONDS 說明）；但失效訂閱的刪除／commit
+        # 共用同一個 AsyncSession，不可併發，因此 _send_one 只回傳失敗例外，DB 清理另外序列處理。
+        errors = await asyncio.gather(*(self._send_one(subscription, payload) for subscription in subscriptions))
+        has_expired = False
+        for subscription, error in zip(subscriptions, errors, strict=True):
+            if error is not None:
+                has_expired |= await self._handle_send_failure(subscription, error)
+        if has_expired:
+            await self.session.commit()
 
     # ── 私有 ────────────────────────────────────────────────────────────────
-    async def _send_one(self, subscription: PushSubscription, payload: PushNotificationPayload) -> None:
+    async def _create_or_recover(self, endpoint: str, values: dict[str, str | int | None]) -> PushSubscription:
+        """endpoint UNIQUE 約束下的併發建立保護：兩個並發請求都讀到 existing=None 時，
+        後 flush 的那個改為重查並覆寫贏得競態的那一筆，而非讓 IntegrityError 裸露成 500
+        （模式比照 known-design §10／§20）。"""
+        try:
+            async with self.session.begin_nested():
+                return await self.subscription_repo.create({"endpoint": endpoint, **values})
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                raced = await self.subscription_repo.get_by_endpoint(endpoint)
+                if raced is not None:
+                    return await self.subscription_repo.update_instance(raced, values)
+            raise
+
+    async def _send_one(
+        self, subscription: PushSubscription, payload: PushNotificationPayload
+    ) -> WebPushException | None:
+        """純網路 I/O，不觸碰 DB；失敗時回傳例外供 `send_to_users` 序列處理 DB 善後
+        （多個 `_send_one` 會被 `asyncio.gather()` 併發呼叫，DB 寫入不可在這裡發生，見 known-design §1）。"""
         try:
             await webpush_async(
                 subscription_info={
@@ -71,16 +100,24 @@ class NotificationService:
                 timeout=_PUSH_TIMEOUT_SECONDS,
             )
         except WebPushException as error:
-            await self._handle_send_failure(subscription, error)
+            return error
         except TimeoutError:
             logger.bind(subscription_id=subscription.id, timeout_seconds=_PUSH_TIMEOUT_SECONDS).warning(
                 "推播發送逾時，已跳過"
             )
+        except Exception as error:
+            # pywebpush 底層網路層例外（如連線被拒絕、DNS 失敗）不是 WebPushException 的子類，
+            # 但同樣屬於「這一台裝置」的暫時性失敗，不應中斷同一批次其餘裝置的推播。
+            logger.bind(subscription_id=subscription.id, exception_type=type(error).__name__).warning(
+                "推播發送因網路層例外失敗，已跳過"
+            )
+        return None
 
-    async def _handle_send_failure(self, subscription: PushSubscription, error: WebPushException) -> None:
+    async def _handle_send_failure(self, subscription: PushSubscription, error: WebPushException) -> bool:
+        """回傳是否刪除了失效訂閱；`send_to_users` 依此在迴圈外統一 commit 一次，避免 N 個失效裝置產生 N 次 commit。"""
         status_code = getattr(error.response, "status", None)
         if status_code in _EXPIRED_SUBSCRIPTION_STATUS_CODES:
             await self.subscription_repo.delete(subscription.id)
-            await self.session.commit()
-            return
+            return True
         logger.bind(subscription_id=subscription.id, status_code=status_code).warning(f"推播發送失敗: {error}")
+        return False

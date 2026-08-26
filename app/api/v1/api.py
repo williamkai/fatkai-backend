@@ -9,6 +9,7 @@ from app.api.v1.endpoints import (
     fitness,
     health,
     insights,
+    life_calculator,
     note,
     notification,
     nutrition,
@@ -50,6 +51,10 @@ api_router.include_router(insights.router, prefix="/insights", tags=["Insights"]
 # ── 筆記 Note ── /notes、/notes/public
 
 note.register_routes(api_router)
+
+# ── 人生計算器 Life Calculator ── /life-calculator/people、/life-calculator/goals
+
+life_calculator.register_routes(api_router)
 
 # ── 記帳 Finance ── /finance/*
 

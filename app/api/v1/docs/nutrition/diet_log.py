@@ -144,7 +144,8 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 DELETE_SUMMARY = "刪除紀錄"
 DELETE_DESC = """
 ## 功能說明
-永久刪除該筆飲食紀錄，刪除後無法復原。
+軟刪除該筆飲食紀錄（設定 `deleted_at`，不會從資料庫實際移除）；記錄仍會透過 `/sync`
+端點以 `deleted_at` 非 null 的形式回傳給裝置，供本地鏡像同步刪除狀態。
 統計數據 (`/summary`) 將會自動扣除該筆紀錄的數值。
 """
 DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(

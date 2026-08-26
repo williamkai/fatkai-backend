@@ -14,6 +14,16 @@ class _ConnectionMeta:
 class ConnectionManager:
     """單一 worker process 記憶體內的 WebSocket 連線清單，依 room、來源 IP、（可選）使用者身份分組。
 
+    這是 note_comment_ws／chat_room_ws 兩邊 WS endpoint 共用的「hub」，整個 app 只有一個
+    instance（見檔案最底 connection_manager = ConnectionManager()），透過 ConnectionManagerDep
+    注入給每個 request／連線使用，大家操作的都是同一份記憶體資料。
+
+    關鍵限制：這份清單只活在「這個 worker process 的記憶體」裡。如果你用多個 worker
+    process 跑（例如 uvicorn --workers 4），四個 process 各自有一份獨立的 ConnectionManager，
+    A worker 收到的留言事件不會自動出現在 B worker 手上的連線裡。這就是為什麼還需要
+    RealtimeSubscriber（見 subscriber.py）透過 Redis Pub/Sub 把事件「廣播給所有 worker」，
+    每個 worker 收到後再各自呼叫這裡的 broadcast_local() 推給自己手上的連線。
+
     IP 分組僅用於 can_connect() 的容量檢查（防止單一來源佔用過多連線），
     推播只看 room，不會因為 IP 分組而改變推播範圍。
     user_id 為選填：免登入場景（例如公開留言 WS）不提供即可，僅在需要「依使用者強制斷線」
@@ -21,18 +31,24 @@ class ConnectionManager:
     """
 
     def __init__(self) -> None:
+        # 三份索引都指向同一批 WebSocket 物件，只是分組方式不同：
+        # _rooms 用於推播（誰該收到這個 room 的訊息）、
+        # _by_ip 用於 can_connect() 的單一來源連線數上限、
+        # _by_user 用於 disconnect_user()（依使用者身份強制踢人，例如聊天室封鎖）。
         self._rooms: dict[str, set[WebSocket]] = {}
         self._by_ip: dict[str, set[WebSocket]] = {}
         self._by_user: dict[tuple[str, int], set[WebSocket]] = {}
         self._meta: dict[WebSocket, _ConnectionMeta] = {}
 
     def can_connect(self, room: str, ip: str, *, max_per_room: int, max_per_ip: int) -> bool:
-        """連線登記前的容量檢查；防止單一 room 或單一 IP 佔用過多連線耗盡資源。"""
+        """連線登記前的容量檢查；防止單一 room 或單一 IP 佔用過多連線耗盡資源。
+        呼叫時機：note_comment_ws／chat_room_ws 在 accept() + 業務驗證後、真正 connect() 前先問一次。"""
         if len(self._rooms.get(room, ())) >= max_per_room:
             return False
         return len(self._by_ip.get(ip, ())) < max_per_ip
 
     def connect(self, room: str, ip: str, websocket: WebSocket, *, user_id: int | None = None) -> None:
+        """把這條已經 accept() 過的 WebSocket 正式登記進三份索引，並記一份 _meta 供 disconnect() 反查。"""
         self._rooms.setdefault(room, set()).add(websocket)
         self._by_ip.setdefault(ip, set()).add(websocket)
         if user_id is not None:
@@ -40,6 +56,8 @@ class ConnectionManager:
         self._meta[websocket] = _ConnectionMeta(room=room, ip=ip, user_id=user_id)
 
     def disconnect(self, websocket: WebSocket) -> None:
+        """endpoint 的 finally 區塊一定要呼叫這個：把連線從三份索引全部移除，
+        否則已經斷線的 WebSocket 物件會一直留在記憶體裡，變成洩漏、也會拉高 can_connect() 的計數。"""
         meta = self._meta.pop(websocket, None)
         if meta is None:
             return
@@ -49,7 +67,9 @@ class ConnectionManager:
             self._discard(self._by_user, (meta.room, meta.user_id), websocket)
 
     async def broadcast_local(self, room: str, message: str) -> None:
-        """只推播給本 worker 手上、屬於這個 room 的連線；跨 worker 的傳遞由 RealtimeSubscriber 負責。"""
+        """只推播給本 worker 手上、屬於這個 room 的連線；跨 worker 的傳遞由 RealtimeSubscriber 負責。
+        這是整條推播鏈的最後一步：comment_service/comment_use_case 呼叫 publish_event() 發到 Redis
+        → RealtimeSubscriber 在每個 worker 上收到 → 呼叫這裡把 message 真正 send_text() 給前端。"""
         for websocket in list(self._rooms.get(room, ())):
             try:
                 await websocket.send_text(message)
@@ -57,7 +77,9 @@ class ConnectionManager:
                 self.disconnect(websocket)
 
     async def disconnect_user(self, room: str, user_id: int, *, code: int) -> None:
-        """強制中斷指定使用者在這個 room 內、本 worker 手上的所有連線（例如踢人）。"""
+        """強制中斷指定使用者在這個 room 內、本 worker 手上的所有連線（例如踢人）。
+        目前只有 chat 用得到（note 留言 WS 免登入、沒有 user_id），由 RealtimeSubscriber
+        收到 publish_force_disconnect() 發出的特殊事件後呼叫，見 subscriber.py。"""
         for websocket in list(self._by_user.get((room, user_id), ())):
             with contextlib.suppress(Exception):
                 await websocket.close(code=code)
@@ -80,4 +102,6 @@ class ConnectionManager:
             del index[key]
 
 
+# App 級 singleton：整個 process 只建立這一個實例，模組被 import 的當下就建立好，
+# 之後所有 request 透過 get_connection_manager()（providers/core.py）拿到的都是同一份。
 connection_manager = ConnectionManager()

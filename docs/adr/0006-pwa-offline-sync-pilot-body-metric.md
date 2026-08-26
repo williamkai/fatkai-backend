@@ -1,5 +1,7 @@
 # PWA Offline Sync Pilot: BodyMetricLog Push Contract
 
+> **Status**: Historical pilot record, superseded by [ADR-0007](0007-pwa-offline-sync-full-module-rollout.md). The "Non-Goals for v0" section below (no pull sync, Finance excluded, other tables not idempotent) described the state as of this ADR's writing only and no longer reflects the shipped system — see ADR-0007 for the current sync scope. Kept as-is for history; do not use this document to reason about current behavior.
+
 There is no planned native Android client (see known-design-decisions.md §17). The only offline client under design is a Vue PWA (`williamkai-vue-frontend`) with its own local database. Rather than designing a full sync protocol for every module up front, this ADR scopes a minimal, throwaway-if-wrong v0 contract for **one entity, BodyMetricLog**, to validate the pattern (local schema shape, permission gating, idempotent push) before replicating it to Workout/DietLog/Note/Exercise/FoodItem.
 
 ## Why BodyMetricLog Is the Pilot

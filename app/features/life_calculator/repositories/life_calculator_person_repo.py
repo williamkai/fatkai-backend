@@ -1,0 +1,71 @@
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import asc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import noload
+
+from app.features.life_calculator.models import LifeCalculatorPerson
+from app.shared.base_repository import BaseRepository
+from app.shared.types import PaginationResult
+
+
+class LifeCalculatorPersonRepository(BaseRepository[LifeCalculatorPerson]):
+    def __init__(self, db: AsyncSession) -> None:
+        super().__init__(model=LifeCalculatorPerson, db=db)
+
+    async def get_by_id(self, record_id: int) -> LifeCalculatorPerson | None:
+        stmt = select(self.model).where(self.model.id == record_id).options(*self._read_opts())
+        stmt = self._filter_not_deleted(stmt)
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def list_by_user(self, user_id: int) -> list[LifeCalculatorPerson]:
+        """列出使用者所有追蹤對象（自己＋家人），數量通常很少，不分頁。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.user_id == user_id)
+            .options(*self._read_opts())
+            .order_by(asc(self.model.created_at))
+        )
+        stmt = self._filter_not_deleted(stmt)
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
+
+    async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> LifeCalculatorPerson | None:
+        """依 owner 查詢 client_uuid，供離線同步冪等建立使用。"""
+        stmt = (
+            select(self.model)
+            .where(
+                self.model.user_id == user_id,
+                self.model.client_uuid == client_uuid,
+            )
+            .options(*self._read_opts())
+        )
+        stmt = self._filter_not_deleted(stmt)
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
+    async def list_changed_since(
+        self,
+        user_id: int,
+        since: datetime | None,
+        page: int,
+        per_page: int,
+    ) -> PaginationResult[LifeCalculatorPerson]:
+        """[PWA 本地鏡像同步] 依 updated_at 游標分頁查詢異動紀錄。"""
+        return await self._list_changed_since(
+            self.model.user_id == user_id,
+            since=since,
+            page=page,
+            per_page=per_page,
+            options=self._read_opts(),
+        )
+
+    async def get_latest_updated_at(self, user_id: int) -> datetime | None:
+        """[PWA 同步檢查點] 這個使用者的 LifeCalculatorPerson 最新 updated_at。"""
+        return await self._latest_changed_at(self.model.user_id == user_id)
+
+    @staticmethod
+    def _read_opts() -> tuple:
+        return (noload(LifeCalculatorPerson.user),)

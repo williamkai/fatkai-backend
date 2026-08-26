@@ -41,6 +41,11 @@ class CommentService:
             is_deleted=True,
             updated_at=now_utc(),
         )
+        # 這裡是「留言跟 WS 有關」的其中一個起點：REST DELETE 這支 API 完成資料庫刪除、
+        # commit 之後，「順便」把這個變化發布到 Redis，讓所有正開著 WS 的前端即時收到通知；
+        # 這支 endpoint 本身完全不是 WebSocket，發布完就結束，不等任何人回應。
+        # 完整路徑：這裡 publish_event() -> Redis -> RealtimeSubscriber（每個 worker）->
+        # ConnectionManager.broadcast_local() -> 前端 useNoteComments.ts 的 socket.onmessage。
         await publish_event(self.redis, note_comments_channel(note_id), CommentEventType.DELETED.value, patch)
         return True
 

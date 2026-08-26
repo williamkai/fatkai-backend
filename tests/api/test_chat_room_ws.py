@@ -281,6 +281,26 @@ async def test_chat_room_ws_given_mark_offline_redis_failure_will_still_disconne
     deps.hub.disconnect.assert_called_once_with(ws)
 
 
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_mark_online_redis_failure_will_not_decrement_on_disconnect() -> None:
+    """M-06 迴歸測試：`_mark_online` 因 Redis 失敗未能成功 +1 時，斷線的 `_mark_offline`
+    不應再執行 -1，否則計數器會被打成負值，讓仍在線的其他使用者被 `_online_user_ids` 誤判為離線。"""
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token(user_id=13))
+    deps.room_service.authorize_and_join = AsyncMock(return_value=SimpleNamespace(id=1))
+    deps.hub.can_connect = MagicMock(return_value=True)
+    deps.redis.hincrby = AsyncMock(side_effect=ConnectionError("redis down"))
+
+    await _call(ws, deps)
+
+    deps.hub.connect.assert_called_once()
+    deps.hub.disconnect.assert_called_once_with(ws)
+    # 唯一一次 hincrby 呼叫就是失敗的 _mark_online；_mark_offline 完全不應被呼叫。
+    assert deps.redis.hincrby.await_count == 1
+
+
 def _message(*, display_name: str | None = "小明", content: str | None = "hi") -> ChatMessageRead:
     return ChatMessageRead(
         id=1,

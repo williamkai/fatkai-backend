@@ -152,6 +152,31 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         result = await self.db.execute(stmt)
         return {cat.id: cat for cat in result.scalars().unique().all()}
 
+    async def get_by_ids_for_user_for_update(self, user_id: int, category_ids: list[int]) -> dict[int, FinanceCategory]:
+        """批次查詢並鎖定指定分類（含系統分類），與 delete_category 的 FOR UPDATE 序列化，
+        避免預算建立引用到同一時間正被刪除的分類，回傳 {id: FinanceCategory} map。
+        依 id 升冪鎖定（比照 lock_accounts_for_update_ordered），避免多分類批次鎖定時跟其他
+        請求的鎖定順序不一致造成死鎖。"""
+        if not category_ids:
+            return {}
+        stmt = (
+            select(FinanceCategory)
+            .options(*category_scalar_opts())
+            .where(
+                FinanceCategory.id.in_(category_ids),
+                FinanceCategory.deleted_at.is_(None),
+                or_(
+                    FinanceCategory.user_id.is_(None),
+                    FinanceCategory.user_id == user_id,
+                ),
+            )
+            .order_by(FinanceCategory.id)
+            .with_for_update(of=FinanceCategory)
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(stmt)
+        return {cat.id: cat for cat in result.scalars().unique().all()}
+
     async def list_direct_child_ids_by_parent_ids(
         self,
         user_id: int,

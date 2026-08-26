@@ -49,6 +49,19 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_read_by_id_fresh(self, record_id: int) -> FoodItem | None:
+        """Fork／建立後建立回應 DTO 前使用：強制覆蓋 identity map，避免 `create()`/`update_instance()`
+        內部 `db.refresh()` 從未載入過 `image_file` 而殘留 unloaded 狀態（比照
+        `ExerciseRepository.get_read_by_id_fresh`，見 M-NUT-01）。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.id == record_id, self.model.deleted_at.is_(None))
+            .options(*self._read_opts())
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> FoodItem | None:
         """依 creator 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。"""
         stmt = (

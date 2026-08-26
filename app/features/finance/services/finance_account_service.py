@@ -5,7 +5,7 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.core.exceptions import BusinessError, ConflictError, DatabaseError, FinanceAccountArchivedError, NotFoundError
 from app.features.finance.models import FinanceAccount
 from app.features.finance.repositories import (
     FinanceAccountRepository,
@@ -240,7 +240,10 @@ class FinanceAccountService:
         if account is None:
             raise NotFoundError(message="找不到該帳戶")
         if set(account_ids).difference(locked):
-            raise NotFoundError(message="找不到封存流程的關聯帳戶")
+            # 主帳戶本身已確認存在（上面已檢查），這裡缺漏的必為 related_account_ids 內的關聯
+            # 帳戶；比照 Transaction 寫入路徑的 _assert_complete_account_graph，缺漏或已封存的
+            # 關聯參與者一律回單一 typed 409（known-design §346），不與「主帳戶找不到」的 404 混淆。
+            raise FinanceAccountArchivedError()
         child_count = await self.account_repo.count_active_children(user_id, account_id)
         if child_count > 0:
             raise BusinessError(message="此帳戶仍有子帳戶，請先封存子帳戶後再封存父帳戶")

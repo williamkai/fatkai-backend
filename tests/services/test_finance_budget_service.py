@@ -116,7 +116,7 @@ async def test_create_budget_given_category_deleted_during_race_will_raise_not_f
 
     category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_ids_for_user = AsyncMock(return_value={5: category})
+    category_repo.get_by_ids_for_user_for_update = AsyncMock(return_value={5: category})
     category_repo.list_direct_child_ids_by_parent_ids = AsyncMock(return_value={})
 
     service = FinanceBudgetService(
@@ -136,6 +136,32 @@ async def test_create_budget_given_category_deleted_during_race_will_raise_not_f
         await service.create_budget(user_id=3, obj_in=obj_in)
 
     session.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_prepare_budget_items_given_items_will_lock_category_rows_for_update() -> None:
+    """FIN-M1 回歸測試：預算明細批次讀分類必須走 FOR UPDATE 版本，才能跟 delete_category 的
+    FOR UPDATE 序列化，避免分類被同時軟刪除卻仍被新預算明細引用成孤兒資料。"""
+    session = AsyncMock(spec=AsyncSession)
+
+    category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_ids_for_user_for_update = AsyncMock(return_value={5: category})
+    category_repo.list_direct_child_ids_by_parent_ids = AsyncMock(return_value={})
+
+    service = FinanceBudgetService(
+        session,
+        AsyncMock(spec=FinanceBudgetRepository),
+        category_repo,
+        AsyncMock(spec=FinanceTransactionRepository),
+    )
+    items = [BudgetItemCreate(category_id=5, limit_amount=Decimal("3000"))]
+
+    await service._prepare_budget_items(user_id=3, items=items)
+
+    category_repo.get_by_ids_for_user_for_update.assert_awaited_once_with(3, [5])
+    category_repo.get_by_ids_for_user.assert_not_called()
 
 
 @pytest.mark.unit

@@ -27,10 +27,12 @@ UPDATE_STATUS_DESC = """
 
 ## 可修改欄位
 - **is_active**: `true` (啟用) / `false` (停用/黑名單)。
-- **role_id**: 變更使用者角色權限 (例如升級為管理員)。
+- **role_id**: 在 `admin`／`user` 間變更角色。
 
 ## 限制
-- 不可停權或降權**最後一名**啟用中的管理員，以免系統無法自救。
+- 系統僅允許**唯一一名** admin：不可將 `role_id` 指派給其他一般使用者，把他們升級為 admin；
+  也不可對現有 admin 停權或降權。兩者皆會直接回 400（`BusinessError`），不會有多名 admin
+  互相保護「最後一名」的情境。
 """
 UPDATE_STATUS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
@@ -40,6 +42,9 @@ UPDATE_STATUS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | doc_from_exc(
         BusinessError,
         description="業務規則拒絕",
-        examples={"最後一名管理員": "不可停權或降權最後一名啟用中的管理員"},
+        examples={
+            "指派為 admin": "admin 為唯一最高權限者，不可指派給其他使用者",
+            "停權或降權唯一管理員": "不可停權或降權唯一的管理員",
+        },
     ),
 )

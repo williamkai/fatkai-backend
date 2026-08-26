@@ -101,6 +101,7 @@ async def delete_comment(
     comment_id: int,
     service: CommentServiceDep,
     current_user: CurrentUser,
+    _: CommentWriteRateLimitDep,
 ) -> ResponseSchema[bool]:
     result = await service.delete_comment(note_id=note_id, comment_id=comment_id, current_user=current_user)
     return ResponseSchema[bool](data=result)

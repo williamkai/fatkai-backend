@@ -101,14 +101,17 @@ def _log_db_failure(operation: str, error: Exception) -> None:
         "operation": operation,
         "db_exception": type(error).__name__,
     }
-    constraint = _safe_constraint_name(error)
+    constraint = safe_constraint_name(error)
     if constraint is not None:
         context["db_constraint"] = constraint
     logger.bind(**context).error("資料庫操作失敗")
 
 
-def _safe_constraint_name(error: Exception) -> str | None:
-    """只接受一般SQL identifier，拒絕把driver自由文字帶入log。"""
+def safe_constraint_name(error: Exception) -> str | None:
+    """從 SQLAlchemy 例外（IntegrityError 等）安全取出違反的 constraint／unique index 名稱；
+    只接受一般 SQL identifier，拒絕把 driver 自由文字帶入呼叫端（log 或錯誤分流判斷）。
+    跨層共用：本模組的連線失敗記錄與業務層依 constraint 名稱分流不同 IntegrityError 原因
+    （例如 body_metric_service 區分 client_uuid 唯一鍵 vs 同日重複）都靠這個函式。"""
     original = getattr(error, "orig", None)
     constraint = getattr(original, "constraint_name", None)
     if constraint is None:

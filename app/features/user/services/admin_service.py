@@ -186,21 +186,29 @@ class AdminService:
             raise NotFoundError(message="使用者不存在")
 
         new_epoch = None
-        if "is_active" in update_data or "role_id" in update_data:
+        # 只有值真的改變才 bump epoch：欄位出現在 PATCH body 但值與現況相同（no-op）時，
+        # 不該強迫該使用者現有有效的 access token 被判定為 stale（見 AUTH-L1）。
+        # role 比對用 target.role_name（RoleName StrEnum）對 new_role.name（str），與上面
+        # would_demote 判斷同一個 role identity 概念，不用 role_id：new_role 是查詢後的
+        # UserRole 物件，None 代表這次 PATCH 沒有要變更角色。
+        is_active_changed = "is_active" in update_data and update_data["is_active"] != target.is_active
+        role_changed = new_role is not None and new_role.name != target.role_name
+        if is_active_changed or role_changed:
             new_epoch = await self.user_repo.increment_permission_epoch(user_id)
         return UserReadAdmin.model_validate(user), new_epoch
 
     async def grant_module_access_uncommitted(
         self, user_id: int, obj_in: ModuleAccessInput
-    ) -> tuple[UserModuleAccessRead, int]:
+    ) -> tuple[UserModuleAccessRead, int | None]:
         module = await self.system_module_repo.get_by_code(obj_in.module_code)
         if not module:
             raise NotFoundError(message="模組不存在")
 
-        user = await self._get_existing_user(user_id)
+        await self._get_existing_user(user_id)
         existing = await self.user_module_access_repo.get_record(user_id, module.id)
         if existing and existing.status == ModuleAccessStatus.ACTIVE:
-            return UserModuleAccessRead.model_validate(existing), user.permission_epoch
+            # no-op：模組已是目標狀態，不 bump epoch，呼叫端據此略過 prepublish/repair（見 AUTH-L2）。
+            return UserModuleAccessRead.model_validate(existing), None
         if existing:
             await self.user_module_access_repo.update_instance(existing, {"status": ModuleAccessStatus.ACTIVE})
         else:
@@ -220,17 +228,18 @@ class AdminService:
 
     async def revoke_module_access_uncommitted(
         self, user_id: int, obj_in: ModuleAccessInput
-    ) -> tuple[UserModuleAccessRead, int]:
+    ) -> tuple[UserModuleAccessRead, int | None]:
         module = await self.system_module_repo.get_by_code(obj_in.module_code)
         if not module:
             raise NotFoundError(message="模組不存在")
 
-        user = await self._get_existing_user(user_id)
+        await self._get_existing_user(user_id)
         existing = await self.user_module_access_repo.get_record(user_id, module.id)
         if not existing:
             raise NotFoundError(message="該使用者原本就沒有此模組權限")
         if existing.status == ModuleAccessStatus.REVOKED:
-            return UserModuleAccessRead.model_validate(existing), user.permission_epoch
+            # no-op：模組已是目標狀態，不 bump epoch，呼叫端據此略過 prepublish/repair（見 AUTH-L2）。
+            return UserModuleAccessRead.model_validate(existing), None
 
         await self.user_module_access_repo.update(
             existing.id,
