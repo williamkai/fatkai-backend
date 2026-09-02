@@ -14,6 +14,7 @@ FastAPI 依賴注入統一入口。
 from .guards import (
     AccessTokenCookie,
     AccessTokenCookieDocDep,
+    AdminTestEmailRateLimitDep,
     ChatMessageWriteRateLimitDep,
     ChatRoomCreateRateLimitDep,
     CommentWriteRateLimitDep,
@@ -121,6 +122,7 @@ __all__ = [
     "CommentWriteRateLimitDep",
     "ChatRoomCreateRateLimitDep",
     "ChatMessageWriteRateLimitDep",
+    "AdminTestEmailRateLimitDep",
     # Permissions
     "require_module",
     # Services

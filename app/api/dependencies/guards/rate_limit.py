@@ -150,3 +150,14 @@ ChatMessageWriteRateLimitDep = Annotated[
         )
     ),
 ]
+
+AdminTestEmailRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.admin_test_email_times,
+            seconds=_RATE_LIMIT.admin_test_email_seconds,
+            bucket="admin_test_email",
+        )
+    ),
+]
