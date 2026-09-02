@@ -18,7 +18,7 @@ router = APIRouter()
 async def send_test_email(
     data: TestEmailRequest,
     email_sender: EmailSenderDep,
-    _rate_limit: AdminTestEmailRateLimitDep,
+    _: AdminTestEmailRateLimitDep,
 ) -> ResponseSchema[TestEmailResult]:
     result = await email_sender.send_test_email(to_email=data.to_email)
     return ResponseSchema[TestEmailResult](data=result)
