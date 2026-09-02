@@ -8,6 +8,8 @@ from loguru import logger
 
 from app.core.config import settings
 from app.core.exceptions import EmailSendError
+from app.features.auth.schemas.admin_schema import TestEmailResult
+from app.utils.date_utils import now_utc
 
 
 class ResendEmailSender:
@@ -50,3 +52,46 @@ class ResendEmailSender:
         except Exception as e:
             logger.warning("Resend send_email failed: {err}", err=str(e))
             raise EmailSendError() from e
+
+    async def send_test_email(self, to_email: str) -> TestEmailResult:
+        """
+        Admin 測試信：驗證目前寄件網域與 Resend 設定是否正常運作。
+
+        與 send_verification_email 不同，這裡未設定 API Key / 寄件人時直接視為失敗，
+        因為此功能的目的就是讓 Admin 得知設定是否正常，靜默略過會失去測試意義。
+        """
+        api_key = settings.RESEND.api_key
+        from_email = settings.RESEND.from_email
+
+        if not api_key or not from_email:
+            raise EmailSendError(message="Resend 尚未設定 API Key 或寄件人信箱，請確認環境變數")
+
+        resend.api_key = api_key
+        sent_at = now_utc()
+
+        params = {
+            "from": str(from_email),
+            "to": to_email,
+            "subject": "Fatkai 測試信件",
+            "html": f"""
+                <p>這是一封測試信件，用於確認目前寄件網域與 Resend 設定是否正常運作。</p>
+                <p>寄件人：{from_email}</p>
+                <p>寄送時間（UTC）：{sent_at.isoformat()}</p>
+            """,
+        }
+
+        try:
+            result = await asyncio.to_thread(resend.Emails.send, cast(Any, params))
+            logger.info("Resend send_test_email success")
+        except Exception as e:
+            logger.warning("Resend send_test_email failed: {err}", err=str(e))
+            raise EmailSendError(message="測試信寄送失敗，請確認 Resend 設定或稍後再試") from e
+
+        message_id = result.get("id", "") if isinstance(result, dict) else ""
+
+        return TestEmailResult(
+            to_email=to_email,
+            from_email=str(from_email),
+            provider_message_id=message_id,
+            sent_at=sent_at,
+        )

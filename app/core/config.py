@@ -136,6 +136,8 @@ class RateLimitConfig(BaseModel):
     chat_message_send_seconds: int = 60
     chat_message_write_times: int = 20
     chat_message_write_seconds: int = 60
+    admin_test_email_times: int = 5
+    admin_test_email_seconds: int = 60
 
 
 class RealtimeConfig(BaseModel):
