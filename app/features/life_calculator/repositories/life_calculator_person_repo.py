@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import asc, select
+from sqlalchemy import asc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
 
@@ -31,6 +31,12 @@ class LifeCalculatorPersonRepository(BaseRepository[LifeCalculatorPerson]):
         stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
+
+    async def count_by_user(self, user_id: int) -> int:
+        """使用者目前有效（未軟刪除）的追蹤對象數量，供建立上限檢查使用。"""
+        stmt = select(func.count()).select_from(self.model).where(self.model.user_id == user_id)
+        stmt = self._filter_not_deleted(stmt)
+        return int((await self.db.execute(stmt)).scalar() or 0)
 
     async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> LifeCalculatorPerson | None:
         """依 owner 查詢 client_uuid，供離線同步冪等建立使用。"""

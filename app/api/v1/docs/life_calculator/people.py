@@ -1,8 +1,13 @@
+from app.features.life_calculator.constants import LIFE_CALCULATOR_PEOPLE_MAX_PER_USER
+
 # =========================================
 #  List People API
 # =========================================
 LIST_PEOPLE_SUMMARY = "列出追蹤對象"
-LIST_PEOPLE_DESC = "列出目前使用者的人生計算器追蹤對象（自己與家人），數量通常很少，不分頁。"
+LIST_PEOPLE_DESC = (
+    "列出目前使用者的人生計算器追蹤對象（自己與家人）。不分頁：每位使用者最多 "
+    f"{LIFE_CALCULATOR_PEOPLE_MAX_PER_USER} 位追蹤對象（建立時檢查，超過回 400），回應為有界清單。"
+)
 
 
 # =========================================
@@ -16,14 +21,17 @@ SYNC_PEOPLE_DESC = "依 updated_at 游標分頁查詢異動紀錄（含已刪除
 #  Create Person API
 # =========================================
 CREATE_PERSON_SUMMARY = "新增追蹤對象"
-CREATE_PERSON_DESC = "新增一個人生計算器追蹤對象（自己或家人）。"
+CREATE_PERSON_DESC = (
+    "新增一個人生計算器追蹤對象（自己或家人）。生日不可晚於台北曆日今日；"
+    f"每位使用者最多 {LIFE_CALCULATOR_PEOPLE_MAX_PER_USER} 位追蹤對象，超過回 400。"
+)
 
 
 # =========================================
 #  Update Person API
 # =========================================
 UPDATE_PERSON_SUMMARY = "修改追蹤對象"
-UPDATE_PERSON_DESC = "修改指定追蹤對象的關係/稱謂、生日或性別。"
+UPDATE_PERSON_DESC = "修改指定追蹤對象的關係/稱謂、生日（不可晚於今日）、性別或預計壽命。"
 
 
 # =========================================

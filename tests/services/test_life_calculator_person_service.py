@@ -12,9 +12,13 @@ from uuid import uuid4
 
 import pytest
 
-from app.core.exceptions import AccessDeniedError, NotFoundError
+from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
+from app.features.life_calculator.constants import LIFE_CALCULATOR_PEOPLE_MAX_PER_USER
 from app.features.life_calculator.repositories import LifeCalculatorPersonRepository, LifeGoalRepository
-from app.features.life_calculator.schemas.life_calculator_person_schema import LifeCalculatorPersonUpdate
+from app.features.life_calculator.schemas.life_calculator_person_schema import (
+    LifeCalculatorPersonCreate,
+    LifeCalculatorPersonUpdate,
+)
 from app.features.life_calculator.services.life_calculator_person_service import LifeCalculatorPersonService
 from app.shared.constants import Gender
 from app.shared.security import TokenUser
@@ -118,3 +122,49 @@ async def test_update_person_given_owned_person_will_reuse_loaded_instance(mock_
     person_repo.update.assert_not_called()
     mock_db.commit.assert_awaited_once()
     assert result.relation_label == "阿公"
+
+
+# ── create_person ────────────────────────────────────────────────────────
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_person_given_limit_reached_will_raise_business_error_and_not_write(
+    mock_db: AsyncMock,
+) -> None:
+    """L-12：清單 API 不分頁，建立端以每人上限保證回應有界。"""
+    person_repo = AsyncMock(spec=LifeCalculatorPersonRepository)
+    person_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
+    person_repo.count_by_user = AsyncMock(return_value=LIFE_CALCULATOR_PEOPLE_MAX_PER_USER)
+    svc = _svc(mock_db, person_repo)
+
+    with pytest.raises(BusinessError):
+        await svc.create_person(
+            1,
+            LifeCalculatorPersonCreate(
+                relation_label="多一位", birthday=date(1990, 1, 1), gender=None, expected_age=None
+            ),
+        )
+
+    person_repo.create.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_person_given_same_client_uuid_will_skip_limit_check_and_return_existing(
+    mock_db: AsyncMock,
+) -> None:
+    """冪等重送在上限檢查之前短路：即使已達上限，重送同一 client_uuid 仍回既有資源。"""
+    person_repo = AsyncMock(spec=LifeCalculatorPersonRepository)
+    existing = _person(id=3, user_id=1)
+    person_repo.get_by_user_and_client_uuid = AsyncMock(return_value=existing)
+    person_repo.count_by_user = AsyncMock(return_value=LIFE_CALCULATOR_PEOPLE_MAX_PER_USER)
+    svc = _svc(mock_db, person_repo)
+
+    result = await svc.create_person(
+        1, LifeCalculatorPersonCreate(relation_label="媽媽", birthday=date(1970, 1, 1), gender=None, expected_age=None)
+    )
+
+    assert result.id == 3
+    person_repo.count_by_user.assert_not_called()

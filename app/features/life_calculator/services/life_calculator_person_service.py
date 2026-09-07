@@ -4,7 +4,8 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, DatabaseError, NotFoundError
+from app.core.exceptions import AccessDeniedError, BusinessError, DatabaseError, NotFoundError
+from app.features.life_calculator.constants import LIFE_CALCULATOR_PEOPLE_MAX_PER_USER
 from app.features.life_calculator.models import LifeCalculatorPerson
 from app.features.life_calculator.repositories import LifeCalculatorPersonRepository, LifeGoalRepository
 from app.features.life_calculator.schemas.life_calculator_person_schema import (
@@ -89,6 +90,10 @@ class LifeCalculatorPersonService:
         existing = await self._get_by_client_uuid(user_id, obj_in.client_uuid)
         if existing:
             return existing
+
+        # 清單 API 不分頁，靠這裡的上限保證回應有界（見 constants.py 說明）。
+        if await self.person_repo.count_by_user(user_id) >= LIFE_CALCULATOR_PEOPLE_MAX_PER_USER:
+            raise BusinessError(message=f"追蹤對象最多 {LIFE_CALCULATOR_PEOPLE_MAX_PER_USER} 位，請先刪除不需要的對象")
 
         data: dict[str, Any] = obj_in.model_dump()
         data["user_id"] = user_id

@@ -6,12 +6,13 @@
 """
 
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import AccessDeniedError, NotFoundError
 from app.features.life_calculator.repositories import LifeCalculatorPersonRepository, LifeGoalRepository
 from app.features.life_calculator.schemas.life_goal_schema import LifeGoalUpdate
 from app.features.life_calculator.services.life_goal_service import LifeGoalService
@@ -105,3 +106,72 @@ async def test_update_goal_given_missing_goal_will_raise_not_found(mock_db: Asyn
                 quantity_step=None,
             ),
         )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_goal_given_not_owner_will_raise_access_denied_and_not_commit(mock_db: AsyncMock) -> None:
+    goal_repo = AsyncMock(spec=LifeGoalRepository)
+    goal_repo.get_by_id = AsyncMock(return_value=_goal(id=5, user_id=999))
+    svc = _svc(mock_db, goal_repo)
+
+    with pytest.raises(AccessDeniedError):
+        payload: dict[str, Any] = {"title": "改別人的目標"}
+        await svc.update_goal(5, _token(1), LifeGoalUpdate(**payload))
+
+    goal_repo.update_instance.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_goal_given_not_owner_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    goal_repo = AsyncMock(spec=LifeGoalRepository)
+    goal_repo.get_by_id = AsyncMock(return_value=_goal(id=5, user_id=999))
+    svc = _svc(mock_db, goal_repo)
+
+    with pytest.raises(AccessDeniedError):
+        await svc.delete_goal(5, _token(1))
+
+    goal_repo.soft_delete.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_goal_given_first_quantify_without_current_and_step_will_fill_defaults(
+    mock_db: AsyncMock,
+) -> None:
+    """L-10：原本不量化的目標只帶 target_quantity 時，補 current_quantity=0／quantity_step=1。"""
+    goal_repo = AsyncMock(spec=LifeGoalRepository)
+    loaded = _goal(id=5, user_id=1)
+    goal_repo.get_by_id = AsyncMock(return_value=loaded)
+    goal_repo.update_instance = AsyncMock(return_value=loaded)
+    svc = _svc(mock_db, goal_repo)
+
+    payload: dict[str, Any] = {"target_quantity": 100}
+    await svc.update_goal(5, _token(1), LifeGoalUpdate(**payload))
+
+    goal_repo.update_instance.assert_awaited_once_with(
+        loaded, {"target_quantity": 100, "current_quantity": 0, "quantity_step": 1}
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_goal_given_already_quantified_will_not_override_existing_progress(
+    mock_db: AsyncMock,
+) -> None:
+    """已量化的目標只改 target_quantity 時，不得把 DB 既有的 current_quantity／quantity_step 蓋成預設值。"""
+    goal_repo = AsyncMock(spec=LifeGoalRepository)
+    loaded = _goal(id=5, user_id=1)
+    loaded.target_quantity = 100
+    loaded.current_quantity = 40
+    loaded.quantity_step = 5
+    goal_repo.get_by_id = AsyncMock(return_value=loaded)
+    goal_repo.update_instance = AsyncMock(return_value=loaded)
+    svc = _svc(mock_db, goal_repo)
+
+    payload: dict[str, Any] = {"target_quantity": 200}
+    await svc.update_goal(5, _token(1), LifeGoalUpdate(**payload))
+
+    goal_repo.update_instance.assert_awaited_once_with(loaded, {"target_quantity": 200})
