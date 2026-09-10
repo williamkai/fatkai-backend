@@ -45,3 +45,7 @@ class WorkoutSet(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     @property
     def exercise_part(self) -> str | None:
         return self.exercise.part if self.exercise else None
+
+    @property
+    def exercise_image_url(self) -> str | None:
+        return self.exercise.image_url if self.exercise else None

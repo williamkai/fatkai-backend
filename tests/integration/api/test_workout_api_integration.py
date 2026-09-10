@@ -297,6 +297,34 @@ async def test_workout_numeric_boundary_given_decimal_weight_will_persist_filter
     assert overflow.json()["code"] == "VALIDATION_ERROR"
 
 
+async def test_workout_log_set_given_exercise_without_image_will_expose_null_exercise_image_url(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """驗證 exercise_image_url 契約：新 loader（joinedload image_file）不影響無圖片動作的建立與查詢。"""
+    credentials = await api_user_factory.create(
+        module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG})
+    )
+    headers = auth_headers(await async_login(async_client, credentials))
+    exercise_id = await _create_numeric_test_exercise(async_client, headers)
+
+    created = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=headers,
+            json={
+                "title": "圖片欄位驗證",
+                "start_time": _START_TIME,
+                "sets": [{"exercise_id": exercise_id, "weight": 10.0, "reps": 5}],
+            },
+        )
+    )
+    assert created["sets"][0]["exercise_image_url"] is None
+
+    detail = _success_data(await async_client.get(f"{_BASE}/{created['id']}", headers=headers))
+    assert detail["sets"][0]["exercise_image_url"] is None
+
+
 async def test_update_workout_given_null_fields_will_reject_start_time_and_clear_nullable(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

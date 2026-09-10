@@ -160,6 +160,7 @@ class WorkoutSetRead(WorkoutSetBase):
     exercise_id: int = Field(..., description="動作 ID")
     exercise_name: str | None = Field(None, description="動作名稱")
     exercise_part: str | None = Field(None, description="訓練部位")
+    exercise_image_url: str | None = Field(None, description="動作代表圖片網址")
 
 
 class WorkoutSessionRead(AutoSchema):
