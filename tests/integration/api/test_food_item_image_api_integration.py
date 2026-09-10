@@ -6,8 +6,10 @@ from typing import Any, cast
 import pytest
 from httpx import AsyncClient, Response
 
+from app.core.config import settings
+from app.core.exceptions import DatabaseError
 from app.shared.constants import ModuleCode
-from tests.support.api_client import async_login, auth_headers
+from tests.support.api_client import async_cookie_login, async_login, auth_headers
 from tests.utility.factory import ApiUserFactory
 
 _FOOD_ITEMS = "/v1/food-items"
@@ -154,6 +156,63 @@ async def test_patch_food_image_given_others_fork_will_return_access_denied(
     assert not any(upload_dir.iterdir())
 
 
+async def test_patch_food_image_given_others_fork_by_admin_will_be_allowed(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    """比照 food_item_service.py 既有的 ownership 檢查慣例（admin 一律放行），
+    admin 可以管理任何使用者的私人 Fork 圖片，不受 creator_id 限制。"""
+    owner_headers = await _user_headers(async_client, api_user_factory, {ModuleCode.FOOD_LIB, ModuleCode.FILES})
+    created = _object_data(
+        await async_client.post(_FOOD_ITEMS + "/", headers=owner_headers, json=_food_payload("待審核分支優格"))
+    )
+    own_fork_id = cast(int, created["id"])
+
+    admin_headers = await _admin_headers(async_client)
+    response = await async_client.patch(
+        f"{_FOOD_ITEMS}/{own_fork_id}/image",
+        headers=admin_headers,
+        files={"file": ("moderated.png", _MINIMAL_PNG, "image/png")},
+    )
+
+    image = _object_data(response)
+    fork = _object_data(await async_client.get(f"{_FOOD_ITEMS}/{own_fork_id}", headers=owner_headers))
+    assert fork["image_url"] == image["url"]
+
+
+async def test_patch_food_image_given_sync_forks_failure_will_not_leave_orphan_file(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """回歸測試：換公開根圖片時，若同步空 Fork 那一步失敗（DB 錯誤／連線斷開），已經寫入磁碟
+    的新檔案必須被清理，不能留下永遠沒有 DB row 指認、purge_orphans 也掃不到的孤兒檔案。"""
+    owner_headers = await _user_headers(async_client, api_user_factory, {ModuleCode.FOOD_LIB, ModuleCode.FILES})
+    created = _object_data(
+        await async_client.post(_FOOD_ITEMS + "/", headers=owner_headers, json=_food_payload("同步失敗回歸測試優格"))
+    )
+    public_id = cast(int, created["parent_id"])
+
+    async def _boom(*args: object, **kwargs: object) -> int:
+        raise DatabaseError(message="simulated sync-forks failure")
+
+    monkeypatch.setattr(
+        "app.features.nutrition.repositories.food_item_repo.FoodItemRepository.assign_image_to_empty_forks",
+        _boom,
+    )
+
+    response = await async_client.patch(
+        f"{_FOOD_ITEMS}/{public_id}/image",
+        headers=owner_headers,
+        files={"file": ("food.png", _MINIMAL_PNG, "image/png")},
+    )
+
+    assert response.status_code == 500
+    assert not any(upload_dir.iterdir())
+
+
 async def test_patch_food_image_given_user_without_files_module_will_return_access_denied(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -183,6 +242,15 @@ async def _user_headers(
 ) -> dict[str, str]:
     credentials = await api_user_factory.create(module_codes=frozenset(module_codes))
     token = await async_login(client, credentials)
+    return auth_headers(token)
+
+
+async def _admin_headers(client: AsyncClient) -> dict[str, str]:
+    token = await async_cookie_login(
+        client,
+        username=settings.PROJECT.init_admin.username,
+        password=settings.PROJECT.init_admin.password.get_secret_value(),
+    )
     return auth_headers(token)
 
 
