@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import CurrentUser, FoodItemServiceDep, require_module
+from app.api.dependencies import CurrentUser, FoodItemServiceDep, ManageOwnFoodItemImageUseCaseDep, require_module
 from app.api.v1.docs.nutrition import food_item as food_item_doc
+from app.features.file.schemas.file_schema import FileUploadInput, FileUploadResponse
 from app.features.nutrition.schemas.food_item_schema import (
     FoodCreate,
     FoodRead,
@@ -109,3 +110,21 @@ async def delete_food(
 ) -> ResponseSchema[bool]:
     result = await service.delete_food(food_id=food_id, current_user=current_user)
     return ResponseSchema[bool](data=result)
+
+
+@router.patch(
+    "/{food_id}/image",
+    response_model=ResponseSchema[FileUploadResponse],
+    summary=food_item_doc.PATCH_IMAGE_SUMMARY,
+    description=food_item_doc.PATCH_IMAGE_DESC,
+    responses=food_item_doc.PATCH_IMAGE_RESPONSES,
+    dependencies=[Depends(require_module(ModuleCode.FILES))],
+)
+async def patch_food_image(
+    food_id: int,
+    use_case: ManageOwnFoodItemImageUseCaseDep,
+    current_user: CurrentUser,
+    data: FileUploadInput = Depends(),
+) -> ResponseSchema[FileUploadResponse]:
+    image = await use_case.patch_image(food_id=food_id, user_id=current_user.user_id, file=data.file)
+    return ResponseSchema[FileUploadResponse](data=image)
