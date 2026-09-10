@@ -23,7 +23,11 @@ CREATE_GOAL_DESC = "新增一個人生目標，可選擇綁定某個追蹤對象
 #  Update Goal API
 # =========================================
 UPDATE_GOAL_SUMMARY = "修改人生目標"
-UPDATE_GOAL_DESC = "修改指定人生目標的標題、目標日期、狀態、備註或綁定對象。"
+UPDATE_GOAL_DESC = (
+    "修改指定人生目標的標題、目標日期、狀態、備註、綁定對象或量化欄位。"
+    "`target_quantity` 設為 null 會一併清空其餘量化欄位；原本未量化的目標首次設定 `target_quantity` 時，"
+    "未帶的 `current_quantity`／`quantity_step` 分別補 0／1。"
+)
 
 
 # =========================================

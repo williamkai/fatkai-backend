@@ -5,13 +5,13 @@ from pydantic import EmailStr, Field
 from app.shared.base_schema import AutoSchema
 
 
-class TestEmailRequest(AutoSchema):
+class AdminTestEmailRequest(AutoSchema):
     """[Admin 測試信] 指定收件信箱，驗證目前寄件網域與 Resend 設定是否正常。"""
 
     to_email: EmailStr = Field(..., description="測試信收件信箱", examples=["admin@example.com"])
 
 
-class TestEmailResult(AutoSchema):
+class AdminTestEmailResult(AutoSchema):
     """[Admin 測試信] 寄送結果，供對照 Resend Dashboard 紀錄。"""
 
     to_email: EmailStr = Field(..., description="收件信箱")

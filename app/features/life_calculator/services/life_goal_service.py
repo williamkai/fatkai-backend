@@ -64,6 +64,7 @@ class LifeGoalService:
         update_data = obj_in.model_dump(exclude_unset=True)
         if "person_id" in update_data and update_data["person_id"] is not None:
             await self._assert_person_owned(current_user.user_id, update_data["person_id"])
+        self._fill_quantity_defaults_on_first_quantify(goal, update_data)
 
         updated = await self.goal_repo.update_instance(goal, update_data)
         await self.session.commit()
@@ -102,6 +103,18 @@ class LifeGoalService:
                 if raced:
                     return raced
             raise
+
+    @staticmethod
+    def _fill_quantity_defaults_on_first_quantify(goal: LifeGoal, update_data: dict[str, Any]) -> None:
+        """原本不量化的目標首次設定 `target_quantity` 時，補上與建立時相同的預設值，
+        維持「`target_quantity` 非 NULL 則 `current_quantity`／`quantity_step` 必非 NULL」的欄位不變量；
+        `LifeGoalUpdate` 只能處理 null 方向，這裡需要 DB 現值才能判斷是否為首次量化。"""
+        if update_data.get("target_quantity") is None or goal.target_quantity is not None:
+            return
+        if update_data.get("current_quantity") is None:
+            update_data["current_quantity"] = 0
+        if update_data.get("quantity_step") is None:
+            update_data["quantity_step"] = 1
 
     async def _assert_person_owned(self, user_id: int, person_id: int) -> None:
         person = await self.person_repo.get_by_id(person_id)

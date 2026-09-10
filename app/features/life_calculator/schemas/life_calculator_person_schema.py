@@ -3,9 +3,9 @@ from __future__ import annotations
 from datetime import date, datetime
 from uuid import uuid4
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
-from app.features.life_calculator.schemas._validators import reject_explicit_null_fields
+from app.features.life_calculator.schemas._validators import reject_explicit_null_fields, reject_future_birthday
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import Gender
 from app.shared.types import ClientUuid
@@ -37,6 +37,11 @@ class LifeCalculatorPersonCreate(AutoSchema):
     )
     client_uuid: ClientUuid = Field(default_factory=uuid4)
 
+    @field_validator("birthday")
+    @classmethod
+    def validate_birthday_not_in_future(cls, value: date) -> date:
+        return reject_future_birthday(value) or value
+
 
 class LifeCalculatorPersonUpdate(AutoSchema):
     """[更新請求] 修改人生計算器追蹤對象"""
@@ -45,6 +50,11 @@ class LifeCalculatorPersonUpdate(AutoSchema):
     birthday: date | None = Field(None, description="生日")
     gender: Gender | None = Field(None, description="性別")
     expected_age: int | None = Field(None, ge=1, le=150, description="手動覆寫的預計壽命（歲）")
+
+    @field_validator("birthday")
+    @classmethod
+    def validate_birthday_not_in_future(cls, value: date | None) -> date | None:
+        return reject_future_birthday(value)
 
     @model_validator(mode="after")
     def reject_required_field_nulls(self) -> LifeCalculatorPersonUpdate:

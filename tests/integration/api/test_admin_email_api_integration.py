@@ -9,7 +9,7 @@ from httpx import AsyncClient
 
 from app.core.config import settings
 from app.core.exceptions import EmailSendError
-from app.features.auth.schemas.admin_schema import TestEmailResult
+from app.features.auth.schemas.admin_schema import AdminTestEmailResult
 from app.features.auth.services import ResendEmailSender
 from app.shared.constants import ModuleCode
 from app.utils.date_utils import now_utc
@@ -35,11 +35,11 @@ class _StubEmailSender(ResendEmailSender):
         self.to_raise = to_raise
         self.captured_to_email: str | None = None
 
-    async def send_test_email(self, to_email: str) -> TestEmailResult:
+    async def send_test_email(self, to_email: str) -> AdminTestEmailResult:
         self.captured_to_email = to_email
         if self.to_raise is not None:
             raise self.to_raise
-        return TestEmailResult(
+        return AdminTestEmailResult(
             to_email=to_email,
             from_email="noreply@example.com",
             provider_message_id="msg_stub_1",

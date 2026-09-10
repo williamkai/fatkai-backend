@@ -8,7 +8,7 @@ from loguru import logger
 
 from app.core.config import settings
 from app.core.exceptions import EmailSendError
-from app.features.auth.schemas.admin_schema import TestEmailResult
+from app.features.auth.schemas.admin_schema import AdminTestEmailResult
 from app.utils.date_utils import now_utc
 
 
@@ -53,7 +53,7 @@ class ResendEmailSender:
             logger.warning("Resend send_email failed: {err}", err=str(e))
             raise EmailSendError() from e
 
-    async def send_test_email(self, to_email: str) -> TestEmailResult:
+    async def send_test_email(self, to_email: str) -> AdminTestEmailResult:
         """
         Admin 測試信：驗證目前寄件網域與 Resend 設定是否正常運作。
 
@@ -89,7 +89,7 @@ class ResendEmailSender:
 
         message_id = result.get("id", "") if isinstance(result, dict) else ""
 
-        return TestEmailResult(
+        return AdminTestEmailResult(
             to_email=to_email,
             from_email=str(from_email),
             provider_message_id=message_id,
