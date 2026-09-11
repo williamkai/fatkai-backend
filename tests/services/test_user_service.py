@@ -230,6 +230,50 @@ def test_user_profile_update_given_too_many_search_keywords_will_raise_validatio
 
 
 @pytest.mark.unit
+def test_merge_preferences_given_tag_shortcuts_will_replace_list_and_keep_other_module() -> None:
+    """_merge_preferences：note.tag_shortcuts 整包替換，保留 diet_log 等其他模組 key。"""
+    current = {"version": 1, "diet_log": {"search_keywords": ["雞胸肉"]}, "note": {"tag_shortcuts": ["讀書"]}}
+    patch = {"note": {"tag_shortcuts": ["旅行", "健身"]}}
+    merged = _merge_preferences(current, patch)
+    validated = UserPreferences.model_validate(merged)
+    assert validated.diet_log is not None
+    assert validated.diet_log.search_keywords == ["雞胸肉"]
+    assert validated.note is not None
+    assert validated.note.tag_shortcuts == ["旅行", "健身"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_me_given_note_preferences_only_will_merge_and_commit(mock_db: AsyncMock) -> None:
+    """update_me：僅 PATCH note.tag_shortcuts 時不影響其他 profile 欄位。"""
+    mock_db.commit = AsyncMock()
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_with_profile_by_id = AsyncMock(return_value=_user_with_profile_source())
+    user_repo.update_profile = AsyncMock(return_value=_user_with_profile_source())
+    svc = _svc(mock_db, user_repo=user_repo)
+
+    body = UserProfileUpdate.model_validate({"preferences": {"note": {"tag_shortcuts": ["旅行", "健身"]}}})
+    await svc.update_me(1, body)
+
+    user_repo.get_with_profile_by_id.assert_awaited_once_with(1)
+    user_repo.update_profile.assert_awaited_once()
+    call_kwargs = user_repo.update_profile.await_args.kwargs
+    assert call_kwargs["user_id"] == 1
+    assert call_kwargs["profile_data"]["preferences"]["note"]["tag_shortcuts"] == ["旅行", "健身"]
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+def test_user_profile_update_given_too_many_tag_shortcuts_will_raise_validation_error() -> None:
+    """UserProfileUpdate：標籤快篩超過上限時驗證失敗。"""
+    from pydantic import ValidationError
+
+    tags = [f"t{i}" for i in range(13)]
+    with pytest.raises(ValidationError):
+        UserProfileUpdate.model_validate({"preferences": {"note": {"tag_shortcuts": tags}}})
+
+
+@pytest.mark.unit
 @pytest.mark.asyncio
 async def test_get_available_modules_given_user_and_modules_will_merge_status(mock_db: AsyncMock) -> None:
     """get_available_modules：合併系統模組與使用者申請狀態；未申請者為 none。"""

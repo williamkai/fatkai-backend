@@ -18,7 +18,7 @@ from app.shared.constants import ModuleAccessStatus, ModuleCode
 
 
 def _merge_preferences(current: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
-    """將 PATCH partial 合併進既有 preferences；search_keywords 為整包替換。"""
+    """將 PATCH partial 合併進既有 preferences；search_keywords／tag_shortcuts 為整包替換。"""
     result: dict[str, Any] = dict(current)
     for key, value in patch.items():
         if key == "diet_log" and isinstance(value, dict):
@@ -29,6 +29,14 @@ def _merge_preferences(current: dict[str, Any], patch: dict[str, Any]) -> dict[s
                 if sub_key != "search_keywords":
                     diet_log[sub_key] = sub_value
             result["diet_log"] = diet_log
+        elif key == "note" and isinstance(value, dict):
+            note: dict[str, Any] = dict(result.get("note") or {})
+            if "tag_shortcuts" in value:
+                note["tag_shortcuts"] = value["tag_shortcuts"]
+            for sub_key, sub_value in value.items():
+                if sub_key != "tag_shortcuts":
+                    note[sub_key] = sub_value
+            result["note"] = note
         else:
             result[key] = value
     return result

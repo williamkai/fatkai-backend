@@ -138,6 +138,37 @@ async def test_preferences_given_profile_patches_will_survive_nickname_update_an
     await _assert_profile_preferences(async_client, headers, expected_keywords, nickname="測試暱稱")
 
 
+async def test_note_tag_shortcuts_given_profile_patches_will_survive_nickname_update_and_validate_limit(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    token = await async_login(async_client, credentials)
+    headers = auth_headers(token)
+    expected_tags = ["旅行", "健身"]
+
+    preferences = await async_client.patch(
+        _ME,
+        headers=headers,
+        json={"preferences": {"note": {"tag_shortcuts": expected_tags}}},
+    )
+    assert _tag_shortcuts(preferences) == expected_tags
+    await _assert_profile_tag_shortcuts(async_client, headers, expected_tags, nickname=None)
+
+    nickname = await async_client.patch(_ME, headers=headers, json={"nickname": "測試暱稱"})
+    assert _profile(nickname).get("nickname") == "測試暱稱"
+    assert _tag_shortcuts(nickname) == expected_tags
+    await _assert_profile_tag_shortcuts(async_client, headers, expected_tags, nickname="測試暱稱")
+
+    invalid = await async_client.patch(
+        _ME,
+        headers=headers,
+        json={"preferences": {"note": {"tag_shortcuts": [f"t{i}" for i in range(13)]}}},
+    )
+    _assert_validation_error(invalid)
+    await _assert_profile_tag_shortcuts(async_client, headers, expected_tags, nickname="測試暱稱")
+
+
 async def test_food_lib_application_given_admin_grant_will_require_reauth_and_activate_module(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -189,6 +220,18 @@ async def _assert_profile_preferences(
     response = await client.get(_ME, headers=headers)
     assert _profile(response).get("nickname") == nickname
     assert _search_keywords(response) == expected_keywords
+
+
+async def _assert_profile_tag_shortcuts(
+    client: AsyncClient,
+    headers: dict[str, str],
+    expected_tags: list[str],
+    *,
+    nickname: str | None,
+) -> None:
+    response = await client.get(_ME, headers=headers)
+    assert _profile(response).get("nickname") == nickname
+    assert _tag_shortcuts(response) == expected_tags
 
 
 async def _assert_food_lib_status(
@@ -271,6 +314,13 @@ def _search_keywords(response: Response) -> list[str]:
     preferences = _required_object(profile, "preferences")
     diet_log = _required_object(preferences, "diet_log")
     return _required_str_list(diet_log, "search_keywords")
+
+
+def _tag_shortcuts(response: Response) -> list[str]:
+    profile = _profile(response)
+    preferences = _required_object(profile, "preferences")
+    note = _required_object(preferences, "note")
+    return _required_str_list(note, "tag_shortcuts")
 
 
 def _assert_validation_error(response: Response) -> None:
