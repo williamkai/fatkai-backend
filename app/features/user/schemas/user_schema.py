@@ -107,7 +107,7 @@ class UserProfileUpdate(AutoSchema):
     )
     preferences: UserPreferencesPatch | None = Field(
         None,
-        description="UI 偏好設定（partial merge；diet_log.search_keywords 為整包替換）",
+        description="UI 偏好設定（partial merge；diet_log.search_keywords、note.tag_shortcuts 為整包替換）",
     )
 
     @field_validator("birthday")
