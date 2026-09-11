@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import CurrentUser, ExerciseServiceDep, require_module
+from app.api.dependencies import CurrentUser, ExerciseServiceDep, ManageOwnExerciseImageUseCaseDep, require_module
 from app.api.v1.docs.fitness import exercise as exercise_doc
+from app.features.file.schemas.file_schema import FileUploadInput, FileUploadResponse
 from app.features.fitness.schemas.exercise_schema import (
     ExerciseCreate,
     ExerciseRead,
@@ -102,3 +103,23 @@ async def delete_exercise(
 ) -> ResponseSchema[bool]:
     result = await service.delete_exercise(exercise_id=exercise_id, current_user=current_user)
     return ResponseSchema[bool](data=result)
+
+
+@router.patch(
+    "/{exercise_id}/image",
+    response_model=ResponseSchema[FileUploadResponse],
+    summary=exercise_doc.PATCH_IMAGE_SUMMARY,
+    description=exercise_doc.PATCH_IMAGE_DESC,
+    responses=exercise_doc.PATCH_IMAGE_RESPONSES,
+    dependencies=[Depends(require_module(ModuleCode.FILES))],
+)
+async def patch_exercise_image(
+    exercise_id: int,
+    use_case: ManageOwnExerciseImageUseCaseDep,
+    current_user: CurrentUser,
+    data: FileUploadInput = Depends(),
+) -> ResponseSchema[FileUploadResponse]:
+    image = await use_case.patch_image(
+        exercise_id=exercise_id, user_id=current_user.user_id, file=data.file, is_admin=current_user.is_admin
+    )
+    return ResponseSchema[FileUploadResponse](data=image)

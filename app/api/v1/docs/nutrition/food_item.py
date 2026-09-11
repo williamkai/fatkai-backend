@@ -6,7 +6,7 @@ from app.api.v1.docs.base_doc import (
     doc_from_exc,
 )
 from app.api.v1.docs.nutrition._shared import BASE_RESPONSES
-from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
+from app.core.exceptions.types import AccessDeniedError, BusinessError, ConflictError, NotFoundError
 
 # ==========================================
 #  Search API (搜尋)
@@ -166,4 +166,38 @@ DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | AUTH_ERROR_401
     | doc_from_exc(AccessDeniedError, description="權限不足", examples={"刪除權限不足": "您無權刪除此食物 (非建立者)"})
     | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到食物": "找不到該食物項目"}),
+)
+
+
+# ==========================================
+#  Patch Image API (設定代表圖片)
+# ==========================================
+PATCH_IMAGE_SUMMARY = "設定食物代表圖片"
+PATCH_IMAGE_DESC = """
+## 功能說明
+上傳並設定食物的代表圖片，需同時具備 `FOOD_LIB` 與 `FILES` Module。
+
+## 依目標食物型態分流
+- **Public FoodItem（公開根項目）**：Wiki 協作模式，任何具權限的 User 都能直接設定／替換，
+  與 `PATCH /v1/food-items/{id}` 修改文字欄位同一套精神。替換既有圖片時保留 FileResource ID，
+  已引用同一 FileResource 的 Fork 會立即看到新圖片；同一次請求會自動把圖片指派給仍為空白
+  （`image_file_id IS NULL`）的既有 Private Fork，不需要另外呼叫同步端點。
+- **Private Fork（自己的私人分支）**：只能設定自己的 Fork，改成指向這次新上傳的檔案，
+  不會覆寫公開根或其他 User 仍在共用的那個共享 FileResource。
+"""
+PATCH_IMAGE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="找不到食物", examples={"不存在": "找不到該食物項目"})
+    | doc_from_exc(
+        AccessDeniedError,
+        description="權限不足",
+        examples={"模組未開通": "權限不足 (禁止存取)", "非自己的 Fork": "只能管理自己 Fork 的代表圖片"},
+    )
+    | doc_from_exc(
+        BusinessError,
+        description="目標項目不符合規則",
+        examples={"非公開根或 Fork": "僅能管理 Public FoodItem 的代表圖片"},
+    ),
 )

@@ -5,10 +5,9 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, noload
 
 from app.features.fitness.models import Exercise, WorkoutSet
-from app.features.fitness.repositories._loaders import exercise_scalar_opts
+from app.features.fitness.repositories._loaders import exercise_read_opts, exercise_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import SearchScope
 from app.shared.types import PaginationResult
@@ -336,11 +335,6 @@ class ExerciseRepository(BaseRepository[Exercise]):
 
     @staticmethod
     def _read_opts() -> tuple:
-        """ExerciseRead 預載代表圖片，其餘 relationship 明確不載入。"""
-        return (
-            noload(Exercise.parent),
-            noload(Exercise.creator),
-            noload(Exercise.last_editor),
-            noload(Exercise.children),
-            joinedload(Exercise.image_file),
-        )
+        """ExerciseRead 預載代表圖片，其餘 relationship 明確不載入。與 workout_session_repo.py
+        共用同一份定義（見 _loaders.py.exercise_read_opts），避免兩處各自維護一份要手動同步。"""
+        return exercise_read_opts()

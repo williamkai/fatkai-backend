@@ -2,6 +2,7 @@ from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, NotFoundError
+from app.features.file.models import FileResource
 from app.features.file.schemas.file_schema import FileUploadResponse
 from app.features.file.services import FileService
 from app.features.fitness.models import Exercise
@@ -24,8 +25,13 @@ class ManagePublicExerciseImageUseCase:
         """設定shared live image，不重新指派既有Fork的image_file_id。"""
         exercise = await self._get_public_root_for_update(exercise_id)
         if exercise.image_file_id is None:
-            return await self._attach_new_image(exercise, admin_user_id, file)
-        return await self._replace_image(exercise.image_file_id, file)
+            file_record = await self._attach_new_image_uncommitted(exercise, admin_user_id, file)
+            await self.file_service.commit_or_cleanup(file_record.id, file_record.url)
+            return FileUploadResponse.model_validate(file_record)
+        file_record, previous_url = await self._replace_image_uncommitted(exercise.image_file_id, file)
+        await self.file_service.commit_or_cleanup(file_record.id, file_record.url)
+        await self.file_service.delete_from_disk([previous_url])
+        return FileUploadResponse.model_validate(file_record)
 
     async def sync_empty_forks(self, exercise_id: int) -> ExerciseImageSyncResult:
         """把 Public Exercise 代表圖片指派給圖片為空的既有 Private Fork。"""
@@ -36,27 +42,27 @@ class ManagePublicExerciseImageUseCase:
         await self.session.commit()
         return ExerciseImageSyncResult(updated_count=updated_count)
 
-    async def _attach_new_image(
+    async def _attach_new_image_uncommitted(
         self,
         exercise: Exercise,
-        admin_user_id: int,
+        user_id: int,
         file: UploadFile,
-    ) -> FileUploadResponse:
-        file_record = await self.file_service._upload_file_uncommitted(user_id=admin_user_id, file=file)
+    ) -> FileResource:
+        """上傳新檔案並指派給該 Exercise；只 flush 不 commit，交易邊界交由呼叫端決定
+        （供子類別 ManageOwnExerciseImageUseCase 在同一筆交易內合併「換圖＋同步空 Fork」）。"""
+        file_record = await self.file_service._upload_file_uncommitted(user_id=user_id, file=file)
         try:
             await self.exercise_repo.update_instance(exercise, {"image_file_id": file_record.id})
         except BaseException:
             await self.file_service.cleanup_uncommitted_files([file_record.url])
             raise
-        await self.file_service.commit_or_cleanup(file_record.id, file_record.url)
-        return FileUploadResponse.model_validate(file_record)
+        return file_record
 
-    async def _replace_image(self, file_id: int, file: UploadFile) -> FileUploadResponse:
+    async def _replace_image_uncommitted(self, file_id: int, file: UploadFile) -> tuple[FileResource, str]:
+        """原地替換共享 FileResource 的實體內容；只 flush 不 commit，回傳新紀錄與舊 URL。"""
         file_record = await self.file_service.get_file_by_id_for_update(file_id)
         previous_url = await self.file_service._replace_file_uncommitted(file_record, file)
-        await self.file_service.commit_or_cleanup(file_record.id, file_record.url)
-        await self.file_service.delete_from_disk([previous_url])
-        return FileUploadResponse.model_validate(file_record)
+        return file_record, previous_url
 
     async def _get_public_root_for_update(self, exercise_id: int) -> Exercise:
         exercise = await self.exercise_repo.get_by_id_for_update(exercise_id)

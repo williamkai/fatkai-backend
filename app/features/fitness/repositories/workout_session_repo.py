@@ -9,7 +9,7 @@ from sqlalchemy.orm import joinedload, noload, selectinload
 from sqlalchemy.sql import ColumnElement
 
 from app.features.fitness.models import Exercise, WorkoutSession, WorkoutSet
-from app.features.fitness.repositories._loaders import exercise_scalar_opts
+from app.features.fitness.repositories._loaders import exercise_read_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.types import PaginationResult
 from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
@@ -252,7 +252,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
             noload(WorkoutSession.user),
             selectinload(WorkoutSession.sets).options(
                 noload(WorkoutSet.session),
-                joinedload(WorkoutSet.exercise).options(*exercise_scalar_opts()),
+                joinedload(WorkoutSet.exercise).options(*exercise_read_opts()),
             ),
         )
 

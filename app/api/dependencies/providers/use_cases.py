@@ -13,9 +13,10 @@ from app.features.finance.use_cases import (
 from app.features.fitness.use_cases import (
     GetWorkoutDashboardUseCase,
     GetWorkoutFilterMetadataUseCase,
+    ManageOwnExerciseImageUseCase,
     ManagePublicExerciseImageUseCase,
 )
-from app.features.nutrition.use_cases import ManagePublicFoodItemImageUseCase
+from app.features.nutrition.use_cases import ManageOwnFoodItemImageUseCase, ManagePublicFoodItemImageUseCase
 from app.use_cases import (
     GetAppOptionsUseCase,
     GetDailyDashboardUseCase,
@@ -318,6 +319,24 @@ ManagePublicFoodItemImageUseCaseDep = Annotated[
 ]
 
 
+def get_manage_own_food_item_image_use_case(
+    session: DBSessionDep,
+    food_item_repo: FoodItemRepoDep,
+    file_service: FileServiceDep,
+) -> ManageOwnFoodItemImageUseCase:
+    return ManageOwnFoodItemImageUseCase(
+        session=session,
+        food_item_repo=food_item_repo,
+        file_service=file_service,
+    )
+
+
+ManageOwnFoodItemImageUseCaseDep = Annotated[
+    ManageOwnFoodItemImageUseCase,
+    Depends(get_manage_own_food_item_image_use_case),
+]
+
+
 def get_manage_public_exercise_image_use_case(
     session: DBSessionDep,
     exercise_repo: ExerciseRepoDep,
@@ -333,6 +352,24 @@ def get_manage_public_exercise_image_use_case(
 ManagePublicExerciseImageUseCaseDep = Annotated[
     ManagePublicExerciseImageUseCase,
     Depends(get_manage_public_exercise_image_use_case),
+]
+
+
+def get_manage_own_exercise_image_use_case(
+    session: DBSessionDep,
+    exercise_repo: ExerciseRepoDep,
+    file_service: FileServiceDep,
+) -> ManageOwnExerciseImageUseCase:
+    return ManageOwnExerciseImageUseCase(
+        session=session,
+        exercise_repo=exercise_repo,
+        file_service=file_service,
+    )
+
+
+ManageOwnExerciseImageUseCaseDep = Annotated[
+    ManageOwnExerciseImageUseCase,
+    Depends(get_manage_own_exercise_image_use_case),
 ]
 
 
