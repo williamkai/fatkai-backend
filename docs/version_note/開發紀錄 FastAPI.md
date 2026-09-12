@@ -1,4 +1,4 @@
-# 後端版本演進紀錄（v0.1.0 → v0.18.1）
+# 後端版本演進紀錄（v0.1.0 → v0.22.0）
 
 > 這份文件是把 `fatkai-api` 這個 private repo 裡，從第一版到目前最新版的所有 release commit 訊息，重新整理成一篇適合公開分享的開發歷程文章。內容以「這個版本做了什麼、為什麼做」為主軸，技術名詞盡量保留（方便同好對照），但拿掉了純內部工程細節（例如個別 migration revision id、逐條 finding 編號）。
 >
@@ -6,7 +6,7 @@
 
 ## 這個專案是什麼
 
-**Kai Studio** 是一個個人開發的全端 Web App，把飲食紀錄、健身紀錄、身體數據、記帳理財、Markdown 筆記整合在一起。後端 **fatkai-api** 是用 FastAPI（Python）+ PostgreSQL（SQLAlchemy 2.0 async / asyncpg）+ Redis 打造的個人健康與生活紀錄後端，採 Feature-Oriented Architecture（依業務功能切模組，各自管理自己的 Model、Repository、Service），從 2026 年 3 月的第一版部署，一路演進到現在支援 Cookie-only Session 認證、Decimal 精度金融級運算、PWA 離線同步全模組收斂的版本。
+**Kai Studio** 是一個個人開發的全端 Web App，把飲食紀錄、健身紀錄、身體數據、記帳理財、Markdown 筆記、人生目標追蹤整合在一起。後端 **fatkai-api** 是用 FastAPI（Python）+ PostgreSQL（SQLAlchemy 2.0 async / asyncpg）+ Redis 打造的個人健康與生活紀錄後端，採 Feature-Oriented Architecture（依業務功能切模組，各自管理自己的 Model、Repository、Service），從 2026 年 3 月的第一版部署，一路演進到現在支援 Cookie-only Session 認證、Decimal 精度金融級運算、PWA 離線同步全模組收斂、Redis Pub/Sub 跨 worker 即時推播的版本，並持續以固定節奏的全站深度審查維持程式碼品質。
 
 以下依版號從舊到新整理，每個版本都附上發版日期與該版的重點摘要。
 
@@ -14,7 +14,7 @@
 
 ## 開發階段總覽
 
-在 28 個版本裡，大致可以分成幾個階段：
+在 33 個版本裡，大致可以分成幾個階段：
 
 
 | 階段                         | 版本範圍           | 這個階段在做什麼                                                                                                                       |
@@ -27,6 +27,7 @@
 | 安全性與資料一致性總體修正   | v0.14.0 – v0.15.1 | Cookie-only Session、權限 epoch 同步、公開目錄與 Fork 生命週期、備份還原能力、第二輪 Code Review、login timing side-channel 等安全修補 |
 | PWA 離線同步後端收斂         | v0.16.0 – v0.16.2 | 全業務模組補上`/sync` 增量端點、建立即分支（Fork-on-Create）覆寫、Finance 同步檢查點細顆粒化                                           |
 | 即時互動與推播基礎設施       | v0.17.0 – v0.18.1 | 新增 Redis Pub/Sub 跨 worker 即時推播基礎設施、聊天室、公開筆記留言、管理員批量授權、Web Push 離線通知，並完成兩輪全 codebase 深度審查與跨專案發版前 review |
+| 小步快跑：新功能與例行審查收斂 | v0.19.0 – v0.22.0 | 人生計算器（目標追蹤）、Admin 測試信件工具、動作／食物代表圖片開放上傳、筆記標籤快篩偏好，並穿插多輪固定節奏的全站／全端深度審查修復     |
 
 ---
 
@@ -230,11 +231,50 @@ v0.17.0 上線後一輪深度程式碼審查的修復版本：
 - **307 redirect 協定錯誤**：nginx 這個 server block 只服務 Cloudflare 終止 TLS 後轉來的流量、本身沒有 `listen 443`，先前 `X-Forwarded-Proto` 用 `$scheme` 永遠送出 `http`；uvicorn 又沒帶 `--proxy-headers`，導致 FastAPI 自動補結尾斜線的 307 redirect 組出 `http://` 開頭的 Location，瀏覽器從 https 頁面過去會被擋掉——任何漏斜線的請求在正式環境上都會整個失敗（由前端推播設定頁的 `GET /v1/options` 觸發並發現）。修正為 nginx 寫死 `X-Forwarded-Proto: https`，uvicorn 加上 `--proxy-headers --forwarded-allow-ips='*'`
 - **部署告警降噪**：`RealtimeSubscriber` 重連新增 `_ALERT_AFTER_CONSECUTIVE_FAILURES=3`，未達門檻只留本機 warning、不送 Sentry，連續失敗到門檻才真正告警，避免部署換版時舊容器網路被拆掉造成的一次性、會自動復原的斷線，每次發版都變成一則無害卻嚇人的 Sentry 新 issue
 
+## v0.19.0 — 人生計算器新 API、限流微調，以及全站深度審查修復（2026-08-26）
+
+新增人生計算器（追蹤對象、人生目標）後端功能，配合前端新增的公開文章標籤快篩調整限流額度，並收斂全站深度審查發現的問題：
+
+- **新功能**：新增人生計算器 API，`LifeCalculatorPerson`／`LifeGoal` 的 CRUD 與資料表
+- `public_note_read` 限流額度由 20 次／60 秒調高為 60 次／60 秒，配合前端新增的標籤快篩 UI，避免正常瀏覽誤觸 429
+- **修復與強化**：修復全站深度審查 BE-01～BE-08 與 2026-08-21 全站深度審查共 17＋10 項發現；修復 B14 新一輪 diff 審查 7 項發現；realtime pub/sub 訂閱者清單抽離至 `registry.py`，`rate_limit`／`request_ip` 搬離 `core/setup/`
+- **文件與測試**：新增本份後端版本演進紀錄文件；補充留言／聊天 WebSocket 全鏈路教學註解
+
+## v0.20.0 — 新增 Admin 測試信件 API，換網域後可快速驗證 Resend 是否正常寄信（2026-09-02）
+
+新增 `POST /v1/admin/email/test-send`（superuser-only），讓 Admin 不用另外註冊帳號、走完整驗證信流程，就能指定任一收件信箱測試目前 Resend 設定是否還能正常寄信；換網域或調整寄件網域後可快速自我檢查：
+
+- `ResendEmailSender` 新增 `send_test_email()`：與既有驗證信寄送不同，Resend 未設定時直接拋錯，不靜默略過
+- 新增 `TestEmailRequest`／`TestEmailResult` schema，新增獨立限流設定（預設 5 次／60 秒）避免誤觸消耗額度
+- 補齊 `send_test_email` 三種情境單元測試（未設定、成功、Resend 拋例外）；新增 API 整合測試，涵蓋非 admin 拒絕、成功寄送、Provider 未設定錯誤傳遞、Email 格式驗證、限流觸發五種情境
+- 合併發版前 code review：修正未使用限流依賴參數命名，對齊全站既有慣例
+
+## v0.20.1 — 收尾 2026-09-07 深度審查發現，人生計算器／測試信件 API 修正（2026-09-10）
+
+修復性發版，收尾 2026-09-07 全端三段式深度審查（前端／後端／跨端）留下的發現，涵蓋人生計算器與 Admin 測試信件 API 的驗證與行為修正：
+
+- 修復 2026-09-07 深度審查 L-10～L-14、M-09／M-10／L-15／L-16，並將剩餘項目記入 `known-design-decisions`
+- 歸檔 2026-09-07 全端三段式深度審查結果至 code review 文件
+
+## v0.21.0 — 開放使用者上傳動作／食物代表圖片 API（2026-09-11）
+
+- 新增動作／食物代表圖片上傳 API：目標為公開根項目時直接替換（Wiki 協作模式，比照 PATCH 修改文字欄位）；目標為使用者自己的 Fork 時只影響自己的複本
+- 修復 code review 發現的孤兒檔案風險與權限缺口
+- 訓練紀錄查詢改為預先 join 動作代表圖片，避免前端另外查詢
+- 補齊對應的 API 整合測試
+
+## v0.22.0 — 使用者偏好新增筆記標籤快篩（note.tag_shortcuts）（2026-09-11）
+
+配合前端個人筆記頁新增的標籤快篩按鈕，補上對應的使用者偏好欄位：
+
+- `UserPreferences`／`UserPreferencesPatch` 新增 `note.tag_shortcuts`（比照既有 `diet_log` 搜尋捷徑機制，最多 12 個、單一標籤 50 字），`PATCH /v1/users/me` 可整包替換
+- `preferences` 本身是既有 JSON 欄位，此次不需要資料庫 migration
+
 ---
 
 ## 小結
 
-從 v0.1.0 的初版部署，到 v0.18.1 支援 Cookie-only Session、Decimal 全鏈路精度、PWA 全模組離線同步、Redis Pub/Sub 跨 worker 即時推播的個人健康與記帳理財後端，中間經過了幾次比較關鍵的架構轉折：
+從 v0.1.0 的初版部署，到 v0.22.0 支援 Cookie-only Session、Decimal 全鏈路精度、PWA 全模組離線同步、Redis Pub/Sub 跨 worker 即時推播的個人健康、記帳理財與人生目標追蹤後端，中間經過了幾次比較關鍵的架構轉折：
 
 1. **v0.3.0**：雙模認證雛形（Header + Cookie）與時區處理標準化
 2. **v0.7.0**：Finance 記帳理財模組上線，業務複雜度大幅提升
@@ -242,5 +282,6 @@ v0.17.0 上線後一輪深度程式碼審查的修復版本：
 4. **v0.14.0**：認證機制收斂為純 Cookie Session（移除 Bearer Header），是這個階段最大的一次 Breaking Change
 5. **v0.16.0**：PWA 離線同步從單一模組推廣到全部業務模組，呼應前端的離線優先架構升級
 6. **v0.17.0**：新增 `app/core/realtime/` Redis Pub/Sub 即時推播基礎設施，第一次讓 API 之外的 WebSocket 長連線成為正式支援的架構元件，聊天室與筆記留言兩個即時功能皆建立於此之上
+7. **v0.19.0 之後**：新功能開發步調放緩為小顆粒度迭代（人生計算器、Admin 測試信件、圖片上傳、偏好欄位），改以固定節奏的全站／全端深度審查（2026-08-21、B14、2026-09-07 三段式）作為主要品質把關機制，取代早期集中一次結案的大型 Code Review
 
 這份紀錄會跟前端的版本演進整併，變成一篇完整記錄這個個人專案從 0 到 1 的全端開發文章。
