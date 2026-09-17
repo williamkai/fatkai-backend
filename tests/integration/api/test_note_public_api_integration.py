@@ -7,8 +7,9 @@ from typing import Any
 import pytest
 from httpx import AsyncClient, Response
 
-from app.shared.constants import ModuleCode, NoteVisibility
-from tests.support.api_client import async_login, auth_headers
+from app.core.config import settings
+from app.shared.constants import NoteVisibility
+from tests.support.api_client import async_cookie_login, async_login, auth_headers
 from tests.utility.factory import ApiUserFactory, NoteFactory
 
 _BASE = "/v1/notes/public"
@@ -117,13 +118,9 @@ async def test_get_public_note_given_public_and_private_notes_will_return_public
 
 async def test_public_read_given_authenticated_api_writes_will_expose_only_public_note(
     async_client: AsyncClient,
-    api_user_factory: ApiUserFactory,
 ) -> None:
-    author = await api_user_factory.create(
-        module_codes=frozenset({ModuleCode.NOTE}),
-        nickname=_AUTHOR_NICKNAME,
-    )
-    headers = auth_headers(await async_login(async_client, author))
+    """以 Admin 帳號透過一般筆記 API 寫入：Admin 申請 public 略過審核，直接生效。"""
+    headers = await _admin_headers(async_client)
     public = await _create_note_via_api(
         async_client,
         headers,
@@ -284,6 +281,17 @@ def _assert_api_datetime(value: object) -> None:
     parsed = datetime.fromisoformat(value)
     assert parsed.tzinfo is not None
     assert parsed.utcoffset() is not None
+
+
+async def _admin_headers(client: AsyncClient) -> dict[str, str]:
+    """登入後立即清除 Cookie jar，改以顯式 Header 帶入，讓共用 client 維持匿名狀態。"""
+    token = await async_cookie_login(
+        client,
+        username=settings.PROJECT.init_admin.username,
+        password=settings.PROJECT.init_admin.password.get_secret_value(),
+    )
+    client.cookies.clear()
+    return auth_headers(token)
 
 
 def _success_data(response: Response) -> dict[str, Any]:

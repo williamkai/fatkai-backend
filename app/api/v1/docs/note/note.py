@@ -14,10 +14,11 @@ SEARCH_DESC = """
 
 ## 篩選參數說明
 - **關鍵字** (`keyword`)：將同時比對筆記的「標題」、「內容」與「標籤」。
+- **可見性** (`visibility`)：可篩選 `private` / `public` / `pending` / `rejected`；不帶則回傳本人全部筆記。
 - **分頁機制**：預設每頁 20 筆 (`per_page`)。
 
 ## 回傳欄位
-- **`visibility`**：每筆筆記的可見性（`private` / `public` 等）。
+- **`visibility`**：每筆筆記的可見性；`pending` 表示申請公開審核中，`rejected` 表示已被 Admin 駁回。
 - **`content_preview`**：內容純文字摘要（約 80 字），不含完整 Markdown。
 - **`cover_image_url`**：內文第一張 Markdown 圖片 URL；無圖片時為 `null`。
 - 列表**不含**完整 `content` 與 `images`；詳情請用 `GET /notes/{note_id}`。
@@ -46,7 +47,9 @@ CREATE_DESC = """
 
 ## 可見性 (`visibility`)
 - **`private`**（預設）：僅本人可透過 API 讀寫。
-- **`public`**：設為公開後可立即由免登入的 `GET /notes/public/` 列表與詳情 API 讀取；管理操作仍僅限本人。
+- **`public`**：申請公開。一般使用者送出後會先變成 `pending`（審核中），
+  待 Admin 於後台核准後才會轉為 `public`、被免登入的 `GET /notes/public/` 列表與詳情 API 讀取；
+  Admin 帳號送出則略過審核直接生效。管理操作仍僅限本人。
 """
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
@@ -86,6 +89,9 @@ UPDATE_DESC = """
 
 ## 可見性 (`visibility`)
 - 可改為 `private` 或 `public`（`profile` 等進階選項尚未開放寫入）。
+- 非 Admin 使用者送出 `public`：若筆記目前已是 `public`（例如僅編輯內容），維持 `public`、不會重新觸發審核；
+  其餘情況（首次申請或曾被 Admin 駁回 `rejected`）一律先轉為 `pending`，需等待 Admin 核准。
+- Admin 帳號送出 `public` 一律略過審核直接生效。
 """
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], GET_RESPONSES)
 

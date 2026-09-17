@@ -38,7 +38,7 @@ class Note(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
         server_default=NoteVisibility.PRIVATE.value,
         nullable=False,
         index=True,
-        comment="可見性: private | profile | public",
+        comment="可見性: private | profile | public | pending | rejected",
     )
 
     user: Mapped[User] = relationship(lazy="raise")

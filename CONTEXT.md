@@ -83,7 +83,7 @@ _Avoid_: Image Snapshot, Personal Fork Image
 ### Note
 
 **Note**:
-A personal article or record written by a User. It can embed images and has three visibility levels: `private` (owner only), `profile` (visible on the future public profile), and `public` (accessible to anyone).
+A personal article or record written by a User. It can embed images and has visibility levels: `private` (owner only), `profile` (visible on the future public profile), and `public` (accessible to anyone). A non-admin User cannot set `public` directly; requesting it moves the Note to `pending` instead, and it only becomes `public` once an `admin` approves it. An `admin`'s own Notes skip review and become `public` immediately. An `admin` may reject a `pending` Note, moving it to `rejected`; editing content alone never re-triggers review — only explicitly requesting `public` again does, from either `pending` or `rejected`. Once a Note is already `public`, further content edits keep it `public` without re-review.
 _Avoid_: Post, Article, Journal
 
 **Comment**:

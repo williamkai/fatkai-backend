@@ -7,6 +7,8 @@ from app.features.note.utils.content_preview import build_note_content_summary
 from app.features.user.repositories import UserRepository
 from app.shared.base_schema import PageData
 from app.use_cases.note.schemas import (
+    NoteAdminReviewListRead,
+    NoteAdminReviewParams,
     NotePublicFileRead,
     NotePublicListRead,
     NotePublicRead,
@@ -15,7 +17,7 @@ from app.use_cases.note.schemas import (
 
 
 class PublicNoteUseCase:
-    """公開筆記讀取：聚合 Note 與 User nickname projection。"""
+    """筆記跨 feature 讀取聚合：Note 與 User nickname projection（公開列表與 Admin 審核佇列共用）。"""
 
     def __init__(self, note_repo: NoteRepository, user_repo: UserRepository) -> None:
         self.note_repo = note_repo
@@ -33,6 +35,16 @@ class PublicNoteUseCase:
         return PageData.from_pagination(
             page_data,
             [self._to_public_list_read(note, nicknames.get(note.user_id)) for note in records],
+        )
+
+    async def list_pending_notes(self, params: NoteAdminReviewParams) -> PageData[NoteAdminReviewListRead]:
+        """Admin 審核佇列：全站 visibility=pending 筆記，先進先出。"""
+        page_data = await self.note_repo.list_pending_notes(page=params.page, per_page=params.per_page)
+        records = list(page_data.items)
+        nicknames = await self.user_repo.map_nicknames_by_user_ids([note.user_id for note in records])
+        return PageData.from_pagination(
+            page_data,
+            [self._to_admin_review_list_read(note, nicknames.get(note.user_id)) for note in records],
         )
 
     async def get_public_note_by_id(self, note_id: int) -> NotePublicRead:
@@ -64,6 +76,23 @@ class PublicNoteUseCase:
             title=note.title,
             tags=note.tags,
             visibility=note.visibility,
+            content_preview=summary.content_preview,
+            cover_image_url=summary.cover_image_url,
+            author_nickname=author_nickname,
+            created_at=note.created_at,
+            updated_at=note.updated_at,
+        )
+
+    @staticmethod
+    def _to_admin_review_list_read(
+        note: PublicNoteListProjection, author_nickname: str | None
+    ) -> NoteAdminReviewListRead:
+        summary = build_note_content_summary(note.content_excerpt)
+        return NoteAdminReviewListRead(
+            id=note.id,
+            user_id=note.user_id,
+            title=note.title,
+            tags=note.tags,
             content_preview=summary.content_preview,
             cover_image_url=summary.cover_image_url,
             author_nickname=author_nickname,

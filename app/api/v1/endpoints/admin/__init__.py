@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import get_current_superuser
-from app.api.v1.endpoints.admin import email, exercise, file, food_item, role, system_module, user
+from app.api.v1.endpoints.admin import email, exercise, file, food_item, note, role, system_module, user
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Admin Router 組裝
@@ -16,6 +16,7 @@ admin_router.include_router(food_item.router, prefix="/food-items", tags=["Admin
 admin_router.include_router(exercise.router, prefix="/exercises", tags=["Admin - Exercises"])
 admin_router.include_router(file.router, prefix="/files", tags=["Admin - Files"])
 admin_router.include_router(email.router, prefix="/email", tags=["Admin - Email"])
+admin_router.include_router(note.router, prefix="/notes", tags=["Admin - Notes"])
 
 
 def register_routes(api_router: APIRouter) -> None:

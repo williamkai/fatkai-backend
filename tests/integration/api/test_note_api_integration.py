@@ -258,6 +258,7 @@ async def _assert_note_detail(client: AsyncClient, headers: dict[str, str], note
 
 
 async def _update_note(client: AsyncClient, headers: dict[str, str], note_id: int) -> None:
+    """一般使用者申請 public：不會直接生效，會先轉為 pending 等待 Admin 審核。"""
     response = await client.patch(
         f"{_BASE}/{note_id}",
         headers=headers,
@@ -266,7 +267,7 @@ async def _update_note(client: AsyncClient, headers: dict[str, str], note_id: in
     data = _success_data(response)
     assert data["id"] == note_id
     assert data["title"] == "更新筆記標題"
-    assert data["visibility"] == "public"
+    assert data["visibility"] == "pending"
     assert data["content"] == "這是一篇測試筆記內容"
     assert data["tags"] == ["test"]
 
@@ -278,7 +279,7 @@ async def _assert_updated_note_detail(client: AsyncClient, headers: dict[str, st
         "title": "更新筆記標題",
         "content": "這是一篇測試筆記內容",
         "tags": ["test"],
-        "visibility": "public",
+        "visibility": "pending",
         "images": [],
     }
 

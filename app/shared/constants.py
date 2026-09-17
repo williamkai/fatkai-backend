@@ -224,7 +224,9 @@ class NoteVisibility(StrEnum):
 
     PRIVATE = "private"  # 僅本人
     PROFILE = "profile"  # 預留：使用者主頁公開時，訪客可在其頁面看到
-    PUBLIC = "public"  # 全站公開（未來若啟用審核，需搭配 publish_status）
+    PUBLIC = "public"  # 全站公開；非 Admin 申請時需先經 PENDING 審核通過
+    PENDING = "pending"  # 非 Admin 申請公開，等待 Admin 審核
+    REJECTED = "rejected"  # Admin 已駁回；使用者可再次將 visibility 改為 public 重新送審
 
 
 # ──────────────────────────────────────────────

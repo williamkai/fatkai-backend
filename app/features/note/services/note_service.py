@@ -2,7 +2,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 from app.features.file.services import FileService
-from app.features.note.models import NoteFileAttachment
+from app.features.note.models import Note, NoteFileAttachment
 from app.features.note.repositories import NoteFileAttachmentRepository, NoteRepository, PrivateNoteListProjection
 from app.features.note.schemas.note_schema import (
     NoteCreate,
@@ -16,13 +16,6 @@ from app.features.note.utils.file_urls import extract_note_file_urls
 from app.shared.base_schema import PageData
 from app.shared.constants import NoteVisibility
 from app.shared.security import TokenUser
-
-_WRITABLE_VISIBILITY = frozenset(
-    {
-        NoteVisibility.PRIVATE.value,
-        NoteVisibility.PUBLIC.value,
-    }
-)
 
 
 class NoteService:
@@ -38,15 +31,19 @@ class NoteService:
         self.note_file_attachment_repo = note_file_attachment_repo
         self.file_service = file_service
 
-    async def create_note(self, user_id: int, obj_in: NoteCreate) -> NoteRead:
+    async def create_note(self, current_user: TokenUser, obj_in: NoteCreate) -> NoteRead:
         data = obj_in.model_dump()
-        self._validate_writable_visibility(data["visibility"])
-        data["user_id"] = user_id
+        data["visibility"] = self._resolve_note_visibility(
+            current=NoteVisibility.PRIVATE.value,
+            requested=data["visibility"],
+            is_admin=current_user.is_admin,
+        )
+        data["user_id"] = current_user.user_id
         note = await self.note_repo.create(data)
 
         await self._sync_note_content(
             note_id=note.id,
-            owner_id=user_id,
+            owner_id=current_user.user_id,
             content=note.content,
         )
         fresh = await self.note_repo.get_by_id(note.id)
@@ -69,6 +66,7 @@ class NoteService:
             user_id=user_id,
             keyword=params.keyword,
             tag=params.tag,
+            visibility=params.visibility.value if params.visibility else None,
             page=params.page,
             per_page=params.per_page,
         )
@@ -86,7 +84,11 @@ class NoteService:
 
         update_data = obj_in.model_dump(exclude_unset=True)
         if "visibility" in update_data and update_data["visibility"] is not None:
-            self._validate_writable_visibility(update_data["visibility"])
+            update_data["visibility"] = self._resolve_note_visibility(
+                current=old_note.visibility,
+                requested=update_data["visibility"],
+                is_admin=current_user.is_admin,
+            )
         updated_note = await self.note_repo.update(note_id, update_data)
         if not updated_note:
             raise NotFoundError(message="更新失敗，該筆記可能已被刪除")
@@ -124,11 +126,43 @@ class NoteService:
         await self.session.commit()
         return True
 
+    async def approve_note(self, note_id: int) -> NoteRead:
+        note = await self._get_pending_note(note_id)
+        updated_note = await self.note_repo.update(note.id, {"visibility": NoteVisibility.PUBLIC.value})
+        if not updated_note:
+            raise NotFoundError(message="找不到該筆記")
+        result = NoteRead.model_validate(updated_note)
+        await self.session.commit()
+        return result
+
+    async def reject_note(self, note_id: int) -> NoteRead:
+        note = await self._get_pending_note(note_id)
+        updated_note = await self.note_repo.update(note.id, {"visibility": NoteVisibility.REJECTED.value})
+        if not updated_note:
+            raise NotFoundError(message="找不到該筆記")
+        result = NoteRead.model_validate(updated_note)
+        await self.session.commit()
+        return result
+
     # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _get_pending_note(self, note_id: int) -> Note:
+        note = await self.note_repo.get_by_id(note_id)
+        if not note:
+            raise NotFoundError(message="找不到該筆記")
+        if note.visibility != NoteVisibility.PENDING.value:
+            raise BusinessError(message="此筆記目前非審核中狀態")
+        return note
+
     @staticmethod
-    def _validate_writable_visibility(value: str) -> None:
-        if value not in _WRITABLE_VISIBILITY:
-            raise BusinessError(message="visibility 僅支援 private 或 public")
+    def _resolve_note_visibility(current: str, requested: str, is_admin: bool) -> str:
+        """單一 visibility 欄位同時承載可見性目標與審核狀態。
+        非 Admin 申請 public：已核准公開者維持 public（編輯內容不重新觸發審核）；
+        其餘情況（首次申請或曾被駁回）一律先進 pending。"""
+        if requested != NoteVisibility.PUBLIC.value:
+            return requested
+        if is_admin or current == NoteVisibility.PUBLIC.value:
+            return NoteVisibility.PUBLIC.value
+        return NoteVisibility.PENDING.value
 
     @staticmethod
     def _to_list_read(

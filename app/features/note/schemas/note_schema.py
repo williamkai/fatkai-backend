@@ -37,6 +37,10 @@ class NoteSearchParams(AutoSchema):
         default=None,
         description=f"精確標籤搜尋，最多 {NOTE_TAG_MAX_LENGTH} 字元",
     )
+    visibility: NoteVisibility | None = Field(
+        default=None,
+        description="過濾可見性；不帶此參數則回傳本人全部筆記（private/public/pending/rejected）",
+    )
     page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
     per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
 
@@ -64,7 +68,10 @@ class NoteCreate(AutoSchema):
     )
     visibility: NoteVisibilityValue = Field(
         default=NoteVisibility.PRIVATE.value,
-        description="可見性：private（私人，預設）、public（全站公開意圖）",
+        description=(
+            "可見性：private（私人，預設）、public（申請公開；非 Admin 送出後會先變成 "
+            "pending 等待審核，Admin 送出則直接生效）"
+        ),
     )
     client_uuid: ClientUuid = Field(default_factory=uuid4)
 
@@ -95,7 +102,10 @@ class NoteUpdate(AutoSchema):
     )
     visibility: NoteVisibilityValue | None = Field(
         default=None,
-        description="可見性：private、public",
+        description=(
+            "可見性：private（設回私人）、public（申請公開；非 Admin 送出後會先變成 "
+            "pending 等待審核，已核准公開者再次送出 public 不會重新觸發審核）"
+        ),
     )
 
     @field_validator("content")
@@ -129,7 +139,7 @@ class NoteListRead(AutoSchema):
     id: int = Field(..., description="筆記 ID")
     title: str = Field(..., description="筆記標題")
     tags: list[str] | None = Field(None, description="標籤列表")
-    visibility: str = Field(..., description="可見性：private | profile | public")
+    visibility: str = Field(..., description="可見性：private | profile | public | pending | rejected")
     content_preview: str = Field(..., description="內容純文字摘要（約 80 字）")
     cover_image_url: str | None = Field(None, description="封面圖 URL（內文第一張 Markdown 圖片）")
     created_at: datetime = Field(..., description="建立時間")
@@ -145,7 +155,7 @@ class NoteRead(AutoSchema):
     title: str = Field(..., description="筆記標題")
     content: str = Field(..., description="筆記內容")
     tags: list[str] | None = Field(None, description="標籤列表")
-    visibility: str = Field(..., description="可見性：private | profile | public")
+    visibility: str = Field(..., description="可見性：private | profile | public | pending | rejected")
     created_at: datetime = Field(..., description="建立時間")
     updated_at: datetime = Field(..., description="最後更新時間")
     images: list[NoteFileRead] = Field(default_factory=list, description="關聯圖片資源")

@@ -32,6 +32,27 @@ class NotePublicListRead(AutoSchema):
     updated_at: datetime = Field(..., description="最後更新時間")
 
 
+class NoteAdminReviewParams(AutoSchema):
+    """[搜尋參數封裝] Admin 公開申請審核佇列"""
+
+    page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
+    per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
+
+
+class NoteAdminReviewListRead(AutoSchema):
+    """Admin 審核佇列列表項目（含申請者 user_id；跨 feature 附上作者暱稱）。"""
+
+    id: int = Field(..., description="筆記 ID")
+    user_id: int = Field(..., description="申請者 user_id")
+    title: str = Field(..., description="筆記標題")
+    tags: list[str] | None = Field(None, description="標籤列表")
+    content_preview: str = Field(..., description="內容純文字摘要（約 80 字）")
+    cover_image_url: str | None = Field(None, description="封面圖 URL（內文第一張 Markdown 圖片）")
+    author_nickname: str | None = Field(None, description="作者 profile 暱稱；未設定則為 null")
+    created_at: datetime = Field(..., description="申請公開時間（筆記建立時間）")
+    updated_at: datetime = Field(..., description="最後更新時間")
+
+
 class NotePublicRead(AutoSchema):
     """公開筆記詳情（免登入；含跨 feature 作者暱稱）。"""
 
