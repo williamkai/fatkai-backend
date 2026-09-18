@@ -1,0 +1,67 @@
+from typing import Any, cast
+
+from app.api.v1.docs.base_doc import VALIDATION_ERROR_422
+from app.api.v1.docs.date_invite._shared import BASE_RESPONSES, NOT_FOUND_RESPONSES
+
+# =========================================
+#  Create API
+# =========================================
+CREATE_SUMMARY = "新增地點庫項目"
+CREATE_DESC = """
+## 功能說明
+於個人地點庫新增一筆地點，之後建立約會邀請任務時可從地點庫勾選作為候選地點，跨多個任務重複使用。
+
+## 欄位說明
+- **`image_url`** / **`image_file_id`**：二選一填寫；同時有值時以 `image_file_id`（本站已上傳檔案）為準。
+- **`map_url`**：外部地圖連結（如 Google Maps 分享網址），僅原樣儲存供前端點開新分頁，不驗證網址格式、不呼叫地圖 API。
+"""
+CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
+
+
+# =========================================
+#  List API
+# =========================================
+LIST_SUMMARY = "地點庫列表"
+LIST_DESC = """
+## 功能說明
+取得目前使用者建立的地點庫列表，支援分頁。
+
+## 分頁機制
+預設每頁 20 筆 (`per_page`)，上限 100 筆。
+"""
+LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
+
+
+# =========================================
+#  Update API
+# =========================================
+UPDATE_SUMMARY = "編輯地點"
+UPDATE_DESC = """
+## 功能說明
+更新地點庫項目；所有欄位皆選填，僅更新有帶入的欄位（`name` 若帶入不可為 `null`）。
+
+## 權限
+僅地點建立者本人可編輯；地點不存在或不屬於本人時回傳 404。
+"""
+UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], NOT_FOUND_RESPONSES | VALIDATION_ERROR_422
+)
+
+
+# =========================================
+#  Delete API
+# =========================================
+DELETE_SUMMARY = "軟刪除地點"
+DELETE_DESC = """
+## 功能說明
+軟刪除地點庫項目（設定 `deleted_at`，不會從資料庫實際移除）。
+
+## 注意事項
+刪除前不會檢查是否仍被既有約會邀請任務引用為候選地點；
+已引用該地點的任務（`DateInviteLocation` 關聯）仍會保留原有紀錄。
+"""
+DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], NOT_FOUND_RESPONSES)

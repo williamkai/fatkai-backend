@@ -1,0 +1,140 @@
+from typing import Any, cast
+
+from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
+from app.api.v1.docs.date_invite._shared import BASE_RESPONSES, BUSINESS_ERROR_RESPONSES, NOT_FOUND_RESPONSES
+from app.core.exceptions.types import NotFoundError
+
+# =========================================
+#  Create API
+# =========================================
+CREATE_SUMMARY = "建立約會邀請任務"
+CREATE_DESC = """
+## 功能說明
+建立一場約會邀請任務，並同時指定候選地點清單；候選地點須全部來自本人地點庫（`locations[].location_id`），
+否則回傳 404。任務建立後狀態一律為 `open`。
+
+## 時間欄位
+- **`available_start_at`** / **`available_end_at`**：可赴約時間區間，供訪客在此區間內複選日期＋時段；
+  `available_end_at` 必須晚於 `available_start_at`。
+- **`expires_at`**：邀請連結有效期限，必須晚於現在時間；超過此時間後所有訪客連結一律視為過期
+  （訪客端顯示 `expired` 畫面）。
+
+## 候選地點
+建立後**不可**再新增或移除候選地點；若需更換候選地點，須重新建立任務。
+"""
+CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    BASE_RESPONSES | VALIDATION_ERROR_422 | doc_from_exc(NotFoundError, description="候選地點不存在或不屬於本人"),
+)
+
+
+# =========================================
+#  List API
+# =========================================
+LIST_SUMMARY = "約會邀請任務列表"
+LIST_DESC = """
+## 功能說明
+取得目前使用者建立的約會邀請任務列表，支援分頁。回應為精簡版，不含候選地點與受邀者清單，
+詳情請用 `GET /date-invites/{invite_id}`。
+
+## 分頁機制
+預設每頁 20 筆 (`per_page`)，上限 100 筆。
+"""
+LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
+
+
+# =========================================
+#  Get API
+# =========================================
+GET_SUMMARY = "約會邀請任務詳情"
+GET_DESC = """
+## 功能說明
+取得單一約會邀請任務的完整內容，包含候選地點清單（`locations`，含各自的 `is_finalized` 標記）
+與受邀者清單（`guests`，含各自 `token`）。
+"""
+GET_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], NOT_FOUND_RESPONSES)
+
+
+# =========================================
+#  Update API
+# =========================================
+UPDATE_SUMMARY = "編輯約會邀請任務（僅 open 狀態可用）"
+UPDATE_DESC = """
+## 功能說明
+編輯任務標題、可赴約時間區間或邀請連結有效期限；不含候選地點，換地點請重新建立任務。
+
+## 限制
+僅 `status=open` 時可編輯；已定案（`status=finalized`）的任務行程已定，修改會回傳 400（違反業務規則）。
+"""
+UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BUSINESS_ERROR_RESPONSES | VALIDATION_ERROR_422
+)
+
+
+# =========================================
+#  Delete API
+# =========================================
+DELETE_SUMMARY = "軟刪除約會邀請任務"
+DELETE_DESC = """
+## 功能說明
+軟刪除約會邀請任務（設定 `deleted_at`，不會從資料庫實際移除）。刪除後，所有受邀者的邀請連結一律失效。
+"""
+DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], NOT_FOUND_RESPONSES)
+
+
+# =========================================
+#  Add Guest API
+# =========================================
+ADD_GUEST_SUMMARY = "新增受邀者，取得其專屬 token"
+ADD_GUEST_DESC = """
+## 功能說明
+為任務新增一位受邀者，後端會產生其專屬 `token`（隨機字串）。host 需自行複製 `token` 組成邀請連結，
+分享給對應的訪客；系統本身不寄送通知。
+
+## 欄位說明
+- **`guest_label`**：host 自行備註是哪位朋友，訪客端不會看到此欄位。
+
+## 有效期限
+訪客 token 沿用所屬任務的 `expires_at`，本 API 不單獨設定。
+"""
+ADD_GUEST_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], NOT_FOUND_RESPONSES | VALIDATION_ERROR_422
+)
+
+
+# =========================================
+#  Remove Guest API
+# =========================================
+REMOVE_GUEST_SUMMARY = "移除受邀者連結"
+REMOVE_GUEST_DESC = """
+## 功能說明
+移除任務底下的一位受邀者；移除後其 `token` 立即失效，無法再開啟訪客頁面。
+
+## 權限
+`invite_id` 與 `guest_id` 皆須屬於同一筆任務，否則回傳 404。
+"""
+REMOVE_GUEST_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], NOT_FOUND_RESPONSES)
+
+
+# =========================================
+#  Finalize API
+# =========================================
+FINALIZE_SUMMARY = "定案地點與日期時段"
+FINALIZE_DESC = """
+## 功能說明
+host 綜合所有訪客回覆後，決定最終地點（`location_id`，對應候選地點清單裡的 `id`）與日期時段，
+一次性將任務轉為 `finalized`。定案後任務**不可**再編輯（見 `PATCH /date-invites/{invite_id}`），也**不可**重新定案。
+
+## 定案規則
+- `location_id` 須為此任務候選地點清單裡的項目 (`date_invite_locations.id`)，否則回傳 404。
+- `finalized_date` 須落在任務的可赴約時間區間 (`available_start_at` ～ `available_end_at`) 內，否則回傳 400。
+
+## 自動確認出席
+定案時，凡回覆狀態為 `responded` 且其選擇的地點與時段皆與本次定案結果一致的受邀者，
+系統會自動將其狀態轉為 `confirmed`；其餘受邀者維持原狀態，需自行透過訪客端的確認出席畫面決定是否出席。
+"""
+FINALIZE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BUSINESS_ERROR_RESPONSES | VALIDATION_ERROR_422
+)

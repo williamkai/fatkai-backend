@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.dependencies import DateInviteGuestRateLimitDep, DateInviteGuestServiceDep
+from app.api.v1.docs.date_invite import guest as guest_doc
 from app.features.date_invite.schemas.guest_public_schema import GuestResponseSubmit, GuestRsvpRequest, GuestViewRead
 from app.shared.base_schema import ResponseSchema
 
@@ -9,7 +10,13 @@ from app.shared.base_schema import ResponseSchema
 router = APIRouter()
 
 
-@router.get("/{token}", response_model=ResponseSchema[GuestViewRead], summary="依 token 取得目前應顯示的畫面")
+@router.get(
+    "/{token}",
+    response_model=ResponseSchema[GuestViewRead],
+    summary=guest_doc.GET_VIEW_SUMMARY,
+    description=guest_doc.GET_VIEW_DESC,
+    responses=guest_doc.GET_VIEW_RESPONSES,
+)
 async def get_guest_view(
     token: str,
     service: DateInviteGuestServiceDep,
@@ -19,7 +26,13 @@ async def get_guest_view(
     return ResponseSchema[GuestViewRead](data=result)
 
 
-@router.post("/{token}/response", response_model=ResponseSchema[GuestViewRead], summary="定案前提交／覆蓋回覆")
+@router.post(
+    "/{token}/response",
+    response_model=ResponseSchema[GuestViewRead],
+    summary=guest_doc.SUBMIT_RESPONSE_SUMMARY,
+    description=guest_doc.SUBMIT_RESPONSE_DESC,
+    responses=guest_doc.SUBMIT_RESPONSE_RESPONSES,
+)
 async def submit_guest_response(
     token: str,
     data: GuestResponseSubmit,
@@ -30,7 +43,13 @@ async def submit_guest_response(
     return ResponseSchema[GuestViewRead](data=result)
 
 
-@router.post("/{token}/rsvp", response_model=ResponseSchema[GuestViewRead], summary="定案後確認出席或撤回")
+@router.post(
+    "/{token}/rsvp",
+    response_model=ResponseSchema[GuestViewRead],
+    summary=guest_doc.SUBMIT_RSVP_SUMMARY,
+    description=guest_doc.SUBMIT_RSVP_DESC,
+    responses=guest_doc.SUBMIT_RSVP_RESPONSES,
+)
 async def submit_guest_rsvp(
     token: str,
     data: GuestRsvpRequest,

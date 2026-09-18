@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Query
 
 from app.api.dependencies import CurrentUser, DateInviteServiceDep, FinalizeDateInviteUseCaseDep
+from app.api.v1.docs.date_invite import invites as invites_doc
 from app.features.date_invite.schemas.finalize_schema import FinalizeRequest
 from app.features.date_invite.schemas.guest_schema import GuestCreate, GuestRead
 from app.features.date_invite.schemas.invite_schema import InviteCreate, InviteListRead, InviteRead, InviteUpdate
@@ -9,7 +10,13 @@ from app.shared.base_schema import PageResponseSchema, ResponseSchema
 router = APIRouter()
 
 
-@router.post("/", response_model=ResponseSchema[InviteRead], summary="建立約會邀請任務")
+@router.post(
+    "/",
+    response_model=ResponseSchema[InviteRead],
+    summary=invites_doc.CREATE_SUMMARY,
+    description=invites_doc.CREATE_DESC,
+    responses=invites_doc.CREATE_RESPONSES,
+)
 async def create_invite(
     data: InviteCreate,
     service: DateInviteServiceDep,
@@ -19,7 +26,13 @@ async def create_invite(
     return ResponseSchema[InviteRead](data=result)
 
 
-@router.get("/", response_model=PageResponseSchema[InviteListRead], summary="約會邀請任務列表")
+@router.get(
+    "/",
+    response_model=PageResponseSchema[InviteListRead],
+    summary=invites_doc.LIST_SUMMARY,
+    description=invites_doc.LIST_DESC,
+    responses=invites_doc.LIST_RESPONSES,
+)
 async def list_invites(
     service: DateInviteServiceDep,
     current_user: CurrentUser,
@@ -30,7 +43,13 @@ async def list_invites(
     return PageResponseSchema[InviteListRead](data=result)
 
 
-@router.get("/{invite_id}", response_model=ResponseSchema[InviteRead], summary="約會邀請任務詳情")
+@router.get(
+    "/{invite_id}",
+    response_model=ResponseSchema[InviteRead],
+    summary=invites_doc.GET_SUMMARY,
+    description=invites_doc.GET_DESC,
+    responses=invites_doc.GET_RESPONSES,
+)
 async def get_invite(
     invite_id: int,
     service: DateInviteServiceDep,
@@ -40,7 +59,13 @@ async def get_invite(
     return ResponseSchema[InviteRead](data=result)
 
 
-@router.patch("/{invite_id}", response_model=ResponseSchema[InviteRead], summary="編輯約會邀請任務（僅 open 狀態可用）")
+@router.patch(
+    "/{invite_id}",
+    response_model=ResponseSchema[InviteRead],
+    summary=invites_doc.UPDATE_SUMMARY,
+    description=invites_doc.UPDATE_DESC,
+    responses=invites_doc.UPDATE_RESPONSES,
+)
 async def update_invite(
     invite_id: int,
     data: InviteUpdate,
@@ -51,7 +76,13 @@ async def update_invite(
     return ResponseSchema[InviteRead](data=result)
 
 
-@router.delete("/{invite_id}", response_model=ResponseSchema[bool], summary="軟刪除約會邀請任務")
+@router.delete(
+    "/{invite_id}",
+    response_model=ResponseSchema[bool],
+    summary=invites_doc.DELETE_SUMMARY,
+    description=invites_doc.DELETE_DESC,
+    responses=invites_doc.DELETE_RESPONSES,
+)
 async def delete_invite(
     invite_id: int,
     service: DateInviteServiceDep,
@@ -61,7 +92,13 @@ async def delete_invite(
     return ResponseSchema[bool](data=result)
 
 
-@router.post("/{invite_id}/guests", response_model=ResponseSchema[GuestRead], summary="新增受邀者，取得其專屬 token")
+@router.post(
+    "/{invite_id}/guests",
+    response_model=ResponseSchema[GuestRead],
+    summary=invites_doc.ADD_GUEST_SUMMARY,
+    description=invites_doc.ADD_GUEST_DESC,
+    responses=invites_doc.ADD_GUEST_RESPONSES,
+)
 async def add_guest(
     invite_id: int,
     data: GuestCreate,
@@ -72,7 +109,13 @@ async def add_guest(
     return ResponseSchema[GuestRead](data=result)
 
 
-@router.delete("/{invite_id}/guests/{guest_id}", response_model=ResponseSchema[bool], summary="移除受邀者連結")
+@router.delete(
+    "/{invite_id}/guests/{guest_id}",
+    response_model=ResponseSchema[bool],
+    summary=invites_doc.REMOVE_GUEST_SUMMARY,
+    description=invites_doc.REMOVE_GUEST_DESC,
+    responses=invites_doc.REMOVE_GUEST_RESPONSES,
+)
 async def remove_guest(
     invite_id: int,
     guest_id: int,
@@ -83,7 +126,13 @@ async def remove_guest(
     return ResponseSchema[bool](data=result)
 
 
-@router.post("/{invite_id}/finalize", response_model=ResponseSchema[InviteRead], summary="定案地點與日期時段")
+@router.post(
+    "/{invite_id}/finalize",
+    response_model=ResponseSchema[InviteRead],
+    summary=invites_doc.FINALIZE_SUMMARY,
+    description=invites_doc.FINALIZE_DESC,
+    responses=invites_doc.FINALIZE_RESPONSES,
+)
 async def finalize_invite(
     invite_id: int,
     data: FinalizeRequest,

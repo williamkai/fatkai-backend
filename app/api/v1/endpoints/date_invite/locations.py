@@ -1,13 +1,20 @@
 from fastapi import APIRouter, Query
 
 from app.api.dependencies import CurrentUser, DateLocationServiceDep
+from app.api.v1.docs.date_invite import locations as locations_doc
 from app.features.date_invite.schemas.location_schema import LocationCreate, LocationRead, LocationUpdate
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
 router = APIRouter()
 
 
-@router.post("/", response_model=ResponseSchema[LocationRead], summary="新增地點庫項目")
+@router.post(
+    "/",
+    response_model=ResponseSchema[LocationRead],
+    summary=locations_doc.CREATE_SUMMARY,
+    description=locations_doc.CREATE_DESC,
+    responses=locations_doc.CREATE_RESPONSES,
+)
 async def create_location(
     data: LocationCreate,
     service: DateLocationServiceDep,
@@ -17,7 +24,13 @@ async def create_location(
     return ResponseSchema[LocationRead](data=result)
 
 
-@router.get("/", response_model=PageResponseSchema[LocationRead], summary="地點庫列表")
+@router.get(
+    "/",
+    response_model=PageResponseSchema[LocationRead],
+    summary=locations_doc.LIST_SUMMARY,
+    description=locations_doc.LIST_DESC,
+    responses=locations_doc.LIST_RESPONSES,
+)
 async def list_locations(
     service: DateLocationServiceDep,
     current_user: CurrentUser,
@@ -28,7 +41,13 @@ async def list_locations(
     return PageResponseSchema[LocationRead](data=result)
 
 
-@router.patch("/{location_id}", response_model=ResponseSchema[LocationRead], summary="編輯地點")
+@router.patch(
+    "/{location_id}",
+    response_model=ResponseSchema[LocationRead],
+    summary=locations_doc.UPDATE_SUMMARY,
+    description=locations_doc.UPDATE_DESC,
+    responses=locations_doc.UPDATE_RESPONSES,
+)
 async def update_location(
     location_id: int,
     data: LocationUpdate,
@@ -39,7 +58,13 @@ async def update_location(
     return ResponseSchema[LocationRead](data=result)
 
 
-@router.delete("/{location_id}", response_model=ResponseSchema[bool], summary="軟刪除地點")
+@router.delete(
+    "/{location_id}",
+    response_model=ResponseSchema[bool],
+    summary=locations_doc.DELETE_SUMMARY,
+    description=locations_doc.DELETE_DESC,
+    responses=locations_doc.DELETE_RESPONSES,
+)
 async def delete_location(
     location_id: int,
     service: DateLocationServiceDep,
