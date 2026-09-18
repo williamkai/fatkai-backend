@@ -14,6 +14,7 @@ from app.features.file.services import FileService
 from app.features.fitness.repositories import ExerciseRepository
 from app.features.note.repositories import NoteFileAttachmentRepository
 from app.features.nutrition.repositories import FoodItemRepository
+from app.shared.constants import FilePurpose
 from app.shared.types import PaginationResult
 from app.use_cases.file import AdminFileUseCase
 from app.use_cases.file.schemas import FileAdminSearchParams
@@ -21,6 +22,7 @@ from app.use_cases.file.schemas import FileAdminSearchParams
 
 def _file_record(
     record_id: int,
+    purpose: FilePurpose = FilePurpose.ATTACHMENT,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         id=record_id,
@@ -28,6 +30,7 @@ def _file_record(
         url=f"{settings.API_V1_STR}/files/public/{record_id}.jpg",
         filename=f"file{record_id}.jpg",
         file_type="image/jpeg",
+        purpose=purpose,
         created_at=datetime(2026, 7, 1, tzinfo=UTC),
     )
 
@@ -245,3 +248,69 @@ async def test_purge_orphans_will_lock_then_recheck_and_delete_only_still_unboun
     assert file_repo.get_orphans.await_args.kwargs["created_before"] == frozen_now - timedelta(hours=24)
     file_repo.get_by_ids_for_update.assert_awaited_once_with([1, 2])
     file_service.delete_file_records.assert_awaited_once_with([first])
+
+
+# ── 素材庫（purpose=library）────────────────────────────────────────────────
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_upload_library_file_will_return_unbound_read_dto() -> None:
+    """剛上傳的素材必然還沒被任何內容引用，is_bound 應為 False 而非去查一次資料庫。"""
+    record = _file_record(11, purpose=FilePurpose.LIBRARY)
+    file_service = AsyncMock(spec=FileService)
+    file_service.upload_library_file = AsyncMock(return_value=record)
+    note_repo = AsyncMock(spec=NoteFileAttachmentRepository)
+    uc = _use_case(
+        file_repo=AsyncMock(spec=FileResourceRepository),
+        file_service=file_service,
+        note_repo=note_repo,
+    )
+
+    result = await uc.upload_library_file(user_id=1, file=AsyncMock())
+
+    assert result.id == 11
+    assert result.purpose == FilePurpose.LIBRARY
+    assert result.is_bound is False
+    note_repo.list_referenced_file_ids.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_purpose_given_missing_file_will_raise_not_found() -> None:
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.get_by_id_for_update = AsyncMock(return_value=None)
+    file_service = AsyncMock(spec=FileService)
+    uc = _use_case(file_repo=file_repo, file_service=file_service)
+
+    with pytest.raises(NotFoundError, match="找不到該檔案"):
+        await uc.update_purpose(file_id=404, purpose=FilePurpose.LIBRARY)
+
+    file_service.update_purpose.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_purpose_given_existing_file_will_delegate_commit_to_service() -> None:
+    """用途只是欄位更新，commit 歸 Service 所有，Use Case 不自行 commit。"""
+    record = _file_record(12)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.get_by_id_for_update = AsyncMock(return_value=record)
+    file_service = AsyncMock(spec=FileService)
+    note_repo = AsyncMock(spec=NoteFileAttachmentRepository)
+    note_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    uc = _use_case(
+        file_repo=file_repo,
+        file_service=file_service,
+        note_repo=note_repo,
+        food_repo=food_repo,
+        exercise_repo=exercise_repo,
+    )
+
+    await uc.update_purpose(file_id=12, purpose=FilePurpose.LIBRARY)
+
+    file_service.update_purpose.assert_awaited_once_with(record, FilePurpose.LIBRARY)

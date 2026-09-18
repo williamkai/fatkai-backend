@@ -17,11 +17,17 @@ from app.features.file.constants import ORIGINAL_FILENAME_MAX_LENGTH
 from app.features.file.models import FileResource
 from app.features.file.repositories import FileResourceRepository
 from app.features.file.schemas.file_schema import FileUploadResponse
-from app.features.file.utils.image_sniff import sniff_image_mime
-from app.shared.constants import ALLOWED_IMAGE_TYPES
+from app.features.file.utils.media_sniff import sniff_media_mime
+from app.shared.constants import ALLOWED_IMAGE_TYPES, ALLOWED_MEDIA_TYPES, ALLOWED_VIDEO_TYPES, FilePurpose
 
 UPLOAD_DIR = settings.UPLOAD_DIR
-MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
+MAX_IMAGE_SIZE = 10 * 1024 * 1024  # 10 MB
+MAX_VIDEO_SIZE = 200 * 1024 * 1024  # 200 MB
+
+# 讀檔頭用；只要足夠涵蓋所有 magic bytes 判定，其餘內容不必先進記憶體
+_SNIFF_CHUNK_SIZE = 64 * 1024
+# 串流落檔的每塊大小
+_STREAM_CHUNK_SIZE = 1024 * 1024
 
 # 從 content-type 取得副檔名，不信任 client 提供的 filename（防止 .html 等繞過）
 _CONTENT_TYPE_EXT: dict[str, str] = {
@@ -29,7 +35,12 @@ _CONTENT_TYPE_EXT: dict[str, str] = {
     "image/png": ".png",
     "image/gif": ".gif",
     "image/webp": ".webp",
+    "video/mp4": ".mp4",
+    "video/webm": ".webm",
 }
+
+# client 用這些型別表示「我不知道這是什麼」，不算宣告，因此不與 sniff 結果比對
+_GENERIC_CONTENT_TYPES: frozenset[str] = frozenset({"application/octet-stream", "binary/octet-stream"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +48,33 @@ class _StoredFile:
     url: str
     filename: str
     file_type: str
+
+
+@dataclass(frozen=True, slots=True)
+class _UploadPolicy:
+    """單次上傳可接受的型別與對應的拒絕訊息。
+
+    各功能的代表圖沿用 IMAGE_ONLY，只有 Admin 素材庫允許影片，
+    否則一張食物代表圖會可以被塞進兩百 MB 的影片。
+    """
+
+    allowed_types: frozenset[str]
+    reject_message: str
+
+
+_IMAGE_ONLY_POLICY = _UploadPolicy(
+    allowed_types=ALLOWED_IMAGE_TYPES,
+    reject_message="檔案內容不是有效的圖片格式",
+)
+_MEDIA_LIBRARY_POLICY = _UploadPolicy(
+    allowed_types=ALLOWED_MEDIA_TYPES,
+    reject_message="檔案內容不是支援的格式（圖片：JPG/PNG/GIF/WebP；影片：MP4/WebM）",
+)
+
+
+def _max_size_for(mime: str) -> int:
+    """依實際判定出的型別取大小上限；影片與圖片共用單一上限並不合理。"""
+    return MAX_VIDEO_SIZE if mime in ALLOWED_VIDEO_TYPES else MAX_IMAGE_SIZE
 
 
 class FileService:
@@ -49,6 +87,17 @@ class FileService:
         file_obj = await self._upload_file_uncommitted(user_id=user_id, file=file)
         await self.commit_or_cleanup(file_obj.id, file_obj.url)
         return FileUploadResponse.model_validate(file_obj)
+
+    async def upload_library_file(self, user_id: int, file: UploadFile) -> FileResource:
+        """素材庫上傳：額外接受影片，並以 purpose=library 寫入，使其永不被孤兒清除。"""
+        file_obj = await self._upload_file_uncommitted(
+            user_id=user_id,
+            file=file,
+            purpose=FilePurpose.LIBRARY,
+            policy=_MEDIA_LIBRARY_POLICY,
+        )
+        await self.commit_or_cleanup(file_obj.id, file_obj.url)
+        return file_obj
 
     async def commit_or_cleanup(self, file_id: int, expected_url: str) -> None:
         """commit 目前 session；任何例外（含 CancelledError）都不能被略過清理判斷。
@@ -64,6 +113,12 @@ class FileService:
                     await self._cleanup_urls_best_effort([expected_url], operation="commit_cancelled")
             raise
 
+    async def update_purpose(self, record: FileResource, purpose: FilePurpose) -> FileResource:
+        """更新檔案用途並 commit。只改欄位不動磁碟檔，因此不需要上傳那套落檔補償。"""
+        await self.file_resource_repo.update_instance(record, {"purpose": purpose})
+        await self.session.commit()
+        return record
+
     async def get_file_by_id_for_update(self, file_id: int) -> FileResource:
         """鎖定指定檔案；供跨Feature write Use Case組合圖片生命週期。"""
         record = await self.file_resource_repo.get_by_id_for_update(file_id)
@@ -75,14 +130,22 @@ class FileService:
         """補償未commit檔案；清理失敗不得遮蔽原交易錯誤。"""
         await self._cleanup_urls_best_effort(urls, operation="uncommitted_file")
 
-    async def _upload_file_uncommitted(self, user_id: int, file: UploadFile) -> FileResource:
-        """驗證並寫入圖片與 FileResource，只 flush 不 commit。"""
-        stored = await self._store_upload(file)
+    async def _upload_file_uncommitted(
+        self,
+        user_id: int,
+        file: UploadFile,
+        *,
+        purpose: FilePurpose = FilePurpose.ATTACHMENT,
+        policy: _UploadPolicy = _IMAGE_ONLY_POLICY,
+    ) -> FileResource:
+        """驗證並寫入檔案與 FileResource，只 flush 不 commit。"""
+        stored = await self._store_upload(file, policy)
         file_data = {
             "user_id": user_id,
             "url": stored.url,
             "filename": stored.filename,
             "file_type": stored.file_type,
+            "purpose": purpose,
         }
         try:
             return await self.file_resource_repo.create(file_data)
@@ -92,7 +155,7 @@ class FileService:
 
     async def _replace_file_uncommitted(self, record: FileResource, file: UploadFile) -> str:
         """保留 FileResource ID 並替換實體圖片，只 flush 不 commit；回傳舊 URL。"""
-        stored = await self._store_upload(file)
+        stored = await self._store_upload(file, _IMAGE_ONLY_POLICY)
         previous_url = record.url
         try:
             await self.file_resource_repo.update_instance(
@@ -153,25 +216,39 @@ class FileService:
         return candidate_path
 
     # ── 私有 ────────────────────────────────────────────────────────────────
-    async def _store_upload(self, file: UploadFile) -> _StoredFile:
-        """驗證圖片並以新 UUID 寫入磁碟。"""
+    async def _store_upload(self, file: UploadFile, policy: _UploadPolicy) -> _StoredFile:
+        """驗證媒體檔並以新 UUID 串流寫入磁碟。
+
+        只先讀檔頭做型別判定，確認合法後才開始落檔，避免為了量大小把整支影片讀進記憶體。
+        """
         original_filename = self._validate_original_filename(file.filename)
         self._ensure_upload_dir()
-        try:
-            content = await file.read()
-        except OSError as exc:
-            raise FileStorageError() from exc
-        if len(content) > MAX_FILE_SIZE:
-            raise BusinessError(message=f"檔案大小超過限制（最大 {MAX_FILE_SIZE // 1024 // 1024} MB）")
-        detected_mime = sniff_image_mime(content)
-        if detected_mime is None or detected_mime not in ALLOWED_IMAGE_TYPES:
-            raise BusinessError(message="檔案內容不是有效的圖片格式")
-        if file.content_type and file.content_type != detected_mime:
-            raise BusinessError(message="檔案內容與宣告的圖片格式不一致")
+        head = await self._read_chunk(file, _SNIFF_CHUNK_SIZE)
+        detected_mime = sniff_media_mime(head)
+        if detected_mime is None or detected_mime not in policy.allowed_types:
+            raise BusinessError(message=policy.reject_message)
+        self._ensure_declared_type_matches(file.content_type, detected_mime)
         unique_filename = f"{uuid.uuid4().hex}{_CONTENT_TYPE_EXT[detected_mime]}"
-        await self._write_bytes(UPLOAD_DIR / unique_filename, content)
+        await self._write_stream(
+            UPLOAD_DIR / unique_filename,
+            file=file,
+            head=head,
+            max_size=_max_size_for(detected_mime),
+        )
         url = f"{settings.API_V1_STR}/files/public/{unique_filename}"
         return _StoredFile(url=url, filename=original_filename, file_type=detected_mime)
+
+    @staticmethod
+    def _ensure_declared_type_matches(declared: str | None, detected: str) -> None:
+        """宣告型別與實際檔頭不符即拒絕。
+
+        `application/octet-stream` 代表 client 根本沒表態（部分瀏覽器與 OS 傳影片時就是這樣），
+        這不算「不一致」，實際型別一律以檔頭 sniff 的結果為準。
+        """
+        if not declared or declared in _GENERIC_CONTENT_TYPES:
+            return
+        if declared != detected:
+            raise BusinessError(message="檔案內容與宣告的格式不一致")
 
     @staticmethod
     def _validate_original_filename(filename: str | None) -> str:
@@ -192,13 +269,33 @@ class FileService:
             raise FileStorageError() from exc
 
     @staticmethod
-    async def _write_bytes(file_path: Path, content: bytes) -> None:
+    async def _read_chunk(file: UploadFile, size: int) -> bytes:
+        """讀取一塊上傳內容；讀取失敗轉為典型化的儲存錯誤。"""
+        try:
+            return await file.read(size)
+        except OSError as exc:
+            raise FileStorageError() from exc
+
+    @staticmethod
+    async def _write_stream(file_path: Path, *, file: UploadFile, head: bytes, max_size: int) -> None:
+        """分塊落檔：先寫已讀進來的檔頭，再邊讀邊寫並累計大小，超過上限立刻中止。
+
+        沿用「先寫 temp、成功才 rename」的原子落檔；任何失敗（含取消）都清掉 temp，
+        不留半截檔案給 purge_orphans 收拾。
+        """
         temp_path = file_path.with_name(f".{file_path.name}.{uuid.uuid4().hex}.tmp")
         try:
             async with await anyio.open_file(temp_path, "xb") as file_handle:
-                written = await file_handle.write(content)
-                if written != len(content):
-                    raise OSError("incomplete file write")
+                written_total = 0
+                chunk = head
+                while chunk:
+                    written_total += len(chunk)
+                    if written_total > max_size:
+                        raise BusinessError(message=f"檔案大小超過限制（最大 {max_size // 1024 // 1024} MB）")
+                    written = await file_handle.write(chunk)
+                    if written != len(chunk):
+                        raise OSError("incomplete file write")
+                    chunk = await FileService._read_chunk(file, _STREAM_CHUNK_SIZE)
                 await file_handle.flush()
             await anyio.Path(temp_path).replace(file_path)
         except BaseException as error:

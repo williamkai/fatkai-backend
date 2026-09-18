@@ -17,6 +17,19 @@ class FileUploadInput:
         self.file = file
 
 
+class MediaUploadInput:
+    """
+    [依賴注入] 素材庫上傳的 Form Data 結構
+    與 FileUploadInput 分開，是因為素材庫額外接受影片，OpenAPI 上的說明也不同
+    """
+
+    def __init__(
+        self,
+        file: UploadFile = File(..., description="要上傳的圖片或影片檔案"),
+    ) -> None:
+        self.file = file
+
+
 class FileUploadResponse(AutoSchema):
     """檔案上傳成功後的回傳格式"""
 

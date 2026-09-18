@@ -2,6 +2,7 @@
 """FileService 單元測試（上傳以 tmp_path／mock 隔離；路徑安全與讀檔）。"""
 
 import asyncio
+import io
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,6 +18,8 @@ from app.core.exceptions import BusinessError, DatabaseError, FileStorageError, 
 from app.features.file.constants import ORIGINAL_FILENAME_MAX_LENGTH
 from app.features.file.repositories import FileResourceRepository
 from app.features.file.services import FileService
+from app.features.file.services.file_service import MAX_IMAGE_SIZE
+from app.shared.constants import FilePurpose
 
 # 最小 JPEG 檔頭（通過 magic bytes sniff）
 _MIN_JPEG_BYTES = b"\xff\xd8\xff\xe0\x00\x10JFIF"
@@ -24,6 +27,27 @@ _MIN_JPEG_BYTES = b"\xff\xd8\xff\xe0\x00\x10JFIF"
 
 def _svc(mock_db: AsyncMock) -> FileService:
     return FileService(mock_db, AsyncMock(spec=FileResourceRepository))
+
+
+def _stub_read(content: bytes) -> AsyncMock:
+    """模擬 UploadFile.read(size)：依序吐出內容並在結尾回傳 b""。
+
+    FileService 改為串流落檔後會反覆 read 到 EOF 才停；固定 return_value 的 mock 永遠吐同一段
+    內容，會讓迴圈一路跑到撞上大小上限，因此測試必須用真的會結束的 stream。
+    """
+    stream = io.BytesIO(content)
+
+    async def read(size: int = -1) -> bytes:
+        return stream.read(None if size < 0 else size)
+
+    return AsyncMock(side_effect=read)
+
+
+def _stub_upload_file(content: bytes) -> AsyncMock:
+    """給直接測落檔的案例用：只需要 read 會結束，其餘欄位不參與。"""
+    upload = AsyncMock(spec=UploadFile)
+    upload.read = _stub_read(content)
+    return upload
 
 
 @pytest.mark.unit
@@ -115,7 +139,7 @@ async def test_upload_file_given_disallowed_content_type_will_raise_business_err
     up = AsyncMock(spec=UploadFile)
     up.content_type = "application/pdf"
     up.filename = "a.pdf"
-    up.read = AsyncMock(return_value=b"x")
+    up.read = _stub_read(b"x")
 
     with pytest.raises(BusinessError, match="不是有效的圖片格式"):
         await svc.upload_file(1, up)
@@ -138,7 +162,7 @@ async def test_upload_file_given_no_filename_will_raise_business_error(
     up = AsyncMock(spec=UploadFile)
     up.content_type = "image/jpeg"
     up.filename = ""
-    up.read = AsyncMock(return_value=b"x")
+    up.read = _stub_read(b"x")
 
     with pytest.raises(BusinessError, match="缺少檔案名稱"):
         await svc.upload_file(1, up)
@@ -163,7 +187,7 @@ async def test_upload_file_given_255_char_filename_will_persist(
     upload = AsyncMock(spec=UploadFile)
     upload.content_type = "image/jpeg"
     upload.filename = filename
-    upload.read = AsyncMock(return_value=_MIN_JPEG_BYTES)
+    upload.read = _stub_read(_MIN_JPEG_BYTES)
 
     result = await service.upload_file(1, upload)
 
@@ -243,7 +267,7 @@ async def test_upload_file_given_ok_will_write_create_commit(
     up = AsyncMock(spec=UploadFile)
     up.content_type = "image/jpeg"
     up.filename = "orig.jpg"
-    up.read = AsyncMock(return_value=_MIN_JPEG_BYTES)
+    up.read = _stub_read(_MIN_JPEG_BYTES)
 
     result = await svc.upload_file(7, up)
 
@@ -284,7 +308,7 @@ async def test_upload_file_given_create_fails_will_unlink_disk_and_reraise(
     up = AsyncMock(spec=UploadFile)
     up.content_type = "image/jpeg"
     up.filename = "orig.jpg"
-    up.read = AsyncMock(return_value=_MIN_JPEG_BYTES)
+    up.read = _stub_read(_MIN_JPEG_BYTES)
 
     stored = tmp_path / f"{fixed_uuid.hex}.jpg"
 
@@ -321,7 +345,7 @@ async def test_upload_file_given_commit_fails_will_unlink_disk_and_reraise(
     up = AsyncMock(spec=UploadFile)
     up.content_type = "image/jpeg"
     up.filename = "orig.jpg"
-    up.read = AsyncMock(return_value=_MIN_JPEG_BYTES)
+    up.read = _stub_read(_MIN_JPEG_BYTES)
 
     stored = tmp_path / f"{fixed_uuid.hex}.jpg"
 
@@ -358,7 +382,7 @@ async def test_upload_file_given_commit_cancelled_will_unlink_disk_and_reraise(
     up = AsyncMock(spec=UploadFile)
     up.content_type = "image/jpeg"
     up.filename = "orig.jpg"
-    up.read = AsyncMock(return_value=_MIN_JPEG_BYTES)
+    up.read = _stub_read(_MIN_JPEG_BYTES)
 
     stored = tmp_path / f"{fixed_uuid.hex}.jpg"
 
@@ -396,7 +420,7 @@ async def test_upload_file_given_commit_cancelled_but_actually_persisted_will_ke
     up = AsyncMock(spec=UploadFile)
     up.content_type = "image/jpeg"
     up.filename = "orig.jpg"
-    up.read = AsyncMock(return_value=_MIN_JPEG_BYTES)
+    up.read = _stub_read(_MIN_JPEG_BYTES)
 
     stored = tmp_path / f"{fixed_uuid.hex}.jpg"
 
@@ -408,7 +432,7 @@ async def test_upload_file_given_commit_cancelled_but_actually_persisted_will_ke
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_write_bytes_given_partial_write_failure_will_remove_temp_and_raise_typed_error(
+async def test_write_stream_given_partial_write_failure_will_remove_temp_and_raise_typed_error(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -422,7 +446,9 @@ async def test_write_bytes_given_partial_write_failure_will_remove_temp_and_rais
     monkeypatch.setattr(anyio.AsyncFile, "write", partial_write)
 
     with pytest.raises(FileStorageError) as exc_info:
-        await FileService._write_bytes(target, _MIN_JPEG_BYTES)
+        await FileService._write_stream(
+            target, file=_stub_upload_file(b""), head=_MIN_JPEG_BYTES, max_size=MAX_IMAGE_SIZE
+        )
 
     assert isinstance(exc_info.value.__cause__, OSError)
     assert not target.exists()
@@ -431,7 +457,7 @@ async def test_write_bytes_given_partial_write_failure_will_remove_temp_and_rais
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_write_bytes_given_task_cancellation_will_remove_partial_temp(
+async def test_write_stream_given_task_cancellation_will_remove_partial_temp(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -447,7 +473,9 @@ async def test_write_bytes_given_task_cancellation_will_remove_partial_temp(
         return len(content)
 
     monkeypatch.setattr(anyio.AsyncFile, "write", blocking_write)
-    task = asyncio.create_task(FileService._write_bytes(target, _MIN_JPEG_BYTES))
+    task = asyncio.create_task(
+        FileService._write_stream(target, file=_stub_upload_file(b""), head=_MIN_JPEG_BYTES, max_size=MAX_IMAGE_SIZE)
+    )
     await asyncio.wait_for(started.wait(), timeout=1)
     task.cancel()
 
@@ -460,7 +488,7 @@ async def test_write_bytes_given_task_cancellation_will_remove_partial_temp(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_write_bytes_given_atomic_replace_failure_will_remove_temp_and_raise_typed_error(
+async def test_write_stream_given_atomic_replace_failure_will_remove_temp_and_raise_typed_error(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -469,7 +497,9 @@ async def test_write_bytes_given_atomic_replace_failure_will_remove_temp_and_rai
     monkeypatch.setattr(anyio.Path, "replace", replace)
 
     with pytest.raises(FileStorageError) as exc_info:
-        await FileService._write_bytes(target, _MIN_JPEG_BYTES)
+        await FileService._write_stream(
+            target, file=_stub_upload_file(b""), head=_MIN_JPEG_BYTES, max_size=MAX_IMAGE_SIZE
+        )
 
     assert isinstance(exc_info.value.__cause__, OSError)
     replace.assert_awaited_once()
@@ -495,7 +525,7 @@ async def test_upload_file_given_cleanup_failure_will_preserve_primary_database_
     upload = AsyncMock(spec=UploadFile)
     upload.content_type = "image/jpeg"
     upload.filename = "orig.jpg"
-    upload.read = AsyncMock(return_value=_MIN_JPEG_BYTES)
+    upload.read = _stub_read(_MIN_JPEG_BYTES)
 
     with pytest.raises(DatabaseError) as exc_info:
         await service.upload_file(7, upload)
@@ -535,8 +565,6 @@ async def test_upload_file_given_oversized_file_will_raise_business_error(
     tmp_path: Path,
 ) -> None:
     """upload_file：檔案超過大小限制時應拋 BusinessError，且不寫入檔案或 DB。"""
-    from app.features.file.services.file_service import MAX_FILE_SIZE
-
     monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     file_repo = AsyncMock(spec=FileResourceRepository)
     svc = FileService(mock_db, file_repo)
@@ -544,7 +572,7 @@ async def test_upload_file_given_oversized_file_will_raise_business_error(
     up = AsyncMock(spec=UploadFile)
     up.content_type = "image/jpeg"
     up.filename = "big.jpg"
-    up.read = AsyncMock(return_value=b"x" * (MAX_FILE_SIZE + 1))
+    up.read = _stub_read(_MIN_JPEG_BYTES + b"x" * MAX_IMAGE_SIZE)
 
     with pytest.raises(BusinessError, match="檔案大小超過限制"):
         await svc.upload_file(1, up)
@@ -567,7 +595,7 @@ async def test_upload_file_given_fake_image_bytes_will_raise_business_error(
     up = AsyncMock(spec=UploadFile)
     up.content_type = "image/jpeg"
     up.filename = "fake.jpg"
-    up.read = AsyncMock(return_value=b"not-an-image")
+    up.read = _stub_read(b"not-an-image")
 
     with pytest.raises(BusinessError, match="不是有效的圖片格式"):
         await svc.upload_file(1, up)
@@ -592,9 +620,120 @@ async def test_upload_file_given_mime_mismatch_will_raise_business_error(
     up = AsyncMock(spec=UploadFile)
     up.content_type = "image/jpeg"
     up.filename = "x.png"
-    up.read = AsyncMock(return_value=png_header)
+    up.read = _stub_read(png_header)
 
-    with pytest.raises(BusinessError, match="與宣告的圖片格式不一致"):
+    with pytest.raises(BusinessError, match="與宣告的格式不一致"):
         await svc.upload_file(1, up)
 
     file_repo.create.assert_not_called()
+
+
+# ── 素材庫上傳（影片與分型別大小上限）─────────────────────────────────────────
+
+# 最小 MP4 檔頭（box size + ftyp + isom brand，通過 magic bytes sniff）
+_MIN_MP4_BYTES = (32).to_bytes(4, "big") + b"ftyp" + b"isom" + b"\x00" * 16
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_upload_library_file_given_mp4_will_persist_as_library_purpose(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """素材庫上傳影片：落檔為 .mp4，且 purpose 必須是 library，否則會被孤兒清除掃掉。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
+    monkeypatch.setattr("app.features.file.services.file_service.uuid.uuid4", lambda: fixed_uuid)
+    mock_db.commit = AsyncMock()
+
+    created = SimpleNamespace(id=7, url=f"{settings.API_V1_STR}/files/public/{fixed_uuid.hex}.mp4")
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.create = AsyncMock(return_value=created)
+    svc = FileService(mock_db, file_repo)
+
+    up = AsyncMock(spec=UploadFile)
+    up.content_type = "video/mp4"
+    up.filename = "clip.mp4"
+    up.read = _stub_read(_MIN_MP4_BYTES)
+
+    result = await svc.upload_library_file(1, up)
+
+    assert result is created
+    file_data = file_repo.create.await_args.args[0]
+    assert file_data["purpose"] == FilePurpose.LIBRARY
+    assert file_data["file_type"] == "video/mp4"
+    assert (tmp_path / f"{fixed_uuid.hex}.mp4").exists()
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_upload_file_given_video_will_raise_business_error(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """一般上傳仍只收圖片；食物與運動代表圖不該能被塞進影片。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    svc = FileService(mock_db, file_repo)
+
+    up = AsyncMock(spec=UploadFile)
+    up.content_type = "video/mp4"
+    up.filename = "clip.mp4"
+    up.read = _stub_read(_MIN_MP4_BYTES)
+
+    with pytest.raises(BusinessError, match="不是有效的圖片格式"):
+        await svc.upload_file(1, up)
+
+    file_repo.create.assert_not_called()
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_upload_library_file_given_oversized_image_will_not_use_video_limit(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """大小上限依實際判定的型別決定：圖片不能因為走素材庫就吃到影片的額度。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    svc = FileService(mock_db, file_repo)
+
+    up = AsyncMock(spec=UploadFile)
+    up.content_type = "image/jpeg"
+    up.filename = "huge.jpg"
+    up.read = _stub_read(_MIN_JPEG_BYTES + b"x" * MAX_IMAGE_SIZE)
+
+    with pytest.raises(BusinessError, match="檔案大小超過限制"):
+        await svc.upload_library_file(1, up)
+
+    file_repo.create.assert_not_called()
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_upload_library_file_given_generic_content_type_will_accept(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """部分瀏覽器與 OS 傳影片時送 application/octet-stream；沒表態不該當成型別不一致。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    mock_db.commit = AsyncMock()
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.create = AsyncMock(return_value=SimpleNamespace(id=9, url="/v1/files/public/x.mp4"))
+    svc = FileService(mock_db, file_repo)
+
+    up = AsyncMock(spec=UploadFile)
+    up.content_type = "application/octet-stream"
+    up.filename = "clip.mp4"
+    up.read = _stub_read(_MIN_MP4_BYTES)
+
+    await svc.upload_library_file(1, up)
+
+    assert file_repo.create.await_args.args[0]["file_type"] == "video/mp4"

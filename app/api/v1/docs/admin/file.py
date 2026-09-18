@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from app.api.v1.docs.admin._shared import BASE_RESPONSES
 from app.api.v1.docs.base_doc import doc_from_exc
-from app.core.exceptions import AccessDeniedError, NotFoundError
+from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 
 # =========================================
 #  List API (列出所有檔案)
@@ -14,14 +14,18 @@ Admin 分頁列出系統內上傳的圖片檔案，含綁定狀態。
 
 ## 查詢參數
 - `page` / `per_page`：分頁（`per_page` 最大 100）
-- `bound_status`：`all`（預設，全部）、`bound`（已引用）、`orphan`（孤兒）
+- `bound_status`：`all`（預設，全部）、`bound`（已引用）、`orphan`（孤兒）、`library`（素材庫）
+- `keyword`：原始檔名關鍵字，不分大小寫的部分比對
+- `media_type`：`image` 或 `video`，依 MIME 大類篩選
 
 ## 回應格式
-`PageResponseSchema`：`data.items` 為當頁檔案；`data.total` 依 `bound_status` 為對應總筆數。
+`PageResponseSchema`：`data.items` 為當頁檔案；`data.total` 依篩選條件為對應總筆數。
 
 ## 欄位說明
 - `is_bound = true`：被筆記附件表、食物或運動項目引用
-- `is_bound = false`：孤兒檔案
+- `is_bound = false`：未被任何內容引用
+- `purpose = library`：素材庫永久資產，即使 `is_bound = false` 也不會被孤兒清除
+- `purpose = attachment`：一般附件，未被引用即為孤兒
 """
 LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
@@ -39,6 +43,10 @@ Admin 刪除系統內指定 ID 的圖片檔案（磁碟 + 資料庫），不限�
 ## 限制
 - 只能刪除**未被使用**的檔案（`is_bound = false`）
 - 若圖片仍嵌入在筆記或其他資源中，請先將圖片從內容移除後再刪除
+
+## 素材庫檔案注意事項
+`purpose = library` 的檔案不綁定任何內容，系統無從得知它的網址被寫在哪裡，
+因此可以直接刪除，但刪除後所有手動引用該網址的位置都會變成死連結。
 """
 DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
@@ -62,7 +70,9 @@ PURGE_ORPHANS_DESC = """
 ## 功能說明
 Admin 一次刪除系統內所有 User 中，建立時間已**嚴格超過 24 小時**的未使用孤兒圖片（磁碟 + 資料庫）。
 
-孤兒定義：未被 `note_file_attachments`、食物 `image_file_id`、運動 `image_file_id` 任一引用。
+孤兒定義：`purpose = attachment` 且未被 `note_file_attachments`、食物 `image_file_id`、運動 `image_file_id` 任一引用。
+
+`purpose = library` 的素材庫資產本來就不綁定任何內容，一律排除在清除範圍外。
 
 剛好 24 小時或較新的檔案不會被批次清除，讓上傳後的內容儲存流程有固定 grace period。
 若要立即刪除誤傳且未被引用的檔案，請使用單一檔案刪除 API。
@@ -76,4 +86,68 @@ Admin 一次刪除系統內所有 User 中，建立時間已**嚴格超過 24 �
 PURGE_ORPHANS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES,
+)
+
+
+# =========================================
+#  Upload API (上傳素材庫檔案)
+# =========================================
+UPLOAD_SUMMARY = "[Admin] 上傳素材庫檔案"
+UPLOAD_DESC = """
+## 功能說明
+Admin 上傳可重複取用的靜態素材（`purpose = library`），不綁定任何功能內容。
+上傳後即可在檔案管理頁複製網址，供任何地方手動引用。
+
+## 支援格式與大小
+| 類型 | 格式 | 上限 |
+|---|---|---|
+| 圖片 | JPG / PNG / GIF / WebP | 10 MB |
+| 影片 | MP4 / WebM | 200 MB |
+
+型別一律以檔頭 magic bytes 判定，不信任 client 宣告的檔名與 Content-Type。
+`.mov` 等與 MP4 共用容器但 brand 不符的檔案會被拒絕。
+
+## 與 `POST /v1/files/upload` 的差異
+| 項目 | `/v1/files/upload` | 本端點 |
+|---|---|---|
+| 權限 | 登入 + `FILES` 模組 | Admin |
+| 可接受型別 | 僅圖片 | 圖片 + 影片 |
+| `purpose` | `attachment` | `library` |
+| 孤兒清除 | 未被引用即列入 | 永不列入 |
+"""
+UPLOAD_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    BASE_RESPONSES
+    | doc_from_exc(
+        BusinessError,
+        description="檔案不合法",
+        examples={
+            "格式不支援": "檔案內容不是支援的格式（圖片：JPG/PNG/GIF/WebP；影片：MP4/WebM）",
+            "型別不一致": "檔案內容與宣告的格式不一致",
+            "超過大小": "檔案大小超過限制（最大 200 MB）",
+            "缺少檔名": "無效的檔案，缺少檔案名稱",
+        },
+    ),
+)
+
+# =========================================
+#  Update Purpose API (調整檔案用途)
+# =========================================
+UPDATE_PURPOSE_SUMMARY = "[Admin] 調整檔案用途"
+UPDATE_PURPOSE_DESC = """
+## 功能說明
+把既有檔案在「素材庫永久資產」與「一般附件」之間切換，不需重新上傳。
+
+| `purpose` | 效果 |
+|---|---|
+| `library` | 收編為素材庫資產，之後不再被孤兒清除 |
+| `attachment` | 退回一般附件；若未被任何內容引用，滿 grace period 後會被孤兒清除 |
+
+## 使用情境
+- 早期上傳、想長期保留但沒綁定任何內容的檔案，改為 `library` 避免被批次清掉
+- 誤設為素材庫的檔案改回 `attachment`，交還給既有的孤兒回收流程
+"""
+UPDATE_PURPOSE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    BASE_RESPONSES | doc_from_exc(NotFoundError, description="找不到檔案", examples={"找不到": "找不到該檔案"}),
 )

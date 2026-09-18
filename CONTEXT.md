@@ -78,6 +78,10 @@ _Avoid_: Copy, Clone
 The Admin-managed image for a Public FoodItem or Public Exercise. It is a shared live asset, not part of a Fork's immutable Snapshot. A Fork linked to the same `FileResource` immediately sees Admin replacements; an older Fork with no image remains empty until Admin explicitly runs the matching `sync-forks` operation.
 _Avoid_: Image Snapshot, Personal Fork Image
 
+**Library Asset**:
+A `FileResource` with `purpose = library`: a static image or video an Admin uploads with no target content in mind, to be referenced later by copying its URL. Because it deliberately binds to nothing, the reference-based orphan rule would class it as an orphan, so `purpose = library` is excluded from orphan listing and from `purge_orphans` outright. The system therefore cannot know where a Library Asset's URL has been pasted: deleting one is allowed but turns every manual reference into a dead link. An Attachment (`purpose = attachment`) is the opposite case — it is expected to be referenced by a Note, FoodItem, or Exercise, and becomes an orphan when nothing references it.
+_Avoid_: Media Library File, Static Asset, Permanent File
+
 ---
 
 ### Note

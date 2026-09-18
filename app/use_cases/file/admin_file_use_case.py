@@ -1,13 +1,15 @@
+from fastapi import UploadFile
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.exceptions import AccessDeniedError, NotFoundError
 from app.features.file.models import FileResource
-from app.features.file.repositories import FileResourceRepository
+from app.features.file.repositories import AdminFileFilters, FileResourceRepository
 from app.features.file.services import FileService
 from app.features.fitness.repositories import ExerciseRepository
 from app.features.note.repositories import NoteFileAttachmentRepository
 from app.features.nutrition.repositories import FoodItemRepository
 from app.shared.base_schema import PageData
+from app.shared.constants import FilePurpose
 from app.use_cases.file.constants import ORPHAN_PURGE_GRACE
 from app.use_cases.file.schemas import FileAdminSearchParams, FileResourceRead
 from app.utils.date_utils import now_utc
@@ -35,9 +37,13 @@ class AdminFileUseCase:
         page_result = await self.file_resource_repo.paginate_admin_files(
             page=params.page,
             per_page=params.per_page,
-            bound_status=params.bound_status,
-            bound_exists=self._bound_exists_clauses(),
-            user_id=None,
+            filters=AdminFileFilters(
+                bound_status=params.bound_status,
+                bound_exists=self._bound_exists_clauses(),
+                user_id=None,
+                keyword=params.keyword,
+                media_type=params.media_type,
+            ),
         )
         records = list(page_result.items)
         if params.bound_status == "bound":
@@ -50,6 +56,23 @@ class AdminFileUseCase:
             page_result,
             [self._to_read(record, bound_ids) for record in records],
         )
+
+    async def upload_library_file(self, user_id: int, file: UploadFile) -> FileResourceRead:
+        """Admin 上傳素材庫檔案；剛上傳必然尚未被任何內容引用，故 is_bound 恆為 False。"""
+        record = await self.file_service.upload_library_file(user_id=user_id, file=file)
+        return self._to_read(record, bound_ids=set())
+
+    async def update_purpose(self, file_id: int, purpose: FilePurpose) -> FileResourceRead:
+        """調整檔案用途，用於把既有孤兒檔收編為素材庫或退回一般附件。
+
+        退回 attachment 會讓檔案重新落入孤兒判定，滿 grace 後可被批次清除，由呼叫端（UI）負責提醒。
+        """
+        record = await self.file_resource_repo.get_by_id_for_update(file_id)
+        if not record:
+            raise NotFoundError(message="找不到該檔案")
+        await self.file_service.update_purpose(record, purpose)
+        bound_ids = await self._collect_bound_ids([record.id])
+        return self._to_read(record, bound_ids)
 
     async def delete_file(self, file_id: int, user_id: int | None = None) -> bool:
         """刪除單一檔案（磁碟 + DB）。user_id=None 時不限所有權（admin 用）。"""
@@ -106,6 +129,7 @@ class AdminFileUseCase:
             url=record.url,
             filename=record.filename,
             file_type=record.file_type,
+            purpose=FilePurpose(record.purpose),
             created_at=record.created_at,
             is_bound=record.id in bound_ids,
         )

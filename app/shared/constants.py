@@ -304,6 +304,23 @@ ALLOWED_IMAGE_TYPES: frozenset[str] = frozenset(
     }
 )
 
+ALLOWED_VIDEO_TYPES: frozenset[str] = frozenset(
+    {
+        "video/mp4",
+        "video/webm",
+    }
+)
+
+# 素材庫可接受的全部型別；各功能的代表圖仍只收 ALLOWED_IMAGE_TYPES
+ALLOWED_MEDIA_TYPES: frozenset[str] = ALLOWED_IMAGE_TYPES | ALLOWED_VIDEO_TYPES
+
+
+class FilePurpose(StrEnum):
+    """檔案用途 (對應 file_resources.purpose)"""
+
+    ATTACHMENT = "attachment"  # 各功能上傳的附件，未被任何內容引用即視為孤兒
+    LIBRARY = "library"  # 素材庫永久資產，不綁定任何內容，且永不納入孤兒清除
+
 
 class BodyGoalType(StrEnum):
     """飲食目標類型 (對應 user_profiles.goal_type / body_metric_logs.goal_type)"""
