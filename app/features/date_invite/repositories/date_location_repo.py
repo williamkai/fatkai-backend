@@ -1,0 +1,32 @@
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.features.date_invite.models import DateLocation
+from app.shared.base_repository import BaseRepository
+from app.shared.types import PaginationResult
+
+
+class DateLocationRepository(BaseRepository[DateLocation]):
+    def __init__(self, db: AsyncSession) -> None:
+        super().__init__(model=DateLocation, db=db)
+
+    async def paginate_by_host(
+        self, host_user_id: int, page: int = 1, per_page: int = 20
+    ) -> PaginationResult[DateLocation]:
+        """分頁列出 host 自己的地點庫。"""
+        stmt = (
+            select(DateLocation)
+            .where(DateLocation.host_user_id == host_user_id, DateLocation.deleted_at.is_(None))
+            .order_by(DateLocation.created_at.desc(), DateLocation.id.desc())
+        )
+        return await self._paginate(stmt, page=page, per_page=per_page)
+
+    async def get_by_host_and_id(self, host_user_id: int, location_id: int) -> DateLocation | None:
+        """取得 host 自己的地點（IDOR 防護）。"""
+        stmt = select(DateLocation).where(
+            DateLocation.id == location_id,
+            DateLocation.host_user_id == host_user_id,
+            DateLocation.deleted_at.is_(None),
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()

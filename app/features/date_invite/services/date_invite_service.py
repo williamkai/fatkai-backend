@@ -1,0 +1,117 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import BusinessError, NotFoundError
+from app.features.date_invite.models import DateInvite
+from app.features.date_invite.repositories import (
+    DateInviteGuestRepository,
+    DateInviteLocationRepository,
+    DateInviteRepository,
+    DateLocationRepository,
+)
+from app.features.date_invite.schemas.guest_schema import GuestCreate, GuestRead
+from app.features.date_invite.schemas.invite_schema import InviteCreate, InviteListRead, InviteRead, InviteUpdate
+from app.shared.base_schema import PageData
+from app.shared.constants import DateInviteStatus
+from app.shared.security import generate_secure_token
+
+
+class DateInviteService:
+    def __init__(
+        self,
+        session: AsyncSession,
+        invite_repo: DateInviteRepository,
+        invite_location_repo: DateInviteLocationRepository,
+        location_repo: DateLocationRepository,
+        guest_repo: DateInviteGuestRepository,
+    ) -> None:
+        self.session = session
+        self.invite_repo = invite_repo
+        self.invite_location_repo = invite_location_repo
+        self.location_repo = location_repo
+        self.guest_repo = guest_repo
+
+    async def create_invite(self, host_user_id: int, obj_in: InviteCreate) -> InviteRead:
+        """建立約會邀請任務，同時寫入候選地點關聯（皆須是 host 自己地點庫裡的項目）。"""
+        for item in obj_in.locations:
+            if not await self.location_repo.get_by_host_and_id(host_user_id, item.location_id):
+                raise NotFoundError(message=f"找不到地點 (id={item.location_id})")
+
+        invite = await self.invite_repo.create(
+            {
+                "host_user_id": host_user_id,
+                "title": obj_in.title,
+                "available_start_at": obj_in.available_start_at,
+                "available_end_at": obj_in.available_end_at,
+                "expires_at": obj_in.expires_at,
+            }
+        )
+        for sort_order, item in enumerate(obj_in.locations):
+            await self.invite_location_repo.create(
+                {
+                    "invite_id": invite.id,
+                    "location_id": item.location_id,
+                    "custom_message": item.custom_message,
+                    "sort_order": sort_order,
+                }
+            )
+        result = await self._get_read(host_user_id, invite.id)
+        await self.session.commit()
+        return result
+
+    async def list_invites(self, host_user_id: int, page: int = 1, per_page: int = 20) -> PageData[InviteListRead]:
+        result = await self.invite_repo.paginate_by_host(host_user_id, page=page, per_page=per_page)
+        items = [InviteListRead.model_validate(inv) for inv in result.items]
+        return PageData.from_pagination(result, items)
+
+    async def get_invite(self, host_user_id: int, invite_id: int) -> InviteRead:
+        return await self._get_read(host_user_id, invite_id)
+
+    async def update_invite(self, host_user_id: int, invite_id: int, obj_in: InviteUpdate) -> InviteRead:
+        """編輯任務；僅 status=open 時可修改（定案後行程已定，不應再改排程資訊）。"""
+        invite = await self._get_authorized_invite(host_user_id, invite_id)
+        if invite.status != DateInviteStatus.OPEN.value:
+            raise BusinessError(message="此任務已定案，無法再修改")
+        update_data = obj_in.model_dump(exclude_unset=True)
+        if update_data:
+            await self.invite_repo.update_instance(invite, update_data)
+        result = await self._get_read(host_user_id, invite_id)
+        await self.session.commit()
+        return result
+
+    async def delete_invite(self, host_user_id: int, invite_id: int) -> bool:
+        invite = await self._get_authorized_invite(host_user_id, invite_id)
+        await self.invite_repo.soft_delete(invite.id)
+        await self.session.commit()
+        return True
+
+    async def add_guest(self, host_user_id: int, invite_id: int, obj_in: GuestCreate) -> GuestRead:
+        await self._get_authorized_invite(host_user_id, invite_id)
+        guest = await self.guest_repo.create(
+            {
+                "invite_id": invite_id,
+                "token": generate_secure_token(),
+                "guest_label": obj_in.guest_label,
+            }
+        )
+        result = GuestRead.model_validate(guest)
+        await self.session.commit()
+        return result
+
+    async def remove_guest(self, host_user_id: int, invite_id: int, guest_id: int) -> bool:
+        await self._get_authorized_invite(host_user_id, invite_id)
+        guest = await self.guest_repo.get_by_invite_and_id(invite_id, guest_id)
+        if not guest:
+            raise NotFoundError(message="找不到該受邀者")
+        await self.guest_repo.delete(guest.id)
+        await self.session.commit()
+        return True
+
+    async def _get_authorized_invite(self, host_user_id: int, invite_id: int) -> DateInvite:
+        invite = await self.invite_repo.get_by_host_and_id(host_user_id, invite_id)
+        if not invite:
+            raise NotFoundError(message="找不到該約會邀請任務")
+        return invite
+
+    async def _get_read(self, host_user_id: int, invite_id: int) -> InviteRead:
+        invite = await self._get_authorized_invite(host_user_id, invite_id)
+        return InviteRead.model_validate(invite)

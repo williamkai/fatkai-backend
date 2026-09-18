@@ -1,3 +1,5 @@
+import secrets
+
 import bcrypt
 from pydantic import BaseModel
 
@@ -39,3 +41,8 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return bcrypt.checkpw(password_bytes, hashed_password.encode("utf-8"))
     except ValueError as exc:
         raise AuthenticationError(message="帳號或密碼錯誤") from exc
+
+
+def generate_secure_token(num_bytes: int = 32) -> str:
+    """產生 URL-safe 的高熵隨機字串，供免登入的一次性／時效性連結 token 使用。"""
+    return secrets.token_urlsafe(num_bytes)

@@ -14,6 +14,7 @@ from app.features.auth.services import (
 from app.features.auth.services.pending_registration_store import PendingRegistrationStore
 from app.features.auth.services.turnstile_service import TurnstileService
 from app.features.chat.services import ChatMessageService, ChatRoomService
+from app.features.date_invite.services import DateInviteGuestService, DateInviteService, DateLocationService
 from app.features.file.services import FileService
 from app.features.finance.services import (
     FinanceAccountService,
@@ -37,6 +38,11 @@ from .repos import (
     ChatRoomMemberRepoDep,
     ChatRoomRepoDep,
     CommentRepoDep,
+    DateInviteGuestRepoDep,
+    DateInviteLocationRepoDep,
+    DateInviteRepoDep,
+    DateInviteResponseRepoDep,
+    DateLocationRepoDep,
     DietLogRepoDep,
     ExerciseRepoDep,
     FileResourceRepoDep,
@@ -464,3 +470,54 @@ def get_notification_service(
 
 
 NotificationServiceDep = Annotated[NotificationService, Depends(get_notification_service)]
+
+
+# ==========================================
+#  約會邀請 (Date Invite)
+# ==========================================
+
+
+def get_date_location_service(
+    session: DBSessionDep,
+    location_repo: DateLocationRepoDep,
+) -> DateLocationService:
+    return DateLocationService(session=session, location_repo=location_repo)
+
+
+DateLocationServiceDep = Annotated[DateLocationService, Depends(get_date_location_service)]
+
+
+def get_date_invite_service(
+    session: DBSessionDep,
+    invite_repo: DateInviteRepoDep,
+    invite_location_repo: DateInviteLocationRepoDep,
+    location_repo: DateLocationRepoDep,
+    guest_repo: DateInviteGuestRepoDep,
+) -> DateInviteService:
+    return DateInviteService(
+        session=session,
+        invite_repo=invite_repo,
+        invite_location_repo=invite_location_repo,
+        location_repo=location_repo,
+        guest_repo=guest_repo,
+    )
+
+
+DateInviteServiceDep = Annotated[DateInviteService, Depends(get_date_invite_service)]
+
+
+def get_date_invite_guest_service(
+    session: DBSessionDep,
+    guest_repo: DateInviteGuestRepoDep,
+    invite_location_repo: DateInviteLocationRepoDep,
+    response_repo: DateInviteResponseRepoDep,
+) -> DateInviteGuestService:
+    return DateInviteGuestService(
+        session=session,
+        guest_repo=guest_repo,
+        invite_location_repo=invite_location_repo,
+        response_repo=response_repo,
+    )
+
+
+DateInviteGuestServiceDep = Annotated[DateInviteGuestService, Depends(get_date_invite_guest_service)]

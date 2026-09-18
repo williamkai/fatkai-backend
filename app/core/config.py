@@ -138,6 +138,8 @@ class RateLimitConfig(BaseModel):
     chat_message_write_seconds: int = 60
     admin_test_email_times: int = 5
     admin_test_email_seconds: int = 60
+    date_invite_guest_times: int = 60
+    date_invite_guest_seconds: int = 60
 
 
 class RealtimeConfig(BaseModel):
@@ -250,6 +252,8 @@ class Settings(BaseSettings):
                     chat_message_send_seconds=60,
                     chat_message_write_times=10000,
                     chat_message_write_seconds=60,
+                    date_invite_guest_times=10000,
+                    date_invite_guest_seconds=60,
                 ),
             )
             return self

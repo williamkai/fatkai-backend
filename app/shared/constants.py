@@ -82,6 +82,7 @@ class ModuleCode(StrEnum):
     NOTE = "NOTE"
     FINANCE = "FINANCE"
     CHAT = "CHAT"
+    DATE_INVITE = "DATE_INVITE"
 
 
 class ModuleMeta(TypedDict):
@@ -103,6 +104,10 @@ MODULE_CATALOG: dict[ModuleCode, ModuleMeta] = {
     ModuleCode.CHAT: {
         "name": "聊天室建立",
         "description": "建立聊天室並擔任房主；瀏覽/加入既有聊天室不需要此模組",
+    },
+    ModuleCode.DATE_INVITE: {
+        "name": "約會邀請",
+        "description": "建立約會邀請任務，產生訪客連結供對方選擇時間地點",
     },
 }
 
@@ -314,3 +319,34 @@ class LifeGoalStatus(StrEnum):
     NOT_STARTED = "not_started"  # 未開始
     IN_PROGRESS = "in_progress"  # 進行中
     DONE = "done"  # 已完成
+
+
+# ──────────────────────────────────────────────
+#  約會邀請
+# ──────────────────────────────────────────────
+
+
+class DateInviteStatus(StrEnum):
+    """約會邀請任務狀態 (對應 date_invites.status)"""
+
+    OPEN = "open"  # 進行中，收集所有訪客回覆中
+    FINALIZED = "finalized"  # host 已綜合大家回覆，定案最終地點與時間
+    # （見 DateInvite.finalized_date／finalized_period／DateInviteLocation.is_finalized）
+
+
+class DateInviteGuestStatus(StrEnum):
+    """約會邀請受邀者狀態 (對應 date_invite_guests.status)"""
+
+    PENDING = "pending"  # 尚未填寫
+    RESPONDED = "responded"  # 已填寫自己的地點/時間偏好，等 host 綜合大家回覆後定案
+    CONFIRMED = "confirmed"  # 定案後，此訪客確認出席最終結果（同一任務可同時有多位，非淘汰式）
+    WITHDRAWN = "withdrawn"  # 訪客表示不方便或事後撤回（可從 pending／responded／confirmed 轉入）
+
+
+class DateInviteTimePeriod(StrEnum):
+    """約會邀請時段 (訪客複選回覆／host 定案用，非 DB 欄位型別本身，而是 JSONB 清單與 finalized_period 的值域)"""
+
+    FULL_DAY = "full_day"  # 全天
+    MORNING = "morning"  # 上午
+    AFTERNOON = "afternoon"  # 下午
+    EVENING = "evening"  # 晚上

@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+from pydantic import Field, model_validator
+
+from app.features.date_invite.schemas._validators import reject_explicit_null_fields
+from app.shared.base_schema import AutoSchema
+
+
+class LocationCreate(AutoSchema):
+    """[建立請求] 新增地點庫項目"""
+
+    name: str = Field(..., min_length=1, max_length=100, description="地點名稱")
+    address: str | None = Field(None, max_length=255, description="地址")
+    note: str | None = Field(None, description="備註")
+    image_url: str | None = Field(None, max_length=2048, description="外部圖片網址")
+    image_file_id: int | None = Field(None, description="已上傳圖片的檔案資源ID")
+    map_url: str | None = Field(None, max_length=2048, description="外部地圖連結（如 Google Maps 分享網址）")
+
+
+class LocationUpdate(AutoSchema):
+    """[更新請求] 修改地點庫項目 (全選填)"""
+
+    name: str | None = Field(None, min_length=1, max_length=100, description="地點名稱")
+    address: str | None = Field(None, max_length=255, description="地址")
+    note: str | None = Field(None, description="備註")
+    image_url: str | None = Field(None, max_length=2048, description="外部圖片網址")
+    image_file_id: int | None = Field(None, description="已上傳圖片的檔案資源ID")
+    map_url: str | None = Field(None, max_length=2048, description="外部地圖連結")
+
+    @model_validator(mode="after")
+    def reject_required_field_nulls(self) -> LocationUpdate:
+        reject_explicit_null_fields(self, ("name",))
+        return self
+
+
+class LocationRead(AutoSchema):
+    """[回傳格式] 地點庫詳細資訊"""
+
+    id: int
+    name: str
+    address: str | None
+    note: str | None
+    image_url: str | None
+    image_file_id: int | None
+    map_url: str | None
