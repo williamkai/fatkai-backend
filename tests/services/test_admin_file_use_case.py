@@ -9,6 +9,7 @@ import pytest
 
 from app.core.config import settings
 from app.core.exceptions import AccessDeniedError, NotFoundError
+from app.features.date_invite.repositories import DateLocationRepository
 from app.features.file.repositories import FileResourceRepository
 from app.features.file.services import FileService
 from app.features.fitness.repositories import ExerciseRepository
@@ -42,19 +43,25 @@ def _use_case(
     note_repo: AsyncMock | None = None,
     food_repo: AsyncMock | None = None,
     exercise_repo: AsyncMock | None = None,
+    date_location_repo: AsyncMock | None = None,
 ) -> AdminFileUseCase:
     note = note_repo or AsyncMock(spec=NoteFileAttachmentRepository)
     food = food_repo or AsyncMock(spec=FoodItemRepository)
     exercise = exercise_repo or AsyncMock(spec=ExerciseRepository)
+    date_location = date_location_repo or AsyncMock(spec=DateLocationRepository)
     note.file_bound_exists = NoteFileAttachmentRepository.file_bound_exists
     food.file_bound_exists = FoodItemRepository.file_bound_exists
     exercise.file_bound_exists = ExerciseRepository.file_bound_exists
+    date_location.file_bound_exists = DateLocationRepository.file_bound_exists
+    if date_location_repo is None:
+        date_location.list_referenced_file_ids = AsyncMock(return_value=set())
     return AdminFileUseCase(
         file_service=file_service or AsyncMock(spec=FileService),
         file_resource_repo=file_repo,
         note_attachment_repo=note,
         food_item_repo=food,
         exercise_repo=exercise,
+        date_location_repo=date_location,
     )
 
 
@@ -143,6 +150,70 @@ async def test_list_admin_files_given_bound_status_will_mark_all_bound() -> None
 
     note_repo.list_referenced_file_ids.assert_not_called()
     assert result.items[0].is_bound is True
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_list_admin_files_given_location_image_will_set_is_bound() -> None:
+    """date_invite 地點透過 image_file_id 引用的檔案也要算 is_bound，不能被誤判孤兒。"""
+    bound_record = _file_record(1)
+    page_result = PaginationResult(items=[bound_record], total=1, page=1, per_page=20, total_pages=1)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.paginate_admin_files = AsyncMock(return_value=page_result)
+    note_repo = AsyncMock(spec=NoteFileAttachmentRepository)
+    note_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    date_location_repo = AsyncMock(spec=DateLocationRepository)
+    date_location_repo.list_referenced_file_ids = AsyncMock(return_value={1})
+    uc = _use_case(
+        file_repo=file_repo,
+        note_repo=note_repo,
+        food_repo=food_repo,
+        exercise_repo=exercise_repo,
+        date_location_repo=date_location_repo,
+    )
+    params = FileAdminSearchParams(page=1, per_page=20, bound_status="all")
+
+    result = await uc.list_admin_files(params)
+
+    date_location_repo.list_referenced_file_ids.assert_awaited_once_with([1])
+    assert result.items[0].is_bound is True
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_purge_orphans_given_location_image_will_not_delete() -> None:
+    """purge_orphans：檔案被 date_invite 地點的 image_file_id 引用時不得清除（回歸 BE-M01）。"""
+    referenced = _file_record(21)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.get_orphans = AsyncMock(return_value=[referenced])
+    file_repo.get_by_ids_for_update = AsyncMock(return_value=[referenced])
+    note_repo = AsyncMock(spec=NoteFileAttachmentRepository)
+    note_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    date_location_repo = AsyncMock(spec=DateLocationRepository)
+    date_location_repo.list_referenced_file_ids = AsyncMock(return_value={21})
+    file_service = AsyncMock(spec=FileService)
+    file_service.delete_file_records = AsyncMock(return_value=0)
+    uc = _use_case(
+        file_repo=file_repo,
+        file_service=file_service,
+        note_repo=note_repo,
+        food_repo=food_repo,
+        exercise_repo=exercise_repo,
+        date_location_repo=date_location_repo,
+    )
+
+    result = await uc.purge_orphans()
+
+    assert result == 0
+    file_service.delete_file_records.assert_awaited_once_with([])
 
 
 @pytest.mark.unit

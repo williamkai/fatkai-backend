@@ -38,6 +38,7 @@ from .repos import (
     DateInviteGuestRepoDep,
     DateInviteLocationRepoDep,
     DateInviteRepoDep,
+    DateLocationRepoDep,
     DietLogRepoDep,
     ExerciseRepoDep,
     FileResourceRepoDep,
@@ -286,12 +287,13 @@ def get_admin_permission_change_use_case(
 AdminPermissionChangeUseCaseDep = Annotated[AdminPermissionChangeUseCase, Depends(get_admin_permission_change_use_case)]
 
 
-def get_admin_file_use_case(
+def get_admin_file_use_case(  # noqa: PLR0913
     file_service: FileServiceDep,
     file_resource_repo: FileResourceRepoDep,
     note_attachment_repo: NoteFileAttachmentRepoDep,
     food_item_repo: FoodItemRepoDep,
     exercise_repo: ExerciseRepoDep,
+    date_location_repo: DateLocationRepoDep,
 ) -> AdminFileUseCase:
     return AdminFileUseCase(
         file_service=file_service,
@@ -299,6 +301,7 @@ def get_admin_file_use_case(
         note_attachment_repo=note_attachment_repo,
         food_item_repo=food_item_repo,
         exercise_repo=exercise_repo,
+        date_location_repo=date_location_repo,
     )
 
 

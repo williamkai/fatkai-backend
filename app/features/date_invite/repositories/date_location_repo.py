@@ -1,5 +1,8 @@
-from sqlalchemy import select
+from typing import Any
+
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.features.date_invite.models import DateLocation
 from app.shared.base_repository import BaseRepository
@@ -30,3 +33,19 @@ class DateLocationRepository(BaseRepository[DateLocation]):
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
+
+    async def list_referenced_file_ids(self, file_ids: list[int]) -> set[int]:
+        """回傳被地點圖片引用的 image_file_id 子集（批次 reference projection）。"""
+        if not file_ids:
+            return set()
+        stmt = select(self.model.image_file_id).where(
+            self.model.image_file_id.in_(file_ids),
+            self.model.image_file_id.is_not(None),
+        )
+        result = await self.db.execute(stmt)
+        return {row for row in result.scalars().all() if row is not None}
+
+    @staticmethod
+    def file_bound_exists(file_id_column: Any) -> ColumnElement[bool]:
+        """地點圖片是否引用該 FileResource.id 的 EXISTS 條件。"""
+        return exists().where(DateLocation.image_file_id == file_id_column)

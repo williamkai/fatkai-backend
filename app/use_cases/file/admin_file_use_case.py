@@ -2,6 +2,7 @@ from fastapi import UploadFile
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.exceptions import AccessDeniedError, NotFoundError
+from app.features.date_invite.repositories import DateLocationRepository
 from app.features.file.models import FileResource
 from app.features.file.repositories import AdminFileFilters, FileResourceRepository
 from app.features.file.services import FileService
@@ -16,21 +17,23 @@ from app.utils.date_utils import now_utc
 
 
 class AdminFileUseCase:
-    """跨 feature 聚合檔案綁定／孤兒狀態；FileService 僅負責檔案生命週期。"""
+    """跨 feature 聚合檔案綁定／孤兒狀態（note／food／exercise／date_invite 地點）；FileService 僅負責檔案生命週期。"""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         file_service: FileService,
         file_resource_repo: FileResourceRepository,
         note_attachment_repo: NoteFileAttachmentRepository,
         food_item_repo: FoodItemRepository,
         exercise_repo: ExerciseRepository,
+        date_location_repo: DateLocationRepository,
     ) -> None:
         self.file_service = file_service
         self.file_resource_repo = file_resource_repo
         self.note_attachment_repo = note_attachment_repo
         self.food_item_repo = food_item_repo
         self.exercise_repo = exercise_repo
+        self.date_location_repo = date_location_repo
 
     async def list_admin_files(self, params: FileAdminSearchParams) -> PageData[FileResourceRead]:
         """Admin 檔案列表：分頁 + 綁定狀態篩選。"""
@@ -104,15 +107,17 @@ class AdminFileUseCase:
         bound.update(await self.note_attachment_repo.list_referenced_file_ids(file_ids))
         bound.update(await self.food_item_repo.list_referenced_file_ids(file_ids))
         bound.update(await self.exercise_repo.list_referenced_file_ids(file_ids))
+        bound.update(await self.date_location_repo.list_referenced_file_ids(file_ids))
         return bound
 
     def _bound_exists_clauses(self) -> list[ColumnElement[bool]]:
-        """組裝 note／food／exercise 對 FileResource.id 的 EXISTS 條件。"""
+        """組裝 note／food／exercise／date_invite 地點對 FileResource.id 的 EXISTS 條件。"""
         file_id_col = FileResource.id
         return [
             self.note_attachment_repo.file_bound_exists(file_id_col),
             self.food_item_repo.file_bound_exists(file_id_col),
             self.exercise_repo.file_bound_exists(file_id_col),
+            self.date_location_repo.file_bound_exists(file_id_col),
         ]
 
     async def _lock_still_unbound_records(self, candidates: list[FileResource]) -> list[FileResource]:
