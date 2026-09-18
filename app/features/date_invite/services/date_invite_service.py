@@ -93,6 +93,8 @@ class DateInviteService:
                 "guest_label": obj_in.guest_label,
             }
         )
+        # response 關聯是 lazy="raise"；剛建立的受邀者不可能已有回覆，直接賦值避免觸發 lazy load 例外
+        guest.response = None
         result = GuestRead.model_validate(guest)
         await self.session.commit()
         return result

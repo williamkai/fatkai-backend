@@ -55,7 +55,7 @@ class DateInviteGuestService:
         if not payload.attending:
             await self.guest_repo.update_instance(guest, {"status": DateInviteGuestStatus.WITHDRAWN.value})
             await self.session.commit()
-            return self._build_view(guest)
+            return await self.get_view(token)
 
         selected_location_id = payload.selected_location_id
         if selected_location_id is None:
@@ -97,7 +97,7 @@ class DateInviteGuestService:
         )
         await self.guest_repo.update_instance(guest, {"status": new_status})
         await self.session.commit()
-        return self._build_view(guest)
+        return await self.get_view(token)
 
     async def _get_guest_by_token(self, token: str) -> DateInviteGuest:
         guest = await self.guest_repo.get_by_token(token)
