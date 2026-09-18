@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Any
 
 from pydantic import Field, model_validator
 
@@ -8,7 +9,7 @@ from app.features.date_invite.schemas._validators import reject_explicit_null_fi
 from app.features.date_invite.schemas.guest_schema import GuestRead
 from app.features.date_invite.schemas.location_schema import LocationRead
 from app.shared.base_schema import AutoSchema
-from app.shared.constants import DateInviteTimePeriod
+from app.shared.constants import DateInviteStyle, DateInviteTimePeriod
 from app.utils.date_utils import now_utc
 
 
@@ -27,6 +28,12 @@ class InviteCreate(AutoSchema):
     available_end_at: datetime = Field(..., description="可赴約時間區間迄")
     expires_at: datetime = Field(..., description="邀請連結有效期限")
     locations: list[InviteLocationInput] = Field(..., min_length=1, description="候選地點清單")
+    style: DateInviteStyle = Field(
+        DateInviteStyle.NORMAL, description="任務風格，前端依此決定訪客表單頁面的呈現方式與流程"
+    )
+    style_extra: dict[str, Any] | None = Field(
+        None, description="風格專屬的額外參數，結構依 style 而定（例如 cute 風格的對話式問題設定）"
+    )
 
     @model_validator(mode="after")
     def validate_schedule(self) -> InviteCreate:
@@ -44,10 +51,14 @@ class InviteUpdate(AutoSchema):
     available_start_at: datetime | None = Field(None, description="可赴約時間區間起")
     available_end_at: datetime | None = Field(None, description="可赴約時間區間迄")
     expires_at: datetime | None = Field(None, description="邀請連結有效期限")
+    style: DateInviteStyle | None = Field(None, description="任務風格，前端依此決定訪客表單頁面的呈現方式與流程")
+    style_extra: dict[str, Any] | None = Field(
+        None, description="風格專屬的額外參數，結構依 style 而定；可傳 null 清空"
+    )
 
     @model_validator(mode="after")
     def reject_required_field_nulls(self) -> InviteUpdate:
-        reject_explicit_null_fields(self, ("title", "available_start_at", "available_end_at", "expires_at"))
+        reject_explicit_null_fields(self, ("title", "available_start_at", "available_end_at", "expires_at", "style"))
         return self
 
 
@@ -72,6 +83,8 @@ class InviteRead(AutoSchema):
     expires_at: datetime
     finalized_date: date | None
     finalized_period: DateInviteTimePeriod | None
+    style: DateInviteStyle
+    style_extra: dict[str, Any] | None
     locations: list[InviteLocationRead]
     guests: list[GuestRead]
     created_at: datetime
@@ -89,4 +102,5 @@ class InviteListRead(AutoSchema):
     expires_at: datetime
     finalized_date: date | None
     finalized_period: DateInviteTimePeriod | None
+    style: DateInviteStyle
     created_at: datetime

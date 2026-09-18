@@ -4,10 +4,11 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Date, DateTime, ForeignKey, Index, Integer, String
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, SoftDeleteMixin, TimestampMixin
-from app.shared.constants import DateInviteStatus, DateInviteTimePeriod
+from app.shared.constants import DateInviteStatus, DateInviteStyle, DateInviteTimePeriod
 
 if TYPE_CHECKING:
     from app.features.date_invite.models.date_invite_guest import DateInviteGuest
@@ -70,6 +71,18 @@ class DateInvite(Base, TimestampMixin, SoftDeleteMixin):
         String(20),
         nullable=True,
         comment=f"定案後的赴約時段 ({'/'.join(p.value for p in DateInviteTimePeriod)})；status=finalized 時應有值",
+    )
+    style: Mapped[str] = mapped_column(
+        String(20),
+        default=DateInviteStyle.NORMAL.value,
+        server_default=DateInviteStyle.NORMAL.value,
+        nullable=False,
+        comment=(f"任務風格 ({'/'.join(s.value for s in DateInviteStyle)})；前端依此決定訪客表單頁面的呈現方式與流程"),
+    )
+    style_extra: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB,
+        nullable=True,
+        comment="風格專屬的額外參數，結構依 style 而定；新增風格參數不應再變更表結構",
     )
 
     host: Mapped[User] = relationship(lazy="raise")

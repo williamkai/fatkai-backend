@@ -3,12 +3,13 @@ from __future__ import annotations
 from datetime import date as date_type
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 from pydantic import Field, model_validator
 
 from app.features.date_invite.schemas.location_schema import LocationRead
 from app.shared.base_schema import AutoSchema
-from app.shared.constants import DateInviteTimePeriod
+from app.shared.constants import DateInviteStyle, DateInviteTimePeriod
 
 
 class GuestView(StrEnum):
@@ -49,6 +50,8 @@ class GuestViewRead(AutoSchema):
 
     view: GuestView
     title: str | None = None
+    style: DateInviteStyle | None = None
+    style_extra: dict[str, Any] | None = None
     available_start_at: datetime | None = None
     available_end_at: datetime | None = None
     locations: list[GuestInviteLocationRead] = Field(default_factory=list)

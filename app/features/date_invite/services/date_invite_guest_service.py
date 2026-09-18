@@ -123,6 +123,8 @@ class DateInviteGuestService:
         return GuestViewRead(
             view=view,
             title=invite.title,
+            style=invite.style,  # type: ignore[arg-type]
+            style_extra=invite.style_extra,
             available_start_at=invite.available_start_at,
             available_end_at=invite.available_end_at,
             locations=[

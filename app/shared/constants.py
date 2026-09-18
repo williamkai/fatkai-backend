@@ -350,3 +350,14 @@ class DateInviteTimePeriod(StrEnum):
     MORNING = "morning"  # 上午
     AFTERNOON = "afternoon"  # 下午
     EVENING = "evening"  # 晚上
+
+
+class DateInviteStyle(StrEnum):
+    """約會邀請任務風格 (對應 date_invites.style)：決定訪客端表單頁面的呈現方式與流程。
+
+    NORMAL 為單純選項勾選送出；其餘風格前端改走多步驟（對話／詢問）流程，
+    該流程所需的額外參數存於 DateInvite.style_extra，不因新增風格而再改表結構。
+    """
+
+    NORMAL = "normal"  # 一般：單純選擇後送出
+    CUTE = "cute"  # 特殊可愛：對話式、分步詢問後才整理送出

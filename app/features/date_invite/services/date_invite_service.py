@@ -43,6 +43,8 @@ class DateInviteService:
                 "available_start_at": obj_in.available_start_at,
                 "available_end_at": obj_in.available_end_at,
                 "expires_at": obj_in.expires_at,
+                "style": obj_in.style.value,
+                "style_extra": obj_in.style_extra,
             }
         )
         for sort_order, item in enumerate(obj_in.locations):

@@ -21,6 +21,10 @@ CREATE_DESC = """
 
 ## 候選地點
 建立後**不可**再新增或移除候選地點；若需更換候選地點，須重新建立任務。
+
+## 風格
+- **`style`**：任務風格（`normal`／`cute`…），前端依此決定訪客端表單頁面的呈現方式與流程，預設 `normal`。
+- **`style_extra`**：風格專屬的額外參數，結構依 `style` 而定，非該風格所需時可省略或傳 `null`。
 """
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
@@ -63,7 +67,10 @@ GET_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, 
 UPDATE_SUMMARY = "編輯約會邀請任務（僅 open 狀態可用）"
 UPDATE_DESC = """
 ## 功能說明
-編輯任務標題、可赴約時間區間或邀請連結有效期限；不含候選地點，換地點請重新建立任務。
+編輯任務標題、可赴約時間區間、邀請連結有效期限或風格參數；不含候選地點，換地點請重新建立任務。
+
+## 風格
+`style` 不可傳 `null`；`style_extra` 可傳 `null` 以清空風格專屬參數。
 
 ## 限制
 僅 `status=open` 時可編輯；已定案（`status=finalized`）的任務行程已定，修改會回傳 400（違反業務規則）。
