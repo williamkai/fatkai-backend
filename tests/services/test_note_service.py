@@ -631,6 +631,50 @@ async def test_reject_note_given_missing_will_raise_not_found(mock_db: AsyncMock
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_take_down_note_given_public_will_set_private(mock_db: AsyncMock) -> None:
+    """take_down_note：Admin 對已公開筆記即時下架，改為 private。"""
+    mock_db.commit = AsyncMock()
+    note = _note_row(id=40, visibility=NoteVisibility.PUBLIC.value)
+    updated = _note_row(id=40, visibility=NoteVisibility.PRIVATE.value)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(return_value=note)
+    note_repo.update = AsyncMock(return_value=updated)
+    svc = _svc(mock_db, note_repo)
+
+    result = await svc.take_down_note(40)
+
+    note_repo.update.assert_awaited_once_with(40, {"visibility": NoteVisibility.PRIVATE.value})
+    assert result.visibility == NoteVisibility.PRIVATE.value
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_take_down_note_given_not_public_will_raise_business_error(mock_db: AsyncMock) -> None:
+    """take_down_note：只有目前為 public 的筆記可以被下架。"""
+    note = _note_row(id=41, visibility=NoteVisibility.PENDING.value)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(return_value=note)
+    svc = _svc(mock_db, note_repo)
+
+    with pytest.raises(BusinessError, match="非公開狀態"):
+        await svc.take_down_note(41)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_take_down_note_given_missing_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """take_down_note：筆記不存在時拋 NotFoundError。"""
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(return_value=None)
+    svc = _svc(mock_db, note_repo)
+
+    with pytest.raises(NotFoundError, match="找不到該筆記"):
+        await svc.take_down_note(99)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_update_note_given_content_removes_image_will_sync_empty_attachments(mock_db: AsyncMock) -> None:
     """update_note：內文移除圖片 URL 時同步附件，不刪檔。"""
     mock_db.commit = AsyncMock()
