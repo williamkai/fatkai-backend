@@ -164,9 +164,7 @@ async def test_take_down_note_lifecycle_given_admin_will_hide_and_require_review
     listed_item = next(item for item in public_list["items"] if item["id"] == note_id)
     assert listed_item["user_id"] == credentials.user_id
 
-    taken_down = _success_data(
-        await async_client.patch(f"{_ADMIN_BASE}/{note_id}/takedown", headers=admin_headers)
-    )
+    taken_down = _success_data(await async_client.patch(f"{_ADMIN_BASE}/{note_id}/takedown", headers=admin_headers))
     assert taken_down["visibility"] == "private"
 
     public_after_takedown = await async_client.get(f"{_PUBLIC_BASE}/{note_id}")
