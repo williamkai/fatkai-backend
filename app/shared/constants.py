@@ -82,6 +82,7 @@ class ModuleCode(StrEnum):
     NOTE = "NOTE"
     FINANCE = "FINANCE"
     CHAT = "CHAT"
+    DATE_INVITE = "DATE_INVITE"
 
 
 class ModuleMeta(TypedDict):
@@ -103,6 +104,10 @@ MODULE_CATALOG: dict[ModuleCode, ModuleMeta] = {
     ModuleCode.CHAT: {
         "name": "聊天室建立",
         "description": "建立聊天室並擔任房主；瀏覽/加入既有聊天室不需要此模組",
+    },
+    ModuleCode.DATE_INVITE: {
+        "name": "約會邀請",
+        "description": "建立約會邀請任務，產生訪客連結供對方選擇時間地點",
     },
 }
 
@@ -224,7 +229,9 @@ class NoteVisibility(StrEnum):
 
     PRIVATE = "private"  # 僅本人
     PROFILE = "profile"  # 預留：使用者主頁公開時，訪客可在其頁面看到
-    PUBLIC = "public"  # 全站公開（未來若啟用審核，需搭配 publish_status）
+    PUBLIC = "public"  # 全站公開；非 Admin 申請時需先經 PENDING 審核通過
+    PENDING = "pending"  # 非 Admin 申請公開，等待 Admin 審核
+    REJECTED = "rejected"  # Admin 已駁回；使用者可再次將 visibility 改為 public 重新送審
 
 
 # ──────────────────────────────────────────────
@@ -297,6 +304,23 @@ ALLOWED_IMAGE_TYPES: frozenset[str] = frozenset(
     }
 )
 
+ALLOWED_VIDEO_TYPES: frozenset[str] = frozenset(
+    {
+        "video/mp4",
+        "video/webm",
+    }
+)
+
+# 素材庫可接受的全部型別；各功能的代表圖仍只收 ALLOWED_IMAGE_TYPES
+ALLOWED_MEDIA_TYPES: frozenset[str] = ALLOWED_IMAGE_TYPES | ALLOWED_VIDEO_TYPES
+
+
+class FilePurpose(StrEnum):
+    """檔案用途 (對應 file_resources.purpose)"""
+
+    ATTACHMENT = "attachment"  # 各功能上傳的附件，未被任何內容引用即視為孤兒
+    LIBRARY = "library"  # 素材庫永久資產，不綁定任何內容，且永不納入孤兒清除
+
 
 class BodyGoalType(StrEnum):
     """飲食目標類型 (對應 user_profiles.goal_type / body_metric_logs.goal_type)"""
@@ -312,3 +336,45 @@ class LifeGoalStatus(StrEnum):
     NOT_STARTED = "not_started"  # 未開始
     IN_PROGRESS = "in_progress"  # 進行中
     DONE = "done"  # 已完成
+
+
+# ──────────────────────────────────────────────
+#  約會邀請
+# ──────────────────────────────────────────────
+
+
+class DateInviteStatus(StrEnum):
+    """約會邀請任務狀態 (對應 date_invites.status)"""
+
+    OPEN = "open"  # 進行中，收集所有訪客回覆中
+    FINALIZED = "finalized"  # host 已綜合大家回覆，定案最終地點與時間
+    # （見 DateInvite.finalized_date／finalized_period／DateInviteLocation.is_finalized）
+
+
+class DateInviteGuestStatus(StrEnum):
+    """約會邀請受邀者狀態 (對應 date_invite_guests.status)"""
+
+    PENDING = "pending"  # 尚未填寫
+    RESPONDED = "responded"  # 已填寫自己的地點/時間偏好，等 host 綜合大家回覆後定案
+    CONFIRMED = "confirmed"  # 定案後，此訪客確認出席最終結果（同一任務可同時有多位，非淘汰式）
+    WITHDRAWN = "withdrawn"  # 訪客表示不方便或事後撤回（可從 pending／responded／confirmed 轉入）
+
+
+class DateInviteTimePeriod(StrEnum):
+    """約會邀請時段 (訪客複選回覆／host 定案用，非 DB 欄位型別本身，而是 JSONB 清單與 finalized_period 的值域)"""
+
+    FULL_DAY = "full_day"  # 全天
+    MORNING = "morning"  # 上午
+    AFTERNOON = "afternoon"  # 下午
+    EVENING = "evening"  # 晚上
+
+
+class DateInviteStyle(StrEnum):
+    """約會邀請任務風格 (對應 date_invites.style)：決定訪客端表單頁面的呈現方式與流程。
+
+    NORMAL 為單純選項勾選送出；其餘風格前端改走多步驟（對話／詢問）流程，
+    該流程所需的額外參數存於 DateInvite.style_extra，不因新增風格而再改表結構。
+    """
+
+    NORMAL = "normal"  # 一般：單純選擇後送出
+    CUTE = "cute"  # 特殊可愛：對話式、分步詢問後才整理送出

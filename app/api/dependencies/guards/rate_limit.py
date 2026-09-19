@@ -161,3 +161,14 @@ AdminTestEmailRateLimitDep = Annotated[
         )
     ),
 ]
+
+DateInviteGuestRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.date_invite_guest_times,
+            seconds=_RATE_LIMIT.date_invite_guest_seconds,
+            bucket="date_invite_guest",
+        )
+    ),
+]

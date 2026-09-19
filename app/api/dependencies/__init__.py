@@ -20,6 +20,7 @@ from .guards import (
     CommentWriteRateLimitDep,
     CurrentSuperUser,
     CurrentUser,
+    DateInviteGuestRateLimitDep,
     DietLogBatchRateLimitDep,
     FinanceBudgetWriteRateLimitDep,
     GoogleOAuthCallbackRateLimitDep,
@@ -49,12 +50,16 @@ from .providers import (
     CommentServiceDep,
     CommentUseCaseDep,
     ConnectionManagerDep,
+    DateInviteGuestServiceDep,
+    DateInviteServiceDep,
+    DateLocationServiceDep,
     DBSessionDep,
     DietLogServiceDep,
     EmailSenderDep,
     EmailVerificationServiceDep,
     ExerciseServiceDep,
     FileServiceDep,
+    FinalizeDateInviteUseCaseDep,
     FinanceAccountServiceDep,
     FinanceBudgetServiceDep,
     FinanceCategoryServiceDep,
@@ -125,6 +130,7 @@ __all__ = [
     "ChatRoomCreateRateLimitDep",
     "ChatMessageWriteRateLimitDep",
     "AdminTestEmailRateLimitDep",
+    "DateInviteGuestRateLimitDep",
     # Permissions
     "require_module",
     # Services
@@ -151,6 +157,9 @@ __all__ = [
     "ChatRoomServiceDep",
     "ChatMessageServiceDep",
     "NotificationServiceDep",
+    "DateLocationServiceDep",
+    "DateInviteServiceDep",
+    "DateInviteGuestServiceDep",
     # UseCase
     "AdminFileUseCaseDep",
     "AdminPermissionChangeUseCaseDep",
@@ -175,4 +184,5 @@ __all__ = [
     "CommentUseCaseDep",
     "KickMemberUseCaseDep",
     "NotifyOfflineMembersUseCaseDep",
+    "FinalizeDateInviteUseCaseDep",
 ]

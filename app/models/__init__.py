@@ -8,6 +8,13 @@ Alembic env.py 執行 `import app.models` 時，
 """
 
 from app.features.chat.models import ChatMessage, ChatRoom, ChatRoomMember
+from app.features.date_invite.models import (
+    DateInvite,
+    DateInviteGuest,
+    DateInviteLocation,
+    DateInviteResponse,
+    DateLocation,
+)
 from app.features.file.models import FileResource
 from app.features.finance.models import (
     FinanceAccount,
@@ -56,4 +63,9 @@ __all__ = [
     "ChatRoomMember",
     "ChatMessage",
     "PushSubscription",
+    "DateLocation",
+    "DateInvite",
+    "DateInviteLocation",
+    "DateInviteGuest",
+    "DateInviteResponse",
 ]

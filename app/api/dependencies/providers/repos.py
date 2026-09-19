@@ -6,6 +6,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.postgres import get_db
 from app.features.chat.repositories import ChatMessageRepository, ChatRoomMemberRepository, ChatRoomRepository
+from app.features.date_invite.repositories import (
+    DateInviteGuestRepository,
+    DateInviteLocationRepository,
+    DateInviteRepository,
+    DateInviteResponseRepository,
+    DateLocationRepository,
+)
 from app.features.file.repositories import FileResourceRepository
 from app.features.finance.repositories import (
     FinanceAccountRepository,
@@ -81,6 +88,11 @@ ChatRoomRepoDep = Annotated[ChatRoomRepository, Depends(get_repo(ChatRoomReposit
 ChatRoomMemberRepoDep = Annotated[ChatRoomMemberRepository, Depends(get_repo(ChatRoomMemberRepository))]
 ChatMessageRepoDep = Annotated[ChatMessageRepository, Depends(get_repo(ChatMessageRepository))]
 PushSubscriptionRepoDep = Annotated[PushSubscriptionRepository, Depends(get_repo(PushSubscriptionRepository))]
+DateLocationRepoDep = Annotated[DateLocationRepository, Depends(get_repo(DateLocationRepository))]
+DateInviteRepoDep = Annotated[DateInviteRepository, Depends(get_repo(DateInviteRepository))]
+DateInviteLocationRepoDep = Annotated[DateInviteLocationRepository, Depends(get_repo(DateInviteLocationRepository))]
+DateInviteGuestRepoDep = Annotated[DateInviteGuestRepository, Depends(get_repo(DateInviteGuestRepository))]
+DateInviteResponseRepoDep = Annotated[DateInviteResponseRepository, Depends(get_repo(DateInviteResponseRepository))]
 
 
 def _get_finance_sync_status_repo(  # noqa: PLR0913

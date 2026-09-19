@@ -4,6 +4,7 @@ from app.api.v1.endpoints import (
     admin,
     auth,
     chat,
+    date_invite,
     file,
     finance,
     fitness,
@@ -63,6 +64,10 @@ finance.register_routes(api_router)
 # ── 聊天室 Chat ── /chat/rooms
 
 chat.register_routes(api_router)
+
+# ── 約會邀請 Date Invite ── /date-invites/*、/date-invites/guest/*
+
+date_invite.register_routes(api_router)
 
 # ── 推播通知 Notification ── /notifications/subscriptions
 

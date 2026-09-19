@@ -268,7 +268,7 @@ async def test_create_note_given_no_embedded_urls_will_sync_empty_attachments(mo
     svc._sync_note_content = AsyncMock()
 
     body = NoteCreate(title="T", content="純文字", tags=[])
-    result = await svc.create_note(3, body)
+    result = await svc.create_note(_token(3), body)
 
     note_repo.create.assert_awaited_once()
     payload = note_repo.create.await_args[0][0]
@@ -293,7 +293,7 @@ async def test_create_note_given_urls_in_content_will_sync_owned_attachments(moc
     svc._sync_note_content = AsyncMock()
 
     body = NoteCreate(title="圖", content=created.content, tags=["a"])
-    await svc.create_note(4, body)
+    await svc.create_note(_token(4), body)
 
     svc._sync_note_content.assert_awaited_once_with(note_id=11, owner_id=4, content=created.content)
 
@@ -310,7 +310,7 @@ async def test_create_note_given_precommit_refetch_none_will_not_commit(mock_db:
     svc._sync_note_content = AsyncMock()
 
     with pytest.raises(NotFoundError, match="找不到該筆記"):
-        await svc.create_note(4, NoteCreate(title="圖", content="純文字", tags=[]))
+        await svc.create_note(_token(4), NoteCreate(title="圖", content="純文字", tags=[]))
 
     mock_db.commit.assert_not_awaited()
 
@@ -383,6 +383,7 @@ async def test_search_notes_given_repo_page_will_map_to_page_data(mock_db: Async
         user_id=7,
         keyword="k",
         tag="python",
+        visibility=None,
         page=1,
         per_page=20,
     )
@@ -471,11 +472,11 @@ async def test_update_note_given_title_only_will_not_sync_attachments(mock_db: A
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_note_given_visibility_public_will_persist(mock_db: AsyncMock) -> None:
-    """update_note：可將 visibility 更新為 public。"""
+async def test_update_note_given_non_admin_requests_public_will_become_pending(mock_db: AsyncMock) -> None:
+    """update_note：非 Admin 申請 public 時先轉為 pending，不直接公開。"""
     mock_db.commit = AsyncMock()
     old = _note_row(id=12, user_id=1, visibility=NoteVisibility.PRIVATE.value)
-    updated = _note_row(id=12, user_id=1, visibility=NoteVisibility.PUBLIC.value)
+    updated = _note_row(id=12, user_id=1, visibility=NoteVisibility.PENDING.value)
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(side_effect=[old, updated])
     note_repo.update = AsyncMock(return_value=updated)
@@ -484,17 +485,148 @@ async def test_update_note_given_visibility_public_will_persist(mock_db: AsyncMo
     obj_in = NoteUpdate.model_validate({"visibility": NoteVisibility.PUBLIC.value})
     result = await svc.update_note(12, _token(1), obj_in)
 
-    note_repo.update.assert_awaited_once_with(12, {"visibility": NoteVisibility.PUBLIC.value})
+    note_repo.update.assert_awaited_once_with(12, {"visibility": NoteVisibility.PENDING.value})
+    assert result.visibility == NoteVisibility.PENDING.value
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_note_given_admin_requests_public_will_persist_immediately(mock_db: AsyncMock) -> None:
+    """update_note：Admin 申請 public 時略過審核，直接生效。"""
+    mock_db.commit = AsyncMock()
+    old = _note_row(id=18, user_id=9, visibility=NoteVisibility.PRIVATE.value)
+    updated = _note_row(id=18, user_id=9, visibility=NoteVisibility.PUBLIC.value)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(side_effect=[old, updated])
+    note_repo.update = AsyncMock(return_value=updated)
+    svc = _svc(mock_db, note_repo)
+
+    obj_in = NoteUpdate.model_validate({"visibility": NoteVisibility.PUBLIC.value})
+    result = await svc.update_note(18, _token(9, admin=True), obj_in)
+
+    note_repo.update.assert_awaited_once_with(18, {"visibility": NoteVisibility.PUBLIC.value})
     assert result.visibility == NoteVisibility.PUBLIC.value
 
 
 @pytest.mark.unit
-def test_validate_writable_visibility_given_profile_will_raise_business_error() -> None:
-    """_validate_writable_visibility：profile 不可寫入。"""
+@pytest.mark.asyncio
+async def test_update_note_given_already_public_edit_will_not_retrigger_review(mock_db: AsyncMock) -> None:
+    """update_note：已核准公開的筆記再次送出 public（例如僅改內容後照送）不會退回 pending。"""
+    mock_db.commit = AsyncMock()
+    old = _note_row(id=19, user_id=1, visibility=NoteVisibility.PUBLIC.value)
+    updated = _note_row(id=19, user_id=1, visibility=NoteVisibility.PUBLIC.value)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(side_effect=[old, updated])
+    note_repo.update = AsyncMock(return_value=updated)
+    svc = _svc(mock_db, note_repo)
+
+    obj_in = NoteUpdate.model_validate({"visibility": NoteVisibility.PUBLIC.value})
+    result = await svc.update_note(19, _token(1), obj_in)
+
+    note_repo.update.assert_awaited_once_with(19, {"visibility": NoteVisibility.PUBLIC.value})
+    assert result.visibility == NoteVisibility.PUBLIC.value
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_note_given_rejected_resubmit_will_become_pending_again(mock_db: AsyncMock) -> None:
+    """update_note：曾被駁回的筆記重新申請 public 時會再次進入 pending。"""
+    mock_db.commit = AsyncMock()
+    old = _note_row(id=20, user_id=1, visibility=NoteVisibility.REJECTED.value)
+    updated = _note_row(id=20, user_id=1, visibility=NoteVisibility.PENDING.value)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(side_effect=[old, updated])
+    note_repo.update = AsyncMock(return_value=updated)
+    svc = _svc(mock_db, note_repo)
+
+    obj_in = NoteUpdate.model_validate({"visibility": NoteVisibility.PUBLIC.value})
+    result = await svc.update_note(20, _token(1), obj_in)
+
+    note_repo.update.assert_awaited_once_with(20, {"visibility": NoteVisibility.PENDING.value})
+    assert result.visibility == NoteVisibility.PENDING.value
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("current", "requested", "is_admin", "expected"),
+    (
+        (NoteVisibility.PRIVATE.value, NoteVisibility.PRIVATE.value, False, NoteVisibility.PRIVATE.value),
+        (NoteVisibility.PUBLIC.value, NoteVisibility.PRIVATE.value, False, NoteVisibility.PRIVATE.value),
+        (NoteVisibility.PRIVATE.value, NoteVisibility.PUBLIC.value, False, NoteVisibility.PENDING.value),
+        (NoteVisibility.REJECTED.value, NoteVisibility.PUBLIC.value, False, NoteVisibility.PENDING.value),
+        (NoteVisibility.PUBLIC.value, NoteVisibility.PUBLIC.value, False, NoteVisibility.PUBLIC.value),
+        (NoteVisibility.PRIVATE.value, NoteVisibility.PUBLIC.value, True, NoteVisibility.PUBLIC.value),
+    ),
+)
+def test_resolve_note_visibility_given_various_states_will_map_correctly(
+    current: str, requested: str, is_admin: bool, expected: str
+) -> None:
+    """_resolve_note_visibility：涵蓋首次申請、已核准編輯照送、駁回重送、Admin 直接生效等狀態轉移。"""
     mock_db = AsyncMock(spec=AsyncSession)
     svc = _svc(mock_db, AsyncMock(spec=NoteRepository))
-    with pytest.raises(BusinessError, match="visibility 僅支援"):
-        svc._validate_writable_visibility(NoteVisibility.PROFILE.value)
+    assert svc._resolve_note_visibility(current, requested, is_admin) == expected
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_approve_note_given_pending_will_set_public(mock_db: AsyncMock) -> None:
+    """approve_note：審核中筆記核准後轉為 public。"""
+    mock_db.commit = AsyncMock()
+    note = _note_row(id=30, visibility=NoteVisibility.PENDING.value)
+    updated = _note_row(id=30, visibility=NoteVisibility.PUBLIC.value)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(return_value=note)
+    note_repo.update = AsyncMock(return_value=updated)
+    svc = _svc(mock_db, note_repo)
+
+    result = await svc.approve_note(30)
+
+    note_repo.update.assert_awaited_once_with(30, {"visibility": NoteVisibility.PUBLIC.value})
+    assert result.visibility == NoteVisibility.PUBLIC.value
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_reject_note_given_pending_will_set_rejected(mock_db: AsyncMock) -> None:
+    """reject_note：審核中筆記駁回後轉為 rejected。"""
+    mock_db.commit = AsyncMock()
+    note = _note_row(id=31, visibility=NoteVisibility.PENDING.value)
+    updated = _note_row(id=31, visibility=NoteVisibility.REJECTED.value)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(return_value=note)
+    note_repo.update = AsyncMock(return_value=updated)
+    svc = _svc(mock_db, note_repo)
+
+    result = await svc.reject_note(31)
+
+    note_repo.update.assert_awaited_once_with(31, {"visibility": NoteVisibility.REJECTED.value})
+    assert result.visibility == NoteVisibility.REJECTED.value
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_approve_note_given_not_pending_will_raise_business_error(mock_db: AsyncMock) -> None:
+    """approve_note：非 pending 狀態的筆記不可審核。"""
+    note = _note_row(id=32, visibility=NoteVisibility.PUBLIC.value)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(return_value=note)
+    svc = _svc(mock_db, note_repo)
+
+    with pytest.raises(BusinessError, match="非審核中"):
+        await svc.approve_note(32)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_reject_note_given_missing_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """reject_note：筆記不存在時拋 NotFoundError。"""
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(return_value=None)
+    svc = _svc(mock_db, note_repo)
+
+    with pytest.raises(NotFoundError, match="找不到該筆記"):
+        await svc.reject_note(99)
 
 
 @pytest.mark.unit

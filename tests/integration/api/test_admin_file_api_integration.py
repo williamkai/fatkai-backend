@@ -21,6 +21,8 @@ _MINIMAL_PNG = (
     b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
     b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
 )
+# 最小 ISO BMFF 檔頭：box size + ftyp + isom brand，足以通過 magic bytes 判定
+_MINIMAL_MP4 = (32).to_bytes(4, "big") + b"ftyp" + b"isom" + b"\x00" * 16
 
 pytestmark = [
     pytest.mark.transactional,
@@ -174,6 +176,135 @@ async def test_admin_delete_given_bound_file_will_return_documented_access_denie
     assert (await async_client.get(cast(str, file_data["url"]))).status_code == 200
 
 
+async def test_admin_upload_given_video_will_store_library_asset_and_serve_it(
+    async_client: AsyncClient,
+    upload_dir: Path,
+) -> None:
+    """素材庫上傳影片：purpose 為 library、未被任何內容引用，且可直接由公開路徑取用。"""
+    admin_headers = await _admin_headers(async_client)
+
+    response = await async_client.post(
+        f"{_ADMIN_FILES}/upload",
+        headers=admin_headers,
+        files={"file": ("clip.mp4", _MINIMAL_MP4, "video/mp4")},
+    )
+
+    assert response.status_code == 200
+    data = _success_data(response)
+    assert data["purpose"] == "library"
+    assert data["file_type"] == "video/mp4"
+    assert data["is_bound"] is False
+    assert cast(str, data["url"]).endswith(".mp4")
+    assert len(list(upload_dir.iterdir())) == 1
+    assert (await async_client.get(cast(str, data["url"]))).status_code == 200
+
+
+async def test_admin_upload_given_non_media_file_will_reject_before_writing_disk(
+    async_client: AsyncClient,
+    upload_dir: Path,
+) -> None:
+    response = await async_client.post(
+        f"{_ADMIN_FILES}/upload",
+        headers=await _admin_headers(async_client),
+        files={"file": ("payload.html", b"<script>alert(1)</script>", "text/html")},
+    )
+
+    assert response.status_code == 400
+    assert "不是支援的格式" in response.json()["message"]
+    assert not any(upload_dir.iterdir())
+
+
+async def test_admin_purge_given_library_asset_will_never_delete_it(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    upload_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """素材庫資產不綁任何內容，若只看引用關係會被當成孤兒清掉；這是本功能的核心保證。"""
+    admin_headers = await _admin_headers(async_client)
+    owner = await api_user_factory.create(module_codes=frozenset({ModuleCode.FILES}))
+    attachment = await _upload_png(async_client, auth_headers(await async_login(async_client, owner)))
+    library = _success_data(
+        await async_client.post(
+            f"{_ADMIN_FILES}/upload",
+            headers=admin_headers,
+            files={"file": ("asset.png", _MINIMAL_PNG, "image/png")},
+        )
+    )
+    created_at = await _file_created_at(transactional_session_factory, cast(int, library["id"]))
+    _freeze_purge_time(monkeypatch, created_at + timedelta(hours=25))
+
+    response = await async_client.delete(f"{_ADMIN_FILES}/purge-orphans", headers=admin_headers)
+
+    assert _success_data(response) == {"deleted_count": 1}
+    assert (await async_client.get(cast(str, library["url"]))).status_code == 200
+    assert (await async_client.get(cast(str, attachment["url"]))).status_code == 404
+    assert len(list(upload_dir.iterdir())) == 1
+
+
+async def test_admin_patch_purpose_given_existing_orphan_will_protect_then_release_it(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    upload_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """收編既有孤兒檔為素材庫後不再被清除；退回 attachment 則重新納入清除範圍。"""
+    admin_headers = await _admin_headers(async_client)
+    owner = await api_user_factory.create(module_codes=frozenset({ModuleCode.FILES}))
+    file_data = await _upload_png(async_client, auth_headers(await async_login(async_client, owner)))
+    created_at = await _file_created_at(transactional_session_factory, cast(int, file_data["id"]))
+    _freeze_purge_time(monkeypatch, created_at + timedelta(hours=25))
+
+    promoted = await async_client.patch(
+        f"{_ADMIN_FILES}/{file_data['id']}",
+        headers=admin_headers,
+        json={"purpose": "library"},
+    )
+    assert _success_data(promoted)["purpose"] == "library"
+
+    protected = await async_client.delete(f"{_ADMIN_FILES}/purge-orphans", headers=admin_headers)
+    assert _success_data(protected) == {"deleted_count": 0}
+    assert len(list(upload_dir.iterdir())) == 1
+
+    demoted = await async_client.patch(
+        f"{_ADMIN_FILES}/{file_data['id']}",
+        headers=admin_headers,
+        json={"purpose": "attachment"},
+    )
+    assert _success_data(demoted)["purpose"] == "attachment"
+
+    released = await async_client.delete(f"{_ADMIN_FILES}/purge-orphans", headers=admin_headers)
+    assert _success_data(released) == {"deleted_count": 1}
+    assert not any(upload_dir.iterdir())
+
+
+async def test_admin_files_list_given_filters_will_narrow_by_purpose_keyword_and_media_type(
+    async_client: AsyncClient,
+    upload_dir: Path,
+) -> None:
+    admin_headers = await _admin_headers(async_client)
+    for filename, payload, content_type in (
+        ("banner.png", _MINIMAL_PNG, "image/png"),
+        ("intro-clip.mp4", _MINIMAL_MP4, "video/mp4"),
+    ):
+        uploaded = await async_client.post(
+            f"{_ADMIN_FILES}/upload",
+            headers=admin_headers,
+            files={"file": (filename, payload, content_type)},
+        )
+        assert uploaded.status_code == 200
+
+    by_video = await async_client.get(f"{_ADMIN_FILES}/", headers=admin_headers, params={"media_type": "video"})
+    by_keyword = await async_client.get(f"{_ADMIN_FILES}/", headers=admin_headers, params={"keyword": "BANNER"})
+    by_library = await async_client.get(f"{_ADMIN_FILES}/", headers=admin_headers, params={"bound_status": "library"})
+
+    assert [item["filename"] for item in _items(by_video)] == ["intro-clip.mp4"]
+    assert [item["filename"] for item in _items(by_keyword)] == ["banner.png"]
+    assert {item["purpose"] for item in _items(by_library)} == {"library"}
+
+
 async def test_admin_files_openapi_given_global_scope_will_document_scope_and_responses(
     async_client: AsyncClient,
 ) -> None:
@@ -189,6 +320,12 @@ async def test_admin_files_openapi_given_global_scope_will_document_scope_and_re
     assert "單一檔案刪除 API" in cast(str, purge["description"])
     assert {"401", "403", "404", "422"}.issubset(cast(dict[str, object], delete["responses"]))
     assert {"401", "403"}.issubset(cast(dict[str, object], purge["responses"]))
+
+    upload = _operation(schema, f"{_ADMIN_FILES}/upload", "post")
+    patch = _operation(schema, f"{_ADMIN_FILES}/{{file_id}}", "patch")
+    assert "200 MB" in cast(str, upload["description"])
+    assert "不再被孤兒清除" in cast(str, patch["description"])
+    assert "素材庫資產本來就不綁定任何內容" in cast(str, purge["description"])
 
 
 async def _upload_png(client: AsyncClient, headers: dict[str, str]) -> dict[str, object]:
@@ -226,6 +363,10 @@ def _success_data(response: Response) -> dict[str, object]:
     body = cast(dict[str, object], response.json())
     assert body["result"] is True
     return cast(dict[str, object], body["data"])
+
+
+def _items(response: Response) -> list[dict[str, object]]:
+    return cast(list[dict[str, object]], _success_data(response)["items"])
 
 
 def _operation(schema: dict[str, object], path: str, method: str) -> dict[str, object]:

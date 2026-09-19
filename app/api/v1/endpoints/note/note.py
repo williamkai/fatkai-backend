@@ -37,7 +37,7 @@ async def create_note(
     service: NoteServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[NoteRead]:
-    new_note = await service.create_note(user_id=current_user.user_id, obj_in=data)
+    new_note = await service.create_note(current_user=current_user, obj_in=data)
     return ResponseSchema[NoteRead](data=new_note)
 
 

@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import cast
 
@@ -8,7 +9,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.file.models import FileResource
 from app.shared.base_repository import BaseRepository
+from app.shared.constants import FilePurpose
 from app.shared.types import PaginationResult
+
+
+@dataclass(frozen=True, slots=True)
+class AdminFileFilters:
+    """Admin 檔案列表的篩選條件；與分頁參數分開，避免單一查詢方法參數過長。
+
+    `bound_exists` 由呼叫端提供，因為「被引用」跨到 note／food／exercise，
+    不屬於本 repository 的查詢範圍。
+    """
+
+    bound_status: str = "all"
+    bound_exists: Sequence[ColumnElement[bool]] = ()
+    user_id: int | None = None
+    keyword: str | None = None
+    media_type: str | None = None
 
 
 class FileResourceRepository(BaseRepository[FileResource]):
@@ -59,18 +76,20 @@ class FileResourceRepository(BaseRepository[FileResource]):
         *,
         page: int,
         per_page: int,
-        bound_status: str = "all",
-        bound_exists: Sequence[ColumnElement[bool]] = (),
-        user_id: int | None = None,
+        filters: AdminFileFilters | None = None,
     ) -> PaginationResult[FileResource]:
-        """Admin 檔案列表：分頁 + 由呼叫端提供的綁定 EXISTS 條件篩選。"""
-        stmt = select(self.model).order_by(self.model.created_at.desc(), self.model.id.desc())
-        if user_id is not None:
-            stmt = stmt.where(self.model.user_id == user_id)
-        if bound_status == "orphan" and bound_exists:
-            stmt = stmt.where(*(~clause for clause in bound_exists))
-        elif bound_status == "bound" and bound_exists:
-            stmt = stmt.where(or_(*bound_exists))
+        """Admin 檔案列表：分頁 + 綁定狀態、檔名關鍵字與媒體大類篩選。"""
+        criteria = filters or AdminFileFilters()
+        conditions: list[ColumnElement[bool]] = []
+        if criteria.user_id is not None:
+            conditions.append(self.model.user_id == criteria.user_id)
+        if criteria.keyword:
+            conditions.append(self.model.filename.ilike(f"%{criteria.keyword}%"))
+        if criteria.media_type:
+            conditions.append(self.model.file_type.startswith(f"{criteria.media_type}/"))
+        conditions.extend(self._bound_status_conditions(criteria.bound_status, criteria.bound_exists))
+
+        stmt = select(self.model).where(*conditions).order_by(self.model.created_at.desc(), self.model.id.desc())
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def get_orphans(
@@ -80,8 +99,8 @@ class FileResourceRepository(BaseRepository[FileResource]):
         created_before: datetime,
         user_id: int | None = None,
     ) -> list[FileResource]:
-        """取得嚴格早於cutoff且未被引用的FileResource。"""
-        conditions = [self.model.created_at < created_before, *(~clause for clause in bound_exists)]
+        """取得嚴格早於cutoff且未被引用的FileResource；素材庫資產永不列入。"""
+        conditions = [self.model.created_at < created_before, *self._orphan_conditions(bound_exists)]
         if user_id is not None:
             conditions.append(self.model.user_id == user_id)
         stmt = select(self.model).where(*conditions).order_by(self.model.created_at.desc())
@@ -94,3 +113,27 @@ class FileResourceRepository(BaseRepository[FileResource]):
             return 0
         result = await self.db.execute(delete(self.model).where(self.model.id.in_(ids)))
         return cast(CursorResult, result).rowcount
+
+    # ─────────────────────────────────────────────────────────────────────────────
+    def _bound_status_conditions(
+        self,
+        bound_status: str,
+        bound_exists: Sequence[ColumnElement[bool]],
+    ) -> list[ColumnElement[bool]]:
+        """把列表的綁定狀態篩選翻成 where 條件；未知或 all 則不加限制。"""
+        if bound_status == "library":
+            return [self.model.purpose == FilePurpose.LIBRARY]
+        if not bound_exists:
+            return []
+        if bound_status == "orphan":
+            return self._orphan_conditions(bound_exists)
+        if bound_status == "bound":
+            return [or_(*bound_exists)]
+        return []
+
+    def _orphan_conditions(self, bound_exists: Sequence[ColumnElement[bool]]) -> list[ColumnElement[bool]]:
+        """孤兒 = 沒有任何 feature 引用，且不是素材庫永久資產。
+
+        素材庫資產本來就不綁任何內容，若只看引用關係會被判成孤兒而遭批次清除。
+        """
+        return [*(~clause for clause in bound_exists), self.model.purpose != FilePurpose.LIBRARY]

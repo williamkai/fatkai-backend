@@ -4,6 +4,7 @@ from fastapi import Depends
 
 from app.features.auth.services.pending_registration_store import PendingRegistrationStore
 from app.features.auth.use_cases import SocialLoginUseCase, VerifyEmailUseCase
+from app.features.date_invite.use_cases import FinalizeDateInviteUseCase
 from app.features.finance.use_cases import (
     CloseFinanceAccountUseCase,
     GetFinanceDashboardUseCase,
@@ -34,6 +35,10 @@ from .repos import (
     BodyMetricRepoDep,
     ChatRoomMemberRepoDep,
     CommentRepoDep,
+    DateInviteGuestRepoDep,
+    DateInviteLocationRepoDep,
+    DateInviteRepoDep,
+    DateLocationRepoDep,
     DietLogRepoDep,
     ExerciseRepoDep,
     FileResourceRepoDep,
@@ -282,12 +287,13 @@ def get_admin_permission_change_use_case(
 AdminPermissionChangeUseCaseDep = Annotated[AdminPermissionChangeUseCase, Depends(get_admin_permission_change_use_case)]
 
 
-def get_admin_file_use_case(
+def get_admin_file_use_case(  # noqa: PLR0913
     file_service: FileServiceDep,
     file_resource_repo: FileResourceRepoDep,
     note_attachment_repo: NoteFileAttachmentRepoDep,
     food_item_repo: FoodItemRepoDep,
     exercise_repo: ExerciseRepoDep,
+    date_location_repo: DateLocationRepoDep,
 ) -> AdminFileUseCase:
     return AdminFileUseCase(
         file_service=file_service,
@@ -295,6 +301,7 @@ def get_admin_file_use_case(
         note_attachment_repo=note_attachment_repo,
         food_item_repo=food_item_repo,
         exercise_repo=exercise_repo,
+        date_location_repo=date_location_repo,
     )
 
 
@@ -427,3 +434,20 @@ def get_notify_offline_members_use_case(
 
 
 NotifyOfflineMembersUseCaseDep = Annotated[NotifyOfflineMembersUseCase, Depends(get_notify_offline_members_use_case)]
+
+
+def get_finalize_date_invite_use_case(
+    session: DBSessionDep,
+    invite_repo: DateInviteRepoDep,
+    invite_location_repo: DateInviteLocationRepoDep,
+    guest_repo: DateInviteGuestRepoDep,
+) -> FinalizeDateInviteUseCase:
+    return FinalizeDateInviteUseCase(
+        session=session,
+        invite_repo=invite_repo,
+        invite_location_repo=invite_location_repo,
+        guest_repo=guest_repo,
+    )
+
+
+FinalizeDateInviteUseCaseDep = Annotated[FinalizeDateInviteUseCase, Depends(get_finalize_date_invite_use_case)]

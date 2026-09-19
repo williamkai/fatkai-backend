@@ -60,11 +60,12 @@ class NoteRepository(BaseRepository[Note]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    async def search_notes(
+    async def search_notes(  # noqa: PLR0913
         self,
         user_id: int,
         keyword: str | None = None,
         tag: str | None = None,
+        visibility: str | None = None,
         page: int = 1,
         per_page: int = 20,
     ) -> PaginationResult[PrivateNoteListProjection]:
@@ -82,6 +83,9 @@ class NoteRepository(BaseRepository[Note]):
             Note.created_at,
             Note.updated_at,
         ).where(Note.user_id == user_id)
+
+        if visibility:
+            stmt = stmt.where(Note.visibility == visibility)
 
         if keyword:
             pattern = f"%{keyword}%"
@@ -146,6 +150,39 @@ class NoteRepository(BaseRepository[Note]):
         stmt = stmt.order_by(
             desc(Note.updated_at),
             desc(Note.id),
+        )
+        stmt = self._filter_not_deleted(stmt)
+
+        return await self._paginate_projection(
+            stmt,
+            mapper=self._to_public_list_projection,
+            page=page,
+            per_page=per_page,
+        )
+
+    async def list_pending_notes(
+        self,
+        page: int = 1,
+        per_page: int = 20,
+    ) -> PaginationResult[PublicNoteListProjection]:
+        """Admin 審核佇列：全站 visibility=pending 筆記，依申請時間先進先出。"""
+        stmt = (
+            select(
+                Note.id,
+                Note.user_id,
+                Note.title,
+                Note.tags,
+                Note.visibility,
+                func.substring(
+                    func.convert_to(Note.content, "UTF8"),
+                    1,
+                    _CONTENT_EXCERPT_BYTE_BUDGET,
+                ).label("content_excerpt"),
+                Note.created_at,
+                Note.updated_at,
+            )
+            .where(Note.visibility == NoteVisibility.PENDING.value)
+            .order_by(Note.created_at, Note.id)
         )
         stmt = self._filter_not_deleted(stmt)
 

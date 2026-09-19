@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Any
+
+from pydantic import Field, model_validator
+
+from app.features.date_invite.schemas._validators import reject_explicit_null_fields
+from app.features.date_invite.schemas.guest_schema import GuestRead
+from app.features.date_invite.schemas.location_schema import LocationRead
+from app.shared.base_schema import AutoSchema
+from app.shared.constants import DateInviteStyle, DateInviteTimePeriod
+from app.utils.date_utils import now_utc
+
+
+class InviteLocationInput(AutoSchema):
+    """[建立請求用] 任務底下勾選的候選地點"""
+
+    location_id: int = Field(..., description="地點庫ID")
+    custom_message: str | None = Field(None, max_length=1000, description="訪客選中此地點時額外顯示的客製化文字")
+
+
+class InviteCreate(AutoSchema):
+    """[建立請求] 建立約會邀請任務"""
+
+    title: str = Field(..., min_length=1, max_length=200, description="任務標題")
+    available_start_at: datetime = Field(..., description="可赴約時間區間起")
+    available_end_at: datetime = Field(..., description="可赴約時間區間迄")
+    expires_at: datetime = Field(..., description="邀請連結有效期限")
+    locations: list[InviteLocationInput] = Field(..., min_length=1, description="候選地點清單")
+    style: DateInviteStyle = Field(
+        DateInviteStyle.NORMAL, description="任務風格，前端依此決定訪客表單頁面的呈現方式與流程"
+    )
+    style_extra: dict[str, Any] | None = Field(
+        None, description="風格專屬的額外參數，結構依 style 而定（例如 cute 風格的對話式問題設定）"
+    )
+
+    @model_validator(mode="after")
+    def validate_schedule(self) -> InviteCreate:
+        if self.available_end_at <= self.available_start_at:
+            raise ValueError("available_end_at 必須晚於 available_start_at")
+        if self.expires_at <= now_utc():
+            raise ValueError("expires_at 必須晚於現在時間")
+        return self
+
+
+class InviteUpdate(AutoSchema):
+    """[更新請求] 修改約會邀請任務 (僅 status=open 時可用；不含候選地點，要換地點請重建任務)"""
+
+    title: str | None = Field(None, min_length=1, max_length=200, description="任務標題")
+    available_start_at: datetime | None = Field(None, description="可赴約時間區間起")
+    available_end_at: datetime | None = Field(None, description="可赴約時間區間迄")
+    expires_at: datetime | None = Field(None, description="邀請連結有效期限")
+    style: DateInviteStyle | None = Field(None, description="任務風格，前端依此決定訪客表單頁面的呈現方式與流程")
+    style_extra: dict[str, Any] | None = Field(
+        None, description="風格專屬的額外參數，結構依 style 而定；可傳 null 清空"
+    )
+
+    @model_validator(mode="after")
+    def reject_required_field_nulls(self) -> InviteUpdate:
+        reject_explicit_null_fields(self, ("title", "available_start_at", "available_end_at", "expires_at", "style"))
+        return self
+
+
+class InviteLocationRead(AutoSchema):
+    """[回傳格式] 任務底下的候選地點"""
+
+    id: int
+    location: LocationRead
+    custom_message: str | None
+    is_finalized: bool
+    sort_order: int
+
+
+class InviteRead(AutoSchema):
+    """[回傳格式] 約會邀請任務詳細資訊"""
+
+    id: int
+    title: str
+    status: str
+    available_start_at: datetime
+    available_end_at: datetime
+    expires_at: datetime
+    finalized_date: date | None
+    finalized_period: DateInviteTimePeriod | None
+    style: DateInviteStyle
+    style_extra: dict[str, Any] | None
+    locations: list[InviteLocationRead]
+    guests: list[GuestRead]
+    created_at: datetime
+    updated_at: datetime
+
+
+class InviteListRead(AutoSchema):
+    """[回傳格式] 約會邀請任務列表精簡版"""
+
+    id: int
+    title: str
+    status: str
+    available_start_at: datetime
+    available_end_at: datetime
+    expires_at: datetime
+    finalized_date: date | None
+    finalized_period: DateInviteTimePeriod | None
+    style: DateInviteStyle
+    created_at: datetime

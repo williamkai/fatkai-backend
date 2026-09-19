@@ -4,7 +4,8 @@ from sqlalchemy import ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base, TimestampMixin
-from app.features.file.constants import ORIGINAL_FILENAME_MAX_LENGTH
+from app.features.file.constants import ORIGINAL_FILENAME_MAX_LENGTH, PURPOSE_MAX_LENGTH
+from app.shared.constants import FilePurpose
 
 
 class FileResource(Base, TimestampMixin):
@@ -25,3 +26,11 @@ class FileResource(Base, TimestampMixin):
         comment="原始檔名",
     )
     file_type: Mapped[str | None] = mapped_column(String(50), nullable=True, comment="MIME Type (image/jpeg...)")
+    purpose: Mapped[str] = mapped_column(
+        String(PURPOSE_MAX_LENGTH),
+        nullable=False,
+        default=FilePurpose.ATTACHMENT,
+        server_default=FilePurpose.ATTACHMENT.value,
+        index=True,
+        comment="用途：attachment=各功能附件（未被引用即為孤兒）/ library=素材庫永久資產（不納入孤兒清除）",
+    )

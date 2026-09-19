@@ -15,6 +15,7 @@ from .rate_limit import (
     ChatMessageWriteRateLimitDep,
     ChatRoomCreateRateLimitDep,
     CommentWriteRateLimitDep,
+    DateInviteGuestRateLimitDep,
     DietLogBatchRateLimitDep,
     FinanceBudgetWriteRateLimitDep,
     GoogleOAuthCallbackRateLimitDep,
@@ -52,4 +53,5 @@ __all__ = [
     "ChatRoomCreateRateLimitDep",
     "ChatMessageWriteRateLimitDep",
     "AdminTestEmailRateLimitDep",
+    "DateInviteGuestRateLimitDep",
 ]
