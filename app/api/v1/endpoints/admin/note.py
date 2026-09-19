@@ -4,7 +4,7 @@ from app.api.dependencies import NoteServiceDep, PublicNoteUseCaseDep
 from app.api.v1.docs.admin import note as admin_note_doc
 from app.features.note.schemas.note_schema import NoteRead
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
-from app.use_cases.note.schemas import NoteAdminReviewListRead, NoteAdminReviewParams
+from app.use_cases.note.schemas import NoteAdminReviewListRead, NoteAdminReviewParams, NotePublicSearchParams
 
 router = APIRouter()
 
@@ -21,6 +21,21 @@ async def list_pending_notes(
     params: NoteAdminReviewParams = Depends(),
 ) -> PageResponseSchema[NoteAdminReviewListRead]:
     result = await use_case.list_pending_notes(params=params)
+    return PageResponseSchema[NoteAdminReviewListRead](data=result)
+
+
+@router.get(
+    "/public",
+    response_model=PageResponseSchema[NoteAdminReviewListRead],
+    summary=admin_note_doc.LIST_PUBLIC_SUMMARY,
+    description=admin_note_doc.LIST_PUBLIC_DESC,
+    responses=admin_note_doc.LIST_PUBLIC_RESPONSES,
+)
+async def list_public_notes_for_admin(
+    use_case: PublicNoteUseCaseDep,
+    params: NotePublicSearchParams = Depends(),
+) -> PageResponseSchema[NoteAdminReviewListRead]:
+    result = await use_case.list_public_notes_for_admin(params=params)
     return PageResponseSchema[NoteAdminReviewListRead](data=result)
 
 
@@ -51,4 +66,19 @@ async def reject_note(
     service: NoteServiceDep,
 ) -> ResponseSchema[NoteRead]:
     result = await service.reject_note(note_id=note_id)
+    return ResponseSchema[NoteRead](data=result)
+
+
+@router.patch(
+    "/{note_id}/takedown",
+    response_model=ResponseSchema[NoteRead],
+    summary=admin_note_doc.TAKEDOWN_SUMMARY,
+    description=admin_note_doc.TAKEDOWN_DESC,
+    responses=admin_note_doc.TAKEDOWN_RESPONSES,
+)
+async def take_down_note(
+    note_id: int,
+    service: NoteServiceDep,
+) -> ResponseSchema[NoteRead]:
+    result = await service.take_down_note(note_id=note_id)
     return ResponseSchema[NoteRead](data=result)

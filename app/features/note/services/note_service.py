@@ -144,6 +144,20 @@ class NoteService:
         await self.session.commit()
         return result
 
+    async def take_down_note(self, note_id: int) -> NoteRead:
+        """Admin 對已公開內容的即時下架：改回 private，非審核流程的 reject。"""
+        note = await self.note_repo.get_by_id(note_id)
+        if not note:
+            raise NotFoundError(message="找不到該筆記")
+        if note.visibility != NoteVisibility.PUBLIC.value:
+            raise BusinessError(message="此筆記目前非公開狀態")
+        updated_note = await self.note_repo.update(note.id, {"visibility": NoteVisibility.PRIVATE.value})
+        if not updated_note:
+            raise NotFoundError(message="找不到該筆記")
+        result = NoteRead.model_validate(updated_note)
+        await self.session.commit()
+        return result
+
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _get_pending_note(self, note_id: int) -> Note:
         note = await self.note_repo.get_by_id(note_id)

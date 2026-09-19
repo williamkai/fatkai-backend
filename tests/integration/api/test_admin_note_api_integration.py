@@ -127,6 +127,88 @@ async def test_reject_note_given_missing_will_return_404(
     assert response.status_code == 404
 
 
+async def test_list_public_notes_for_admin_given_regular_user_will_return_403(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    response = await async_client.get(f"{_ADMIN_BASE}/public", headers=headers)
+
+    assert response.status_code == 403
+
+
+async def test_take_down_note_lifecycle_given_admin_will_hide_and_require_review_on_resubmit(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """Admin 在公開筆記列表看到違規內容後直接下架；下架後不可見，作者重新申請公開需再走審核。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
+    owner_headers = auth_headers(await async_login(async_client, credentials))
+    admin_headers = await _admin_headers(async_client)
+
+    created = _success_data(
+        await async_client.post(
+            f"{_NOTES_BASE}/",
+            headers=owner_headers,
+            json={"title": "違規內容", "content": "審核流程測試內容", "tags": [], "visibility": "public"},
+        )
+    )
+    note_id = created["id"]
+    approved = _success_data(await async_client.patch(f"{_ADMIN_BASE}/{note_id}/approve", headers=admin_headers))
+    assert approved["visibility"] == "public"
+
+    public_list = _success_data(await async_client.get(f"{_ADMIN_BASE}/public", headers=admin_headers))
+    assert note_id in {item["id"] for item in public_list["items"]}
+    listed_item = next(item for item in public_list["items"] if item["id"] == note_id)
+    assert listed_item["user_id"] == credentials.user_id
+
+    taken_down = _success_data(
+        await async_client.patch(f"{_ADMIN_BASE}/{note_id}/takedown", headers=admin_headers)
+    )
+    assert taken_down["visibility"] == "private"
+
+    public_after_takedown = await async_client.get(f"{_PUBLIC_BASE}/{note_id}")
+    assert public_after_takedown.status_code == 404
+
+    resubmitted = _success_data(
+        await async_client.patch(f"{_NOTES_BASE}/{note_id}", headers=owner_headers, json={"visibility": "public"})
+    )
+    assert resubmitted["visibility"] == "pending"
+
+
+async def test_take_down_note_given_not_public_will_return_400(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
+    owner_headers = auth_headers(await async_login(async_client, credentials))
+    admin_headers = await _admin_headers(async_client)
+    created = _success_data(
+        await async_client.post(
+            f"{_NOTES_BASE}/",
+            headers=owner_headers,
+            json={"title": "私人筆記", "content": "內容", "tags": [], "visibility": "private"},
+        )
+    )
+
+    response = await async_client.patch(f"{_ADMIN_BASE}/{created['id']}/takedown", headers=admin_headers)
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "BIZ_RULE_VIOLATION"
+
+
+async def test_take_down_note_given_missing_will_return_404(
+    async_client: AsyncClient,
+) -> None:
+    admin_headers = await _admin_headers(async_client)
+
+    response = await async_client.patch(f"{_ADMIN_BASE}/2147483647/takedown", headers=admin_headers)
+
+    assert response.status_code == 404
+
+
 async def _admin_headers(client: AsyncClient) -> dict[str, str]:
     token = await async_cookie_login(
         client,

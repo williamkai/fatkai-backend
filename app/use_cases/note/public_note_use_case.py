@@ -47,6 +47,21 @@ class PublicNoteUseCase:
             [self._to_admin_review_list_read(note, nicknames.get(note.user_id)) for note in records],
         )
 
+    async def list_public_notes_for_admin(self, params: NotePublicSearchParams) -> PageData[NoteAdminReviewListRead]:
+        """Admin 瀏覽全站公開筆記（供下架用）：查詢與 list_public_notes 相同，回傳形狀含 user_id。"""
+        page_data = await self.note_repo.list_public_notes(
+            keyword=params.keyword,
+            tag=params.tag,
+            page=params.page,
+            per_page=params.per_page,
+        )
+        records = list(page_data.items)
+        nicknames = await self.user_repo.map_nicknames_by_user_ids([note.user_id for note in records])
+        return PageData.from_pagination(
+            page_data,
+            [self._to_admin_review_list_read(note, nicknames.get(note.user_id)) for note in records],
+        )
+
     async def get_public_note_by_id(self, note_id: int) -> NotePublicRead:
         note = await self.note_repo.get_public_by_id(note_id)
         if not note:

@@ -40,10 +40,10 @@ class NoteAdminReviewParams(AutoSchema):
 
 
 class NoteAdminReviewListRead(AutoSchema):
-    """Admin 審核佇列列表項目（含申請者 user_id；跨 feature 附上作者暱稱）。"""
+    """Admin 筆記管理列表項目（含作者 user_id；跨 feature 附上作者暱稱）；審核佇列與公開筆記瀏覽共用同一形狀。"""
 
     id: int = Field(..., description="筆記 ID")
-    user_id: int = Field(..., description="申請者 user_id")
+    user_id: int = Field(..., description="作者 user_id（審核佇列語境下即申請者）")
     title: str = Field(..., description="筆記標題")
     tags: list[str] | None = Field(None, description="標籤列表")
     content_preview: str = Field(..., description="內容純文字摘要（約 80 字）")
