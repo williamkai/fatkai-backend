@@ -15,6 +15,7 @@ from app.features.date_invite.repositories import (
     DateInviteResponseRepository,
     DateLocationRepository,
 )
+from app.features.date_invite.schemas.guest_public_schema import GuestResponseSubmit
 from app.features.date_invite.schemas.guest_schema import GuestCreate
 from app.features.date_invite.schemas.invite_schema import (
     InviteCreate,
@@ -22,6 +23,7 @@ from app.features.date_invite.schemas.invite_schema import (
     InviteLocationsBatchUpdate,
     InviteUpdate,
 )
+from app.features.date_invite.services.date_invite_guest_service import DateInviteGuestService
 from app.features.date_invite.services.date_invite_service import DateInviteService
 from app.shared.constants import DateInviteStatus
 
@@ -410,6 +412,75 @@ async def test_remove_invite_location_given_valid_will_delete_and_commit(mock_db
     svc = _svc(mock_db, invite_repo=invite_repo, invite_location_repo=invite_location_repo, response_repo=response_repo)
 
     await svc.remove_invite_location(host_user_id=1, invite_id=1, invite_location_id=100)
+
+    invite_location_repo.delete.assert_awaited_once_with(100)
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_remove_invite_location_given_guest_withdrew_after_attending_will_succeed(mock_db: AsyncMock) -> None:
+    """回歸測試（BE-M01）：訪客先 attending=True 選定候選地點 A，之後同一 token 改送
+    attending=False 撤回；DateInviteGuestService.submit_response 的撤回分支須一併清空
+    selected_location_id／selected_time_slots，否則 DateInviteService.remove_invite_location
+    的 exists_by_selected_location 會誤判「仍有訪客選擇」而永久擋下地點 A 的移除。
+    """
+    invite = _invite_ns(
+        expires_at=datetime(2099, 1, 1, tzinfo=UTC),
+        locations=[_invite_location_ns(id=100), _invite_location_ns(id=101, location_id=2)],
+    )
+    guest = _guest_ns(invite=invite)
+    guest_repo = AsyncMock(spec=DateInviteGuestRepository)
+    guest_repo.get_by_token = AsyncMock(return_value=guest)
+    invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
+    invite_location_repo.get_by_invite_and_id = AsyncMock(return_value=_invite_location_ns(id=100))
+    invite_location_repo.list_by_invite = AsyncMock(
+        return_value=[_invite_location_ns(id=100), _invite_location_ns(id=101, location_id=2)]
+    )
+
+    # 假 response_repo：用一個共用的 dict 模擬 DB 列狀態，upsert 寫入、exists_by_selected_location
+    # 依目前狀態查詢，才能如實重現「撤回是否真的清空欄位」這個跨 service 的因果關係。
+    stored: dict[str, object] = {}
+
+    async def _upsert_for_guest(_guest_id: int, data: dict[str, object]) -> SimpleNamespace:
+        stored.update(data)
+        return SimpleNamespace(**stored)
+
+    async def _exists_by_selected_location(invite_location_id: int) -> bool:
+        return stored.get("selected_location_id") == invite_location_id
+
+    response_repo = AsyncMock(spec=DateInviteResponseRepository)
+    response_repo.upsert_for_guest = AsyncMock(side_effect=_upsert_for_guest)
+    response_repo.exists_by_selected_location = AsyncMock(side_effect=_exists_by_selected_location)
+
+    guest_svc = DateInviteGuestService(mock_db, guest_repo, invite_location_repo, response_repo)
+
+    # Step 1：訪客 attending=True，選定候選地點 A（invite_location_id=100）
+    attend_payload = GuestResponseSubmit.model_validate(
+        {
+            "attending": True,
+            "selected_location_id": 100,
+            "selected_time_slots": [{"date": "2026-01-15", "period": "evening"}],
+        }
+    )
+    await guest_svc.submit_response("tok", attend_payload)
+    assert stored["selected_location_id"] == 100
+
+    # Step 2：同一 token 改送 attending=False 撤回
+    withdraw_payload = GuestResponseSubmit.model_validate({"attending": False, "message": "臨時有事"})
+    await guest_svc.submit_response("tok", withdraw_payload)
+    assert stored["selected_location_id"] is None
+    assert stored["selected_time_slots"] is None
+
+    # Step 3：host 呼叫 remove_invite_location 移除地點 A，應不再被誤擋
+    invite_repo = AsyncMock(spec=DateInviteRepository)
+    invite_repo.get_by_host_and_id = AsyncMock(return_value=invite)
+    host_svc = _svc(
+        mock_db, invite_repo=invite_repo, invite_location_repo=invite_location_repo, response_repo=response_repo
+    )
+    mock_db.commit.reset_mock()
+
+    await host_svc.remove_invite_location(host_user_id=1, invite_id=1, invite_location_id=100)
 
     invite_location_repo.delete.assert_awaited_once_with(100)
     mock_db.commit.assert_awaited_once()
