@@ -1,4 +1,4 @@
-# 後端版本演進紀錄（v0.1.0 → v0.22.0）
+# 後端版本演進紀錄（v0.1.0 → v0.25.0）
 
 > 這份文件是把 `fatkai-api` 這個 private repo 裡，從第一版到目前最新版的所有 release commit 訊息，重新整理成一篇適合公開分享的開發歷程文章。內容以「這個版本做了什麼、為什麼做」為主軸，技術名詞盡量保留（方便同好對照），但拿掉了純內部工程細節（例如個別 migration revision id、逐條 finding 編號）。
 >
@@ -6,7 +6,7 @@
 
 ## 這個專案是什麼
 
-**Kai Studio** 是一個個人開發的全端 Web App，把飲食紀錄、健身紀錄、身體數據、記帳理財、Markdown 筆記、人生目標追蹤整合在一起。後端 **fatkai-api** 是用 FastAPI（Python）+ PostgreSQL（SQLAlchemy 2.0 async / asyncpg）+ Redis 打造的個人健康與生活紀錄後端，採 Feature-Oriented Architecture（依業務功能切模組，各自管理自己的 Model、Repository、Service），從 2026 年 3 月的第一版部署，一路演進到現在支援 Cookie-only Session 認證、Decimal 精度金融級運算、PWA 離線同步全模組收斂、Redis Pub/Sub 跨 worker 即時推播的版本，並持續以固定節奏的全站深度審查維持程式碼品質。
+**Kai Studio** 是一個個人開發的全端 Web App，把飲食紀錄、健身紀錄、身體數據、記帳理財、Markdown 筆記、人生目標追蹤、約會邀請整合在一起。後端 **fatkai-api** 是用 FastAPI（Python）+ PostgreSQL（SQLAlchemy 2.0 async / asyncpg）+ Redis 打造的個人健康與生活紀錄後端，採 Feature-Oriented Architecture（依業務功能切模組，各自管理自己的 Model、Repository、Service），從 2026 年 3 月的第一版部署，一路演進到現在支援 Cookie-only Session 認證、Decimal 精度金融級運算、PWA 離線同步全模組收斂、Redis Pub/Sub 跨 worker 即時推播、免登入訪客互動（約會邀請）的版本，並持續以固定節奏的全站深度審查維持程式碼品質。
 
 以下依版號從舊到新整理，每個版本都附上發版日期與該版的重點摘要。
 
@@ -14,20 +14,21 @@
 
 ## 開發階段總覽
 
-在 33 個版本裡，大致可以分成幾個階段：
+在 37 個版本裡，大致可以分成幾個階段：
 
 
-| 階段                         | 版本範圍           | 這個階段在做什麼                                                                                                                       |
-| ---------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| 起步期                       | v0.1.0 – v0.4.0   | 初版部署、Cloudflare Turnstile／Redis 限流、事務邊界重構、雙模認證雛形、Feature 分層架構定型                                           |
-| 認證深化與功能擴張           | v0.5.0 – v0.6.0   | Google OAuth 2.0、JTI 黑名單登出、權限即時生效（Permission Reauth）、飲食分析 API、熱量平衡 Insights、公開筆記                         |
-| 記帳理財上線                 | v0.7.0 – v0.8.2   | Finance 模組完整後端上線、PostgreSQL 定時備份上雲                                                                                      |
-| 數值精度與架構強化           | v0.9.0 – v0.11.0  | 全面 Decimal 精度管線、SQLAlchemy`lazy="raise"` 顯式載入架構、UUID 原生型別、第一輪 Code Review 結案、使用者偏好 JSONB                 |
-| Finance 深化與 Use Case 分層 | v0.12.0 – v0.13.0 | 帳戶父子階層、目標必綁帳戶、跨 feature 業務編排上移至 Use Case 層                                                                      |
-| 安全性與資料一致性總體修正   | v0.14.0 – v0.15.1 | Cookie-only Session、權限 epoch 同步、公開目錄與 Fork 生命週期、備份還原能力、第二輪 Code Review、login timing side-channel 等安全修補 |
-| PWA 離線同步後端收斂         | v0.16.0 – v0.16.2 | 全業務模組補上`/sync` 增量端點、建立即分支（Fork-on-Create）覆寫、Finance 同步檢查點細顆粒化                                           |
-| 即時互動與推播基礎設施       | v0.17.0 – v0.18.1 | 新增 Redis Pub/Sub 跨 worker 即時推播基礎設施、聊天室、公開筆記留言、管理員批量授權、Web Push 離線通知，並完成兩輪全 codebase 深度審查與跨專案發版前 review |
-| 小步快跑：新功能與例行審查收斂 | v0.19.0 – v0.22.0 | 人生計算器（目標追蹤）、Admin 測試信件工具、動作／食物代表圖片開放上傳、筆記標籤快篩偏好，並穿插多輪固定節奏的全站／全端深度審查修復     |
+| 階段                           | 版本範圍           | 這個階段在做什麼                                                                                                                                            |
+| ------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 起步期                         | v0.1.0 – v0.4.0   | 初版部署、Cloudflare Turnstile／Redis 限流、事務邊界重構、雙模認證雛形、Feature 分層架構定型                                                                |
+| 認證深化與功能擴張             | v0.5.0 – v0.6.0   | Google OAuth 2.0、JTI 黑名單登出、權限即時生效（Permission Reauth）、飲食分析 API、熱量平衡 Insights、公開筆記                                              |
+| 記帳理財上線                   | v0.7.0 – v0.8.2   | Finance 模組完整後端上線、PostgreSQL 定時備份上雲                                                                                                           |
+| 數值精度與架構強化             | v0.9.0 – v0.11.0  | 全面 Decimal 精度管線、SQLAlchemy`lazy="raise"` 顯式載入架構、UUID 原生型別、第一輪 Code Review 結案、使用者偏好 JSONB                                      |
+| Finance 深化與 Use Case 分層   | v0.12.0 – v0.13.0 | 帳戶父子階層、目標必綁帳戶、跨 feature 業務編排上移至 Use Case 層                                                                                           |
+| 安全性與資料一致性總體修正     | v0.14.0 – v0.15.1 | Cookie-only Session、權限 epoch 同步、公開目錄與 Fork 生命週期、備份還原能力、第二輪 Code Review、login timing side-channel 等安全修補                      |
+| PWA 離線同步後端收斂           | v0.16.0 – v0.16.2 | 全業務模組補上`/sync` 增量端點、建立即分支（Fork-on-Create）覆寫、Finance 同步檢查點細顆粒化                                                                |
+| 即時互動與推播基礎設施         | v0.17.0 – v0.18.1 | 新增 Redis Pub/Sub 跨 worker 即時推播基礎設施、聊天室、公開筆記留言、管理員批量授權、Web Push 離線通知，並完成兩輪全 codebase 深度審查與跨專案發版前 review |
+| 小步快跑：新功能與例行審查收斂 | v0.19.0 – v0.22.1 | 人生計算器（目標追蹤）、Admin 測試信件工具、動作／食物代表圖片開放上傳、筆記標籤快篩偏好，並穿插多輪固定節奏的全站／全端深度審查修復                        |
+| 約會邀請與筆記治理             | v0.23.0 – v0.25.0 | 新增約會邀請（date_invite）免登入訪客互動功能、Admin 素材庫上傳、公開筆記改為 Admin 審核制並補上直接下架能力，並轉為每次發版前跨端 code review 的常態品質把關節奏  |
 
 ---
 
@@ -270,11 +271,48 @@ v0.17.0 上線後一輪深度程式碼審查的修復版本：
 - `UserPreferences`／`UserPreferencesPatch` 新增 `note.tag_shortcuts`（比照既有 `diet_log` 搜尋捷徑機制，最多 12 個、單一標籤 50 字），`PATCH /v1/users/me` 可整包替換
 - `preferences` 本身是既有 JSON 欄位，此次不需要資料庫 migration
 
+## v0.22.1 — 修復一般使用者圖片上傳超過 nginx body size 限制（2026-09-12）
+
+修復性發版：一般使用者透過手機上傳動作／食物代表圖片時，照片幾乎都超過 nginx 全域 1MB 上限，導致請求送到一半被中斷。
+
+- nginx 補上與 admin 端相同的 `client_max_body_size 50M` 規則，涵蓋 `PATCH /v1/exercises/{id}/image` 與 `/v1/food-items/{id}/image`
+- 補上 v0.19.0～v0.22.0 後端開發紀錄（即本文件）
+
+## v0.23.0 — 新增約會邀請功能、素材庫上傳與筆記審核制後端（2026-09-19）
+
+這個版本規模較大，同時涵蓋一個全新功能骨架與既有筆記公開機制的治理收斂：
+
+- **約會邀請（新 feature，`app/features/date_invite/`）**：新增 `DateInvite`／`DateInviteLocation`／`DateInviteGuest`／`DateInviteResponse` 等 Model、Repository、Service、API，含 cute 風格欄位供免登入訪客查看與回覆邀請
+- 修正 date_invite 關聯在 `lazy="raise"` 架構下的序列化錯誤，補齊對應 OpenAPI 文檔
+- **公開筆記治理**：筆記公開機制改為 Admin 審核制，非 Admin 使用者送出公開請求後僅進入待審狀態，不再直接公開
+- **素材庫（Admin）**：新增 Admin 素材庫上傳，支援影片與 `purpose` 分類，孤兒檔案清理排除素材庫用途
+- 修復發版前審查發現的 date_invite 地點對素材庫檔案孤兒判斷缺口（BE-M01）
+- 本輪已完成發版前跨端 code review（前端／後端皆無阻塞待辦）
+
+## v0.24.0 — 新增 Admin 直接下架已公開筆記功能（2026-09-19）
+
+延續 v0.23.0 的筆記審核制，補上事後治理手段：
+
+- 新增 `GET /admin/notes/public`：Admin 瀏覽全站公開筆記（含作者 `user_id`），供尋找需下架的內容
+- 新增 `PATCH /admin/notes/{note_id}/takedown`：將已公開筆記直接改為不公開，屬於審核流程之外的即時下架，語意上不同於「拒絕審核」
+- 下架後作者重新申請公開會重新進入 pending 審核佇列，不會跳過審核（已有整合測試驗證）
+- 本輪已完成發版前跨端 code review（前端／後端皆無阻塞待辦）
+
+## v0.25.0 — 新增候選地點新增／移除 API 與訪客文字回覆功能（2026-09-21）
+
+約會邀請功能上線後第一個迭代版本，補齊發起人管理候選地點與訪客留言的能力：
+
+- 新增 `PATCH`／`POST`／`DELETE /v1/date-invites/{invite_id}/locations`：候選地點批次改文案／順序、新增、移除
+- 訪客提交回覆新增 `message` 文字欄位（`GuestResponseSubmit`／`GuestViewRead`／`GuestResponseRead`）
+- 修復：訪客撤回赴約時一併清空舊選擇的候選地點與時段，避免永久擋下候選地點移除（發版前 review 發現）
+- 補齊 date-invite feature 的 Service／Use Case／Schema 單元測試
+- 本輪已完成發版前跨端 code review（前端／後端皆無阻塞待辦）
+
 ---
 
 ## 小結
 
-從 v0.1.0 的初版部署，到 v0.22.0 支援 Cookie-only Session、Decimal 全鏈路精度、PWA 全模組離線同步、Redis Pub/Sub 跨 worker 即時推播的個人健康、記帳理財與人生目標追蹤後端，中間經過了幾次比較關鍵的架構轉折：
+從 v0.1.0 的初版部署，到 v0.25.0 支援 Cookie-only Session、Decimal 全鏈路精度、PWA 全模組離線同步、Redis Pub/Sub 跨 worker 即時推播、免登入訪客互動的個人健康、記帳理財、人生目標追蹤與約會邀請後端，中間經過了幾次比較關鍵的架構轉折：
 
 1. **v0.3.0**：雙模認證雛形（Header + Cookie）與時區處理標準化
 2. **v0.7.0**：Finance 記帳理財模組上線，業務複雜度大幅提升
@@ -283,5 +321,6 @@ v0.17.0 上線後一輪深度程式碼審查的修復版本：
 5. **v0.16.0**：PWA 離線同步從單一模組推廣到全部業務模組，呼應前端的離線優先架構升級
 6. **v0.17.0**：新增 `app/core/realtime/` Redis Pub/Sub 即時推播基礎設施，第一次讓 API 之外的 WebSocket 長連線成為正式支援的架構元件，聊天室與筆記留言兩個即時功能皆建立於此之上
 7. **v0.19.0 之後**：新功能開發步調放緩為小顆粒度迭代（人生計算器、Admin 測試信件、圖片上傳、偏好欄位），改以固定節奏的全站／全端深度審查（2026-08-21、B14、2026-09-07 三段式）作為主要品質把關機制，取代早期集中一次結案的大型 Code Review
+8. **v0.23.0**：新增約會邀請（date_invite）功能，是第一個核心設計就包含「免登入訪客互動」的業務模組，同時筆記公開機制收斂為 Admin 審核制，往後品質把關進一步固化為每次發版前的常態跨端 code review
 
 這份紀錄會跟前端的版本演進整併，變成一篇完整記錄這個個人專案從 0 到 1 的全端開發文章。
