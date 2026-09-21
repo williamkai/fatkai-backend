@@ -57,6 +57,7 @@ class GuestViewRead(AutoSchema):
     locations: list[GuestInviteLocationRead] = Field(default_factory=list)
     selected_location_id: int | None = None
     selected_time_slots: list[TimeSlotRead] = Field(default_factory=list)
+    message: str | None = None
     finalized_location: LocationRead | None = None
     finalized_date: date_type | None = None
     finalized_period: DateInviteTimePeriod | None = None
@@ -71,6 +72,9 @@ class GuestResponseSubmit(AutoSchema):
         default_factory=list,
         max_length=10,
         description="複選的日期＋時段清單（attending=True 時必填且不可為空）",
+    )
+    message: str | None = Field(
+        None, max_length=500, description="訪客文字回覆／建議（attending 為 True 或 False 皆可填）"
     )
 
     @model_validator(mode="after")

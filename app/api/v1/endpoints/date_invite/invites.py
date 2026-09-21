@@ -4,7 +4,14 @@ from app.api.dependencies import CurrentUser, DateInviteServiceDep, FinalizeDate
 from app.api.v1.docs.date_invite import invites as invites_doc
 from app.features.date_invite.schemas.finalize_schema import FinalizeRequest
 from app.features.date_invite.schemas.guest_schema import GuestCreate, GuestRead
-from app.features.date_invite.schemas.invite_schema import InviteCreate, InviteListRead, InviteRead, InviteUpdate
+from app.features.date_invite.schemas.invite_schema import (
+    InviteCreate,
+    InviteListRead,
+    InviteLocationInput,
+    InviteLocationsBatchUpdate,
+    InviteRead,
+    InviteUpdate,
+)
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
 router = APIRouter()
@@ -73,6 +80,59 @@ async def update_invite(
     current_user: CurrentUser,
 ) -> ResponseSchema[InviteRead]:
     result = await service.update_invite(host_user_id=current_user.user_id, invite_id=invite_id, obj_in=data)
+    return ResponseSchema[InviteRead](data=result)
+
+
+@router.patch(
+    "/{invite_id}/locations",
+    response_model=ResponseSchema[InviteRead],
+    summary=invites_doc.UPDATE_LOCATIONS_SUMMARY,
+    description=invites_doc.UPDATE_LOCATIONS_DESC,
+    responses=invites_doc.UPDATE_LOCATIONS_RESPONSES,
+)
+async def update_invite_locations(
+    invite_id: int,
+    data: InviteLocationsBatchUpdate,
+    service: DateInviteServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[InviteRead]:
+    result = await service.update_invite_locations(host_user_id=current_user.user_id, invite_id=invite_id, obj_in=data)
+    return ResponseSchema[InviteRead](data=result)
+
+
+@router.post(
+    "/{invite_id}/locations",
+    response_model=ResponseSchema[InviteRead],
+    summary=invites_doc.ADD_LOCATION_SUMMARY,
+    description=invites_doc.ADD_LOCATION_DESC,
+    responses=invites_doc.ADD_LOCATION_RESPONSES,
+)
+async def add_invite_location(
+    invite_id: int,
+    data: InviteLocationInput,
+    service: DateInviteServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[InviteRead]:
+    result = await service.add_invite_location(host_user_id=current_user.user_id, invite_id=invite_id, obj_in=data)
+    return ResponseSchema[InviteRead](data=result)
+
+
+@router.delete(
+    "/{invite_id}/locations/{invite_location_id}",
+    response_model=ResponseSchema[InviteRead],
+    summary=invites_doc.REMOVE_LOCATION_SUMMARY,
+    description=invites_doc.REMOVE_LOCATION_DESC,
+    responses=invites_doc.REMOVE_LOCATION_RESPONSES,
+)
+async def remove_invite_location(
+    invite_id: int,
+    invite_location_id: int,
+    service: DateInviteServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[InviteRead]:
+    result = await service.remove_invite_location(
+        host_user_id=current_user.user_id, invite_id=invite_id, invite_location_id=invite_location_id
+    )
     return ResponseSchema[InviteRead](data=result)
 
 

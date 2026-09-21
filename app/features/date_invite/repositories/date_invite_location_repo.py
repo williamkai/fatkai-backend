@@ -29,6 +29,16 @@ class DateInviteLocationRepository(BaseRepository[DateInviteLocation]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def reorder(self, invite_id: int, ordered_ids: list[int]) -> None:
+        """依傳入順序整批覆寫 sort_order；呼叫端須先驗證 ordered_ids 與該任務底下候選地點 id 集合完全一致。"""
+        for sort_order, invite_location_id in enumerate(ordered_ids):
+            await self.db.execute(
+                update(DateInviteLocation)
+                .where(DateInviteLocation.id == invite_location_id, DateInviteLocation.invite_id == invite_id)
+                .values(sort_order=sort_order)
+            )
+        await self._save_to_db()
+
     async def mark_finalized(self, invite_id: int, invite_location_id: int) -> None:
         """定案地點：先清除該任務底下舊的 is_finalized，再標記新的一筆。
         分兩個 UPDATE 依序執行，避免 partial unique index 在同一筆語句內短暫衝突。

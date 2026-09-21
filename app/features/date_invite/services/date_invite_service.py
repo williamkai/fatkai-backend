@@ -6,29 +6,39 @@ from app.features.date_invite.repositories import (
     DateInviteGuestRepository,
     DateInviteLocationRepository,
     DateInviteRepository,
+    DateInviteResponseRepository,
     DateLocationRepository,
 )
 from app.features.date_invite.schemas.guest_schema import GuestCreate, GuestRead
-from app.features.date_invite.schemas.invite_schema import InviteCreate, InviteListRead, InviteRead, InviteUpdate
+from app.features.date_invite.schemas.invite_schema import (
+    InviteCreate,
+    InviteListRead,
+    InviteLocationInput,
+    InviteLocationsBatchUpdate,
+    InviteRead,
+    InviteUpdate,
+)
 from app.shared.base_schema import PageData
 from app.shared.constants import DateInviteStatus
 from app.shared.security import generate_secure_token
 
 
 class DateInviteService:
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         session: AsyncSession,
         invite_repo: DateInviteRepository,
         invite_location_repo: DateInviteLocationRepository,
         location_repo: DateLocationRepository,
         guest_repo: DateInviteGuestRepository,
+        response_repo: DateInviteResponseRepository,
     ) -> None:
         self.session = session
         self.invite_repo = invite_repo
         self.invite_location_repo = invite_location_repo
         self.location_repo = location_repo
         self.guest_repo = guest_repo
+        self.response_repo = response_repo
 
     async def create_invite(self, host_user_id: int, obj_in: InviteCreate) -> InviteRead:
         """建立約會邀請任務，同時寫入候選地點關聯（皆須是 host 自己地點庫裡的項目）。"""
@@ -76,6 +86,90 @@ class DateInviteService:
         update_data = obj_in.model_dump(exclude_unset=True)
         if update_data:
             await self.invite_repo.update_instance(invite, update_data)
+        result = await self._get_read(host_user_id, invite_id)
+        await self.session.commit()
+        return result
+
+    async def update_invite_locations(
+        self, host_user_id: int, invite_id: int, obj_in: InviteLocationsBatchUpdate
+    ) -> InviteRead:
+        """批次修改任務底下候選地點的客製化文案／顯示順序；僅 status=open 時可用（定案後地點資訊不應再變動）。
+
+        兩個欄位各自獨立、皆選填：locations 只需帶有變動的那幾筆；order 若提供則須為全部候選地點 id 的排列，
+        因為顯示順序是整份清單的相對關係，無法只描述單一筆「排第幾」。
+        """
+        invite = await self._get_authorized_invite(host_user_id, invite_id)
+        if invite.status != DateInviteStatus.OPEN.value:
+            raise BusinessError(message="此任務已定案，無法再修改候選地點")
+
+        if obj_in.locations is not None:
+            for item in obj_in.locations:
+                invite_location = await self.invite_location_repo.get_by_invite_and_id(
+                    invite_id, item.invite_location_id
+                )
+                if not invite_location:
+                    raise NotFoundError(message=f"找不到此任務底下的候選地點 (id={item.invite_location_id})")
+                await self.invite_location_repo.update_instance(
+                    invite_location, {"custom_message": item.custom_message}
+                )
+
+        if obj_in.order is not None:
+            existing_ids = {loc.id for loc in await self.invite_location_repo.list_by_invite(invite_id)}
+            if len(obj_in.order) != len(existing_ids) or set(obj_in.order) != existing_ids:
+                raise BusinessError(message="order 須為此任務底下全部候選地點ID的排列，不可缺漏、多餘或重複")
+            await self.invite_location_repo.reorder(invite_id, obj_in.order)
+
+        result = await self._get_read(host_user_id, invite_id)
+        await self.session.commit()
+        return result
+
+    async def add_invite_location(self, host_user_id: int, invite_id: int, obj_in: InviteLocationInput) -> InviteRead:
+        """新增一筆候選地點；僅 status=open 時可用，且不可重複新增同一個地點庫項目。"""
+        invite = await self._get_authorized_invite(host_user_id, invite_id)
+        if invite.status != DateInviteStatus.OPEN.value:
+            raise BusinessError(message="此任務已定案，無法再新增候選地點")
+        if not await self.location_repo.get_by_host_and_id(host_user_id, obj_in.location_id):
+            raise NotFoundError(message=f"找不到地點 (id={obj_in.location_id})")
+
+        existing = await self.invite_location_repo.list_by_invite(invite_id)
+        if any(loc.location_id == obj_in.location_id for loc in existing):
+            raise BusinessError(message="此地點已經是候選地點之一")
+
+        await self.invite_location_repo.create(
+            {
+                "invite_id": invite_id,
+                "location_id": obj_in.location_id,
+                "custom_message": obj_in.custom_message,
+                "sort_order": len(existing),
+            }
+        )
+        # invite.locations 在上面已被 joinedload 進 session identity map；新增的這筆是全新的一列，
+        # 不像 update/delete 那樣能被 synchronize_session 同步回已載入的 collection，
+        # 不 expire 的話下面 _get_read 重查會沿用同一個物件、拿到少了新地點的舊 collection。
+        self.session.expire_all()
+        result = await self._get_read(host_user_id, invite_id)
+        await self.session.commit()
+        return result
+
+    async def remove_invite_location(self, host_user_id: int, invite_id: int, invite_location_id: int) -> InviteRead:
+        """移除一筆候選地點；僅 status=open 時可用，且需保留至少一筆候選地點，
+        已有訪客選擇此地點時也不可移除（避免悄悄清空訪客已送出的回覆，host 應先請訪客改選）。
+        """
+        invite = await self._get_authorized_invite(host_user_id, invite_id)
+        if invite.status != DateInviteStatus.OPEN.value:
+            raise BusinessError(message="此任務已定案，無法再移除候選地點")
+
+        invite_location = await self.invite_location_repo.get_by_invite_and_id(invite_id, invite_location_id)
+        if not invite_location:
+            raise NotFoundError(message="找不到此任務底下的候選地點")
+
+        existing = await self.invite_location_repo.list_by_invite(invite_id)
+        if len(existing) <= 1:
+            raise BusinessError(message="任務至少需保留一筆候選地點")
+        if await self.response_repo.exists_by_selected_location(invite_location_id):
+            raise BusinessError(message="已有訪客選擇此地點，請先請訪客改選後再移除")
+
+        await self.invite_location_repo.delete(invite_location.id)
         result = await self._get_read(host_user_id, invite_id)
         await self.session.commit()
         return result

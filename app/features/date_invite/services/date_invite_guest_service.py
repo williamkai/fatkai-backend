@@ -53,6 +53,17 @@ class DateInviteGuestService:
             raise BusinessError(message="邀請已過期")
 
         if not payload.attending:
+            # 撤回時一併清空舊選擇，避免 remove_invite_location 的
+            # exists_by_selected_location 誤判「仍有訪客選擇此地點」而永久擋下移除（BE-M01）
+            await self.response_repo.upsert_for_guest(
+                guest.id,
+                {
+                    "selected_location_id": None,
+                    "selected_time_slots": None,
+                    "message": payload.message,
+                    "submitted_at": now_utc(),
+                },
+            )
             await self.guest_repo.update_instance(guest, {"status": DateInviteGuestStatus.WITHDRAWN.value})
             await self.session.commit()
             return await self.get_view(token)
@@ -76,6 +87,7 @@ class DateInviteGuestService:
             {
                 "selected_location_id": selected_location_id,
                 "selected_time_slots": [slot.model_dump(mode="json") for slot in payload.selected_time_slots],
+                "message": payload.message,
                 "submitted_at": now_utc(),
             },
         )
@@ -137,6 +149,7 @@ class DateInviteGuestService:
             ],
             selected_location_id=response.selected_location_id if response else None,
             selected_time_slots=selected_time_slots,
+            message=response.message if response else None,
             finalized_location=finalized_location,
             finalized_date=invite.finalized_date,
             finalized_period=invite.finalized_period,  # type: ignore[arg-type]

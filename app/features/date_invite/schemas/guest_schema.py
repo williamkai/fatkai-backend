@@ -19,6 +19,7 @@ class GuestResponseRead(AutoSchema):
 
     selected_location_id: int | None
     selected_time_slots: list[TimeSlotRead] | None
+    message: str | None
     submitted_at: datetime | None
 
 
