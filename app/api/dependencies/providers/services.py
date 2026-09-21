@@ -487,12 +487,13 @@ def get_date_location_service(
 DateLocationServiceDep = Annotated[DateLocationService, Depends(get_date_location_service)]
 
 
-def get_date_invite_service(
+def get_date_invite_service(  # noqa: PLR0913
     session: DBSessionDep,
     invite_repo: DateInviteRepoDep,
     invite_location_repo: DateInviteLocationRepoDep,
     location_repo: DateLocationRepoDep,
     guest_repo: DateInviteGuestRepoDep,
+    response_repo: DateInviteResponseRepoDep,
 ) -> DateInviteService:
     return DateInviteService(
         session=session,
@@ -500,6 +501,7 @@ def get_date_invite_service(
         invite_location_repo=invite_location_repo,
         location_repo=location_repo,
         guest_repo=guest_repo,
+        response_repo=response_repo,
     )
 
 

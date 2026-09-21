@@ -14,7 +14,7 @@ from app.utils.date_utils import now_utc
 
 
 class InviteLocationInput(AutoSchema):
-    """[建立請求用] 任務底下勾選的候選地點"""
+    """[建立／新增候選地點請求用] 任務底下勾選的候選地點"""
 
     location_id: int = Field(..., description="地點庫ID")
     custom_message: str | None = Field(None, max_length=1000, description="訪客選中此地點時額外顯示的客製化文字")

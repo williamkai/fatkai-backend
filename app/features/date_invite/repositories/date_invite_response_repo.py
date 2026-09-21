@@ -16,6 +16,14 @@ class DateInviteResponseRepository(BaseRepository[DateInviteResponse]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def exists_by_selected_location(self, invite_location_id: int) -> bool:
+        """是否已有訪客選擇這個候選地點；移除候選地點前用來避免悄悄清空訪客已送出的回覆。"""
+        stmt = (
+            select(DateInviteResponse.id).where(DateInviteResponse.selected_location_id == invite_location_id).limit(1)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalar_one_or_none() is not None
+
     async def upsert_for_guest(self, guest_id: int, data: dict[str, Any]) -> DateInviteResponse:
         """單一 guest 對應一筆回覆（unique constraint），存在則覆蓋、不存在則新建。"""
         existing = await self.get_by_guest(guest_id)

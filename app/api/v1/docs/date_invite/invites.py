@@ -20,8 +20,10 @@ CREATE_DESC = """
   （訪客端顯示 `expired` 畫面）。
 
 ## 候選地點
-建立後**不可**再新增或移除候選地點；若需更換候選地點，須重新建立任務。
-既有候選地點的客製化文案／顯示順序可事後透過 `PATCH /date-invites/{invite_id}/locations` 修改。
+建立後仍可透過 `POST /date-invites/{invite_id}/locations` 新增、
+`DELETE /date-invites/{invite_id}/locations/{invite_location_id}` 移除候選地點；
+既有候選地點的客製化文案／顯示順序可透過 `PATCH /date-invites/{invite_id}/locations` 修改。
+以上皆僅 `status=open` 時可用。
 
 ## 風格
 - **`style`**：任務風格（`normal`／`cute`…），前端依此決定訪客端表單頁面的呈現方式與流程，預設 `normal`。
@@ -88,7 +90,8 @@ UPDATE_LOCATIONS_SUMMARY = "批次修改候選地點的客製化文案／顯示�
 UPDATE_LOCATIONS_DESC = """
 ## 功能說明
 批次修改任務底下**既有**候選地點的 `custom_message`（客製化文案）與／或整份候選地點的顯示順序。
-不可更換地點本身或新增／移除候選地點；若需更換候選地點，須重新建立任務。
+不可更換某一筆既有候選地點所綁定的地點庫項目本身；如需增減候選地點，請改用
+`POST`／`DELETE /date-invites/{invite_id}/locations`。
 
 ## 欄位說明
 - **`locations`**（選填）：只需帶有變動文案的那幾筆 `{invite_location_id, custom_message}`；
@@ -103,6 +106,46 @@ UPDATE_LOCATIONS_DESC = """
 """
 UPDATE_LOCATIONS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BUSINESS_ERROR_RESPONSES | NOT_FOUND_RESPONSES | VALIDATION_ERROR_422
+)
+
+
+# =========================================
+#  Add Invite Location API
+# =========================================
+ADD_LOCATION_SUMMARY = "新增候選地點（僅 open 狀態可用）"
+ADD_LOCATION_DESC = """
+## 功能說明
+為任務新增一筆候選地點，`location_id` 須為本人地點庫裡的項目，否則回傳 404。
+
+## 限制
+- 僅 `status=open` 時可用；已定案（`status=finalized`）的任務地點資訊已定，會回傳 400（違反業務規則）。
+- 同一個地點庫項目不可在同一任務底下重複新增為候選地點，會回傳 400。
+- 新增的候選地點會排在既有清單最後（顯示順序），如需調整順序請改用
+  `PATCH /date-invites/{invite_id}/locations` 的 `order` 欄位。
+"""
+ADD_LOCATION_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    BUSINESS_ERROR_RESPONSES | VALIDATION_ERROR_422 | doc_from_exc(NotFoundError, description="地點不存在或不屬於本人"),
+)
+
+
+# =========================================
+#  Remove Invite Location API
+# =========================================
+REMOVE_LOCATION_SUMMARY = "移除候選地點（僅 open 狀態可用）"
+REMOVE_LOCATION_DESC = """
+## 功能說明
+移除任務底下的一筆候選地點。
+
+## 限制
+- 僅 `status=open` 時可用；已定案（`status=finalized`）的任務地點資訊已定，會回傳 400（違反業務規則）。
+- `invite_location_id` 須屬於 `invite_id` 這筆任務，否則回傳 404。
+- 任務至少需保留一筆候選地點，移除後若會歸零則回傳 400。
+- 已有訪客選擇此地點時不可移除（避免悄悄清空訪客已送出的回覆），會回傳 400；
+  host 應先請訪客改選其他地點，或等對方尚未填寫時再移除。
+"""
+REMOVE_LOCATION_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BUSINESS_ERROR_RESPONSES | NOT_FOUND_RESPONSES
 )
 
 
