@@ -9,7 +9,13 @@ from app.features.date_invite.repositories import (
     DateLocationRepository,
 )
 from app.features.date_invite.schemas.guest_schema import GuestCreate, GuestRead
-from app.features.date_invite.schemas.invite_schema import InviteCreate, InviteListRead, InviteRead, InviteUpdate
+from app.features.date_invite.schemas.invite_schema import (
+    InviteCreate,
+    InviteListRead,
+    InviteLocationsBatchUpdate,
+    InviteRead,
+    InviteUpdate,
+)
 from app.shared.base_schema import PageData
 from app.shared.constants import DateInviteStatus
 from app.shared.security import generate_secure_token
@@ -76,6 +82,39 @@ class DateInviteService:
         update_data = obj_in.model_dump(exclude_unset=True)
         if update_data:
             await self.invite_repo.update_instance(invite, update_data)
+        result = await self._get_read(host_user_id, invite_id)
+        await self.session.commit()
+        return result
+
+    async def update_invite_locations(
+        self, host_user_id: int, invite_id: int, obj_in: InviteLocationsBatchUpdate
+    ) -> InviteRead:
+        """批次修改任務底下候選地點的客製化文案／顯示順序；僅 status=open 時可用（定案後地點資訊不應再變動）。
+
+        兩個欄位各自獨立、皆選填：locations 只需帶有變動的那幾筆；order 若提供則須為全部候選地點 id 的排列，
+        因為顯示順序是整份清單的相對關係，無法只描述單一筆「排第幾」。
+        """
+        invite = await self._get_authorized_invite(host_user_id, invite_id)
+        if invite.status != DateInviteStatus.OPEN.value:
+            raise BusinessError(message="此任務已定案，無法再修改候選地點")
+
+        if obj_in.locations is not None:
+            for item in obj_in.locations:
+                invite_location = await self.invite_location_repo.get_by_invite_and_id(
+                    invite_id, item.invite_location_id
+                )
+                if not invite_location:
+                    raise NotFoundError(message=f"找不到此任務底下的候選地點 (id={item.invite_location_id})")
+                await self.invite_location_repo.update_instance(
+                    invite_location, {"custom_message": item.custom_message}
+                )
+
+        if obj_in.order is not None:
+            existing_ids = {loc.id for loc in await self.invite_location_repo.list_by_invite(invite_id)}
+            if len(obj_in.order) != len(existing_ids) or set(obj_in.order) != existing_ids:
+                raise BusinessError(message="order 須為此任務底下全部候選地點ID的排列，不可缺漏、多餘或重複")
+            await self.invite_location_repo.reorder(invite_id, obj_in.order)
+
         result = await self._get_read(host_user_id, invite_id)
         await self.session.commit()
         return result

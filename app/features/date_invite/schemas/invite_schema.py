@@ -62,6 +62,35 @@ class InviteUpdate(AutoSchema):
         return self
 
 
+class InviteLocationContentUpdate(AutoSchema):
+    """[批次更新請求的單筆元素] 修改單一候選地點的客製化文案"""
+
+    invite_location_id: int = Field(..., description="要修改文案的候選地點ID")
+    custom_message: str | None = Field(
+        None, max_length=1000, description="訪客選中此地點時額外顯示的客製化文字；可傳 null 清空"
+    )
+
+
+class InviteLocationsBatchUpdate(AutoSchema):
+    """[批次更新請求] 修改任務底下候選地點的客製化文案／顯示順序
+
+    僅 status=open 時可用；不含換地點，換地點請重建任務。
+    """
+
+    locations: list[InviteLocationContentUpdate] | None = Field(
+        None, description="要修改文案的候選地點；只需帶有變動的那幾筆"
+    )
+    order: list[int] | None = Field(
+        None, description="候選地點的新顯示順序，須為此任務底下全部候選地點ID的排列（缺一不可、不可重複）"
+    )
+
+    @model_validator(mode="after")
+    def require_at_least_one_field(self) -> InviteLocationsBatchUpdate:
+        if self.locations is None and self.order is None:
+            raise ValueError("locations 與 order 至少需提供一項")
+        return self
+
+
 class InviteLocationRead(AutoSchema):
     """[回傳格式] 任務底下的候選地點"""
 

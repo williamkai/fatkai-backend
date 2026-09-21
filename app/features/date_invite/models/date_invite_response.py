@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, Integer, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -50,6 +50,16 @@ class DateInviteResponse(Base, TimestampMixin):
         DateTime(timezone=True),
         nullable=True,
         comment="送出時間",
+    )
+    message: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+        comment="訪客文字回覆／建議",
+    )
+    response_extra: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB,
+        nullable=True,
+        comment="回覆的額外參數，結構視需求而定；新增參數不應再變更表結構",
     )
 
     guest: Mapped[DateInviteGuest] = relationship(back_populates="response", lazy="raise")

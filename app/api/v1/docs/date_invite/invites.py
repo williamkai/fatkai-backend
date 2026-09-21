@@ -21,6 +21,7 @@ CREATE_DESC = """
 
 ## 候選地點
 建立後**不可**再新增或移除候選地點；若需更換候選地點，須重新建立任務。
+既有候選地點的客製化文案／顯示順序可事後透過 `PATCH /date-invites/{invite_id}/locations` 修改。
 
 ## 風格
 - **`style`**：任務風格（`normal`／`cute`…），前端依此決定訪客端表單頁面的呈現方式與流程，預設 `normal`。
@@ -77,6 +78,31 @@ UPDATE_DESC = """
 """
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BUSINESS_ERROR_RESPONSES | VALIDATION_ERROR_422
+)
+
+
+# =========================================
+#  Batch Update Invite Locations API
+# =========================================
+UPDATE_LOCATIONS_SUMMARY = "批次修改候選地點的客製化文案／顯示順序（僅 open 狀態可用）"
+UPDATE_LOCATIONS_DESC = """
+## 功能說明
+批次修改任務底下**既有**候選地點的 `custom_message`（客製化文案）與／或整份候選地點的顯示順序。
+不可更換地點本身或新增／移除候選地點；若需更換候選地點，須重新建立任務。
+
+## 欄位說明
+- **`locations`**（選填）：只需帶有變動文案的那幾筆 `{invite_location_id, custom_message}`；
+  `custom_message` 可傳 `null` 清空。
+- **`order`**（選填）：此任務底下**全部**候選地點 id 依新順序排列的清單；因為顯示順序是整份清單的相對關係，
+  只傳部分或缺漏、重複皆會回傳 400。
+- `locations` 與 `order` 至少要提供一項，兩者可同時提供（一次呼叫同時改文案跟順序）。
+
+## 限制
+- `locations[].invite_location_id` 須屬於 `invite_id` 這筆任務，否則回傳 404。
+- 僅 `status=open` 時可編輯；已定案（`status=finalized`）的任務地點資訊已定，修改會回傳 400（違反業務規則）。
+"""
+UPDATE_LOCATIONS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BUSINESS_ERROR_RESPONSES | NOT_FOUND_RESPONSES | VALIDATION_ERROR_422
 )
 
 

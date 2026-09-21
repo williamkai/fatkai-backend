@@ -52,6 +52,7 @@ SUBMIT_RESPONSE_DESC = """
 - **`attending=true`**：`selected_location_id` 必填，且須為此任務候選地點清單裡的項目；
   `selected_time_slots` 必填至少一筆（上限 10 筆），每筆日期須落在任務可赴約時間區間內。
 - **`attending=false`**：`selected_location_id` 與 `selected_time_slots` 皆不可提供。
+- **`message`**：選填的文字回覆／建議，`attending` 為 `true` 或 `false` 皆可填寫。
 
 ## 限制
 - 任務已定案 (`status=finalized`) 時不可再提交，需改用 `POST /guest/{token}/rsvp` 確認出席。
