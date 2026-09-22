@@ -1,6 +1,6 @@
 # Fatkai API
 
-個人健康與財務管理用的 FastAPI 後端。Fatkai 涵蓋飲食紀錄、體態數據、健身紀錄、筆記、檔案上傳與財務記帳，Web 前端透過 HttpOnly Cookie 進行驗證。
+個人健康、財務與生活管理用的 FastAPI 後端。Fatkai 涵蓋飲食紀錄、體態數據、健身紀錄、筆記與留言、聊天室、推播通知、人生計算器、約會邀請、檔案上傳與財務記帳，Web 前端透過 HttpOnly Cookie 進行驗證。
 
 ## 技術棧
 
@@ -44,7 +44,11 @@ app/
 │   ├── nutrition/          # FoodItem 與 DietLog
 │   ├── health/             # BodyMetric 與 TDEE
 │   ├── fitness/            # Exercise 與 Workout Log
-│   ├── note/                # 筆記與附件
+│   ├── note/                # 筆記與附件（含留言）
+│   ├── chat/               # 多人聊天室與即時訊息
+│   ├── notification/       # Web Push 訂閱與跨裝置推播
+│   ├── life_calculator/    # 人生剩餘時間視覺化與人生目標
+│   ├── date_invite/        # 約會邀請任務、訪客回覆與定案
 │   ├── finance/            # 帳戶、分類、預算、目標、交易
 │   └── file/               # 檔案管理的基礎設施 feature
 ├── use_cases/              # 跨 feature 的協調
@@ -74,7 +78,11 @@ app/
 | 飲食 | 公開／私人 FoodItem、建立即分支與 Fork-on-Log 兩種 Fork 時機、DietLog Snapshot |
 | 健康 | BodyMetric、BMR、TDEE、熱量目標 |
 | 健身 | 公開／私人 Exercise、Workout Session 與 Set |
-| 筆記 | 私人、個人檔案、公開三種可見度，含附件 |
+| 筆記 | 私人、個人檔案、公開三種可見度，含附件與留言 |
+| 聊天室 | 多人房間、Owner／成員／封鎖、WebSocket 即時訊息，跨 Worker 用 Redis Pub/Sub 廣播 |
+| 推播通知 | Web Push 訂閱、多裝置併發推播、逾時與失效訂閱清理 |
+| 人生計算器 | 追蹤對象（自己／家人）剩餘壽命視覺化、可量化的人生目標 |
+| 約會邀請 | Host 建立候選地點與時段、訪客免帳號靠 token 回覆、定案與 RSVP |
 | 財務 | 資產／負債帳戶、子帳戶、交易、分類、預算、連結目標 |
 | 檔案 | 上傳生命週期、筆記附件、孤兒檔案管理 |
 

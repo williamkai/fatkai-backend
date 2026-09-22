@@ -45,7 +45,7 @@ class DateInviteGuestService:
         return self._build_view(guest)
 
     async def submit_response(self, token: str, payload: GuestResponseSubmit) -> GuestViewRead:
-        guest = await self._get_guest_by_token(token)
+        guest = await self._get_guest_by_token(token, for_update=True)
         invite = guest.invite
         if invite.status != DateInviteStatus.OPEN.value:
             raise BusinessError(message="此邀請已定案，請改用確認出席功能")
@@ -65,8 +65,7 @@ class DateInviteGuestService:
                 },
             )
             await self.guest_repo.update_instance(guest, {"status": DateInviteGuestStatus.WITHDRAWN.value})
-            await self.session.commit()
-            return await self.get_view(token)
+            return await self._commit_view(token)
 
         selected_location_id = payload.selected_location_id
         if selected_location_id is None:
@@ -92,11 +91,10 @@ class DateInviteGuestService:
             },
         )
         await self.guest_repo.update_instance(guest, {"status": DateInviteGuestStatus.RESPONDED.value})
-        await self.session.commit()
-        return await self.get_view(token)
+        return await self._commit_view(token)
 
     async def rsvp(self, token: str, payload: GuestRsvpRequest) -> GuestViewRead:
-        guest = await self._get_guest_by_token(token)
+        guest = await self._get_guest_by_token(token, for_update=True)
         invite = guest.invite
         if invite.status != DateInviteStatus.FINALIZED.value:
             raise BusinessError(message="此邀請尚未定案")
@@ -108,11 +106,16 @@ class DateInviteGuestService:
             DateInviteGuestStatus.CONFIRMED.value if payload.attending else DateInviteGuestStatus.WITHDRAWN.value
         )
         await self.guest_repo.update_instance(guest, {"status": new_status})
-        await self.session.commit()
-        return await self.get_view(token)
+        return await self._commit_view(token)
 
-    async def _get_guest_by_token(self, token: str) -> DateInviteGuest:
-        guest = await self.guest_repo.get_by_token(token)
+    async def _commit_view(self, token: str) -> GuestViewRead:
+        # 持有父邀請列鎖時建立回傳值，避免提交後的刪除讓已成功寫入的請求變成 404。
+        result = await self.get_view(token)
+        await self.session.commit()
+        return result
+
+    async def _get_guest_by_token(self, token: str, *, for_update: bool = False) -> DateInviteGuest:
+        guest = await self.guest_repo.get_by_token(token, for_update=for_update)
         if not guest:
             raise NotFoundError(message="邀請連結無效")
         return guest

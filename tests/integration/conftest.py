@@ -30,7 +30,7 @@ from tests.support.integration_resources import (
     validate_test_resource_identity,
     validate_transactional_fixture_marker,
 )
-from tests.utility.factory import ApiUserFactory, ChatFactory, LegacyRoleFactory, NoteFactory
+from tests.utility.factory import ApiUserFactory, ChatFactory, DateInviteFactory, LegacyRoleFactory, NoteFactory
 
 
 @pytest.fixture(autouse=True)
@@ -119,6 +119,11 @@ async def note_factory(transactional_session_factory: AsyncSessionFactory) -> No
 @pytest_asyncio.fixture
 async def chat_factory(transactional_session_factory: AsyncSessionFactory) -> ChatFactory:
     return ChatFactory(transactional_session_factory)
+
+
+@pytest_asyncio.fixture
+async def date_invite_factory(transactional_session_factory: AsyncSessionFactory) -> DateInviteFactory:
+    return DateInviteFactory(transactional_session_factory)
 
 
 @pytest_asyncio.fixture

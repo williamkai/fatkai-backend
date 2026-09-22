@@ -116,6 +116,54 @@ _Avoid_: Notification (this is in-room live sync, not a User-facing notification
 
 ---
 
+### Notification
+
+**PushSubscription**:
+A User's Web Push registration for one browser/PWA install, keyed uniquely by `endpoint` across the whole site. Re-subscribing the same device (key rotation) or logging into a different account on the same device overwrites the existing row's owner and keys in place; no subscription history is kept.
+_Avoid_: Device, Subscriber
+
+**Push delivery**:
+Sending a payload to every subscription owned by a set of Users. Each device is delivered to independently and concurrently — a documented exception to the shared-`AsyncSession` sequential-`await` rule, since these are independent external HTTP calls that touch no database row. A per-device timeout or an expired-endpoint response (404/410) is treated as a failed delivery for that device only, never as a retryable transient error; on 404/410 the subscription is deleted immediately. This feature only delivers Web Push payloads on behalf of other features such as Chat — there is no persisted Notification model.
+_Avoid_: Notification (as if it were a stored, listable domain object)
+
+---
+
+### Date Invite
+
+**DateInvite**:
+A dating/outing plan a User (the **Host**) creates with a set of candidate Locations and an available date/time window (`available_start_at`–`available_end_at`), plus a link `expires_at`. Status is `open` (collecting Guest Responses) or `finalized` (the Host picked one Location and one Time Slot). Soft-deleting an Invite invalidates every Guest token derived from it while preserving Guest and Response history rows.
+_Avoid_: Event, Date (ambiguous with a calendar date), Plan
+
+**Guest**:
+An invitee row the Host creates (`add_guest`), identified only by an unguessable `token` — a Guest has no User account of their own. Status moves `pending` -> `responded` (after submitting a Response while the Invite is `open`) -> `confirmed`/`withdrawn` (after RSVP once the Invite is `finalized`); a Guest may also withdraw directly from `pending` or `responded`.
+_Avoid_: Invitee, Attendee, Participant
+
+**Response**:
+A Guest's own preference submitted while the Invite is still `open`: either "not attending" (with an optional message) or a chosen candidate Location plus one or more Time Slots (a date and a period such as `afternoon`) that must fall inside the Invite's available window. Withdrawing clears any previously selected Location/Time Slots so they stop counting toward that candidate Location's "already chosen by a Guest" removal guard.
+_Avoid_: Reply, Answer
+
+**Finalize / RSVP**:
+Finalize is the Host's one-time action that locks in one candidate Location and one Time Slot as the plan's outcome; any `responded` Guest whose Response matches that exact Location and Time Slot is auto-confirmed. RSVP is a separate action any Guest can take after finalization to confirm or withdraw attendance to the finalized plan — it is independent of what that Guest originally selected in their Response.
+_Avoid_: Confirm (ambiguous with the auto-confirm outcome of Finalize)
+
+**Location / DateInviteLocation**:
+A `Location` is a reusable entry in the Host's personal location library (name, address, map link). A `DateInviteLocation` is the join row that makes one Location a candidate for one specific DateInvite, carrying its own custom message and display order; `is_finalized` marks the one candidate chosen at Finalize time.
+_Avoid_: Place, Venue
+
+---
+
+### Life Calculator
+
+**Tracked Person**:
+A person a User visualizes remaining lifespan for — themselves or a family member (`relation_label`, e.g. self, mother) — identified by birthday and an optional gender used to look up an average life-expectancy table; `expected_age` may be manually overridden instead of using the table default.
+_Avoid_: Contact, Family member
+
+**Life Goal**:
+A personal goal a User tracks toward, optionally bound to one Tracked Person (e.g. "travel around the island with mom"). A Life Goal may be simple (status only: `not_started`/`in_progress`/`done`) or quantified (`target_quantity` + `current_quantity` + a unit, e.g. "learn 10,000 words"), with an optional per-tap increment (`quantity_step`) for quick progress updates.
+_Avoid_: Task, Bucket-list item
+
+---
+
 ### Finance
 
 **Account**:
