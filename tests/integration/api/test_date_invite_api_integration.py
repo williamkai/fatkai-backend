@@ -238,9 +238,7 @@ async def test_full_lifecycle_given_invite_response_finalize_and_rsvp_will_persi
     assert unmatched_view["view"] == "finalized_rsvp"
 
     # RSVP 與原本的 response 選擇無關：guest_match 事後改變心意撤回；guest_unmatched 直接確認出席。
-    match_rsvp = _data(
-        await async_client.post(f"{_BASE}/guest/{guest_match['token']}/rsvp", json={"attending": False})
-    )
+    match_rsvp = _data(await async_client.post(f"{_BASE}/guest/{guest_match['token']}/rsvp", json={"attending": False}))
     assert match_rsvp["view"] == "withdrawn"
     unmatched_rsvp = _data(
         await async_client.post(f"{_BASE}/guest/{guest_unmatched['token']}/rsvp", json={"attending": True})
