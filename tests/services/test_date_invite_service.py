@@ -490,7 +490,7 @@ async def test_remove_invite_location_given_guest_withdrew_after_attending_will_
 @pytest.mark.asyncio
 async def test_delete_invite_given_not_owned_will_raise_not_found(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=None)
+    invite_repo.get_by_host_and_id_for_update.return_value = None
     svc = _svc(mock_db, invite_repo=invite_repo)
 
     with pytest.raises(NotFoundError, match="找不到該約會邀請任務"):
@@ -503,7 +503,7 @@ async def test_delete_invite_given_not_owned_will_raise_not_found(mock_db: Async
 @pytest.mark.asyncio
 async def test_delete_invite_given_owned_will_soft_delete_and_commit(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=_invite_ns(id=7))
+    invite_repo.get_by_host_and_id_for_update.return_value = _invite_ns(id=7)
     svc = _svc(mock_db, invite_repo=invite_repo)
 
     result = await svc.delete_invite(host_user_id=1, invite_id=7)

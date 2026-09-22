@@ -1,0 +1,421 @@
+import asyncio
+from collections.abc import AsyncIterator
+from datetime import timedelta
+from typing import Any
+
+import pytest
+import pytest_asyncio
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient, Response
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import NotFoundError
+from app.database.postgres import AsyncSessionLocal
+from app.features.date_invite.models import DateInvite, DateInviteGuest, DateInviteResponse
+from app.features.date_invite.repositories import (
+    DateInviteGuestRepository,
+    DateInviteLocationRepository,
+    DateInviteRepository,
+    DateInviteResponseRepository,
+    DateLocationRepository,
+)
+from app.features.date_invite.schemas.guest_public_schema import GuestResponseSubmit, GuestRsvpRequest
+from app.features.date_invite.services.date_invite_guest_service import DateInviteGuestService
+from app.features.date_invite.services.date_invite_service import DateInviteService
+from app.features.user.models import User
+from app.shared.constants import DateInviteGuestStatus, ModuleCode
+from app.utils.date_utils import now_utc, today_tpe
+from tests.support.api_client import async_login, auth_headers
+from tests.support.integration_database import AsyncSessionFactory
+from tests.utility.factory import ApiUserFactory, DateInviteFactory
+
+_BASE = "/v1/date-invites"
+pytestmark = [
+    pytest.mark.transactional,
+    pytest.mark.integration,
+    pytest.mark.api,
+    pytest.mark.db,
+    pytest.mark.redis,
+    pytest.mark.asyncio(loop_scope="session"),
+]
+
+
+@pytest.mark.parametrize("finalized", [False, True], ids=["open", "finalized"])
+async def test_guest_access_given_deleted_invite_will_reject_all_tokens_and_preserve_history(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    finalized: bool,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    invite = await _create_invite(async_client, headers)
+    guest = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
+    other_guest = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
+    active = await _create_invite(async_client, headers)
+    active_guest = _data(await async_client.post(f"{_BASE}/{active['id']}/guests", headers=headers, json={}))
+    _data(
+        await async_client.post(
+            f"{_BASE}/guest/{guest['token']}/response", json={"attending": False, "message": "保留的回覆"}
+        )
+    )
+    if finalized:
+        _data(
+            await async_client.post(
+                f"{_BASE}/{invite['id']}/finalize",
+                headers=headers,
+                json={
+                    "location_id": invite["locations"][0]["id"],
+                    "finalized_date": (today_tpe() + timedelta(days=2)).isoformat(),
+                    "finalized_period": "afternoon",
+                },
+            )
+        )
+    before = await _snapshot(transactional_session_factory, invite["id"])
+    deleted = await async_client.delete(f"{_BASE}/{invite['id']}", headers=headers)
+    assert deleted.status_code == 200 and deleted.json()["data"] is True
+    for token in (guest["token"], other_guest["token"]):
+        await _assert_invalid_token(async_client, token)
+    assert await _snapshot(transactional_session_factory, invite["id"]) == before
+    async with transactional_session_factory() as session:
+        assert await session.scalar(select(DateInvite.deleted_at).where(DateInvite.id == invite["id"])) is not None
+    assert (await async_client.get(f"{_BASE}/{invite['id']}", headers=headers)).status_code == 404
+    assert (await async_client.get(f"{_BASE}/guest/{active_guest['token']}")).status_code == 200
+    assert (
+        await async_client.post(f"{_BASE}/guest/{active_guest['token']}/response", json={"attending": False})
+    ).status_code == 200
+
+
+async def _create_invite(client: AsyncClient, headers: dict[str, str]) -> dict[str, Any]:
+    location = _data(await client.post(f"{_BASE}/locations/", headers=headers, json={"name": "測試地點"}))
+    start = now_utc() + timedelta(days=1)
+    return _data(
+        await client.post(
+            f"{_BASE}/",
+            headers=headers,
+            json={
+                "title": "刪除連結回歸測試",
+                "available_start_at": start.isoformat(),
+                "available_end_at": (start + timedelta(days=5)).isoformat(),
+                "expires_at": (start + timedelta(days=4)).isoformat(),
+                "locations": [{"location_id": location["id"]}],
+            },
+        )
+    )
+
+
+async def _assert_invalid_token(client: AsyncClient, token: str) -> None:
+    url = f"{_BASE}/guest/{token}"
+    responses = [
+        await client.get(url),
+        await client.post(f"{url}/response", json={"attending": False, "message": "不可寫入"}),
+        await client.post(f"{url}/rsvp", json={"attending": True}),
+    ]
+    for response in responses:
+        assert response.status_code == 404, response.text
+        assert response.json()["message"] == "邀請連結無效"
+        assert response.json()["data"] is None
+
+
+async def _snapshot(factory: AsyncSessionFactory, invite_id: int) -> list[tuple[Any, ...]]:
+    async with factory() as session:
+        result = await session.execute(
+            select(
+                DateInviteGuest.id,
+                DateInviteGuest.token,
+                DateInviteGuest.status,
+                DateInviteGuest.updated_at,
+                DateInviteResponse.id,
+                DateInviteResponse.message,
+                DateInviteResponse.submitted_at,
+                DateInviteResponse.selected_location_id,
+                DateInviteResponse.selected_time_slots,
+            )
+            .outerjoin(DateInviteResponse, DateInviteResponse.guest_id == DateInviteGuest.id)
+            .where(DateInviteGuest.invite_id == invite_id)
+            .order_by(DateInviteGuest.id)
+        )
+        return [tuple(row) for row in result]
+
+
+def _data(response: Response) -> dict[str, Any]:
+    assert response.status_code == 200, response.text
+    return response.json()["data"]
+
+
+async def test_full_lifecycle_given_invite_response_finalize_and_rsvp_will_persist_expected_states(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """host 建立邀請 → 3 位 guest 各自回覆（含日期邊界拒絕）→ host 定案 → guest 再操作 rsvp 的完整流程。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    invite = await _create_invite(async_client, headers)
+    invite_location_id = invite["locations"][0]["id"]
+    target_date = today_tpe() + timedelta(days=2)
+
+    guest_match = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
+    guest_withdraw = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
+    guest_unmatched = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
+
+    # 日期邊界：候選時段必須落在 available_start_at／available_end_at 之內，違反時整筆回覆不寫入。
+    out_of_range = await async_client.post(
+        f"{_BASE}/guest/{guest_unmatched['token']}/response",
+        json={
+            "attending": True,
+            "selected_location_id": invite_location_id,
+            "selected_time_slots": [{"date": "2099-01-01", "period": "morning"}],
+        },
+    )
+    assert out_of_range.status_code == 400, out_of_range.text
+    assert "不在可赴約區間內" in out_of_range.json()["message"]
+
+    # guest_match：回覆的地點與時段之後會與 host 定案結果完全吻合。
+    matched = _data(
+        await async_client.post(
+            f"{_BASE}/guest/{guest_match['token']}/response",
+            json={
+                "attending": True,
+                "selected_location_id": invite_location_id,
+                "selected_time_slots": [{"date": target_date.isoformat(), "period": "afternoon"}],
+                "message": "這個時段可以",
+            },
+        )
+    )
+    assert matched["view"] == "form"
+    assert matched["selected_location_id"] == invite_location_id
+
+    # guest_withdraw：直接表示不克前往。
+    withdrawn = _data(
+        await async_client.post(
+            f"{_BASE}/guest/{guest_withdraw['token']}/response",
+            json={"attending": False, "message": "這週比較忙"},
+        )
+    )
+    assert withdrawn["view"] == "withdrawn"
+    assert withdrawn["selected_location_id"] is None
+
+    # 定案前：host 檢視名單應同步反映三位訪客各自的狀態與回覆內容；日期邊界被拒的 guest_unmatched 仍是 pending。
+    before_finalize = _data(await async_client.get(f"{_BASE}/{invite['id']}", headers=headers))
+    guests_by_id = {g["id"]: g for g in before_finalize["guests"]}
+    assert guests_by_id[guest_match["id"]]["status"] == "responded"
+    assert guests_by_id[guest_withdraw["id"]]["status"] == "withdrawn"
+    assert guests_by_id[guest_unmatched["id"]]["status"] == "pending"
+    assert guests_by_id[guest_unmatched["id"]]["response"] is None
+
+    # host 定案：地點與時段與 guest_match 的回覆吻合，應自動確認 guest_match；其餘不動。
+    finalized = _data(
+        await async_client.post(
+            f"{_BASE}/{invite['id']}/finalize",
+            headers=headers,
+            json={
+                "location_id": invite_location_id,
+                "finalized_date": target_date.isoformat(),
+                "finalized_period": "afternoon",
+            },
+        )
+    )
+    assert finalized["status"] == "finalized"
+    finalized_guests = {g["id"]: g["status"] for g in finalized["guests"]}
+    assert finalized_guests[guest_match["id"]] == "confirmed"
+    assert finalized_guests[guest_withdraw["id"]] == "withdrawn"
+    assert finalized_guests[guest_unmatched["id"]] == "pending"
+
+    # 定案後改用 response 端點應被拒絕，訊息指向改用 rsvp。
+    rejected = await async_client.post(
+        f"{_BASE}/guest/{guest_match['token']}/response",
+        json={"attending": False, "message": "改用 response 應被拒絕"},
+    )
+    assert rejected.status_code == 400, rejected.text
+    assert "請改用確認出席功能" in rejected.json()["message"]
+
+    # guest_match 定案後畫面應顯示已確認；guest_unmatched（未曾選中定案方案）畫面應顯示待確認 RSVP。
+    match_view = _data(await async_client.get(f"{_BASE}/guest/{guest_match['token']}"))
+    assert match_view["view"] == "finalized_confirmed"
+    unmatched_view = _data(await async_client.get(f"{_BASE}/guest/{guest_unmatched['token']}"))
+    assert unmatched_view["view"] == "finalized_rsvp"
+
+    # RSVP 與原本的 response 選擇無關：guest_match 事後改變心意撤回；guest_unmatched 直接確認出席。
+    match_rsvp = _data(
+        await async_client.post(f"{_BASE}/guest/{guest_match['token']}/rsvp", json={"attending": False})
+    )
+    assert match_rsvp["view"] == "withdrawn"
+    unmatched_rsvp = _data(
+        await async_client.post(f"{_BASE}/guest/{guest_unmatched['token']}/rsvp", json={"attending": True})
+    )
+    assert unmatched_rsvp["view"] == "finalized_confirmed"
+
+    async with transactional_session_factory() as session:
+        rows = {
+            row.id: row.status
+            for row in (
+                await session.execute(select(DateInviteGuest).where(DateInviteGuest.invite_id == invite["id"]))
+            ).scalars()
+        }
+    assert rows[guest_match["id"]] == DateInviteGuestStatus.WITHDRAWN.value
+    assert rows[guest_withdraw["id"]] == DateInviteGuestStatus.WITHDRAWN.value
+    assert rows[guest_unmatched["id"]] == DateInviteGuestStatus.CONFIRMED.value
+
+
+async def test_guest_response_given_expired_invite_will_reject_and_show_expired_view(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    date_invite_factory: DateInviteFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    invite = await _create_invite(async_client, headers)
+    guest = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
+
+    # InviteCreate 要求 expires_at 必須晚於建立當下，過期情境改由 factory 直接覆寫已建立的資料列。
+    await date_invite_factory.age_expiry(invite_id=invite["id"], expires_at=now_utc() - timedelta(hours=1))
+
+    view = _data(await async_client.get(f"{_BASE}/guest/{guest['token']}"))
+    assert view["view"] == "expired"
+
+    rejected = await async_client.post(
+        f"{_BASE}/guest/{guest['token']}/response", json={"attending": False, "message": "已過期不可送出"}
+    )
+    assert rejected.status_code == 400, rejected.text
+    assert "邀請已過期" in rejected.json()["message"]
+
+
+async def test_guest_rsvp_given_invite_not_yet_finalized_will_reject(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    invite = await _create_invite(async_client, headers)
+    guest = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
+
+    rejected = await async_client.post(f"{_BASE}/guest/{guest['token']}/rsvp", json={"attending": True})
+    assert rejected.status_code == 400, rejected.text
+    assert "此邀請尚未定案" in rejected.json()["message"]
+
+
+@pytest_asyncio.fixture(loop_scope="session", params=["response", "rsvp"])
+async def committed_invite(
+    transactional_app: FastAPI,
+    request: pytest.FixtureRequest,
+) -> AsyncIterator[tuple[int, int, str, str]]:
+    # 獨立連線看不到 harness 的未提交資料；此案例由 API 真正提交，最後按 User 清除。
+    credentials = await ApiUserFactory(AsyncSessionLocal).create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    try:
+        async with AsyncClient(transport=ASGITransport(app=transactional_app), base_url="http://test") as client:
+            headers = auth_headers(await async_login(client, credentials))
+            invite = await _create_invite(client, headers)
+            guest = _data(await client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
+            if request.param == "rsvp":
+                _data(
+                    await client.post(
+                        f"{_BASE}/{invite['id']}/finalize",
+                        headers=headers,
+                        json={
+                            "location_id": invite["locations"][0]["id"],
+                            "finalized_date": (today_tpe() + timedelta(days=2)).isoformat(),
+                            "finalized_period": "afternoon",
+                        },
+                    )
+                )
+            yield credentials.user_id, invite["id"], guest["token"], request.param
+    finally:
+        async with AsyncSessionLocal.begin() as session:
+            await session.execute(delete(User).where(User.id == credentials.user_id))
+
+
+async def test_guest_write_given_delete_holds_lock_will_wait_then_reject(
+    committed_invite: tuple[int, int, str, str],
+) -> None:
+    owner_id, invite_id, token, action = committed_invite
+    async with AsyncSessionLocal() as host, AsyncSessionLocal() as guest:
+        await DateInviteRepository(host).get_by_host_and_id_for_update(owner_id, invite_id)
+        guest_pid = await guest.scalar(select(func.pg_backend_pid()))
+        async with asyncio.TaskGroup() as group:
+            pending = group.create_task(_rejected_write(guest, token, action))
+            await _wait_until_blocked(guest_pid)
+            assert not pending.done()
+            assert await _host_service(host).delete_invite(owner_id, invite_id)
+        assert pending.result() == "邀請連結無效"
+    await _assert_persisted_status(token, DateInviteGuestStatus.PENDING.value, has_response=False)
+
+
+async def test_delete_given_guest_holds_lock_will_wait_until_write_commits(
+    committed_invite: tuple[int, int, str, str],
+) -> None:
+    owner_id, invite_id, token, action = committed_invite
+    async with AsyncSessionLocal() as host, AsyncSessionLocal() as guest:
+        assert await DateInviteGuestRepository(guest).get_by_token(token, for_update=True) is not None
+        host_pid = await host.scalar(select(func.pg_backend_pid()))
+        async with asyncio.TaskGroup() as group:
+            pending = group.create_task(_host_service(host).delete_invite(owner_id, invite_id))
+            await _wait_until_blocked(host_pid)
+            assert not pending.done()
+            await _write(guest, token, action)
+        assert pending.result() is True
+    status = DateInviteGuestStatus.CONFIRMED if action == "rsvp" else DateInviteGuestStatus.WITHDRAWN
+    await _assert_persisted_status(token, status.value, has_response=action == "response")
+    async with AsyncSessionLocal() as session:
+        with pytest.raises(NotFoundError, match="邀請連結無效"):
+            await _guest_service(session).get_view(token)
+
+
+async def _wait_until_blocked(pid: int | None) -> None:
+    assert pid is not None
+    async with asyncio.timeout(5), AsyncSessionLocal() as observer:
+        while not await observer.scalar(select(func.pg_blocking_pids(pid))):
+            await asyncio.sleep(0.01)
+
+
+async def _write(session: AsyncSession, token: str, action: str) -> None:
+    service = _guest_service(session)
+    if action == "rsvp":
+        await service.rsvp(token, GuestRsvpRequest(attending=True))
+    else:
+        await service.submit_response(
+            token, GuestResponseSubmit(attending=False, selected_location_id=None, message="先完成的回覆")
+        )
+
+
+async def _rejected_write(session: AsyncSession, token: str, action: str) -> str:
+    with pytest.raises(NotFoundError) as error:
+        await _write(session, token, action)
+    await session.rollback()
+    return error.value.message
+
+
+async def _assert_persisted_status(token: str, status: str, *, has_response: bool) -> None:
+    async with AsyncSessionLocal() as session:
+        row = (
+            await session.execute(
+                select(DateInviteGuest.status, DateInvite.deleted_at, DateInviteResponse.message)
+                .join(DateInviteGuest.invite)
+                .outerjoin(DateInviteResponse, DateInviteResponse.guest_id == DateInviteGuest.id)
+                .where(DateInviteGuest.token == token)
+            )
+        ).one()
+        assert row.status == status
+        assert row.deleted_at is not None
+        assert row.message == ("先完成的回覆" if has_response else None)
+
+
+def _guest_service(session: AsyncSession) -> DateInviteGuestService:
+    return DateInviteGuestService(
+        session,
+        DateInviteGuestRepository(session),
+        DateInviteLocationRepository(session),
+        DateInviteResponseRepository(session),
+    )
+
+
+def _host_service(session: AsyncSession) -> DateInviteService:
+    return DateInviteService(
+        session,
+        DateInviteRepository(session),
+        DateInviteLocationRepository(session),
+        DateLocationRepository(session),
+        DateInviteGuestRepository(session),
+        DateInviteResponseRepository(session),
+    )

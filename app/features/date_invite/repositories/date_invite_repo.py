@@ -37,7 +37,7 @@ class DateInviteRepository(BaseRepository[DateInvite]):
         return result.scalars().first()
 
     async def get_by_host_and_id_for_update(self, host_user_id: int, invite_id: int) -> DateInvite | None:
-        """取得 host 自己的任務並鎖列，供 finalize use case 使用。"""
+        """取得 host 自己的任務並鎖列，供定案與刪除流程使用。"""
         stmt = (
             select(DateInvite)
             .where(

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppExceptionError
 from app.features.chat.models import ChatMessage, ChatRoom, ChatRoomMember
+from app.features.date_invite.models import DateInvite
 from app.features.note.models import Note
 from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole
 from app.shared.constants import ModuleAccessStatus, ModuleCode, NoteVisibility, RoleName
@@ -243,6 +244,22 @@ class ChatFactory:
             message_id = message.id
             await session.commit()
             return message_id
+
+
+class DateInviteFactory:
+    """[測試專用] 直接改寫既有約會邀請的資料庫欄位，模擬 Pydantic 建立驗證會擋下、
+    但仍需要覆蓋到的邊界狀態（例如已過期的邀請連結）。"""
+
+    def __init__(self, session_factory: AsyncSessionFactory) -> None:
+        self._session_factory = session_factory
+
+    async def age_expiry(self, *, invite_id: int, expires_at: datetime) -> None:
+        async with self._session_factory() as session:
+            invite = await session.get(DateInvite, invite_id)
+            if invite is None:
+                raise TestFactoryError("找不到指定的約會邀請任務")
+            invite.expires_at = expires_at
+            await session.commit()
 
 
 class NoteFactory:

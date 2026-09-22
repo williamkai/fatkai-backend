@@ -175,7 +175,9 @@ class DateInviteService:
         return result
 
     async def delete_invite(self, host_user_id: int, invite_id: int) -> bool:
-        invite = await self._get_authorized_invite(host_user_id, invite_id)
+        invite = await self.invite_repo.get_by_host_and_id_for_update(host_user_id, invite_id)
+        if not invite:
+            raise NotFoundError(message="找不到該約會邀請任務")
         await self.invite_repo.soft_delete(invite.id)
         await self.session.commit()
         return True
