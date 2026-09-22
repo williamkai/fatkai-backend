@@ -8,9 +8,9 @@ import pytest
 from httpx import AsyncClient, Response
 
 from app.shared.constants import ModuleCode
-from app.utils.date_utils import today_tpe
+from app.utils.date_utils import now_utc, today_tpe
 from tests.support.api_client import async_login, auth_headers
-from tests.utility.factory import ApiUserFactory
+from tests.utility.factory import ApiUserFactory, BodyMetricFactory
 
 _BASE = "/v1/body-metrics"
 _RECORD_DATE = "2026-06-01"
@@ -144,6 +144,75 @@ async def test_sync_body_metrics_given_since_cursor_will_return_only_newer_chang
     deleted_item = after_delete["items"][0]
     assert deleted_item["id"] == created["id"]
     assert deleted_item["deleted_at"] is not None
+
+
+async def test_sync_body_metrics_given_101_same_timestamp_records_will_return_all_across_two_fixed_since_pages(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    body_metric_factory: BodyMetricFactory,
+) -> None:
+    """M-FS-01 契約迴歸：前端 Pull sync 中斷重試會固定用同一個 since 分頁抓完整輪，這裡驗證後端
+    `_list_changed_since`（`updated_at > since` + `(updated_at, id)` 排序）本身在 101 筆完全相同
+    updated_at 的邊界下，用同一個 since 查兩頁仍能無遺漏、無重複地回傳全部資料——問題出在前端過早
+    保存游標，不是後端分頁語意，本測試只鎖住既有後端契約，不改動 app/ 任何檔案。
+    """
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
+    other_credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    other_headers = auth_headers(await async_login(async_client, other_credentials))
+
+    same_updated_at = now_utc()
+    since_before_batch = same_updated_at - timedelta(microseconds=1)
+    created_records: list[tuple[int, str]] = []
+    for offset in range(101):
+        created_records.append(
+            await body_metric_factory.create(
+                user_id=credentials.user_id,
+                record_date=today_tpe() - timedelta(days=offset),
+                updated_at=same_updated_at,
+            )
+        )
+    expected_client_uuids = {client_uuid for _, client_uuid in created_records}
+    # 另一個使用者的同一批次時間資料不應混入 owner scope；沿用同一個 updated_at 確保不是靠時間排除。
+    await body_metric_factory.create(
+        user_id=other_credentials.user_id,
+        record_date=today_tpe(),
+        updated_at=same_updated_at,
+    )
+
+    page1 = _success_data(
+        await async_client.get(
+            _BASE + "/sync",
+            headers=headers,
+            params={"since": since_before_batch.isoformat(), "page": 1, "per_page": 100},
+        )
+    )
+    page2 = _success_data(
+        await async_client.get(
+            _BASE + "/sync",
+            headers=headers,
+            params={"since": since_before_batch.isoformat(), "page": 2, "per_page": 100},
+        )
+    )
+
+    assert page1["total"] == 101
+    assert page2["total"] == 101
+    assert len(page1["items"]) == 100
+    assert len(page2["items"]) == 1
+
+    returned_client_uuids = {item["client_uuid"] for item in page1["items"]} | {
+        item["client_uuid"] for item in page2["items"]
+    }
+    assert returned_client_uuids == expected_client_uuids
+
+    other_user_sync = _success_data(
+        await async_client.get(
+            _BASE + "/sync",
+            headers=other_headers,
+            params={"since": since_before_batch.isoformat(), "page": 1, "per_page": 100},
+        )
+    )
+    assert other_user_sync["total"] == 1
 
 
 async def test_body_metric_write_given_numeric_capacity_boundary_will_round_and_reject_overflow(

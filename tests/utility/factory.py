@@ -1,6 +1,7 @@
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -9,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import AppExceptionError
 from app.features.chat.models import ChatMessage, ChatRoom, ChatRoomMember
 from app.features.date_invite.models import DateInvite
+from app.features.health.models.body_metric_log import BodyMetricLog
 from app.features.note.models import Note
 from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole
 from app.shared.constants import ModuleAccessStatus, ModuleCode, NoteVisibility, RoleName
@@ -290,3 +292,35 @@ class NoteFactory:
             note_id = note.id
             await session.commit()
             return note_id
+
+
+class BodyMetricFactory:
+    """[測試專用] 直接寫入 body_metric_logs，可覆寫 updated_at，供 Pull sync 分頁游標邊界測試
+    建立大量相同 updated_at 的資料（Pydantic 建立流程一次只會用當下時間，無法控制到這個精度）。"""
+
+    def __init__(self, session_factory: AsyncSessionFactory) -> None:
+        self._session_factory = session_factory
+
+    async def create(
+        self,
+        *,
+        user_id: int,
+        record_date: date,
+        weight: Decimal = Decimal("70.0"),
+        updated_at: datetime | None = None,
+    ) -> tuple[int, str]:
+        async with self._session_factory() as session:
+            log = BodyMetricLog(
+                client_uuid=uuid4(),
+                user_id=user_id,
+                record_date=record_date,
+                weight=weight,
+            )
+            if updated_at is not None:
+                log.updated_at = updated_at
+            session.add(log)
+            await session.flush()
+            log_id = log.id
+            client_uuid = str(log.client_uuid)
+            await session.commit()
+            return log_id, client_uuid
