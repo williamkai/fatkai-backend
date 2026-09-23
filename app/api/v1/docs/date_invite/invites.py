@@ -70,7 +70,10 @@ GET_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, 
 UPDATE_SUMMARY = "編輯約會邀請任務（僅 open 狀態可用）"
 UPDATE_DESC = """
 ## 功能說明
-編輯任務標題、可赴約時間區間、邀請連結有效期限或風格參數；不含候選地點，換地點請重新建立任務。
+編輯任務標題、可赴約時間區間、邀請連結有效期限或風格參數；不含候選地點。
+若任務仍為 `open`，可用 `POST /date-invites/{invite_id}/locations` 新增候選地點、
+`DELETE /date-invites/{invite_id}/locations/{invite_location_id}` 移除候選地點，
+或用 `PATCH /date-invites/{invite_id}/locations` 修改客製化文案與顯示順序。
 
 ## 風格
 `style` 不可傳 `null`；`style_extra` 可傳 `null` 以清空風格專屬參數。

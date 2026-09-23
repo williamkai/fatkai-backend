@@ -59,9 +59,9 @@ SYNC_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 CREATE_SUMMARY = "建立新食物"
 CREATE_DESC = """
 ## 功能說明
-建立一筆新的食物資料。
-新建食物為 **公開 (Public)** 社群資料，具有飲食模組的使用者皆可搜尋與協作編輯。
-DietLog 使用公開食物時，系統才會建立該使用者的私有 Fork，以保存歷史營養快照。
+若同名同品牌的 Public FoodItem 尚不存在，先建立可供社群協作編輯的公開根項目。
+接著建立或重用你自己的 Private FoodItem Fork；本端點回傳的是 **Private Fork**，不是公開根項目。
+建立 DietLog 時若引用 Public FoodItem，也會建立或重用該使用者的 Private Fork，以保存歷史營養快照。
 
 ## 參數限制
 - `serving_amount` (份量) 與 `total_servings` (總份數) 必須大於 0。
@@ -119,7 +119,7 @@ UPDATE_DESC = """
 - **Public FoodItem**：採 Wiki 協作模式；任何具 FOOD_LIB Module 的 User 都可直接編輯。系統記錄
   `last_editor_id`，但不轉移 `creator_id`，也不建立完整版本歷史。
 - **Private FoodItem / Fork**：只限該 Fork 的 owner 編輯。
-- Private Fork 由建立 DietLog 時自動產生；一般 User API 沒有手動 Fork endpoint。
+- Private Fork 由建立 FoodItem 或建立引用 Public FoodItem 的 DietLog 時自動產生；一般 User API 沒有手動 Fork endpoint。
 
 刪除權限與編輯不同，仍只限 `creator_id`。
 """
