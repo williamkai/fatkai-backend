@@ -108,13 +108,14 @@ class ChatRoomService:
         is_banned = not is_privileged and member is not None and member.banned_at is not None
         member_counts = await self.member_repo.count_members_by_room_ids([room_id])
         online_user_ids = await self.get_online_user_ids(room_id)
+        visible_online_user_ids = online_user_ids if active_member is not None or is_privileged else []
         return ChatRoomDetailRead(
             id=room.id,
             name=room.name,
             is_public=room.is_public,
             member_count=member_counts.get(room_id, 0),
             online_count=len(online_user_ids),
-            online_user_ids=online_user_ids,
+            online_user_ids=visible_online_user_ids,
             is_member=active_member is not None,
             is_owner=current_user.user_id == room.owner_id,
             is_banned=is_banned,

@@ -9,6 +9,7 @@ from app.features.date_invite.repositories import (
 from app.features.date_invite.schemas.finalize_schema import FinalizeRequest
 from app.features.date_invite.schemas.invite_schema import InviteRead
 from app.shared.constants import DateInviteGuestStatus, DateInviteStatus
+from app.utils.date_utils import to_tpe_calendar_date
 
 
 class FinalizeDateInviteUseCase:
@@ -39,8 +40,8 @@ class FinalizeDateInviteUseCase:
         if not location_link:
             raise NotFoundError(message="選擇的地點不屬於此任務")
 
-        available_start_date = invite.available_start_at.date()
-        available_end_date = invite.available_end_at.date()
+        available_start_date = to_tpe_calendar_date(invite.available_start_at)
+        available_end_date = to_tpe_calendar_date(invite.available_end_at)
         if not (available_start_date <= payload.finalized_date <= available_end_date):
             raise BusinessError(message="定案日期不在可赴約區間內")
 

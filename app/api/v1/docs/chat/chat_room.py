@@ -36,6 +36,8 @@ DETAIL_DESC = """
 
 ## 用途
 前端據此決定要顯示「輸入密碼加入」或「直接進入」，並判斷是否需要提示設定暱稱。
+進房前仍可查看 `online_count`；`online_user_ids` 只對有效成員、房主或 Admin 顯示，
+尚未加入或已被封鎖者會收到空清單。
 """
 DETAIL_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],

@@ -15,7 +15,7 @@ CREATE_DESC = """
 
 ## 時間欄位
 - **`available_start_at`** / **`available_end_at`**：可赴約時間區間，供訪客在此區間內複選日期＋時段；
-  `available_end_at` 必須晚於 `available_start_at`。
+  `available_end_at` 必須晚於 `available_start_at`。三個時間欄位都須含時區；訪客選日期及 Host 定案以台北曆日判斷。
 - **`expires_at`**：邀請連結有效期限，必須晚於現在時間；超過此時間後所有訪客連結一律視為過期
   （訪客端顯示 `expired` 畫面）。
 
@@ -80,6 +80,7 @@ UPDATE_DESC = """
 
 ## 限制
 僅 `status=open` 時可編輯；已定案（`status=finalized`）的任務行程已定，修改會回傳 400（違反業務規則）。
+時間欄位須含時區；修改可赴約區間時，即使只傳其中一端，最終 `available_end_at` 仍須晚於 `available_start_at`。
 """
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BUSINESS_ERROR_RESPONSES | VALIDATION_ERROR_422

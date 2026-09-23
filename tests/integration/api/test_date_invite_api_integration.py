@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from typing import Any
 
 import pytest
@@ -25,7 +25,7 @@ from app.features.date_invite.services.date_invite_guest_service import DateInvi
 from app.features.date_invite.services.date_invite_service import DateInviteService
 from app.features.user.models import User
 from app.shared.constants import DateInviteGuestStatus, ModuleCode
-from app.utils.date_utils import now_utc, today_tpe
+from app.utils.date_utils import TPE_TZ, now_utc, today_tpe
 from tests.support.api_client import async_login, auth_headers
 from tests.support.integration_database import AsyncSessionFactory
 from tests.utility.factory import ApiUserFactory, DateInviteFactory
@@ -292,6 +292,110 @@ async def test_guest_rsvp_given_invite_not_yet_finalized_will_reject(
     rejected = await async_client.post(f"{_BASE}/guest/{guest['token']}/rsvp", json={"attending": True})
     assert rejected.status_code == 400, rejected.text
     assert "此邀請尚未定案" in rejected.json()["message"]
+
+
+async def test_guest_response_and_finalize_given_tpe_midnight_bounds_will_use_tpe_calendar_date(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    location = _data(await async_client.post(f"{_BASE}/locations/", headers=headers, json={"name": "台北午夜地點"}))
+    target_date = today_tpe() + timedelta(days=2)
+    start = datetime.combine(target_date, time(0, 30), tzinfo=TPE_TZ)
+    end = datetime.combine(target_date, time(7, 30), tzinfo=TPE_TZ)
+    invite = _data(
+        await async_client.post(
+            f"{_BASE}/",
+            headers=headers,
+            json={
+                "title": "台北曆日邊界",
+                "available_start_at": start.isoformat(),
+                "available_end_at": end.isoformat(),
+                "expires_at": (now_utc() + timedelta(days=1)).isoformat(),
+                "locations": [{"location_id": location["id"]}],
+            },
+        )
+    )
+    guest = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
+    selected_location_id = invite["locations"][0]["id"]
+    response = await async_client.post(
+        f"{_BASE}/guest/{guest['token']}/response",
+        json={
+            "attending": True,
+            "selected_location_id": selected_location_id,
+            "selected_time_slots": [{"date": target_date.isoformat(), "period": "afternoon"}],
+        },
+    )
+    assert response.status_code == 200, response.text
+    finalized = await async_client.post(
+        f"{_BASE}/{invite['id']}/finalize",
+        headers=headers,
+        json={
+            "location_id": selected_location_id,
+            "finalized_date": target_date.isoformat(),
+            "finalized_period": "afternoon",
+        },
+    )
+    assert finalized.status_code == 200, finalized.text
+    assert _data(finalized)["guests"][0]["status"] == "confirmed"
+
+
+async def test_update_invite_given_end_before_existing_start_will_reject_without_mutation(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    invite = await _create_invite(async_client, headers)
+    invalid_end = datetime.fromisoformat(invite["available_start_at"]) - timedelta(hours=1)
+
+    response = await async_client.patch(
+        f"{_BASE}/{invite['id']}",
+        headers=headers,
+        json={"available_end_at": invalid_end.isoformat()},
+    )
+    assert response.status_code == 400, response.text
+    current = _data(await async_client.get(f"{_BASE}/{invite['id']}", headers=headers))
+    assert current["available_start_at"] == invite["available_start_at"]
+    assert current["available_end_at"] == invite["available_end_at"]
+
+
+async def test_create_invite_given_timezone_naive_expiry_will_return_validation_error(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    location = _data(await async_client.post(f"{_BASE}/locations/", headers=headers, json={"name": "無時區地點"}))
+    start = now_utc() + timedelta(days=1)
+    response = await async_client.post(
+        f"{_BASE}/",
+        headers=headers,
+        json={
+            "title": "無時區到期時間",
+            "available_start_at": start.isoformat(),
+            "available_end_at": (start + timedelta(days=1)).isoformat(),
+            "expires_at": (start + timedelta(hours=1)).replace(tzinfo=None).isoformat(),
+            "locations": [{"location_id": location["id"]}],
+        },
+    )
+    assert response.status_code == 422, response.text
+
+
+async def test_update_invite_given_timezone_naive_end_will_return_validation_error(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    invite = await _create_invite(async_client, headers)
+    end = datetime.fromisoformat(invite["available_end_at"]).replace(tzinfo=None)
+
+    response = await async_client.patch(
+        f"{_BASE}/{invite['id']}", headers=headers, json={"available_end_at": end.isoformat()}
+    )
+    assert response.status_code == 422, response.text
 
 
 @pytest_asyncio.fixture(loop_scope="session", params=["response", "rsvp"])

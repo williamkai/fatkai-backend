@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from pydantic import Field, model_validator
+from pydantic import AwareDatetime, Field, model_validator
 
 from app.features.date_invite.schemas._validators import reject_explicit_null_fields
 from app.features.date_invite.schemas.guest_schema import GuestRead
@@ -24,9 +24,9 @@ class InviteCreate(AutoSchema):
     """[建立請求] 建立約會邀請任務"""
 
     title: str = Field(..., min_length=1, max_length=200, description="任務標題")
-    available_start_at: datetime = Field(..., description="可赴約時間區間起")
-    available_end_at: datetime = Field(..., description="可赴約時間區間迄")
-    expires_at: datetime = Field(..., description="邀請連結有效期限")
+    available_start_at: AwareDatetime = Field(..., description="可赴約時間區間起，須含時區")
+    available_end_at: AwareDatetime = Field(..., description="可赴約時間區間迄，須含時區")
+    expires_at: AwareDatetime = Field(..., description="邀請連結有效期限，須含時區")
     locations: list[InviteLocationInput] = Field(..., min_length=1, description="候選地點清單")
     style: DateInviteStyle = Field(
         DateInviteStyle.NORMAL, description="任務風格，前端依此決定訪客表單頁面的呈現方式與流程"
@@ -48,9 +48,9 @@ class InviteUpdate(AutoSchema):
     """[更新請求] 修改約會邀請任務 (僅 status=open 時可用；不含候選地點，要換地點請重建任務)"""
 
     title: str | None = Field(None, min_length=1, max_length=200, description="任務標題")
-    available_start_at: datetime | None = Field(None, description="可赴約時間區間起")
-    available_end_at: datetime | None = Field(None, description="可赴約時間區間迄")
-    expires_at: datetime | None = Field(None, description="邀請連結有效期限")
+    available_start_at: AwareDatetime | None = Field(None, description="可赴約時間區間起，須含時區")
+    available_end_at: AwareDatetime | None = Field(None, description="可赴約時間區間迄，須含時區")
+    expires_at: AwareDatetime | None = Field(None, description="邀請連結有效期限，須含時區")
     style: DateInviteStyle | None = Field(None, description="任務風格，前端依此決定訪客表單頁面的呈現方式與流程")
     style_extra: dict[str, Any] | None = Field(
         None, description="風格專屬的額外參數，結構依 style 而定；可傳 null 清空"

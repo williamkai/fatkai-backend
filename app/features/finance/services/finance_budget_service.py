@@ -117,6 +117,7 @@ class FinanceBudgetService:
         """修改預算基本資訊；傳入 items 時全量替換分類明細。"""
         budget = await self._get_authorized_budget_for_update(user_id, budget_id)
         self._assert_billing_start_day_for_period(budget.period_type, obj_in.billing_start_day)
+        prepared_items = await self._prepare_budget_items(user_id, obj_in.items) if obj_in.items is not None else None
         update_data = obj_in.model_dump(exclude_unset=True, exclude={"items"})
         # 只改 items 時 update_data 會是空字典；明確 touch updated_at，否則 PWA 同步游標偵測不到這次異動。
         if not update_data and obj_in.items is not None:
@@ -124,8 +125,7 @@ class FinanceBudgetService:
         if update_data:
             await self.budget_repo.update(budget.id, update_data)
 
-        if obj_in.items is not None:
-            prepared_items = await self._prepare_budget_items(user_id, obj_in.items)
+        if prepared_items is not None:
             await self.budget_repo.delete_items_by_budget(budget.id)
             await self._create_budget_items_uncommitted(budget.id, prepared_items)
 
