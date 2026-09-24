@@ -25,6 +25,7 @@ from app.features.finance.services import (
 )
 from app.features.fitness.services import ExerciseService, WorkoutService
 from app.features.health.services import BodyMetricService
+from app.features.image_transform.services import ImageTransformService
 from app.features.life_calculator.services import LifeCalculatorPersonService, LifeGoalService
 from app.features.note.services import CommentService, NoteService
 from app.features.notification.services import NotificationService
@@ -53,6 +54,7 @@ from .repos import (
     FinanceGoalRepoDep,
     FinanceTransactionRepoDep,
     FoodItemRepoDep,
+    ImageTransformJobRepoDep,
     LifeCalculatorPersonRepoDep,
     LifeGoalRepoDep,
     NoteFileAttachmentRepoDep,
@@ -523,3 +525,15 @@ def get_date_invite_guest_service(
 
 
 DateInviteGuestServiceDep = Annotated[DateInviteGuestService, Depends(get_date_invite_guest_service)]
+
+
+def get_image_transform_service(
+    session: DBSessionDep,
+    job_repo: ImageTransformJobRepoDep,
+    file_service: FileServiceDep,
+    redis: RedisDep,
+) -> ImageTransformService:
+    return ImageTransformService(session=session, job_repo=job_repo, file_service=file_service, redis=redis)
+
+
+ImageTransformServiceDep = Annotated[ImageTransformService, Depends(get_image_transform_service)]

@@ -83,6 +83,7 @@ class ModuleCode(StrEnum):
     FINANCE = "FINANCE"
     CHAT = "CHAT"
     DATE_INVITE = "DATE_INVITE"
+    IMAGE_TOON = "IMAGE_TOON"
 
 
 class ModuleMeta(TypedDict):
@@ -108,6 +109,10 @@ MODULE_CATALOG: dict[ModuleCode, ModuleMeta] = {
     ModuleCode.DATE_INVITE: {
         "name": "約會邀請",
         "description": "建立約會邀請任務，產生訪客連結供對方選擇時間地點",
+    },
+    ModuleCode.IMAGE_TOON: {
+        "name": "圖片卡通化",
+        "description": "上傳圖片交由背景 worker 轉換為卡通風格；受限於 CPU 資源需申請核准",
     },
 }
 
@@ -378,3 +383,22 @@ class DateInviteStyle(StrEnum):
 
     NORMAL = "normal"  # 一般：單純選擇後送出
     CUTE = "cute"  # 特殊可愛：對話式、分步詢問後才整理送出
+
+
+# ──────────────────────────────────────────────
+#  圖片轉換
+# ──────────────────────────────────────────────
+
+
+class ImageTransformStatus(StrEnum):
+    """圖片轉換 Job 狀態 (對應 image_transform_jobs.status)"""
+
+    PENDING = "pending"  # 已排入佇列，等待 worker 處理
+    SUCCEEDED = "succeeded"  # worker 轉換成功，result_file_id 指向結果圖
+    FAILED = "failed"  # worker 回報失敗，或超過逾時仍未完成
+
+
+class ImageTransformStyle(StrEnum):
+    """圖片轉換風格 (對應 image_transform_jobs.style)；值需與 worker 支援的風格一致。"""
+
+    CARTOON = "cartoon"  # 卡通化

@@ -140,6 +140,18 @@ class RateLimitConfig(BaseModel):
     admin_test_email_seconds: int = 60
     date_invite_guest_times: int = 60
     date_invite_guest_seconds: int = 60
+    # 圖片轉換佔用 worker CPU，以每小時計；同時 pending 上限另由 service 檢查
+    image_transform_create_times: int = 20
+    image_transform_create_seconds: int = 3600
+
+
+class ImageTransformConfig(BaseModel):
+    """圖片轉換：API 端背景結果 consumer 的開關。
+
+    consumer 使用獨立 session 直接 commit，測試模式關閉以免繞過整合測試的外層交易。
+    """
+
+    result_consumer_enabled: bool = True
 
 
 class RealtimeConfig(BaseModel):
@@ -211,6 +223,9 @@ class Settings(BaseSettings):
     # --- Web Push（VAPID）---
     VAPID: VapidConfig = VapidConfig()
 
+    # --- 圖片轉換（背景 worker 結果處理）---
+    IMAGE_TRANSFORM: ImageTransformConfig = ImageTransformConfig()
+
     @model_validator(mode="after")
     def _validate_security_settings(self) -> Self:
         """測試模式關閉 Turnstile、放寬限流；啟用 Turnstile 時必須有 Secret。"""
@@ -254,8 +269,11 @@ class Settings(BaseSettings):
                     chat_message_write_seconds=60,
                     date_invite_guest_times=10000,
                     date_invite_guest_seconds=60,
+                    image_transform_create_times=10000,
+                    image_transform_create_seconds=60,
                 ),
             )
+            object.__setattr__(self, "IMAGE_TRANSFORM", ImageTransformConfig(result_consumer_enabled=False))
             return self
         if self.TURNSTILE_ENABLED and (not self.TURNSTILE_SECRET_KEY or not self.TURNSTILE_SECRET_KEY.strip()):
             msg = "已啟用 Turnstile（TURNSTILE_ENABLED=true）時必須設定 TURNSTILE_SECRET_KEY"

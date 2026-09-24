@@ -55,6 +55,7 @@ from .services import (
     FinanceTransactionServiceDep,
     FoodItemServiceDep,
     GoogleOAuthServiceDep,
+    ImageTransformServiceDep,
     LifeCalculatorPersonServiceDep,
     LifeGoalServiceDep,
     NoteServiceDep,
@@ -161,6 +162,7 @@ __all__ = [
     "DateLocationServiceDep",
     "DateInviteServiceDep",
     "DateInviteGuestServiceDep",
+    "ImageTransformServiceDep",
     # Usecase Dependencies
     "GetAppOptionsUseCaseDep",
     "GetDailyDashboardUseCaseDep",

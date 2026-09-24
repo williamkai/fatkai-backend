@@ -737,3 +737,103 @@ async def test_upload_library_file_given_generic_content_type_will_accept(
     await svc.upload_library_file(1, up)
 
     assert file_repo.create.await_args.args[0]["file_type"] == "video/mp4"
+
+
+# ── worker 產出圖片登記 ──────────────────────────────────────────────────────
+
+_GENERATED_PNG_NAME = "c" * 32 + ".png"
+_MIN_PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_register_generated_image_given_valid_png_will_create_attachment_record(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """worker 產出檔名與檔頭皆合法時，以結果圖 URL 建立 attachment FileResource。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    (tmp_path / _GENERATED_PNG_NAME).write_bytes(_MIN_PNG_BYTES)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    svc = FileService(mock_db, file_repo)
+
+    await svc.register_generated_image_uncommitted(5, _GENERATED_PNG_NAME)
+
+    created = file_repo.create.await_args.args[0]
+    assert created == {
+        "user_id": 5,
+        "url": f"{settings.API_V1_STR}/files/public/{_GENERATED_PNG_NAME}",
+        "filename": _GENERATED_PNG_NAME,
+        "file_type": "image/png",
+        "purpose": FilePurpose.ATTACHMENT,
+    }
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("filename", ["../etc/passwd", "c" * 32 + ".gif", "C" * 32 + ".png", "x.png"])
+async def test_register_generated_image_given_invalid_filename_will_raise_business_error(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    filename: str,
+) -> None:
+    """worker 回報的檔名不是「32 位小寫 hex + 靜態圖片副檔名」時一律拒絕，不碰檔案系統。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+
+    with pytest.raises(BusinessError, match="檔名格式不正確"):
+        await FileService(mock_db, file_repo).register_generated_image_uncommitted(5, filename)
+
+    file_repo.create.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_register_generated_image_given_non_image_content_will_raise_business_error(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """副檔名是 .png 但檔頭不是 PNG 時拒絕，不信任 worker。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    (tmp_path / _GENERATED_PNG_NAME).write_bytes(_MIN_JPEG_BYTES)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+
+    with pytest.raises(BusinessError, match="不是有效的圖片格式"):
+        await FileService(mock_db, file_repo).register_generated_image_uncommitted(5, _GENERATED_PNG_NAME)
+
+    file_repo.create.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_register_generated_image_given_missing_file_will_raise_not_found(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+
+    with pytest.raises(NotFoundError):
+        await _svc(mock_db).register_generated_image_uncommitted(5, _GENERATED_PNG_NAME)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_discard_generated_file_given_valid_and_invalid_names_will_only_delete_valid(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """合法檔名的產出檔會被刪除；格式不符的檔名不動任何檔案。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    (tmp_path / _GENERATED_PNG_NAME).write_bytes(_MIN_PNG_BYTES)
+    (tmp_path / "keep.png").write_bytes(_MIN_PNG_BYTES)
+    svc = _svc(mock_db)
+
+    await svc.discard_generated_file(_GENERATED_PNG_NAME)
+    await svc.discard_generated_file("keep.png")
+
+    assert [path.name for path in tmp_path.iterdir()] == ["keep.png"]

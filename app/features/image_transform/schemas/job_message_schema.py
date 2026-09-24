@@ -1,0 +1,27 @@
+"""與 image_toon worker 之間的 Redis Streams 訊息契約（v1）。
+
+worker 端在 workers/image_toon/contract.py 定義對應的 model；兩邊不共用程式碼，只共用欄位與版本。
+檔名一律是 uploads 根目錄下的單一檔名，不含路徑。
+"""
+
+from typing import Literal
+
+from pydantic import Field
+
+from app.shared.base_schema import AutoSchema
+from app.shared.constants import ImageTransformStyle
+
+
+class ImageTransformJobMessage(AutoSchema):
+    version: Literal[1] = 1
+    job_id: int
+    source_filename: str
+    style: ImageTransformStyle
+
+
+class ImageTransformResultMessage(AutoSchema):
+    version: Literal[1]
+    job_id: int
+    status: Literal["succeeded", "failed"]
+    output_filename: str | None = None
+    error: str | None = Field(default=None, max_length=2000)

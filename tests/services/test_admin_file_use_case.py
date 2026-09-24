@@ -13,6 +13,7 @@ from app.features.date_invite.repositories import DateLocationRepository
 from app.features.file.repositories import FileResourceRepository
 from app.features.file.services import FileService
 from app.features.fitness.repositories import ExerciseRepository
+from app.features.image_transform.repositories import ImageTransformJobRepository
 from app.features.note.repositories import NoteFileAttachmentRepository
 from app.features.nutrition.repositories import FoodItemRepository
 from app.shared.constants import FilePurpose
@@ -44,6 +45,7 @@ def _use_case(
     food_repo: AsyncMock | None = None,
     exercise_repo: AsyncMock | None = None,
     date_location_repo: AsyncMock | None = None,
+    image_transform_job_repo: AsyncMock | None = None,
 ) -> AdminFileUseCase:
     note = note_repo or AsyncMock(spec=NoteFileAttachmentRepository)
     food = food_repo or AsyncMock(spec=FoodItemRepository)
@@ -55,6 +57,10 @@ def _use_case(
     date_location.file_bound_exists = DateLocationRepository.file_bound_exists
     if date_location_repo is None:
         date_location.list_referenced_file_ids = AsyncMock(return_value=set())
+    image_transform_job = image_transform_job_repo or AsyncMock(spec=ImageTransformJobRepository)
+    image_transform_job.file_bound_exists = ImageTransformJobRepository.file_bound_exists
+    if image_transform_job_repo is None:
+        image_transform_job.list_referenced_file_ids = AsyncMock(return_value=set())
     return AdminFileUseCase(
         file_service=file_service or AsyncMock(spec=FileService),
         file_resource_repo=file_repo,
@@ -62,6 +68,7 @@ def _use_case(
         food_item_repo=food,
         exercise_repo=exercise,
         date_location_repo=date_location,
+        image_transform_job_repo=image_transform_job,
     )
 
 
@@ -208,6 +215,39 @@ async def test_purge_orphans_given_location_image_will_not_delete() -> None:
         food_repo=food_repo,
         exercise_repo=exercise_repo,
         date_location_repo=date_location_repo,
+    )
+
+    result = await uc.purge_orphans()
+
+    assert result == 0
+    file_service.delete_file_records.assert_awaited_once_with([])
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_purge_orphans_given_image_transform_job_file_will_not_delete() -> None:
+    """purge_orphans：檔案被圖片轉換 Job 當作原圖或結果圖引用時不得清除。"""
+    referenced = _file_record(31)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.get_orphans = AsyncMock(return_value=[referenced])
+    file_repo.get_by_ids_for_update = AsyncMock(return_value=[referenced])
+    note_repo = AsyncMock(spec=NoteFileAttachmentRepository)
+    note_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    image_transform_job_repo = AsyncMock(spec=ImageTransformJobRepository)
+    image_transform_job_repo.list_referenced_file_ids = AsyncMock(return_value={31})
+    file_service = AsyncMock(spec=FileService)
+    file_service.delete_file_records = AsyncMock(return_value=0)
+    uc = _use_case(
+        file_repo=file_repo,
+        file_service=file_service,
+        note_repo=note_repo,
+        food_repo=food_repo,
+        exercise_repo=exercise_repo,
+        image_transform_job_repo=image_transform_job_repo,
     )
 
     result = await uc.purge_orphans()

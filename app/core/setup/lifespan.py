@@ -5,10 +5,12 @@ from fastapi import FastAPI
 from loguru import logger
 
 from app.core.bootstrap import init_system_data
+from app.core.config import settings
 from app.core.realtime import connection_manager, start_realtime_subscribers, stop_realtime_subscribers
 from app.core.utils.banner import print_banner
 from app.database import AsyncSessionLocal, close_databases, init_databases
 from app.database.redis import redis_manager
+from app.features.image_transform.result_consumer import ImageTransformResultConsumer
 
 
 @asynccontextmanager
@@ -32,10 +34,19 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
         realtime_subscribers = start_realtime_subscribers(redis_manager.get_client(), connection_manager)
         logger.info("✅ Realtime pub/sub subscribers started!")
 
+        # 圖片轉換：接收背景 worker 回報的結果並回寫 Job；測試模式關閉（見 ImageTransformConfig）
+        image_transform_consumer: ImageTransformResultConsumer | None = None
+        if settings.IMAGE_TRANSFORM.result_consumer_enabled:
+            image_transform_consumer = ImageTransformResultConsumer()
+            image_transform_consumer.start()
+            logger.info("✅ Image transform result consumer started!")
+
         yield
 
         # app 關閉時對稱地停止所有背景監聽任務，避免 process 退出時留下還在跑的 asyncio.Task。
         await stop_realtime_subscribers(realtime_subscribers)
+        if image_transform_consumer is not None:
+            await image_transform_consumer.stop()
 
     finally:
         logger.info("🛑 System shutting down...")

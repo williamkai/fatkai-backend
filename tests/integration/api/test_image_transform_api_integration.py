@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import cast
+
+import pytest
+from httpx import AsyncClient, Response
+
+from app.database.redis import redis_manager
+from app.features.image_transform.constants import JOB_STREAM, MAX_PENDING_JOBS_PER_USER, PAYLOAD_FIELD
+from app.features.image_transform.models import ImageTransformJob
+from app.shared.constants import ImageTransformStatus, ModuleCode
+from tests.support.api_client import async_login, auth_headers
+from tests.support.integration_database import AsyncSessionFactory
+from tests.utility.factory import ApiUserFactory
+
+_URL = "/v1/image-transforms"
+
+# 最小合法 PNG（1x1 透明像素）。
+_MINIMAL_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
+    b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+pytestmark = [
+    pytest.mark.transactional,
+    pytest.mark.integration,
+    pytest.mark.api,
+    pytest.mark.db,
+    pytest.mark.redis,
+    pytest.mark.asyncio(loop_scope="session"),
+]
+
+
+@pytest.fixture
+def upload_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """將每個案例的上傳目錄隔離至 pytest 暫存目錄。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    return tmp_path
+
+
+async def test_create_image_transform_given_user_without_module_will_return_access_denied(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FILES}))
+    token = await async_login(async_client, credentials)
+
+    response = await _create(async_client, token)
+
+    assert response.status_code == 403
+    assert response.json()["message"] == "您沒有 IMAGE_TOON 模組的權限"
+    assert not any(upload_dir.iterdir())
+
+
+async def test_create_image_transform_given_valid_png_will_persist_pending_job_and_enqueue(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    upload_dir: Path,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    token = await async_login(async_client, credentials)
+
+    response = await _create(async_client, token)
+
+    assert response.status_code == 200
+    data = cast(dict[str, object], response.json()["data"])
+    assert (data["status"], data["style"], data["result_url"]) == ("pending", "cartoon", None)
+    source_filename = cast(str, data["source_url"]).rsplit("/", 1)[-1]
+    assert (upload_dir / source_filename).read_bytes() == _MINIMAL_PNG
+    async with transactional_session_factory() as session:
+        job = await session.get(ImageTransformJob, data["id"])
+    assert job is not None
+    assert (job.user_id, job.status) == (credentials.user_id, ImageTransformStatus.PENDING)
+    assert await _enqueued_messages() == [
+        {"version": 1, "job_id": data["id"], "source_filename": source_filename, "style": "cartoon"}
+    ]
+
+
+async def test_get_image_transform_given_other_users_job_will_return_not_found(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    owner = await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    other = await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    owner_token = await async_login(async_client, owner)
+    job_id = (await _create(async_client, owner_token)).json()["data"]["id"]
+    other_token = await async_login(async_client, other)
+
+    own_response = await async_client.get(f"{_URL}/{job_id}", headers=auth_headers(owner_token))
+    other_response = await async_client.get(f"{_URL}/{job_id}", headers=auth_headers(other_token))
+    other_list = await async_client.get(_URL, headers=auth_headers(other_token))
+
+    assert own_response.status_code == 200
+    assert own_response.json()["data"]["id"] == job_id
+    assert other_response.status_code == 404
+    assert other_list.json()["data"]["items"] == []
+
+
+async def test_create_image_transform_given_pending_limit_reached_will_reject_without_upload(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    token = await async_login(async_client, credentials)
+    for _ in range(MAX_PENDING_JOBS_PER_USER):
+        assert (await _create(async_client, token)).status_code == 200
+    stored_files = set(upload_dir.iterdir())
+
+    response = await _create(async_client, token)
+    list_response = await async_client.get(_URL, headers=auth_headers(token))
+
+    assert response.status_code == 400
+    assert "同時處理中的圖片" in response.json()["message"]
+    assert set(upload_dir.iterdir()) == stored_files
+    assert list_response.json()["data"]["total"] == MAX_PENDING_JOBS_PER_USER
+
+
+async def _create(client: AsyncClient, token: str) -> Response:
+    return await client.post(
+        _URL,
+        headers=auth_headers(token),
+        files={"file": ("photo.png", _MINIMAL_PNG, "image/png")},
+        data={"style": "cartoon"},
+    )
+
+
+async def _enqueued_messages() -> list[dict[str, object]]:
+    async with redis_manager.get_client() as client:
+        entries = await client.xrange(JOB_STREAM)
+    assert isinstance(entries, list)
+    messages: list[dict[str, object]] = []
+    for _entry_id, fields in entries:
+        assert fields is not None
+        messages.append(json.loads(fields[PAYLOAD_FIELD]))
+    return messages
