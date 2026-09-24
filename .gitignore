@@ -38,3 +38,7 @@ backend-context.json
 
 .continue
 .continue/**
+
+# image_toon 模型權重與調參數輸出
+/models/
+/tune_output/
