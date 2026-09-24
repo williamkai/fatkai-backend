@@ -37,13 +37,21 @@ async def run_consumer(redis: Redis, settings: WorkerSettings, stop: asyncio.Eve
     """
     while not stop.is_set():
         _touch_heartbeat(settings.heartbeat_path)
-        response = await redis.xreadgroup(
-            settings.consumer_group,
-            settings.consumer_name,
-            {JOB_STREAM: ">"},
-            count=1,
-            block=settings.block_ms,
-        )
+        try:
+            response = await redis.xreadgroup(
+                settings.consumer_group,
+                settings.consumer_name,
+                {JOB_STREAM: ">"},
+                count=1,
+                block=settings.block_ms,
+            )
+        except ResponseError as error:
+            # Stream 或 group 消失（例如 Redis 重啟且未持久化）：重建後繼續，不讓 worker 崩潰
+            if "NOGROUP" not in str(error):
+                raise
+            logger.warning("job Stream 或 consumer group 不存在，重新建立")
+            await ensure_consumer_group(redis, settings)
+            continue
         for entry_id, fields in _flatten_entries(response):
             await _handle_entry(redis, settings, entry_id, fields)
 
@@ -61,7 +69,8 @@ async def _handle_entry(redis: Redis, settings: WorkerSettings, entry_id: str, f
         await redis.xack(JOB_STREAM, settings.consumer_group, entry_id)
         return
 
-    result = process_job(job)
+    # 轉換是 CPU／磁碟密集的同步工作，丟到 thread 執行，避免卡住 event loop 與 heartbeat
+    result = await asyncio.to_thread(process_job, job, settings.uploads_dir)
     await redis.xadd(RESULT_STREAM, {PAYLOAD_FIELD: result.model_dump_json()})
     await redis.xack(JOB_STREAM, settings.consumer_group, entry_id)
 

@@ -109,8 +109,9 @@ services:
       - IMAGE_TOON_REDIS_URL=redis://:${DATABASE__REDIS__PASSWORD}@redis:6379/${DATABASE__REDIS__DB:-0}
       - OMP_NUM_THREADS=2
     volumes:
-      # 原圖唯讀；之後輸出目錄（uploads/generated）另外掛可寫 volume
-      - ../../uploads:/data/uploads:ro
+      # 讀原圖、寫結果圖；檔案平放在 uploads 根目錄（API 檔案 URL 只接受單一檔名），因此需可寫。
+      # API 會重新驗證 worker 回報的檔名與檔頭，不直接信任 worker
+      - ../../uploads:/data/uploads
     cpus: "2"
     mem_limit: 2g
     depends_on:

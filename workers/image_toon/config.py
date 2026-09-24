@@ -18,3 +18,5 @@ class WorkerSettings(BaseSettings):
     # XREADGROUP 最長阻塞時間；同時決定 heartbeat 更新頻率與停機反應時間
     block_ms: int = Field(default=5000, ge=100, le=30000)
     heartbeat_path: Path = Path(tempfile.gettempdir()) / "image_toon_heartbeat"
+    # 與 API 共用的 uploads 目錄；讀原圖、寫結果圖（檔名平放在同一層，與 API 的檔案 URL 規則一致）
+    uploads_dir: Path = Path("/data/uploads")
