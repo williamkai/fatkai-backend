@@ -68,7 +68,9 @@ deploy_workers() {
 
     echo "✅ 部署成功：$(date)"
 
-} > "$LOGFILE" 2>&1
+# 同時寫入伺服器 log 檔並輸出到 stdout（經 SSH 回傳到 GitHub Actions log），不必登入伺服器也能查看部署過程；
+# 使用 process substitution 而非 pipe，區塊仍在目前 shell 執行，WORKER_WARNING 與 ERR trap 行為不變
+} > >(tee "$LOGFILE") 2>&1
 
 echo "✅ 部署完成，詳見 $LOGFILE"
 if [ -n "$WORKER_WARNING" ]; then
