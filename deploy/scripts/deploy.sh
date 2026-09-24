@@ -26,7 +26,8 @@ WORKER_WARNING=""
 # worker 屬於非核心服務：失敗只記錄警告，不中止部署、不影響 API（job 會留在 Redis Stream 等 worker 恢復後處理）。
 # 放在 if 條件內的指令失敗不會觸發 set -e 與 ERR trap。
 deploy_workers() {
-    if ! docker compose --env-file .env -f "$COMPOSE_FILE" config --services | grep -qx image_toon; then
+    # 先取完整輸出再比對：若直接 pipe 給 grep -q，grep 提早結束會讓 compose 收到 SIGPIPE，在 pipefail 下誤判為未啟用
+    if ! grep -qx image_toon <<<"$(docker compose --env-file .env -f "$COMPOSE_FILE" config --services)"; then
         echo "ℹ️ 未啟用 workers profile（COMPOSE_PROFILES=workers），略過 worker"
         return 0
     fi
