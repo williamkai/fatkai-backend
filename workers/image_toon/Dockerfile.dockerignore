@@ -1,0 +1,9 @@
+# worker 專用的 ignore 規則：先排除全部，只放行 build 需要的檔案
+*
+!pyproject.toml
+!uv.lock
+!workers/__init__.py
+!workers/image_toon/
+workers/image_toon/Dockerfile*
+**/__pycache__
+**/*.pyc

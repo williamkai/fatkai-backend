@@ -34,18 +34,6 @@ LOGIN_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | doc_from_exc(RateLimitError, description="登入嘗試次數超過限制"),
 )
 
-ME_SUMMARY = "[權限] 取得當前用戶資訊"
-ME_DESC = """
-## 功能說明
-只解析 HttpOnly `access_token` Cookie。若 access Cookie 已過期但 `refresh_token` Cookie 仍在，
-回傳 `AUTH_TOKEN_EXPIRED` 供前端觸發換證。
-"""
-ME_RESPONSES = doc_from_exc(
-    AuthenticationError,
-    description="Cookie 驗證失敗或帳號狀態異常",
-    examples={"憑證過期": "憑證已過期", "憑證無效": "無效的憑證", "帳號停用": "帳號已被停用"},
-)
-
 REFRESH_SUMMARY = "[公開] 換發憑證"
 REFRESH_DESC = """
 ## 功能說明

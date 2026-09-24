@@ -59,11 +59,11 @@ SYNC_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 CREATE_SUMMARY = "建立新動作"
 CREATE_DESC = """
 ## 功能說明
-建立一筆新的健身動作。
-建立結果固定為 **Public Exercise**，供具 `EXERCISE_LIB` Module 的使用者共同維護。
+若同名同部位的 Public Exercise 尚不存在，先建立供具 `EXERCISE_LIB` Module 的使用者共同維護的公開根項目。
+接著建立或重用你自己的 Private Exercise Fork；本端點回傳的是 **Private Fork**，不是公開根項目。
 
 ## 分支機制 (Fork)
-只有建立 Workout Log 並引用 Public Exercise 時，系統才會自動建立或重用該User的
+建立 Exercise，或建立 Workout Log 並引用 Public Exercise 時，系統會建立或重用該 User 的
 **Private Exercise Fork**。直接 PATCH Public Exercise 是 Wiki 編輯，不會建立 Fork。
 
 ## 參數限制

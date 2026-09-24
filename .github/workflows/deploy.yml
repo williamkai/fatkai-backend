@@ -9,6 +9,8 @@ on:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
+  # 圖片卡通化 worker；名稱需與 docker-compose-deploy.yml 的 image_toon.image 一致
+  IMAGE_TOON_IMAGE_NAME: ${{ github.repository }}-image-toon
   PROJECT_DIR: /home/william/fatkai-api
 
 jobs:
@@ -45,6 +47,28 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Extract image_toon worker metadata
+        id: meta_image_toon
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_TOON_IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+
+      # build context 為 repo 根目錄（需要 pyproject.toml / uv.lock）；檔案範圍由 Dockerfile.dockerignore 控制。
+      # worker 屬於非核心服務：build 失敗只標記警告，不阻擋 API 部署；伺服器會沿用上一版 worker 映像
+      - name: Build and push image_toon worker image
+        continue-on-error: true
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
+        with:
+          context: .
+          file: workers/image_toon/Dockerfile
+          push: true
+          tags: ${{ steps.meta_image_toon.outputs.tags }}
+          labels: ${{ steps.meta_image_toon.outputs.labels }}
 
   deploy:
     needs: build-and-push

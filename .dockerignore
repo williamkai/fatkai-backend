@@ -20,6 +20,9 @@ htmlcov/
 tests/
 docs/code-review/
 
+# --- 獨立 worker：各自有 Dockerfile 與 Dockerfile.dockerignore，不進 API image ---
+workers/
+
 # --- 既有規則 ---
 .git
 .gitignore

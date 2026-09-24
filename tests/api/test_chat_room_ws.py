@@ -246,6 +246,23 @@ async def test_chat_room_ws_given_joined_will_send_joined_event_after_hub_connec
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_chat_room_ws_given_joined_send_failure_will_release_online_state_and_hub_connection() -> None:
+    ws = _ws()
+    ws.send_text = AsyncMock(side_effect=RuntimeError("send failed"))
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token(user_id=9))
+    deps.room_service.authorize_and_join = AsyncMock(return_value=SimpleNamespace(id=1))
+    deps.hub.can_connect = MagicMock(return_value=True)
+
+    with pytest.raises(RuntimeError, match="send failed"):
+        await _call(ws, deps)
+
+    deps.hub.disconnect.assert_called_once_with(ws)
+    assert [call.args[-1] for call in deps.redis.hincrby.await_args_list] == [1, -1]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_chat_room_ws_given_unexpected_exception_in_receive_loop_will_still_mark_offline() -> None:
     """finally 區塊必須確保即使收訊迴圈拋出非 WebSocketDisconnect 的例外（例如
     ChatMessageService.send_message 內部 publish_event 失敗），仍會執行離線清理與 hub.disconnect。"""

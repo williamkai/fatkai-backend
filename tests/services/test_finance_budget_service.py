@@ -105,6 +105,31 @@ async def test_update_budget_given_yearly_billing_month_above_twelve_will_reject
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_update_budget_given_missing_replacement_category_will_reject_before_write() -> None:
+    session = AsyncMock(spec=AsyncSession)
+    budget_repo = AsyncMock(spec=FinanceBudgetRepository)
+    budget_repo.get_by_user_and_id_for_update = AsyncMock(
+        return_value=cast(FinanceBudget, SimpleNamespace(id=7, period_type=FinanceBudgetPeriodType.MONTHLY.value))
+    )
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_ids_for_user_for_update = AsyncMock(return_value={})
+    category_repo.list_direct_child_ids_by_parent_ids = AsyncMock(return_value={})
+    service = FinanceBudgetService(session, budget_repo, category_repo, AsyncMock(spec=FinanceTransactionRepository))
+
+    with pytest.raises(NotFoundError, match="找不到分類 ID 5"):
+        await service.update_budget(
+            3,
+            7,
+            BudgetUpdate.model_validate({"name": "修改後", "items": [{"category_id": 5, "limit_amount": 100}]}),
+        )
+
+    budget_repo.update.assert_not_awaited()
+    budget_repo.delete_items_by_budget.assert_not_awaited()
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_create_budget_given_category_deleted_during_race_will_raise_not_found() -> None:
     """M-SP2-B01-04：preflight 讀到分類存在後，並行 Category delete 勝出造成 FK 違規；應回 404 而非未翻譯 500。"""
     session = AsyncMock(spec=AsyncSession)

@@ -10,7 +10,9 @@ from unittest.mock import ANY, AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
+from redis.asyncio import Redis
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AccessDeniedError, BusinessError, ConflictError, DatabaseError
 from app.features.chat.repositories import ChatRoomMemberRepository, ChatRoomRepository
@@ -18,6 +20,7 @@ from app.features.chat.schemas.chat_room_schema import ChatRoomCreate, ChatRoomU
 from app.features.chat.services.chat_room_service import ChatRoomService
 from app.shared.constants import RoleName
 from app.shared.security import TokenUser, verify_password
+from app.utils.date_utils import now_utc
 
 
 def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
@@ -30,7 +33,7 @@ def _token(user_id: int, *, admin: bool = False) -> TokenUser:
 
 
 def _room_row(*, id: int = 1, owner_id: int = 1, is_public: bool = False) -> SimpleNamespace:
-    return SimpleNamespace(id=id, owner_id=owner_id, is_public=is_public)
+    return SimpleNamespace(id=id, owner_id=owner_id, is_public=is_public, name="測試房間")
 
 
 def _svc(
@@ -45,6 +48,45 @@ def _svc(
         member_repo or AsyncMock(spec=ChatRoomMemberRepository),
         mock_redis,
     )
+
+
+@pytest.mark.parametrize("banned", [False, True], ids=["not-member", "banned-member"])
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_room_detail_given_non_member_or_banned_will_hide_online_user_ids(banned: bool) -> None:
+    room_repo = AsyncMock(spec=ChatRoomRepository)
+    room_repo.get_by_id = AsyncMock(return_value=_room_row(owner_id=1))
+    member_repo = AsyncMock(spec=ChatRoomMemberRepository)
+    member = SimpleNamespace(banned_at=now_utc(), display_name="訪客") if banned else None
+    member_repo.get_by_room_and_user = AsyncMock(return_value=member)
+    member_repo.count_members_by_room_ids = AsyncMock(return_value={1: 2})
+    redis = AsyncMock(spec=Redis)
+    redis.hgetall = AsyncMock(return_value={"1": "1", "9": "1"})
+    service = _svc(AsyncMock(spec=AsyncSession), redis, room_repo, member_repo)
+
+    detail = await service.get_room_detail(_token(2), 1)
+
+    assert detail.online_count == 2
+    assert detail.online_user_ids == []
+    assert detail.is_member is False
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_room_detail_given_active_member_will_show_online_user_ids() -> None:
+    room_repo = AsyncMock(spec=ChatRoomRepository)
+    room_repo.get_by_id = AsyncMock(return_value=_room_row(owner_id=1))
+    member_repo = AsyncMock(spec=ChatRoomMemberRepository)
+    member_repo.get_by_room_and_user = AsyncMock(return_value=SimpleNamespace(banned_at=None, display_name="訪客"))
+    member_repo.count_members_by_room_ids = AsyncMock(return_value={1: 2})
+    redis = AsyncMock(spec=Redis)
+    redis.hgetall = AsyncMock(return_value={"1": "1", "9": "1"})
+    service = _svc(AsyncMock(spec=AsyncSession), redis, room_repo, member_repo)
+
+    detail = await service.get_room_detail(_token(2), 1)
+
+    assert detail.online_user_ids == [1, 9]
+    assert detail.is_member is True
 
 
 # ── ChatRoomCreate schema（CHAT-M1：is_public 與 password 互斥）────────────────────────────

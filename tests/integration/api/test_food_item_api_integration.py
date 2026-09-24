@@ -407,7 +407,7 @@ async def test_food_update_openapi_will_document_wiki_and_automatic_fork_contrac
 
     assert "Wiki 協作模式" in description
     assert "Private FoodItem / Fork" in description
-    assert "建立 DietLog 時自動產生" in description
+    assert "建立引用 Public FoodItem 的 DietLog 時自動產生" in description
     assert "應先執行 Fork 操作" not in description
 
 

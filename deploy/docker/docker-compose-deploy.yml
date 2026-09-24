@@ -95,6 +95,31 @@ services:
       retries: 5
 
   # =========================================================
+  # 圖片卡通化 worker (背景處理，從 GitHub 雲端拉取)
+  # 屬於 workers profile：伺服器 .env 設定 COMPOSE_PROFILES=workers 才會啟動，
+  # 未啟用時 API 送出的 job 會留在 Redis Stream，啟用後接續處理
+  # =========================================================
+  image_toon:
+    image: ghcr.io/williamkai/fatkai-api-image-toon:latest
+    container_name: fatkai_api_image_toon
+    profiles: ["workers"]
+    restart: unless-stopped
+    # 只給 Redis 連線資訊，不帶整份 .env（worker 不需要 DB 密碼與 JWT secret）
+    environment:
+      - IMAGE_TOON_REDIS_URL=redis://:${DATABASE__REDIS__PASSWORD}@redis:6379/${DATABASE__REDIS__DB:-0}
+      - OMP_NUM_THREADS=2
+    volumes:
+      # 原圖唯讀；之後輸出目錄（uploads/generated）另外掛可寫 volume
+      - ../../uploads:/data/uploads:ro
+    cpus: "2"
+    mem_limit: 2g
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - fastapi_net
+
+  # =========================================================
   # 自動備份服務
   # =========================================================
   backup:

@@ -184,7 +184,7 @@ class FileService:
         return count
 
     async def delete_from_disk(self, urls: list[str]) -> None:
-        """在 commit 後呼叫，依 URL 清單刪除實體磁碟檔案（最壞情況為孤兒檔，可由 purge_orphans 清理）。"""
+        """在 commit 後依 URL 刪除磁碟檔案；失敗留下的磁碟殘檔須與 DB URL 人工比對清理。"""
         for url in urls:
             filename = url.rsplit("/", 1)[-1]
             file_path = anyio.Path(UPLOAD_DIR / filename)

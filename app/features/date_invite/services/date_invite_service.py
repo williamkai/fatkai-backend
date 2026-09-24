@@ -84,6 +84,10 @@ class DateInviteService:
         if invite.status != DateInviteStatus.OPEN.value:
             raise BusinessError(message="此任務已定案，無法再修改")
         update_data = obj_in.model_dump(exclude_unset=True)
+        start = update_data.get("available_start_at", invite.available_start_at)
+        end = update_data.get("available_end_at", invite.available_end_at)
+        if end <= start:
+            raise BusinessError(message="available_end_at 必須晚於 available_start_at")
         if update_data:
             await self.invite_repo.update_instance(invite, update_data)
         result = await self._get_read(host_user_id, invite_id)

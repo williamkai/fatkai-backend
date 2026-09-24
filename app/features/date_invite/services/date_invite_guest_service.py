@@ -17,7 +17,7 @@ from app.features.date_invite.schemas.guest_public_schema import (
 )
 from app.features.date_invite.schemas.location_schema import LocationRead
 from app.shared.constants import DateInviteGuestStatus, DateInviteStatus
-from app.utils.date_utils import now_utc, today_tpe
+from app.utils.date_utils import now_utc, to_tpe_calendar_date, today_tpe
 
 
 class DateInviteGuestService:
@@ -75,8 +75,8 @@ class DateInviteGuestService:
         if not location_link:
             raise NotFoundError(message="選擇的地點不屬於此任務")
 
-        available_start_date = invite.available_start_at.date()
-        available_end_date = invite.available_end_at.date()
+        available_start_date = to_tpe_calendar_date(invite.available_start_at)
+        available_end_date = to_tpe_calendar_date(invite.available_end_at)
         for slot in payload.selected_time_slots:
             if not (available_start_date <= slot.date <= available_end_date):
                 raise BusinessError(message=f"日期 {slot.date} 不在可赴約區間內")

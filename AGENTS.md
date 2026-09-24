@@ -226,6 +226,7 @@ Use only `app/utils/date_utils.py` entry points:
 |---|---|
 | Instant: timestamptz writes, JWT expiry, soft-delete time | `now_utc()` |
 | Calendar: record date, target date, today, age | `today_tpe()` |
+| Instant converted to Taipei calendar date | `to_tpe_calendar_date(dt)` |
 | Taipei month boundaries | `now_tpe()` |
 | User-selected date range | `datetime.combine(d, time.min, tzinfo=TPE_TZ)` |
 | SQL GROUP BY calendar date | `timestamptz_to_tpe_calendar_date()` |
