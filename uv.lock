@@ -607,6 +607,10 @@ dev = [
     { name = "requests-mock" },
     { name = "ruff" },
 ]
+image-toon = [
+    { name = "pydantic-settings" },
+    { name = "redis" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -640,6 +644,10 @@ dev = [
     { name = "pytest-mock", specifier = ">=3.15.1,<4" },
     { name = "requests-mock", specifier = ">=1.12.1,<2" },
     { name = "ruff", specifier = ">=0.16.3" },
+]
+image-toon = [
+    { name = "pydantic-settings", specifier = ">=2.15.0" },
+    { name = "redis", specifier = ">=8.1.0" },
 ]
 
 [[package]]

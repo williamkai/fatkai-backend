@@ -1,0 +1,20 @@
+import socket
+import tempfile
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class WorkerSettings(BaseSettings):
+    """worker 設定；環境變數一律以 IMAGE_TOON_ 為前綴，例如 IMAGE_TOON_REDIS_URL。"""
+
+    model_config = SettingsConfigDict(env_prefix="IMAGE_TOON_")
+
+    redis_url: str = "redis://localhost:6379/0"
+    consumer_group: str = "image_toon_workers"
+    # 同一個 group 內每個 worker 容器的識別名稱；容器 hostname 預設即為唯一值
+    consumer_name: str = Field(default_factory=socket.gethostname)
+    # XREADGROUP 最長阻塞時間；同時決定 heartbeat 更新頻率與停機反應時間
+    block_ms: int = Field(default=5000, ge=100, le=30000)
+    heartbeat_path: Path = Path(tempfile.gettempdir()) / "image_toon_heartbeat"

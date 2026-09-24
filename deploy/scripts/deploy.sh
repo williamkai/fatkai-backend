@@ -21,6 +21,27 @@ handle_error() {
 }
 trap 'handle_error' ERR
 
+WORKER_WARNING=""
+
+# worker 屬於非核心服務：失敗只記錄警告，不中止部署、不影響 API（job 會留在 Redis Stream 等 worker 恢復後處理）。
+# 放在 if 條件內的指令失敗不會觸發 set -e 與 ERR trap。
+deploy_workers() {
+    if ! docker compose --env-file .env -f "$COMPOSE_FILE" config --services | grep -qx image_toon; then
+        echo "ℹ️ 未啟用 workers profile（COMPOSE_PROFILES=workers），略過 worker"
+        return 0
+    fi
+
+    echo "⬇️ 拉取並重啟 image_toon worker..."
+    if docker compose --env-file .env -f "$COMPOSE_FILE" pull image_toon &&
+        docker compose --env-file .env -f "$COMPOSE_FILE" up -d --wait --wait-timeout 120 image_toon; then
+        echo "✅ image_toon worker 已更新"
+    else
+        WORKER_WARNING="image_toon worker 部署失敗，API 不受影響；詳見 $LOGFILE"
+        echo "⚠️ ${WORKER_WARNING}"
+        docker compose --env-file .env -f "$COMPOSE_FILE" logs --tail=50 image_toon || true
+    fi
+}
+
 {
     echo "=== 部署開始：$(date) ==="
     cd "$PROJECT_DIR"
@@ -31,11 +52,15 @@ trap 'handle_error' ERR
     echo "⬇️ 拉取最新 API 映像..."
     docker compose --env-file .env -f "$COMPOSE_FILE" pull backend
 
-    echo "🚀 建置備份映像並重啟所有服務..."
-    docker compose --env-file .env -f "$COMPOSE_FILE" up -d --build --wait --wait-timeout 180 --remove-orphans
+    # COMPOSE_PROFILES 覆寫為空：只啟動與等待核心服務，worker 另外處理；
+    # 已在執行的 worker 不會被 --remove-orphans 視為孤兒移除
+    echo "🚀 建置備份映像並重啟核心服務..."
+    COMPOSE_PROFILES= docker compose --env-file .env -f "$COMPOSE_FILE" up -d --build --wait --wait-timeout 180 --remove-orphans
 
     echo "🔄 重啟 Nginx 以更新 DNS 解析..."
     docker compose --env-file .env -f "$COMPOSE_FILE" restart nginx
+
+    deploy_workers
 
     echo "🧹 清理過期映像..."
     docker image prune -f
@@ -45,3 +70,6 @@ trap 'handle_error' ERR
 } > "$LOGFILE" 2>&1
 
 echo "✅ 部署完成，詳見 $LOGFILE"
+if [ -n "$WORKER_WARNING" ]; then
+    echo "⚠️ ${WORKER_WARNING}"
+fi
