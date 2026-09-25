@@ -27,6 +27,11 @@ if current == nil or incoming > current then
     end
     return 1
 end
+-- commit 後 repair 寫入與預發布相同的 epoch：值不變，只移除預發布的 TTL（C-B03-01）
+if incoming == current and ttl == 0 then
+    redis.call('persist', KEYS[1])
+    return 1
+end
 return 0
 """
 
