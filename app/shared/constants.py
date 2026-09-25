@@ -111,8 +111,8 @@ MODULE_CATALOG: dict[ModuleCode, ModuleMeta] = {
         "description": "建立約會邀請任務，產生訪客連結供對方選擇時間地點",
     },
     ModuleCode.IMAGE_TOON: {
-        "name": "圖片卡通化",
-        "description": "上傳圖片交由背景 worker 轉換為卡通風格；受限於 CPU 資源需申請核准",
+        "name": "圖片轉換",
+        "description": "上傳圖片交由背景 worker 轉換為動畫風格；受限於 CPU 資源需申請核准",
     },
 }
 
