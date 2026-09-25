@@ -102,13 +102,7 @@ class FoodItemService:
 
         existing_public = await self.food_item_repo.get_public_by_name_and_brand(obj_in.name, obj_in.brand)
         if existing_public:
-            forked = await fork_food_item(
-                self.session, self.food_item_repo, existing_public.id, user_id, client_uuid=obj_in.client_uuid
-            )
-            forked = await self._apply_own_nutrients(forked, obj_in)
-            result = await self._serialize_forked(forked.id)
-            await self.session.commit()
-            return result
+            return await self._fork_public_with_own_nutrients(existing_public.id, user_id, obj_in)
 
         data = obj_in.model_dump()
         normalize_food_nutrients(data)
@@ -131,13 +125,7 @@ class FoodItemService:
                     return FoodRead.model_validate(raced)
                 raced_public = await self.food_item_repo.get_public_by_name_and_brand(obj_in.name, obj_in.brand)
                 if raced_public:
-                    forked = await fork_food_item(
-                        self.session, self.food_item_repo, raced_public.id, user_id, client_uuid=obj_in.client_uuid
-                    )
-                    forked = await self._apply_own_nutrients(forked, obj_in)
-                    result = await self._serialize_forked(forked.id)
-                    await self.session.commit()
-                    return result
+                    return await self._fork_public_with_own_nutrients(raced_public.id, user_id, obj_in)
                 raise ConflictError(message=_DUPLICATE_FOOD_MESSAGE) from db_err
             raise
 
@@ -240,6 +228,16 @@ class FoodItemService:
         return True
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _fork_public_with_own_nutrients(self, public_id: int, user_id: int, obj_in: FoodCreate) -> FoodRead:
+        """撞名分支：fork 既有公開項目並寫入使用者送出的營養素，commit 後回傳私人 fork。"""
+        forked = await fork_food_item(
+            self.session, self.food_item_repo, public_id, user_id, client_uuid=obj_in.client_uuid
+        )
+        forked = await self._apply_own_nutrients(forked, obj_in)
+        result = await self._serialize_forked(forked.id)
+        await self.session.commit()
+        return result
+
     async def _get_authorized_food(self, food_id: int, current_user: TokenUser) -> FoodItem:
         """[內部共用] 取得食物 ORM 實例並驗證權限"""
         if not (food := await self.food_item_repo.get_read_by_id(record_id=food_id)):

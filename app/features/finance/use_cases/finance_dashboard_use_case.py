@@ -7,6 +7,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from app.features.finance.repositories.finance_transaction_repo import FinanceTransactionRepository
+from app.features.finance.schemas.account_schema import AccountRead
 from app.features.finance.schemas.dashboard_schema import FinanceDashboard
 from app.features.finance.schemas.transaction_schema import TransactionRead
 from app.features.finance.services.finance_account_service import FinanceAccountService
@@ -34,26 +35,9 @@ class GetFinanceDashboardUseCase:
 
     async def execute(self, user_id: int) -> FinanceDashboard:
         """整合帳戶淨資產、本月收支、預算進度與近期交易。"""
-        # 以台北時區曆月定義「本月」，與預算摘要和交易列表顯示一致
-        now_tpe_dt = now_tpe()
-        month_start = datetime(now_tpe_dt.year, now_tpe_dt.month, 1, tzinfo=TPE_TZ)
-        month_end = datetime(
-            now_tpe_dt.year + (1 if now_tpe_dt.month == 12 else 0),
-            1 if now_tpe_dt.month == 12 else now_tpe_dt.month + 1,
-            1,
-            tzinfo=TPE_TZ,
-        )
-
+        month_start, month_end = self._current_tpe_month_bounds()
         accounts = await self.account_service.list_account_reads(user_id)
-
-        net_worth = Decimal("0")
-        for read in accounts:
-            if read.parent_id is not None:
-                continue
-            signed = (
-                read.family_balance if read.account_nature == FinanceAccountNature.ASSET.value else -read.family_balance
-            )
-            net_worth += signed
+        net_worth = self._net_worth(accounts)
 
         monthly_income_raw = await self.transaction_repo.sum_by_type_and_period(
             user_id=user_id,
@@ -89,3 +73,27 @@ class GetFinanceDashboardUseCase:
             active_budgets=active_budgets,
             active_goals=active_goals,
         )
+
+    @staticmethod
+    def _current_tpe_month_bounds() -> tuple[datetime, datetime]:
+        """以台北時區曆月定義「本月」的半開區間，與預算摘要和交易列表顯示一致。"""
+        now_tpe_dt = now_tpe()
+        month_start = datetime(now_tpe_dt.year, now_tpe_dt.month, 1, tzinfo=TPE_TZ)
+        month_end = datetime(
+            now_tpe_dt.year + (1 if now_tpe_dt.month == 12 else 0),
+            1 if now_tpe_dt.month == 12 else now_tpe_dt.month + 1,
+            1,
+            tzinfo=TPE_TZ,
+        )
+        return month_start, month_end
+
+    @staticmethod
+    def _net_worth(accounts: list[AccountRead]) -> Decimal:
+        """淨值只計頂層 family_balance（子帳已含在母帳 family 內），負債以負數計。"""
+        net_worth = Decimal("0")
+        for read in accounts:
+            if read.parent_id is not None:
+                continue
+            is_asset = read.account_nature == FinanceAccountNature.ASSET.value
+            net_worth += read.family_balance if is_asset else -read.family_balance
+        return net_worth

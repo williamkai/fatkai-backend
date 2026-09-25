@@ -17,6 +17,7 @@ from app.features.finance.repositories.finance_transaction_repo import FinanceTr
 from app.features.finance.schemas.budget_schema import (
     BudgetCreate,
     BudgetItemCreate,
+    BudgetItemRead,
     BudgetItemSummaryRead,
     BudgetRead,
     BudgetSummaryRead,
@@ -225,23 +226,10 @@ class FinanceBudgetService:
             end_dt=end_dt,
         )
 
-        item_summaries: list[BudgetItemSummaryRead] = []
-        total_spent = Decimal("0")
-        for item in budget_read.items:
-            rollup_ids = rollup_by_item[item.category_id]
-            spent = sum((spent_map.get(cid, Decimal("0")) for cid in rollup_ids), start=Decimal("0"))
-            remaining = item.limit_amount - spent
-            total_spent += spent
-            item_summaries.append(
-                BudgetItemSummaryRead(
-                    category_id=item.category_id,
-                    category=item.category,
-                    limit_amount=item.limit_amount,
-                    spent_amount=decimal_round(spent, 2),
-                    remaining_amount=decimal_round(remaining, 2),
-                    is_over_budget=remaining < 0,
-                )
-            )
+        item_summaries = [
+            self._build_item_summary(item, rollup_by_item[item.category_id], spent_map) for item in budget_read.items
+        ]
+        total_spent = sum((summary.spent_amount for summary in item_summaries), start=Decimal("0"))
 
         total_limit = budget.total_limit_amount
         total_remaining = decimal_round(total_limit - total_spent, 2) if total_limit is not None else None
@@ -256,6 +244,24 @@ class FinanceBudgetService:
             total_remaining=total_remaining,
             is_over_total=is_over_total,
             items=item_summaries,
+        )
+
+    @staticmethod
+    def _build_item_summary(
+        item: BudgetItemRead,
+        rollup_ids: list[int],
+        spent_map: dict[int, Decimal],
+    ) -> BudgetItemSummaryRead:
+        """單一預算項目的本期摘要；支出含子分類加總（rollup_ids）。"""
+        spent = sum((spent_map.get(cid, Decimal("0")) for cid in rollup_ids), start=Decimal("0"))
+        remaining = item.limit_amount - spent
+        return BudgetItemSummaryRead(
+            category_id=item.category_id,
+            category=item.category,
+            limit_amount=item.limit_amount,
+            spent_amount=decimal_round(spent, 2),
+            remaining_amount=decimal_round(remaining, 2),
+            is_over_budget=remaining < 0,
         )
 
     @staticmethod

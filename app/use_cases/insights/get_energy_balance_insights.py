@@ -952,10 +952,30 @@ def _build_goal_projection_extension(  # noqa: PLR0913
     if end_date is None:
         return []
 
+    return _extend_projection_points(
+        goal_type=goal_type,
+        target_weight_kg=target_weight_kg,
+        projected_weight_kg=projected_weight_kg,
+        rate_energy=rate_energy,
+        effective_end=window.effective_end,
+        end_date=end_date,
+    )
+
+
+def _extend_projection_points(  # noqa: PLR0913
+    *,
+    goal_type: BodyGoalType,
+    target_weight_kg: Decimal,
+    projected_weight_kg: Decimal,
+    rate_energy: Decimal,
+    effective_end: date,
+    end_date: date,
+) -> list[InsightsGoalProjectionPoint]:
+    """自 effective_end 隔天逐日線性延伸，朝目標夾限，抵達目標當天即停止。"""
     points: list[InsightsGoalProjectionPoint] = []
-    day = window.effective_end + timedelta(days=1)
+    day = effective_end + timedelta(days=1)
     while day <= end_date:
-        days_offset = (day - window.effective_end).days
+        days_offset = (day - effective_end).days
         raw = decimal_round(
             projected_weight_kg + rate_energy * Decimal(days_offset) / Decimal(7),
             2,
@@ -964,21 +984,19 @@ def _build_goal_projection_extension(  # noqa: PLR0913
             _clamp_projected_toward_target(goal_type, target_weight_kg, raw),
             2,
         )
-        points.append(
-            InsightsGoalProjectionPoint(
-                target_date=day,
-                projected_weight_kg=clamped,
-            )
-        )
-        if goal_type == BodyGoalType.CUT and clamped <= target_weight_kg:
-            break
-        if goal_type == BodyGoalType.BULK and clamped >= target_weight_kg:
-            break
-        if goal_type == BodyGoalType.MAINTAIN and clamped == target_weight_kg:
+        points.append(InsightsGoalProjectionPoint(target_date=day, projected_weight_kg=clamped))
+        if _projection_reached_target(goal_type, clamped, target_weight_kg):
             break
         day += timedelta(days=1)
-
     return points
+
+
+def _projection_reached_target(goal_type: BodyGoalType, weight_kg: Decimal, target_weight_kg: Decimal) -> bool:
+    if goal_type == BodyGoalType.CUT:
+        return weight_kg <= target_weight_kg
+    if goal_type == BodyGoalType.BULK:
+        return weight_kg >= target_weight_kg
+    return goal_type == BodyGoalType.MAINTAIN and weight_kg == target_weight_kg
 
 
 def _build_progress_ratio(

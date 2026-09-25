@@ -81,7 +81,25 @@ async def fork_food_item(
     if existing_fork:
         return existing_fork
 
-    # 4. 資料複製處理 (Data Clone)
+    # 4. 資料複製：只複製資料表欄位並覆寫擁有者與來源（見 _build_fork_data）
+    food_data = _build_fork_data(original_food, user_id, client_uuid)
+
+    # image_file_id 刻意隨 Public FoodItem 複製，讓新 Fork 直接共用同一個 FileResource。
+
+    # 5. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-11）
+    try:
+        async with session.begin_nested():
+            return await food_item_repo.create(food_data)
+    except DatabaseError as db_err:
+        if isinstance(db_err.__cause__, IntegrityError):
+            existing_fork = await food_item_repo.get_forked_item_for_update(user_id, original_food.id)
+            if existing_fork:
+                return existing_fork
+        raise
+
+
+def _build_fork_data(original_food: FoodItem, user_id: int, client_uuid: UUID | None) -> dict[str, object]:
+    """複製 Public FoodItem 的資料表欄位成私人 fork 的建立資料。"""
     # 使用 SQLAlchemy 的 inspect 來獲取真正的資料表欄位，避免複製到 relationship 或其他屬性
     mapper = inspect(FoodItem)
 
@@ -99,13 +117,13 @@ async def fork_food_item(
     }
 
     # 開始複製：只複製存在於 Table 的欄位
-    food_data = {}
+    food_data: dict[str, object] = {}
     for column in mapper.columns:
         key = column.key
         if key not in exclude_fields:
             food_data[key] = getattr(original_food, key)
 
-    # 5. 覆蓋關鍵業務欄位
+    # 覆蓋關鍵業務欄位
     food_data.update(
         {
             "creator_id": user_id,  # 變成我的
@@ -115,16 +133,4 @@ async def fork_food_item(
             "client_uuid": client_uuid or uuid4(),
         }
     )
-
-    # image_file_id 刻意隨 Public FoodItem 複製，讓新 Fork 直接共用同一個 FileResource。
-
-    # 6. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-11）
-    try:
-        async with session.begin_nested():
-            return await food_item_repo.create(food_data)
-    except DatabaseError as db_err:
-        if isinstance(db_err.__cause__, IntegrityError):
-            existing_fork = await food_item_repo.get_forked_item_for_update(user_id, original_food.id)
-            if existing_fork:
-                return existing_fork
-        raise
+    return food_data

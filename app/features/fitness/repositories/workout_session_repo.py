@@ -1,9 +1,10 @@
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, desc, or_, select
+from sqlalchemy import Row, and_, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload, selectinload
 from sqlalchemy.sql import ColumnElement
@@ -201,25 +202,9 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
             )
         )
         stmt = self._filter_not_deleted(stmt)
-
-        # 1. 巨觀過濾條件
-        if session_titles:
-            stmt = stmt.where(self.model.title.in_(session_titles))
-        if exercise_parts:
-            stmt = stmt.where(Exercise.part.in_(exercise_parts))
-        if exercise_ids:
-            stmt = stmt.where(Exercise.id.in_(exercise_ids))
-
-        # 2. 微觀過濾條件：自訂暖身重量排除
-        if min_weight_thresholds:
-            threshold_conditions = []
-            for ex_id, min_w in min_weight_thresholds.items():
-                threshold_conditions.append(and_(Exercise.id == ex_id, WorkoutSet.weight >= min_w))
-
-            configured_ex_ids = list(min_weight_thresholds)
-            unconfigured_condition = Exercise.id.not_in(configured_ex_ids)
-
-            stmt = stmt.where(or_(*threshold_conditions, unconfigured_condition))
+        stmt = stmt.where(
+            *self._dashboard_filter_conditions(session_titles, exercise_parts, exercise_ids, min_weight_thresholds)
+        )
 
         # 依照 部位 -> 動作 -> 日期 -> 組數 排序
         stmt = stmt.order_by(
@@ -233,24 +218,48 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         )
 
         result = await self.db.execute(stmt)
-        return [
-            WorkoutDashboardRow(
-                record_date=row.record_date,
-                exercise_id=row.exercise_id,
-                exercise_name=row.exercise_name,
-                exercise_part=row.exercise_part,
-                session_id=row.session_id,
-                session_start_time=row.session_start_time,
-                set_id=row.set_id,
-                set_order=row.set_order,
-                weight=row.weight,
-                reps=row.reps,
-                rpe=row.rpe,
-            )
-            for row in result.fetchall()
-        ]
+        return [self._to_dashboard_row(row) for row in result.fetchall()]
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _dashboard_filter_conditions(
+        session_titles: list[str] | None,
+        exercise_parts: list[str] | None,
+        exercise_ids: list[int] | None,
+        min_weight_thresholds: dict[int, Decimal] | None,
+    ) -> list[ColumnElement[bool]]:
+        """儀表板篩選：巨觀條件（場次標題／部位／動作）與自訂暖身重量排除。"""
+        conditions: list[ColumnElement[bool]] = []
+        if session_titles:
+            conditions.append(WorkoutSession.title.in_(session_titles))
+        if exercise_parts:
+            conditions.append(Exercise.part.in_(exercise_parts))
+        if exercise_ids:
+            conditions.append(Exercise.id.in_(exercise_ids))
+        if min_weight_thresholds:
+            # 有設定門檻的動作只保留達標的組；未設定門檻的動作全部保留
+            threshold_conditions = [
+                and_(Exercise.id == ex_id, WorkoutSet.weight >= min_w) for ex_id, min_w in min_weight_thresholds.items()
+            ]
+            conditions.append(or_(*threshold_conditions, Exercise.id.not_in(list(min_weight_thresholds))))
+        return conditions
+
+    @staticmethod
+    def _to_dashboard_row(row: Row[Any]) -> WorkoutDashboardRow:
+        return WorkoutDashboardRow(
+            record_date=row.record_date,
+            exercise_id=row.exercise_id,
+            exercise_name=row.exercise_name,
+            exercise_part=row.exercise_part,
+            session_id=row.session_id,
+            session_start_time=row.session_start_time,
+            set_id=row.set_id,
+            set_order=row.set_order,
+            weight=row.weight,
+            reps=row.reps,
+            rpe=row.rpe,
+        )
+
     @staticmethod
     def _session_detail_opts() -> tuple:
         return (

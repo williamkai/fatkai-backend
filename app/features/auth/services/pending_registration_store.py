@@ -8,6 +8,7 @@ import secrets
 from typing import Any, cast
 
 from redis.asyncio import Redis
+from redis.asyncio.client import Pipeline
 from redis.exceptions import RedisError, WatchError
 
 from app.core.config import settings
@@ -119,52 +120,10 @@ class PendingRegistrationStore:
         email: str,
     ) -> str | None:
         """在索引仍屬於 old_token 時，原子換發驗證 token。"""
-        old_token_key = self.token_key(old_token)
-        email_key = self.email_key(email)
-
         for attempt in range(_WATCH_RETRY_MAX_ATTEMPTS):
             async with self.redis.pipeline() as pipe:
                 try:
-                    await pipe.watch(old_token_key, email_key)
-
-                    current_raw, current_email_token = await pipe.mget(
-                        old_token_key,
-                        email_key,
-                    )
-
-                    if current_email_token != old_token:
-                        await pipe.unwatch()
-                        return None
-
-                    if current_raw is None:
-                        pipe.multi()
-                        pipe.delete(email_key)
-                        await pipe.execute()
-                        return None
-
-                    data = self._parse_registration_data(cast("str", current_raw))
-                    if data is None or data["email"] != email:
-                        await pipe.unwatch()
-                        return None
-
-                    username_key = self.username_key(data["username"])
-                    await pipe.watch(username_key)
-
-                    if await pipe.get(username_key) != old_token:
-                        await pipe.unwatch()
-                        return None
-
-                    new_token = self.generate_token()
-
-                    pipe.multi()
-                    pipe.delete(old_token_key)
-                    pipe.set(self.token_key(new_token), current_raw, ex=_TTL)
-                    pipe.set(email_key, new_token, ex=_TTL)
-                    pipe.set(username_key, new_token, ex=_TTL)
-
-                    await pipe.execute()
-                    return new_token
-
+                    return await self._rotate_token_in_pipeline(pipe, old_token=old_token, email=email)
                 except WatchError:
                     if attempt < _WATCH_RETRY_MAX_ATTEMPTS - 1:
                         await asyncio.sleep(_WATCH_RETRY_DELAY_SECONDS)
@@ -208,6 +167,42 @@ class PendingRegistrationStore:
                 except RedisError as error:
                     raise RedisUnavailableError() from error
         raise RedisUnavailableError()
+
+    async def _rotate_token_in_pipeline(self, pipe: Pipeline, *, old_token: str, email: str) -> str | None:
+        """單次 WATCH／MULTI 嘗試；索引已不屬於 old_token 時回傳 None，WatchError 交由呼叫端重試。"""
+        old_token_key = self.token_key(old_token)
+        email_key = self.email_key(email)
+        await pipe.watch(old_token_key, email_key)
+        current_raw, current_email_token = await pipe.mget(old_token_key, email_key)
+
+        if current_email_token != old_token:
+            await pipe.unwatch()
+            return None
+        if current_raw is None:
+            pipe.multi()
+            pipe.delete(email_key)
+            await pipe.execute()
+            return None
+
+        data = self._parse_registration_data(cast("str", current_raw))
+        if data is None or data["email"] != email:
+            await pipe.unwatch()
+            return None
+
+        username_key = self.username_key(data["username"])
+        await pipe.watch(username_key)
+        if await pipe.get(username_key) != old_token:
+            await pipe.unwatch()
+            return None
+
+        new_token = self.generate_token()
+        pipe.multi()
+        pipe.delete(old_token_key)
+        pipe.set(self.token_key(new_token), current_raw, ex=_TTL)
+        pipe.set(email_key, new_token, ex=_TTL)
+        pipe.set(username_key, new_token, ex=_TTL)
+        await pipe.execute()
+        return new_token
 
     @staticmethod
     async def _get_str(redis: Redis, key: str) -> str | None:

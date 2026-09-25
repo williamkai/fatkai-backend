@@ -189,23 +189,7 @@ class FinanceAccountService:
         if obj_in.parent_id is not None:
             parent = await self._validate_parent_for_child_create(user_id, obj_in.parent_id)
 
-        data = obj_in.model_dump(exclude={"credit_card_settings"})
-        data["user_id"] = user_id
-        if parent is not None:
-            data["account_type"] = parent.account_type
-            data["account_nature"] = parent.account_nature
-            data["currency"] = parent.currency
-            data["initial_balance"] = Decimal("0")
-            data["current_balance"] = Decimal("0")
-        else:
-            data["account_nature"] = self._resolve_account_nature(data["account_type"])
-            data["current_balance"] = data["initial_balance"]
-
-        if obj_in.credit_card_settings is not None:
-            if data["account_type"] != FinanceAccountType.CREDIT_CARD.value:
-                raise BusinessError(message="僅信用卡帳戶可提供 credit_card_settings")
-            if obj_in.parent_id is not None:
-                raise BusinessError(message="子帳戶不支援信用卡設定")
+        data = self._build_account_create_data(user_id, obj_in, parent)
 
         try:
             async with self.session.begin_nested():
@@ -332,6 +316,33 @@ class FinanceAccountService:
                 "children": [AccountBriefRead.model_validate(c) for c in children],
             }
         )
+
+    @classmethod
+    def _build_account_create_data(
+        cls,
+        user_id: int,
+        obj_in: AccountCreate,
+        parent: FinanceAccount | None,
+    ) -> dict[str, Any]:
+        """組裝建立資料：子帳沿用父帳類型／性質／幣別且餘額為 0；頂層依類型決定性質。"""
+        data = obj_in.model_dump(exclude={"credit_card_settings"})
+        data["user_id"] = user_id
+        if parent is not None:
+            data["account_type"] = parent.account_type
+            data["account_nature"] = parent.account_nature
+            data["currency"] = parent.currency
+            data["initial_balance"] = Decimal("0")
+            data["current_balance"] = Decimal("0")
+        else:
+            data["account_nature"] = cls._resolve_account_nature(data["account_type"])
+            data["current_balance"] = data["initial_balance"]
+
+        if obj_in.credit_card_settings is not None:
+            if data["account_type"] != FinanceAccountType.CREDIT_CARD.value:
+                raise BusinessError(message="僅信用卡帳戶可提供 credit_card_settings")
+            if obj_in.parent_id is not None:
+                raise BusinessError(message="子帳戶不支援信用卡設定")
+        return data
 
     @staticmethod
     def _duplicate_name_message(name: str) -> str:
