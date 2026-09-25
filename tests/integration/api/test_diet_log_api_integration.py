@@ -181,6 +181,29 @@ async def test_create_diet_log_given_resent_client_uuid_will_return_same_resourc
     assert first_data["food_item_id"] == second_data["food_item_id"]
 
 
+async def test_create_diet_log_given_client_uuid_resent_after_delete_will_return_tombstone(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-B20-01：已刪除飲食紀錄的建立請求被重送時回傳該 tombstone，不回 500、也不重新建立。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
+    payload = {
+        "food_item_id": public_food_id,
+        "serving_count": 1.0,
+        "meal_type": "lunch",
+        "record_at": _RECORD_AT,
+        "client_uuid": "b6f1c8e2-6b1a-4c1a-9f1a-000000000013",
+    }
+    created = _success_data(await async_client.post(_BASE + "/", headers=headers, json=payload))
+    assert (await async_client.delete(f"{_BASE}/{created['id']}", headers=headers)).status_code == 200
+
+    resent = await async_client.post(_BASE + "/", headers=headers, json=payload)
+
+    assert _success_data(resent)["id"] == created["id"]
+
+
 async def test_private_nutrition_resources_given_admin_uses_regular_routes_will_preserve_owner_boundary(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

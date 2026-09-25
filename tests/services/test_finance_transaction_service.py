@@ -270,6 +270,7 @@ async def test_create_transaction_given_refetch_returns_none_will_not_commit(moc
         transfer_account_id=None,
         transaction_type=FinanceTransactionType.EXPENSE.value,
         amount=Decimal("100"),
+        deleted_at=None,
     )
     transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
     transaction_repo.create = AsyncMock(return_value=created_tx)

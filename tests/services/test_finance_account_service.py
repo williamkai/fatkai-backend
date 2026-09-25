@@ -97,7 +97,9 @@ async def test_create_account_given_credit_card_will_force_liability_nature(mock
     account_repo.name_exists = AsyncMock(return_value=False)
     created = _account_ns()
     account_repo.create = AsyncMock(return_value=created)
-    account_repo.get_by_user_and_id = AsyncMock(return_value=created)
+    account_repo.get_by_user_and_id = account_repo.get_by_user_and_id_including_archived = AsyncMock(
+        return_value=created
+    )
 
     svc = _svc(mock_db, account_repo)
     obj_in = _account_create(
@@ -358,7 +360,9 @@ async def test_create_account_given_credit_card_with_settings_will_upsert(
     account_repo.name_exists = AsyncMock(return_value=False)
     created = _account_ns(id=10, initial_balance=Decimal("0"), current_balance=Decimal("0"))
     account_repo.create = AsyncMock(return_value=created)
-    account_repo.get_by_user_and_id = AsyncMock(return_value=created)
+    account_repo.get_by_user_and_id = account_repo.get_by_user_and_id_including_archived = AsyncMock(
+        return_value=created
+    )
     cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
     cc_settings_repo.upsert_by_account_id = AsyncMock()
 
@@ -382,7 +386,7 @@ async def test_create_account_given_refetch_returns_none_will_not_commit(mock_db
     account_repo.name_exists = AsyncMock(return_value=False)
     created = _account_ns(id=10, initial_balance=Decimal("0"), current_balance=Decimal("0"))
     account_repo.create = AsyncMock(return_value=created)
-    account_repo.get_by_user_and_id = AsyncMock(return_value=None)
+    account_repo.get_by_user_and_id = account_repo.get_by_user_and_id_including_archived = AsyncMock(return_value=None)
     svc = _svc(mock_db, account_repo)
 
     with pytest.raises(NotFoundError, match="找不到該帳戶"):

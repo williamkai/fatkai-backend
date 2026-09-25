@@ -496,3 +496,35 @@ async def _transaction_ids_for_account(api: FinanceApi, account_id: int) -> set[
     items = response_items(await api.get("/transactions/", params={"account_id": account_id}))
     return {resource_id(item) for item in items}
 
+
+@pytest.mark.parametrize("transaction_type", ["expense", "transfer"])
+async def test_create_transaction_given_client_uuid_resent_after_delete_will_return_tombstone_without_reapplying(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transaction_type: str,
+) -> None:
+    """L-B20-01：已刪除交易的建立請求被重送時回傳該 tombstone（非 404／500），且不重複套用餘額。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    bank_id = resource_id(await create_account(api, name="活儲", initial_balance="1000.00"))
+    wallet_id = resource_id(await create_account(api, name="錢包", initial_balance="0.00"))
+    payload: dict[str, object] = {
+        "account_id": bank_id,
+        "transaction_type": transaction_type,
+        "amount": "100.00",
+        "transaction_at": "2026-06-20T12:00:00+00:00",
+        "client_uuid": "0b6b7a52-8f5e-4d52-9f2e-2f7c4f0f9a01",
+    }
+    if transaction_type == "expense":
+        payload["category_id"] = await expense_category_id(api)
+    else:
+        payload["transfer_account_id"] = wallet_id
+    created = response_object(await api.post("/transactions/", json=payload))
+    assert (await api.delete(f"/transactions/{resource_id(created)}")).status_code == 200
+
+    resent = await api.post("/transactions/", json=payload)
+
+    assert resent.status_code == 200
+    assert resource_id(response_object(resent)) == resource_id(created)
+    assert (await api.get(f"/transactions/{resource_id(created)}")).status_code == 404
+    assert float((await get_account(api, bank_id))["current_balance"]) == pytest.approx(1000.0)
+    assert float((await get_account(api, wallet_id))["current_balance"]) == pytest.approx(0.0)

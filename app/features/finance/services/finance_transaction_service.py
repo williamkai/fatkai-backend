@@ -62,7 +62,8 @@ class FinanceTransactionService:
     async def create_transaction(self, user_id: int, obj_in: TransactionCreate) -> TransactionRead:
         """建立交易並更新帳戶餘額 / 綁定目標進度（整個流程為一個原子操作）。"""
         tx = await self._create_transaction_uncommitted(user_id, obj_in)
-        created = await self._get_authorized_tx(user_id, tx.id)
+        # 重送已刪除交易時回傳 tombstone（已預載關聯），不以 active-only 查詢重讀（L-B20-01）
+        created = tx if tx.deleted_at is not None else await self._get_authorized_tx(user_id, tx.id)
         result = TransactionRead.model_validate(created)
         await self.session.commit()
         return result

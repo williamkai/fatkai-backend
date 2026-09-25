@@ -41,7 +41,10 @@ class LifeGoalRepository(BaseRepository[LifeGoal]):
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> LifeGoal | None:
-        """依 owner 查詢 client_uuid，供離線同步冪等建立使用。"""
+        """依 owner 查詢 client_uuid，供離線同步冪等建立使用。
+        刻意包含已刪除列：client_uuid 為全表唯一，重送已刪除資源的建立請求時回傳該 tombstone，
+        由客戶端下次 pull 套用刪除（L-B20-01）。
+        """
         stmt = (
             select(self.model)
             .where(
@@ -50,7 +53,6 @@ class LifeGoalRepository(BaseRepository[LifeGoal]):
             )
             .options(*self._read_opts())
         )
-        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 

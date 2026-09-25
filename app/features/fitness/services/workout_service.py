@@ -40,7 +40,9 @@ class WorkoutService:
         # 逐筆 set 沒有獨立的冪等身分（update_session 更新時整包刪除重建，set 的 server id 本來就不穩定）。
         existing = await self.workout_session_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
         if existing:
-            existing_with_details = await self.workout_session_repo.get_session_with_details(existing.id, user_id)
+            existing_with_details = await self.workout_session_repo.get_session_with_details(
+                existing.id, user_id, include_deleted=True
+            )
             if not existing_with_details:
                 raise NotFoundError(message="找不到該健身紀錄")
             return WorkoutSessionRead.model_validate(existing_with_details)
@@ -56,7 +58,9 @@ class WorkoutService:
                 # workout_sessions 除了 client_uuid 沒有其他唯一約束，IntegrityError 只可能是 race。
                 raced = await self.workout_session_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
                 if raced:
-                    raced_with_details = await self.workout_session_repo.get_session_with_details(raced.id, user_id)
+                    raced_with_details = await self.workout_session_repo.get_session_with_details(
+                        raced.id, user_id, include_deleted=True
+                    )
                     if not raced_with_details:
                         raise NotFoundError(message="找不到該健身紀錄") from db_err
                     return WorkoutSessionRead.model_validate(raced_with_details)

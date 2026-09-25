@@ -44,7 +44,8 @@ class FinanceAccountService:
     async def create_account(self, user_id: int, obj_in: AccountCreate) -> AccountRead:
         """建立新帳戶，含信用卡設定 1:1 建立；子帳戶餘額須為 0，撥款請另建 transfer。"""
         account = await self._create_account_uncommitted(user_id, obj_in)
-        refreshed = await self.account_repo.get_by_user_and_id(user_id, account.id)
+        # 重送已封存帳戶的建立請求時回傳該 tombstone，維持封存、不復活（L-B20-01）
+        refreshed = await self.account_repo.get_by_user_and_id_including_archived(user_id, account.id)
         if not refreshed:
             raise NotFoundError(message="找不到該帳戶")
         result = await self._to_read(user_id, refreshed)

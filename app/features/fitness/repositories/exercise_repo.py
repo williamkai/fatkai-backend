@@ -214,13 +214,15 @@ class ExerciseRepository(BaseRepository[Exercise]):
         return result.scalars().first()
 
     async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> Exercise | None:
-        """依 creator 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。"""
+        """依 creator 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。
+        刻意包含已刪除列：client_uuid 為全表唯一，重送已刪除資源的建立請求時回傳該 tombstone，
+        由客戶端下次 pull 套用刪除（L-B20-01）。
+        """
         stmt = (
             select(self.model)
             .where(
                 self.model.creator_id == user_id,
                 self.model.client_uuid == client_uuid,
-                self.model.deleted_at.is_(None),
             )
             .options(*self._read_opts())
         )
