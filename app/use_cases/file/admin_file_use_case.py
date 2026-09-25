@@ -127,10 +127,12 @@ class AdminFileUseCase:
         ]
 
     async def _lock_still_unbound_records(self, candidates: list[FileResource]) -> list[FileResource]:
+        """鎖定後以最新狀態重驗清理資格：初選未加鎖，期間可能被收編為素材庫或新增引用（H-B08-01）。"""
         candidate_ids = sorted(record.id for record in candidates)
         locked = await self.file_resource_repo.get_by_ids_for_update(candidate_ids)
-        bound_ids = await self._collect_bound_ids([record.id for record in locked])
-        return [record for record in locked if record.id not in bound_ids]
+        still_orphan = [record for record in locked if record.purpose != FilePurpose.LIBRARY]
+        bound_ids = await self._collect_bound_ids([record.id for record in still_orphan])
+        return [record for record in still_orphan if record.id not in bound_ids]
 
     @staticmethod
     def _to_read(record: FileResource, bound_ids: set[int]) -> FileResourceRead:

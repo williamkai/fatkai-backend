@@ -361,6 +361,25 @@ async def test_purge_orphans_will_lock_then_recheck_and_delete_only_still_unboun
     file_service.delete_file_records.assert_awaited_once_with([first])
 
 
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_purge_orphans_given_candidate_adopted_as_library_before_lock_will_not_delete_it() -> None:
+    """H-B08-01：初選時仍是 attachment，鎖定重讀後已被收編為 library，不可刪除。"""
+    stale_candidate = _file_record(1)
+    adopted_after_lock = _file_record(1, purpose=FilePurpose.LIBRARY)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.get_orphans = AsyncMock(return_value=[stale_candidate])
+    file_repo.get_by_ids_for_update = AsyncMock(return_value=[adopted_after_lock])
+    file_service = AsyncMock(spec=FileService)
+    file_service.delete_file_records = AsyncMock(return_value=0)
+    uc = _use_case(file_repo=file_repo, file_service=file_service)
+
+    result = await uc.purge_orphans()
+
+    assert result == 0
+    file_service.delete_file_records.assert_awaited_once_with([])
+
+
 # ── 素材庫（purpose=library）────────────────────────────────────────────────
 
 
