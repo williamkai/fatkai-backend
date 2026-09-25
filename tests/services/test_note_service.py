@@ -576,12 +576,14 @@ async def test_approve_note_given_pending_will_set_public(mock_db: AsyncMock) ->
     updated = _note_row(id=30, visibility=NoteVisibility.PUBLIC.value)
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
-    note_repo.update = AsyncMock(return_value=updated)
+    note_repo.transition_visibility = AsyncMock(return_value=updated)
     svc = _svc(mock_db, note_repo)
 
     result = await svc.approve_note(30)
 
-    note_repo.update.assert_awaited_once_with(30, {"visibility": NoteVisibility.PUBLIC.value})
+    note_repo.transition_visibility.assert_awaited_once_with(
+        30, expected=NoteVisibility.PENDING, target=NoteVisibility.PUBLIC
+    )
     assert result.visibility == NoteVisibility.PUBLIC.value
     mock_db.commit.assert_awaited_once()
 
@@ -595,12 +597,14 @@ async def test_reject_note_given_pending_will_set_rejected(mock_db: AsyncMock) -
     updated = _note_row(id=31, visibility=NoteVisibility.REJECTED.value)
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
-    note_repo.update = AsyncMock(return_value=updated)
+    note_repo.transition_visibility = AsyncMock(return_value=updated)
     svc = _svc(mock_db, note_repo)
 
     result = await svc.reject_note(31)
 
-    note_repo.update.assert_awaited_once_with(31, {"visibility": NoteVisibility.REJECTED.value})
+    note_repo.transition_visibility.assert_awaited_once_with(
+        31, expected=NoteVisibility.PENDING, target=NoteVisibility.REJECTED
+    )
     assert result.visibility == NoteVisibility.REJECTED.value
 
 
@@ -615,6 +619,24 @@ async def test_approve_note_given_not_pending_will_raise_business_error(mock_db:
 
     with pytest.raises(BusinessError, match="非審核中"):
         await svc.approve_note(32)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_approve_note_given_state_changed_after_read_will_raise_business_error_without_commit(
+    mock_db: AsyncMock,
+) -> None:
+    """approve_note：讀到 pending 後作者已撤回為 private，條件式轉移 0 筆時應拒絕且不 commit（H-B05-01）。"""
+    mock_db.commit = AsyncMock()
+    note = _note_row(id=33, visibility=NoteVisibility.PENDING.value)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(return_value=note)
+    note_repo.transition_visibility = AsyncMock(return_value=None)
+    svc = _svc(mock_db, note_repo)
+
+    with pytest.raises(BusinessError, match="非審核中"):
+        await svc.approve_note(33)
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.unit
@@ -638,12 +660,14 @@ async def test_take_down_note_given_public_will_set_private(mock_db: AsyncMock) 
     updated = _note_row(id=40, visibility=NoteVisibility.PRIVATE.value)
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
-    note_repo.update = AsyncMock(return_value=updated)
+    note_repo.transition_visibility = AsyncMock(return_value=updated)
     svc = _svc(mock_db, note_repo)
 
     result = await svc.take_down_note(40)
 
-    note_repo.update.assert_awaited_once_with(40, {"visibility": NoteVisibility.PRIVATE.value})
+    note_repo.transition_visibility.assert_awaited_once_with(
+        40, expected=NoteVisibility.PUBLIC, target=NoteVisibility.PRIVATE
+    )
     assert result.visibility == NoteVisibility.PRIVATE.value
     mock_db.commit.assert_awaited_once()
 

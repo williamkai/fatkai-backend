@@ -39,7 +39,7 @@ class UserCreate(AutoSchema):
     username: str = Field(
         ..., min_length=3, max_length=50, description="使用者帳號 (必須唯一，建議使用英數組合)", examples=["fatkai"]
     )
-    email: EmailStr = Field(..., description="電子信箱", examples=["kai@example.com"])
+    email: EmailStr = Field(..., max_length=100, description="電子信箱", examples=["kai@example.com"])
     password: BcryptPassword = Field(
         ...,
         min_length=8,
@@ -80,6 +80,7 @@ class UserProfileUpdate(AutoSchema):
     )
     avatar_url: str | None = Field(
         None,
+        max_length=2048,
         description="大頭貼連結 (通常由上傳 API 回傳 URL 後填入)",
         examples=["https://cdn.example.com/avatar/123.jpg"],
     )

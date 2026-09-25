@@ -74,7 +74,7 @@ class UserReadAdmin(AutoSchema):
 class SystemModuleUpdate(AutoSchema):
     """[更新請求] 修改系統模組"""
 
-    name: str | None = Field(default=None, description="模組顯示名稱")
+    name: str | None = Field(default=None, min_length=1, max_length=50, description="模組顯示名稱")
     description: str | None = Field(default=None, description="功能說明")
     is_active: bool | None = Field(default=None, description="全域啟用狀態 (False 代表該功能維護中)")
 

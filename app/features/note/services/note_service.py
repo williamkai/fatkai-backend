@@ -2,7 +2,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 from app.features.file.services import FileService
-from app.features.note.models import Note, NoteFileAttachment
+from app.features.note.models import NoteFileAttachment
 from app.features.note.repositories import NoteFileAttachmentRepository, NoteRepository, PrivateNoteListProjection
 from app.features.note.schemas.note_schema import (
     NoteCreate,
@@ -127,45 +127,42 @@ class NoteService:
         return True
 
     async def approve_note(self, note_id: int) -> NoteRead:
-        note = await self._get_pending_note(note_id)
-        updated_note = await self.note_repo.update(note.id, {"visibility": NoteVisibility.PUBLIC.value})
-        if not updated_note:
-            raise NotFoundError(message="找不到該筆記")
-        result = NoteRead.model_validate(updated_note)
-        await self.session.commit()
-        return result
+        return await self._transition_visibility(
+            note_id, NoteVisibility.PENDING, NoteVisibility.PUBLIC, invalid_state_message="此筆記目前非審核中狀態"
+        )
 
     async def reject_note(self, note_id: int) -> NoteRead:
-        note = await self._get_pending_note(note_id)
-        updated_note = await self.note_repo.update(note.id, {"visibility": NoteVisibility.REJECTED.value})
-        if not updated_note:
-            raise NotFoundError(message="找不到該筆記")
-        result = NoteRead.model_validate(updated_note)
-        await self.session.commit()
-        return result
+        return await self._transition_visibility(
+            note_id, NoteVisibility.PENDING, NoteVisibility.REJECTED, invalid_state_message="此筆記目前非審核中狀態"
+        )
 
     async def take_down_note(self, note_id: int) -> NoteRead:
         """Admin 對已公開內容的即時下架：改回 private，非審核流程的 reject。"""
+        return await self._transition_visibility(
+            note_id, NoteVisibility.PUBLIC, NoteVisibility.PRIVATE, invalid_state_message="此筆記目前非公開狀態"
+        )
+
+    # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _transition_visibility(
+        self,
+        note_id: int,
+        expected: NoteVisibility,
+        target: NoteVisibility,
+        invalid_state_message: str,
+    ) -> NoteRead:
+        """Admin 狀態轉移共用流程：先讀取以區分 404 與狀態不符，再以條件式 UPDATE 原子轉移；
+        讀取後若作者或其他 Admin 已改動狀態，條件不成立即拒絕，不覆寫較新的狀態（H-B05-01）。"""
         note = await self.note_repo.get_by_id(note_id)
         if not note:
             raise NotFoundError(message="找不到該筆記")
-        if note.visibility != NoteVisibility.PUBLIC.value:
-            raise BusinessError(message="此筆記目前非公開狀態")
-        updated_note = await self.note_repo.update(note.id, {"visibility": NoteVisibility.PRIVATE.value})
+        if note.visibility != expected.value:
+            raise BusinessError(message=invalid_state_message)
+        updated_note = await self.note_repo.transition_visibility(note_id, expected=expected, target=target)
         if not updated_note:
-            raise NotFoundError(message="找不到該筆記")
+            raise BusinessError(message=invalid_state_message)
         result = NoteRead.model_validate(updated_note)
         await self.session.commit()
         return result
-
-    # ── 私有 ────────────────────────────────────────────────────────────────
-    async def _get_pending_note(self, note_id: int) -> Note:
-        note = await self.note_repo.get_by_id(note_id)
-        if not note:
-            raise NotFoundError(message="找不到該筆記")
-        if note.visibility != NoteVisibility.PENDING.value:
-            raise BusinessError(message="此筆記目前非審核中狀態")
-        return note
 
     @staticmethod
     def _resolve_note_visibility(current: str, requested: str, is_admin: bool) -> str:
