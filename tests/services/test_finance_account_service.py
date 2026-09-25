@@ -185,6 +185,27 @@ async def test_reactivate_account_given_archived_parent_will_raise_conflict(mock
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_reactivate_account_given_parent_bound_to_goal_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """M-B10-01：子帳封存後父帳綁了 Goal，重新啟用子帳會讓 Goal 綁在容器帳戶上，必須拒絕且維持封存。"""
+    child = _account_ns(id=9, parent_id=3, deleted_at=datetime.now(UTC))
+    parent = _account_ns(id=3)
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.get_by_user_and_id_including_archived = AsyncMock(return_value=child)
+    account_repo.lock_accounts_including_archived_for_update_ordered = AsyncMock(return_value={3: parent, 9: child})
+    goal_repo = AsyncMock(spec=FinanceGoalRepository)
+    goal_repo.exists_non_archived_for_linked_account = AsyncMock(return_value=True)
+    service = _svc(mock_db, account_repo, goal_repo=goal_repo)
+
+    with pytest.raises(ConflictError, match="父帳戶已有未封存的財務目標"):
+        await service.reactivate_account(user_id=2, account_id=9)
+
+    goal_repo.exists_non_archived_for_linked_account.assert_awaited_once_with(2, 3)
+    account_repo.update_instance.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_create_account_given_foreign_default_payment_account_will_raise_not_found(
     mock_db: AsyncMock,
 ) -> None:

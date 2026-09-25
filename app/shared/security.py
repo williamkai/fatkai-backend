@@ -21,6 +21,8 @@ class TokenUser(BaseModel):
     jti: str
     role_name: str
     active_modules: list[str] = []
+    # 簽發時的 permission epoch；長連線（WebSocket）據此在後續訊息重驗撤銷狀態
+    perm_epoch: int = 0
 
     @property
     def is_admin(self) -> bool:

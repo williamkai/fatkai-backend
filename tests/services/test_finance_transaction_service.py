@@ -95,7 +95,7 @@ async def test_delta_balance_given_liability_expense_delta_will_increase_debt() 
     account_repo.update_instance = AsyncMock()
 
     svc = _svc(account_repo)
-    await svc._delta_balance(cc, Decimal("-500"))
+    await svc._apply_stored_deltas({cc.id: svc._cashflow_to_stored(cc, Decimal("-500"))}, {cc.id: cc})
 
     assert account_repo.update_instance.call_args[0][1]["current_balance"] == Decimal("1500")
 
@@ -109,7 +109,7 @@ async def test_stored_balance_delta_given_numeric_overflow_will_reject_before_up
     service = _svc(account_repo)
 
     with pytest.raises(BusinessError, match="超出可儲存範圍"):
-        await service._delta_stored_balance(account, Decimal("0.01"))
+        await service._apply_stored_deltas({account.id: Decimal("0.01")}, {account.id: account})
 
     account_repo.update_instance.assert_not_called()
 
@@ -304,10 +304,10 @@ async def test_transfer_given_target_numeric_overflow_will_preflight_both_sides_
     service = _svc(account_repo)
 
     with pytest.raises(BusinessError, match="超出可儲存範圍"):
-        await service._apply_transfer_balance(
-            from_account=source,
-            to_account=target,
-            amount=Decimal("0.01"),
+        await service._apply_balance(
+            _transfer_tx(from_id=1, to_id=2, amount=Decimal("0.01")),
+            multiplier=1,
+            locked_accounts={1: source, 2: target},
         )
 
     account_repo.update_instance.assert_not_called()
@@ -444,7 +444,7 @@ async def test_delta_balance_given_liability_transfer_in_delta_will_reduce_debt(
     account_repo.update_instance = AsyncMock()
 
     svc = _svc(account_repo)
-    await svc._delta_balance(cc, Decimal("500"))
+    await svc._apply_stored_deltas({cc.id: svc._cashflow_to_stored(cc, Decimal("500"))}, {cc.id: cc})
 
     assert account_repo.update_instance.call_args[0][1]["current_balance"] == Decimal("2500")
 
@@ -459,7 +459,7 @@ async def test_delta_balance_given_asset_expense_delta_will_decrease_balance() -
     account_repo.update_instance = AsyncMock()
 
     svc = _svc(account_repo)
-    await svc._delta_balance(bank, Decimal("-200"))
+    await svc._apply_stored_deltas({bank.id: svc._cashflow_to_stored(bank, Decimal("-200"))}, {bank.id: bank})
 
     assert account_repo.update_instance.call_args[0][1]["current_balance"] == Decimal("800")
 
@@ -475,7 +475,7 @@ async def test_delta_balance_given_liability_overpay_will_raise_business_error()
 
     svc = _svc(account_repo)
     with pytest.raises(BusinessError, match="欠款低於零"):
-        await svc._delta_balance(cc, Decimal("1500"))
+        await svc._apply_stored_deltas({cc.id: svc._cashflow_to_stored(cc, Decimal("1500"))}, {cc.id: cc})
 
     account_repo.update_instance.assert_not_called()
 

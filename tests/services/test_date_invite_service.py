@@ -167,7 +167,7 @@ async def test_create_invite_given_valid_locations_will_create_with_sort_order(m
     created = _invite_ns(id=5)
     invite_repo = AsyncMock(spec=DateInviteRepository)
     invite_repo.create = AsyncMock(return_value=created)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=created)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=created)
     invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
     svc = _svc(mock_db, invite_repo=invite_repo, invite_location_repo=invite_location_repo, location_repo=location_repo)
 
@@ -195,7 +195,9 @@ async def test_create_invite_given_valid_locations_will_create_with_sort_order(m
 @pytest.mark.asyncio
 async def test_update_invite_given_not_open_will_raise_business_error(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=_invite_ns(status=DateInviteStatus.FINALIZED.value))
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(
+        return_value=_invite_ns(status=DateInviteStatus.FINALIZED.value)
+    )
     svc = _svc(mock_db, invite_repo=invite_repo)
 
     with pytest.raises(BusinessError, match="已定案，無法再修改"):
@@ -210,7 +212,7 @@ async def test_update_invite_given_not_open_will_raise_business_error(mock_db: A
 async def test_update_invite_given_open_will_update_and_commit(mock_db: AsyncMock) -> None:
     invite = _invite_ns()
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=invite)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=invite)
     svc = _svc(mock_db, invite_repo=invite_repo)
 
     await svc.update_invite(host_user_id=1, invite_id=1, obj_in=_invite_update(title="新標題"))
@@ -223,7 +225,7 @@ async def test_update_invite_given_open_will_update_and_commit(mock_db: AsyncMoc
 @pytest.mark.asyncio
 async def test_update_invite_locations_given_missing_invite_location_will_raise_not_found(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=_invite_ns())
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=_invite_ns())
     invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
     invite_location_repo.get_by_invite_and_id = AsyncMock(return_value=None)
     svc = _svc(mock_db, invite_repo=invite_repo, invite_location_repo=invite_location_repo)
@@ -241,7 +243,7 @@ async def test_update_invite_locations_given_missing_invite_location_will_raise_
 @pytest.mark.asyncio
 async def test_update_invite_locations_given_order_mismatch_will_raise_business_error(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=_invite_ns())
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=_invite_ns())
     invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
     invite_location_repo.list_by_invite = AsyncMock(return_value=[_invite_location_ns(id=100)])
     svc = _svc(mock_db, invite_repo=invite_repo, invite_location_repo=invite_location_repo)
@@ -259,7 +261,7 @@ async def test_update_invite_locations_given_order_mismatch_will_raise_business_
 async def test_update_invite_locations_given_valid_will_update_message_and_reorder(mock_db: AsyncMock) -> None:
     invite = _invite_ns()
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=invite)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=invite)
     invite_location = _invite_location_ns(id=100)
     invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
     invite_location_repo.get_by_invite_and_id = AsyncMock(return_value=invite_location)
@@ -280,7 +282,9 @@ async def test_update_invite_locations_given_valid_will_update_message_and_reord
 @pytest.mark.asyncio
 async def test_add_invite_location_given_not_open_will_raise_business_error(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=_invite_ns(status=DateInviteStatus.FINALIZED.value))
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(
+        return_value=_invite_ns(status=DateInviteStatus.FINALIZED.value)
+    )
     svc = _svc(mock_db, invite_repo=invite_repo)
 
     with pytest.raises(BusinessError, match="已定案，無法再新增候選地點"):
@@ -291,7 +295,7 @@ async def test_add_invite_location_given_not_open_will_raise_business_error(mock
 @pytest.mark.asyncio
 async def test_add_invite_location_given_location_not_owned_will_raise_not_found(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=_invite_ns())
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=_invite_ns())
     location_repo = AsyncMock(spec=DateLocationRepository)
     location_repo.get_by_host_and_id = AsyncMock(return_value=None)
     svc = _svc(mock_db, invite_repo=invite_repo, location_repo=location_repo)
@@ -304,7 +308,7 @@ async def test_add_invite_location_given_location_not_owned_will_raise_not_found
 @pytest.mark.asyncio
 async def test_add_invite_location_given_duplicate_location_will_raise_business_error(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=_invite_ns())
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=_invite_ns())
     location_repo = AsyncMock(spec=DateLocationRepository)
     location_repo.get_by_host_and_id = AsyncMock(return_value=_location_ns(id=1))
     invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
@@ -322,7 +326,7 @@ async def test_add_invite_location_given_duplicate_location_will_raise_business_
 async def test_add_invite_location_given_valid_will_create_and_expire_session(mock_db: AsyncMock) -> None:
     invite = _invite_ns()
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=invite)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=invite)
     location_repo = AsyncMock(spec=DateLocationRepository)
     location_repo.get_by_host_and_id = AsyncMock(return_value=_location_ns(id=2))
     invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
@@ -341,7 +345,9 @@ async def test_add_invite_location_given_valid_will_create_and_expire_session(mo
 @pytest.mark.asyncio
 async def test_remove_invite_location_given_not_open_will_raise_business_error(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=_invite_ns(status=DateInviteStatus.FINALIZED.value))
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(
+        return_value=_invite_ns(status=DateInviteStatus.FINALIZED.value)
+    )
     svc = _svc(mock_db, invite_repo=invite_repo)
 
     with pytest.raises(BusinessError, match="已定案，無法再移除候選地點"):
@@ -352,7 +358,7 @@ async def test_remove_invite_location_given_not_open_will_raise_business_error(m
 @pytest.mark.asyncio
 async def test_remove_invite_location_given_missing_will_raise_not_found(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=_invite_ns())
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=_invite_ns())
     invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
     invite_location_repo.get_by_invite_and_id = AsyncMock(return_value=None)
     svc = _svc(mock_db, invite_repo=invite_repo, invite_location_repo=invite_location_repo)
@@ -365,7 +371,7 @@ async def test_remove_invite_location_given_missing_will_raise_not_found(mock_db
 @pytest.mark.asyncio
 async def test_remove_invite_location_given_only_one_remaining_will_raise_business_error(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=_invite_ns())
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=_invite_ns())
     invite_location = _invite_location_ns(id=100)
     invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
     invite_location_repo.get_by_invite_and_id = AsyncMock(return_value=invite_location)
@@ -382,7 +388,7 @@ async def test_remove_invite_location_given_only_one_remaining_will_raise_busine
 @pytest.mark.asyncio
 async def test_remove_invite_location_given_guest_selected_will_raise_business_error(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=_invite_ns())
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=_invite_ns())
     invite_location = _invite_location_ns(id=100)
     invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
     invite_location_repo.get_by_invite_and_id = AsyncMock(return_value=invite_location)
@@ -399,10 +405,35 @@ async def test_remove_invite_location_given_guest_selected_will_raise_business_e
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_remove_invite_location_given_valid_will_delete_and_commit(mock_db: AsyncMock) -> None:
+async def test_remove_invite_location_given_guest_check_will_lock_parent_invite_before_checking(
+    mock_db: AsyncMock,
+) -> None:
+    """M-B18-01：先取得父邀請列鎖（與訪客提交同一把鎖）才檢查「是否已有訪客選擇」，避免檢查後被訪客提交交錯。"""
+    events: list[str] = []
     invite = _invite_ns()
     invite_repo = AsyncMock(spec=DateInviteRepository)
     invite_repo.get_by_host_and_id = AsyncMock(return_value=invite)
+    invite_repo.get_by_host_and_id_for_update = AsyncMock(side_effect=lambda *_: events.append("lock") or invite)
+    invite_location = _invite_location_ns(id=100)
+    invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
+    invite_location_repo.get_by_invite_and_id = AsyncMock(return_value=invite_location)
+    invite_location_repo.list_by_invite = AsyncMock(return_value=[invite_location, _invite_location_ns(id=101)])
+    response_repo = AsyncMock(spec=DateInviteResponseRepository)
+    response_repo.exists_by_selected_location = AsyncMock(side_effect=lambda *_: events.append("check") or False)
+    svc = _svc(mock_db, invite_repo=invite_repo, invite_location_repo=invite_location_repo, response_repo=response_repo)
+
+    await svc.remove_invite_location(host_user_id=1, invite_id=1, invite_location_id=100)
+
+    assert events[:2] == ["lock", "check"]
+    invite_repo.get_by_host_and_id_for_update.assert_awaited_once_with(1, 1)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_remove_invite_location_given_valid_will_delete_and_commit(mock_db: AsyncMock) -> None:
+    invite = _invite_ns()
+    invite_repo = AsyncMock(spec=DateInviteRepository)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=invite)
     invite_location = _invite_location_ns(id=100)
     invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
     invite_location_repo.get_by_invite_and_id = AsyncMock(return_value=invite_location)
@@ -474,7 +505,7 @@ async def test_remove_invite_location_given_guest_withdrew_after_attending_will_
 
     # Step 3：host 呼叫 remove_invite_location 移除地點 A，應不再被誤擋
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=invite)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=invite)
     host_svc = _svc(
         mock_db, invite_repo=invite_repo, invite_location_repo=invite_location_repo, response_repo=response_repo
     )
@@ -517,7 +548,7 @@ async def test_delete_invite_given_owned_will_soft_delete_and_commit(mock_db: As
 @pytest.mark.asyncio
 async def test_add_guest_given_invite_not_owned_will_raise_not_found(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=None)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=None)
     guest_repo = AsyncMock(spec=DateInviteGuestRepository)
     svc = _svc(mock_db, invite_repo=invite_repo, guest_repo=guest_repo)
 
@@ -531,7 +562,7 @@ async def test_add_guest_given_invite_not_owned_will_raise_not_found(mock_db: As
 @pytest.mark.asyncio
 async def test_add_guest_given_valid_will_create_guest_with_token(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=_invite_ns())
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=_invite_ns())
     guest_repo = AsyncMock(spec=DateInviteGuestRepository)
     guest_repo.create = AsyncMock(return_value=_guest_ns(guest_label="小明"))
     svc = _svc(mock_db, invite_repo=invite_repo, guest_repo=guest_repo)
@@ -550,7 +581,7 @@ async def test_add_guest_given_valid_will_create_guest_with_token(mock_db: Async
 @pytest.mark.asyncio
 async def test_remove_guest_given_not_found_will_raise_not_found(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=_invite_ns())
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=_invite_ns())
     guest_repo = AsyncMock(spec=DateInviteGuestRepository)
     guest_repo.get_by_invite_and_id = AsyncMock(return_value=None)
     svc = _svc(mock_db, invite_repo=invite_repo, guest_repo=guest_repo)
@@ -565,7 +596,7 @@ async def test_remove_guest_given_not_found_will_raise_not_found(mock_db: AsyncM
 @pytest.mark.asyncio
 async def test_remove_guest_given_valid_will_delete_and_commit(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
-    invite_repo.get_by_host_and_id = AsyncMock(return_value=_invite_ns())
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=_invite_ns())
     guest_repo = AsyncMock(spec=DateInviteGuestRepository)
     guest_repo.get_by_invite_and_id = AsyncMock(return_value=_guest_ns(id=200))
     svc = _svc(mock_db, invite_repo=invite_repo, guest_repo=guest_repo)

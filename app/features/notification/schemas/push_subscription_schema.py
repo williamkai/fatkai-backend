@@ -1,12 +1,13 @@
 from datetime import datetime
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from app.features.notification.constants import (
     PUSH_SUBSCRIPTION_ENDPOINT_MAX_LENGTH,
     PUSH_SUBSCRIPTION_KEY_MAX_LENGTH,
     PUSH_SUBSCRIPTION_USER_AGENT_MAX_LENGTH,
 )
+from app.features.notification.utils.push_endpoint import is_allowed_push_endpoint
 from app.shared.base_schema import AutoSchema
 
 
@@ -23,6 +24,13 @@ class PushSubscriptionCreate(AutoSchema):
     user_agent: str | None = Field(
         None, max_length=PUSH_SUBSCRIPTION_USER_AGENT_MAX_LENGTH, description="訂閱來源瀏覽器 User-Agent"
     )
+
+    @field_validator("endpoint")
+    @classmethod
+    def validate_push_service_endpoint(cls, value: str) -> str:
+        if not is_allowed_push_endpoint(value):
+            raise ValueError("endpoint 必須是瀏覽器 Web Push 服務的 https 網址")
+        return value
 
 
 class PushSubscriptionRead(AutoSchema):

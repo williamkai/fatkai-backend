@@ -16,6 +16,7 @@ from tests.integration.api.finance_test_support import (
     resource_id,
     response_items,
     response_object,
+    transfer,
 )
 from tests.utility.factory import ApiUserFactory
 
@@ -128,6 +129,34 @@ async def test_credit_card_expense_given_liability_will_increase_balance(
 
     assert persisted["transaction_type"] == "expense"
     assert float(card["current_balance"]) == pytest.approx(3500.0)
+
+
+async def test_update_credit_card_expense_given_debt_paid_off_will_use_net_balance_delta(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """M-B09-01：信用卡支出繳清後仍可修改；只檢查合併後的最終欠款，最終為負時才拒絕。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = await expense_category_id(api)
+    bank_id = resource_id(await create_account(api, name="活儲", initial_balance="10000.00"))
+    card_id = resource_id(await create_account(api, name="測試信用卡", account_type="credit_card"))
+    expense = await create_transaction(
+        api, account_id=card_id, category_id=category_id, transaction_type="expense", amount="100.00"
+    )
+    await transfer(api, source_id=bank_id, target_id=card_id, amount="100.00")
+    expense_path = f"/transactions/{resource_id(expense)}"
+
+    note_response = await api.patch(expense_path, json={"note": "繳清後補備註"})
+    assert note_response.status_code == 200
+    assert float((await get_account(api, card_id))["current_balance"]) == pytest.approx(0.0)
+
+    raise_response = await api.patch(expense_path, json={"amount": "120.00"})
+    assert raise_response.status_code == 200
+    assert float((await get_account(api, card_id))["current_balance"]) == pytest.approx(20.0)
+
+    overpaid_response = await api.patch(expense_path, json={"amount": "50.00"})
+    assert overpaid_response.status_code == 400
+    assert float((await get_account(api, card_id))["current_balance"]) == pytest.approx(20.0)
 
 
 async def test_transfer_given_amount_exceeds_credit_card_debt_will_reject(
@@ -466,3 +495,4 @@ async def _create_budget_for_category(api: FinanceApi, category_id: int, *, name
 async def _transaction_ids_for_account(api: FinanceApi, account_id: int) -> set[int]:
     items = response_items(await api.get("/transactions/", params={"account_id": account_id}))
     return {resource_id(item) for item in items}
+

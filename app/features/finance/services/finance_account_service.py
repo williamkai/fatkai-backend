@@ -142,6 +142,9 @@ class FinanceAccountService:
             parent = locked.get(account.parent_id)
             if parent is None or parent.deleted_at is not None:
                 raise ConflictError(message="請先重新啟用此帳戶的父帳戶")
+            # 比照建立子帳：父帳已綁未封存 Goal 時，恢復子帳會讓 Goal 綁在容器帳戶上（M-B10-01）
+            if await self.goal_repo.exists_non_archived_for_linked_account(user_id, parent.id):
+                raise ConflictError(message="父帳戶已有未封存的財務目標，請先封存目標後再重新啟用子帳戶")
         if await self.account_repo.name_exists(user_id, account.name, exclude_id=account.id):
             raise ConflictError(message=self._duplicate_name_message(account.name))
         try:

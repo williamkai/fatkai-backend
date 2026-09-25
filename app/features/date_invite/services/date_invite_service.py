@@ -80,7 +80,7 @@ class DateInviteService:
 
     async def update_invite(self, host_user_id: int, invite_id: int, obj_in: InviteUpdate) -> InviteRead:
         """編輯任務；僅 status=open 時可修改（定案後行程已定，不應再改排程資訊）。"""
-        invite = await self._get_authorized_invite(host_user_id, invite_id)
+        invite = await self._get_authorized_invite_for_update(host_user_id, invite_id)
         if invite.status != DateInviteStatus.OPEN.value:
             raise BusinessError(message="此任務已定案，無法再修改")
         update_data = obj_in.model_dump(exclude_unset=True)
@@ -102,7 +102,7 @@ class DateInviteService:
         兩個欄位各自獨立、皆選填：locations 只需帶有變動的那幾筆；order 若提供則須為全部候選地點 id 的排列，
         因為顯示順序是整份清單的相對關係，無法只描述單一筆「排第幾」。
         """
-        invite = await self._get_authorized_invite(host_user_id, invite_id)
+        invite = await self._get_authorized_invite_for_update(host_user_id, invite_id)
         if invite.status != DateInviteStatus.OPEN.value:
             raise BusinessError(message="此任務已定案，無法再修改候選地點")
 
@@ -129,7 +129,7 @@ class DateInviteService:
 
     async def add_invite_location(self, host_user_id: int, invite_id: int, obj_in: InviteLocationInput) -> InviteRead:
         """新增一筆候選地點；僅 status=open 時可用，且不可重複新增同一個地點庫項目。"""
-        invite = await self._get_authorized_invite(host_user_id, invite_id)
+        invite = await self._get_authorized_invite_for_update(host_user_id, invite_id)
         if invite.status != DateInviteStatus.OPEN.value:
             raise BusinessError(message="此任務已定案，無法再新增候選地點")
         if not await self.location_repo.get_by_host_and_id(host_user_id, obj_in.location_id):
@@ -159,7 +159,7 @@ class DateInviteService:
         """移除一筆候選地點；僅 status=open 時可用，且需保留至少一筆候選地點，
         已有訪客選擇此地點時也不可移除（避免悄悄清空訪客已送出的回覆，host 應先請訪客改選）。
         """
-        invite = await self._get_authorized_invite(host_user_id, invite_id)
+        invite = await self._get_authorized_invite_for_update(host_user_id, invite_id)
         if invite.status != DateInviteStatus.OPEN.value:
             raise BusinessError(message="此任務已定案，無法再移除候選地點")
 
@@ -187,7 +187,7 @@ class DateInviteService:
         return True
 
     async def add_guest(self, host_user_id: int, invite_id: int, obj_in: GuestCreate) -> GuestRead:
-        await self._get_authorized_invite(host_user_id, invite_id)
+        await self._get_authorized_invite_for_update(host_user_id, invite_id)
         guest = await self.guest_repo.create(
             {
                 "invite_id": invite_id,
@@ -202,7 +202,7 @@ class DateInviteService:
         return result
 
     async def remove_guest(self, host_user_id: int, invite_id: int, guest_id: int) -> bool:
-        await self._get_authorized_invite(host_user_id, invite_id)
+        await self._get_authorized_invite_for_update(host_user_id, invite_id)
         guest = await self.guest_repo.get_by_invite_and_id(invite_id, guest_id)
         if not guest:
             raise NotFoundError(message="找不到該受邀者")
@@ -212,6 +212,14 @@ class DateInviteService:
 
     async def _get_authorized_invite(self, host_user_id: int, invite_id: int) -> DateInvite:
         invite = await self.invite_repo.get_by_host_and_id(host_user_id, invite_id)
+        if not invite:
+            raise NotFoundError(message="找不到該約會邀請任務")
+        return invite
+
+    async def _get_authorized_invite_for_update(self, host_user_id: int, invite_id: int) -> DateInvite:
+        """主人端寫入先鎖父邀請，與訪客回覆（get_by_token for_update）及定案共用同一把鎖，
+        讓「檢查→寫入」不會被訪客提交交錯（M-B18-01）。"""
+        invite = await self.invite_repo.get_by_host_and_id_for_update(host_user_id, invite_id)
         if not invite:
             raise NotFoundError(message="找不到該約會邀請任務")
         return invite

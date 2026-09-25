@@ -22,12 +22,14 @@ from app.features.notification.services.notification_service import Notification
 from app.shared.security import TokenUser
 from app.utils.date_utils import now_utc
 
+_ENDPOINT = "https://fcm.googleapis.com/fcm/send/a"
+
 
 def _token(user_id: int = 1) -> TokenUser:
     return TokenUser(user_id=user_id, user_uuid="u", jti="test-jti", role_name="user", active_modules=[])
 
 
-def _subscription(*, id: int = 1, user_id: int = 1, endpoint: str = "https://push.example.com/a") -> SimpleNamespace:
+def _subscription(*, id: int = 1, user_id: int = 1, endpoint: str = _ENDPOINT) -> SimpleNamespace:
     return SimpleNamespace(
         id=id, user_id=user_id, endpoint=endpoint, p256dh="p", auth="a", user_agent=None, created_at=now_utc()
     )
@@ -62,7 +64,7 @@ async def test_subscribe_given_new_endpoint_will_create(mock_db: AsyncMock) -> N
     svc = _svc(mock_db, repo)
 
     result = await svc.subscribe(
-        _token(1), PushSubscriptionCreate(endpoint="https://push.example.com/a", p256dh="p", auth="a", user_agent=None)
+        _token(1), PushSubscriptionCreate(endpoint=_ENDPOINT, p256dh="p", auth="a", user_agent=None)
     )
 
     repo.create.assert_awaited_once()
@@ -77,14 +79,12 @@ async def test_subscribe_given_existing_endpoint_owned_by_other_user_will_overwr
 ) -> None:
     """同一裝置換帳號登入時，既有 row 的歸屬（user_id）應直接被覆寫，而非拒絕或建新 row。"""
     repo = AsyncMock(spec=PushSubscriptionRepository)
-    existing = _subscription(id=5, user_id=999, endpoint="https://push.example.com/a")
+    existing = _subscription(id=5, user_id=999, endpoint=_ENDPOINT)
     repo.get_by_endpoint = AsyncMock(return_value=existing)
     repo.update_instance = AsyncMock(return_value=_subscription(id=5, user_id=1))
     svc = _svc(mock_db, repo)
 
-    await svc.subscribe(
-        _token(1), PushSubscriptionCreate(endpoint="https://push.example.com/a", p256dh="p", auth="a", user_agent=None)
-    )
+    await svc.subscribe(_token(1), PushSubscriptionCreate(endpoint=_ENDPOINT, p256dh="p", auth="a", user_agent=None))
 
     repo.update_instance.assert_awaited_once()
     values = repo.update_instance.await_args.args[1]
@@ -105,16 +105,16 @@ async def test_subscribe_given_concurrent_create_race_on_new_endpoint_will_recov
     repo.get_by_endpoint = AsyncMock(
         side_effect=[
             None,  # subscribe() 一開始的查詢：尚無既有訂閱
-            _subscription(id=7, user_id=999, endpoint="https://push.example.com/a"),  # race 後重查：對方已建立
+            _subscription(id=7, user_id=999, endpoint=_ENDPOINT),  # race 後重查：對方已建立
         ]
     )
     repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
-    repo.update_instance = AsyncMock(return_value=_subscription(id=7, user_id=1, endpoint="https://push.example.com/a"))
+    repo.update_instance = AsyncMock(return_value=_subscription(id=7, user_id=1, endpoint=_ENDPOINT))
     _stub_begin_nested(mock_db)
     svc = _svc(mock_db, repo)
 
     result = await svc.subscribe(
-        _token(1), PushSubscriptionCreate(endpoint="https://push.example.com/a", p256dh="p", auth="a", user_agent=None)
+        _token(1), PushSubscriptionCreate(endpoint=_ENDPOINT, p256dh="p", auth="a", user_agent=None)
     )
 
     repo.create.assert_awaited_once()
@@ -135,9 +135,9 @@ async def test_unsubscribe_will_delegate_to_owner_scoped_delete_and_commit(mock_
     repo.delete_by_owner_and_endpoint = AsyncMock(return_value=True)
     svc = _svc(mock_db, repo)
 
-    result = await svc.unsubscribe(_token(1), "https://push.example.com/a")
+    result = await svc.unsubscribe(_token(1), _ENDPOINT)
 
-    repo.delete_by_owner_and_endpoint.assert_awaited_once_with(1, "https://push.example.com/a")
+    repo.delete_by_owner_and_endpoint.assert_awaited_once_with(1, _ENDPOINT)
     mock_db.commit.assert_awaited_once()
     assert result is True
 
@@ -165,8 +165,8 @@ async def test_send_to_users_given_one_device_expired_will_delete_subscription_a
 ) -> None:
     monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.public_key", "pub")
     monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.private_key", "priv")
-    expired = _subscription(id=1, endpoint="https://push.example.com/expired")
-    alive = _subscription(id=2, endpoint="https://push.example.com/alive")
+    expired = _subscription(id=1, endpoint="https://fcm.googleapis.com/fcm/send/expired")
+    alive = _subscription(id=2, endpoint="https://fcm.googleapis.com/fcm/send/alive")
     repo = AsyncMock(spec=PushSubscriptionRepository)
     repo.list_by_user_ids = AsyncMock(return_value=[expired, alive])
     repo.delete = AsyncMock()
@@ -196,8 +196,8 @@ async def test_send_to_users_given_one_device_times_out_will_log_and_still_send_
     """H-01 迴歸測試：單一裝置逾時不得中斷迴圈、也不得整批往外拋例外。"""
     monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.public_key", "pub")
     monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.private_key", "priv")
-    slow = _subscription(id=1, endpoint="https://push.example.com/slow")
-    alive = _subscription(id=2, endpoint="https://push.example.com/alive")
+    slow = _subscription(id=1, endpoint="https://fcm.googleapis.com/fcm/send/slow")
+    alive = _subscription(id=2, endpoint="https://fcm.googleapis.com/fcm/send/alive")
     repo = AsyncMock(spec=PushSubscriptionRepository)
     repo.list_by_user_ids = AsyncMock(return_value=[slow, alive])
 
@@ -264,3 +264,62 @@ async def test_send_to_users_will_pass_explicit_timeout_to_webpush_async(
     await svc.send_to_users([1], PushNotificationPayload(title="t", body="b", url=None))
 
     assert received_timeout == [10]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "http://fcm.googleapis.com/fcm/send/a",
+        "https://127.0.0.1/push",
+        "https://10.0.0.5:8000/push",
+        "https://db:5432/",
+        "https://fcm.googleapis.com.evil.example/a",
+        "https://user:pass@fcm.googleapis.com/fcm/send/a",
+        "https://fcm.googleapis.com:8443/fcm/send/a",
+    ],
+)
+def test_push_subscription_create_given_non_push_service_endpoint_will_reject(endpoint: str) -> None:
+    """M-B18-02：endpoint 非 https 或不屬於 Web Push 服務網域時拒絕，避免伺服器對內網發 POST。"""
+    with pytest.raises(ValueError, match="Web Push 服務"):
+        PushSubscriptionCreate(endpoint=endpoint, p256dh="p", auth="a", user_agent=None)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https://fcm.googleapis.com/fcm/send/abc",
+        "https://updates.push.services.mozilla.com/wpush/v2/abc",
+        "https://web.push.apple.com/abc",
+        "https://wns2-par02p.notify.windows.com/w/?token=abc",
+    ],
+)
+def test_push_subscription_create_given_browser_push_service_endpoint_will_accept(endpoint: str) -> None:
+    """主流瀏覽器的 Web Push endpoint 必須照常接受。"""
+    assert PushSubscriptionCreate(endpoint=endpoint, p256dh="p", auth="a", user_agent=None).endpoint == endpoint
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_to_users_given_stored_non_allowlisted_endpoint_will_skip_request(
+    mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M-B18-02：白名單上線前已存入的內網 endpoint，派發時必須跳過，不得發出請求。"""
+    monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.public_key", "pub")
+    monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.private_key", "priv")
+    internal = _subscription(id=1, endpoint="http://127.0.0.1:6379/")
+    alive = _subscription(id=2, endpoint="https://fcm.googleapis.com/fcm/send/alive")
+    repo = AsyncMock(spec=PushSubscriptionRepository)
+    repo.list_by_user_ids = AsyncMock(return_value=[internal, alive])
+    calls: list[str] = []
+
+    async def fake_webpush_async(*, subscription_info: dict, **_kwargs: object) -> None:
+        calls.append(subscription_info["endpoint"])
+
+    monkeypatch.setattr("app.features.notification.services.notification_service.webpush_async", fake_webpush_async)
+    svc = _svc(mock_db, repo)
+
+    await svc.send_to_users([1], PushNotificationPayload(title="t", body="b", url=None))
+
+    assert calls == [alive.endpoint]

@@ -4,6 +4,7 @@ from typing import cast
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 from loguru import logger
 from pydantic import ValidationError
+from starlette.websockets import WebSocketState
 
 from app.api.dependencies import (
     AuthServiceDep,
@@ -16,11 +17,13 @@ from app.api.dependencies import (
 )
 from app.core.config import settings
 from app.core.exceptions import (
+    AccessDeniedError,
     AuthenticationError,
     BusinessError,
     ChatRoomBannedError,
     ChatRoomPasswordError,
     NotFoundError,
+    RedisUnavailableError,
     TokenExpiredError,
 )
 from app.core.exceptions.types import RateLimitError
@@ -93,7 +96,7 @@ async def chat_room_ws(  # noqa: PLR0913
         return
 
     await _run_room_connection(
-        websocket, room_id, current_user, message_service, hub, redis, notify_offline_members_use_case
+        websocket, room_id, current_user, message_service, auth_service, hub, redis, notify_offline_members_use_case
     )
 
 
@@ -102,6 +105,7 @@ async def _run_room_connection(  # noqa: PLR0913
     room_id: int,
     current_user: TokenUser,
     message_service: ChatMessageServiceDep,
+    auth_service: AuthServiceDep,
     hub: ConnectionManagerDep,
     redis: RedisDep,
     notify_offline_members_use_case: NotifyOfflineMembersUseCaseDep,
@@ -121,10 +125,18 @@ async def _run_room_connection(  # noqa: PLR0913
     try:
         hub.connect(channel, ip, websocket, user_id=current_user.user_id)
         await _send_joined(websocket)
-        while True:
+        keep_open = True
+        while keep_open:
             raw = await websocket.receive_text()
-            await _handle_incoming_message(
-                websocket, redis, message_service, notify_offline_members_use_case, current_user, room_id, raw
+            keep_open = await _handle_incoming_message(
+                websocket,
+                redis,
+                message_service,
+                auth_service,
+                notify_offline_members_use_case,
+                current_user,
+                room_id,
+                raw,
             )
     except WebSocketDisconnect:
         pass
@@ -211,16 +223,17 @@ async def _handle_incoming_message(  # noqa: PLR0913
     websocket: WebSocket,
     redis: RedisDep,
     message_service: ChatMessageServiceDep,
+    auth_service: AuthServiceDep,
     notify_offline_members_use_case: NotifyOfflineMembersUseCaseDep,
     current_user: TokenUser,
     room_id: int,
     raw: str,
-) -> None:
+) -> bool:
     """每收到一行 raw text 就依序做「發言頻率限制」→「JSON 格式驗證」→
-    「呼叫 Service 寫入資料庫（內部會自己 publish_event() 推播訊息本體，不在這裡）」→
+    「重驗憑證撤銷並呼叫 Service 寫入資料庫（內部會自己 publish_event() 推播訊息本體，不在這裡）」→
     「額外通知離線成員（Web Push，跟 WS 推播是兩條不同的路徑）」。
-    前三步任何一步失敗都用 _send_error() 只回錯誤訊息給「這一條」連線，不會斷線、
-    也不會影響其他人；連線驗證失敗則會直接 close() 整條連線。"""
+    一般錯誤用 _send_error() 只回給「這一條」連線、不斷線；憑證已撤銷、已被移出或房間已刪除
+    則直接 close() 並回傳 False 讓呼叫端結束收訊迴圈。"""
     try:
         await check_rate_limit(
             websocket,
@@ -231,23 +244,46 @@ async def _handle_incoming_message(  # noqa: PLR0913
         )
     except RateLimitError:
         await _send_error(websocket, "發言太快，請稍後再試")
-        return
+        return True
 
     try:
         payload = ChatMessageCreate.model_validate_json(raw)
     except ValidationError:
         await _send_error(websocket, "訊息格式錯誤")
-        return
+        return True
 
+    message = await _send_message_or_close(websocket, message_service, auth_service, current_user, room_id, payload)
+    if message is None:
+        return websocket.client_state != WebSocketState.DISCONNECTED
+    await _notify_offline_members(notify_offline_members_use_case, room_id, current_user.user_id, message)
+    return True
+
+
+async def _send_message_or_close(  # noqa: PLR0913
+    websocket: WebSocket,
+    message_service: ChatMessageServiceDep,
+    auth_service: AuthServiceDep,
+    current_user: TokenUser,
+    room_id: int,
+    payload: ChatMessageCreate,
+) -> ChatMessageRead | None:
+    """寫入前重驗 Token 撤銷（握手後登出或權限變更須立即生效，M-B17-01），再寫入訊息。
+    send_message() 內部會寫資料庫並呼叫 publish_event()（見 chat_message_service.py）。
+    回傳 None 代表未寫入；連線是否已關閉由呼叫端依 client_state 判斷。"""
     try:
-        # send_message() 內部會寫資料庫並呼叫 publish_event()（見 chat_message_service.py），
-        # 訊息本體是透過 Redis Pub/Sub → RealtimeSubscriber 廣播出去，不是這裡直接 send_text()。
-        message = await message_service.send_message(current_user, room_id, payload)
+        await auth_service.assert_session_not_revoked(current_user)
+        return await message_service.send_message(current_user, room_id, payload)
+    except AuthenticationError, TokenExpiredError:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+    except AccessDeniedError:
+        await websocket.close(code=CHAT_WS_CLOSE_BANNED)
+    except NotFoundError:
+        await websocket.close(code=status.WS_1001_GOING_AWAY)
+    except RedisUnavailableError:
+        await _send_error(websocket, "暫時無法發送訊息，請稍後再試")
     except BusinessError as error:
         await _send_error(websocket, error.message)
-        return
-
-    await _notify_offline_members(notify_offline_members_use_case, room_id, current_user.user_id, message)
+    return None
 
 
 async def _notify_offline_members(
