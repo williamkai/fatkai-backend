@@ -17,6 +17,8 @@ from workers.image_toon.presets import StylePreset
 
 # SD 的 latent 縮小 8 倍，輸入寬高必須是 8 的倍數
 _LATENT_MULTIPLE = 8
+# 保存 text encoder 完整層數，切換 clip_skip 時由此還原
+_FULL_LAYERS_KEY = "_image_toon_full_layers"
 
 
 def load_pipeline(base_model_path: Path, threads: int) -> StableDiffusionImg2ImgPipeline:
@@ -38,6 +40,7 @@ def configure_pipeline(pipe: StableDiffusionImg2ImgPipeline, preset: StylePreset
     else:
         pipe.scheduler = EulerAncestralDiscreteScheduler.from_config(pipe.scheduler.config)
 
+    _apply_clip_skip(pipe, preset.clip_skip)
     pipe.unload_lora_weights()
     if not preset.loras:
         return
@@ -59,13 +62,25 @@ def transform_image(pipe: StableDiffusionImg2ImgPipeline, preset: StylePreset, s
             strength=preset.strength,
             num_inference_steps=preset.steps,
             guidance_scale=preset.guidance_scale,
-            clip_skip=preset.clip_skip,
             generator=generator,
         )
     return result.images[0]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+
+
+def _apply_clip_skip(pipe: StableDiffusionImg2ImgPipeline, clip_skip: int | None) -> None:
+    """截短 text encoder 實作 clip_skip，採 Civitai／A1111 慣例（1 = 不跳過，2 = 用倒數第二層）。
+
+    不用 diffusers 的 clip_skip 參數：其數值比 Civitai 慣例少 1，且在 transformers 5 會因
+    CLIPTextModel 已無 text_model 屬性而失敗。截短後 forward 仍會套用 final_layer_norm，結果等價。
+    """
+    encoder = pipe.text_encoder.encoder
+    # 存成 list 而非 Module，避免被註冊成子模組
+    full_layers: list[torch.nn.Module] = encoder.__dict__.setdefault(_FULL_LAYERS_KEY, list(encoder.layers))
+    skipped = (clip_skip or 1) - 1
+    encoder.layers = torch.nn.ModuleList(full_layers[: len(full_layers) - skipped])
 
 
 def _fit_size(image: Image.Image, long_side: int) -> Image.Image:

@@ -41,7 +41,7 @@ class StylePreset(BaseModel):
     size: int = Field(default=512, ge=256, le=1024, multiple_of=8)
     # 固定 seed 讓同一張圖每次結果一致
     seed: int = Field(default=42, ge=0)
-    # 動漫模型常用 2；None 表示使用模型預設
+    # Civitai／A1111 慣例：1 = 不跳過，動漫模型常用 2；None 等同 1
     clip_skip: int | None = Field(default=None, ge=1, le=4)
     scheduler: SchedulerName = "dpmpp_2m_karras"
 
