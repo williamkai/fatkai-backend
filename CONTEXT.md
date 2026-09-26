@@ -199,7 +199,7 @@ _Implementation note_: Transaction `goal_id` and `PATCH /finance/goals/{id}/prog
 ### Image Transform
 
 **Image Transform Job**:
-One request by a User to convert an uploaded image into a Style (currently `cartoon`), gated by the `IMAGE_TOON` Module because conversion consumes limited worker CPU. A Job references a source `FileResource` and, once finished, a result `FileResource`; both count as referenced, so they are never orphans. Status moves `pending` -> `succeeded` or `failed` exactly once. A Job still `pending` 60 minutes after creation is marked `failed` (timeout), which covers queueing failures, lost messages, and a worker that is switched off. Each User may have at most 3 `pending` Jobs at a time. The first version has no push notification; the client polls the Job.
+One request by a User to convert an uploaded image into a Style (currently `cartoon` or `illustration`), gated by the `IMAGE_TOON` Module because conversion consumes limited worker CPU. A Job references a source `FileResource` and, once finished, a result `FileResource`; both count as referenced, so they are never orphans. Status moves `pending` -> `succeeded` or `failed` exactly once. A Job still `pending` 60 minutes after creation is marked `failed` (timeout), which covers queueing failures, lost messages, and a worker that is switched off. Each User may have at most 3 `pending` Jobs at a time. The first version has no push notification; the client polls the Job.
 _Avoid_: Task, Conversion (as a noun for the record), Filter
 
 **Worker**:

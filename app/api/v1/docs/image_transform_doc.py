@@ -25,6 +25,7 @@ CREATE_DESC = """
 超過 60 分鐘仍未完成的 Job 會被標記為 `failed`。
 
 ## 參數限制
+- `style`：`cartoon`（日系平塗動畫風）或 `illustration`（暖色、深色輪廓的精緻插畫風）。
 - 原圖格式與大小限制同 `/files/upload`（JPG／PNG／GIF／WebP，最大 10 MB）。
 - 每位使用者同時最多 3 筆 `pending` 的 Job。
 

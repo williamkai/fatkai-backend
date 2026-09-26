@@ -401,4 +401,5 @@ class ImageTransformStatus(StrEnum):
 class ImageTransformStyle(StrEnum):
     """圖片轉換風格 (對應 image_transform_jobs.style)；值需與 worker 支援的風格一致。"""
 
-    CARTOON = "cartoon"  # 卡通化
+    CARTOON = "cartoon"  # 日系平塗動畫風
+    ILLUSTRATION = "illustration"  # 暖色、深色輪廓的精緻插畫風
