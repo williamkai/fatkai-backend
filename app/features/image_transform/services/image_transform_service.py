@@ -11,10 +11,12 @@ from app.features.file.services import FileService
 from app.features.image_transform.constants import (
     ERROR_MESSAGE_MAX_LENGTH,
     JOB_STREAM,
-    JOB_TIMEOUT,
     MAX_PENDING_JOBS_PER_USER,
     MAX_SEED,
     PAYLOAD_FIELD,
+    PROCESSING_TIMEOUT,
+    QUEUE_TIMEOUT,
+    QUEUE_TIMEOUT_ERROR_MESSAGE,
     TIMEOUT_ERROR_MESSAGE,
     USER_GUIDANCE_SCALE_MAX,
     USER_GUIDANCE_SCALE_MIN,
@@ -100,7 +102,14 @@ class ImageTransformService:
         return PageData.from_pagination(page_result, [ImageTransformRead.from_job(job) for job in page_result.items])
 
     async def apply_result(self, message: ImageTransformResultMessage) -> None:
-        """回寫 worker 結果；Job 不存在或已非 pending（重複投遞、已逾時）時丟棄產出檔並略過。"""
+        """回寫 worker 結果；Job 不存在或已非 pending（重複投遞、已逾時）時丟棄產出檔並略過。
+
+        started 只記錄開始處理時間（處理逾時由此起算），Job 仍為 pending。
+        """
+        if message.status == "started":
+            await self.job_repo.mark_started(message.job_id, now_utc())
+            await self.session.commit()
+            return
         job = await self.job_repo.get_by_id_for_update(message.job_id)
         if job is None or job.status != ImageTransformStatus.PENDING:
             await self.session.rollback()
@@ -115,15 +124,20 @@ class ImageTransformService:
         await self.session.commit()
 
     async def fail_stale_jobs(self) -> int:
-        """把逾時仍為 pending 的 Job 標記為 failed；回傳更新筆數。"""
+        """把逾時仍為 pending 的 Job 標記為 failed；回傳更新筆數。
+
+        排隊逾時自建立起算、只套用在尚未開始的 Job；處理逾時自 worker 回報開始起算。兩段分開，
+        worker 忙碌時排隊中的 Job 不會因前面的 Job 太久而連鎖逾時。
+        """
         now = now_utc()
-        count = await self.job_repo.fail_stale_pending(
-            created_before=now - JOB_TIMEOUT,
-            error_message=TIMEOUT_ERROR_MESSAGE,
-            completed_at=now,
+        queued = await self.job_repo.fail_unstarted_before(
+            created_before=now - QUEUE_TIMEOUT, error_message=QUEUE_TIMEOUT_ERROR_MESSAGE, completed_at=now
+        )
+        processing = await self.job_repo.fail_started_before(
+            started_before=now - PROCESSING_TIMEOUT, error_message=TIMEOUT_ERROR_MESSAGE, completed_at=now
         )
         await self.session.commit()
-        return count
+        return queued + processing
 
     # ─────────────────────────────────────────────────────────────────────────────
     async def _create_and_enqueue(

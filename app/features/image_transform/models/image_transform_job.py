@@ -75,6 +75,11 @@ class ImageTransformJob(Base, TimestampMixin):
         nullable=True,
         comment="失敗原因（僅 failed 時有值）",
     )
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        comment="worker 開始處理時間 (UTC)；尚未開始為 NULL，處理逾時由此起算",
+    )
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,

@@ -57,15 +57,28 @@ class ImageTransformJobRepository(BaseRepository[ImageTransformJob]):
         )
         return int((await self.db.execute(stmt)).scalar() or 0)
 
-    async def fail_stale_pending(self, *, created_before: datetime, error_message: str, completed_at: datetime) -> int:
-        """把建立時間早於 cutoff 仍為 pending 的 Job 批次標記為 failed；回傳更新筆數。"""
-        stmt = (
-            update(self.model)
-            .where(self.model.status == ImageTransformStatus.PENDING, self.model.created_at < created_before)
-            .values(status=ImageTransformStatus.FAILED, error_message=error_message, completed_at=completed_at)
-        )
+    async def mark_started(self, job_id: int, started_at: datetime) -> bool:
+        """worker 回報開始處理；只更新仍為 pending 且尚未開始的 Job，重複或遲到的訊息不會覆寫。"""
+        conditions = [
+            self.model.id == job_id,
+            self.model.status == ImageTransformStatus.PENDING,
+            self.model.started_at.is_(None),
+        ]
+        stmt = update(self.model).where(*conditions).values(started_at=started_at)
         result = await self.db.execute(stmt)
-        return cast(CursorResult, result).rowcount
+        return cast(CursorResult, result).rowcount > 0
+
+    async def fail_unstarted_before(
+        self, *, created_before: datetime, error_message: str, completed_at: datetime
+    ) -> int:
+        """把建立時間早於 cutoff 仍未開始處理的 pending Job 批次標記為 failed；回傳更新筆數。"""
+        conditions = [self.model.started_at.is_(None), self.model.created_at < created_before]
+        return await self._fail_pending(conditions, error_message=error_message, completed_at=completed_at)
+
+    async def fail_started_before(self, *, started_before: datetime, error_message: str, completed_at: datetime) -> int:
+        """把開始處理時間早於 cutoff 仍為 pending 的 Job 批次標記為 failed；回傳更新筆數。"""
+        conditions = [self.model.started_at < started_before]
+        return await self._fail_pending(conditions, error_message=error_message, completed_at=completed_at)
 
     async def list_referenced_file_ids(self, file_ids: list[int]) -> set[int]:
         """回傳給定 FileResource ID 中，被任一 Job 當作原圖或結果圖引用者。"""
@@ -89,6 +102,17 @@ class ImageTransformJobRepository(BaseRepository[ImageTransformJob]):
         )
 
     # ─────────────────────────────────────────────────────────────────────────────
+    async def _fail_pending(
+        self, conditions: list[ColumnElement[bool]], *, error_message: str, completed_at: datetime
+    ) -> int:
+        stmt = (
+            update(self.model)
+            .where(self.model.status == ImageTransformStatus.PENDING, *conditions)
+            .values(status=ImageTransformStatus.FAILED, error_message=error_message, completed_at=completed_at)
+        )
+        result = await self.db.execute(stmt)
+        return cast(CursorResult, result).rowcount
+
     @staticmethod
     def _with_files_opts() -> tuple:
         return (

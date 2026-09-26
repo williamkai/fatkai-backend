@@ -1,4 +1,4 @@
-"""API 與 worker 之間的訊息契約（job v2、結果 v1）。
+"""API 與 worker 之間的訊息契約（job v2、結果 v1，status 含 started）。
 
 API 端在 app/features/image_transform/schemas/job_message_schema.py 定義對應的 model；兩邊不共用程式碼，
 只共用這裡描述的欄位、版本與 Stream 名稱。Stream entry 固定只有一個欄位 PAYLOAD_FIELD，值為下列 model 的 JSON。
@@ -19,7 +19,8 @@ PAYLOAD_FIELD = "payload"
 # worker 回報模型清單的 Redis key（JSON，帶 TTL）；API 後台據此列出可用模型並驗證參數
 MODEL_INVENTORY_KEY = "image_toon:models"
 
-type JobStatus = Literal["succeeded", "failed"]
+# started：取到 Job、開始處理（API 據此起算處理逾時），之後同一個 Job 還會再回報 succeeded 或 failed
+type JobStatus = Literal["started", "succeeded", "failed"]
 
 
 class JobParams(GenerationParams):

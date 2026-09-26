@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import ValidationError
 from redis.asyncio import Redis
-from redis.exceptions import ResponseError
+from redis.exceptions import RedisError, ResponseError
 from redis.typing import XReadGroupResponse
 
 from workers.image_toon.config import WorkerSettings
@@ -16,6 +16,7 @@ from workers.image_toon.contract import (
     PAYLOAD_FIELD,
     RESULT_STREAM,
     JobMessageV2,
+    ResultMessageV1,
 )
 from workers.image_toon.pipeline import process_job
 from workers.image_toon.renderer import ToonRenderer
@@ -74,10 +75,21 @@ async def _handle_entry(
         await redis.xack(JOB_STREAM, settings.consumer_group, entry_id)
         return
 
+    await _report_started(redis, job.job_id)
     # 轉換是 CPU／磁碟密集的同步工作，丟到 thread 執行，避免卡住 event loop 與 heartbeat
     result = await _await_with_heartbeat(asyncio.to_thread(process_job, job, settings.uploads_dir, renderer), settings)
     await redis.xadd(RESULT_STREAM, {PAYLOAD_FIELD: result.model_dump_json()})
     await redis.xack(JOB_STREAM, settings.consumer_group, entry_id)
+
+
+async def _report_started(redis: Redis, job_id: int) -> None:
+    """回報開始處理；失敗只記錄並照常轉換，Job 此時仍受排隊逾時保護，不必因此中斷。"""
+    try:
+        await redis.xadd(
+            RESULT_STREAM, {PAYLOAD_FIELD: ResultMessageV1(job_id=job_id, status="started").model_dump_json()}
+        )
+    except RedisError as error:
+        logger.warning("回報開始處理失敗：job_id=%s error=%s", job_id, type(error).__name__)
 
 
 async def _await_with_heartbeat[T](work: Coroutine[Any, Any, T], settings: WorkerSettings) -> T:

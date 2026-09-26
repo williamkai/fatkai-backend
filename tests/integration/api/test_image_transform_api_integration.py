@@ -1,16 +1,28 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import cast
 
 import pytest
 from httpx import AsyncClient, Response
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.redis import redis_manager
-from app.features.image_transform.constants import JOB_STREAM, MAX_PENDING_JOBS_PER_USER, PAYLOAD_FIELD
+from app.features.image_transform.constants import (
+    JOB_STREAM,
+    MAX_PENDING_JOBS_PER_USER,
+    PAYLOAD_FIELD,
+    QUEUE_TIMEOUT_ERROR_MESSAGE,
+    TIMEOUT_ERROR_MESSAGE,
+)
 from app.features.image_transform.models import ImageTransformJob
+from app.features.image_transform.result_consumer import _build_service
+from app.features.image_transform.schemas.job_message_schema import ImageTransformResultMessage
 from app.shared.constants import ImageTransformStatus, ModuleCode
+from app.utils.date_utils import now_utc
 from tests.support.api_client import async_login, auth_headers
 from tests.support.integration_database import AsyncSessionFactory
 from tests.utility.factory import ApiUserFactory
@@ -98,7 +110,8 @@ async def test_get_image_transform_options_given_seeded_styles_will_return_defau
     data = response.json()["data"]
     assert [style["code"] for style in data["styles"]] == ["cartoon", "illustration"]
     assert data["styles"][0]["defaults"] == {"strength": 0.35, "steps": 20, "guidance_scale": 8.0, "seed": None}
-    assert data["limits"]["strength"] == {"min": 0.2, "max": 0.8, "step": 0.05}
+    assert data["limits"]["strength"] == {"min": 0.2, "max": 0.6, "step": 0.05}
+    assert data["limits"]["steps"] == {"min": 10, "max": 30, "step": 1}
     assert "base_model" not in data["styles"][0]
 
 
@@ -158,6 +171,39 @@ async def test_create_image_transform_given_pending_limit_reached_will_reject_wi
     assert "同時處理中的圖片" in response.json()["message"]
     assert set(upload_dir.iterdir()) == stored_files
     assert list_response.json()["data"]["total"] == MAX_PENDING_JOBS_PER_USER
+
+
+async def test_image_transform_timeouts_given_queued_and_started_jobs_will_fail_only_expired_stage(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    upload_dir: Path,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    token = await async_login(async_client, credentials)
+    ids = [(await _create(async_client, token)).json()["data"]["id"] for _ in range(MAX_PENDING_JOBS_PER_USER)]
+    queued_long, queued_short, started = ids
+    now = now_utc()
+    async with transactional_session_factory() as session:
+        service = _build_service(session, redis_manager.get_client())
+        await service.apply_result(ImageTransformResultMessage(version=1, job_id=started, status="started"))
+        await _set_job_times(session, queued_long, created_at=now - timedelta(hours=25))
+        await _set_job_times(session, queued_short, created_at=now - timedelta(hours=2))
+        first_count = await service.fail_stale_jobs()
+        await _set_job_times(session, started, started_at=now - timedelta(hours=2))
+        second_count = await service.fail_stale_jobs()
+        jobs = {job_id: await session.get(ImageTransformJob, job_id, populate_existing=True) for job_id in ids}
+
+    assert (first_count, second_count) == (1, 1)
+    statuses = {job_id: (job.status, job.error_message) for job_id, job in jobs.items() if job is not None}
+    assert statuses[queued_long] == ("failed", QUEUE_TIMEOUT_ERROR_MESSAGE)
+    assert statuses[queued_short] == ("pending", None)
+    assert statuses[started] == ("failed", TIMEOUT_ERROR_MESSAGE)
+
+
+async def _set_job_times(session: AsyncSession, job_id: int, **values: datetime) -> None:
+    await session.execute(update(ImageTransformJob).where(ImageTransformJob.id == job_id).values(**values))
+    await session.commit()
 
 
 async def _create(client: AsyncClient, token: str, **overrides: str) -> Response:

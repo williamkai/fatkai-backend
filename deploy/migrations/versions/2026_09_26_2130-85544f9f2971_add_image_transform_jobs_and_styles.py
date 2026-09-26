@@ -210,6 +210,12 @@ def _create_jobs_table() -> None:
         ),
         sa.Column("error_message", sa.String(length=500), nullable=True, comment="失敗原因（僅 failed 時有值）"),
         sa.Column(
+            "started_at",
+            sa.DateTime(timezone=True),
+            nullable=True,
+            comment="worker 開始處理時間 (UTC)；尚未開始為 NULL，處理逾時由此起算",
+        ),
+        sa.Column(
             "completed_at", sa.DateTime(timezone=True), nullable=True, comment="完成時間 (UTC)；成功或失敗時寫入"
         ),
         sa.Column(

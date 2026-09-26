@@ -19,6 +19,9 @@ from app.features.image_transform.constants import (
     JOB_STREAM,
     MAX_PENDING_JOBS_PER_USER,
     PAYLOAD_FIELD,
+    PROCESSING_TIMEOUT,
+    QUEUE_TIMEOUT,
+    QUEUE_TIMEOUT_ERROR_MESSAGE,
     TIMEOUT_ERROR_MESSAGE,
 )
 from app.features.image_transform.model_inventory import ModelInventoryReader
@@ -263,7 +266,7 @@ async def test_get_options_given_active_styles_will_return_style_defaults_and_us
     assert [(style.id, style.code, style.name) for style in options.styles] == [(1, "cartoon", "動畫風格")]
     defaults = options.styles[0].defaults
     assert (defaults.strength, defaults.steps, defaults.guidance_scale, defaults.seed) == (0.35, 20, 8.0, 7)
-    assert (options.limits.strength.min, options.limits.strength.max) == (0.2, 0.8)
+    assert (options.limits.strength.min, options.limits.strength.max) == (0.2, 0.6)
 
 
 @pytest.mark.unit
@@ -342,14 +345,34 @@ async def test_apply_result_given_failed_with_long_error_will_truncate_and_mark_
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_fail_stale_jobs_given_stale_pending_will_mark_failed_and_commit() -> None:
+async def test_fail_stale_jobs_given_queued_and_started_jobs_will_apply_separate_cutoffs() -> None:
     service, session, job_repo, _, _ = _service()
-    job_repo.fail_stale_pending = AsyncMock(return_value=2)
+    job_repo.fail_unstarted_before = AsyncMock(return_value=1)
+    job_repo.fail_started_before = AsyncMock(return_value=2)
 
     count = await service.fail_stale_jobs()
 
-    assert count == 2
-    kwargs = job_repo.fail_stale_pending.await_args.kwargs
-    assert kwargs["error_message"] == TIMEOUT_ERROR_MESSAGE
-    assert kwargs["created_before"] < kwargs["completed_at"]
+    assert count == 3
+    queued = job_repo.fail_unstarted_before.await_args.kwargs
+    started = job_repo.fail_started_before.await_args.kwargs
+    assert queued["error_message"] == QUEUE_TIMEOUT_ERROR_MESSAGE
+    assert queued["completed_at"] - queued["created_before"] == QUEUE_TIMEOUT
+    assert started["error_message"] == TIMEOUT_ERROR_MESSAGE
+    assert started["completed_at"] - started["started_before"] == PROCESSING_TIMEOUT
+    session.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_apply_result_given_started_will_record_start_without_touching_status() -> None:
+    service, session, job_repo, file_service, _ = _service()
+    job_repo.mark_started = AsyncMock(return_value=True)
+
+    await service.apply_result(_result("started"))
+
+    job_repo.mark_started.assert_awaited_once()
+    assert job_repo.mark_started.await_args.args[0] == 7
+    job_repo.get_by_id_for_update.assert_not_awaited()
+    job_repo.update_instance.assert_not_awaited()
+    file_service.discard_generated_file.assert_not_awaited()
     session.commit.assert_awaited_once()

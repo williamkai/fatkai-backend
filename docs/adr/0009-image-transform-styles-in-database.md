@@ -21,6 +21,6 @@ Generation Params are ML hyperparameters passed through to the worker, not busin
 - `ImageTransformStyle` enum, `presets.toml` as the production source, and the enum-vs-presets consistency test are removed. Existing `cartoon` and `illustration` become seeded Style rows; existing Jobs are linked by code.
 - Job message contract moves to v2; the worker no longer accepts v1. Jobs queued in v1 during the deploy go to the dead-letter stream and end as timeout failures.
 - A Style referencing a file later removed from the server fails at job time with a readable error.
-- Larger user-chosen `steps` and `strength` lengthen jobs; the 60-minute creation-based timeout may need the planned start-based timeout sooner.
+- Larger user-chosen `steps` and `strength` lengthen jobs, so user limits stay narrow (steps ≤ 30, strength ≤ 0.6) and the timeout counts processing from the worker's `started` report (1 hour) separately from queueing (24 hours); a creation-based timeout let long jobs cascade into failures for everything queued behind them.
 
 Reconsider if Users need free prompts, if multiple worker types need different parameter schemas (then version Generation Params per engine), or if model files must be managed from the UI.

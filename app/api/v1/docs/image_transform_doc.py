@@ -44,7 +44,8 @@ CREATE_DESC = """
 ## 💡 取得結果
 第一版不主動推播：前端以 `GET /image-transforms/{job_id}` 輪詢，直到 `status` 變成
 `succeeded`（`result_url` 有值）或 `failed`（`error_message` 說明原因）。
-超過 60 分鐘仍未完成的 Job 會被標記為 `failed`。
+逾時分兩段：排隊超過 24 小時仍未開始處理，或 worker 開始處理後超過 1 小時仍未完成，都會被標記為 `failed`。
+排隊中與處理中的狀態都是 `pending`。
 
 ## 參數限制
 - `style_id`：`GET /image-transforms/options` 回傳的啟用中風格；不存在或已停用回 404。
