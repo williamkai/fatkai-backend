@@ -60,6 +60,8 @@ worker-image-toon:
 		auth=""; if [ -n "$${DATABASE__REDIS__PASSWORD:-}" ]; then auth=":$${DATABASE__REDIS__PASSWORD}@"; fi; \
 		export IMAGE_TOON_REDIS_URL="redis://$${auth}$${DATABASE__REDIS__HOST}:$${DATABASE__REDIS__PORT}/$${DATABASE__REDIS__DB:-0}"; \
 		export IMAGE_TOON_UPLOADS_DIR="$${UPLOAD_DIR:-uploads}"; \
+		export IMAGE_TOON_MODELS_DIR="$${IMAGE_TOON_MODELS_DIR:-models}"; \
+		export IMAGE_TOON_TORCH_THREADS="$${IMAGE_TOON_TORCH_THREADS:-$$(nproc)}"; \
 		exec python -m workers.image_toon.main'
 
 # 圖片轉換調參數工具；參數以 ARGS 傳入，例如：

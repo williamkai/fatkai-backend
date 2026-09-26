@@ -16,6 +16,7 @@ from workers.image_toon.contract import (
     JobMessageV1,
 )
 from workers.image_toon.pipeline import process_job
+from workers.image_toon.renderer import ToonRenderer
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +30,7 @@ async def ensure_consumer_group(redis: Redis, settings: WorkerSettings) -> None:
             raise
 
 
-async def run_consumer(redis: Redis, settings: WorkerSettings, stop: asyncio.Event) -> None:
+async def run_consumer(redis: Redis, settings: WorkerSettings, renderer: ToonRenderer, stop: asyncio.Event) -> None:
     """一次取一筆 job 依序處理，直到收到停止訊號。
 
     處理中發生未預期例外會直接往外拋讓容器重啟；該筆訊息未 XACK，會留在 pending list。
@@ -53,13 +54,15 @@ async def run_consumer(redis: Redis, settings: WorkerSettings, stop: asyncio.Eve
             await ensure_consumer_group(redis, settings)
             continue
         for entry_id, fields in _flatten_entries(response):
-            await _handle_entry(redis, settings, entry_id, fields)
+            await _handle_entry(redis, settings, renderer, entry_id, fields)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-async def _handle_entry(redis: Redis, settings: WorkerSettings, entry_id: str, fields: dict[str, str]) -> None:
+async def _handle_entry(
+    redis: Redis, settings: WorkerSettings, renderer: ToonRenderer, entry_id: str, fields: dict[str, str]
+) -> None:
     """解析並處理單筆 job；格式錯誤的訊息移到 dead letter，不重試。"""
     try:
         job = JobMessageV1.model_validate_json(fields[PAYLOAD_FIELD])
@@ -70,7 +73,7 @@ async def _handle_entry(redis: Redis, settings: WorkerSettings, entry_id: str, f
         return
 
     # 轉換是 CPU／磁碟密集的同步工作，丟到 thread 執行，避免卡住 event loop 與 heartbeat
-    result = await asyncio.to_thread(process_job, job, settings.uploads_dir)
+    result = await asyncio.to_thread(process_job, job, settings.uploads_dir, renderer)
     await redis.xadd(RESULT_STREAM, {PAYLOAD_FIELD: result.model_dump_json()})
     await redis.xack(JOB_STREAM, settings.consumer_group, entry_id)
 

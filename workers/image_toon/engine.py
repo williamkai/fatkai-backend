@@ -19,6 +19,9 @@ from workers.image_toon.presets import StylePreset
 _LATENT_MULTIPLE = 8
 # 保存 text encoder 完整層數，切換 clip_skip 時由此還原
 _FULL_LAYERS_KEY = "_image_toon_full_layers"
+# transformers 5 的 CLIPTextModel 已無 text_model 這層，但 diffusers 轉換 kohya LoRA 後的 key 仍帶此前綴
+_LEGACY_TEXT_ENCODER_PREFIX = "text_encoder.text_model."
+_TEXT_ENCODER_PREFIX = "text_encoder."
 
 
 def load_pipeline(base_model_path: Path, threads: int) -> StableDiffusionImg2ImgPipeline:
@@ -40,13 +43,14 @@ def configure_pipeline(pipe: StableDiffusionImg2ImgPipeline, preset: StylePreset
     else:
         pipe.scheduler = EulerAncestralDiscreteScheduler.from_config(pipe.scheduler.config)
 
-    _apply_clip_skip(pipe, preset.clip_skip)
+    # 先卸除再截短：截短後被移出的層不會被卸除，還原層數時舊 LoRA 會重新生效
     pipe.unload_lora_weights()
+    _apply_clip_skip(pipe, preset.clip_skip)
     if not preset.loras:
         return
     adapter_names = [f"lora_{index}" for index in range(len(preset.loras))]
     for adapter_name, lora in zip(adapter_names, preset.loras, strict=True):
-        pipe.load_lora_weights(str(models_dir), weight_name=lora.file, adapter_name=adapter_name)
+        _load_lora(pipe, models_dir, lora.file, adapter_name)
     pipe.set_adapters(adapter_names, adapter_weights=[lora.scale for lora in preset.loras])
 
 
@@ -68,6 +72,34 @@ def transform_image(pipe: StableDiffusionImg2ImgPipeline, preset: StylePreset, s
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+
+
+def _load_lora(pipe: StableDiffusionImg2ImgPipeline, models_dir: Path, filename: str, adapter_name: str) -> None:
+    """取代 pipe.load_lora_weights：先修正 text encoder 的 key 前綴，否則 text encoder 的 LoRA 會載入失敗。"""
+    state_dict, network_alphas = pipe.lora_state_dict(str(models_dir), weight_name=filename)
+    state_dict = _strip_legacy_text_encoder_prefix(state_dict)
+    if network_alphas:
+        network_alphas = _strip_legacy_text_encoder_prefix(network_alphas)
+    pipe.load_lora_into_unet(
+        state_dict, network_alphas=network_alphas, unet=pipe.unet, adapter_name=adapter_name, _pipeline=pipe
+    )
+    pipe.load_lora_into_text_encoder(
+        state_dict,
+        network_alphas=network_alphas,
+        text_encoder=pipe.text_encoder,
+        lora_scale=pipe.lora_scale,
+        adapter_name=adapter_name,
+        _pipeline=pipe,
+    )
+
+
+def _strip_legacy_text_encoder_prefix[T](entries: dict[str, T]) -> dict[str, T]:
+    return {
+        _TEXT_ENCODER_PREFIX + key.removeprefix(_LEGACY_TEXT_ENCODER_PREFIX)
+        if key.startswith(_LEGACY_TEXT_ENCODER_PREFIX)
+        else key: value
+        for key, value in entries.items()
+    }
 
 
 def _apply_clip_skip(pipe: StableDiffusionImg2ImgPipeline, clip_skip: int | None) -> None:
