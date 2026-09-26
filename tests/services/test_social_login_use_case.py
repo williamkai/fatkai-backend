@@ -144,3 +144,39 @@ async def test_create_new_oauth_user_given_no_resolvable_winner_will_raise_confl
 
     with pytest.raises(ConflictError, match="請重新登入"):
         await use_case._create_new_oauth_user(_oauth_user_info())
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_find_or_create_user_given_existing_email_link_unique_conflict_will_return_winner_binding_user(
+    mock_db: AsyncMock,
+) -> None:
+    """M-B02-01：既有 email 帳號首次綁定時並行 callback 撞 unique，應 rollback 重讀 winner 綁定而非 500。"""
+    use_case, social_repo, user_repo = _build_use_case(mock_db)
+    existing_user = SimpleNamespace(id=7, is_active=True)
+    winner_binding = SimpleNamespace(user=existing_user)
+    social_repo.get_by_provider = AsyncMock(side_effect=[None, winner_binding])
+    user_repo.get_by_email = AsyncMock(return_value=existing_user)
+    social_repo.create_social_account = AsyncMock(side_effect=_raise_db_unique_violation)
+
+    result = await use_case._find_or_create_user(_oauth_user_info())
+
+    assert result is existing_user
+    mock_db.rollback.assert_awaited_once()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_find_or_create_user_given_existing_email_link_non_unique_db_error_will_propagate(
+    mock_db: AsyncMock,
+) -> None:
+    """既有帳號綁定時若為非 unique 的 DB 錯誤，不可被競態恢復吞掉，應原樣拋出。"""
+    use_case, social_repo, user_repo = _build_use_case(mock_db)
+    social_repo.get_by_provider = AsyncMock(return_value=None)
+    user_repo.get_by_email = AsyncMock(return_value=SimpleNamespace(id=7, is_active=True))
+    social_repo.create_social_account = AsyncMock(side_effect=DatabaseError())
+
+    with pytest.raises(DatabaseError):
+        await use_case._find_or_create_user(_oauth_user_info())
+    mock_db.rollback.assert_not_awaited()

@@ -1049,6 +1049,35 @@ async def test_update_user_status_uncommitted_with_is_active_change_will_bump_pe
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_update_user_status_uncommitted_given_update_overwrites_target_will_still_bump_epoch(
+    mock_db: AsyncMock,
+) -> None:
+    """模擬 ORM identity map：update() 會把同一個 target 覆寫成新值，
+    仍應依更新前狀態判定 is_active 已變更並 bump epoch（H-B03-01）。"""
+    target = SimpleNamespace(id=1, is_active=True, is_admin=False, role_name=RoleName.USER)
+    user = _fake_user_read_admin()
+
+    async def _update_overwriting_target(_user_id: int, data: dict[str, object]) -> object:
+        target.is_active = data["is_active"]
+        return user
+
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_full_by_id = AsyncMock(return_value=target)
+    user_repo.update = AsyncMock(side_effect=_update_overwriting_target)
+    user_repo.increment_permission_epoch = AsyncMock(return_value=2)
+
+    svc = _admin_service(mock_db, user_repo=user_repo)
+    _out, new_epoch = await svc.update_user_status_uncommitted(
+        1,
+        UserUpdateAdmin.model_validate({"is_active": False}),
+    )
+
+    user_repo.increment_permission_epoch.assert_awaited_once_with(1)
+    assert new_epoch == 2
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_update_user_status_uncommitted_given_is_active_same_value_will_not_bump_epoch(
     mock_db: AsyncMock,
 ) -> None:

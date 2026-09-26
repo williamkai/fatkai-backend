@@ -62,7 +62,8 @@ class FinanceTransactionService:
     async def create_transaction(self, user_id: int, obj_in: TransactionCreate) -> TransactionRead:
         """建立交易並更新帳戶餘額 / 綁定目標進度（整個流程為一個原子操作）。"""
         tx = await self._create_transaction_uncommitted(user_id, obj_in)
-        created = await self._get_authorized_tx(user_id, tx.id)
+        # 重送已刪除交易時回傳 tombstone（已預載關聯），不以 active-only 查詢重讀（L-B20-01）
+        created = tx if tx.deleted_at is not None else await self._get_authorized_tx(user_id, tx.id)
         result = TransactionRead.model_validate(created)
         await self.session.commit()
         return result
@@ -123,7 +124,8 @@ class FinanceTransactionService:
                 raise NotFoundError(message="找不到分類")
             self._assert_category_matches_transaction(tx.transaction_type, category.category_type)
 
-        await self._apply_balance(tx, multiplier=-1, locked_accounts=locked_accounts)
+        # 必須在 update 前算：update 會同步覆寫同一個 tx 物件的欄位
+        reverse_deltas = self._stored_balance_deltas(tx, multiplier=-1, locked_accounts=locked_accounts)
 
         try:
             await self.transaction_repo.update(tx_id, update_data)
@@ -133,7 +135,10 @@ class FinanceTransactionService:
             raise
 
         tx_after = await self._get_authorized_tx(user_id, tx_id)
-        await self._apply_balance(tx_after, multiplier=1, locked_accounts=locked_accounts)
+        # 回滾與重新套用合併成淨差額再檢查一次；分兩步各自檢查會把「中途」餘額當成最終結果，
+        # 使已繳清的負債帳戶交易連改備註都被誤判欠款低於零（M-B09-01）
+        apply_deltas = self._stored_balance_deltas(tx_after, multiplier=1, locked_accounts=locked_accounts)
+        await self._apply_stored_deltas(self._merge_deltas(reverse_deltas, apply_deltas), locked_accounts)
         await self._sync_linked_goal_status(locked_accounts[tx_after.account_id])
         if tx_after.transfer_account_id is not None:
             await self._sync_linked_goal_status(locked_accounts[tx_after.transfer_account_id])
@@ -239,67 +244,62 @@ class FinanceTransactionService:
         locked_accounts: dict[int, FinanceAccount],
     ) -> None:
         """依交易類型調整帳戶餘額（multiplier=1 為套用；-1 為回滾）。"""
-        tx_type = tx.transaction_type
-        amount = tx.amount * multiplier
-        account = locked_accounts[tx.account_id]
+        deltas = self._stored_balance_deltas(tx, multiplier=multiplier, locked_accounts=locked_accounts)
+        await self._apply_stored_deltas(deltas, locked_accounts)
 
-        if tx_type == FinanceTransactionType.INCOME.value:
-            await self._delta_balance(account, amount)
-
-        elif tx_type == FinanceTransactionType.EXPENSE.value:
-            await self._delta_balance(account, -amount)
-
-        elif tx_type == FinanceTransactionType.TRANSFER.value:
-            if tx.transfer_account_id is not None:
-                await self._apply_transfer_balance(
-                    from_account=account,
-                    to_account=locked_accounts[tx.transfer_account_id],
-                    amount=amount,
-                )
-
-        elif tx_type == FinanceTransactionType.ADJUSTMENT_ADD.value:
-            await self._delta_stored_balance(account, amount)
-
-        elif tx_type == FinanceTransactionType.ADJUSTMENT_SUB.value:
-            await self._delta_stored_balance(account, -amount)
-
-    async def _delta_balance(self, account: FinanceAccount, delta: Decimal) -> None:
-        """更新已由完整graph preflight鎖定的Account餘額。"""
-        await self._apply_delta_to_locked_account(account, delta)
-
-    async def _delta_stored_balance(self, account: FinanceAccount, delta: Decimal) -> None:
-        """直接更新已鎖定Account的stored balance，不依Account nature反轉。"""
-        await self._apply_stored_delta_to_locked_account(account, delta)
-
-    async def _apply_transfer_balance(
+    async def _apply_stored_deltas(
         self,
-        *,
-        from_account: FinanceAccount,
-        to_account: FinanceAccount,
-        amount: Decimal,
+        deltas: dict[int, Decimal],
+        locked_accounts: dict[int, FinanceAccount],
     ) -> None:
-        """對完整preflight已鎖定的雙Account套用轉帳delta。"""
-        updates = [
-            (from_account, self._checked_cashflow_balance(from_account, -amount)),
-            (to_account, self._checked_cashflow_balance(to_account, amount)),
-        ]
-        for account, new_balance in updates:
-            await self.account_repo.update_instance(account, {"current_balance": new_balance})
-
-    async def _apply_delta_to_locked_account(self, account: FinanceAccount, delta: Decimal) -> None:
-        """對已鎖定帳戶套用餘額增量（含負債方向與欠款下限）。"""
-        new_balance = self._checked_cashflow_balance(account, delta)
-        await self.account_repo.update_instance(account, {"current_balance": new_balance})
-
-    async def _apply_stored_delta_to_locked_account(self, account: FinanceAccount, delta: Decimal) -> None:
-        """直接套用stored balance delta，並守住Liability非負不變量。"""
-        new_balance = self._checked_stored_balance(account, delta)
-        await self.account_repo.update_instance(account, {"current_balance": new_balance})
+        """先對所有參與帳戶完成範圍與負債下限預檢，全部通過才寫入（轉帳兩端不會只寫一半）。"""
+        new_balances = {
+            account_id: self._checked_stored_balance(locked_accounts[account_id], delta)
+            for account_id, delta in deltas.items()
+        }
+        for account_id, new_balance in new_balances.items():
+            await self.account_repo.update_instance(locked_accounts[account_id], {"current_balance": new_balance})
 
     @classmethod
-    def _checked_cashflow_balance(cls, account: FinanceAccount, delta: Decimal) -> Decimal:
-        effective_delta = delta if account.account_nature == FinanceAccountNature.ASSET.value else -delta
-        return cls._checked_stored_balance(account, effective_delta)
+    def _stored_balance_deltas(
+        cls,
+        tx: FinanceTransaction,
+        multiplier: int,
+        locked_accounts: dict[int, FinanceAccount],
+    ) -> dict[int, Decimal]:
+        """交易對各參與帳戶 stored current_balance 的增量。
+        income／expense／transfer 是現金流方向，依 Account nature 反轉；adjustment 直接加減 stored 值。"""
+        amount = tx.amount * multiplier
+        tx_type = tx.transaction_type
+        if tx_type == FinanceTransactionType.ADJUSTMENT_ADD.value:
+            return {tx.account_id: amount}
+        if tx_type == FinanceTransactionType.ADJUSTMENT_SUB.value:
+            return {tx.account_id: -amount}
+
+        cashflow: dict[int, Decimal] = {}
+        if tx_type == FinanceTransactionType.INCOME.value:
+            cashflow = {tx.account_id: amount}
+        elif tx_type == FinanceTransactionType.EXPENSE.value:
+            cashflow = {tx.account_id: -amount}
+        elif tx_type == FinanceTransactionType.TRANSFER.value and tx.transfer_account_id is not None:
+            cashflow = {tx.account_id: -amount, tx.transfer_account_id: amount}
+        return {
+            account_id: cls._cashflow_to_stored(locked_accounts[account_id], delta)
+            for account_id, delta in cashflow.items()
+        }
+
+    @staticmethod
+    def _cashflow_to_stored(account: FinanceAccount, delta: Decimal) -> Decimal:
+        """現金流增量轉成 stored balance 增量：Liability 的 current_balance 是欠款，方向相反。"""
+        return delta if account.account_nature == FinanceAccountNature.ASSET.value else -delta
+
+    @staticmethod
+    def _merge_deltas(*deltas: dict[int, Decimal]) -> dict[int, Decimal]:
+        merged: dict[int, Decimal] = {}
+        for delta_map in deltas:
+            for account_id, delta in delta_map.items():
+                merged[account_id] = merged.get(account_id, Decimal("0")) + delta
+        return merged
 
     @staticmethod
     def _checked_stored_balance(account: FinanceAccount, delta: Decimal) -> Decimal:

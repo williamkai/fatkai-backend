@@ -46,6 +46,7 @@ from .repos import (
     FinanceSyncStatusRepoDep,
     FinanceTransactionRepoDep,
     FoodItemRepoDep,
+    ImageTransformJobRepoDep,
     NoteFileAttachmentRepoDep,
     NoteRepoDep,
     UserRepoDep,
@@ -294,6 +295,7 @@ def get_admin_file_use_case(  # noqa: PLR0913
     food_item_repo: FoodItemRepoDep,
     exercise_repo: ExerciseRepoDep,
     date_location_repo: DateLocationRepoDep,
+    image_transform_job_repo: ImageTransformJobRepoDep,
 ) -> AdminFileUseCase:
     return AdminFileUseCase(
         file_service=file_service,
@@ -302,6 +304,7 @@ def get_admin_file_use_case(  # noqa: PLR0913
         food_item_repo=food_item_repo,
         exercise_repo=exercise_repo,
         date_location_repo=date_location_repo,
+        image_transform_job_repo=image_transform_job_repo,
     )
 
 

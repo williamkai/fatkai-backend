@@ -108,11 +108,21 @@ services:
     environment:
       - IMAGE_TOON_REDIS_URL=redis://:${DATABASE__REDIS__PASSWORD}@redis:6379/${DATABASE__REDIS__DB:-0}
       - OMP_NUM_THREADS=2
+      # 第一次載入主模型時 diffusers 會從 Hugging Face 下載 SD 1.5 的設定檔與 tokenizer；快取在 volume，重建容器不必重抓
+      - HF_HOME=/cache/huggingface
     volumes:
-      # 原圖唯讀；之後輸出目錄（uploads/generated）另外掛可寫 volume
-      - ../../uploads:/data/uploads:ro
+      # 讀原圖、寫結果圖；檔案平放在 uploads 根目錄（API 檔案 URL 只接受單一檔名），因此需可寫。
+      # API 會重新驗證 worker 回報的檔名與檔頭，不直接信任 worker
+      - ../../uploads:/data/uploads
+      # 模型檔由管理員手動下載到伺服器 ~/fatkai-api/models（大檔不打包進 image，見 ADR-0008）；worker 只讀
+      - ../../models:/models:ro
+      - image_toon_hf_cache:/cache/huggingface
     cpus: "2"
-    mem_limit: 2g
+    # CPU 不夠分時讓 API 優先；API 閒置時 worker 仍可用滿 2 顆
+    cpu_shares: 128
+    # SD 1.5 float32 開發機實測單一主模型峰值 5～7 GB；禁用 swap，避免記憶體不足時拖慢整台主機
+    mem_limit: 9g
+    memswap_limit: 9g
     depends_on:
       redis:
         condition: service_healthy
@@ -146,6 +156,7 @@ services:
 volumes:
   fatkai_api_pg_data:
   fatkai_api_redis_data:
+  image_toon_hf_cache:
 
 networks:
   fastapi_net:

@@ -3,9 +3,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TypeVar
 
-from sqlalchemy import Select, cast, desc, func, or_, select
+from sqlalchemy import Select, cast, desc, func, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.engine import RowMapping
+from sqlalchemy.engine import CursorResult, RowMapping
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload, selectinload
 
@@ -206,6 +206,28 @@ class NoteRepository(BaseRepository[Note]):
         stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
+
+    async def transition_visibility(
+        self, note_id: int, expected: NoteVisibility, target: NoteVisibility
+    ) -> Note | None:
+        """條件式狀態轉移：僅在目前 visibility 仍為 expected 時更新；已被他人改動則回傳 None。
+        條件放進 UPDATE 的 WHERE，讓 PostgreSQL 在列鎖下重新評估，避免讀後寫的競態覆寫。"""
+        conditions = [
+            self.model.id == note_id,
+            self.model.visibility == expected.value,
+            self.model.deleted_at.is_(None),
+        ]
+        stmt = (
+            update(self.model)
+            .where(*conditions)
+            .values(visibility=target.value)
+            .execution_options(synchronize_session="fetch")
+        )
+        result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]
+        await self._save_to_db()
+        if result.rowcount == 0:
+            return None
+        return await self.get_by_id(note_id)
 
     async def _paginate_projection(
         self,

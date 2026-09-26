@@ -1,10 +1,12 @@
 import asyncio
 import logging
+from collections.abc import Coroutine
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 from redis.asyncio import Redis
-from redis.exceptions import ResponseError
+from redis.exceptions import RedisError, ResponseError
 from redis.typing import XReadGroupResponse
 
 from workers.image_toon.config import WorkerSettings
@@ -13,9 +15,11 @@ from workers.image_toon.contract import (
     JOB_STREAM,
     PAYLOAD_FIELD,
     RESULT_STREAM,
-    JobMessageV1,
+    JobMessageV2,
+    ResultMessageV1,
 )
 from workers.image_toon.pipeline import process_job
+from workers.image_toon.renderer import ToonRenderer
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +33,7 @@ async def ensure_consumer_group(redis: Redis, settings: WorkerSettings) -> None:
             raise
 
 
-async def run_consumer(redis: Redis, settings: WorkerSettings, stop: asyncio.Event) -> None:
+async def run_consumer(redis: Redis, settings: WorkerSettings, renderer: ToonRenderer, stop: asyncio.Event) -> None:
     """一次取一筆 job 依序處理，直到收到停止訊號。
 
     處理中發生未預期例外會直接往外拋讓容器重啟；該筆訊息未 XACK，會留在 pending list。
@@ -37,33 +41,68 @@ async def run_consumer(redis: Redis, settings: WorkerSettings, stop: asyncio.Eve
     """
     while not stop.is_set():
         _touch_heartbeat(settings.heartbeat_path)
-        response = await redis.xreadgroup(
-            settings.consumer_group,
-            settings.consumer_name,
-            {JOB_STREAM: ">"},
-            count=1,
-            block=settings.block_ms,
-        )
+        try:
+            response = await redis.xreadgroup(
+                settings.consumer_group,
+                settings.consumer_name,
+                {JOB_STREAM: ">"},
+                count=1,
+                block=settings.block_ms,
+            )
+        except ResponseError as error:
+            # Stream 或 group 消失（例如 Redis 重啟且未持久化）：重建後繼續，不讓 worker 崩潰
+            if "NOGROUP" not in str(error):
+                raise
+            logger.warning("job Stream 或 consumer group 不存在，重新建立")
+            await ensure_consumer_group(redis, settings)
+            continue
         for entry_id, fields in _flatten_entries(response):
-            await _handle_entry(redis, settings, entry_id, fields)
+            await _handle_entry(redis, settings, renderer, entry_id, fields)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-async def _handle_entry(redis: Redis, settings: WorkerSettings, entry_id: str, fields: dict[str, str]) -> None:
+async def _handle_entry(
+    redis: Redis, settings: WorkerSettings, renderer: ToonRenderer, entry_id: str, fields: dict[str, str]
+) -> None:
     """解析並處理單筆 job；格式錯誤的訊息移到 dead letter，不重試。"""
     try:
-        job = JobMessageV1.model_validate_json(fields[PAYLOAD_FIELD])
+        job = JobMessageV2.model_validate_json(fields[PAYLOAD_FIELD])
     except (KeyError, ValidationError) as error:
         logger.warning("無法解析 job 訊息，已移至 dead letter：entry_id=%s error=%s", entry_id, type(error).__name__)
         await redis.xadd(DEAD_LETTER_STREAM, {"source_entry_id": entry_id, "error": type(error).__name__, **fields})
         await redis.xack(JOB_STREAM, settings.consumer_group, entry_id)
         return
 
-    result = process_job(job)
+    await _report_started(redis, job.job_id)
+    # 轉換是 CPU／磁碟密集的同步工作，丟到 thread 執行，避免卡住 event loop 與 heartbeat
+    result = await _await_with_heartbeat(asyncio.to_thread(process_job, job, settings.uploads_dir, renderer), settings)
     await redis.xadd(RESULT_STREAM, {PAYLOAD_FIELD: result.model_dump_json()})
     await redis.xack(JOB_STREAM, settings.consumer_group, entry_id)
+
+
+async def _report_started(redis: Redis, job_id: int) -> None:
+    """回報開始處理；失敗只記錄並照常轉換，Job 此時仍受排隊逾時保護，不必因此中斷。"""
+    try:
+        await redis.xadd(
+            RESULT_STREAM, {PAYLOAD_FIELD: ResultMessageV1(job_id=job_id, status="started").model_dump_json()}
+        )
+    except RedisError as error:
+        logger.warning("回報開始處理失敗：job_id=%s error=%s", job_id, type(error).__name__)
+
+
+async def _await_with_heartbeat[T](work: Coroutine[Any, Any, T], settings: WorkerSettings) -> T:
+    """等待轉換完成，期間定期更新 heartbeat；伺服器上單張可能要 15 分鐘，不能被 healthcheck 判定為卡住。
+
+    轉換本身卡死時 heartbeat 仍會更新，這種情況交給 API 端的 Job 逾時處理。
+    """
+    task = asyncio.ensure_future(work)
+    while True:
+        done, _ = await asyncio.wait({task}, timeout=settings.block_ms / 1000)
+        if done:
+            return task.result()
+        _touch_heartbeat(settings.heartbeat_path)
 
 
 def _flatten_entries(response: XReadGroupResponse) -> list[tuple[str, dict[str, str]]]:

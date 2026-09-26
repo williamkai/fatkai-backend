@@ -20,6 +20,7 @@ from .rate_limit import (
     FinanceBudgetWriteRateLimitDep,
     GoogleOAuthCallbackRateLimitDep,
     GoogleOAuthLoginRateLimitDep,
+    ImageTransformCreateRateLimitDep,
     LoginRateLimitDep,
     PublicNoteReadRateLimitDep,
     RegisterRateLimitDep,
@@ -54,4 +55,5 @@ __all__ = [
     "ChatMessageWriteRateLimitDep",
     "AdminTestEmailRateLimitDep",
     "DateInviteGuestRateLimitDep",
+    "ImageTransformCreateRateLimitDep",
 ]

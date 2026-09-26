@@ -45,7 +45,7 @@ async def test_subscribe_given_new_endpoint_will_persist_and_return_it(
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
     headers = await _login_headers(async_client, api_user_factory)
-    endpoint = f"https://push.example.com/{uuid4().hex}"
+    endpoint = f"https://fcm.googleapis.com/fcm/send/{uuid4().hex}"
 
     response = await async_client.post(_BASE, headers=headers, json=_subscribe_payload(endpoint))
 
@@ -67,7 +67,7 @@ async def test_subscribe_given_endpoint_already_owned_by_another_user_will_overw
     """同一裝置換帳號登入時直接覆寫既有 row 的歸屬，而不是回錯誤或建立第二筆。"""
     first_credentials = await api_user_factory.create()
     first_headers = auth_headers(await async_login(async_client, first_credentials))
-    endpoint = f"https://push.example.com/{uuid4().hex}"
+    endpoint = f"https://fcm.googleapis.com/fcm/send/{uuid4().hex}"
     await async_client.post(_BASE, headers=first_headers, json=_subscribe_payload(endpoint))
 
     second_headers = await _login_headers(async_client, api_user_factory)
@@ -87,7 +87,7 @@ async def test_unsubscribe_given_owner_will_delete_and_return_true(
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
     headers = await _login_headers(async_client, api_user_factory)
-    endpoint = f"https://push.example.com/{uuid4().hex}"
+    endpoint = f"https://fcm.googleapis.com/fcm/send/{uuid4().hex}"
     await async_client.post(_BASE, headers=headers, json=_subscribe_payload(endpoint))
 
     response = await async_client.delete(_BASE, headers=headers, params={"endpoint": endpoint})
@@ -107,7 +107,7 @@ async def test_unsubscribe_given_endpoint_owned_by_another_user_will_return_fals
     """owner-scoped：別人的 endpoint 視同不存在，回傳 false 而非洩漏或誤刪。"""
     owner_credentials = await api_user_factory.create()
     owner_headers = auth_headers(await async_login(async_client, owner_credentials))
-    endpoint = f"https://push.example.com/{uuid4().hex}"
+    endpoint = f"https://fcm.googleapis.com/fcm/send/{uuid4().hex}"
     await async_client.post(_BASE, headers=owner_headers, json=_subscribe_payload(endpoint))
 
     attacker_headers = await _login_headers(async_client, api_user_factory)
@@ -121,5 +121,21 @@ async def test_unsubscribe_given_endpoint_owned_by_another_user_will_return_fals
 
 
 async def test_subscribe_given_unauthenticated_will_return_401(async_client: AsyncClient) -> None:
-    response = await async_client.post(_BASE, json=_subscribe_payload("https://push.example.com/anon"))
+    response = await async_client.post(_BASE, json=_subscribe_payload("https://fcm.googleapis.com/fcm/send/anon"))
     assert response.status_code == 401
+
+
+async def test_subscribe_given_internal_endpoint_will_return_422_and_not_persist(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    headers = await _login_headers(async_client, api_user_factory)
+    endpoint = "http://127.0.0.1:8000/internal"
+
+    response = await async_client.post(_BASE, headers=headers, json=_subscribe_payload(endpoint))
+
+    assert response.status_code == 422
+    async with transactional_session_factory() as session:
+        row = await session.scalar(select(PushSubscription).where(PushSubscription.endpoint == endpoint))
+        assert row is None

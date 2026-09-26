@@ -25,6 +25,7 @@ from .guards import (
     FinanceBudgetWriteRateLimitDep,
     GoogleOAuthCallbackRateLimitDep,
     GoogleOAuthLoginRateLimitDep,
+    ImageTransformCreateRateLimitDep,
     LoginRateLimitDep,
     PublicNoteReadRateLimitDep,
     RefreshCookieDep,
@@ -75,6 +76,8 @@ from .providers import (
     GetWorkoutDashboardUseCaseDep,
     GetWorkoutFilterMetadataUseCaseDep,
     GoogleOAuthServiceDep,
+    ImageTransformServiceDep,
+    ImageTransformStyleServiceDep,
     KickMemberUseCaseDep,
     LifeCalculatorPersonServiceDep,
     LifeGoalServiceDep,
@@ -131,6 +134,7 @@ __all__ = [
     "ChatMessageWriteRateLimitDep",
     "AdminTestEmailRateLimitDep",
     "DateInviteGuestRateLimitDep",
+    "ImageTransformCreateRateLimitDep",
     # Permissions
     "require_module",
     # Services
@@ -160,6 +164,8 @@ __all__ = [
     "DateLocationServiceDep",
     "DateInviteServiceDep",
     "DateInviteGuestServiceDep",
+    "ImageTransformServiceDep",
+    "ImageTransformStyleServiceDep",
     # UseCase
     "AdminFileUseCaseDep",
     "AdminPermissionChangeUseCaseDep",

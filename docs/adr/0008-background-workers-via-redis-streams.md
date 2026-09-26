@@ -1,0 +1,15 @@
+# Run CPU-Heavy Work in Separate Workers Coordinated Through Redis Streams
+
+CPU-heavy or dependency-heavy work (first case: Image Transform) runs in a separate worker process under `workers/<name>/`, not inside the FastAPI process. Each worker lives in this repository but ships as its own image (`workers/<name>/Dockerfile`), installs only its own `pyproject.toml` dependency group (for example `image-toon`), and never imports `app`. The API never imports `workers`. The only contract between them is a versioned JSON message on Redis Streams plus bare filenames in the shared `uploads` directory.
+
+The API owns all persistent state. It commits the Job and its source `FileResource` first and only then `XADD`s to the job stream. The worker reads one job at a time through a consumer group, writes its output file atomically (temp file plus rename), and `XADD`s a result; it has no database access. An API-side result consumer (one consumer group shared by every uvicorn process) re-validates the reported filename and file header, registers the output as a `FileResource`, and finalizes the Job. Pub/Sub is not used for either direction because it drops messages while no subscriber is listening.
+
+Workers are non-critical services. They belong to the `workers` Compose profile and are off unless the server `.env` sets `COMPOSE_PROFILES=workers`. A failed worker build or deploy only produces a warning and never blocks the API deployment. Jobs sent while a worker is down stay in the stream, and any Job still `pending` after the timeout is marked `failed` by the API.
+
+Model weights follow their size. A small model (tens of MB) may be baked into the worker image at build time with `ADD --checksum`, so the code and model version ship together. A large model (hundreds of MB to several GB, such as a Stable Diffusion checkpoint) must not be baked in: it would bloat every image push and pull. Instead the worker downloads a pinned revision on first start into a host-mounted `models/` volume, verifies its sha256, resumes interrupted downloads, and reuses the cached file on later deploys. No manual SSH step is required because the server already has outbound network access to pull images.
+
+As of 2026-09-26 the `image_toon` worker runs local Stable Diffusion 1.5 image-to-image on CPU (AnimeGANv3 was benchmarked and rejected: fast enough on CPU, but a style filter that keeps photo geometry and clutter). Which models and parameters a job uses is decided by the API and carried in the job message; see ADR-0009.
+
+Separate repositories were rejected to avoid duplicating the SSH and Cloudflare deployment setup. A uv workspace was rejected because one shared lockfile would force the same Python version on every worker. Independent `pyproject.toml` projects remain the escape hatch if a worker ever needs a different Python version.
+
+Reconsider when a worker needs exactly-once delivery or cross-job ordering, when the number of workers makes per-worker Compose services unwieldy, or when a hosted queue becomes preferable to self-managed Redis Streams.

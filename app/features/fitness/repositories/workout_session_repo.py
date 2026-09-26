@@ -1,9 +1,10 @@
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, desc, or_, select
+from sqlalchemy import Row, and_, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload, selectinload
 from sqlalchemy.sql import ColumnElement
@@ -43,15 +44,18 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=WorkoutSession, db=db)
 
-    async def get_session_with_details(self, session_id: int, user_id: int) -> WorkoutSession | None:
-        """獲取包含組數與動作名稱的完整訓練紀錄"""
+    async def get_session_with_details(
+        self, session_id: int, user_id: int, *, include_deleted: bool = False
+    ) -> WorkoutSession | None:
+        """獲取包含組數與動作名稱的完整訓練紀錄；include_deleted 供冪等重送回傳 tombstone。"""
         stmt = (
             select(self.model)
             .where(self.model.id == session_id, self.model.user_id == user_id)
             .options(*self._session_detail_opts())
             .execution_options(populate_existing=True)
         )
-        stmt = self._filter_not_deleted(stmt)
+        if not include_deleted:
+            stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -69,9 +73,11 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         return result.scalars().first()
 
     async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> WorkoutSession | None:
-        """依 owner 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。"""
+        """依 owner 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。
+        刻意包含已刪除列：client_uuid 為全表唯一，重送已刪除資源的建立請求時回傳該 tombstone，
+        由客戶端下次 pull 套用刪除（L-B20-01）。
+        """
         stmt = select(self.model).where(self.model.user_id == user_id, self.model.client_uuid == client_uuid)
-        stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -196,25 +202,9 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
             )
         )
         stmt = self._filter_not_deleted(stmt)
-
-        # 1. 巨觀過濾條件
-        if session_titles:
-            stmt = stmt.where(self.model.title.in_(session_titles))
-        if exercise_parts:
-            stmt = stmt.where(Exercise.part.in_(exercise_parts))
-        if exercise_ids:
-            stmt = stmt.where(Exercise.id.in_(exercise_ids))
-
-        # 2. 微觀過濾條件：自訂暖身重量排除
-        if min_weight_thresholds:
-            threshold_conditions = []
-            for ex_id, min_w in min_weight_thresholds.items():
-                threshold_conditions.append(and_(Exercise.id == ex_id, WorkoutSet.weight >= min_w))
-
-            configured_ex_ids = list(min_weight_thresholds)
-            unconfigured_condition = Exercise.id.not_in(configured_ex_ids)
-
-            stmt = stmt.where(or_(*threshold_conditions, unconfigured_condition))
+        stmt = stmt.where(
+            *self._dashboard_filter_conditions(session_titles, exercise_parts, exercise_ids, min_weight_thresholds)
+        )
 
         # 依照 部位 -> 動作 -> 日期 -> 組數 排序
         stmt = stmt.order_by(
@@ -228,24 +218,48 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         )
 
         result = await self.db.execute(stmt)
-        return [
-            WorkoutDashboardRow(
-                record_date=row.record_date,
-                exercise_id=row.exercise_id,
-                exercise_name=row.exercise_name,
-                exercise_part=row.exercise_part,
-                session_id=row.session_id,
-                session_start_time=row.session_start_time,
-                set_id=row.set_id,
-                set_order=row.set_order,
-                weight=row.weight,
-                reps=row.reps,
-                rpe=row.rpe,
-            )
-            for row in result.fetchall()
-        ]
+        return [self._to_dashboard_row(row) for row in result.fetchall()]
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _dashboard_filter_conditions(
+        session_titles: list[str] | None,
+        exercise_parts: list[str] | None,
+        exercise_ids: list[int] | None,
+        min_weight_thresholds: dict[int, Decimal] | None,
+    ) -> list[ColumnElement[bool]]:
+        """儀表板篩選：巨觀條件（場次標題／部位／動作）與自訂暖身重量排除。"""
+        conditions: list[ColumnElement[bool]] = []
+        if session_titles:
+            conditions.append(WorkoutSession.title.in_(session_titles))
+        if exercise_parts:
+            conditions.append(Exercise.part.in_(exercise_parts))
+        if exercise_ids:
+            conditions.append(Exercise.id.in_(exercise_ids))
+        if min_weight_thresholds:
+            # 有設定門檻的動作只保留達標的組；未設定門檻的動作全部保留
+            threshold_conditions = [
+                and_(Exercise.id == ex_id, WorkoutSet.weight >= min_w) for ex_id, min_w in min_weight_thresholds.items()
+            ]
+            conditions.append(or_(*threshold_conditions, Exercise.id.not_in(list(min_weight_thresholds))))
+        return conditions
+
+    @staticmethod
+    def _to_dashboard_row(row: Row[Any]) -> WorkoutDashboardRow:
+        return WorkoutDashboardRow(
+            record_date=row.record_date,
+            exercise_id=row.exercise_id,
+            exercise_name=row.exercise_name,
+            exercise_part=row.exercise_part,
+            session_id=row.session_id,
+            session_start_time=row.session_start_time,
+            set_id=row.set_id,
+            set_order=row.set_order,
+            weight=row.weight,
+            reps=row.reps,
+            rpe=row.rpe,
+        )
+
     @staticmethod
     def _session_detail_opts() -> tuple:
         return (

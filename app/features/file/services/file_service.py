@@ -1,3 +1,4 @@
+import re
 import unicodedata
 import uuid
 from contextlib import suppress
@@ -38,6 +39,9 @@ _CONTENT_TYPE_EXT: dict[str, str] = {
     "video/mp4": ".mp4",
     "video/webm": ".webm",
 }
+
+# 背景 worker 產出檔名：與上傳相同的 uuid4 hex 命名，只允許靜態圖片副檔名
+_GENERATED_FILENAME_PATTERN = re.compile(r"[0-9a-f]{32}\.(?:jpg|png|webp)")
 
 # client 用這些型別表示「我不知道這是什麼」，不算宣告，因此不與 sniff 結果比對
 _GENERIC_CONTENT_TYPES: frozenset[str] = frozenset({"application/octet-stream", "binary/octet-stream"})
@@ -167,6 +171,46 @@ class FileService:
             raise
         return previous_url
 
+    async def register_generated_image_uncommitted(self, user_id: int, filename: str) -> FileResource:
+        """把背景 worker 已寫入 uploads 的圖片登記為 FileResource，只 flush 不 commit。
+
+        worker 不連資料庫，只回報檔名；此處重新驗證檔名格式、實際檔頭型別與大小，不信任 worker 回報。
+        """
+        file_path = self._generated_file_path(filename)
+        try:
+            async with await anyio.open_file(file_path, "rb") as file_handle:
+                head = await file_handle.read(_SNIFF_CHUNK_SIZE)
+            size = (await anyio.Path(file_path).stat()).st_size
+        except FileNotFoundError as exc:
+            raise NotFoundError(message="找不到 worker 產生的圖片檔案") from exc
+        except OSError as exc:
+            raise FileStorageError() from exc
+        detected_mime = sniff_media_mime(head)
+        if (
+            detected_mime is None
+            or detected_mime not in ALLOWED_IMAGE_TYPES
+            or _CONTENT_TYPE_EXT[detected_mime] != file_path.suffix
+        ):
+            raise BusinessError(message="worker 產生的檔案不是有效的圖片格式")
+        if size > MAX_IMAGE_SIZE:
+            raise BusinessError(message="worker 產生的圖片超過大小限制")
+        return await self.file_resource_repo.create(
+            {
+                "user_id": user_id,
+                "url": f"{settings.API_V1_STR}/files/public/{filename}",
+                "filename": filename,
+                "file_type": detected_mime,
+                "purpose": FilePurpose.ATTACHMENT,
+            }
+        )
+
+    async def discard_generated_file(self, filename: str) -> None:
+        """盡力刪除未被登記使用的 worker 產出檔；檔名格式不符時不動任何檔案。"""
+        if not _GENERATED_FILENAME_PATTERN.fullmatch(filename):
+            logger.bind(operation="discard_generated").warning("略過格式不符的 worker 產出檔名")
+            return
+        await self._cleanup_path_best_effort(UPLOAD_DIR / filename, operation="discard_generated")
+
     async def get_owned_files_by_urls_for_update(self, user_id: int, urls: list[str]) -> list[FileResource]:
         """依ID升冪鎖定指定使用者上傳且URL符合的檔案。"""
         if not urls:
@@ -216,6 +260,13 @@ class FileService:
         return candidate_path
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _generated_file_path(filename: str) -> Path:
+        """驗證 worker 產出檔名為「32 位 hex + 圖片副檔名」的單一檔名，杜絕路徑穿越。"""
+        if not _GENERATED_FILENAME_PATTERN.fullmatch(filename):
+            raise BusinessError(message="worker 回報的檔名格式不正確")
+        return UPLOAD_DIR / filename
+
     async def _store_upload(self, file: UploadFile, policy: _UploadPolicy) -> _StoredFile:
         """驗證媒體檔並以新 UUID 串流寫入磁碟。
 

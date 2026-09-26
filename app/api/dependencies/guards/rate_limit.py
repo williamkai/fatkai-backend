@@ -172,3 +172,14 @@ DateInviteGuestRateLimitDep = Annotated[
         )
     ),
 ]
+
+ImageTransformCreateRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.image_transform_create_times,
+            seconds=_RATE_LIMIT.image_transform_create_seconds,
+            bucket="image_transform_create",
+        )
+    ),
+]

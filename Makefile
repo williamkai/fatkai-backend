@@ -1,4 +1,4 @@
-.PHONY: help run run-workers db-up db-down db-clean mig-gen mig-up mig-down mig-status lint format typecheck test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
+.PHONY: help run run-workers worker-image-toon tune-image-toon db-up db-down db-clean mig-gen mig-up mig-down mig-status lint format typecheck test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
 
 # ===== 0. 全域變數設定 =====
 ENV_FILE := .env
@@ -13,6 +13,8 @@ help:
 	@echo "🚀 [開發]           make run            (啟動 FastAPI 測試伺服器)"
 	@echo "                   .env 設 DEBUG_SQL=true 可印 SQL 內容與每請求查詢次數"
 	@echo "                   make run-workers    (啟動 4 個 Workers 進行併發測試)"
+	@echo "                   make worker-image-toon (啟動圖片轉換 worker，連本機 Redis 與 uploads)"
+	@echo "                   make tune-image-toon ARGS=\"...\" (圖片轉換調參數工具)"
 	@echo "-------------------------------------------------------------------"
 	@echo "🐳 [Docker]        make db-up          (啟動資料庫/Redis 容器)"
 	@echo "                   make db-down        (停止並移除容器)"
@@ -50,6 +52,22 @@ run:
 run-workers:
 	@echo "🚀 啟動 4 個 Workers 進行併發測試..."
 	$(UV_RUN) uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4
+
+# 圖片轉換 worker：由 $(ENV_FILE) 的 Redis 設定組出連線字串，與 make run 共用同一個 Redis 與 uploads 目錄
+worker-image-toon:
+	@echo "🎨 啟動圖片轉換 worker（Ctrl+C 結束）..."
+	@$(UV_RUN) --group image-toon bash -c 'set -euo pipefail; set -a; source $(ENV_FILE); set +a; \
+		auth=""; if [ -n "$${DATABASE__REDIS__PASSWORD:-}" ]; then auth=":$${DATABASE__REDIS__PASSWORD}@"; fi; \
+		export IMAGE_TOON_REDIS_URL="redis://$${auth}$${DATABASE__REDIS__HOST}:$${DATABASE__REDIS__PORT}/$${DATABASE__REDIS__DB:-0}"; \
+		export IMAGE_TOON_UPLOADS_DIR="$${UPLOAD_DIR:-uploads}"; \
+		export IMAGE_TOON_MODELS_DIR="$${IMAGE_TOON_MODELS_DIR:-models}"; \
+		export IMAGE_TOON_TORCH_THREADS="$${IMAGE_TOON_TORCH_THREADS:-$$(nproc)}"; \
+		exec python -m workers.image_toon.main'
+
+# 圖片轉換調參數工具；參數以 ARGS 傳入，例如：
+#   make tune-image-toon ARGS="--presets models/presets_lab.toml --style cartoon --image food.jpg --sweep strength=0.5,0.6,0.7"
+tune-image-toon:
+	@$(UV_RUN) --group image-toon python -m workers.image_toon.tune $(ARGS)
 
 # ===== 2. Docker 基礎設施管理 =====
 db-up:

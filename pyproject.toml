@@ -1,6 +1,6 @@
 [project]
 name = "fatkai-api"
-version = "0.26.0"
+version = "0.27.0"
 description = "FastAPI 專案"
 # 🔥 [更新] 鎖定 Python 3.14 或更新版本
 requires-python = ">=3.14"
@@ -38,9 +38,23 @@ dev = [
     "aiosqlite>=0.22.1",
 ]
 image-toon = [
+    "diffusers>=0.40.0",
+    "peft>=0.21.0",
+    "pillow>=12.3.0",
     "pydantic-settings>=2.15.0",
     "redis>=8.1.0",
+    "torch>=2.14.0",
+    "transformers>=5.17.0",
 ]
+
+# image-toon worker 只跑 CPU：torch 固定從 PyTorch CPU 來源安裝，避免下載 CUDA 版本
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
 
 [tool.pyright]
 venvPath = "."

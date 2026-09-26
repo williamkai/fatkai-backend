@@ -76,16 +76,7 @@ class AuthService:
         user_uuid = payload["sub"]
         jti = payload["jti"]
         token_epoch = payload.get("perm_epoch", 0)
-
-        try:
-            is_blacklisted = await self.redis.exists(f"{TOKEN_BLACKLIST_PREFIX}{jti}")
-            if is_blacklisted:
-                raise TokenExpiredError(message="憑證已失效，請重新登入")
-            current_epoch = await self.permission_epoch_service.get_current_for_validation(user_id)
-        except RedisError as exc:
-            self._raise_redis_unavailable("access_validation", exc)
-        if token_epoch < current_epoch:
-            raise TokenExpiredError(message="權限已變更，請重新換證")
+        await self._assert_not_revoked(user_id, jti, token_epoch)
 
         return TokenUser(
             user_id=user_id,
@@ -93,7 +84,13 @@ class AuthService:
             jti=jti,
             role_name=payload.get("role", ""),
             active_modules=payload.get("modules", []),
+            perm_epoch=token_epoch,
         )
+
+    async def assert_session_not_revoked(self, token_user: TokenUser) -> None:
+        """長連線（WebSocket）在握手後的每次寫入前重驗撤銷：登出（JTI 黑名單）或權限變更
+        （epoch）須立即生效（ADR-0001）。刻意不檢查 exp，自然到期不中斷進行中的連線。"""
+        await self._assert_not_revoked(token_user.user_id, token_user.jti, token_user.perm_epoch)
 
     async def logout(self, refresh_token: str, access_token: str | None = None) -> None:
         """解碼 token 取 JTI，各自加入 Redis 黑名單；撤銷失敗則拋 LogoutRevocationError。
@@ -219,6 +216,18 @@ class AuthService:
             redis_exception=type(last_error).__name__,
         ).warning("Redis 撤銷寫入失敗")
         raise LogoutRevocationError() from last_error
+
+    async def _assert_not_revoked(self, user_id: int, jti: str, token_epoch: int) -> None:
+        """兩層撤銷檢查：JTI 黑名單與 permission epoch；Redis 失敗時 fail-closed。"""
+        try:
+            is_blacklisted = await self.redis.exists(f"{TOKEN_BLACKLIST_PREFIX}{jti}")
+            if is_blacklisted:
+                raise TokenExpiredError(message="憑證已失效，請重新登入")
+            current_epoch = await self.permission_epoch_service.get_current_for_validation(user_id)
+        except RedisError as exc:
+            self._raise_redis_unavailable("access_validation", exc)
+        if token_epoch < current_epoch:
+            raise TokenExpiredError(message="權限已變更，請重新換證")
 
     @staticmethod
     def _raise_redis_unavailable(operation: str, error: RedisError) -> NoReturn:

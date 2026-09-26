@@ -32,6 +32,21 @@ async def note_comments_ws(
     # 才能送出真正帶著明確 code 的 Close Frame，讓前端分辨得出斷線原因。
     await websocket.accept()
 
+    if not await _passes_admission_checks(websocket, note_id, use_case, redis):
+        return
+    await _hold_room_connection(websocket, note_id, hub)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+async def _passes_admission_checks(
+    websocket: WebSocket,
+    note_id: int,
+    use_case: CommentUseCaseDep,
+    redis: RedisDep,
+) -> bool:
+    """握手後的業務檢查；不通過時已用對應 close code 關閉連線並回傳 False。"""
     # Step 2／流量保護：握手後的第一項業務檢查，避免同一來源短時間內開太多連線。
     try:
         await check_rate_limit(
@@ -44,7 +59,7 @@ async def note_comments_ws(
     except RateLimitError:
         # 超過限制：1013（Try Again Later）明確告知前端「稍後再試」，別誤判成單純斷線。
         await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
-        return
+        return False
 
     # Step 3／業務驗證：確認這篇筆記存在且允許留言（免登入，語意比照公開留言的讀取權限）。
     try:
@@ -52,8 +67,13 @@ async def note_comments_ws(
     except NotFoundError:
         # note_id 不存在或不可留言：1008（Policy Violation）表示「你不該連這個房間」。
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        return
+        return False
 
+    return True
+
+
+async def _hold_room_connection(websocket: WebSocket, note_id: int, hub: ConnectionManagerDep) -> None:
+    """通過業務檢查後登記進房間並保持連線，直到前端斷線。"""
     # Step 4／房間容量檢查：note_comments_channel(note_id) 是這篇筆記專屬的推播頻道（房間）；
     # 檢查同一房間、同一 IP 是否已超過連線數上限，避免單一使用者或單一筆記耗盡連線資源。
     room = note_comments_channel(note_id)

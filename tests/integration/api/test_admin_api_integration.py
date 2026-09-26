@@ -15,6 +15,7 @@ _ADMIN = f"{settings.API_V1_STR}/admin"
 _ROLES = f"{_ADMIN}/roles"
 _MODULES = f"{_ADMIN}/modules/"
 _USERS = f"{_ADMIN}/users"
+_USERS_ME = f"{settings.API_V1_STR}/users/me"
 
 pytestmark = [
     pytest.mark.transactional,
@@ -164,6 +165,27 @@ async def test_admin_users_given_regular_user_will_enforce_superuser_and_validat
         json={"is_active": None},
     )
     _assert_validation_error(null_response, location="body", field="is_active")
+
+
+async def test_admin_users_given_deactivated_user_will_reject_pre_deactivation_access_token(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    user_token = await async_login(async_client, credentials)
+    before_response = await async_client.get(_USERS_ME, headers=auth_headers(user_token))
+    assert before_response.status_code == 200
+
+    admin_headers = await _admin_auth_headers(async_client)
+    patch_response = await async_client.patch(
+        f"{_USERS}/{credentials.user_id}/status",
+        headers=admin_headers,
+        json={"is_active": False},
+    )
+    _assert_admin_user(_object_data(patch_response), credentials, is_active=False)
+
+    after_response = await async_client.get(_USERS_ME, headers=auth_headers(user_token))
+    _assert_app_error(after_response, 401, "AUTH_TOKEN_EXPIRED", "權限已變更，請重新換證")
 
 
 async def test_admin_module_catalog_given_bootstrap_module_will_reject_create_update_and_delete(

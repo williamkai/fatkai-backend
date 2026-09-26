@@ -78,6 +78,15 @@ class SocialLoginUseCase:
             if not existing_user.is_active:
                 raise AuthenticationError(message="帳號已被停用")
             # 補建 social_account，下次直接走路徑 1
+            return await self._link_social_to_existing_user(existing_user, user_info)
+
+        # 3. 全新使用者：建 user + social_account
+        return await self._create_new_oauth_user(user_info)
+
+    async def _link_social_to_existing_user(self, existing_user: User, user_info: OAuthUserInfo) -> User:
+        """並行 callback 同時首次綁定既有帳號時，loser 撞 provider identity unique；
+        與全新 User 分支相同，rollback 後重讀 winner 綁定，不回 500（M-B02-01）。"""
+        try:
             await self.social_repo.create_social_account(
                 user_id=existing_user.id,
                 provider=user_info.provider,
@@ -85,10 +94,11 @@ class SocialLoginUseCase:
                 email=user_info.email,
             )
             await self.session.commit()
-            return existing_user
-
-        # 3. 全新使用者：建 user + social_account
-        return await self._create_new_oauth_user(user_info)
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                return await self._resolve_oauth_create_conflict(user_info, db_err)
+            raise
+        return existing_user
 
     async def _create_new_oauth_user(self, user_info: OAuthUserInfo) -> User:
         try:
@@ -112,7 +122,7 @@ class SocialLoginUseCase:
         return new_user
 
     async def _resolve_oauth_create_conflict(self, user_info: OAuthUserInfo, cause: Exception) -> User:
-        """並行 OAuth callback 建立同一 identity 的 unique 競態：rollback 後重讀 winner，視為既有使用者登入。"""
+        """並行 OAuth callback 建立或綁定同一 identity 的 unique 競態：rollback 後重讀 winner，視為既有使用者登入。"""
         await self.session.rollback()
         social = await self.social_repo.get_by_provider(
             provider=user_info.provider,

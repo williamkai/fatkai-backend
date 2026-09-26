@@ -166,6 +166,31 @@ async def test_create_workout_log_given_resent_client_uuid_will_return_same_reso
     assert first["sets"][0]["exercise_id"] == second["sets"][0]["exercise_id"]
 
 
+async def test_create_workout_log_given_client_uuid_resent_after_delete_will_return_tombstone(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-B20-01：已刪除訓練場次的建立請求被重送時回傳該 tombstone（含當時的組數），不回 500。"""
+    credentials = await api_user_factory.create(
+        module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG})
+    )
+    headers = auth_headers(await async_login(async_client, credentials))
+    exercise_id = await _create_numeric_test_exercise(async_client, headers)
+    payload = {
+        "title": "刪除後重送",
+        "start_time": _START_TIME,
+        "sets": [{"exercise_id": exercise_id, "weight": 20.0, "reps": 10}],
+        "client_uuid": "b6f1c8e2-6b1a-4c1a-9f1a-000000000014",
+    }
+    created = _success_data(await async_client.post(_BASE + "/", headers=headers, json=payload))
+    assert (await async_client.delete(f"{_BASE}/{created['id']}", headers=headers)).status_code == 200
+
+    resent = _success_data(await async_client.post(_BASE + "/", headers=headers, json=payload))
+
+    assert resent["id"] == created["id"]
+    assert len(resent["sets"]) == 1
+
+
 async def test_create_workout_log_given_sets_exceed_limit_will_return_validation_error(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

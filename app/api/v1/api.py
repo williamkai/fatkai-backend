@@ -9,6 +9,7 @@ from app.api.v1.endpoints import (
     finance,
     fitness,
     health,
+    image_transform,
     insights,
     life_calculator,
     note,
@@ -68,6 +69,10 @@ chat.register_routes(api_router)
 # ── 約會邀請 Date Invite ── /date-invites/*、/date-invites/guest/*
 
 date_invite.register_routes(api_router)
+
+# ── 圖片轉換 Image Transform ── /image-transforms（背景 worker 非同步處理）
+
+api_router.include_router(image_transform.router, prefix="/image-transforms", tags=["Image Transform"])
 
 # ── 推播通知 Notification ── /notifications/subscriptions
 

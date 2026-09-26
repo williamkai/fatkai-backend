@@ -20,7 +20,7 @@ from app.features.auth.services import AuthService, TokenService
 from app.features.auth.services.permission_epoch_service import PermissionEpochService
 from app.features.user.repositories import UserRepository
 from app.shared.constants import RoleName
-from app.shared.security import hash_password
+from app.shared.security import TokenUser, hash_password
 
 # 與 app.features.auth.services.auth_service 一致（測試中斷言 Redis key 用）
 _BLACKLIST_PREFIX = "token_blacklist:"
@@ -684,3 +684,54 @@ async def test_get_current_user_given_old_token_after_refresh_will_still_raise_t
 
     with pytest.raises(TokenExpiredError, match="權限已變更"):
         await svc.get_current_user(old_access)
+
+
+def _ws_token_user(*, perm_epoch: int = 0) -> TokenUser:
+    return TokenUser(user_id=1, user_uuid=_USER_UUID, jti="ws-jti", role_name="user", perm_epoch=perm_epoch)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_assert_session_not_revoked_given_epoch_bumped_after_handshake_will_raise_token_expired(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """M-B17-01：WS 握手後被停權（epoch 遞增），後續寫入前重驗必須拒絕。"""
+    mock_redis.exists = AsyncMock(return_value=0)
+    svc = _auth_service(
+        mock_db, AsyncMock(spec=UserRepository), TokenService(), mock_redis, _mock_epoch_service(current_epoch=3)
+    )
+
+    with pytest.raises(TokenExpiredError, match="權限已變更"):
+        await svc.assert_session_not_revoked(_ws_token_user(perm_epoch=2))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_assert_session_not_revoked_given_logged_out_jti_will_raise_token_expired(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """M-B17-01：WS 握手後登出（JTI 進黑名單），後續寫入前重驗必須拒絕。"""
+    mock_redis.exists = AsyncMock(return_value=1)
+    svc = _auth_service(mock_db, AsyncMock(spec=UserRepository), TokenService(), mock_redis)
+
+    with pytest.raises(TokenExpiredError, match="憑證已失效"):
+        await svc.assert_session_not_revoked(_ws_token_user())
+
+    mock_redis.exists.assert_awaited_once_with("token_blacklist:ws-jti")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_assert_session_not_revoked_given_current_session_will_pass(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """未撤銷的連線照常通過，不檢查 exp。"""
+    mock_redis.exists = AsyncMock(return_value=0)
+    svc = _auth_service(
+        mock_db, AsyncMock(spec=UserRepository), TokenService(), mock_redis, _mock_epoch_service(current_epoch=2)
+    )
+
+    await svc.assert_session_not_revoked(_ws_token_user(perm_epoch=2))

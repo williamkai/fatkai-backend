@@ -14,6 +14,7 @@ from app.features.notification.schemas.push_subscription_schema import (
     PushSubscriptionCreate,
     PushSubscriptionRead,
 )
+from app.features.notification.utils.push_endpoint import is_allowed_push_endpoint
 from app.shared.security import TokenUser
 
 _EXPIRED_SUBSCRIPTION_STATUS_CODES = {404, 410}
@@ -88,6 +89,10 @@ class NotificationService:
     ) -> WebPushException | None:
         """純網路 I/O，不觸碰 DB；失敗時回傳例外供 `send_to_users` 序列處理 DB 善後
         （多個 `_send_one` 會被 `asyncio.gather()` 併發呼叫，DB 寫入不可在這裡發生，見 known-design §1）。"""
+        # 派發前再驗一次：白名單上線前已存入的 endpoint 不能繞過 schema 驗證（M-B18-02）
+        if not is_allowed_push_endpoint(subscription.endpoint):
+            logger.bind(subscription_id=subscription.id).warning("推播 endpoint 不在允許的服務網域內，已跳過")
+            return None
         try:
             await webpush_async(
                 subscription_info={

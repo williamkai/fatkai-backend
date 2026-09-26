@@ -181,18 +181,21 @@ class AdminService:
         if target.is_admin and (would_deactivate or would_demote):
             raise BusinessError(message="不可停權或降權唯一的管理員")
 
-        user = await self.user_repo.update(user_id, update_data)
-        if not user:
-            raise NotFoundError(message="使用者不存在")
-
-        new_epoch = None
         # 只有值真的改變才 bump epoch：欄位出現在 PATCH body 但值與現況相同（no-op）時，
         # 不該強迫該使用者現有有效的 access token 被判定為 stale（見 AUTH-L1）。
         # role 比對用 target.role_name（RoleName StrEnum）對 new_role.name（str），與上面
         # would_demote 判斷同一個 role identity 概念，不用 role_id：new_role 是查詢後的
         # UserRole 物件，None 代表這次 PATCH 沒有要變更角色。
+        # 必須在 update() 前判斷：update() 以 populate_existing 重載同一 identity 的 User，
+        # target 會被覆寫成新值，事後比對永遠相等而漏掉 epoch bump。
         is_active_changed = "is_active" in update_data and update_data["is_active"] != target.is_active
         role_changed = new_role is not None and new_role.name != target.role_name
+
+        user = await self.user_repo.update(user_id, update_data)
+        if not user:
+            raise NotFoundError(message="使用者不存在")
+
+        new_epoch = None
         if is_active_changed or role_changed:
             new_epoch = await self.user_repo.increment_permission_epoch(user_id)
         return UserReadAdmin.model_validate(user), new_epoch

@@ -44,7 +44,8 @@ class FinanceAccountService:
     async def create_account(self, user_id: int, obj_in: AccountCreate) -> AccountRead:
         """建立新帳戶，含信用卡設定 1:1 建立；子帳戶餘額須為 0，撥款請另建 transfer。"""
         account = await self._create_account_uncommitted(user_id, obj_in)
-        refreshed = await self.account_repo.get_by_user_and_id(user_id, account.id)
+        # 重送已封存帳戶的建立請求時回傳該 tombstone，維持封存、不復活（L-B20-01）
+        refreshed = await self.account_repo.get_by_user_and_id_including_archived(user_id, account.id)
         if not refreshed:
             raise NotFoundError(message="找不到該帳戶")
         result = await self._to_read(user_id, refreshed)
@@ -142,6 +143,9 @@ class FinanceAccountService:
             parent = locked.get(account.parent_id)
             if parent is None or parent.deleted_at is not None:
                 raise ConflictError(message="請先重新啟用此帳戶的父帳戶")
+            # 比照建立子帳：父帳已綁未封存 Goal 時，恢復子帳會讓 Goal 綁在容器帳戶上（M-B10-01）
+            if await self.goal_repo.exists_non_archived_for_linked_account(user_id, parent.id):
+                raise ConflictError(message="父帳戶已有未封存的財務目標，請先封存目標後再重新啟用子帳戶")
         if await self.account_repo.name_exists(user_id, account.name, exclude_id=account.id):
             raise ConflictError(message=self._duplicate_name_message(account.name))
         try:
@@ -185,23 +189,7 @@ class FinanceAccountService:
         if obj_in.parent_id is not None:
             parent = await self._validate_parent_for_child_create(user_id, obj_in.parent_id)
 
-        data = obj_in.model_dump(exclude={"credit_card_settings"})
-        data["user_id"] = user_id
-        if parent is not None:
-            data["account_type"] = parent.account_type
-            data["account_nature"] = parent.account_nature
-            data["currency"] = parent.currency
-            data["initial_balance"] = Decimal("0")
-            data["current_balance"] = Decimal("0")
-        else:
-            data["account_nature"] = self._resolve_account_nature(data["account_type"])
-            data["current_balance"] = data["initial_balance"]
-
-        if obj_in.credit_card_settings is not None:
-            if data["account_type"] != FinanceAccountType.CREDIT_CARD.value:
-                raise BusinessError(message="僅信用卡帳戶可提供 credit_card_settings")
-            if obj_in.parent_id is not None:
-                raise BusinessError(message="子帳戶不支援信用卡設定")
+        data = self._build_account_create_data(user_id, obj_in, parent)
 
         try:
             async with self.session.begin_nested():
@@ -328,6 +316,33 @@ class FinanceAccountService:
                 "children": [AccountBriefRead.model_validate(c) for c in children],
             }
         )
+
+    @classmethod
+    def _build_account_create_data(
+        cls,
+        user_id: int,
+        obj_in: AccountCreate,
+        parent: FinanceAccount | None,
+    ) -> dict[str, Any]:
+        """組裝建立資料：子帳沿用父帳類型／性質／幣別且餘額為 0；頂層依類型決定性質。"""
+        data = obj_in.model_dump(exclude={"credit_card_settings"})
+        data["user_id"] = user_id
+        if parent is not None:
+            data["account_type"] = parent.account_type
+            data["account_nature"] = parent.account_nature
+            data["currency"] = parent.currency
+            data["initial_balance"] = Decimal("0")
+            data["current_balance"] = Decimal("0")
+        else:
+            data["account_nature"] = cls._resolve_account_nature(data["account_type"])
+            data["current_balance"] = data["initial_balance"]
+
+        if obj_in.credit_card_settings is not None:
+            if data["account_type"] != FinanceAccountType.CREDIT_CARD.value:
+                raise BusinessError(message="僅信用卡帳戶可提供 credit_card_settings")
+            if obj_in.parent_id is not None:
+                raise BusinessError(message="子帳戶不支援信用卡設定")
+        return data
 
     @staticmethod
     def _duplicate_name_message(name: str) -> str:
