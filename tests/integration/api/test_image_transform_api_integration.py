@@ -49,7 +49,7 @@ async def test_create_image_transform_given_user_without_module_will_return_acce
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FILES}))
     token = await async_login(async_client, credentials)
 
-    response = await _create(async_client, token)
+    response = await _post(async_client, token, style_id=1)
 
     assert response.status_code == 403
     assert response.json()["message"] == "您沒有 IMAGE_TOON 模組的權限"
@@ -69,16 +69,54 @@ async def test_create_image_transform_given_valid_png_will_persist_pending_job_a
 
     assert response.status_code == 200
     data = cast(dict[str, object], response.json()["data"])
-    assert (data["status"], data["style"], data["result_url"]) == ("pending", "cartoon", None)
+    assert (data["status"], data["is_trial"], data["result_url"]) == ("pending", False, None)
+    assert cast(dict[str, object], data["style"])["code"] == "cartoon"
     source_filename = cast(str, data["source_url"]).rsplit("/", 1)[-1]
     assert (upload_dir / source_filename).read_bytes() == _MINIMAL_PNG
     async with transactional_session_factory() as session:
         job = await session.get(ImageTransformJob, data["id"])
     assert job is not None
     assert (job.user_id, job.status) == (credentials.user_id, ImageTransformStatus.PENDING)
-    assert await _enqueued_messages() == [
-        {"version": 1, "job_id": data["id"], "source_filename": source_filename, "style": "cartoon"}
-    ]
+    [message] = await _enqueued_messages()
+    assert (message["version"], message["job_id"], message["source_filename"]) == (2, data["id"], source_filename)
+    params = cast(dict[str, object], message["params"])
+    assert params == job.params
+    assert (params["base_model"], params["strength"]) == ("toonyou_jp_98960.safetensors", 0.35)
+    assert isinstance(params["seed"], int)
+
+
+async def test_get_image_transform_options_given_seeded_styles_will_return_defaults_and_limits(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    token = await async_login(async_client, credentials)
+
+    response = await async_client.get(f"{_URL}/options", headers=auth_headers(token))
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert [style["code"] for style in data["styles"]] == ["cartoon", "illustration"]
+    assert data["styles"][0]["defaults"] == {"strength": 0.35, "steps": 20, "guidance_scale": 8.0, "seed": None}
+    assert data["limits"]["strength"] == {"min": 0.2, "max": 0.8, "step": 0.05}
+    assert "base_model" not in data["styles"][0]
+
+
+async def test_create_image_transform_given_param_overrides_will_store_and_return_them(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    token = await async_login(async_client, credentials)
+
+    response = await _create(async_client, token, strength="0.5", steps="30", seed="123")
+    rejected = await _create(async_client, token, strength="0.95")
+
+    assert response.status_code == 200
+    assert response.json()["data"]["params"] == {"strength": 0.5, "steps": 30, "guidance_scale": 8.0, "seed": 123}
+    assert rejected.status_code == 422
+    assert len(list(upload_dir.iterdir())) == 1
 
 
 async def test_get_image_transform_given_other_users_job_will_return_not_found(
@@ -122,12 +160,19 @@ async def test_create_image_transform_given_pending_limit_reached_will_reject_wi
     assert list_response.json()["data"]["total"] == MAX_PENDING_JOBS_PER_USER
 
 
-async def _create(client: AsyncClient, token: str) -> Response:
+async def _create(client: AsyncClient, token: str, **overrides: str) -> Response:
+    """以 migration 內建的 cartoon 風格建立 Job；overrides 為選填的參數表單欄位。"""
+    options = await client.get(f"{_URL}/options", headers=auth_headers(token))
+    style_id = next(style["id"] for style in options.json()["data"]["styles"] if style["code"] == "cartoon")
+    return await _post(client, token, style_id, **overrides)
+
+
+async def _post(client: AsyncClient, token: str, style_id: int, **overrides: str) -> Response:
     return await client.post(
         _URL,
         headers=auth_headers(token),
         files={"file": ("photo.png", _MINIMAL_PNG, "image/png")},
-        data={"style": "cartoon"},
+        data={"style_id": str(style_id), **overrides},
     )
 
 

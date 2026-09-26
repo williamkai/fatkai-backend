@@ -1,3 +1,5 @@
+import secrets
+
 from fastapi import UploadFile
 from loguru import logger
 from redis.asyncio import Redis
@@ -11,18 +13,38 @@ from app.features.image_transform.constants import (
     JOB_STREAM,
     JOB_TIMEOUT,
     MAX_PENDING_JOBS_PER_USER,
+    MAX_SEED,
     PAYLOAD_FIELD,
     TIMEOUT_ERROR_MESSAGE,
+    USER_GUIDANCE_SCALE_MAX,
+    USER_GUIDANCE_SCALE_MIN,
+    USER_GUIDANCE_SCALE_STEP,
+    USER_STEPS_MAX,
+    USER_STEPS_MIN,
+    USER_STRENGTH_MAX,
+    USER_STRENGTH_MIN,
+    USER_STRENGTH_STEP,
 )
-from app.features.image_transform.models import ImageTransformJob
-from app.features.image_transform.repositories import ImageTransformJobRepository
-from app.features.image_transform.schemas.image_transform_schema import ImageTransformListParams, ImageTransformRead
+from app.features.image_transform.model_inventory import ModelInventoryReader
+from app.features.image_transform.models import ImageTransformJob, ImageTransformStyle
+from app.features.image_transform.repositories import ImageTransformJobRepository, ImageTransformStyleRepository
+from app.features.image_transform.schemas.generation_params_schema import GenerationParams, ResolvedGenerationParams
+from app.features.image_transform.schemas.image_transform_schema import (
+    ImageTransformLimits,
+    ImageTransformListParams,
+    ImageTransformOptions,
+    ImageTransformParamOverrides,
+    ImageTransformRead,
+    NumberRange,
+    StyleDefaults,
+    StyleOption,
+)
 from app.features.image_transform.schemas.job_message_schema import (
     ImageTransformJobMessage,
     ImageTransformResultMessage,
 )
 from app.shared.base_schema import PageData
-from app.shared.constants import ImageTransformStatus, ImageTransformStyle
+from app.shared.constants import ImageTransformStatus
 from app.utils.date_utils import now_utc
 
 # Job Stream 長度上限（近似裁切）；pending 上限讓實際積壓遠小於此值，只防止 Stream 無限成長
@@ -36,29 +58,36 @@ class ImageTransformService:
         self,
         session: AsyncSession,
         job_repo: ImageTransformJobRepository,
+        style_repo: ImageTransformStyleRepository,
         file_service: FileService,
         redis: Redis,
     ) -> None:
         self.session = session
         self.job_repo = job_repo
+        self.style_repo = style_repo
         self.file_service = file_service
         self.redis = redis
+        self.inventory = ModelInventoryReader(redis)
 
-    async def create_job(self, user_id: int, file: UploadFile, style: ImageTransformStyle) -> ImageTransformRead:
-        """上傳原圖並建立 pending Job；commit 後才排入 worker 佇列，確保 worker 讀得到 Job 與原圖。"""
-        pending_count = await self.job_repo.count_pending_by_user(user_id)
-        if pending_count >= MAX_PENDING_JOBS_PER_USER:
-            raise BusinessError(message=f"同時處理中的圖片最多 {MAX_PENDING_JOBS_PER_USER} 張，請等待完成後再上傳")
+    async def get_options(self) -> ImageTransformOptions:
+        """一般使用者可選的風格與可調整參數範圍。"""
+        styles = await self.style_repo.list_active()
+        return ImageTransformOptions(styles=[_style_option(style) for style in styles], limits=_USER_LIMITS)
 
-        source = await self.file_service._upload_file_uncommitted(user_id=user_id, file=file)
-        try:
-            job = await self.job_repo.create({"user_id": user_id, "source_file_id": source.id, "style": style})
-        except BaseException:
-            await self.file_service.cleanup_uncommitted_files([source.url])
-            raise
-        await self.file_service.commit_or_cleanup(source.id, source.url)
-        await self._enqueue(job.id, source.url, style)
-        return await self.get_job(job.id, user_id)
+    async def create_job(
+        self, user_id: int, file: UploadFile, style_id: int, overrides: ImageTransformParamOverrides
+    ) -> ImageTransformRead:
+        """以風格預設值加上使用者覆寫的參數建立 Job。"""
+        style = await self.style_repo.get_not_deleted(style_id, active_only=True)
+        if style is None:
+            raise NotFoundError(message="找不到該轉換風格，可能已停用")
+        params = _resolve_user_params(GenerationParams.model_validate(style.params), overrides)
+        return await self._create_and_enqueue(user_id, file, params, style_id=style.id)
+
+    async def create_trial(self, user_id: int, file: UploadFile, params: GenerationParams) -> ImageTransformRead:
+        """管理員以任意合法參數試跑；模型檔必須在 worker 回報的清單中。"""
+        await self.inventory.ensure_available(params)
+        return await self._create_and_enqueue(user_id, file, _resolve_seed(params, None), style_id=None)
 
     async def get_job(self, job_id: int, user_id: int) -> ImageTransformRead:
         job = await self.job_repo.get_owned_with_files(job_id, user_id)
@@ -97,7 +126,33 @@ class ImageTransformService:
         return count
 
     # ─────────────────────────────────────────────────────────────────────────────
-    async def _enqueue(self, job_id: int, source_url: str, style: ImageTransformStyle) -> None:
+    async def _create_and_enqueue(
+        self, user_id: int, file: UploadFile, params: ResolvedGenerationParams, *, style_id: int | None
+    ) -> ImageTransformRead:
+        """上傳原圖並建立 pending Job；commit 後才排入 worker 佇列，確保 worker 讀得到 Job 與原圖。"""
+        pending_count = await self.job_repo.count_pending_by_user(user_id)
+        if pending_count >= MAX_PENDING_JOBS_PER_USER:
+            raise BusinessError(message=f"同時處理中的圖片最多 {MAX_PENDING_JOBS_PER_USER} 張，請等待完成後再上傳")
+
+        source = await self.file_service._upload_file_uncommitted(user_id=user_id, file=file)
+        try:
+            job = await self.job_repo.create(
+                {
+                    "user_id": user_id,
+                    "source_file_id": source.id,
+                    "style_id": style_id,
+                    "is_trial": style_id is None,
+                    "params": params.model_dump(),
+                }
+            )
+        except BaseException:
+            await self.file_service.cleanup_uncommitted_files([source.url])
+            raise
+        await self.file_service.commit_or_cleanup(source.id, source.url)
+        await self._enqueue(job.id, source.url, params)
+        return await self.get_job(job.id, user_id)
+
+    async def _enqueue(self, job_id: int, source_url: str, params: ResolvedGenerationParams) -> None:
         """排入 worker 佇列；失敗只記錄，Job 維持 pending，由逾時掃描標記為 failed。
 
         此時 Job 與原圖已 commit，不能再讓 request 失敗而讓 client 誤以為沒有建立。
@@ -105,7 +160,7 @@ class ImageTransformService:
         message = ImageTransformJobMessage(
             job_id=job_id,
             source_filename=source_url.rsplit("/", 1)[-1],
-            style=style,
+            params=params,
         )
         try:
             await self.redis.xadd(
@@ -153,3 +208,41 @@ class ImageTransformService:
     async def _discard_output(self, message: ImageTransformResultMessage) -> None:
         if message.output_filename:
             await self.file_service.discard_generated_file(message.output_filename)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+
+_USER_LIMITS = ImageTransformLimits(
+    strength=NumberRange(min=USER_STRENGTH_MIN, max=USER_STRENGTH_MAX, step=USER_STRENGTH_STEP),
+    steps=NumberRange(min=USER_STEPS_MIN, max=USER_STEPS_MAX, step=1),
+    guidance_scale=NumberRange(min=USER_GUIDANCE_SCALE_MIN, max=USER_GUIDANCE_SCALE_MAX, step=USER_GUIDANCE_SCALE_STEP),
+    seed=NumberRange(min=0, max=MAX_SEED, step=1),
+)
+
+
+def _style_option(style: ImageTransformStyle) -> StyleOption:
+    params = GenerationParams.model_validate(style.params)
+    return StyleOption(
+        id=style.id,
+        code=style.code,
+        name=style.name,
+        description=style.description,
+        defaults=StyleDefaults(
+            strength=params.strength, steps=params.steps, guidance_scale=params.guidance_scale, seed=params.seed
+        ),
+    )
+
+
+def _resolve_user_params(base: GenerationParams, overrides: ImageTransformParamOverrides) -> ResolvedGenerationParams:
+    """風格參數套用使用者覆寫值（範圍已在表單層驗證），並決定實際 seed。"""
+    updates = overrides.model_dump(exclude_none=True, exclude={"seed"})
+    merged = GenerationParams.model_validate({**base.model_dump(), **updates})
+    return _resolve_seed(merged, overrides.seed)
+
+
+def _resolve_seed(params: GenerationParams, override: int | None) -> ResolvedGenerationParams:
+    """seed 優先序：使用者指定 > 參數預設 > 隨機；結果存入 Job 快照，可重現同一張結果。"""
+    seed = override if override is not None else params.seed
+    if seed is None:
+        seed = secrets.randbelow(MAX_SEED + 1)
+    return ResolvedGenerationParams.model_validate({**params.model_dump(), "seed": seed})

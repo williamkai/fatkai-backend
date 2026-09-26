@@ -21,13 +21,29 @@ from app.features.image_transform.constants import (
     PAYLOAD_FIELD,
     TIMEOUT_ERROR_MESSAGE,
 )
-from app.features.image_transform.repositories import ImageTransformJobRepository
+from app.features.image_transform.model_inventory import ModelInventoryReader
+from app.features.image_transform.repositories import ImageTransformJobRepository, ImageTransformStyleRepository
+from app.features.image_transform.schemas.generation_params_schema import GenerationParams
+from app.features.image_transform.schemas.image_transform_schema import ImageTransformParamOverrides
 from app.features.image_transform.schemas.job_message_schema import ImageTransformResultMessage
 from app.features.image_transform.services import ImageTransformService
-from app.shared.constants import ImageTransformStatus, ImageTransformStyle
+from app.shared.constants import ImageTransformStatus
 
 _SOURCE_URL = "/v1/files/public/" + "a" * 32 + ".png"
 _OUTPUT_FILENAME = "b" * 32 + ".png"
+_STYLE_PARAMS: dict[str, object] = {
+    "base_model": "toon.safetensors",
+    "loras": [{"file": "food.safetensors", "scale": 0.8}],
+    "prompt": "anime style food",
+    "negative_prompt": "photo",
+    "strength": 0.35,
+    "steps": 20,
+    "guidance_scale": 8.0,
+    "size": 512,
+    "seed": None,
+    "clip_skip": 2,
+    "scheduler": "dpmpp_2m_karras",
+}
 
 
 def _job(
@@ -39,7 +55,9 @@ def _job(
     return SimpleNamespace(
         id=job_id,
         user_id=user_id,
-        style=ImageTransformStyle.CARTOON,
+        style=SimpleNamespace(id=1, code="cartoon", name="動畫風格"),
+        is_trial=False,
+        params={**_STYLE_PARAMS, "seed": 5},
         status=status,
         error_message=None,
         source_file=SimpleNamespace(url=_SOURCE_URL),
@@ -49,17 +67,32 @@ def _job(
     )
 
 
+def _style(*, seed: int | None = None) -> SimpleNamespace:
+    return SimpleNamespace(
+        id=1, code="cartoon", name="動畫風格", description="", params={**_STYLE_PARAMS, "seed": seed}
+    )
+
+
 def _service() -> tuple[ImageTransformService, AsyncMock, AsyncMock, AsyncMock, AsyncMock]:
     session = AsyncMock(spec=AsyncSession)
     job_repo = AsyncMock(spec=ImageTransformJobRepository)
+    style_repo = AsyncMock(spec=ImageTransformStyleRepository)
+    style_repo.get_not_deleted = AsyncMock(return_value=_style())
     file_service = AsyncMock(spec=FileService)
     # spec mock 不會自動建立底線開頭的屬性；create_job 沿用既有 use case 呼叫此 uncommitted 方法
     file_service._upload_file_uncommitted = AsyncMock()
     redis = AsyncMock(spec=Redis)
     # redis-py 的 xadd 型別宣告為同步回傳 Awaitable，spec mock 會產生同步 MagicMock，需明確指定
     redis.xadd = AsyncMock()
-    service = ImageTransformService(session=session, job_repo=job_repo, file_service=file_service, redis=redis)
+    service = ImageTransformService(
+        session=session, job_repo=job_repo, style_repo=style_repo, file_service=file_service, redis=redis
+    )
+    service.inventory = AsyncMock(spec=ModelInventoryReader)
     return service, session, job_repo, file_service, redis
+
+
+def _no_overrides() -> ImageTransformParamOverrides:
+    return ImageTransformParamOverrides()
 
 
 def _result(status: str = "succeeded", **overrides: object) -> ImageTransformResultMessage:
@@ -77,7 +110,7 @@ async def test_create_job_given_pending_limit_reached_will_raise_without_upload(
     job_repo.count_pending_by_user = AsyncMock(return_value=MAX_PENDING_JOBS_PER_USER)
 
     with pytest.raises(BusinessError, match="同時處理中的圖片"):
-        await service.create_job(1, AsyncMock(spec=UploadFile), ImageTransformStyle.CARTOON)
+        await service.create_job(1, AsyncMock(spec=UploadFile), 1, _no_overrides())
 
     file_service._upload_file_uncommitted.assert_not_awaited()
     redis.xadd.assert_not_awaited()
@@ -95,18 +128,18 @@ async def test_create_job_given_valid_upload_will_commit_before_enqueue_source_f
     file_service.commit_or_cleanup = AsyncMock(side_effect=lambda *_: call_order.append("commit"))
     redis.xadd = AsyncMock(side_effect=lambda *_, **__: call_order.append("xadd"))
 
-    result = await service.create_job(1, AsyncMock(spec=UploadFile), ImageTransformStyle.CARTOON)
+    result = await service.create_job(1, AsyncMock(spec=UploadFile), 1, _no_overrides())
 
     assert call_order == ["commit", "xadd"]
-    job_repo.create.assert_awaited_once_with({"user_id": 1, "source_file_id": 3, "style": ImageTransformStyle.CARTOON})
+    created = job_repo.create.await_args.args[0]
+    assert (created["user_id"], created["source_file_id"], created["style_id"], created["is_trial"]) == (1, 3, 1, False)
     stream, fields = redis.xadd.await_args.args
     assert stream == JOB_STREAM
-    assert json.loads(fields[PAYLOAD_FIELD]) == {
-        "version": 1,
-        "job_id": 7,
-        "source_filename": "a" * 32 + ".png",
-        "style": "cartoon",
-    }
+    message = json.loads(fields[PAYLOAD_FIELD])
+    assert (message["version"], message["job_id"], message["source_filename"]) == (2, 7, "a" * 32 + ".png")
+    assert message["params"] == created["params"]
+    assert message["params"]["base_model"] == "toon.safetensors"
+    assert isinstance(message["params"]["seed"], int)
     assert (result.id, result.status, result.source_url) == (7, ImageTransformStatus.PENDING, _SOURCE_URL)
 
 
@@ -120,7 +153,7 @@ async def test_create_job_given_enqueue_fails_will_still_return_pending_job() ->
     job_repo.get_owned_with_files = AsyncMock(return_value=_job())
     redis.xadd = AsyncMock(side_effect=RedisConnectionError("down"))
 
-    result = await service.create_job(1, AsyncMock(spec=UploadFile), ImageTransformStyle.CARTOON)
+    result = await service.create_job(1, AsyncMock(spec=UploadFile), 1, _no_overrides())
 
     assert result.status == ImageTransformStatus.PENDING
     file_service.commit_or_cleanup.assert_awaited_once_with(3, _SOURCE_URL)
@@ -135,11 +168,102 @@ async def test_create_job_given_job_insert_fails_will_cleanup_uploaded_file() ->
     job_repo.create = AsyncMock(side_effect=RuntimeError("insert failed"))
 
     with pytest.raises(RuntimeError):
-        await service.create_job(1, AsyncMock(spec=UploadFile), ImageTransformStyle.CARTOON)
+        await service.create_job(1, AsyncMock(spec=UploadFile), 1, _no_overrides())
 
     file_service.cleanup_uncommitted_files.assert_awaited_once_with([_SOURCE_URL])
     file_service.commit_or_cleanup.assert_not_awaited()
     redis.xadd.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_job_given_inactive_or_missing_style_will_raise_not_found_without_upload() -> None:
+    service, _, _, file_service, redis = _service()
+    service.style_repo.get_not_deleted = AsyncMock(return_value=None)
+
+    with pytest.raises(NotFoundError, match="找不到該轉換風格"):
+        await service.create_job(1, AsyncMock(spec=UploadFile), 99, _no_overrides())
+
+    service.style_repo.get_not_deleted.assert_awaited_once_with(99, active_only=True)
+    file_service._upload_file_uncommitted.assert_not_awaited()
+    redis.xadd.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_job_given_user_overrides_will_apply_them_over_style_defaults() -> None:
+    service, _, job_repo, file_service, _ = _service()
+    job_repo.count_pending_by_user = AsyncMock(return_value=0)
+    file_service._upload_file_uncommitted = AsyncMock(return_value=SimpleNamespace(id=3, url=_SOURCE_URL))
+    job_repo.create = AsyncMock(return_value=_job())
+    job_repo.get_owned_with_files = AsyncMock(return_value=_job())
+    overrides = ImageTransformParamOverrides(strength=0.5, guidance_scale=6.0, seed=123)
+
+    await service.create_job(1, AsyncMock(spec=UploadFile), 1, overrides)
+
+    params = job_repo.create.await_args.args[0]["params"]
+    assert (params["strength"], params["steps"], params["guidance_scale"], params["seed"]) == (0.5, 20, 6.0, 123)
+    assert params["loras"] == [{"file": "food.safetensors", "scale": 0.8}]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_job_given_style_fixed_seed_and_no_override_will_use_style_seed() -> None:
+    service, _, job_repo, file_service, _ = _service()
+    service.style_repo.get_not_deleted = AsyncMock(return_value=_style(seed=42))
+    job_repo.count_pending_by_user = AsyncMock(return_value=0)
+    file_service._upload_file_uncommitted = AsyncMock(return_value=SimpleNamespace(id=3, url=_SOURCE_URL))
+    job_repo.create = AsyncMock(return_value=_job())
+    job_repo.get_owned_with_files = AsyncMock(return_value=_job())
+
+    await service.create_job(1, AsyncMock(spec=UploadFile), 1, _no_overrides())
+
+    assert job_repo.create.await_args.args[0]["params"]["seed"] == 42
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_trial_given_unavailable_models_will_raise_without_upload() -> None:
+    service, _, _, file_service, redis = _service()
+    service.inventory.ensure_available = AsyncMock(side_effect=BusinessError(message="伺服器上找不到主模型"))
+
+    with pytest.raises(BusinessError, match="找不到主模型"):
+        await service.create_trial(1, AsyncMock(spec=UploadFile), GenerationParams.model_validate(_STYLE_PARAMS))
+
+    file_service._upload_file_uncommitted.assert_not_awaited()
+    redis.xadd.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_trial_given_available_models_will_create_trial_job_without_style() -> None:
+    service, _, job_repo, file_service, redis = _service()
+    job_repo.count_pending_by_user = AsyncMock(return_value=0)
+    file_service._upload_file_uncommitted = AsyncMock(return_value=SimpleNamespace(id=3, url=_SOURCE_URL))
+    job_repo.create = AsyncMock(return_value=_job())
+    job_repo.get_owned_with_files = AsyncMock(return_value=_job())
+    params = GenerationParams.model_validate({**_STYLE_PARAMS, "steps": 60, "seed": 9})
+
+    await service.create_trial(1, AsyncMock(spec=UploadFile), params)
+
+    created = job_repo.create.await_args.args[0]
+    assert (created["style_id"], created["is_trial"]) == (None, True)
+    assert (created["params"]["steps"], created["params"]["seed"]) == (60, 9)
+    redis.xadd.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_options_given_active_styles_will_return_style_defaults_and_user_limits() -> None:
+    service, _, _, _, _ = _service()
+    service.style_repo.list_active = AsyncMock(return_value=[_style(seed=7)])
+
+    options = await service.get_options()
+
+    assert [(style.id, style.code, style.name) for style in options.styles] == [(1, "cartoon", "動畫風格")]
+    defaults = options.styles[0].defaults
+    assert (defaults.strength, defaults.steps, defaults.guidance_scale, defaults.seed) == (0.35, 20, 8.0, 7)
+    assert (options.limits.strength.min, options.limits.strength.max) == (0.2, 0.8)
 
 
 @pytest.mark.unit

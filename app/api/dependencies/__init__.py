@@ -77,6 +77,7 @@ from .providers import (
     GetWorkoutFilterMetadataUseCaseDep,
     GoogleOAuthServiceDep,
     ImageTransformServiceDep,
+    ImageTransformStyleServiceDep,
     KickMemberUseCaseDep,
     LifeCalculatorPersonServiceDep,
     LifeGoalServiceDep,
@@ -164,6 +165,7 @@ __all__ = [
     "DateInviteServiceDep",
     "DateInviteGuestServiceDep",
     "ImageTransformServiceDep",
+    "ImageTransformStyleServiceDep",
     # UseCase
     "AdminFileUseCaseDep",
     "AdminPermissionChangeUseCaseDep",

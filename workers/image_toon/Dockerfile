@@ -14,13 +14,18 @@ RUN uv sync --frozen --only-group image-toon --no-install-project
 # --- 第二階段：Runtime ---
 FROM python:3.14-slim-bookworm@sha256:86f975aca15cf04a40b399eebede9aea7c82eae084d1f1a0a6ef6bcaae871a30
 
-RUN groupadd -r workeruser && useradd -r -g workeruser -d /app workeruser
+# 固定 uid/gid 999：與 API 容器的 appuser（同一個 base image 的第一個系統帳號）相同，
+# 兩者共用 uploads 目錄，uid 不一致時 worker 會無法寫入結果圖
+RUN groupadd -r -g 999 workeruser && useradd -r -u 999 -g workeruser -d /app workeruser
 
 WORKDIR /app
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
+
+# Hugging Face 快取掛載點；named volume 第一次建立時會沿用此目錄的擁有者，worker 才能寫入
+RUN mkdir -p /cache/huggingface && chown workeruser:workeruser /cache/huggingface
 
 COPY --from=builder --chown=workeruser:workeruser /app/.venv /app/.venv
 COPY --chown=workeruser:workeruser workers/__init__.py /app/workers/__init__.py

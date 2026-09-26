@@ -10,12 +10,28 @@ from app.api.v1.docs import image_transform_doc
 from app.features.image_transform.schemas.image_transform_schema import (
     ImageTransformCreateInput,
     ImageTransformListParams,
+    ImageTransformOptions,
     ImageTransformRead,
 )
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.shared.constants import ModuleCode
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.IMAGE_TOON))])
+
+
+@router.get(
+    "/options",
+    response_model=ResponseSchema[ImageTransformOptions],
+    summary=image_transform_doc.OPTIONS_SUMMARY,
+    description=image_transform_doc.OPTIONS_DESC,
+    responses=image_transform_doc.OPTIONS_RESPONSES,
+)
+async def get_image_transform_options(
+    service: ImageTransformServiceDep,
+    _: CurrentUser,
+) -> ResponseSchema[ImageTransformOptions]:
+    result = await service.get_options()
+    return ResponseSchema[ImageTransformOptions](data=result)
 
 
 @router.post(
@@ -31,7 +47,9 @@ async def create_image_transform(
     _: ImageTransformCreateRateLimitDep,
     data: ImageTransformCreateInput = Depends(),
 ) -> ResponseSchema[ImageTransformRead]:
-    result = await service.create_job(user_id=current_user.user_id, file=data.file, style=data.style)
+    result = await service.create_job(
+        user_id=current_user.user_id, file=data.file, style_id=data.style_id, overrides=data.overrides
+    )
     return ResponseSchema[ImageTransformRead](data=result)
 
 

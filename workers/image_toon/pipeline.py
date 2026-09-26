@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from PIL import Image
 
-from workers.image_toon.contract import JobMessageV1, ResultMessageV1
+from workers.image_toon.contract import JobMessageV2, ResultMessageV1
 
 # 只在型別檢查時引入，讓本模組不必載入 torch
 if TYPE_CHECKING:
@@ -27,8 +27,8 @@ class JobFailedError(Exception):
     """可預期的處理失敗；訊息會回報給 API 並顯示給使用者。"""
 
 
-def process_job(job: JobMessageV1, uploads_dir: Path, renderer: ToonRenderer) -> ResultMessageV1:
-    """處理單筆 job，可預期的失敗轉成 failed 結果；未預期例外往外拋，讓容器重啟後重試。"""
+def process_job(job: JobMessageV2, uploads_dir: Path, renderer: ToonRenderer) -> ResultMessageV1:
+    """處理單筆 job；輸入錯誤與模型執行失敗都轉成 failed 結果回報，讓試跑的管理員看得到原因。"""
     try:
         output_filename = _transform(job, uploads_dir, renderer)
     except JobFailedError as error:
@@ -38,19 +38,31 @@ def process_job(job: JobMessageV1, uploads_dir: Path, renderer: ToonRenderer) ->
     return ResultMessageV1(job_id=job.job_id, status="succeeded", output_filename=output_filename)
 
 
-def _transform(job: JobMessageV1, uploads_dir: Path, renderer: ToonRenderer) -> str:
-    """驗證原圖與風格後以模型轉換，結果圖寫回 uploads 並回傳檔名。"""
-    if not renderer.supports(job.style):
-        raise JobFailedError("不支援的轉換風格")
+def _transform(job: JobMessageV2, uploads_dir: Path, renderer: ToonRenderer) -> str:
+    """驗證原圖與模型檔後以模型轉換，結果圖寫回 uploads 並回傳檔名。"""
     if not _SOURCE_FILENAME_PATTERN.fullmatch(job.source_filename):
         raise JobFailedError("原圖檔名格式不正確")
     source_path = uploads_dir / job.source_filename
     if not source_path.is_file():
         raise JobFailedError("找不到原圖檔案")
+    missing = renderer.missing_model_files(job.params)
+    if missing:
+        raise JobFailedError(f"伺服器上找不到模型檔：{', '.join(missing)}")
 
-    result = renderer.render(job.style, _open_source(source_path))
+    source = _open_source(source_path)
+    try:
+        result = renderer.render(job.params, source)
+    except Exception as error:
+        # 例如 LoRA 與主模型不相容；記錄完整 traceback，對外只回報例外類型
+        logger.exception("模型執行失敗：job_id=%s", job.job_id)
+        raise JobFailedError(f"模型執行失敗（{type(error).__name__}）") from error
     output_filename = f"{uuid.uuid4().hex}{_OUTPUT_SUFFIX}"
-    _atomic_save(result, uploads_dir / output_filename)
+    try:
+        _atomic_save(result, uploads_dir / output_filename)
+    except OSError as error:
+        # 常見原因是 uploads 目錄權限與 API 容器不一致；回報失敗而不是讓 worker 崩潰
+        logger.exception("結果圖寫入失敗：job_id=%s", job.job_id)
+        raise JobFailedError("結果圖寫入失敗") from error
     return output_filename
 
 

@@ -27,7 +27,7 @@ from app.features.finance.models import (
 )
 from app.features.fitness.models import Exercise, WorkoutSession, WorkoutSet
 from app.features.health.models import BodyMetricLog
-from app.features.image_transform.models import ImageTransformJob
+from app.features.image_transform.models import ImageTransformJob, ImageTransformStyle
 from app.features.life_calculator.models import LifeCalculatorPerson, LifeGoal
 from app.features.note.models import Comment, Note, NoteFileAttachment
 from app.features.notification.models import PushSubscription
@@ -70,4 +70,5 @@ __all__ = [
     "DateInviteGuest",
     "DateInviteResponse",
     "ImageTransformJob",
+    "ImageTransformStyle",
 ]

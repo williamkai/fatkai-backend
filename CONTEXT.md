@@ -199,8 +199,24 @@ _Implementation note_: Transaction `goal_id` and `PATCH /finance/goals/{id}/prog
 ### Image Transform
 
 **Image Transform Job**:
-One request by a User to convert an uploaded image into a Style (currently `cartoon` or `illustration`), gated by the `IMAGE_TOON` Module because conversion consumes limited worker CPU. A Job references a source `FileResource` and, once finished, a result `FileResource`; both count as referenced, so they are never orphans. Status moves `pending` -> `succeeded` or `failed` exactly once. A Job still `pending` 60 minutes after creation is marked `failed` (timeout), which covers queueing failures, lost messages, and a worker that is switched off. Each User may have at most 3 `pending` Jobs at a time. The first version has no push notification; the client polls the Job.
+One request by a User to convert an uploaded image with a Style, gated by the `IMAGE_TOON` Module because conversion consumes limited worker CPU. The Job stores a snapshot of the resolved Generation Params (including the actual seed), so later Style edits never change it; Jobs created before ADR-0009 have no snapshot. A Job references a source `FileResource` and, once finished, a result `FileResource`; both count as referenced, so they are never orphans. Status moves `pending` -> `succeeded` or `failed` exactly once. A Job still `pending` 60 minutes after creation is marked `failed` (timeout), which covers queueing failures, lost messages, and a worker that is switched off. Each User may have at most 3 `pending` Jobs at a time. The first version has no push notification; the client polls the Job.
 _Avoid_: Task, Conversion (as a noun for the record), Filter
+
+**Style**:
+An admin-managed database row (code, name, description, active flag, sort order) holding one set of Generation Params that Users can pick when creating an Image Transform Job. Styles are soft-deleted; the code is immutable and unique among non-deleted Styles. The initial `cartoon` and `illustration` Styles are seeded by migration. See ADR-0009.
+_Avoid_: Preset, Filter, Model (a Style references model files but is not one)
+
+**Generation Params**:
+The full input the worker needs for one conversion: base model filename, LoRAs with scales, prompt, negative prompt, strength, steps, guidance scale, size, seed, clip skip, and scheduler. Users may adjust only strength, steps, guidance scale, and seed within API-defined limits; everything else comes from the Style or an admin Trial Run.
+_Avoid_: Settings, Config, Options (the options endpoint returns Styles and limits, not Generation Params)
+
+**Trial Run**:
+An Image Transform Job created by an admin with arbitrary valid Generation Params and no Style (`is_trial`). It is owned by the admin and appears in the admin's own Job list; it replaces server-side tuning scripts.
+_Avoid_: Test Job, Preview
+
+**Model Inventory**:
+The list of `.safetensors` files the worker reports to Redis about every 60 seconds (checkpoint or LoRA, SD version, suggested trigger tags) with a TTL. A missing inventory means the worker is offline. Admin Style and Trial Run writes must reference only compatible files present in it.
+_Avoid_: Model registry (models are placed on the server manually, not registered)
 
 **Worker**:
 A separate process under `workers/<name>/` that performs CPU-heavy work for the API. It never touches the database: it receives Job messages through a Redis Stream, reads and writes files in the shared `uploads` directory, and reports a result message that the API validates before persisting. See ADR-0008.

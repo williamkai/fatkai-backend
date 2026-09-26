@@ -29,7 +29,7 @@ from app.features.fitness.repositories import (
     WorkoutSetRepository,
 )
 from app.features.health.repositories import BodyMetricLogRepository
-from app.features.image_transform.repositories import ImageTransformJobRepository
+from app.features.image_transform.repositories import ImageTransformJobRepository, ImageTransformStyleRepository
 from app.features.life_calculator.repositories import LifeCalculatorPersonRepository, LifeGoalRepository
 from app.features.note.repositories import CommentRepository, NoteFileAttachmentRepository, NoteRepository
 from app.features.notification.repositories import PushSubscriptionRepository
@@ -95,6 +95,7 @@ DateInviteLocationRepoDep = Annotated[DateInviteLocationRepository, Depends(get_
 DateInviteGuestRepoDep = Annotated[DateInviteGuestRepository, Depends(get_repo(DateInviteGuestRepository))]
 DateInviteResponseRepoDep = Annotated[DateInviteResponseRepository, Depends(get_repo(DateInviteResponseRepository))]
 ImageTransformJobRepoDep = Annotated[ImageTransformJobRepository, Depends(get_repo(ImageTransformJobRepository))]
+ImageTransformStyleRepoDep = Annotated[ImageTransformStyleRepository, Depends(get_repo(ImageTransformStyleRepository))]
 
 
 def _get_finance_sync_status_repo(  # noqa: PLR0913

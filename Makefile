@@ -65,7 +65,7 @@ worker-image-toon:
 		exec python -m workers.image_toon.main'
 
 # 圖片轉換調參數工具；參數以 ARGS 傳入，例如：
-#   make tune-image-toon ARGS="--style cartoon --image food.jpg --sweep strength=0.5,0.6,0.7"
+#   make tune-image-toon ARGS="--presets models/presets_lab.toml --style cartoon --image food.jpg --sweep strength=0.5,0.6,0.7"
 tune-image-toon:
 	@$(UV_RUN) --group image-toon python -m workers.image_toon.tune $(ARGS)
 

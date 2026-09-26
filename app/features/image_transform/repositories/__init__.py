@@ -1,3 +1,4 @@
 from app.features.image_transform.repositories.image_transform_job_repo import ImageTransformJobRepository
+from app.features.image_transform.repositories.image_transform_style_repo import ImageTransformStyleRepository
 
-__all__ = ["ImageTransformJobRepository"]
+__all__ = ["ImageTransformJobRepository", "ImageTransformStyleRepository"]

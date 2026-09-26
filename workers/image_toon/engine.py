@@ -1,4 +1,4 @@
-"""Stable Diffusion 1.5 圖轉圖引擎：依 StylePreset 載入模型並轉換單張圖片。
+"""Stable Diffusion 1.5 圖轉圖引擎：依生成參數載入模型並轉換單張圖片。
 
 僅使用 CPU 與 float32；伺服器 CPU 只支援 AVX（無 AVX2），見 docs/operations/server-hardware.md。
 """
@@ -13,7 +13,7 @@ from diffusers import (
 )
 from PIL import Image, ImageOps
 
-from workers.image_toon.presets import StylePreset
+from workers.image_toon.presets import GenerationParams
 
 # SD 的 latent 縮小 8 倍，輸入寬高必須是 8 的倍數
 _LATENT_MULTIPLE = 8
@@ -36,36 +36,41 @@ def load_pipeline(base_model_path: Path, threads: int) -> StableDiffusionImg2Img
     return pipe.to("cpu")
 
 
-def configure_pipeline(pipe: StableDiffusionImg2ImgPipeline, preset: StylePreset, models_dir: Path) -> None:
-    """依 preset 設定 scheduler 與 LoRA；先卸除舊 LoRA，避免前一個風格殘留。"""
-    if preset.scheduler == "dpmpp_2m_karras":
+def configure_pipeline(pipe: StableDiffusionImg2ImgPipeline, params: GenerationParams, models_dir: Path) -> None:
+    """依參數設定 scheduler 與 LoRA；先卸除舊 LoRA，避免前一個風格殘留。"""
+    if params.scheduler == "dpmpp_2m_karras":
         pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config, use_karras_sigmas=True)
     else:
         pipe.scheduler = EulerAncestralDiscreteScheduler.from_config(pipe.scheduler.config)
 
     # 先卸除再截短：截短後被移出的層不會被卸除，還原層數時舊 LoRA 會重新生效
     pipe.unload_lora_weights()
-    _apply_clip_skip(pipe, preset.clip_skip)
-    if not preset.loras:
+    _apply_clip_skip(pipe, params.clip_skip)
+    if not params.loras:
         return
-    adapter_names = [f"lora_{index}" for index in range(len(preset.loras))]
-    for adapter_name, lora in zip(adapter_names, preset.loras, strict=True):
+    adapter_names = [f"lora_{index}" for index in range(len(params.loras))]
+    for adapter_name, lora in zip(adapter_names, params.loras, strict=True):
         _load_lora(pipe, models_dir, lora.file, adapter_name)
-    pipe.set_adapters(adapter_names, adapter_weights=[lora.scale for lora in preset.loras])
+    pipe.set_adapters(adapter_names, adapter_weights=[lora.scale for lora in params.loras])
 
 
-def transform_image(pipe: StableDiffusionImg2ImgPipeline, preset: StylePreset, source: Image.Image) -> Image.Image:
-    """以 preset 參數轉換單張圖片；pipeline 需先經 configure_pipeline 設定。"""
-    image = _fit_size(ImageOps.exif_transpose(source).convert("RGB"), preset.size)
-    generator = torch.Generator(device="cpu").manual_seed(preset.seed)
+def transform_image(pipe: StableDiffusionImg2ImgPipeline, params: GenerationParams, source: Image.Image) -> Image.Image:
+    """以生成參數轉換單張圖片；pipeline 需先經 configure_pipeline 設定。"""
+    image = _fit_size(ImageOps.exif_transpose(source).convert("RGB"), params.size)
+    generator = torch.Generator(device="cpu")
+    # seed 為 None（僅調參檔會出現）時隨機
+    if params.seed is None:
+        generator.seed()
+    else:
+        generator.manual_seed(params.seed)
     with torch.inference_mode():
         result = pipe(
-            prompt=preset.prompt,
-            negative_prompt=preset.negative_prompt or None,
+            prompt=params.prompt,
+            negative_prompt=params.negative_prompt or None,
             image=image,
-            strength=preset.strength,
-            num_inference_steps=preset.steps,
-            guidance_scale=preset.guidance_scale,
+            strength=params.strength,
+            num_inference_steps=params.steps,
+            guidance_scale=params.guidance_scale,
             generator=generator,
         )
     return result.images[0]

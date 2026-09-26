@@ -1,8 +1,11 @@
-"""調參數工具：用 presets.toml 的某個風格轉換測試圖片，可一次掃描多組參數並輸出比較圖。
+"""調參數工具：用 TOML 參數檔中的一組或多組參數轉換測試圖片，可一次掃描多組參數並輸出比較圖。
+
+正式風格由管理後台管理（見 docs/adr/0009-image-transform-styles-in-database.md）；本工具用於開發機大量比較。
+參數檔格式：每個 [section] 是一組 GenerationParams，例如 models/presets_lab.toml。
 
 用法（建議透過 make tune-image-toon）：
-    python -m workers.image_toon.tune --style cartoon illustration --image food1.jpg food2.jpg \\
-        --sweep strength=0.5,0.6,0.7 --sweep guidance_scale=6,8
+    python -m workers.image_toon.tune --presets models/presets_lab.toml --style cartoon illustration \\
+        --image food1.jpg food2.jpg --sweep strength=0.5,0.6,0.7 --sweep guidance_scale=6,8
 
 輸出到 --out 目錄：每組參數一張圖、每張原圖一張比較圖（*_grid.png，每列一個風格）、results.csv 記錄耗時。
 """
@@ -21,7 +24,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from pydantic import ValidationError
 
 from workers.image_toon.engine import configure_pipeline, load_pipeline, transform_image
-from workers.image_toon.presets import DEFAULT_PRESETS_PATH, StylePreset, load_presets
+from workers.image_toon.presets import GenerationParams, load_presets
 
 # 只開放不需重新載入模型或 LoRA 的參數掃描
 _SWEEPABLE_KEYS = frozenset({"strength", "steps", "guidance_scale", "size", "seed", "clip_skip"})
@@ -30,7 +33,7 @@ _GRID_LABEL_HEIGHT = 28
 
 type Overrides = dict[str, Any]
 # (風格名稱, 風格設定, 參數組合)
-type StylePlan = tuple[str, StylePreset, list[tuple[Overrides, StylePreset]]]
+type StylePlan = tuple[str, GenerationParams, list[tuple[Overrides, GenerationParams]]]
 
 
 def main() -> None:
@@ -108,7 +111,7 @@ def _run_style(args: argparse.Namespace, plan: StylePlan, done: int, total: int)
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="image_toon 調參數工具")
-    parser.add_argument("--style", required=True, nargs="+", help="presets.toml 裡的風格名稱，可多個以比較不同模型")
+    parser.add_argument("--style", required=True, nargs="+", help="參數檔裡的 section 名稱，可多個以比較不同模型")
     parser.add_argument("--image", required=True, nargs="+", type=Path, help="測試圖片，可多張")
     parser.add_argument(
         "--sweep",
@@ -116,15 +119,15 @@ def _parse_args() -> argparse.Namespace:
         default=[],
         help=f"掃描參數，格式 key=v1,v2；可重複，取所有組合。可用：{', '.join(sorted(_SWEEPABLE_KEYS))}",
     )
-    parser.add_argument("--presets", type=Path, default=DEFAULT_PRESETS_PATH)
+    parser.add_argument("--presets", type=Path, required=True, help="TOML 參數檔，每個 [section] 是一組參數")
     parser.add_argument("--models-dir", type=Path, default=Path("models"))
     parser.add_argument("--out", type=Path, default=Path("tune_output"))
     parser.add_argument("--threads", type=int, default=2, help="PyTorch 執行緒數；伺服器 2 核 4 緒，建議 2")
     return parser.parse_args()
 
 
-def _build_variants(base: StylePreset, sweeps: list[str]) -> list[tuple[Overrides, StylePreset]]:
-    """把 --sweep 展開成所有組合，並逐一以 StylePreset 驗證數值範圍。"""
+def _build_variants(base: GenerationParams, sweeps: list[str]) -> list[tuple[Overrides, GenerationParams]]:
+    """把 --sweep 展開成所有組合，並逐一以 GenerationParams 驗證數值範圍。"""
     axes: list[tuple[str, list[str]]] = []
     for sweep in sweeps:
         key, sep, values = sweep.partition("=")
@@ -132,18 +135,18 @@ def _build_variants(base: StylePreset, sweeps: list[str]) -> list[tuple[Override
             raise SystemExit(f"--sweep 格式錯誤或不支援的參數：{sweep!r}")
         axes.append((key, [value.strip() for value in values.split(",") if value.strip()]))
 
-    variants: list[tuple[Overrides, StylePreset]] = []
+    variants: list[tuple[Overrides, GenerationParams]] = []
     for combo in itertools.product(*(values for _, values in axes)):
         overrides: Overrides = dict(zip((key for key, _ in axes), combo, strict=True))
         try:
-            preset = StylePreset.model_validate({**base.model_dump(), **overrides})
+            preset = GenerationParams.model_validate({**base.model_dump(), **overrides})
         except ValidationError as error:
             raise SystemExit(f"參數不合法 {overrides}：\n{error}") from error
         variants.append(({key: getattr(preset, key) for key in overrides}, preset))
     return variants
 
 
-def _timed_transform(pipe: Any, preset: StylePreset, source: Image.Image) -> tuple[float, Image.Image]:
+def _timed_transform(pipe: Any, preset: GenerationParams, source: Image.Image) -> tuple[float, Image.Image]:
     started = time.perf_counter()
     result = transform_image(pipe, preset, source)
     return time.perf_counter() - started, result

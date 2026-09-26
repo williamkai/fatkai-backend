@@ -396,10 +396,3 @@ class ImageTransformStatus(StrEnum):
     PENDING = "pending"  # 已排入佇列，等待 worker 處理
     SUCCEEDED = "succeeded"  # worker 轉換成功，result_file_id 指向結果圖
     FAILED = "failed"  # worker 回報失敗，或超過逾時仍未完成
-
-
-class ImageTransformStyle(StrEnum):
-    """圖片轉換風格 (對應 image_transform_jobs.style)；值需與 worker 支援的風格一致。"""
-
-    CARTOON = "cartoon"  # 日系平塗動畫風
-    ILLUSTRATION = "illustration"  # 暖色、深色輪廓的精緻插畫風

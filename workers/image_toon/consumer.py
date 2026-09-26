@@ -1,6 +1,8 @@
 import asyncio
 import logging
+from collections.abc import Coroutine
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 from redis.asyncio import Redis
@@ -13,7 +15,7 @@ from workers.image_toon.contract import (
     JOB_STREAM,
     PAYLOAD_FIELD,
     RESULT_STREAM,
-    JobMessageV1,
+    JobMessageV2,
 )
 from workers.image_toon.pipeline import process_job
 from workers.image_toon.renderer import ToonRenderer
@@ -65,7 +67,7 @@ async def _handle_entry(
 ) -> None:
     """解析並處理單筆 job；格式錯誤的訊息移到 dead letter，不重試。"""
     try:
-        job = JobMessageV1.model_validate_json(fields[PAYLOAD_FIELD])
+        job = JobMessageV2.model_validate_json(fields[PAYLOAD_FIELD])
     except (KeyError, ValidationError) as error:
         logger.warning("無法解析 job 訊息，已移至 dead letter：entry_id=%s error=%s", entry_id, type(error).__name__)
         await redis.xadd(DEAD_LETTER_STREAM, {"source_entry_id": entry_id, "error": type(error).__name__, **fields})
@@ -73,9 +75,22 @@ async def _handle_entry(
         return
 
     # 轉換是 CPU／磁碟密集的同步工作，丟到 thread 執行，避免卡住 event loop 與 heartbeat
-    result = await asyncio.to_thread(process_job, job, settings.uploads_dir, renderer)
+    result = await _await_with_heartbeat(asyncio.to_thread(process_job, job, settings.uploads_dir, renderer), settings)
     await redis.xadd(RESULT_STREAM, {PAYLOAD_FIELD: result.model_dump_json()})
     await redis.xack(JOB_STREAM, settings.consumer_group, entry_id)
+
+
+async def _await_with_heartbeat[T](work: Coroutine[Any, Any, T], settings: WorkerSettings) -> T:
+    """等待轉換完成，期間定期更新 heartbeat；伺服器上單張可能要 15 分鐘，不能被 healthcheck 判定為卡住。
+
+    轉換本身卡死時 heartbeat 仍會更新，這種情況交給 API 端的 Job 逾時處理。
+    """
+    task = asyncio.ensure_future(work)
+    while True:
+        done, _ = await asyncio.wait({task}, timeout=settings.block_ms / 1000)
+        if done:
+            return task.result()
+        _touch_heartbeat(settings.heartbeat_path)
 
 
 def _flatten_entries(response: XReadGroupResponse) -> list[tuple[str, dict[str, str]]]:

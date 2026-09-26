@@ -17,7 +17,7 @@ class ImageTransformJobRepository(BaseRepository[ImageTransformJob]):
         super().__init__(model=ImageTransformJob, db=db)
 
     async def get_owned_with_files(self, job_id: int, user_id: int) -> ImageTransformJob | None:
-        """依 owner 取得 Job，並載入原圖與結果圖供組 URL。"""
+        """依 owner 取得 Job，並載入風格、原圖與結果圖供組回應。"""
         stmt = (
             select(self.model)
             .where(self.model.id == job_id, self.model.user_id == user_id)
@@ -91,4 +91,8 @@ class ImageTransformJobRepository(BaseRepository[ImageTransformJob]):
     # ─────────────────────────────────────────────────────────────────────────────
     @staticmethod
     def _with_files_opts() -> tuple:
-        return (joinedload(ImageTransformJob.source_file), joinedload(ImageTransformJob.result_file))
+        return (
+            joinedload(ImageTransformJob.style),
+            joinedload(ImageTransformJob.source_file),
+            joinedload(ImageTransformJob.result_file),
+        )

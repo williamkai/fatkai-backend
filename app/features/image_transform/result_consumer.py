@@ -16,7 +16,7 @@ from app.database.postgres import AsyncSessionLocal
 from app.features.file.repositories import FileResourceRepository
 from app.features.file.services import FileService
 from app.features.image_transform.constants import PAYLOAD_FIELD, RESULT_CONSUMER_GROUP, RESULT_STREAM
-from app.features.image_transform.repositories import ImageTransformJobRepository
+from app.features.image_transform.repositories import ImageTransformJobRepository, ImageTransformStyleRepository
 from app.features.image_transform.schemas.job_message_schema import ImageTransformResultMessage
 from app.features.image_transform.services import ImageTransformService
 
@@ -138,6 +138,7 @@ def _build_service(session: AsyncSession, redis: Redis) -> ImageTransformService
     return ImageTransformService(
         session=session,
         job_repo=ImageTransformJobRepository(session),
+        style_repo=ImageTransformStyleRepository(session),
         file_service=file_service,
         redis=redis,
     )
