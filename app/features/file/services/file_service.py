@@ -108,12 +108,13 @@ class FileService:
 
         commit 被取消時結果不確定：用獨立連線 shielded 重新確認該 FileResource 的 url 是否等於
         expected_url。相符代表這次交易其實已落地，不可刪除有效檔；不符（含 row 不存在）才清理磁碟。
+        確認查詢本身失敗時狀態未知，保守保留檔案，並讓原始 commit／取消錯誤繼續傳播（L-022）。
         """
         try:
             await self.session.commit()
         except BaseException:
             with anyio.CancelScope(shield=True):
-                if not await self._file_row_matches_url(file_id, expected_url):
+                if await self._commit_definitely_missing(file_id, expected_url):
                     await self._cleanup_urls_best_effort([expected_url], operation="commit_cancelled")
             raise
 
@@ -354,6 +355,19 @@ class FileService:
             if isinstance(error, OSError):
                 raise FileStorageError() from error
             raise
+
+    @staticmethod
+    async def _commit_definitely_missing(file_id: int, expected_url: str) -> bool:
+        """row 確定不是 expected_url 才回 True；確認查詢失敗視為未知，回 False 以保留檔案。"""
+        try:
+            return not await FileService._file_row_matches_url(file_id, expected_url)
+        except Exception as verify_error:
+            logger.bind(
+                operation="commit_verify",
+                file_id=file_id,
+                verify_exception=type(verify_error).__name__,
+            ).warning("commit 失敗後無法確認 FileResource 狀態，保留檔案待人工比對")
+            return False
 
     @staticmethod
     async def _file_row_matches_url(file_id: int, expected_url: str) -> bool:

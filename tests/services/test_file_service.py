@@ -358,6 +358,36 @@ async def test_upload_file_given_commit_fails_will_unlink_disk_and_reraise(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_upload_file_given_commit_and_verifier_fail_will_keep_file_and_raise_commit_error(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """commit 失敗後 row 驗證也失敗：狀態未知時保留檔案，並拋出原始 commit 錯誤而非驗證錯誤（L-022）。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
+    monkeypatch.setattr("app.features.file.services.file_service.uuid.uuid4", lambda: fixed_uuid)
+    monkeypatch.setattr(FileService, "_file_row_matches_url", AsyncMock(side_effect=RuntimeError("verifier failed")))
+    mock_db.commit = AsyncMock(side_effect=RuntimeError("commit failed"))
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.create = AsyncMock(
+        return_value=SimpleNamespace(
+            id=42, url=f"{settings.API_V1_STR}/files/public/{fixed_uuid.hex}.jpg", filename="orig.jpg"
+        )
+    )
+    up = AsyncMock(spec=UploadFile)
+    up.content_type = "image/jpeg"
+    up.filename = "orig.jpg"
+    up.read = _stub_read(_MIN_JPEG_BYTES)
+
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await FileService(mock_db, file_repo).upload_file(7, up)
+
+    assert (tmp_path / f"{fixed_uuid.hex}.jpg").exists()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_upload_file_given_commit_cancelled_will_unlink_disk_and_reraise(
     mock_db: AsyncMock,
     monkeypatch: pytest.MonkeyPatch,
