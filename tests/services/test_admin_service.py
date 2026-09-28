@@ -259,14 +259,14 @@ async def test_get_all_modules_given_repo_returns_list_will_validate_each(mock_d
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_module_given_missing_module_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """update_module：get_by_id 找不到模組時應拋 NotFoundError。"""
+async def test_update_module_uncommitted_given_missing_module_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """update_module_uncommitted：get_by_id 找不到模組時應拋 NotFoundError。"""
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
     system_module_repo.get_by_id = AsyncMock(return_value=None)
 
     svc = _admin_service(mock_db, system_module_repo=system_module_repo)
     with pytest.raises(NotFoundError, match="找不到該模組"):
-        await svc.update_module(
+        await svc.update_module_uncommitted(
             99,
             SystemModuleUpdate(name="x", description=None),
         )
@@ -274,8 +274,8 @@ async def test_update_module_given_missing_module_will_raise_not_found(mock_db: 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_module_given_existing_will_update_commit(mock_db: AsyncMock) -> None:
-    """update_module：模組存在時應呼叫 update、commit 並回傳更新後的 SystemModuleRead。"""
+async def test_update_module_uncommitted_given_existing_will_update_without_commit(mock_db: AsyncMock) -> None:
+    """update_module_uncommitted：模組存在時呼叫 update 並回傳 SystemModuleRead，commit 交給 Use Case。"""
     existing = _fake_system_module()
     updated = _fake_system_module(name="新名稱")
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
@@ -283,9 +283,9 @@ async def test_update_module_given_existing_will_update_commit(mock_db: AsyncMoc
     system_module_repo.update = AsyncMock(return_value=updated)
 
     svc = _admin_service(mock_db, system_module_repo=system_module_repo)
-    out = await svc.update_module(10, SystemModuleUpdate(name="新名稱", description=None))
+    out = await svc.update_module_uncommitted(10, SystemModuleUpdate(name="新名稱", description=None))
 
-    mock_db.commit.assert_awaited_once()
+    mock_db.commit.assert_not_awaited()
     assert out.name == "新名稱"
 
 
@@ -301,34 +301,6 @@ def test_system_module_update_given_explicit_null_is_active_will_raise_validatio
     """SystemModuleUpdate：explicit null is_active 應於 schema 層 422，而非讓 DB NOT NULL 約束炸 500。"""
     with pytest.raises(ValidationError):
         SystemModuleUpdate.model_validate({"is_active": None})
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_delete_module_given_missing_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """delete_module：找不到模組時應拋 NotFoundError。"""
-    system_module_repo = AsyncMock(spec=SystemModuleRepository)
-    system_module_repo.get_by_id = AsyncMock(return_value=None)
-
-    svc = _admin_service(mock_db, system_module_repo=system_module_repo)
-    with pytest.raises(NotFoundError, match="找不到該模組"):
-        await svc.delete_module(1)
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_delete_module_given_existing_will_delete_commit(mock_db: AsyncMock) -> None:
-    """delete_module：模組存在時應 delete、commit 並回傳 True。"""
-    system_module_repo = AsyncMock(spec=SystemModuleRepository)
-    system_module_repo.get_by_id = AsyncMock(return_value=_fake_system_module())
-    system_module_repo.delete = AsyncMock(return_value=None)
-
-    svc = _admin_service(mock_db, system_module_repo=system_module_repo)
-    ok = await svc.delete_module(10)
-
-    assert ok is True
-    mock_db.commit.assert_awaited_once()
-    system_module_repo.delete.assert_awaited_once_with(10)
 
 
 @pytest.mark.unit

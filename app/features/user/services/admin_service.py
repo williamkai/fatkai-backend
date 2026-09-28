@@ -64,20 +64,13 @@ class AdminService:
         all_modules = await self.system_module_repo.get_all()
         return [SystemModuleRead.model_validate(module) for module in all_modules]
 
-    async def update_module(self, module_id: int, obj_in: SystemModuleUpdate) -> SystemModuleRead:
+    async def update_module_uncommitted(self, module_id: int, obj_in: SystemModuleUpdate) -> SystemModuleRead:
+        """更新模組並 flush；commit 與 Redis 停用集合同步由 UpdateSystemModuleUseCase 負責。"""
         module = await self.system_module_repo.get_by_id(module_id)
         if not module:
             raise NotFoundError(message="找不到該模組")
         system_module = await self.system_module_repo.update(module_id, obj_in.model_dump(exclude_unset=True))
-        await self.session.commit()
         return SystemModuleRead.model_validate(system_module)
-
-    async def delete_module(self, module_id: int) -> bool:
-        if not await self.system_module_repo.get_by_id(module_id):
-            raise NotFoundError(message="找不到該模組")
-        await self.system_module_repo.delete(module_id)
-        await self.session.commit()
-        return True
 
     # =========================
     # User Module Access 授權管理

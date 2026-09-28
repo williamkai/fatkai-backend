@@ -248,11 +248,32 @@ async def test_admin_module_catalog_given_bootstrap_module_will_reject_create_up
     )
     _assert_app_error(missing_patch, 404, "RES_NOT_FOUND", "找不到該模組")
 
+    # 模組清單由 ModuleCode 固定，不提供刪除（L-009）；停用改用 is_active
     delete_response = await async_client.delete(f"{_MODULES}{module_id}", headers=headers)
-    assert _success_data(delete_response) is True
-    assert all(item["code"] != module_code.value for item in await _get_modules(async_client, headers))
-    missing_delete = await async_client.delete(f"{_MODULES}{module_id}", headers=headers)
-    _assert_app_error(missing_delete, 404, "RES_NOT_FOUND", "找不到該模組")
+    assert delete_response.status_code == 405
+    assert any(item["code"] == module_code.value for item in await _get_modules(async_client, headers))
+
+
+async def test_admin_module_disable_given_granted_user_will_block_until_reenabled(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """停用模組後已授權使用者回 503 MODULE_UNAVAILABLE、Admin 不受限；重新啟用後恢復，授權不需重發（L-010）。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
+    user_headers = auth_headers(await async_login(async_client, credentials))
+    admin_headers = await _admin_auth_headers(async_client)
+    module_id = _required_int(await _get_module(async_client, admin_headers, ModuleCode.NOTE), "id")
+    notes_url = f"{settings.API_V1_STR}/notes/"
+
+    await _patch_module_active(async_client, admin_headers, module_id, is_active=False)
+    blocked = await async_client.get(notes_url, headers=user_headers)
+    _assert_app_error(blocked, 503, "MODULE_UNAVAILABLE", "此模組維護中，請稍後再試")
+    admin_response = await async_client.get(notes_url, headers=admin_headers)
+    assert admin_response.status_code == 200
+
+    await _patch_module_active(async_client, admin_headers, module_id, is_active=True)
+    restored = await async_client.get(notes_url, headers=user_headers)
+    assert restored.status_code == 200
 
 
 async def test_admin_access_logs_given_mixed_statuses_will_filter_by_keyword_and_status(
@@ -390,6 +411,17 @@ async def _get_roles(client: AsyncClient, headers: Mapping[str, str]) -> list[di
 async def _get_modules(client: AsyncClient, headers: Mapping[str, str]) -> list[dict[str, object]]:
     response = await client.get(_MODULES, headers=headers)
     return _object_list(_success_data(response))
+
+
+async def _patch_module_active(
+    client: AsyncClient,
+    headers: Mapping[str, str],
+    module_id: int,
+    *,
+    is_active: bool,
+) -> None:
+    response = await client.patch(f"{_MODULES}{module_id}", headers=headers, json={"is_active": is_active})
+    assert _object_data(response)["is_active"] is is_active
 
 
 async def _get_module(

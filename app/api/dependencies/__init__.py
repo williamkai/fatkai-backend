@@ -94,6 +94,7 @@ from .providers import (
     SocialLoginUseCaseDep,
     TokenServiceDep,
     TurnstileServiceDep,
+    UpdateSystemModuleUseCaseDep,
     UserServiceDep,
     VerifyEmailUseCaseDep,
     WorkoutServiceDep,
@@ -169,6 +170,7 @@ __all__ = [
     # UseCase
     "AdminFileUseCaseDep",
     "AdminPermissionChangeUseCaseDep",
+    "UpdateSystemModuleUseCaseDep",
     "BodyMetricUseCaseDep",
     "GetAppOptionsUseCaseDep",
     "GetDailyDashboardUseCaseDep",

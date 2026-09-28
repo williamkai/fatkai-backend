@@ -122,6 +122,10 @@ class RedisUnavailableError(ServiceUnavailableError):
     code, message = "SYS_REDIS_UNAVAILABLE", "服務狀態暫時無法確認，請稍後再試"
 
 
+class ModuleUnavailableError(ServiceUnavailableError):
+    code, message = "MODULE_UNAVAILABLE", "此模組維護中，請稍後再試"
+
+
 class FileStorageError(ServiceUnavailableError):
     code, message = "SYS_FILE_STORAGE_UNAVAILABLE", "檔案儲存服務暫時無法使用，請稍後再試"
 
