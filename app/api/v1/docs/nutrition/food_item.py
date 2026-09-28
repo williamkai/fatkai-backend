@@ -122,6 +122,12 @@ UPDATE_DESC = """
 - Private Fork 由建立 FoodItem 或建立引用 Public FoodItem 的 DietLog 時自動產生；一般 User API 沒有手動 Fork endpoint。
 
 刪除權限與編輯不同，仍只限 `creator_id`。
+
+## 欄位省略與 null
+- 省略的欄位不變更。
+- `name`、`serving_amount`、`serving_unit`、`total_servings`、`calories`、`protein`、`fat`、`carbohydrates`
+  送 `null` 回 `422`。
+- `brand`、`description`、`sodium`、`sugar`、`fiber`、`saturated_fat`、`trans_fat` 送 `null` 會清除該值。
 """
 
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(

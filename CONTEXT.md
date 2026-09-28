@@ -75,7 +75,7 @@ A personal Exercise automatically derived from a Public Exercise when a User cre
 _Avoid_: Copy, Clone
 
 **Catalog Representative Image**:
-The Admin-managed image for a Public FoodItem or Public Exercise. It is a shared live asset, not part of a Fork's immutable Snapshot. A Fork linked to the same `FileResource` immediately sees Admin replacements; an older Fork with no image remains empty until Admin explicitly runs the matching `sync-forks` operation.
+The image of a Public FoodItem or Public Exercise. It is a shared live asset, not part of a Fork's immutable Snapshot. Admin and any Ordinary User holding the catalog Module plus `FILES` can set or replace it on the Public root (Wiki-style, like other Public edits); a Fork linked to the same `FileResource` immediately sees the replacement, and the User PATCH also fills every existing Fork that has no image in the same transaction. Only the standalone `sync-forks` operation is Admin-only. A Fork's creator may instead repoint their own Fork to a new `FileResource`, leaving the shared one untouched (known-design §35).
 _Avoid_: Image Snapshot, Personal Fork Image
 
 **Library Asset**:

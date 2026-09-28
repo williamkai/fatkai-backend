@@ -121,6 +121,11 @@ Public Exercise 採 Wiki 協作模式：任何具 `EXERCISE_LIB` Module 的User�
 系統更新 `last_editor_id`，但不會轉移 `creator_id` 或建立 Fork。
 
 Private Exercise 只能由其owner修改；其他User無法讀取或修改。
+
+## 欄位省略與 null
+- 省略的欄位不變更。
+- `name` 送 `null` 回 `422`。
+- `part`、`exercise_type`、`description` 送 `null` 會清除該值。
 """
 
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
