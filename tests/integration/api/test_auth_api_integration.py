@@ -211,6 +211,21 @@ async def test_auth_openapi_given_reachable_dependencies_will_document_full_resp
     assert {"401", "503"}.issubset(logout_responses)
 
 
+async def test_logout_openapi_given_optional_cookies_will_declare_anonymous_or_refresh_security(
+    auth_client: AsyncClient,
+) -> None:
+    """logout：可不帶 Cookie 呼叫；帶 Cookie 時必須含 refresh，單獨 access 不符合契約（L-003）。"""
+    openapi = (await auth_client.get("/openapi.json")).json()
+
+    logout_operation = openapi["paths"][f"{_BASE}/auth/logout"]["post"]
+
+    assert logout_operation["security"] == [
+        {},
+        {"RefreshTokenCookie": []},
+        {"AccessTokenCookie": [], "RefreshTokenCookie": []},
+    ]
+
+
 async def test_refresh_openapi_given_cookie_only_contract_will_declare_cookie_security_scheme(
     auth_client: AsyncClient,
 ) -> None:

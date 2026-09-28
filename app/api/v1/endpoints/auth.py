@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Request, Response
 
 from app.api.dependencies import (
-    AccessTokenCookieDocDep,
     AuthServiceDep,
     EmailVerificationServiceDep,
     GoogleOAuthCallbackRateLimitDep,
@@ -121,13 +120,12 @@ async def refresh_token(
     summary=auth_doc.LOGOUT_SUMMARY,
     description=auth_doc.LOGOUT_DESC,
     responses=auth_doc.LOGOUT_RESPONSES,
+    openapi_extra={"security": auth_doc.LOGOUT_SECURITY},
 )
 async def logout(
     request: Request,
     response: Response,
     service: AuthServiceDep,
-    _access_cookie_doc: AccessTokenCookieDocDep,  # 僅供 OpenAPI 宣告 Cookie scheme；實際讀取走下面 request.cookies
-    _refresh_cookie_doc: RefreshCookieDep,  # 同上，宣告 refresh_token Cookie scheme
 ) -> ResponseSchema[dict[str, str]]:
     access_token = request.cookies.get("access_token")
     refresh_token = request.cookies.get("refresh_token")
