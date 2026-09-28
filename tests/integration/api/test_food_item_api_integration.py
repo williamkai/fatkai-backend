@@ -106,6 +106,42 @@ async def test_sync_food_items_given_since_cursor_will_return_only_newer_changes
     assert caught_up == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
 
 
+async def test_food_pagination_given_shared_updated_at_will_return_disjoint_complete_pages(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-058：同一交易內建立的資料 updated_at 相同，search 翻頁與 sync keyset 翻頁都依 id 決勝，不重複也不遺漏。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    expected: set[int] = set()
+    for index in range(3):
+        root_id, fork_id = await _create_scope_food(async_client, headers, f"分頁契約食物{index}")
+        expected |= {root_id, fork_id}
+
+    search_pages = []
+    for page in (1, 2, 3):
+        params = {"scope": "all", "keyword": "分頁契約食物", "page": page, "per_page": 2}
+        search_pages.append(
+            [
+                item["id"]
+                for item in _success_data(await async_client.get(_BASE + "/", headers=headers, params=params))["items"]
+            ]
+        )
+
+    synced: list[int] = []
+    params: dict[str, str | int] = {"per_page": 2}
+    while True:
+        items = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params=params))["items"]
+        synced.extend(item["id"] for item in items)
+        if len(items) < 2:
+            break
+        params = {"per_page": 2, "since": items[-1]["updated_at"], "after_id": items[-1]["id"]}
+
+    assert [len(page) for page in search_pages] == [2, 2, 2]
+    assert sorted(sum(search_pages, [])) == sorted(expected)
+    assert sorted(synced) == sorted(expected)
+
+
 async def test_sync_food_items_given_other_users_public_item_will_be_visible(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
