@@ -109,10 +109,15 @@ REVOKE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     ),
 )
 
-ACCESS_LOGS_SUMMARY = "[Admin] 搜尋模組授權紀錄 (綜合列表)"
+ACCESS_LOGS_SUMMARY = "[Admin] 搜尋使用者模組授權狀態"
 ACCESS_LOGS_DESC = """
 ## 功能說明
-後台專用的「全能查詢接口」，支援多維度過濾與分頁，方便管理員進行稽核與審查。
+列出每位使用者對各模組**目前**的授權狀態（PENDING／ACTIVE／REJECTED／REVOKED），支援多維度過濾與分頁，
+供管理員審核申請與管理權限。
+
+## 注意
+- 每位使用者對每個模組只有一筆資料；grant／revoke 會原地覆寫狀態，**不保留歷史變更**。
+- 不記錄操作者，**不可作為稽核紀錄**使用。
 """
 ACCESS_LOGS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
