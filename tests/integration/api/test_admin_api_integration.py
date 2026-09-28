@@ -413,6 +413,92 @@ async def test_admin_module_access_grant_bulk_given_regular_user_will_be_forbidd
     _assert_app_error(response, 403, "AUTH_ACCESS_DENIED", "權限不足：需要管理員權限")
 
 
+async def test_admin_revoke_given_existing_access_token_will_expire_it_and_drop_module_claim(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-011：撤銷後舊 access token 立即 401 AUTH_TOKEN_EXPIRED；重新登入的 token 不含該模組，guarded route 拒絕。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
+    old_headers = auth_headers(await async_login(async_client, credentials))
+    notes_url = f"{settings.API_V1_STR}/notes/"
+    assert (await async_client.get(notes_url, headers=old_headers)).status_code == 200
+
+    await _revoke_access(async_client, await _admin_auth_headers(async_client), credentials, ModuleCode.NOTE)
+
+    expired = await async_client.get(notes_url, headers=old_headers)
+    _assert_app_error(expired, 401, "AUTH_TOKEN_EXPIRED", "權限已變更，請重新換證")
+    new_headers = auth_headers(await async_login(async_client, credentials))
+    assert (await async_client.get(notes_url, headers=new_headers)).status_code == 403
+
+
+async def test_admin_note_list_given_admin_without_note_grant_will_bypass_module_guard(
+    async_client: AsyncClient,
+) -> None:
+    """R-010：bootstrap Admin 沒有 NOTE grant，仍可通過 Module guard 取得自己的 owner-scoped 清單。"""
+    response = await async_client.get(f"{settings.API_V1_STR}/notes/", headers=await _admin_auth_headers(async_client))
+
+    assert response.status_code == 200
+
+
+async def test_admin_user_status_given_admin_role_assignment_or_self_demotion_will_reject(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-012：不可把一般 User 升為 Admin，也不可把唯一 Admin 降為 User；拒絕後角色不變。"""
+    credentials = await api_user_factory.create()
+    headers = await _admin_auth_headers(async_client)
+    roles = await _get_roles(async_client, headers)
+    admin_role_id = _required_int(_role_by_name(roles, RoleName.ADMIN), "id")
+    user_role_id = _required_int(_role_by_name(roles, RoleName.USER), "id")
+    admin_id = _required_int(_object_data(await async_client.get(_USERS_ME, headers=headers)), "id")
+
+    promote = await async_client.patch(
+        f"{_USERS}/{credentials.user_id}/status", headers=headers, json={"role_id": admin_role_id}
+    )
+    demote = await async_client.patch(f"{_USERS}/{admin_id}/status", headers=headers, json={"role_id": user_role_id})
+
+    _assert_app_error(promote, 400, "BIZ_RULE_VIOLATION", "admin 為唯一最高權限者，不可指派給其他使用者")
+    _assert_app_error(demote, 400, "BIZ_RULE_VIOLATION", "不可停權或降權唯一的管理員")
+    users = await _get_users(async_client, headers, credentials.username)
+    assert users[0]["role_name"] == RoleName.USER.value
+
+
+async def test_admin_user_modules_given_empty_or_missing_user_will_distinguish_200_and_404(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-014：存在但沒有授權的 User 回 200 空陣列；不存在的 User 回 404；OpenAPI 宣告對應狀態碼。"""
+    credentials = await api_user_factory.create()
+    headers = await _admin_auth_headers(async_client)
+
+    empty = await _get_user_accesses(async_client, headers, credentials.user_id)
+    missing = await async_client.get(f"{_MODULES}users/999999/modules", headers=headers)
+
+    assert empty == []
+    _assert_app_error(missing, 404, "RES_NOT_FOUND", "使用者不存在")
+    schema = (await async_client.get("/openapi.json")).json()
+    responses = schema["paths"][f"{_MODULES}users/{{user_id}}/modules"]["get"]["responses"]
+    assert {"200", "401", "403", "404", "422"}.issubset(responses)
+
+
+async def test_admin_roles_given_builtin_name_create_will_conflict_and_document_responses(
+    async_client: AsyncClient,
+) -> None:
+    """R-015：以 bootstrap 已存在的 user 建立角色回 409；OpenAPI 宣告 401／403／409／422。"""
+    headers = await _admin_auth_headers(async_client)
+
+    response = await async_client.post(
+        f"{_ROLES}/",
+        headers=headers,
+        json={"name": RoleName.USER.value, "display_name": "重複", "permissions": [], "is_default": False},
+    )
+
+    _assert_app_error(response, 409, "RES_CONFLICT", "角色代碼 user 已存在")
+    schema = (await async_client.get("/openapi.json")).json()
+    responses = schema["paths"][f"{_ROLES}/"]["post"]["responses"]
+    assert {"200", "401", "403", "409", "422"}.issubset(responses)
+
+
 async def _admin_auth_headers(client: AsyncClient) -> dict[str, str]:
     token = await async_cookie_login(
         client,

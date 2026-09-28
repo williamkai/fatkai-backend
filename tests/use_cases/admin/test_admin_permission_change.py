@@ -289,3 +289,28 @@ async def test_grant_module_access_bulk_given_one_repair_epoch_failure_will_stil
     assert result.granted_count == 2
     session.commit.assert_awaited_once()
     assert epoch_service.repair_epoch.await_count == 2
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_grant_module_access_bulk_given_second_prepublish_failure_will_propagate_without_commit() -> None:
+    """R-013：第一位 prepublish 成功、第二位失敗時錯誤往外拋，整批不 commit、也不開始 repair（known-design §45）。"""
+    session = AsyncMock(spec=AsyncSession)
+    admin_service = AsyncMock(spec=AdminService)
+    admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[1, 2])
+    admin_service.grant_module_access_uncommitted = AsyncMock(
+        side_effect=lambda user_id, obj_in: (_fake_module_access_row(user_id=user_id), user_id + 10)  # noqa: ARG005
+    )
+    epoch_service = AsyncMock(spec=PermissionEpochService)
+    epoch_service.prepublish_epoch = AsyncMock(side_effect=[None, EpochSyncError()])
+    epoch_service.repair_epoch = AsyncMock(return_value=None)
+    use_case = _use_case(session=session, admin_service=admin_service, permission_epoch_service=epoch_service)
+
+    with pytest.raises(EpochSyncError):
+        await use_case.grant_module_access_bulk(
+            ModuleAccessBulkGrantInput(module_code=ModuleCode.DIET_LOG, user_ids=[1, 2])
+        )
+
+    assert epoch_service.prepublish_epoch.await_count == 2
+    session.commit.assert_not_awaited()
+    epoch_service.repair_epoch.assert_not_awaited()
