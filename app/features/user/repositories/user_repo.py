@@ -3,6 +3,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import desc, exists, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload, selectinload
 
@@ -206,21 +207,43 @@ class UserRepository(BaseRepository[User]):
         except NotFoundError:
             return None
 
-    async def update_profile(self, user_id: int, profile_data: dict[str, Any]) -> User:
-        user = await self.get_with_profile_by_id(user_id)
+    async def lock_or_create_profile(self, user_id: int) -> UserProfile:
+        """
+        以 FOR UPDATE 鎖定並重讀 Profile；缺少時以 ON CONFLICT DO NOTHING 建立後再鎖定。
+        讓 Profile read-modify-write 序列化，並避免併發首次建立撞 unique（M-004、M-005）。
+        """
+        profile = await self._select_profile_for_update(user_id)
+        if profile is not None:
+            return profile
 
-        if not profile_data:
-            return await self.get_full_by_id(user_id)
+        stmt = (
+            insert(UserProfile)
+            .from_select(["user_id"], select(self.model.id).where(self.model.id == user_id))
+            .on_conflict_do_nothing(index_elements=[UserProfile.user_id])
+        )
+        await self.db.execute(stmt)
 
-        if user.profile:
-            for key, value in profile_data.items():
-                setattr(user.profile, key, value)
-            await self._save_to_db(instances=user.profile)
-        else:
-            new_profile = UserProfile(user_id=user.id, **profile_data)
-            await self._save_to_db(instances=new_profile)
+        profile = await self._select_profile_for_update(user_id)
+        if profile is None:
+            raise NotFoundError(message="使用者不存在")
+        return profile
 
-        return await self.get_full_by_id(user_id)
+    async def update_profile(self, profile: UserProfile, profile_data: dict[str, Any]) -> User:
+        """更新已由 lock_or_create_profile 鎖定的 Profile，flush 後回傳完整 User graph。"""
+        for key, value in profile_data.items():
+            setattr(profile, key, value)
+        await self._save_to_db(instances=profile)
+        return await self.get_full_by_id(profile.user_id)
+
+    async def _select_profile_for_update(self, user_id: int) -> UserProfile | None:
+        stmt = (
+            select(UserProfile)
+            .where(UserProfile.user_id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
 
     @staticmethod
     def _full_opts() -> tuple:
