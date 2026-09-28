@@ -17,4 +17,4 @@ class AdminTestEmailResult(AutoSchema):
     to_email: EmailStr = Field(..., description="收件信箱")
     from_email: EmailStr = Field(..., description="寄件信箱（依目前 RESEND 設定）")
     provider_message_id: str = Field(..., description="Resend 回傳的訊息 ID")
-    sent_at: datetime = Field(..., description="寄送時間（UTC）")
+    sent_at: datetime = Field(..., description="Resend 受理時間（UTC）：收到 Resend 成功回應的時間，非實際投遞時間")

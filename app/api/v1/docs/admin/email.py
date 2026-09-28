@@ -18,7 +18,7 @@ Admin 指定任一收件信箱，用目前的 Resend 設定（`RESEND_API_KEY`�
 
 ## 回應欄位
 - `provider_message_id`：Resend 回傳的訊息 ID，可到 Resend Dashboard 對照寄送紀錄
-- `sent_at`：實際寄送時間（UTC）
+- `sent_at`：Resend 受理時間（UTC），即本服務收到 Resend 成功回應的時間；不是收件端實際投遞時間
 
 ## 限制
 - 未設定 `RESEND_API_KEY` 或 `RESEND_FROM_EMAIL` 時直接回傳寄送失敗（不會靜默略過）
