@@ -89,18 +89,19 @@ class NoteService:
             raise AccessDeniedError(message="無權修改此筆記")
         was_public = old_note.visibility == NoteVisibility.PUBLIC.value
 
+        # title／content／visibility 的 explicit null 已被 schema 拒絕，None 即代表未送出（S-002）
         update_data = obj_in.model_dump(exclude_unset=True)
-        if "visibility" in update_data and update_data["visibility"] is not None:
+        if obj_in.visibility is not None:
             update_data["visibility"] = self._resolve_note_visibility(
                 current=old_note.visibility,
-                requested=update_data["visibility"],
+                requested=obj_in.visibility,
                 is_admin=current_user.is_admin,
             )
         updated_note = await self.note_repo.update(note_id, update_data)
         if not updated_note:
             raise NotFoundError(message="更新失敗，該筆記可能已被刪除")
 
-        if "content" in update_data:
+        if obj_in.content is not None:
             await self._sync_note_content(
                 note_id=updated_note.id,
                 owner_id=old_note.user_id,

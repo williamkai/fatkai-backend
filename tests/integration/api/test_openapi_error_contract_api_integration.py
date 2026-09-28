@@ -57,6 +57,8 @@ _ERROR_CONTRACTS = (
     ("/v1/diet-logs/batch", "post", frozenset({"401", "403", "404", "422", "429"})),
     ("/v1/workout-logs/", "post", frozenset({"401", "403", "404", "422", "429"})),
     ("/v1/workout-logs/{session_id}", "patch", frozenset({"400", "401", "403", "404", "422", "429"})),
+    ("/v1/notes/{note_id}/comments/{comment_id}", "delete", frozenset({"401", "403", "404", "422", "429"})),
+    ("/v1/admin/notes/pending/{note_id}", "get", _ITEM_ERRORS),
 )
 
 
