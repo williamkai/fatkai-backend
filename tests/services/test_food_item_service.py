@@ -425,7 +425,7 @@ async def test_create_food_given_integrity_error_and_race_public_found_will_fork
         return new_fork
 
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, None])
+    food_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, None, None])
     food_repo.get_public_by_name_and_brand = AsyncMock(side_effect=[None, raced_public])
     food_repo.create = AsyncMock(side_effect=_create_side_effect)
     food_repo.get_by_id_for_update = AsyncMock(return_value=raced_public)
@@ -693,3 +693,38 @@ async def test_delete_food_given_public_with_fork_will_soft_delete_and_preserve_
     food_repo.has_forks.assert_awaited_once_with(13)
     food_repo.delete.assert_not_awaited()
     mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_food_given_same_uuid_committed_while_waiting_root_lock_will_return_existing_without_overwrite(
+    mock_db: AsyncMock,
+) -> None:
+    """L-042：撞名分支鎖定 Public root 後命中同 key 的 Fork，直接回傳且不以本次 payload 覆寫。"""
+    _stub_begin_nested(mock_db)
+    public_root = _food_row(id=40, name="優格", brand=None, is_public=True)
+    winner = _food_row(id=41, name="優格", brand=None, is_public=False, creator_id=1, parent_id=40)
+    events: list[str] = []
+    food_repo = AsyncMock(spec=FoodItemRepository)
+
+    async def lookup(*_args: object) -> FoodItem | None:
+        events.append("uuid")
+        return winner if "lock" in events else None
+
+    async def lock(record_id: int) -> FoodItem:
+        assert record_id == 40
+        events.append("lock")
+        return public_root
+
+    food_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=lookup)
+    food_repo.get_public_by_name_and_brand = AsyncMock(return_value=public_root)
+    food_repo.get_by_id_for_update = AsyncMock(side_effect=lock)
+    svc = _svc(mock_db, food_repo)
+
+    result = await svc.create_food(1, _minimal_create().model_copy(update={"name": "優格", "brand": None}))
+
+    assert result.id == 41
+    assert events == ["uuid", "lock", "uuid"]
+    food_repo.update_instance.assert_not_awaited()
+    food_repo.create.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()

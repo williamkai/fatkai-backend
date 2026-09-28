@@ -156,13 +156,12 @@ async def test_patch_food_image_given_others_fork_will_return_access_denied(
     assert not any(upload_dir.iterdir())
 
 
-async def test_patch_food_image_given_others_fork_by_admin_will_be_allowed(
+async def test_patch_food_image_given_others_fork_by_admin_will_return_access_denied(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
     upload_dir: Path,
 ) -> None:
-    """比照 food_item_service.py 既有的 ownership 檢查慣例（admin 一律放行），
-    admin 可以管理任何使用者的私人 Fork 圖片，不受 creator_id 限制。"""
+    """L-040：Fork 圖片只有 creator 能改，Admin 也回 403，不寫入檔案且 Fork 圖片不變（known-design §35）。"""
     owner_headers = await _user_headers(async_client, api_user_factory, {ModuleCode.FOOD_LIB, ModuleCode.FILES})
     created = _object_data(
         await async_client.post(_FOOD_ITEMS + "/", headers=owner_headers, json=_food_payload("待審核分支優格"))
@@ -176,9 +175,11 @@ async def test_patch_food_image_given_others_fork_by_admin_will_be_allowed(
         files={"file": ("moderated.png", _MINIMAL_PNG, "image/png")},
     )
 
-    image = _object_data(response)
     fork = _object_data(await async_client.get(f"{_FOOD_ITEMS}/{own_fork_id}", headers=owner_headers))
-    assert fork["image_url"] == image["url"]
+    assert response.status_code == 403
+    assert response.json()["message"] == "只能管理自己 Fork 的代表圖片"
+    assert fork["image_url"] is None
+    assert not any(upload_dir.iterdir())
 
 
 async def test_patch_food_image_given_sync_forks_failure_will_not_leave_orphan_file(

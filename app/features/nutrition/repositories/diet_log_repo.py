@@ -6,7 +6,7 @@ from uuid import UUID
 
 from sqlalchemy import Numeric, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import noload
+from sqlalchemy.orm import InstrumentedAttribute, noload
 from sqlalchemy.sql import ColumnElement
 from sqlalchemy.sql.selectable import Select
 
@@ -172,11 +172,11 @@ class DietLogRepository(BaseRepository[DietLog]):
         ]
 
     # ── 私有 ────────────────────────────────────────────────────────────────
-    def _record_tpe_calendar_date(self) -> ColumnElement:
+    def _record_tpe_calendar_date(self) -> ColumnElement[date]:
         """飲食紀錄在台北時區的曆日（與 API target_date 語意一致）。"""
         return timestamptz_to_tpe_calendar_date(self.model.record_at)
 
-    def _sum_rounded(self, col, decimals: int = 3) -> ColumnElement:
+    def _sum_rounded(self, col: InstrumentedAttribute[Decimal], decimals: int = 3) -> ColumnElement[Decimal]:
         return func.round(
             func.cast(func.coalesce(func.sum(col), 0), Numeric),
             decimals,

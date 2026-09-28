@@ -21,8 +21,6 @@ class ManageOwnFoodItemImageUseCase(ManagePublicFoodItemImageUseCase):
         food_id: int,
         user_id: int,
         file: UploadFile,
-        *,
-        is_admin: bool = False,
     ) -> FileUploadResponse:
         food = await self.food_item_repo.get_by_id_for_update(food_id)
         if food is None:
@@ -30,7 +28,7 @@ class ManageOwnFoodItemImageUseCase(ManagePublicFoodItemImageUseCase):
 
         if food.parent_id is None:
             return await self._patch_public_root_image(food, user_id, file)
-        return await self._patch_own_fork_image(food, user_id, file, is_admin=is_admin)
+        return await self._patch_own_fork_image(food, user_id, file)
 
     async def _patch_public_root_image(
         self,
@@ -64,12 +62,9 @@ class ManageOwnFoodItemImageUseCase(ManagePublicFoodItemImageUseCase):
         food: FoodItem,
         user_id: int,
         file: UploadFile,
-        *,
-        is_admin: bool = False,
     ) -> FileUploadResponse:
-        # 比照 exercise_service.py／food_item_service.py 的 ownership 檢查慣例：admin 一律放行，
-        # 維持全站權限判斷一致。
-        if food.creator_id != user_id and not is_admin:
+        # Fork 圖片只有 creator 能改，Admin 也不例外（known-design §35；deep-code-review L-040）
+        if food.creator_id != user_id:
             raise AccessDeniedError(message="只能管理自己 Fork 的代表圖片")
 
         file_record = await self._attach_new_image_uncommitted(food, user_id, file)

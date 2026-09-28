@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import exceptions as exc
 from app.database.base import Base, SoftDeleteMixin, TimestampMixin
 from app.database.postgres import save_to_db
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.date_utils import now_utc
 
 
@@ -137,7 +137,7 @@ class BaseRepository[ModelType: Base]:
         since: datetime | None,
         page: int,
         per_page: int,
-        options: tuple = (),
+        options: LoaderOptions = (),
         after_id: int | None = None,
     ) -> PaginationResult[ModelType]:
         """PWA 本地鏡像同步共用查詢：依 updated_at 游標分頁查詢異動紀錄。

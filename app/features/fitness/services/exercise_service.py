@@ -98,13 +98,7 @@ class ExerciseService:
 
         existing_public = await self.exercise_repo.get_public_by_name_and_part(obj_in.name, obj_in.part)
         if existing_public:
-            forked = await fork_exercise(
-                self.session, self.exercise_repo, existing_public.id, user_id, client_uuid=obj_in.client_uuid
-            )
-            forked = await self._apply_own_details(forked, obj_in)
-            result = await self._serialize_forked(forked.id)
-            await self.session.commit()
-            return result
+            return await self._fork_public_with_own_details(existing_public.id, user_id, obj_in)
 
         data = obj_in.model_dump()
         data["creator_id"] = user_id
@@ -126,13 +120,7 @@ class ExerciseService:
                     return ExerciseRead.model_validate(raced)
                 raced_public = await self.exercise_repo.get_public_by_name_and_part(obj_in.name, obj_in.part)
                 if raced_public:
-                    forked = await fork_exercise(
-                        self.session, self.exercise_repo, raced_public.id, user_id, client_uuid=obj_in.client_uuid
-                    )
-                    forked = await self._apply_own_details(forked, obj_in)
-                    result = await self._serialize_forked(forked.id)
-                    await self.session.commit()
-                    return result
+                    return await self._fork_public_with_own_details(raced_public.id, user_id, obj_in)
                 raise ConflictError(message=_DUPLICATE_EXERCISE_MESSAGE) from db_err
             raise
 
@@ -241,6 +229,21 @@ class ExerciseService:
         return True
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _fork_public_with_own_details(self, public_id: int, user_id: int, obj_in: ExerciseCreate) -> ExerciseRead:
+        """撞名分支：fork 既有公開項目並寫入使用者送出的類型／說明，commit 後回傳私人 fork。"""
+        # 先鎖 Public root 再以 client_uuid 重查：同 key 並行重送若在等鎖期間已建立 Fork 並 commit，
+        # 直接回傳既有結果，不再以本次 payload 覆寫（L-042）。fork_* 會在同一交易內再鎖同一列，不會等待。
+        await self.exercise_repo.get_by_id_for_update(record_id=public_id)
+        if raced := await self.exercise_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid):
+            return ExerciseRead.model_validate(raced)
+        forked = await fork_exercise(
+            self.session, self.exercise_repo, public_id, user_id, client_uuid=obj_in.client_uuid
+        )
+        forked = await self._apply_own_details(forked, obj_in)
+        result = await self._serialize_forked(forked.id)
+        await self.session.commit()
+        return result
+
     async def _get_authorized_exercise(self, exercise_id: int, current_user: TokenUser) -> Exercise:
         """[內部共用] 取得動作 ORM 實例並驗證權限"""
         if not (exercise := await self.exercise_repo.get_read_by_id(record_id=exercise_id)):
