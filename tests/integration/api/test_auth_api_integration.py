@@ -320,7 +320,7 @@ def _assert_registration_contract(
     email: str,
 ) -> str:
     data = _success_data(response)
-    assert "帳號已建立" in _required_str(data, "message")
+    assert "驗證信已寄出" in _required_str(data, "message")
     assert len(sender.captured) == 1
     captured = sender.captured[0]
     assert captured.to_email == email
