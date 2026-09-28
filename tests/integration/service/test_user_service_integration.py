@@ -130,3 +130,26 @@ async def test_reapply_module_given_admin_grant_after_stale_read_will_keep_activ
     assert reapplied is False
     assert current is not None
     assert current.status == ModuleAccessStatus.ACTIVE.value
+
+
+async def test_set_status_if_changed_given_same_transition_twice_will_change_only_once(
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """條件式轉態：同一 PENDING→ACTIVE 只第一次回 True，且已載入的 row 會同步為最新狀態（L-005）。"""
+    credentials = await api_user_factory.create(module_accesses={ModuleCode.DIET_LOG: ModuleAccessStatus.PENDING})
+
+    async with transactional_session_factory() as session:
+        module = await SystemModuleRepository(session).get_by_code(ModuleCode.DIET_LOG)
+        assert module is not None
+        repo = UserModuleAccessRepository(session)
+        loaded = await repo.get_record(credentials.user_id, module.id)
+        assert loaded is not None
+
+        first = await repo.set_status_if_changed(credentials.user_id, module.id, ModuleAccessStatus.ACTIVE)
+        second = await repo.set_status_if_changed(credentials.user_id, module.id, ModuleAccessStatus.ACTIVE)
+        current = await repo.get_record(credentials.user_id, module.id)
+
+    assert (first, second) == (True, False)
+    assert current is not None
+    assert current.status == ModuleAccessStatus.ACTIVE.value

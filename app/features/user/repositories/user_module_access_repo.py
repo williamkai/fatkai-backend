@@ -58,6 +58,35 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
         await self._save_to_db()
         return result.rowcount == 1
 
+    async def set_status_if_changed(
+        self,
+        user_id: int,
+        module_id: int,
+        status: ModuleAccessStatus,
+        *,
+        admin_note: str | None = None,
+    ) -> bool:
+        """
+        條件式轉態：只在目前狀態不是 status 時更新，回傳是否真的改到 row。
+        Read Committed 下並行 UPDATE 會在等待後重新評估 WHERE，故同一轉態只有一個請求回 True（L-005）。
+        """
+        values: dict[str, object] = {"status": status.value}
+        if admin_note is not None:
+            values["admin_note"] = admin_note
+        stmt = (
+            update(self.model)
+            .where(
+                self.model.user_id == user_id,
+                self.model.module_id == module_id,
+                self.model.status != status.value,
+            )
+            .values(**values)
+            .execution_options(synchronize_session="fetch")
+        )
+        result = cast(CursorResult, await self.db.execute(stmt))
+        await self._save_to_db()
+        return result.rowcount == 1
+
     async def search_access_records(
         self,
         keyword: str | None = None,
