@@ -21,6 +21,9 @@ class CommentService:
         self.redis = redis
 
     async def list_my_comment_ids(self, note_id: int, current_user: TokenUser) -> list[int]:
+        """Note 不存在、非公開或已刪除時依文件回空陣列，不回傳既有留言 ID（L-052）。"""
+        if not await self.note_repo.get_public_by_id(note_id):
+            return []
         return await self.comment_repo.list_owned_comment_ids(note_id=note_id, user_id=current_user.user_id)
 
     async def delete_comment(self, note_id: int, comment_id: int, current_user: TokenUser) -> bool:

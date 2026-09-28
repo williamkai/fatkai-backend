@@ -176,6 +176,32 @@ async def test_admin_delete_given_bound_file_will_return_documented_access_denie
     assert (await async_client.get(cast(str, file_data["url"]))).status_code == 200
 
 
+async def test_admin_library_asset_given_pasted_into_own_note_will_stay_unbound_and_deletable(
+    async_client: AsyncClient,
+    upload_dir: Path,
+) -> None:
+    """L-048：素材庫資產不追蹤手動 URL 引用；Admin 貼進自己的 Note 後仍未綁定且可刪除。"""
+    admin_headers = await _admin_headers(async_client)
+    asset = _success_data(
+        await async_client.post(
+            f"{_ADMIN_FILES}/upload", headers=admin_headers, files={"file": ("lib.png", _MINIMAL_PNG, "image/png")}
+        )
+    )
+    note_response = await async_client.post(
+        f"{settings.API_V1_STR}/notes/",
+        headers=admin_headers,
+        json={"title": "素材引用", "content": f"![素材]({asset['url']})", "visibility": "private"},
+    )
+    assert note_response.status_code == 200
+
+    listed = {item["id"]: item for item in _items(await async_client.get(_ADMIN_FILES + "/", headers=admin_headers))}
+    deleted = await async_client.delete(f"{_ADMIN_FILES}/{asset['id']}", headers=admin_headers)
+
+    assert listed[asset["id"]]["is_bound"] is False
+    assert deleted.status_code == 200
+    assert not any(upload_dir.iterdir())
+
+
 async def test_admin_upload_given_video_will_store_library_asset_and_serve_it(
     async_client: AsyncClient,
     upload_dir: Path,

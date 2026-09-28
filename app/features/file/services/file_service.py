@@ -221,7 +221,7 @@ class FileService:
         await self._cleanup_path_best_effort(UPLOAD_DIR / filename, operation="discard_generated")
 
     async def get_owned_files_by_urls_for_update(self, user_id: int, urls: list[str]) -> list[FileResource]:
-        """依ID升冪鎖定指定使用者上傳且URL符合的檔案。"""
+        """依ID升冪鎖定指定使用者上傳且URL符合的一般附件（不含素材庫資產）。"""
         if not urls:
             return []
         return await self.file_resource_repo.get_by_user_and_urls_for_update(user_id=user_id, urls=urls)

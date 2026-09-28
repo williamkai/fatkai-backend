@@ -45,6 +45,7 @@ async def test_get_by_user_and_urls_for_update_will_lock_in_id_order() -> None:
     assert result == rows
     assert "file_resources.user_id" in str(statement.whereclause)
     assert "file_resources.url" in str(statement.whereclause)
+    assert "file_resources.purpose" in str(statement.whereclause)
     assert str(statement._order_by_clauses[0]) == "file_resources.id"
     assert statement._for_update_arg is not None
 

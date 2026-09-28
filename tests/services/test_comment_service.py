@@ -308,3 +308,18 @@ async def test_list_my_comment_ids_will_delegate_to_repository(mock_db: AsyncMoc
 
     assert result == [1, 2, 3]
     comment_repo.list_owned_comment_ids.assert_awaited_once_with(note_id=1, user_id=7)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_list_my_comment_ids_given_note_not_public_will_return_empty(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """L-052：Note 已轉私人、下架或刪除時回空陣列，不查也不回傳既有留言 ID。"""
+    comment_repo = AsyncMock(spec=CommentRepository)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_public_by_id = AsyncMock(return_value=None)
+    svc = _svc(mock_db, mock_redis, comment_repo=comment_repo, note_repo=note_repo)
+
+    assert await svc.list_my_comment_ids(1, _token(7)) == []
+    comment_repo.list_owned_comment_ids.assert_not_awaited()
