@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Self
 from uuid import uuid4
 
 from pydantic import Field, model_validator
@@ -8,7 +9,7 @@ from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import ActivityLevel, BodyGoalType
 from app.shared.date_range import validate_date_range_order
 from app.shared.numeric import ApiDecimal
-from app.shared.types import ClientUuid
+from app.shared.types import ClientUuid, SyncAfterId, validate_sync_cursor
 
 
 class BodyMetricSearchParams(AutoSchema):
@@ -45,7 +46,13 @@ class BodyMetricSyncParams(AutoSchema):
         description="只回傳 updated_at 晚於此時間的紀錄（含已刪除）；未填代表裝置尚無本地鏡像，回傳全部歷史",
     )
     page: int = Field(default=1, ge=1, title="頁碼")
+    after_id: SyncAfterId
     per_page: int = Field(default=100, ge=1, le=200, title="每頁筆數")
+
+    @model_validator(mode="after")
+    def validate_cursor(self) -> Self:
+        validate_sync_cursor(self.since, self.after_id)
+        return self
 
 
 class BodyMetricCreate(AutoSchema):

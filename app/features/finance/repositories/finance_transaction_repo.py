@@ -251,6 +251,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         self,
         user_id: int,
         since: datetime | None,
+        after_id: int | None,
         page: int,
         per_page: int,
     ) -> PaginationResult[FinanceTransaction]:
@@ -258,6 +259,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         return await self._list_changed_since(
             self.model.user_id == user_id,
             since=since,
+            after_id=after_id,
             page=page,
             per_page=per_page,
             options=self._read_opts(),

@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Annotated
 from uuid import UUID
 
@@ -45,3 +46,23 @@ if TYPE_CHECKING:
 
 # Repository loader helper 的回傳型別
 LoaderOptions = tuple["_AbstractLoad", ...]
+
+# PWA 本地鏡像同步的 keyset 游標：搭配 since 使用，定位上一頁最後一筆的 (updated_at, id)（R-034）
+SyncAfterId = Annotated[
+    int | None,
+    Field(
+        default=None,
+        ge=1,
+        title="游標 ID",
+        description=(
+            "上一頁最後一筆的 id，需與 since（該筆的 updated_at）一起送出；"
+            "帶入時改用 (updated_at, id) keyset 分頁並忽略 page，翻頁途中資料被更新也不會漏資料"
+        ),
+    ),
+]
+
+
+def validate_sync_cursor(since: datetime | None, after_id: int | None) -> None:
+    """after_id 必須搭配 since：keyset 游標需要完整的 (updated_at, id)。"""
+    if after_id is not None and since is None:
+        raise ValueError("after_id 需與 since 一起提供")
