@@ -3,7 +3,7 @@ from __future__ import annotations
 from pydantic import Field, model_validator
 
 from app.features.date_invite.schemas._validators import reject_explicit_null_fields
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 
 
 class LocationCreate(AutoSchema):
@@ -20,7 +20,9 @@ class LocationCreate(AutoSchema):
 class LocationUpdate(AutoSchema):
     """[更新請求] 修改地點庫項目 (全選填)"""
 
-    name: str | None = Field(None, min_length=1, max_length=100, description="地點名稱")
+    name: str | None = Field(
+        None, min_length=1, max_length=100, description="地點名稱", json_schema_extra=omit_null_in_json_schema
+    )
     address: str | None = Field(None, max_length=255, description="地址")
     note: str | None = Field(None, description="備註")
     image_url: str | None = Field(None, max_length=2048, description="外部圖片網址")

@@ -490,8 +490,9 @@ NotificationServiceDep = Annotated[NotificationService, Depends(get_notification
 def get_date_location_service(
     session: DBSessionDep,
     location_repo: DateLocationRepoDep,
+    file_service: FileServiceDep,
 ) -> DateLocationService:
-    return DateLocationService(session=session, location_repo=location_repo)
+    return DateLocationService(session=session, location_repo=location_repo, file_service=file_service)
 
 
 DateLocationServiceDep = Annotated[DateLocationService, Depends(get_date_location_service)]

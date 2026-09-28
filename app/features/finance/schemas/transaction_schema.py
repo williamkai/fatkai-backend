@@ -7,7 +7,7 @@ from app.features.finance.schemas._decimal_types import FinanceAmount
 from app.features.finance.schemas._validators import reject_explicit_null_fields
 from app.features.finance.schemas.account_schema import AccountBriefRead
 from app.features.finance.schemas.category_schema import CategoryBriefRead
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import FinanceTransactionType
 from app.shared.date_range import validate_date_range_order
 from app.shared.numeric import ApiDecimal
@@ -78,12 +78,16 @@ class TransactionUpdate(AutoSchema):
         extra="forbid",
     )
 
-    amount: FinanceAmount | None = Field(None, gt=0, description="交易金額")
-    transaction_at: datetime | None = Field(None, description="交易時間")
+    amount: FinanceAmount | None = Field(None, gt=0, description="交易金額", json_schema_extra=omit_null_in_json_schema)
+    transaction_at: datetime | None = Field(None, description="交易時間", json_schema_extra=omit_null_in_json_schema)
     merchant: str | None = Field(None, max_length=300, description="商家或交易對象")
     description: str | None = Field(None, max_length=1000, description="交易描述")
     note: str | None = Field(None, max_length=1000, description="備註")
-    category_id: int | None = Field(None, description="收支分類 ID（不可設為 null 解除綁定；省略則不變更）")
+    category_id: int | None = Field(
+        None,
+        description="收支分類 ID（不可設為 null 解除綁定；省略則不變更）",
+        json_schema_extra=omit_null_in_json_schema,
+    )
 
     @model_validator(mode="after")
     def reject_required_field_nulls(self) -> TransactionUpdate:

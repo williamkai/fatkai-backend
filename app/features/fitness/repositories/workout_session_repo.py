@@ -12,7 +12,7 @@ from sqlalchemy.sql import ColumnElement
 from app.features.fitness.models import Exercise, WorkoutSession, WorkoutSet
 from app.features.fitness.repositories._loaders import exercise_read_opts
 from app.shared.base_repository import BaseRepository
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
 
 
@@ -261,7 +261,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         )
 
     @staticmethod
-    def _session_detail_opts() -> tuple:
+    def _session_detail_opts() -> LoaderOptions:
         return (
             noload(WorkoutSession.user),
             selectinload(WorkoutSession.sets).options(

@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from decimal import Decimal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, SerializationInfo, SerializerFunctionWrapHandler, model_serializer
 
@@ -15,6 +16,23 @@ def _decimal_to_json_number(value: object) -> object:
     if isinstance(value, list):
         return [_decimal_to_json_number(v) for v in value]
     return value
+
+
+def omit_null_in_json_schema(schema: dict[str, Any]) -> None:
+    """
+    Field 層級 json_schema_extra：PATCH 欄位「可省略但送 null 會被 validator 拒絕」時，
+    從 JSON Schema 移除 null 分支，讓 OpenAPI 契約與 runtime 一致（L-013、L-015）。
+    只影響文件；runtime 型別仍為 `X | None`，Field 限制照常只套在非 None 分支。
+    """
+    variants = schema.get("anyOf")
+    if not isinstance(variants, list):
+        return
+    non_null = [variant for variant in variants if variant.get("type") != "null"]
+    if len(non_null) == 1:
+        del schema["anyOf"]
+        schema.update(non_null[0])
+    else:
+        schema["anyOf"] = non_null
 
 
 class AutoSchema(BaseModel):
@@ -95,4 +113,4 @@ class PageResponseSchema[T](ResponseSchema[PageData[T]]):
     pass
 
 
-__all__ = ["AutoSchema", "PageData", "PageResponseSchema", "ResponseSchema"]
+__all__ = ["AutoSchema", "PageData", "PageResponseSchema", "ResponseSchema", "omit_null_in_json_schema"]

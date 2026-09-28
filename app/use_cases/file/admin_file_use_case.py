@@ -13,7 +13,7 @@ from app.features.nutrition.repositories import FoodItemRepository
 from app.shared.base_schema import PageData
 from app.shared.constants import FilePurpose
 from app.use_cases.file.constants import ORPHAN_PURGE_GRACE
-from app.use_cases.file.schemas import FileAdminSearchParams, FileResourceRead
+from app.use_cases.file.schemas import FileAdminSearchParams, FileResourceRead, PurgeOrphansResponse
 from app.utils.date_utils import now_utc
 
 
@@ -92,7 +92,7 @@ class AdminFileUseCase:
         await self.file_service.delete_file_records([record])
         return True
 
-    async def purge_orphans(self, user_id: int | None = None) -> int:
+    async def purge_orphans(self, user_id: int | None = None) -> PurgeOrphansResponse:
         """清除超過grace的孤兒檔案；user_id=None時清除全站。"""
         created_before = now_utc() - ORPHAN_PURGE_GRACE
         orphans = await self.file_resource_repo.get_orphans(
@@ -101,7 +101,8 @@ class AdminFileUseCase:
             user_id=user_id,
         )
         locked_orphans = await self._lock_still_unbound_records(orphans)
-        return await self.file_service.delete_file_records(locked_orphans)
+        result = await self.file_service.delete_file_records(locked_orphans)
+        return PurgeOrphansResponse(deleted_count=result.deleted_count, failed_files=result.failed_urls)
 
     async def _collect_bound_ids(self, file_ids: list[int]) -> set[int]:
         """聚合各 owning feature 的批次 reference projection。"""

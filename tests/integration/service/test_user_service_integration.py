@@ -204,3 +204,26 @@ async def test_update_me_given_stale_preferences_in_session_will_merge_latest_co
     assert preferences.diet_log.search_keywords == ["雞胸肉"]
     assert preferences.note is not None
     assert preferences.note.tag_shortcuts == ["旅行"]
+
+
+async def test_set_status_if_changed_given_same_transition_twice_will_change_only_once(
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """條件式轉態：同一 PENDING→ACTIVE 只第一次回 True，且已載入的 row 會同步為最新狀態（L-005）。"""
+    credentials = await api_user_factory.create(module_accesses={ModuleCode.DIET_LOG: ModuleAccessStatus.PENDING})
+
+    async with transactional_session_factory() as session:
+        module = await SystemModuleRepository(session).get_by_code(ModuleCode.DIET_LOG)
+        assert module is not None
+        repo = UserModuleAccessRepository(session)
+        loaded = await repo.get_record(credentials.user_id, module.id)
+        assert loaded is not None
+
+        first = await repo.set_status_if_changed(credentials.user_id, module.id, ModuleAccessStatus.ACTIVE)
+        second = await repo.set_status_if_changed(credentials.user_id, module.id, ModuleAccessStatus.ACTIVE)
+        current = await repo.get_record(credentials.user_id, module.id)
+
+    assert (first, second) == (True, False)
+    assert current is not None
+    assert current.status == ModuleAccessStatus.ACTIVE.value

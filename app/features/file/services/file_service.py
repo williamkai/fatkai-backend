@@ -48,6 +48,14 @@ _GENERIC_CONTENT_TYPES: frozenset[str] = frozenset({"application/octet-stream", 
 
 
 @dataclass(frozen=True, slots=True)
+class FileDeletionResult:
+    """DB 刪除筆數，以及 commit 後磁碟刪除失敗、需人工清理的 URL。"""
+
+    deleted_count: int
+    failed_urls: list[str]
+
+
+@dataclass(frozen=True, slots=True)
 class _StoredFile:
     url: str
     filename: str
@@ -108,12 +116,13 @@ class FileService:
 
         commit 被取消時結果不確定：用獨立連線 shielded 重新確認該 FileResource 的 url 是否等於
         expected_url。相符代表這次交易其實已落地，不可刪除有效檔；不符（含 row 不存在）才清理磁碟。
+        確認查詢本身失敗時狀態未知，保守保留檔案，並讓原始 commit／取消錯誤繼續傳播（L-022）。
         """
         try:
             await self.session.commit()
         except BaseException:
             with anyio.CancelScope(shield=True):
-                if not await self._file_row_matches_url(file_id, expected_url):
+                if await self._commit_definitely_missing(file_id, expected_url):
                     await self._cleanup_urls_best_effort([expected_url], operation="commit_cancelled")
             raise
 
@@ -217,23 +226,35 @@ class FileService:
             return []
         return await self.file_resource_repo.get_by_user_and_urls_for_update(user_id=user_id, urls=urls)
 
-    async def delete_file_records(self, records: list[FileResource]) -> int:
-        """刪除已確認可清的檔案記錄（DB + 磁碟）。呼叫端須已完成綁定檢查；回傳刪除筆數。"""
+    async def delete_file_records(self, records: list[FileResource]) -> FileDeletionResult:
+        """刪除已確認可清的檔案記錄（DB + 磁碟）。呼叫端須已完成綁定檢查。"""
         if not records:
-            return 0
+            return FileDeletionResult(deleted_count=0, failed_urls=[])
         disk_urls = [r.url for r in records]
         count = await self.file_resource_repo.delete_by_ids([r.id for r in records])
         await self.session.commit()
-        await self.delete_from_disk(disk_urls)
-        return count
+        failed_urls = await self.delete_from_disk(disk_urls)
+        return FileDeletionResult(deleted_count=count, failed_urls=failed_urls)
 
-    async def delete_from_disk(self, urls: list[str]) -> None:
-        """在 commit 後依 URL 刪除磁碟檔案；失敗留下的磁碟殘檔須與 DB URL 人工比對清理。"""
+    async def delete_from_disk(self, urls: list[str]) -> list[str]:
+        """
+        在 commit 後依 URL 盡力刪除磁碟檔案，回傳刪除失敗的 URL。
+        DB 已 commit，單一檔案失敗不中止其他檔案、也不拋錯；殘檔記 warning log 供人工清理（L-027）。
+        """
+        failed_urls: list[str] = []
         for url in urls:
             filename = url.rsplit("/", 1)[-1]
-            file_path = anyio.Path(UPLOAD_DIR / filename)
-            with suppress(FileNotFoundError):
-                await file_path.unlink()
+            try:
+                with suppress(FileNotFoundError):
+                    await anyio.Path(UPLOAD_DIR / filename).unlink()
+            except OSError as error:
+                logger.bind(
+                    operation="delete_from_disk",
+                    filename=filename,
+                    fs_exception=type(error).__name__,
+                ).warning("DB 已刪除但磁碟檔案刪除失敗，需人工清理")
+                failed_urls.append(url)
+        return failed_urls
 
     def get_local_file_path(self, filename: str) -> Path:
         """取得本地實體檔案路徑 (供下載/讀取 API 使用)"""
@@ -354,6 +375,19 @@ class FileService:
             if isinstance(error, OSError):
                 raise FileStorageError() from error
             raise
+
+    @staticmethod
+    async def _commit_definitely_missing(file_id: int, expected_url: str) -> bool:
+        """row 確定不是 expected_url 才回 True；確認查詢失敗視為未知，回 False 以保留檔案。"""
+        try:
+            return not await FileService._file_row_matches_url(file_id, expected_url)
+        except Exception as verify_error:
+            logger.bind(
+                operation="commit_verify",
+                file_id=file_id,
+                verify_exception=type(verify_error).__name__,
+            ).warning("commit 失敗後無法確認 FileResource 狀態，保留檔案待人工比對")
+            return False
 
     @staticmethod
     async def _file_row_matches_url(file_id: int, expected_url: str) -> bool:

@@ -17,7 +17,7 @@ from app.shared.types import PaginationResult
 class AdminFileFilters:
     """Admin 檔案列表的篩選條件；與分頁參數分開，避免單一查詢方法參數過長。
 
-    `bound_exists` 由呼叫端提供，因為「被引用」跨到 note／food／exercise，
+    `bound_exists` 由呼叫端提供，因為「被引用」跨到 note／food／exercise／date location／image transform job，
     不屬於本 repository 的查詢範圍。
     """
 

@@ -4,7 +4,7 @@ from uuid import uuid4
 from pydantic import Field, model_validator
 
 from app.features.health.schemas._decimal_types import BodyMetricApiDecimal
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import ActivityLevel, BodyGoalType
 from app.shared.date_range import validate_date_range_order
 from app.shared.numeric import ApiDecimal
@@ -77,7 +77,9 @@ class BodyMetricUpdate(AutoSchema):
     goal_type 與 calorie_offset 飲食計畫快照。
     """
 
-    weight: BodyMetricApiDecimal | None = Field(None, gt=0, description="體重 (kg)")
+    weight: BodyMetricApiDecimal | None = Field(
+        None, gt=0, description="體重 (kg)", json_schema_extra=omit_null_in_json_schema
+    )
     height: BodyMetricApiDecimal | None = Field(None, gt=0, description="身高 (cm)")
     body_fat: BodyMetricApiDecimal | None = Field(None, ge=0, le=100, description="體脂率 (%)")
     activity_level: ActivityLevel | None = Field(None, description="活動量等級")

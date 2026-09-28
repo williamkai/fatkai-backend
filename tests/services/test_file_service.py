@@ -358,6 +358,36 @@ async def test_upload_file_given_commit_fails_will_unlink_disk_and_reraise(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_upload_file_given_commit_and_verifier_fail_will_keep_file_and_raise_commit_error(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """commit 失敗後 row 驗證也失敗：狀態未知時保留檔案，並拋出原始 commit 錯誤而非驗證錯誤（L-022）。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
+    monkeypatch.setattr("app.features.file.services.file_service.uuid.uuid4", lambda: fixed_uuid)
+    monkeypatch.setattr(FileService, "_file_row_matches_url", AsyncMock(side_effect=RuntimeError("verifier failed")))
+    mock_db.commit = AsyncMock(side_effect=RuntimeError("commit failed"))
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.create = AsyncMock(
+        return_value=SimpleNamespace(
+            id=42, url=f"{settings.API_V1_STR}/files/public/{fixed_uuid.hex}.jpg", filename="orig.jpg"
+        )
+    )
+    up = AsyncMock(spec=UploadFile)
+    up.content_type = "image/jpeg"
+    up.filename = "orig.jpg"
+    up.read = _stub_read(_MIN_JPEG_BYTES)
+
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await FileService(mock_db, file_repo).upload_file(7, up)
+
+    assert (tmp_path / f"{fixed_uuid.hex}.jpg").exists()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_upload_file_given_commit_cancelled_will_unlink_disk_and_reraise(
     mock_db: AsyncMock,
     monkeypatch: pytest.MonkeyPatch,
@@ -837,3 +867,22 @@ async def test_discard_generated_file_given_valid_and_invalid_names_will_only_de
     await svc.discard_generated_file("keep.png")
 
     assert [path.name for path in tmp_path.iterdir()] == ["keep.png"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_from_disk_given_one_unlink_fails_will_continue_and_return_failed_urls(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """DB 已 commit 後刪磁碟：單一檔案失敗不中止其他檔案，回傳失敗 URL 供人工清理；缺檔視為已刪（L-027）。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    (tmp_path / "locked.png").mkdir()  # 目錄無法 unlink，模擬權限等 OSError
+    (tmp_path / "ok.png").write_bytes(b"x")
+    urls = [f"{settings.API_V1_STR}/files/public/{name}" for name in ("locked.png", "ok.png", "missing.png")]
+
+    failed = await FileService(mock_db, AsyncMock(spec=FileResourceRepository)).delete_from_disk(urls)
+
+    assert failed == [urls[0]]
+    assert not (tmp_path / "ok.png").exists()

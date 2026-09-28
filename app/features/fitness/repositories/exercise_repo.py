@@ -10,7 +10,7 @@ from app.features.fitness.models import Exercise, WorkoutSet
 from app.features.fitness.repositories._loaders import exercise_read_opts, exercise_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import SearchScope
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class ExerciseRepository(BaseRepository[Exercise]):
@@ -336,7 +336,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         return stmt.where(or_(self.model.is_public.is_(True), my_private))
 
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         """ExerciseRead 預載代表圖片，其餘 relationship 明確不載入。與 workout_session_repo.py
         共用同一份定義（見 _loaders.py.exercise_read_opts），避免兩處各自維護一份要手動同步。"""
         return exercise_read_opts()

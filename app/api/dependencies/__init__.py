@@ -13,7 +13,6 @@ FastAPI 依賴注入統一入口。
 
 from .guards import (
     AccessTokenCookie,
-    AccessTokenCookieDocDep,
     AdminTestEmailRateLimitDep,
     ChatMessageWriteRateLimitDep,
     ChatRoomCreateRateLimitDep,
@@ -111,7 +110,6 @@ __all__ = [
     "CurrentUser",
     "TokenDep",
     "AccessTokenCookie",
-    "AccessTokenCookieDocDep",
     "RefreshCookieDep",
     "get_current_superuser",
     "get_ws_current_user",

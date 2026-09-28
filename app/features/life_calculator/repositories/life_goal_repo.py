@@ -7,7 +7,7 @@ from sqlalchemy.orm import noload
 
 from app.features.life_calculator.models import LifeGoal
 from app.shared.base_repository import BaseRepository
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.date_utils import now_utc
 
 
@@ -88,5 +88,5 @@ class LifeGoalRepository(BaseRepository[LifeGoal]):
         await self._save_to_db()
 
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         return (noload(LifeGoal.user), noload(LifeGoal.person))

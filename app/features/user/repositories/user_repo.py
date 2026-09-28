@@ -12,7 +12,7 @@ from app.features.user.models import User, UserModuleAccess, UserProfile, UserRo
 from app.features.user.repositories._loaders import user_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import RoleName
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,7 +252,7 @@ class UserRepository(BaseRepository[User]):
         return result.scalars().first()
 
     @staticmethod
-    def _full_opts() -> tuple:
+    def _full_opts() -> LoaderOptions:
         """載入 role + profile + module_access（含 module）。"""
         return (
             joinedload(User.role),
@@ -262,7 +262,7 @@ class UserRepository(BaseRepository[User]):
         )
 
     @staticmethod
-    def _profile_only_opts() -> tuple:
+    def _profile_only_opts() -> LoaderOptions:
         """只載入 profile。"""
         return (
             noload(User.role),
@@ -272,7 +272,7 @@ class UserRepository(BaseRepository[User]):
         )
 
     @staticmethod
-    def _module_access_opts() -> tuple:
+    def _module_access_opts() -> LoaderOptions:
         """只載入 module_access（含 module）。"""
         return (
             noload(User.role),

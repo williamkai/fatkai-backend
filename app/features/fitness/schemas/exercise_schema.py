@@ -5,7 +5,7 @@ from uuid import uuid4
 from pydantic import Field, model_validator
 
 from app.features.fitness.constants import EXERCISE_DESCRIPTION_MAX_LENGTH
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import SearchScope
 from app.shared.types import ClientUuid
 
@@ -79,7 +79,9 @@ class ExerciseCreate(AutoSchema):
 class ExerciseUpdate(AutoSchema):
     """[更新請求] 修改動作資料 (全選填)"""
 
-    name: str | None = Field(None, min_length=1, max_length=100, description="動作名稱")
+    name: str | None = Field(
+        None, min_length=1, max_length=100, description="動作名稱", json_schema_extra=omit_null_in_json_schema
+    )
     part: str | None = Field(None, max_length=50, description="訓練部位")
     exercise_type: str | None = Field(None, max_length=50, description="動作類型")
     description: str | None = Field(

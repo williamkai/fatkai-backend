@@ -6,12 +6,14 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, EmailStr, Field, field_validator, model_validator
 
 from app.features.user.schemas.user_preferences_schema import UserPreferencesField, UserPreferencesPatch
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import BodyGoalType, Gender, ModuleAccessStatus, RoleName
 from app.shared.numeric import ApiDecimal, normalize_decimal_places
 from app.shared.types import BcryptPassword, PublicUserUuid
 from app.utils.date_utils import today_tpe
 
+# 三個營養素比例的跨欄位規則由 model validator 檢查；寫進欄位說明讓 OpenAPI 呼叫端事先得知（L-013）
+_MACRO_RATIO_DESC = "{label}；carbs_ratio、protein_ratio、fat_ratio 須三個一起送出且總和為 100，不可只更新其中一個"
 _TARGET_WEIGHT_MAX = Decimal("9999.99")
 _TARGET_WEIGHT_MAX_DIGITS = 6
 _TARGET_WEIGHT_PLACES = 2
@@ -84,13 +86,35 @@ class UserProfileUpdate(AutoSchema):
         description="大頭貼連結 (通常由上傳 API 回傳 URL 後填入)",
         examples=["https://cdn.example.com/avatar/123.jpg"],
     )
-    carbs_ratio: int | None = Field(None, ge=0, le=100, description="碳水比例(%)", examples=[50])
-    protein_ratio: int | None = Field(None, ge=0, le=100, description="蛋白質比例(%)", examples=[20])
-    fat_ratio: int | None = Field(None, ge=0, le=100, description="脂肪比例(%)", examples=[30])
+    carbs_ratio: int | None = Field(
+        None,
+        ge=0,
+        le=100,
+        description=_MACRO_RATIO_DESC.format(label="碳水比例(%)"),
+        examples=[50],
+        json_schema_extra=omit_null_in_json_schema,
+    )
+    protein_ratio: int | None = Field(
+        None,
+        ge=0,
+        le=100,
+        description=_MACRO_RATIO_DESC.format(label="蛋白質比例(%)"),
+        examples=[20],
+        json_schema_extra=omit_null_in_json_schema,
+    )
+    fat_ratio: int | None = Field(
+        None,
+        ge=0,
+        le=100,
+        description=_MACRO_RATIO_DESC.format(label="脂肪比例(%)"),
+        examples=[30],
+        json_schema_extra=omit_null_in_json_schema,
+    )
     goal_type: BodyGoalType | None = Field(
         None,
         description=f"飲食目標 ({', '.join(f'{g.value}' for g in BodyGoalType)})",
         examples=[BodyGoalType.MAINTAIN],
+        json_schema_extra=omit_null_in_json_schema,
     )
     calorie_offset: int | None = Field(
         None,
@@ -98,6 +122,7 @@ class UserProfileUpdate(AutoSchema):
         le=2000,
         description="每日熱量調整值 (kcal)，負值=減少、0=不調整、正值=增加",
         examples=[-250, 0, 300],
+        json_schema_extra=omit_null_in_json_schema,
     )
     target_weight_kg: TargetWeightApiDecimal | None = Field(
         None,

@@ -12,6 +12,7 @@ from app.core.exceptions import AccessDeniedError, NotFoundError
 from app.features.date_invite.repositories import DateLocationRepository
 from app.features.file.repositories import FileResourceRepository
 from app.features.file.services import FileService
+from app.features.file.services.file_service import FileDeletionResult
 from app.features.fitness.repositories import ExerciseRepository
 from app.features.image_transform.repositories import ImageTransformJobRepository
 from app.features.note.repositories import NoteFileAttachmentRepository
@@ -207,7 +208,7 @@ async def test_purge_orphans_given_location_image_will_not_delete() -> None:
     date_location_repo = AsyncMock(spec=DateLocationRepository)
     date_location_repo.list_referenced_file_ids = AsyncMock(return_value={21})
     file_service = AsyncMock(spec=FileService)
-    file_service.delete_file_records = AsyncMock(return_value=0)
+    file_service.delete_file_records = AsyncMock(return_value=FileDeletionResult(deleted_count=0, failed_urls=[]))
     uc = _use_case(
         file_repo=file_repo,
         file_service=file_service,
@@ -219,7 +220,7 @@ async def test_purge_orphans_given_location_image_will_not_delete() -> None:
 
     result = await uc.purge_orphans()
 
-    assert result == 0
+    assert result.deleted_count == 0
     file_service.delete_file_records.assert_awaited_once_with([])
 
 
@@ -240,7 +241,7 @@ async def test_purge_orphans_given_image_transform_job_file_will_not_delete() ->
     image_transform_job_repo = AsyncMock(spec=ImageTransformJobRepository)
     image_transform_job_repo.list_referenced_file_ids = AsyncMock(return_value={31})
     file_service = AsyncMock(spec=FileService)
-    file_service.delete_file_records = AsyncMock(return_value=0)
+    file_service.delete_file_records = AsyncMock(return_value=FileDeletionResult(deleted_count=0, failed_urls=[]))
     uc = _use_case(
         file_repo=file_repo,
         file_service=file_service,
@@ -252,7 +253,7 @@ async def test_purge_orphans_given_image_transform_job_file_will_not_delete() ->
 
     result = await uc.purge_orphans()
 
-    assert result == 0
+    assert result.deleted_count == 0
     file_service.delete_file_records.assert_awaited_once_with([])
 
 
@@ -298,7 +299,7 @@ async def test_delete_file_given_unbound_will_delegate_to_file_service() -> None
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.list_referenced_file_ids = AsyncMock(return_value=set())
     file_service = AsyncMock(spec=FileService)
-    file_service.delete_file_records = AsyncMock(return_value=1)
+    file_service.delete_file_records = AsyncMock(return_value=FileDeletionResult(deleted_count=1, failed_urls=[]))
     uc = _use_case(
         file_repo=file_repo,
         file_service=file_service,
@@ -327,6 +328,38 @@ async def test_delete_file_given_missing_will_raise_not_found() -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_purge_orphans_given_disk_delete_failure_will_report_failed_files() -> None:
+    """purge：DB 已刪除但磁碟刪除失敗的檔案，回傳於 failed_files 供人工清理（L-027）。"""
+    record = _file_record(1)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.get_orphans = AsyncMock(return_value=[record])
+    file_repo.get_by_ids_for_update = AsyncMock(return_value=[record])
+    note_repo = AsyncMock(spec=NoteFileAttachmentRepository)
+    note_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.list_referenced_file_ids = AsyncMock(return_value=set())
+    file_service = AsyncMock(spec=FileService)
+    file_service.delete_file_records = AsyncMock(
+        return_value=FileDeletionResult(deleted_count=1, failed_urls=[record.url])
+    )
+    uc = _use_case(
+        file_repo=file_repo,
+        file_service=file_service,
+        note_repo=note_repo,
+        food_repo=food_repo,
+        exercise_repo=exercise_repo,
+    )
+
+    result = await uc.purge_orphans()
+
+    assert result.deleted_count == 1
+    assert result.failed_files == [record.url]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_purge_orphans_will_lock_then_recheck_and_delete_only_still_unbound() -> None:
     first = _file_record(1)
     second = _file_record(2)
@@ -341,7 +374,7 @@ async def test_purge_orphans_will_lock_then_recheck_and_delete_only_still_unboun
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.list_referenced_file_ids = AsyncMock(return_value=set())
     file_service = AsyncMock(spec=FileService)
-    file_service.delete_file_records = AsyncMock(return_value=1)
+    file_service.delete_file_records = AsyncMock(return_value=FileDeletionResult(deleted_count=1, failed_urls=[]))
     uc = _use_case(
         file_repo=file_repo,
         file_service=file_service,
@@ -354,7 +387,7 @@ async def test_purge_orphans_will_lock_then_recheck_and_delete_only_still_unboun
     with patch("app.use_cases.file.admin_file_use_case.now_utc", return_value=frozen_now):
         result = await uc.purge_orphans()
 
-    assert result == 1
+    assert result.deleted_count == 1
     assert events == ["lock", "check"]
     assert file_repo.get_orphans.await_args.kwargs["created_before"] == frozen_now - timedelta(hours=24)
     file_repo.get_by_ids_for_update.assert_awaited_once_with([1, 2])
@@ -371,12 +404,12 @@ async def test_purge_orphans_given_candidate_adopted_as_library_before_lock_will
     file_repo.get_orphans = AsyncMock(return_value=[stale_candidate])
     file_repo.get_by_ids_for_update = AsyncMock(return_value=[adopted_after_lock])
     file_service = AsyncMock(spec=FileService)
-    file_service.delete_file_records = AsyncMock(return_value=0)
+    file_service.delete_file_records = AsyncMock(return_value=FileDeletionResult(deleted_count=0, failed_urls=[]))
     uc = _use_case(file_repo=file_repo, file_service=file_service)
 
     result = await uc.purge_orphans()
 
-    assert result == 0
+    assert result.deleted_count == 0
     file_service.delete_file_records.assert_awaited_once_with([])
 
 

@@ -13,7 +13,7 @@ from sqlalchemy.sql.selectable import Select
 from app.features.nutrition.models import DietLog
 from app.shared.base_repository import BaseRepository
 from app.shared.numeric import decimal_round, to_decimal
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
 
 
@@ -207,7 +207,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         return self._filter_not_deleted(stmt)
 
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         """DietLogRead 僅用 snapshot 欄位，不預載 user / food_item。"""
         return (
             noload(DietLog.user),

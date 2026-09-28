@@ -80,7 +80,7 @@ async def test_admin_purge_given_orphans_from_multiple_users_will_delete_all_use
     )
 
     assert response.status_code == 200
-    assert _success_data(response) == {"deleted_count": 2}
+    assert _success_data(response) == {"deleted_count": 2, "failed_files": []}
     assert not any(upload_dir.iterdir())
     for file_data in (first_file, second_file):
         served = await async_client.get(cast(str, file_data["url"]))
@@ -102,7 +102,7 @@ async def test_admin_purge_given_recent_orphan_will_preserve_database_and_disk_f
     response = await async_client.delete(f"{_ADMIN_FILES}/purge-orphans", headers=await _admin_headers(async_client))
 
     assert response.status_code == 200
-    assert _success_data(response) == {"deleted_count": 0}
+    assert _success_data(response) == {"deleted_count": 0, "failed_files": []}
     assert len(list(upload_dir.iterdir())) == 1
     assert (await async_client.get(cast(str, file_data["url"]))).status_code == 200
 
@@ -124,8 +124,8 @@ async def test_admin_purge_given_exact_24_hours_will_wait_until_file_is_strictly
     _freeze_purge_time(monkeypatch, created_at + timedelta(hours=24, microseconds=1))
     older = await async_client.delete(f"{_ADMIN_FILES}/purge-orphans", headers=admin_headers)
 
-    assert _success_data(exact) == {"deleted_count": 0}
-    assert _success_data(older) == {"deleted_count": 1}
+    assert _success_data(exact) == {"deleted_count": 0, "failed_files": []}
+    assert _success_data(older) == {"deleted_count": 1, "failed_files": []}
     assert not any(upload_dir.iterdir())
 
 
@@ -237,7 +237,7 @@ async def test_admin_purge_given_library_asset_will_never_delete_it(
 
     response = await async_client.delete(f"{_ADMIN_FILES}/purge-orphans", headers=admin_headers)
 
-    assert _success_data(response) == {"deleted_count": 1}
+    assert _success_data(response) == {"deleted_count": 1, "failed_files": []}
     assert (await async_client.get(cast(str, library["url"]))).status_code == 200
     assert (await async_client.get(cast(str, attachment["url"]))).status_code == 404
     assert len(list(upload_dir.iterdir())) == 1
@@ -265,7 +265,7 @@ async def test_admin_patch_purpose_given_existing_orphan_will_protect_then_relea
     assert _success_data(promoted)["purpose"] == "library"
 
     protected = await async_client.delete(f"{_ADMIN_FILES}/purge-orphans", headers=admin_headers)
-    assert _success_data(protected) == {"deleted_count": 0}
+    assert _success_data(protected) == {"deleted_count": 0, "failed_files": []}
     assert len(list(upload_dir.iterdir())) == 1
 
     demoted = await async_client.patch(
@@ -276,7 +276,7 @@ async def test_admin_patch_purpose_given_existing_orphan_will_protect_then_relea
     assert _success_data(demoted)["purpose"] == "attachment"
 
     released = await async_client.delete(f"{_ADMIN_FILES}/purge-orphans", headers=admin_headers)
-    assert _success_data(released) == {"deleted_count": 1}
+    assert _success_data(released) == {"deleted_count": 1, "failed_files": []}
     assert not any(upload_dir.iterdir())
 
 
@@ -326,6 +326,19 @@ async def test_admin_files_openapi_given_global_scope_will_document_scope_and_re
     assert "200 MB" in cast(str, upload["description"])
     assert "不再被孤兒清除" in cast(str, patch["description"])
     assert "素材庫資產本來就不綁定任何內容" in cast(str, purge["description"])
+
+
+async def test_admin_files_openapi_given_is_bound_will_list_every_reference_source(
+    async_client: AsyncClient,
+) -> None:
+    """is_bound 說明須涵蓋全部五種引用來源，避免與實際判斷範圍漂移（L-025）。"""
+    schema = cast(dict[str, object], (await async_client.get("/openapi.json")).json())
+    components = cast(dict[str, dict[str, object]], schema["components"])
+    file_read = cast(dict[str, dict[str, dict[str, str]]], components["schemas"]["FileResourceRead"])
+    description = file_read["properties"]["is_bound"]["description"]
+
+    for source in ("note", "food", "exercise", "約會地點", "圖片轉換 Job"):
+        assert source in description
 
 
 async def _upload_png(client: AsyncClient, headers: dict[str, str]) -> dict[str, object]:

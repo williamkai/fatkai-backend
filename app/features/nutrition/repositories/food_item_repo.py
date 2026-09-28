@@ -10,7 +10,7 @@ from sqlalchemy.orm import joinedload, noload
 from app.features.nutrition.models import FoodItem
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import SearchScope
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class FoodItemRepository(BaseRepository[FoodItem]):
@@ -346,7 +346,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         return stmt.where(or_(self.model.is_public.is_(True), my_private))
 
     @staticmethod
-    def _scalar_opts() -> tuple:
+    def _scalar_opts() -> LoaderOptions:
         """FoodItem 完全不載入 relationship。"""
         return (
             noload(FoodItem.creator),
@@ -357,7 +357,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         )
 
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         """FoodRead 預載代表圖片，其餘 relationship 明確不載入。"""
         return (
             noload(FoodItem.creator),

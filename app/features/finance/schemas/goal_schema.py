@@ -7,7 +7,7 @@ from pydantic import Field, computed_field, model_validator
 from app.features.finance.schemas._decimal_types import FinanceAmount
 from app.features.finance.schemas._validators import reject_explicit_null_fields
 from app.features.finance.schemas.account_schema import AccountBriefRead
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import FinanceGoalStatus
 from app.shared.numeric import ApiDecimal, decimal_round, to_decimal
 from app.shared.types import ClientUuid
@@ -30,15 +30,22 @@ class GoalCreate(AutoSchema):
 class GoalUpdate(AutoSchema):
     """[更新請求] 修改財務目標 (全選填)"""
 
-    name: str | None = Field(None, min_length=1, max_length=100, description="目標名稱")
-    target_amount: FinanceAmount | None = Field(None, gt=0, description="目標金額")
+    name: str | None = Field(
+        None, min_length=1, max_length=100, description="目標名稱", json_schema_extra=omit_null_in_json_schema
+    )
+    target_amount: FinanceAmount | None = Field(
+        None, gt=0, description="目標金額", json_schema_extra=omit_null_in_json_schema
+    )
     linked_account_id: int | None = Field(
         None,
         description="綁定葉子帳戶 ID（不可設為 null 解除綁定）",
+        json_schema_extra=omit_null_in_json_schema,
     )
     target_date: date | None = Field(None, description="預計達成日期")
     note: str | None = Field(None, max_length=500, description="備註")
-    status: FinanceGoalStatus | None = Field(None, description="目標狀態（可手動標記為 completed / archived）")
+    status: FinanceGoalStatus | None = Field(
+        None, description="目標狀態（可手動標記為 completed / archived）", json_schema_extra=omit_null_in_json_schema
+    )
 
     @model_validator(mode="after")
     def reject_required_field_nulls(self) -> GoalUpdate:
