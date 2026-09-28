@@ -272,6 +272,6 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
             ),
         )
 
-    def _start_tpe_calendar_date(self) -> ColumnElement:
+    def _start_tpe_calendar_date(self) -> ColumnElement[date]:
         """訓練開始時間在台北時區的曆日（與列表 start_date/end_date 語意一致）。"""
         return timestamptz_to_tpe_calendar_date(self.model.start_time)
