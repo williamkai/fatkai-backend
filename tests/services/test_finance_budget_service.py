@@ -59,7 +59,7 @@ async def test_update_budget_given_full_replace_will_lock_budget_before_items_wr
         ),
     )
     budget_repo.get_by_user_and_id_for_update = AsyncMock(return_value=budget)
-    budget_repo.get_by_user_and_id = AsyncMock(return_value=budget)
+    budget_repo.get_by_user_and_id_fresh = AsyncMock(return_value=budget)
     service = FinanceBudgetService(
         session,
         budget_repo,
@@ -198,7 +198,7 @@ async def test_create_budget_given_refetch_returns_none_will_not_commit() -> Non
     budget_repo = AsyncMock(spec=FinanceBudgetRepository)
     budget_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     budget_repo.create = AsyncMock(return_value=SimpleNamespace(id=7))
-    budget_repo.get_by_user_and_id = AsyncMock(return_value=None)
+    budget_repo.get_by_user_and_id_fresh = AsyncMock(return_value=None)
 
     service = FinanceBudgetService(
         session,
@@ -236,7 +236,7 @@ async def test_update_budget_given_refetch_returns_none_will_raise_not_found_and
         ),
     )
     budget_repo.get_by_user_and_id_for_update = AsyncMock(return_value=budget)
-    budget_repo.get_by_user_and_id = AsyncMock(return_value=None)
+    budget_repo.get_by_user_and_id_fresh = AsyncMock(return_value=None)
     service = FinanceBudgetService(
         session,
         budget_repo,
@@ -275,7 +275,7 @@ async def test_update_budget_given_items_only_will_touch_updated_at() -> None:
         ),
     )
     budget_repo.get_by_user_and_id_for_update = AsyncMock(return_value=budget)
-    budget_repo.get_by_user_and_id = AsyncMock(return_value=budget)
+    budget_repo.get_by_user_and_id_fresh = AsyncMock(return_value=budget)
     service = FinanceBudgetService(
         session,
         budget_repo,

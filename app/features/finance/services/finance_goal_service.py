@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import Any, TypeVar, cast
+from typing import TypeVar
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -48,6 +48,11 @@ class FinanceGoalService:
             return await self._to_read(existing)
 
         linked_account = await self._assert_account_bindable_for_goal(user_id, obj_in.linked_account_id)
+        # 已持有 Account row lock：同 key 的並行重送可能在等鎖期間由另一請求建立並 commit，
+        # 須在「帳戶已有未封存目標」檢查前再查一次，否則會把重送誤判成 409（L-039）。
+        raced_before_insert = await self.goal_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+        if raced_before_insert:
+            return await self._to_read(raced_before_insert)
         await self._assert_no_non_archived_goal_on_account(user_id, obj_in.linked_account_id)
         data = obj_in.model_dump()
         data["user_id"] = user_id
@@ -91,9 +96,10 @@ class FinanceGoalService:
 
     async def update_goal(self, user_id: int, goal_id: int, obj_in: GoalUpdate) -> GoalRead:
         """修改財務目標資訊（進度由綁定帳戶餘額決定）。"""
-        goal, target_account, update_data = await self._lock_goal_update_context(user_id, goal_id, obj_in)
+        goal, target_account = await self._lock_goal_update_context(user_id, goal_id, obj_in)
         target_account_id = target_account.id
-        target_status = cast(str, update_data.get("status", goal.status))
+        # status／linked_account_id 的 explicit null 已被 schema 拒絕，None 即代表未送出（S-002）
+        target_status: str = obj_in.status if obj_in.status is not None else goal.status
         changes_account = target_account_id != goal.linked_account_id
         occupies_account_slot = target_status in _NON_ARCHIVED_GOAL_STATUSES
         unarchives_goal = goal.status == FinanceGoalStatus.ARCHIVED.value and occupies_account_slot
@@ -106,7 +112,7 @@ class FinanceGoalService:
                 target_account_id,
                 exclude_goal_id=goal.id,
             )
-        if update_data:
+        if update_data := obj_in.model_dump(exclude_unset=True):
             try:
                 goal = await self.goal_repo.update_instance(goal, update_data)
             except DatabaseError as db_err:
@@ -175,11 +181,10 @@ class FinanceGoalService:
         user_id: int,
         goal_id: int,
         obj_in: GoalUpdate,
-    ) -> tuple[FinanceGoal, FinanceAccount, dict[str, Any]]:
+    ) -> tuple[FinanceGoal, FinanceAccount]:
         """依Account→Goal順序取得fresh update context。"""
         candidate = await self._get_authorized_goal(user_id, goal_id)
-        update_data = obj_in.model_dump(exclude_unset=True)
-        requested_id = cast(int | None, update_data.get("linked_account_id"))
+        requested_id = obj_in.linked_account_id
         account_ids = [candidate.linked_account_id]
         if requested_id is not None:
             account_ids.append(requested_id)
@@ -189,11 +194,11 @@ class FinanceGoalService:
             raise NotFoundError(message="找不到該財務目標")
         if goal.linked_account_id not in locked_accounts:
             raise ConflictError(message="財務目標已被其他請求修改，請重試")
-        target_id = cast(int, update_data.get("linked_account_id", goal.linked_account_id))
+        target_id = requested_id if requested_id is not None else goal.linked_account_id
         target_account = locked_accounts.get(target_id)
         if target_account is None:
             raise NotFoundError(message="找不到指定的綁定帳戶")
-        return goal, target_account, update_data
+        return goal, target_account
 
     async def _assert_no_non_archived_goal_on_account(
         self,
