@@ -206,23 +206,23 @@ async def test_admin_users_given_deactivated_user_will_reject_pre_deactivation_a
     _assert_app_error(after_response, 401, "AUTH_TOKEN_EXPIRED", "權限已變更，請重新換證")
 
 
-async def test_admin_users_given_reactivated_user_will_accept_unused_refresh_but_not_consumed_one(
+async def test_admin_users_given_reactivated_user_will_restore_every_unexpired_refresh(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """停用再啟用：沒用過的 refresh 可恢復 session；停用期間嘗試過的已被消耗（R-020、known-design §57）。"""
+    """停用再啟用：未過期的 refresh 都可恢復；停用期間的嘗試在佔用 JTI 前被拒絕、不會消耗（R-020、M-001）。"""
     credentials = await api_user_factory.create()
     unused_refresh = await _login_refresh_token(async_client, credentials)
-    consumed_refresh = await _login_refresh_token(async_client, credentials)
+    attempted_refresh = await _login_refresh_token(async_client, credentials)
     admin_headers = await _admin_auth_headers(async_client)
 
     await _patch_user_active(async_client, admin_headers, credentials.user_id, is_active=False)
-    during_disabled = await _refresh_with(async_client, consumed_refresh)
+    during_disabled = await _refresh_with(async_client, attempted_refresh)
     assert during_disabled.status_code == 401
     await _patch_user_active(async_client, admin_headers, credentials.user_id, is_active=True)
 
     assert (await _refresh_with(async_client, unused_refresh)).status_code == 200
-    assert (await _refresh_with(async_client, consumed_refresh)).status_code == 401
+    assert (await _refresh_with(async_client, attempted_refresh)).status_code == 200
 
 
 async def test_admin_module_catalog_given_bootstrap_module_will_reject_create_update_and_delete(
