@@ -335,6 +335,55 @@ async def test_exercise_search_given_keyword_matches_exercise_type_will_return_i
     assert created["id"] in {item["id"] for item in data["items"]}
 
 
+async def test_exercise_fork_given_root_wiki_edit_and_fork_deleted_will_keep_scalars_and_workout_history(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-064：已建立的 Fork 不隨 Public root 的 Wiki 修改變動；被 WorkoutSet 引用的 Fork 刪除後改為軟刪，歷史仍可讀。"""
+    creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    athlete = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG}))
+    creator_headers = auth_headers(await async_login(async_client, creator))
+    athlete_headers = auth_headers(await async_login(async_client, athlete))
+    created = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=creator_headers,
+            json={"name": "歷史保留硬舉", "part": "腿", "exercise_type": "槓鈴", "description": "原始說明"},
+        )
+    )
+    root_id = created["parent_id"]
+    workout = _success_data(
+        await async_client.post(
+            "/v1/workout-logs/",
+            headers=athlete_headers,
+            json={
+                "title": "硬舉日",
+                "start_time": "2026-07-19T12:00:00+08:00",
+                "sets": [{"exercise_id": root_id, "reps": 5}],
+            },
+        )
+    )
+    fork_id = workout["sets"][0]["exercise_id"]
+
+    wiki = await async_client.patch(
+        f"{_BASE}/{root_id}", headers=creator_headers, json={"exercise_type": "壺鈴", "description": "Wiki 新說明"}
+    )
+    fork = _success_data(await async_client.get(f"{_BASE}/{fork_id}", headers=athlete_headers))
+    deleted = await async_client.delete(f"{_BASE}/{fork_id}", headers=athlete_headers)
+    history = _success_data(await async_client.get(f"/v1/workout-logs/{workout['id']}", headers=athlete_headers))
+
+    assert wiki.status_code == 200
+    assert (fork["name"], fork["part"], fork["exercise_type"], fork["description"]) == (
+        "歷史保留硬舉",
+        "腿",
+        "槓鈴",
+        "原始說明",
+    )
+    assert deleted.status_code == 200
+    assert (await async_client.get(f"{_BASE}/{fork_id}", headers=athlete_headers)).status_code == 404
+    assert [(s["exercise_id"], s["exercise_name"]) for s in history["sets"]] == [(fork_id, "歷史保留硬舉")]
+
+
 async def test_public_exercise_given_other_user_will_wiki_edit_but_not_delete_and_workout_will_fork(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

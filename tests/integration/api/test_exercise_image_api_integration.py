@@ -252,6 +252,47 @@ async def test_patch_exercise_image_given_user_without_files_module_will_return_
     assert not any(upload_dir.iterdir())
 
 
+async def test_exercise_authorization_matrix_given_foreign_fork_wiki_image_and_admin_routes_will_enforce_boundaries(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    """R-063：他人 Private Fork 的 GET／PATCH／DELETE 拒絕且不變；另一位具 EXERCISE_LIB+FILES 的 User 可 Wiki 更新
+    Public root 圖片；缺 EXERCISE_LIB 或呼叫 Admin 圖片／sync-forks 一律 403 且不寫檔；Admin 可刪除他人 Public root。"""
+    modules = {ModuleCode.EXERCISE_LIB, ModuleCode.FILES}
+    owner_headers = await _user_headers(async_client, api_user_factory, modules)
+    created = _object_data(
+        await async_client.post(_EXERCISES + "/", headers=owner_headers, json={"name": "授權矩陣划船", "part": "背"})
+    )
+    fork_id, root_id = cast(int, created["id"]), cast(int, created["parent_id"])
+    other_headers = await _user_headers(async_client, api_user_factory, modules)
+    files_only_headers = await _user_headers(async_client, api_user_factory, {ModuleCode.FILES})
+    upload = {"file": ("row.png", _MINIMAL_PNG, "image/png")}
+
+    denied = [
+        await async_client.get(f"{_EXERCISES}/{fork_id}", headers=other_headers),
+        await async_client.patch(f"{_EXERCISES}/{fork_id}", headers=other_headers, json={"name": "竄改"}),
+        await async_client.delete(f"{_EXERCISES}/{fork_id}", headers=other_headers),
+        await async_client.patch(f"{_EXERCISES}/{root_id}/image", headers=files_only_headers, files=upload),
+        await async_client.patch(f"/v1/admin/exercises/{root_id}/image", headers=other_headers, files=upload),
+        await async_client.post(f"/v1/admin/exercises/{root_id}/image/sync-forks", headers=other_headers),
+    ]
+    assert [response.status_code for response in denied] == [403] * 6
+    assert not any(upload_dir.iterdir())
+    fork = _object_data(await async_client.get(f"{_EXERCISES}/{fork_id}", headers=owner_headers))
+    assert fork["name"] == "授權矩陣划船"
+
+    wiki_image = _object_data(
+        await async_client.patch(f"{_EXERCISES}/{root_id}/image", headers=other_headers, files=upload)
+    )
+    root = _object_data(await async_client.get(f"{_EXERCISES}/{root_id}", headers=owner_headers))
+    assert root["image_url"] == wiki_image["url"]
+
+    admin_delete = await async_client.delete(f"{_EXERCISES}/{root_id}", headers=await _admin_headers(async_client))
+    assert admin_delete.status_code == 200
+    assert (await async_client.get(f"{_EXERCISES}/{root_id}", headers=owner_headers)).status_code == 404
+
+
 async def _user_headers(
     client: AsyncClient,
     api_user_factory: ApiUserFactory,
