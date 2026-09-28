@@ -1,7 +1,8 @@
 from typing import Any, cast
 
-from app.api.v1.docs.base_doc import VALIDATION_ERROR_422
+from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.api.v1.docs.date_invite._shared import BASE_RESPONSES, NOT_FOUND_RESPONSES
+from app.core.exceptions.types import NotFoundError
 
 # =========================================
 #  Create API
@@ -14,9 +15,13 @@ CREATE_DESC = """
 ## 欄位說明
 - **`image_url`** / **`image_file_id`**：二選一填寫；同時有值時以 `image_file_id`（本站已上傳檔案）為準。
 - **`map_url`**：外部地圖連結（如 Google Maps 分享網址），僅原樣儲存供前端點開新分頁，不驗證網址格式、不呼叫地圖 API。
+- `image_file_id` 指向的檔案不存在（例如已被管理員清除）時回 404。
 """
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
-    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+    dict[int | str, dict[str, Any]],
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="圖片檔案不存在", examples={"圖片不存在": "找不到該圖片檔案"}),
 )
 
 
@@ -46,9 +51,17 @@ UPDATE_DESC = """
 
 ## 權限
 僅地點建立者本人可編輯；地點不存在或不屬於本人時回傳 404。
+改用的 `image_file_id` 指向的檔案不存在時同樣回 404。
 """
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
-    dict[int | str, dict[str, Any]], NOT_FOUND_RESPONSES | VALIDATION_ERROR_422
+    dict[int | str, dict[str, Any]],
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(
+        NotFoundError,
+        description="地點或圖片檔案不存在",
+        examples={"地點不存在": "找不到該地點", "圖片不存在": "找不到該圖片檔案"},
+    ),
 )
 
 
