@@ -173,3 +173,15 @@ async def _assert_file_record(
         "test.png",
         "image/png",
     )
+
+
+async def test_file_upload_openapi_given_success_response_will_declare_non_null_filename(
+    async_client: AsyncClient,
+) -> None:
+    """成功上傳的 filename 一定是非空字串，OpenAPI 不應宣告 null（L-024）。"""
+    schema = (await async_client.get("/openapi.json")).json()
+
+    filename = schema["components"]["schemas"]["FileUploadResponse"]["properties"]["filename"]
+
+    assert filename["type"] == "string"
+    assert "anyOf" not in filename

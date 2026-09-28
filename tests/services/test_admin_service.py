@@ -1185,3 +1185,14 @@ async def test_revoke_module_access_uncommitted_given_active_will_bump_permissio
     user_repo.increment_permission_epoch.assert_awaited_once_with(1)
     mock_db.commit.assert_not_awaited()
     assert new_epoch == 3
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("schema", [UserSearchParams, ModuleAccessSearchParams])
+def test_admin_search_params_given_keyword_over_100_chars_will_raise_validation_error(
+    schema: type[UserSearchParams] | type[ModuleAccessSearchParams],
+) -> None:
+    """Admin 搜尋 keyword 超過 email 欄位上限 100 字元時 422，避免不可能命中的全表比對（L-008）。"""
+    assert schema.model_validate({"keyword": "a" * 100}).keyword == "a" * 100
+    with pytest.raises(ValidationError):
+        schema.model_validate({"keyword": "a" * 101})

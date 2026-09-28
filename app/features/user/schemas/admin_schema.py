@@ -18,7 +18,7 @@ class UserSearchParams(AutoSchema):
 
     page: int = Field(default=1, ge=1, description="當前頁碼")
     per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
-    keyword: str | None = Field(default=None, description="搜尋帳號、信箱或暱稱")
+    keyword: str | None = Field(default=None, max_length=100, description="搜尋帳號、信箱或暱稱")
     is_active: bool | None = Field(default=None, description="過濾啟用狀態 (True: 正常, False: 停權)")
     role_id: int | None = Field(default=None, description="篩選角色 ID")
 
@@ -130,7 +130,7 @@ class ModuleAccessInput(AutoSchema):
 class ModuleAccessSearchParams(AutoSchema):
     """[搜尋參數封裝] 身體數據紀錄列表搜尋"""
 
-    keyword: str | None = Field(default=None, description="搜尋使用者 Email 或 Username")
+    keyword: str | None = Field(default=None, max_length=100, description="搜尋使用者 Email 或 Username")
     module_code: ModuleCode | None = Field(default=None, description="過濾模組代碼 (如: DIET_LOG)")
     status: ModuleAccessStatus | None = Field(default=None, description="過濾狀態 (active, pending, rejected, revoked)")
     page: int = Field(default=1, ge=1, title="頁碼")
