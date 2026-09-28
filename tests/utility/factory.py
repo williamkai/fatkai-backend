@@ -12,7 +12,7 @@ from app.features.chat.models import ChatMessage, ChatRoom, ChatRoomMember
 from app.features.date_invite.models import DateInvite
 from app.features.health.models.body_metric_log import BodyMetricLog
 from app.features.note.models import Note
-from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole
+from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole, UserSocialAccount
 from app.shared.constants import ModuleAccessStatus, ModuleCode, NoteVisibility, RoleName
 from app.shared.security import hash_password
 from tests.support.integration_database import AsyncSessionFactory
@@ -36,7 +36,7 @@ class ApiUserCredentials:
     password: str
 
 
-def build_user(*, role_id: int, username: str, email: str, password: str) -> User:
+def build_user(*, role_id: int, username: str | None, email: str, password: str) -> User:
     """建立尚未加入 Session 的 User。"""
     return User(
         user_uuid=uuid4(),
@@ -47,6 +47,16 @@ def build_user(*, role_id: int, username: str, email: str, password: str) -> Use
         role_id=role_id,
         permission_epoch=0,
     )
+
+
+def build_user_social_account(*, user_id: int, provider: str, provider_id: str) -> UserSocialAccount:
+    """建立尚未加入 Session 的第三方登入綁定。"""
+    return UserSocialAccount(user_id=user_id, provider=provider, provider_id=provider_id, email=None)
+
+
+def build_user_role(*, name: str, is_default: bool) -> UserRole:
+    """建立尚未加入 Session 的角色（v1 API 不允許建立自訂角色，僅供 DB 約束測試）。"""
+    return UserRole(name=name, display_name=name, permissions=[], is_default=is_default)
 
 
 def build_user_module_access(

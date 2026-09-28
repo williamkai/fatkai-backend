@@ -10,9 +10,10 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
 
+from app.api.dependencies.providers.services import get_auth_service
 from app.api.dependencies.providers.use_cases import get_social_login_use_case
 from app.core.config import settings
-from app.core.exceptions import GoogleOAuthUnavailableError
+from app.core.exceptions import GoogleOAuthUnavailableError, LogoutRevocationError
 from app.features.auth.services import ResendEmailSender
 
 _BASE = settings.API_V1_STR
@@ -49,6 +50,15 @@ class _FailingSocialLoginUseCase:
 
 def _provide_failing_social_login() -> _FailingSocialLoginUseCase:
     return _FailingSocialLoginUseCase()
+
+
+class _FailingLogoutAuthService:
+    async def logout(self, refresh_token: str, access_token: str | None = None) -> Never:
+        raise LogoutRevocationError()
+
+
+def _provide_failing_logout_auth_service() -> _FailingLogoutAuthService:
+    return _FailingLogoutAuthService()
 
 
 @pytest_asyncio.fixture(loop_scope="session")
@@ -152,6 +162,7 @@ async def test_google_callback_given_upstream_failure_will_return_stable_redacte
             transactional_app.dependency_overrides[get_social_login_use_case] = previous_override
 
     assert response.status_code == 503
+    assert response.headers.get_list("set-cookie") == []  # R-002：失敗不得建立 session
     assert response.json()["code"] == "AUTH_GOOGLE_UNAVAILABLE"
     assert response.json()["message"] == "Google 登入服務暫時無法使用，請稍後再試"
     assert "UPSTREAM_DETAIL_CANARY" not in response.text
@@ -298,6 +309,86 @@ async def test_resend_verification_given_unknown_email_will_return_same_shape_as
     data = _success_data(response)
     assert data == {"message": "若該信箱有待驗證的註冊資料，系統已寄出驗證信"}
     assert len(captured_email_sender.captured) == 0
+
+
+async def test_email_verification_lifecycle_given_pending_registration_will_block_login_and_consume_token_once(
+    auth_client: AsyncClient,
+    captured_email_sender: CapturedEmailSender,
+) -> None:
+    """R-004：驗證前不可登入且不發 Cookie；驗證 token 只能用一次；驗證後可登入。"""
+    register = await _register(auth_client, username="api_pending_1", email="api_pending1@example.com")
+    token = _assert_registration_contract(register, captured_email_sender, email="api_pending1@example.com")
+
+    before_verify = await _login(auth_client, username="api_pending_1")
+    assert before_verify.status_code == 401
+    assert _auth_set_cookies(before_verify) == []
+
+    _assert_verification_succeeds(await _verify(auth_client, token))
+    _assert_verification_fails(await _verify(auth_client, token))
+    _assert_session_response(await _login(auth_client, username="api_pending_1"))
+
+
+@pytest.mark.parametrize("username", ["api_login_fail_1", "api_no_such_user"])
+async def test_login_given_wrong_password_or_unknown_user_will_reject_without_auth_cookie(
+    auth_client: AsyncClient,
+    captured_email_sender: CapturedEmailSender,
+    username: str,
+) -> None:
+    """R-009：錯密碼與不存在帳號都回同樣的 401，且 response 不帶 auth Set-Cookie、jar 不新增 token。"""
+    register = await _register(auth_client, username="api_login_fail_1", email="api_login_fail1@example.com")
+    token = _assert_registration_contract(register, captured_email_sender, email="api_login_fail1@example.com")
+    _assert_verification_succeeds(await _verify(auth_client, token))
+
+    response = await auth_client.post(
+        f"{_BASE}/auth/login",
+        json={"username": username, "password": "WrongPassword999", "turnstile_token": "dummy"},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["code"] == "AUTH_FAILED"
+    assert _auth_set_cookies(response) == []
+    assert auth_client.cookies.get("access_token") is None
+
+
+async def test_logout_given_revocation_failure_will_return_503_and_keep_cookies(
+    auth_client: AsyncClient,
+    transactional_app: FastAPI,
+) -> None:
+    """R-006：Redis 撤銷失敗回 503，不送出清除 Cookie 的 Set-Cookie，讓前端知道登出未完成。"""
+    previous_override = transactional_app.dependency_overrides.get(get_auth_service)
+    transactional_app.dependency_overrides[get_auth_service] = _provide_failing_logout_auth_service
+    try:
+        response = await auth_client.post(
+            f"{_BASE}/auth/logout",
+            headers={"Cookie": "access_token=a; refresh_token=r"},
+        )
+    finally:
+        if previous_override is None:
+            transactional_app.dependency_overrides.pop(get_auth_service, None)
+        else:
+            transactional_app.dependency_overrides[get_auth_service] = previous_override
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "AUTH_LOGOUT_REVOCATION_FAILED"
+    assert response.headers.get_list("set-cookie") == []
+
+
+async def test_logout_given_no_cookie_or_access_only_will_follow_public_contract(auth_client: AsyncClient) -> None:
+    """R-006：無 Cookie 冪等 200；只帶 access Cookie 無法安全登出回 401。"""
+    anonymous = await auth_client.post(f"{_BASE}/auth/logout")
+    access_only = await auth_client.post(f"{_BASE}/auth/logout", headers={"Cookie": "access_token=a"})
+
+    assert _success_data(anonymous) == {"message": "已成功登出"}
+    assert access_only.status_code == 401
+    assert access_only.json()["message"] == "認證 Cookie 不完整，無法安全登出"
+
+
+def _auth_set_cookies(response: Response) -> list[str]:
+    return [
+        header
+        for header in response.headers.get_list("set-cookie")
+        if header.startswith(("access_token=", "refresh_token="))
+    ]
 
 
 async def _register(
