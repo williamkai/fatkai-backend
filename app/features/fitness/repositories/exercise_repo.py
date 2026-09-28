@@ -123,6 +123,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         self,
         user_id: int,
         since: datetime | None,
+        after_id: int | None,
         page: int,
         per_page: int,
     ) -> PaginationResult[Exercise]:
@@ -133,6 +134,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         return await self._list_changed_since(
             or_(self.model.is_public.is_(True), self.model.creator_id == user_id),
             since=since,
+            after_id=after_id,
             page=page,
             per_page=per_page,
             options=self._read_opts(),

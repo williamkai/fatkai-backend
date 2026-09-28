@@ -4,7 +4,7 @@ from math import ceil
 from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import Select, asc, delete, func, select, update
+from sqlalchemy import Select, asc, delete, func, literal, select, tuple_, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -138,14 +138,20 @@ class BaseRepository[ModelType: Base]:
         page: int,
         per_page: int,
         options: tuple = (),
+        after_id: int | None = None,
     ) -> PaginationResult[ModelType]:
         """PWA 本地鏡像同步共用查詢：依 updated_at 游標分頁查詢異動紀錄。
         故意不呼叫 _filter_not_deleted：軟刪除的紀錄也要回傳，讓裝置知道要從本地鏡像移除。
         since 為 None 代表裝置尚無本地鏡像，回傳全部歷史（含已刪除）當作初始化。
+        帶 after_id 時改用 (updated_at, id) keyset 條件並忽略 page：offset 分頁在翻頁途中有列被更新時
+        會讓後面的列前移而被永久跳過（R-034）；未帶則維持 offset 分頁以相容舊客戶端。
         """
         model = cast(type[TimestampMixin], self.model)
         stmt = select(self.model).where(*conditions).options(*options)
-        if since is not None:
+        if since is not None and after_id is not None:
+            stmt = stmt.where(tuple_(model.updated_at, self.model.id) > tuple_(literal(since), literal(after_id)))
+            page = 1
+        elif since is not None:
             stmt = stmt.where(model.updated_at > since)
         stmt = stmt.order_by(asc(model.updated_at), asc(self.model.id))
         return await self._paginate(stmt, page=page, per_page=per_page)

@@ -70,6 +70,7 @@ class FinanceAccountService:
         page_data_models = await self.account_repo.list_changed_since(
             user_id=user_id,
             since=params.since,
+            after_id=params.after_id,
             page=params.page,
             per_page=params.per_page,
         )
