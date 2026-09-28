@@ -477,3 +477,49 @@ async def test_update_purpose_given_existing_file_will_delegate_commit_to_servic
     await uc.update_purpose(file_id=12, purpose=FilePurpose.LIBRARY)
 
     file_service.update_purpose.assert_awaited_once_with(record, FilePurpose.LIBRARY)
+
+
+_OWNER_REPOS = {
+    "note_repo": NoteFileAttachmentRepository,
+    "food_repo": FoodItemRepository,
+    "exercise_repo": ExerciseRepository,
+    "date_location_repo": DateLocationRepository,
+    "image_transform_job_repo": ImageTransformJobRepository,
+}
+
+
+def _owner_repos_referencing(owner: str, file_id: int) -> dict[str, AsyncMock]:
+    """五種 owning-feature repo；只有 owner 回報引用 file_id。"""
+    repos: dict[str, AsyncMock] = {}
+    for name, repo_class in _OWNER_REPOS.items():
+        repo = AsyncMock(spec=repo_class)
+        repo.list_referenced_file_ids = AsyncMock(return_value={file_id} if name == owner else set())
+        repos[name] = repo
+    return repos
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("owner", list(_OWNER_REPOS))
+async def test_admin_file_given_each_owner_reference_will_mark_bound_and_block_delete_and_purge(owner: str) -> None:
+    """R-026：五種引用來源都要讓 list 顯示 is_bound、單檔刪除被拒、purge 保留該檔案。"""
+    record = _file_record(5)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.paginate_admin_files = AsyncMock(
+        return_value=PaginationResult(items=[record], total=1, page=1, per_page=20, total_pages=1)
+    )
+    file_repo.get_by_id_for_update = AsyncMock(return_value=record)
+    file_repo.get_orphans = AsyncMock(return_value=[record])
+    file_repo.get_by_ids_for_update = AsyncMock(return_value=[record])
+    file_service = AsyncMock(spec=FileService)
+    file_service.delete_file_records = AsyncMock(return_value=FileDeletionResult(deleted_count=0, failed_urls=[]))
+    uc = _use_case(file_repo=file_repo, file_service=file_service, **_owner_repos_referencing(owner, record.id))
+
+    listed = await uc.list_admin_files(FileAdminSearchParams(page=1, per_page=20, bound_status="all"))
+    with pytest.raises(AccessDeniedError, match="仍被使用中"):
+        await uc.delete_file(file_id=record.id, user_id=None)
+    purged = await uc.purge_orphans()
+
+    assert listed.items[0].is_bound is True
+    file_service.delete_file_records.assert_awaited_once_with([])
+    assert purged.deleted_count == 0

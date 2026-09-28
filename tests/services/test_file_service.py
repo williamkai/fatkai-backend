@@ -282,6 +282,7 @@ async def test_upload_file_given_ok_will_write_create_commit(
     assert payload["filename"] == "orig.jpg"
     assert payload["file_type"] == "image/jpeg"
     assert payload["url"].endswith(f"/files/public/{fixed_uuid.hex}.jpg")
+    assert payload["purpose"] == FilePurpose.ATTACHMENT  # R-022：一般上傳必為可被 purge 的附件
 
     mock_db.commit.assert_awaited_once()
     assert result.id == 42
