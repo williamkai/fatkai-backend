@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 
 from app.api.v1.api import api_router
+from app.api.v1.docs.base_doc import COMMON_SERVER_ERROR_RESPONSES
 from app.core.config import settings
 from app.core.exceptions.handler import register_exception_handlers
 from app.core.setup.lifespan import lifespan
@@ -27,6 +28,7 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
     init_system_routes(app)
 
-    app.include_router(api_router, prefix=settings.API_V1_STR)
+    # 所有 endpoint 皆可能因 DB／Redis 失敗回 500／503，於此統一宣告，不逐一維護
+    app.include_router(api_router, prefix=settings.API_V1_STR, responses=COMMON_SERVER_ERROR_RESPONSES)
 
     return app

@@ -148,6 +148,11 @@ ACCOUNT_SYNC_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 
 ACCOUNT_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
 ACCOUNT_ITEM_RESPONSES = NOT_FOUND_RESPONSES
+# reactivate 只會回 404／409（無 BusinessError）
+ACCOUNT_REACTIVATE_RESPONSES = cast(
+    dict[int | str, dict[str, Any]],
+    NOT_FOUND_RESPONSES | CONFLICT_ERROR_RESPONSES,
+)
 ACCOUNT_WRITE_RESPONSES = cast(
     dict[int | str, dict[str, Any]],
     NOT_FOUND_RESPONSES | BUSINESS_ERROR_RESPONSES | CONFLICT_ERROR_RESPONSES,

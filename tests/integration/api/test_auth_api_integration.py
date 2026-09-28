@@ -157,8 +157,9 @@ async def test_google_callback_given_upstream_failure_will_return_stable_redacte
     assert "UPSTREAM_DETAIL_CANARY" not in response.text
     schema = (await auth_client.get("/openapi.json")).json()
     callback_responses = schema["paths"][f"{_BASE}/auth/google/callback"]["post"]["responses"]
-    assert "503" in callback_responses
-    assert "500" not in callback_responses
+    # 503 保留 Google 專屬說明（route 宣告優先於全域通用 5xx）；500 僅為全域通用 DB／未預期錯誤
+    assert callback_responses["503"]["description"] == "Google 外部 API 請求失敗"
+    assert "外部服務" not in callback_responses["500"]["description"]
 
 
 @pytest.mark.parametrize(
