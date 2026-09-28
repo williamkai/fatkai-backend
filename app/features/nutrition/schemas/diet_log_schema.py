@@ -5,7 +5,7 @@ from pydantic import Field, computed_field, model_validator
 
 from app.features.nutrition.schemas._decimal_types import ServingApiDecimal
 from app.features.nutrition.schemas._validators import reject_explicit_null_fields
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import DIET_LOG_BATCH_MAX_ITEMS, MealType
 from app.shared.date_range import validate_date_range_order
 from app.shared.numeric import ApiDecimal
@@ -148,8 +148,8 @@ class DietLogUpdate(AutoSchema):
     """[更新請求] 修改飲食紀錄"""
 
     serving_count: ServingApiDecimal | None = Field(None, gt=0, description="新的攝取份數（超過 2 位小數時四捨五入）")
-    meal_type: MealType | None = Field(None, description="新的餐別")
-    record_at: datetime | None = Field(None, description="新的用餐時間")
+    meal_type: MealType | None = Field(None, description="新的餐別", json_schema_extra=omit_null_in_json_schema)
+    record_at: datetime | None = Field(None, description="新的用餐時間", json_schema_extra=omit_null_in_json_schema)
 
     @model_validator(mode="before")
     @classmethod

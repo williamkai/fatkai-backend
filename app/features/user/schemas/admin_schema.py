@@ -3,7 +3,7 @@ from typing import Self
 
 from pydantic import Field, model_validator
 
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import MODULE_ACCESS_BULK_GRANT_MAX_USERS, ModuleAccessStatus, ModuleCode, RoleName
 from app.shared.types import PublicUserUuid
 
@@ -26,8 +26,12 @@ class UserSearchParams(AutoSchema):
 class UserUpdateAdmin(AutoSchema):
     """[更新請求] 管理員修改使用者狀態 (Patch)"""
 
-    is_active: bool | None = Field(default=None, description="帳號啟用狀態", examples=[True])
-    role_id: int | None = Field(default=None, description="變更角色 ID", examples=[2])
+    is_active: bool | None = Field(
+        default=None, description="帳號啟用狀態", examples=[True], json_schema_extra=omit_null_in_json_schema
+    )
+    role_id: int | None = Field(
+        default=None, description="變更角色 ID", examples=[2], json_schema_extra=omit_null_in_json_schema
+    )
 
     @model_validator(mode="after")
     def reject_explicit_null_fields(self) -> UserUpdateAdmin:
@@ -74,9 +78,17 @@ class UserReadAdmin(AutoSchema):
 class SystemModuleUpdate(AutoSchema):
     """[更新請求] 修改系統模組"""
 
-    name: str | None = Field(default=None, min_length=1, max_length=50, description="模組顯示名稱")
+    name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=50,
+        description="模組顯示名稱",
+        json_schema_extra=omit_null_in_json_schema,
+    )
     description: str | None = Field(default=None, description="功能說明")
-    is_active: bool | None = Field(default=None, description="全域啟用狀態 (False 代表該功能維護中)")
+    is_active: bool | None = Field(
+        default=None, description="全域啟用狀態 (False 代表該功能維護中)", json_schema_extra=omit_null_in_json_schema
+    )
 
     @model_validator(mode="after")
     def reject_explicit_null_fields(self) -> Self:
@@ -165,9 +177,11 @@ class UserRoleCreate(AutoSchema):
 class UserRoleUpdate(AutoSchema):
     """[更新] 修改角色"""
 
-    display_name: str | None = Field(default=None, max_length=50)
-    permissions: list[str] | None = Field(default=None, description="權限列表 (全量覆蓋)")
-    is_default: bool | None = None
+    display_name: str | None = Field(default=None, max_length=50, json_schema_extra=omit_null_in_json_schema)
+    permissions: list[str] | None = Field(
+        default=None, description="權限列表 (全量覆蓋)", json_schema_extra=omit_null_in_json_schema
+    )
+    is_default: bool | None = Field(None, json_schema_extra=omit_null_in_json_schema)
 
     @model_validator(mode="after")
     def reject_explicit_null_fields(self) -> Self:

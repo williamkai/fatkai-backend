@@ -6,7 +6,7 @@ from uuid import uuid4
 from pydantic import Field, model_validator
 
 from app.features.life_calculator.schemas._validators import reject_explicit_null_fields
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import LifeGoalStatus
 from app.shared.types import ClientUuid
 
@@ -66,9 +66,11 @@ class LifeGoalUpdate(AutoSchema):
     """[更新請求] 修改人生目標"""
 
     person_id: int | None = Field(None, description="綁定的追蹤對象ID")
-    title: str | None = Field(None, min_length=1, max_length=200, description="目標標題")
+    title: str | None = Field(
+        None, min_length=1, max_length=200, description="目標標題", json_schema_extra=omit_null_in_json_schema
+    )
     target_date: date | None = Field(None, description="目標日期")
-    status: LifeGoalStatus | None = Field(None, description="目標狀態")
+    status: LifeGoalStatus | None = Field(None, description="目標狀態", json_schema_extra=omit_null_in_json_schema)
     note: str | None = Field(None, description="備註/進度紀錄")
     target_quantity: int | None = Field(None, gt=0, description="量化目標總量")
     current_quantity: int | None = Field(None, ge=0, description="目前累積量（卡片快速加減量走這個欄位）")

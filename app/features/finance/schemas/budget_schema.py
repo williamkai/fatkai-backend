@@ -6,7 +6,7 @@ from pydantic import Field, model_validator
 from app.features.finance.schemas._decimal_types import FinanceAmount
 from app.features.finance.schemas._validators import reject_explicit_null_fields
 from app.features.finance.schemas.category_schema import CategoryBriefRead
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import FINANCE_BUDGET_ITEMS_MAX, FinanceBudgetPeriodType
 from app.shared.numeric import ApiDecimal
 from app.shared.types import ClientUuid
@@ -80,15 +80,18 @@ class BudgetUpdate(AutoSchema):
     傳入 items 時會在驗證通過後全量替換分類明細；不傳代表不異動。
     """
 
-    name: str | None = Field(None, min_length=1, max_length=100, description="預算名稱")
+    name: str | None = Field(
+        None, min_length=1, max_length=100, description="預算名稱", json_schema_extra=omit_null_in_json_schema
+    )
     billing_start_day: int | None = Field(
         None,
         ge=1,
         le=31,
         description="每期起算值（monthly: 1~31；yearly: 1~12）",
+        json_schema_extra=omit_null_in_json_schema,
     )
     total_limit_amount: FinanceAmount | None = Field(None, gt=0, description="總預算上限")
-    is_active: bool | None = Field(None, description="是否啟用")
+    is_active: bool | None = Field(None, description="是否啟用", json_schema_extra=omit_null_in_json_schema)
     items: list[BudgetItemCreate] | None = Field(
         None,
         max_length=FINANCE_BUDGET_ITEMS_MAX,

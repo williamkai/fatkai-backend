@@ -6,7 +6,7 @@ from uuid import uuid4
 from pydantic import Field, field_validator, model_validator
 
 from app.features.life_calculator.schemas._validators import reject_explicit_null_fields, reject_future_birthday
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import Gender
 from app.shared.types import ClientUuid
 
@@ -46,8 +46,10 @@ class LifeCalculatorPersonCreate(AutoSchema):
 class LifeCalculatorPersonUpdate(AutoSchema):
     """[更新請求] 修改人生計算器追蹤對象"""
 
-    relation_label: str | None = Field(None, min_length=1, max_length=50, description="關係/稱謂")
-    birthday: date | None = Field(None, description="生日")
+    relation_label: str | None = Field(
+        None, min_length=1, max_length=50, description="關係/稱謂", json_schema_extra=omit_null_in_json_schema
+    )
+    birthday: date | None = Field(None, description="生日", json_schema_extra=omit_null_in_json_schema)
     gender: Gender | None = Field(None, description="性別")
     expected_age: int | None = Field(None, ge=1, le=150, description="手動覆寫的預計壽命（歲）")
 

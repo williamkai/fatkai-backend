@@ -11,7 +11,7 @@ from app.features.fitness.constants import (
     WORKOUT_NOTE_MAX_LENGTH,
 )
 from app.features.fitness.schemas._decimal_types import WorkoutRpeApiDecimal, WorkoutWeightApiDecimal
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import WORKOUT_SETS_MAX_PER_SESSION
 from app.shared.date_range import validate_date_range_order
 from app.shared.numeric import ApiDecimal, decimal_round, to_decimal
@@ -133,7 +133,7 @@ class WorkoutSessionUpdate(AutoSchema):
         max_length=WORKOUT_NOTE_MAX_LENGTH,
         description=f"訓練心得／筆記，最多 {WORKOUT_NOTE_MAX_LENGTH} 字元",
     )
-    start_time: datetime | None = Field(None, description="開始時間")
+    start_time: datetime | None = Field(None, description="開始時間", json_schema_extra=omit_null_in_json_schema)
     end_time: datetime | None = Field(None, description="結束時間")
     sets: list[WorkoutSetCreate] | None = Field(
         None,

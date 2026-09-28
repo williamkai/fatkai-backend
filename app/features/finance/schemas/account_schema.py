@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 
 from app.features.finance.schemas._decimal_types import FinanceAmount
 from app.features.finance.schemas._validators import reject_explicit_null_fields
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
 from app.shared.numeric import ApiDecimal
 from app.shared.types import ClientUuid
@@ -83,7 +83,9 @@ class AccountCreate(AutoSchema):
 class AccountUpdate(AutoSchema):
     """[更新請求] 修改帳戶資訊 (全選填)"""
 
-    name: str | None = Field(None, min_length=1, max_length=100, description="帳戶名稱")
+    name: str | None = Field(
+        None, min_length=1, max_length=100, description="帳戶名稱", json_schema_extra=omit_null_in_json_schema
+    )
     note: str | None = Field(None, max_length=500, description="備註")
     credit_card_settings: CreditCardSettingsCreate | None = Field(
         None, description="信用卡設定（傳 null 清除，傳物件則整體覆蓋）"
