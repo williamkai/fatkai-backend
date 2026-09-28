@@ -165,7 +165,7 @@ class UserRoleCreate(AutoSchema):
 class UserRoleUpdate(AutoSchema):
     """[更新] 修改角色"""
 
-    display_name: str | None = Field(default=None, max_length=50)
+    display_name: str | None = Field(default=None, min_length=1, max_length=50)
     permissions: list[str] | None = Field(default=None, description="權限列表 (全量覆蓋)")
     is_default: bool | None = None
 

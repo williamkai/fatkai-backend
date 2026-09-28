@@ -792,6 +792,23 @@ async def test_update_role_given_non_admin_will_update_commit(mock_db: AsyncMock
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_update_role_given_role_deleted_concurrently_will_raise_not_found_without_commit(
+    mock_db: AsyncMock,
+) -> None:
+    """update_role：preflight 後角色被併發刪除（update 回 None）時應拋 NotFoundError 且不 commit（M-003）。"""
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_by_id = AsyncMock(return_value=_fake_user_role(id=5))
+    role_repo.update = AsyncMock(return_value=None)
+
+    svc = _admin_service(mock_db, role_repo=role_repo)
+    with pytest.raises(NotFoundError, match="角色不存在"):
+        await svc.update_role(5, UserRoleUpdate.model_validate({"display_name": "新顯示"}))
+
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_delete_role_given_missing_will_raise_not_found(mock_db: AsyncMock) -> None:
     """delete_role：角色不存在時應拋 NotFoundError。"""
     role_repo = AsyncMock(spec=UserRoleRepository)
@@ -921,6 +938,14 @@ def test_user_role_update_given_explicit_null_display_name_will_raise_validation
     """UserRoleUpdate：explicit null display_name 應單獨於 schema 層 422。"""
     with pytest.raises(ValidationError):
         UserRoleUpdate.model_validate({"display_name": None})
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("display_name", ["", "   "])
+def test_user_role_update_given_blank_display_name_will_raise_validation_error(display_name: str) -> None:
+    """UserRoleUpdate：空字串或全空白 display_name 經 strip 後為空，應於 schema 層 422（L-012）。"""
+    with pytest.raises(ValidationError):
+        UserRoleUpdate.model_validate({"display_name": display_name})
 
 
 @pytest.mark.unit

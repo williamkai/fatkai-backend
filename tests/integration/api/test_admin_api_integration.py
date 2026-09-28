@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import cast
+from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient, Response
@@ -165,6 +166,23 @@ async def test_admin_users_given_regular_user_will_enforce_superuser_and_validat
         json={"is_active": None},
     )
     _assert_validation_error(null_response, location="body", field="is_active")
+
+
+async def test_admin_users_given_nickname_keyword_will_match_profile_nickname(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """Admin User list：keyword 應比對 Profile 暱稱（L-017）。"""
+    nickname = f"暱稱搜尋{uuid4().hex[:8]}"
+    credentials = await api_user_factory.create(nickname=nickname)
+    admin_headers = await _admin_auth_headers(async_client)
+
+    users = await _get_users(async_client, admin_headers, nickname[2:])
+
+    assert users[0].get("id") == credentials.user_id
+    profile = users[0].get("profile")
+    assert isinstance(profile, dict)
+    assert profile.get("nickname") == nickname
 
 
 async def test_admin_users_given_deactivated_user_will_reject_pre_deactivation_access_token(

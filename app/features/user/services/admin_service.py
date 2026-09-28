@@ -144,6 +144,9 @@ class AdminService:
 
         try:
             user_role = await self.role_repo.update(role_id, update_data)
+            if user_role is None:
+                # preflight 後角色被併發刪除：commit 前中止，避免回 500（M-003）
+                raise NotFoundError(message="角色不存在")
             await self.session.commit()
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):

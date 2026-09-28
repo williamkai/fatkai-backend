@@ -225,7 +225,7 @@ async def test_register_user_given_ok_will_store_redis_and_send_email(
 
     result = await svc.register_user_with_email_verification(_user_create())
 
-    assert result == {"message": "帳號已建立，請到信箱進行驗證"}
+    assert result == {"message": "驗證信已寄出，請至信箱完成驗證以建立帳號"}
     assert redis._data.get("pending_reg_email:new@example.com") == "tok_fixed"
     assert redis._data.get("pending_reg_username:newuser") == "tok_fixed"
     raw = redis._data.get("pending_reg:tok_fixed")
