@@ -10,7 +10,11 @@ from app.features.fitness.constants import (
     WORKOUT_DASHBOARD_FILTER_MAX_ITEMS,
     WORKOUT_NOTE_MAX_LENGTH,
 )
-from app.features.fitness.schemas._decimal_types import WorkoutRpeApiDecimal, WorkoutWeightApiDecimal
+from app.features.fitness.schemas._decimal_types import (
+    WorkoutRpeApiDecimal,
+    WorkoutRpeInputApiDecimal,
+    WorkoutWeightApiDecimal,
+)
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import WORKOUT_SETS_MAX_PER_SESSION
 from app.shared.date_range import validate_date_range_order
@@ -27,7 +31,9 @@ class WorkoutSearchParams(AutoSchema):
     [搜尋參數封裝] 訓練紀錄列表篩選
     """
 
-    keyword: str | None = Field(default=None, description="模糊搜尋標題 (title) 或心得 (note)")
+    keyword: str | None = Field(
+        default=None, max_length=200, description="模糊搜尋標題 (title) 或心得 (note)（最多 200 字元）"
+    )
     start_date: date | None = Field(default=None, description="起始日期 (YYYY-MM-DD)")
     end_date: date | None = Field(default=None, description="結束日期 (YYYY-MM-DD)")
     page: int = Field(default=1, ge=1, description="當前頁碼")
@@ -78,7 +84,9 @@ class WorkoutSetBase(AutoSchema):
 
     weight: WorkoutWeightApiDecimal = Field(default=Decimal("0.00"), description="重量 (kg)", examples=[50.50])
     reps: int = Field(..., gt=0, le=FITNESS_INTEGER_MAX, description="次數 (必須大於 0)", examples=[10])
-    rpe: WorkoutRpeApiDecimal | None = Field(None, description="自覺強度 (RPE 1-10)", examples=[8.0])
+    rpe: WorkoutRpeApiDecimal | None = Field(
+        None, description="自覺強度 (RPE)；寫入限 1–10，早期資料可能為 0", examples=[8.0]
+    )
     rest_seconds: int | None = Field(
         None,
         ge=0,
@@ -95,6 +103,7 @@ class WorkoutSetCreate(WorkoutSetBase):
     """
 
     exercise_id: FitnessRecordId = Field(..., description="動作 ID (可以是公開庫或私有庫的 ID)")
+    rpe: WorkoutRpeInputApiDecimal | None = Field(None, description="自覺強度 (RPE 1-10)", examples=[8.0])
     client_uuid: ClientUuid = Field(default_factory=uuid4)
 
 

@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.api.v1.docs.health._shared import BASE_RESPONSES
-from app.core.exceptions.types import AccessDeniedError, ConflictError, NotFoundError
+from app.core.exceptions.types import AccessDeniedError, BusinessError, ConflictError, NotFoundError
 
 # =========================================
 #  Search API (搜尋)
@@ -44,9 +44,16 @@ CREATE_DESC = """
 同一天只能有一筆主要數據紀錄。若要修改請使用更新 API。
 測量日期不可早於 UserProfile 的生日；生日當日視為 0 歲並可建立紀錄。
 """
+_BODY_METRIC_BUSINESS_400 = doc_from_exc(
+    BusinessError,
+    description="業務規則拒絕",
+    examples={"早於生日": "測量日期不可早於生日", "超出範圍": "計算結果超出可儲存範圍，請調整身體數據"},
+)
+
 CREATE_RESPONSES = (
     BASE_RESPONSES
     | VALIDATION_ERROR_422
+    | _BODY_METRIC_BUSINESS_400
     | doc_from_exc(
         ConflictError, description="資料衝突", examples={"日期重複": "該日期已存在身體數據紀錄，請使用更新功能。"}
     )
@@ -76,6 +83,7 @@ UPDATE_DESC = """
 UPDATE_RESPONSES = (
     BASE_RESPONSES
     | VALIDATION_ERROR_422
+    | _BODY_METRIC_BUSINESS_400
     | doc_from_exc(NotFoundError, description="找不到該紀錄")
     | doc_from_exc(AccessDeniedError, description="無權修改此紀錄")
 )
