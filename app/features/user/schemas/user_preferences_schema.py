@@ -1,14 +1,21 @@
-from typing import Annotated
+from typing import Annotated, Self
 
-from pydantic import Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 
 DIET_SEARCH_KEYWORD_MAX_COUNT = 12
 DIET_SEARCH_KEYWORD_MAX_LEN = 20
 
 NOTE_TAG_SHORTCUT_MAX_COUNT = 12
 NOTE_TAG_SHORTCUT_MAX_LEN = 50
+
+
+def _reject_explicit_nulls(model: BaseModel) -> None:
+    """偏好 PATCH 各層都不接受 null：省略代表不變，清空請送空陣列（R-018）。"""
+    for field_name in model.model_fields_set:
+        if getattr(model, field_name) is None:
+            raise ValueError(f"{field_name} 不可設為 null，清空請送空陣列")
 
 
 def _normalize_search_keywords(keywords: list[str]) -> list[str]:
@@ -39,7 +46,17 @@ class DietLogPreferences(AutoSchema):
 
 
 class DietLogPreferencesPatch(AutoSchema):
-    search_keywords: list[str] | None = Field(None, description="飲食紀錄搜尋捷徑關鍵字（整包替換）")
+    # 未知 key 一律 422，避免拼錯的欄位被默默忽略（R-019）
+    model_config = ConfigDict(extra="forbid")
+
+    search_keywords: list[str] | None = Field(
+        None, description="飲食紀錄搜尋捷徑關鍵字（整包替換）", json_schema_extra=omit_null_in_json_schema
+    )
+
+    @model_validator(mode="after")
+    def reject_explicit_nulls(self) -> Self:
+        _reject_explicit_nulls(self)
+        return self
 
     @field_validator("search_keywords")
     @classmethod
@@ -71,7 +88,16 @@ class NotePreferences(AutoSchema):
 
 
 class NotePreferencesPatch(AutoSchema):
-    tag_shortcuts: list[str] | None = Field(None, description="筆記標籤快篩清單（整包替換）")
+    model_config = ConfigDict(extra="forbid")
+
+    tag_shortcuts: list[str] | None = Field(
+        None, description="筆記標籤快篩清單（整包替換）", json_schema_extra=omit_null_in_json_schema
+    )
+
+    @model_validator(mode="after")
+    def reject_explicit_nulls(self) -> Self:
+        _reject_explicit_nulls(self)
+        return self
 
     @field_validator("tag_shortcuts")
     @classmethod
@@ -104,5 +130,16 @@ UserPreferencesField = Annotated[
 
 
 class UserPreferencesPatch(AutoSchema):
-    diet_log: DietLogPreferencesPatch | None = Field(None, description="飲食紀錄模組偏好（partial）")
-    note: NotePreferencesPatch | None = Field(None, description="筆記模組偏好（partial）")
+    model_config = ConfigDict(extra="forbid")
+
+    diet_log: DietLogPreferencesPatch | None = Field(
+        None, description="飲食紀錄模組偏好（partial）", json_schema_extra=omit_null_in_json_schema
+    )
+    note: NotePreferencesPatch | None = Field(
+        None, description="筆記模組偏好（partial）", json_schema_extra=omit_null_in_json_schema
+    )
+
+    @model_validator(mode="after")
+    def reject_explicit_nulls(self) -> Self:
+        _reject_explicit_nulls(self)
+        return self

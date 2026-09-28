@@ -206,6 +206,25 @@ async def test_admin_users_given_deactivated_user_will_reject_pre_deactivation_a
     _assert_app_error(after_response, 401, "AUTH_TOKEN_EXPIRED", "權限已變更，請重新換證")
 
 
+async def test_admin_users_given_reactivated_user_will_accept_unused_refresh_but_not_consumed_one(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """停用再啟用：沒用過的 refresh 可恢復 session；停用期間嘗試過的已被消耗（R-020、known-design §57）。"""
+    credentials = await api_user_factory.create()
+    unused_refresh = await _login_refresh_token(async_client, credentials)
+    consumed_refresh = await _login_refresh_token(async_client, credentials)
+    admin_headers = await _admin_auth_headers(async_client)
+
+    await _patch_user_active(async_client, admin_headers, credentials.user_id, is_active=False)
+    during_disabled = await _refresh_with(async_client, consumed_refresh)
+    assert during_disabled.status_code == 401
+    await _patch_user_active(async_client, admin_headers, credentials.user_id, is_active=True)
+
+    assert (await _refresh_with(async_client, unused_refresh)).status_code == 200
+    assert (await _refresh_with(async_client, consumed_refresh)).status_code == 401
+
+
 async def test_admin_module_catalog_given_bootstrap_module_will_reject_create_update_and_delete(
     async_client: AsyncClient,
 ) -> None:
@@ -421,6 +440,31 @@ async def _patch_module_active(
     is_active: bool,
 ) -> None:
     response = await client.patch(f"{_MODULES}{module_id}", headers=headers, json={"is_active": is_active})
+    assert _object_data(response)["is_active"] is is_active
+
+
+async def _login_refresh_token(client: AsyncClient, credentials: ApiUserCredentials) -> str:
+    await async_cookie_login(client, username=credentials.username, password=credentials.password)
+    refresh_token = client.cookies.get("refresh_token")
+    client.cookies.clear()
+    assert refresh_token
+    return refresh_token
+
+
+async def _refresh_with(client: AsyncClient, refresh_token: str) -> Response:
+    response = await client.post("/v1/auth/refresh", headers={"Cookie": f"refresh_token={refresh_token}"})
+    client.cookies.clear()
+    return response
+
+
+async def _patch_user_active(
+    client: AsyncClient,
+    headers: Mapping[str, str],
+    user_id: int,
+    *,
+    is_active: bool,
+) -> None:
+    response = await client.patch(f"{_USERS}/{user_id}/status", headers=headers, json={"is_active": is_active})
     assert _object_data(response)["is_active"] is is_active
 
 

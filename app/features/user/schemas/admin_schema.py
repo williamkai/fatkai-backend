@@ -45,9 +45,8 @@ class UserUpdateAdmin(AutoSchema):
 class UserProfileSimple(AutoSchema):
     """[Helper] 內嵌在使用者列表中的簡略個資"""
 
+    # 資料最小化：只帶管理列表需要的欄位，不含性別與申請用途（R-017）
     nickname: str | None = Field(default=None, description="暱稱")
-    purpose: str | None = Field(default=None, description="申請用途")
-    gender: str | None = Field(default=None, description="性別")
     avatar_url: str | None = Field(default=None, description="頭像連結")
 
 

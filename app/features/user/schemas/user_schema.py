@@ -133,7 +133,11 @@ class UserProfileUpdate(AutoSchema):
     )
     preferences: UserPreferencesPatch | None = Field(
         None,
-        description="UI 偏好設定（partial merge；diet_log.search_keywords、note.tag_shortcuts 為整包替換）",
+        description=(
+            "UI 偏好設定（partial merge；diet_log.search_keywords、note.tag_shortcuts 為整包替換）。"
+            "各層都不接受 null 與未知欄位，清空請送空陣列"
+        ),
+        json_schema_extra=omit_null_in_json_schema,
     )
 
     @field_validator("birthday")
@@ -145,7 +149,7 @@ class UserProfileUpdate(AutoSchema):
 
     @model_validator(mode="after")
     def reject_required_field_nulls(self) -> UserProfileUpdate:
-        required_fields = ("carbs_ratio", "protein_ratio", "fat_ratio", "goal_type", "calorie_offset")
+        required_fields = ("carbs_ratio", "protein_ratio", "fat_ratio", "goal_type", "calorie_offset", "preferences")
         for field_name in required_fields:
             if field_name in self.model_fields_set and getattr(self, field_name) is None:
                 raise ValueError(f"{field_name} 不可設為 null")

@@ -129,6 +129,10 @@ ACCOUNT_PARTITION_DESC = """
 - `allocate_amount > 0` → 父帳 → 子帳 transfer；餘額不足則整筆失敗、不留下子帳
 - v1 不支援信用卡／貸款父子帳；不可在子帳下再建子帳
 - 仍可分別呼叫 `POST /accounts/`（空子帳）與 `POST /transactions`（transfer）；UI 分割請走本端點
+
+## 重送
+本端點沒有冪等鍵。成功後以相同內容重送會因子帳同名回 400，不會重複建立子帳或重複撥款；
+若不確定上一次是否成功，請重新讀取帳戶列表確認。
 """
 
 ACCOUNT_SYNC_SUMMARY = "同步帳戶異動（PWA 本地鏡像）"
