@@ -13,12 +13,13 @@ from app.shared.types import ClientUuid, SyncAfterId, validate_sync_cursor
 class ExerciseSearchParams(AutoSchema):
     """[搜尋參數封裝] 健身動作搜尋"""
 
-    keyword: str | None = Field(default=None, description="關鍵字搜尋 (會同時匹配名稱與部位)")
+    keyword: str | None = Field(default=None, description="關鍵字搜尋 (會同時匹配名稱、部位與動作類型)")
     scope: SearchScope = Field(
         default=SearchScope.ALL,
         description=(
-            "搜尋範圍策略（預設 all）：all=所有 Public、mine=自己的 Private、"
-            "smart=自己的 Private 加上尚未 Fork 的 Public"
+            "搜尋範圍策略（預設 all）：all=所有 Public 加上自己的 Private、"
+            "mine=自己的 Private 加上自己建立且尚未被自己 Fork 的 Public、"
+            "smart=自己的 Private 加上尚未被自己 Fork 的 Public"
         ),
     )
     page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")

@@ -52,7 +52,7 @@ Food name, brand, unit, and related fields copied from the associated Fork when 
 _Avoid_: Denormalized fields
 
 **SearchScope**:
-The FoodItem search mode: `ALL` (all Public FoodItems), `MINE` (only the User's Private FoodItems), or `SMART` (prefer the User's Forks, then add Public FoodItems without duplicating sources that already have a Fork).
+The FoodItem／Exercise search mode: `ALL` (all Public items plus the User's Private items), `MINE` (the User's Private items plus Public roots the User created and has not yet Forked), or `SMART` (the User's Private items plus Public items whose source the User has not Forked, so no source appears twice). The PWA offline mirror applies the same sets (`catalogScope.ts` in the frontend).
 
 ---
 

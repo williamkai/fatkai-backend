@@ -360,6 +360,30 @@ async def test_food_search_scope_given_public_and_private_fork_will_match_canoni
     assert smart_ids == {own_fork_id, fork_id}
 
 
+async def test_food_search_scope_given_own_unforked_public_root_will_include_it_in_mine_and_smart(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-041：mine 包含自己建立且尚未被自己 Fork 的 Public root；all 為 Public ∪ 自己的 Private。"""
+    owner = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    other = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    owner_headers = auth_headers(await async_login(async_client, owner))
+    other_headers = auth_headers(await async_login(async_client, other))
+    own_root_id, own_fork_id = await _create_scope_food(async_client, owner_headers, "Scope契約食物未分支")
+    other_root_id, other_fork_id = await _create_scope_food(async_client, other_headers, "Scope契約食物他人")
+    deleted = await async_client.delete(f"{_BASE}/{own_fork_id}", headers=owner_headers)
+    assert deleted.status_code == 200
+
+    all_ids = await _search_food_scope(async_client, owner_headers, "all")
+    mine_ids = await _search_food_scope(async_client, owner_headers, "mine")
+    smart_ids = await _search_food_scope(async_client, owner_headers, "smart")
+
+    assert all_ids == {own_root_id, other_root_id}
+    assert mine_ids == {own_root_id}
+    assert smart_ids == {own_root_id, other_root_id}
+    assert other_fork_id not in all_ids | mine_ids | smart_ids
+
+
 async def test_food_update_given_public_and_private_will_apply_wiki_and_owner_permissions(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

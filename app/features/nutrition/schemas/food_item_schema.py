@@ -28,8 +28,9 @@ class FoodSearchParams(AutoSchema):
     scope: SearchScope = Field(
         default=SearchScope.ALL,
         description=(
-            "搜尋範圍策略（預設 all）：all=所有 Public、mine=自己的 Private、"
-            "smart=自己的 Private 加上尚未 Fork 的 Public"
+            "搜尋範圍策略（預設 all）：all=所有 Public 加上自己的 Private、"
+            "mine=自己的 Private 加上自己建立且尚未被自己 Fork 的 Public、"
+            "smart=自己的 Private 加上尚未被自己 Fork 的 Public"
         ),
     )
     page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")

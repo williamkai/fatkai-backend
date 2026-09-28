@@ -19,9 +19,9 @@ SEARCH_DESC = """
 ## 篩選參數說明
 - **關鍵字** (`keyword`)：同時搜尋「食物名稱」與「品牌」。
 - **搜尋範圍** (`scope`)：
-    - `all` (預設)：搜尋所有 Public FoodItem。
-    - `mine`：只搜尋自己的 Private FoodItem（包含 Fork）。
-    - `smart`：顯示自己的 Private FoodItem，加上尚未 Fork 的 Public FoodItem，避免同一來源重複。
+    - `all` (預設)：所有 Public FoodItem，加上自己的 Private FoodItem（單純聯集，不排除已 Fork 的來源）。
+    - `mine`：自己的 Private FoodItem（包含 Fork），加上自己建立、但尚未被自己 Fork 的 Public FoodItem。
+    - `smart`：自己的 Private FoodItem，加上尚未被自己 Fork 的 Public FoodItem，避免同一來源重複。
 - **排序** (`sort_by`)：
     - 支援 `updated_at`, `created_at`, `calories`, `protein`, `fat`, `carbohydrates`。
     - 預設依 `updated_at` 排序。
