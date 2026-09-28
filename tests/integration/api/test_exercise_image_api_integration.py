@@ -293,6 +293,29 @@ async def test_exercise_authorization_matrix_given_foreign_fork_wiki_image_and_a
     assert (await async_client.get(f"{_EXERCISES}/{root_id}", headers=owner_headers)).status_code == 404
 
 
+async def test_private_exercise_given_admin_uses_regular_routes_will_preserve_owner_boundary(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """Admin 經一般路由讀、改、刪他人 Private Exercise 都回 403，與 FoodItem 一致，資料不變。"""
+    owner_headers = await _user_headers(async_client, api_user_factory, {ModuleCode.EXERCISE_LIB})
+    created = _object_data(
+        await async_client.post(_EXERCISES + "/", headers=owner_headers, json={"name": "私人邊界臥推", "part": "胸"})
+    )
+    fork_id = cast(int, created["id"])
+    admin_headers = await _admin_headers(async_client)
+
+    responses = [
+        await async_client.get(f"{_EXERCISES}/{fork_id}", headers=admin_headers),
+        await async_client.patch(f"{_EXERCISES}/{fork_id}", headers=admin_headers, json={"name": "管理員改寫"}),
+        await async_client.delete(f"{_EXERCISES}/{fork_id}", headers=admin_headers),
+    ]
+
+    assert [response.status_code for response in responses] == [403, 403, 403]
+    fork = _object_data(await async_client.get(f"{_EXERCISES}/{fork_id}", headers=owner_headers))
+    assert fork["name"] == "私人邊界臥推"
+
+
 async def _user_headers(
     client: AsyncClient,
     api_user_factory: ApiUserFactory,
