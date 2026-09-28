@@ -64,20 +64,13 @@ class AdminService:
         all_modules = await self.system_module_repo.get_all()
         return [SystemModuleRead.model_validate(module) for module in all_modules]
 
-    async def update_module(self, module_id: int, obj_in: SystemModuleUpdate) -> SystemModuleRead:
+    async def update_module_uncommitted(self, module_id: int, obj_in: SystemModuleUpdate) -> SystemModuleRead:
+        """更新模組並 flush；commit 與 Redis 停用集合同步由 UpdateSystemModuleUseCase 負責。"""
         module = await self.system_module_repo.get_by_id(module_id)
         if not module:
             raise NotFoundError(message="找不到該模組")
         system_module = await self.system_module_repo.update(module_id, obj_in.model_dump(exclude_unset=True))
-        await self.session.commit()
         return SystemModuleRead.model_validate(system_module)
-
-    async def delete_module(self, module_id: int) -> bool:
-        if not await self.system_module_repo.get_by_id(module_id):
-            raise NotFoundError(message="找不到該模組")
-        await self.system_module_repo.delete(module_id)
-        await self.session.commit()
-        return True
 
     # =========================
     # User Module Access 授權管理
@@ -144,6 +137,9 @@ class AdminService:
 
         try:
             user_role = await self.role_repo.update(role_id, update_data)
+            if user_role is None:
+                # preflight 後角色被併發刪除：commit 前中止，避免回 500（M-003）
+                raise NotFoundError(message="角色不存在")
             await self.session.commit()
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
@@ -213,20 +209,17 @@ class AdminService:
             # no-op：模組已是目標狀態，不 bump epoch，呼叫端據此略過 prepublish/repair（見 AUTH-L2）。
             return UserModuleAccessRead.model_validate(existing), None
         if existing:
-            await self.user_module_access_repo.update_instance(existing, {"status": ModuleAccessStatus.ACTIVE})
+            changed = await self.user_module_access_repo.set_status_if_changed(
+                user_id, module.id, ModuleAccessStatus.ACTIVE
+            )
         else:
-            try:
-                async with self.session.begin_nested():
-                    await self.user_module_access_repo.create(
-                        {"user_id": user_id, "module_id": module.id, "status": ModuleAccessStatus.ACTIVE}
-                    )
-            except DatabaseError as db_err:
-                if not isinstance(db_err.__cause__, IntegrityError):
-                    raise
-                await self._resolve_grant_insert_conflict(user_id, module.id, db_err)
+            changed = await self._insert_active_access(user_id, module.id)
 
-        new_epoch = await self.user_repo.increment_permission_epoch(user_id)
         final_record = await self.user_module_access_repo.get_record(user_id, module.id)
+        if final_record is None:
+            raise DatabaseError(message="模組授權寫入失敗")
+        # 並行 grant 已由另一請求轉為 ACTIVE：本請求是 no-op，不重複 bump epoch（L-005）
+        new_epoch = await self.user_repo.increment_permission_epoch(user_id) if changed else None
         return UserModuleAccessRead.model_validate(final_record), new_epoch
 
     async def revoke_module_access_uncommitted(
@@ -244,23 +237,32 @@ class AdminService:
             # no-op：模組已是目標狀態，不 bump epoch，呼叫端據此略過 prepublish/repair（見 AUTH-L2）。
             return UserModuleAccessRead.model_validate(existing), None
 
-        await self.user_module_access_repo.update(
-            existing.id,
-            {"status": ModuleAccessStatus.REVOKED, "admin_note": "管理員手動撤銷"},
+        changed = await self.user_module_access_repo.set_status_if_changed(
+            user_id, module.id, ModuleAccessStatus.REVOKED, admin_note="管理員手動撤銷"
         )
-        new_epoch = await self.user_repo.increment_permission_epoch(user_id)
+        # 並行 revoke 已先完成時為 no-op，不重複 bump epoch（L-005）
+        new_epoch = await self.user_repo.increment_permission_epoch(user_id) if changed else None
         final_record = await self.user_module_access_repo.get_record(user_id, module.id)
         return UserModuleAccessRead.model_validate(final_record), new_epoch
 
-    async def _resolve_grant_insert_conflict(self, user_id: int, module_id: int, cause: Exception) -> None:
-        """首次無 row 時的並行 INSERT 競態（User apply 或另一個 Admin grant 皆可能）：
-        SAVEPOINT 已因例外自動回滾單筆，不影響同一 session 中其他已 flush 的資料；
-        對 winner row 套用 Admin ACTIVE 優先語意，同操作維持冪等而非未翻譯 500。"""
-        winner = await self.user_module_access_repo.get_record(user_id, module_id)
-        if winner is None:
-            raise DatabaseError(message="模組授權寫入失敗") from cause
-        if winner.status != ModuleAccessStatus.ACTIVE:
-            await self.user_module_access_repo.update_instance(winner, {"status": ModuleAccessStatus.ACTIVE})
+    async def _insert_active_access(self, user_id: int, module_id: int) -> bool:
+        """
+        首次無 row 時建立 ACTIVE 授權，回傳是否由本請求造成轉態。
+        並行 INSERT 競態（User apply 或另一個 Admin grant）時 SAVEPOINT 只回滾單筆，
+        再對 winner row 條件式升為 ACTIVE：winner 已是 ACTIVE 則為 no-op（回 False）。
+        """
+        try:
+            async with self.session.begin_nested():
+                await self.user_module_access_repo.create(
+                    {"user_id": user_id, "module_id": module_id, "status": ModuleAccessStatus.ACTIVE}
+                )
+        except DatabaseError as db_err:
+            if not isinstance(db_err.__cause__, IntegrityError):
+                raise
+            return await self.user_module_access_repo.set_status_if_changed(
+                user_id, module_id, ModuleAccessStatus.ACTIVE
+            )
+        return True
 
     async def _get_valid_role(self, role_id: int | None) -> UserRole | None:
         if role_id is None:

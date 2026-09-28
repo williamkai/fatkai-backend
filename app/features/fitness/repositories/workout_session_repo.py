@@ -12,7 +12,7 @@ from sqlalchemy.sql import ColumnElement
 from app.features.fitness.models import Exercise, WorkoutSession, WorkoutSet
 from app.features.fitness.repositories._loaders import exercise_read_opts
 from app.shared.base_repository import BaseRepository
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
 
 
@@ -85,6 +85,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         self,
         user_id: int,
         since: datetime | None,
+        after_id: int | None,
         page: int,
         per_page: int,
     ) -> PaginationResult[WorkoutSession]:
@@ -95,6 +96,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         return await self._list_changed_since(
             self.model.user_id == user_id,
             since=since,
+            after_id=after_id,
             page=page,
             per_page=per_page,
             options=self._session_detail_opts(),
@@ -261,7 +263,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         )
 
     @staticmethod
-    def _session_detail_opts() -> tuple:
+    def _session_detail_opts() -> LoaderOptions:
         return (
             noload(WorkoutSession.user),
             selectinload(WorkoutSession.sets).options(
@@ -270,6 +272,6 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
             ),
         )
 
-    def _start_tpe_calendar_date(self) -> ColumnElement:
+    def _start_tpe_calendar_date(self) -> ColumnElement[date]:
         """訓練開始時間在台北時區的曆日（與列表 start_date/end_date 語意一致）。"""
         return timestamptz_to_tpe_calendar_date(self.model.start_time)

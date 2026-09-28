@@ -10,10 +10,12 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
 
+from app.api.dependencies.providers.services import get_auth_service
 from app.api.dependencies.providers.use_cases import get_social_login_use_case
 from app.core.config import settings
-from app.core.exceptions import GoogleOAuthUnavailableError
+from app.core.exceptions import EmailSendError, GoogleOAuthUnavailableError, LogoutRevocationError
 from app.features.auth.services import ResendEmailSender
+from app.shared.constants import DEFAULT_ACTIVE_MODULES, ModuleCode
 
 _BASE = settings.API_V1_STR
 _PASSWORD = "Password123"
@@ -37,8 +39,12 @@ class CapturedEmail:
 class CapturedEmailSender(ResendEmailSender):
     def __init__(self) -> None:
         self.captured: list[CapturedEmail] = []
+        self.fail_next = False
 
     async def send_verification_email(self, to_email: str, verify_link: str) -> None:
+        if self.fail_next:
+            self.fail_next = False
+            raise EmailSendError()
         self.captured.append(CapturedEmail(to_email=to_email, verify_link=verify_link))
 
 
@@ -49,6 +55,15 @@ class _FailingSocialLoginUseCase:
 
 def _provide_failing_social_login() -> _FailingSocialLoginUseCase:
     return _FailingSocialLoginUseCase()
+
+
+class _FailingLogoutAuthService:
+    async def logout(self, refresh_token: str, access_token: str | None = None) -> Never:
+        raise LogoutRevocationError()
+
+
+def _provide_failing_logout_auth_service() -> _FailingLogoutAuthService:
+    return _FailingLogoutAuthService()
 
 
 @pytest_asyncio.fixture(loop_scope="session")
@@ -152,13 +167,15 @@ async def test_google_callback_given_upstream_failure_will_return_stable_redacte
             transactional_app.dependency_overrides[get_social_login_use_case] = previous_override
 
     assert response.status_code == 503
+    assert response.headers.get_list("set-cookie") == []  # R-002：失敗不得建立 session
     assert response.json()["code"] == "AUTH_GOOGLE_UNAVAILABLE"
     assert response.json()["message"] == "Google 登入服務暫時無法使用，請稍後再試"
     assert "UPSTREAM_DETAIL_CANARY" not in response.text
     schema = (await auth_client.get("/openapi.json")).json()
     callback_responses = schema["paths"][f"{_BASE}/auth/google/callback"]["post"]["responses"]
-    assert "503" in callback_responses
-    assert "500" not in callback_responses
+    # 503 保留 Google 專屬說明（route 宣告優先於全域通用 5xx）；500 僅為全域通用 DB／未預期錯誤
+    assert callback_responses["503"]["description"] == "Google 外部 API 請求失敗"
+    assert "外部服務" not in callback_responses["500"]["description"]
 
 
 @pytest.mark.parametrize(
@@ -209,6 +226,21 @@ async def test_auth_openapi_given_reachable_dependencies_will_document_full_resp
 
     logout_responses = paths[f"{_BASE}/auth/logout"]["post"]["responses"]
     assert {"401", "503"}.issubset(logout_responses)
+
+
+async def test_logout_openapi_given_optional_cookies_will_declare_anonymous_or_refresh_security(
+    auth_client: AsyncClient,
+) -> None:
+    """logout：可不帶 Cookie 呼叫；帶 Cookie 時必須含 refresh，單獨 access 不符合契約（L-003）。"""
+    openapi = (await auth_client.get("/openapi.json")).json()
+
+    logout_operation = openapi["paths"][f"{_BASE}/auth/logout"]["post"]
+
+    assert logout_operation["security"] == [
+        {},
+        {"RefreshTokenCookie": []},
+        {"AccessTokenCookie": [], "RefreshTokenCookie": []},
+    ]
 
 
 async def test_refresh_openapi_given_cookie_only_contract_will_declare_cookie_security_scheme(
@@ -285,6 +317,170 @@ async def test_resend_verification_given_unknown_email_will_return_same_shape_as
     assert len(captured_email_sender.captured) == 0
 
 
+async def test_email_verification_lifecycle_given_pending_registration_will_block_login_and_consume_token_once(
+    auth_client: AsyncClient,
+    captured_email_sender: CapturedEmailSender,
+) -> None:
+    """R-004：驗證前不可登入且不發 Cookie；驗證 token 只能用一次；驗證後可登入。"""
+    register = await _register(auth_client, username="api_pending_1", email="api_pending1@example.com")
+    token = _assert_registration_contract(register, captured_email_sender, email="api_pending1@example.com")
+
+    before_verify = await _login(auth_client, username="api_pending_1")
+    assert before_verify.status_code == 401
+    assert _auth_set_cookies(before_verify) == []
+
+    _assert_verification_succeeds(await _verify(auth_client, token))
+    _assert_verification_fails(await _verify(auth_client, token))
+    _assert_session_response(await _login(auth_client, username="api_pending_1"))
+
+
+@pytest.mark.parametrize("username", ["api_login_fail_1", "api_no_such_user"])
+async def test_login_given_wrong_password_or_unknown_user_will_reject_without_auth_cookie(
+    auth_client: AsyncClient,
+    captured_email_sender: CapturedEmailSender,
+    username: str,
+) -> None:
+    """R-009：錯密碼與不存在帳號都回同樣的 401，且 response 不帶 auth Set-Cookie、jar 不新增 token。"""
+    register = await _register(auth_client, username="api_login_fail_1", email="api_login_fail1@example.com")
+    token = _assert_registration_contract(register, captured_email_sender, email="api_login_fail1@example.com")
+    _assert_verification_succeeds(await _verify(auth_client, token))
+
+    response = await auth_client.post(
+        f"{_BASE}/auth/login",
+        json={"username": username, "password": "WrongPassword999", "turnstile_token": "dummy"},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["code"] == "AUTH_FAILED"
+    assert _auth_set_cookies(response) == []
+    assert auth_client.cookies.get("access_token") is None
+
+
+async def test_logout_given_revocation_failure_will_return_503_and_keep_cookies(
+    auth_client: AsyncClient,
+    transactional_app: FastAPI,
+) -> None:
+    """R-006：Redis 撤銷失敗回 503，不送出清除 Cookie 的 Set-Cookie，讓前端知道登出未完成。"""
+    previous_override = transactional_app.dependency_overrides.get(get_auth_service)
+    transactional_app.dependency_overrides[get_auth_service] = _provide_failing_logout_auth_service
+    try:
+        response = await auth_client.post(
+            f"{_BASE}/auth/logout",
+            headers={"Cookie": "access_token=a; refresh_token=r"},
+        )
+    finally:
+        if previous_override is None:
+            transactional_app.dependency_overrides.pop(get_auth_service, None)
+        else:
+            transactional_app.dependency_overrides[get_auth_service] = previous_override
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "AUTH_LOGOUT_REVOCATION_FAILED"
+    assert response.headers.get_list("set-cookie") == []
+
+
+async def test_logout_given_no_cookie_or_access_only_will_follow_public_contract(auth_client: AsyncClient) -> None:
+    """R-006：無 Cookie 冪等 200；只帶 access Cookie 無法安全登出回 401。"""
+    anonymous = await auth_client.post(f"{_BASE}/auth/logout")
+    access_only = await auth_client.post(f"{_BASE}/auth/logout", headers={"Cookie": "access_token=a"})
+
+    assert _success_data(anonymous) == {"message": "已成功登出"}
+    assert access_only.status_code == 401
+    assert access_only.json()["message"] == "認證 Cookie 不完整，無法安全登出"
+
+
+async def test_register_given_send_failure_will_recover_by_resend(
+    auth_client: AsyncClient,
+    captured_email_sender: CapturedEmailSender,
+) -> None:
+    """R-003：註冊寄信失敗時 pending 資料仍保留，重寄成功後可正常驗證並登入。"""
+    captured_email_sender.fail_next = True
+    failed = await _register(auth_client, username="api_send_fail_1", email="api_send_fail1@example.com")
+    assert failed.status_code >= 500
+    assert captured_email_sender.captured == []
+
+    resend = await _resend_verification(auth_client, "api_send_fail1@example.com")
+    assert resend.status_code == 200
+    token = _extract_token_from_verify_link(captured_email_sender.captured[-1].verify_link)
+
+    _assert_verification_succeeds(await _verify(auth_client, token))
+    _assert_session_response(await _login(auth_client, username="api_send_fail_1"))
+
+
+async def test_resend_given_send_failure_will_leave_only_latest_token_valid(
+    auth_client: AsyncClient,
+    captured_email_sender: CapturedEmailSender,
+) -> None:
+    """R-003：重寄失敗後再次重寄，只有最新寄出的 token 有效，最初的 token 已失效。"""
+    register = await _register(auth_client, username="api_resend_fail_1", email="api_resend_fail1@example.com")
+    first_token = _assert_registration_contract(register, captured_email_sender, email="api_resend_fail1@example.com")
+
+    captured_email_sender.fail_next = True
+    failed = await _resend_verification(auth_client, "api_resend_fail1@example.com")
+    assert failed.status_code >= 500
+    retried = await _resend_verification(auth_client, "api_resend_fail1@example.com")
+    assert retried.status_code == 200
+    latest_token = _extract_token_from_verify_link(captured_email_sender.captured[-1].verify_link)
+
+    _assert_verification_fails(await _verify(auth_client, first_token))
+    _assert_verification_succeeds(await _verify(auth_client, latest_token))
+
+
+async def test_register_verify_login_given_inactive_default_module_will_grant_only_active_defaults(
+    auth_client: AsyncClient,
+    captured_email_sender: CapturedEmailSender,
+) -> None:
+    """R-021：新使用者只取得「預設清單中目前啟用」的模組，登入回應的 active_modules 與之一致。"""
+    disabled = ModuleCode.BODY_METRIC
+    admin_headers = await _admin_headers(auth_client)
+    modules = _success_list(await auth_client.get(f"{_BASE}/admin/modules/", headers=admin_headers))
+    module_id = next(m["id"] for m in modules if m["code"] == disabled.value)
+    patch = await auth_client.patch(
+        f"{_BASE}/admin/modules/{module_id}", headers=admin_headers, json={"is_active": False}
+    )
+    assert patch.status_code == 200
+
+    register = await _register(auth_client, username="api_defaults_1", email="api_defaults1@example.com")
+    token = _assert_registration_contract(register, captured_email_sender, email="api_defaults1@example.com")
+    _assert_verification_succeeds(await _verify(auth_client, token))
+    login = await _login(auth_client, username="api_defaults_1")
+
+    user = _success_data(login)["user"]
+    assert isinstance(user, dict)
+    expected = {code.value for code in DEFAULT_ACTIVE_MODULES if code is not disabled}
+    assert set(user["active_modules"]) == expected
+
+
+async def _admin_headers(client: AsyncClient) -> dict[str, str]:
+    response = await client.post(
+        f"{_BASE}/auth/login",
+        json={
+            "username": settings.PROJECT.init_admin.username,
+            "password": settings.PROJECT.init_admin.password.get_secret_value(),
+            "turnstile_token": "dummy",
+        },
+    )
+    access_token = response.cookies.get("access_token")
+    client.cookies.clear()
+    assert access_token
+    return {"Cookie": f"access_token={access_token}"}
+
+
+def _success_list(response: Response) -> list[dict[str, object]]:
+    body = _json_object(response)
+    data = body.get("data")
+    assert isinstance(data, list)
+    return cast(list[dict[str, object]], data)
+
+
+def _auth_set_cookies(response: Response) -> list[str]:
+    return [
+        header
+        for header in response.headers.get_list("set-cookie")
+        if header.startswith(("access_token=", "refresh_token="))
+    ]
+
+
 async def _register(
     client: AsyncClient,
     *,
@@ -320,7 +516,7 @@ def _assert_registration_contract(
     email: str,
 ) -> str:
     data = _success_data(response)
-    assert "帳號已建立" in _required_str(data, "message")
+    assert "驗證信已寄出" in _required_str(data, "message")
     assert len(sender.captured) == 1
     captured = sender.captured[0]
     assert captured.to_email == email

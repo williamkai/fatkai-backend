@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import Any, Literal, cast
+from typing import Literal, cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, SQLColumnExpression, and_, asc, desc, exists, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload
@@ -10,7 +10,7 @@ from sqlalchemy.orm import joinedload, noload
 from app.features.nutrition.models import FoodItem
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import SearchScope
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class FoodItemRepository(BaseRepository[FoodItem]):
@@ -153,6 +153,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         self,
         user_id: int,
         since: datetime | None,
+        after_id: int | None,
         page: int,
         per_page: int,
     ) -> PaginationResult[FoodItem]:
@@ -163,6 +164,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         return await self._list_changed_since(
             or_(self.model.is_public.is_(True), self.model.creator_id == user_id),
             since=since,
+            after_id=after_id,
             page=page,
             per_page=per_page,
             options=self._read_opts(),
@@ -298,7 +300,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         return result.rowcount
 
     @staticmethod
-    def file_bound_exists(file_id_column: Any) -> ColumnElement[bool]:
+    def file_bound_exists(file_id_column: SQLColumnExpression[int]) -> ColumnElement[bool]:
         """食物主圖是否引用該 FileResource.id 的 EXISTS 條件。"""
         return exists().where(FoodItem.image_file_id == file_id_column)
 
@@ -346,7 +348,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         return stmt.where(or_(self.model.is_public.is_(True), my_private))
 
     @staticmethod
-    def _scalar_opts() -> tuple:
+    def _scalar_opts() -> LoaderOptions:
         """FoodItem 完全不載入 relationship。"""
         return (
             noload(FoodItem.creator),
@@ -357,7 +359,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         )
 
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         """FoodRead 預載代表圖片，其餘 relationship 明確不載入。"""
         return (
             noload(FoodItem.creator),

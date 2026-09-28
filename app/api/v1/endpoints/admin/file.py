@@ -58,8 +58,8 @@ async def upload_library_file(
 async def purge_orphan_files(
     use_case: AdminFileUseCaseDep,
 ) -> ResponseSchema[PurgeOrphansResponse]:
-    deleted_count = await use_case.purge_orphans(user_id=None)
-    return ResponseSchema[PurgeOrphansResponse](data=PurgeOrphansResponse(deleted_count=deleted_count))
+    result = await use_case.purge_orphans(user_id=None)
+    return ResponseSchema[PurgeOrphansResponse](data=result)
 
 
 @router.delete(

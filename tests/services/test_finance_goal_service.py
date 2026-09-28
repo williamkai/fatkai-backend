@@ -79,7 +79,7 @@ async def test_lock_goal_update_context_will_lock_account_before_fresh_goal() ->
     goal_repo.get_by_user_and_id_for_update = AsyncMock(side_effect=lock_goal)
     service = FinanceGoalService(AsyncMock(spec=AsyncSession), goal_repo, account_repo)
 
-    locked_goal, target_account, update_data = await service._lock_goal_update_context(
+    locked_goal, target_account = await service._lock_goal_update_context(
         3,
         8,
         GoalUpdate.model_validate({"target_amount": "40"}),
@@ -87,7 +87,6 @@ async def test_lock_goal_update_context_will_lock_account_before_fresh_goal() ->
 
     assert events == ["account", "goal"]
     assert (locked_goal, target_account) == (goal, account)
-    assert update_data == {"target_amount": Decimal("40")}
 
 
 @pytest.mark.unit
@@ -141,4 +140,30 @@ async def test_create_goal_given_refetch_returns_none_will_not_commit() -> None:
     with pytest.raises(NotFoundError, match="找不到該財務目標"):
         await service.create_goal(user_id=3, obj_in=obj_in)
 
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_goal_given_same_uuid_committed_while_waiting_lock_will_return_existing() -> None:
+    """L-039：同 key 並行重送在等 Account 鎖時由另一請求建立，取得鎖後應回傳既有 Goal 而非 409。"""
+    session = AsyncMock(spec=AsyncSession)
+    goal_repo = AsyncMock(spec=FinanceGoalRepository)
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account = SimpleNamespace(id=7, deleted_at=None, account_nature=FinanceAccountNature.ASSET.value)
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=account)
+    account_repo.parent_ids_with_children = AsyncMock(return_value=frozenset())
+    winner = SimpleNamespace(id=8)
+    goal_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, winner])
+    service = FinanceGoalService(session, goal_repo, account_repo)
+    expected = MagicMock()
+    service._to_read = AsyncMock(return_value=expected)  # type: ignore[method-assign]
+    obj_in = GoalCreate.model_validate({"name": "旅遊基金", "target_amount": "10000", "linked_account_id": 7})
+
+    result = await service.create_goal(user_id=3, obj_in=obj_in)
+
+    assert result is expected
+    service._to_read.assert_awaited_once_with(winner)
+    goal_repo.exists_non_archived_for_linked_account.assert_not_awaited()
+    goal_repo.create.assert_not_awaited()
     session.commit.assert_not_awaited()

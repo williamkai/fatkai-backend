@@ -30,7 +30,7 @@ from app.features.life_calculator.services import LifeCalculatorPersonService, L
 from app.features.note.services import CommentService, NoteService
 from app.features.notification.services import NotificationService
 from app.features.nutrition.services import DietLogService, FoodItemService
-from app.features.user.services import AdminService, UserService
+from app.features.user.services import AdminService, ModuleAvailabilityService, UserService
 
 from .core import DBSessionDep, RedisDep
 from .repos import (
@@ -149,6 +149,13 @@ def get_admin_service(
 
 
 AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]
+
+
+def get_module_availability_service(redis: RedisDep) -> ModuleAvailabilityService:
+    return ModuleAvailabilityService(redis=redis)
+
+
+ModuleAvailabilityServiceDep = Annotated[ModuleAvailabilityService, Depends(get_module_availability_service)]
 
 
 def get_user_provisioning_service(  # noqa: PLR0913
@@ -317,12 +324,14 @@ def get_note_service(
     note_repo: NoteRepoDep,
     note_file_attachment_repo: NoteFileAttachmentRepoDep,
     file_service: FileServiceDep,
+    redis: RedisDep,
 ) -> NoteService:
     return NoteService(
         session=session,
         note_repo=note_repo,
         note_file_attachment_repo=note_file_attachment_repo,
         file_service=file_service,
+        redis=redis,
     )
 
 
@@ -483,8 +492,9 @@ NotificationServiceDep = Annotated[NotificationService, Depends(get_notification
 def get_date_location_service(
     session: DBSessionDep,
     location_repo: DateLocationRepoDep,
+    file_service: FileServiceDep,
 ) -> DateLocationService:
-    return DateLocationService(session=session, location_repo=location_repo)
+    return DateLocationService(session=session, location_repo=location_repo, file_service=file_service)
 
 
 DateLocationServiceDep = Annotated[DateLocationService, Depends(get_date_location_service)]

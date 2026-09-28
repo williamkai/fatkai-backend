@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Self
 from uuid import uuid4
 
 from pydantic import Field, field_validator, model_validator
 
 from app.features.life_calculator.schemas._validators import reject_explicit_null_fields, reject_future_birthday
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import Gender
-from app.shared.types import ClientUuid
+from app.shared.types import ClientUuid, SyncAfterId, validate_sync_cursor
 
 
 class LifeCalculatorPersonSyncParams(AutoSchema):
@@ -20,7 +21,13 @@ class LifeCalculatorPersonSyncParams(AutoSchema):
         description="只回傳 updated_at 晚於此時間的紀錄（含已刪除）；未填代表裝置尚無本地鏡像，回傳全部歷史",
     )
     page: int = Field(default=1, ge=1, title="頁碼")
+    after_id: SyncAfterId
     per_page: int = Field(default=100, ge=1, le=200, title="每頁筆數")
+
+    @model_validator(mode="after")
+    def validate_cursor(self) -> Self:
+        validate_sync_cursor(self.since, self.after_id)
+        return self
 
 
 class LifeCalculatorPersonCreate(AutoSchema):
@@ -46,8 +53,10 @@ class LifeCalculatorPersonCreate(AutoSchema):
 class LifeCalculatorPersonUpdate(AutoSchema):
     """[更新請求] 修改人生計算器追蹤對象"""
 
-    relation_label: str | None = Field(None, min_length=1, max_length=50, description="關係/稱謂")
-    birthday: date | None = Field(None, description="生日")
+    relation_label: str | None = Field(
+        None, min_length=1, max_length=50, description="關係/稱謂", json_schema_extra=omit_null_in_json_schema
+    )
+    birthday: date | None = Field(None, description="生日", json_schema_extra=omit_null_in_json_schema)
     gender: Gender | None = Field(None, description="性別")
     expected_age: int | None = Field(None, ge=1, le=150, description="手動覆寫的預計壽命（歲）")
 

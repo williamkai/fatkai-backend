@@ -18,6 +18,7 @@ from app.features.fitness.use_cases import (
     ManagePublicExerciseImageUseCase,
 )
 from app.features.nutrition.use_cases import ManageOwnFoodItemImageUseCase, ManagePublicFoodItemImageUseCase
+from app.features.user.use_cases import UpdateSystemModuleUseCase
 from app.use_cases import (
     GetAppOptionsUseCase,
     GetDailyDashboardUseCase,
@@ -65,6 +66,7 @@ from .services import (
     FinanceGoalServiceDep,
     FinanceTransactionServiceDep,
     GoogleOAuthServiceDep,
+    ModuleAvailabilityServiceDep,
     NotificationServiceDep,
     PermissionEpochServiceDep,
     UserProvisioningServiceDep,
@@ -286,6 +288,21 @@ def get_admin_permission_change_use_case(
 
 
 AdminPermissionChangeUseCaseDep = Annotated[AdminPermissionChangeUseCase, Depends(get_admin_permission_change_use_case)]
+
+
+def get_update_system_module_use_case(
+    session: DBSessionDep,
+    admin_service: AdminServiceDep,
+    module_availability_service: ModuleAvailabilityServiceDep,
+) -> UpdateSystemModuleUseCase:
+    return UpdateSystemModuleUseCase(
+        session=session,
+        admin_service=admin_service,
+        module_availability_service=module_availability_service,
+    )
+
+
+UpdateSystemModuleUseCaseDep = Annotated[UpdateSystemModuleUseCase, Depends(get_update_system_module_use_case)]
 
 
 def get_admin_file_use_case(  # noqa: PLR0913

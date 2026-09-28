@@ -47,10 +47,17 @@ class FileResourceRead(AutoSchema):
     file_type: str | None = Field(None, description="MIME Type")
     purpose: FilePurpose = Field(..., description="用途：attachment=一般附件、library=素材庫永久資產")
     created_at: datetime = Field(..., description="上傳時間")
-    is_bound: bool = Field(..., description="是否被 note 附件表、food 或 exercise 引用（非孤兒）")
+    is_bound: bool = Field(
+        ...,
+        description="是否被 note 附件表、food、exercise、約會地點圖片或圖片轉換 Job（來源／結果）引用（非孤兒）",
+    )
 
 
 class PurgeOrphansResponse(AutoSchema):
     """清除孤兒檔案的回傳格式"""
 
-    deleted_count: int = Field(..., description="已刪除的孤兒檔案數量")
+    deleted_count: int = Field(..., description="已從資料庫刪除的孤兒檔案數量")
+    failed_files: list[str] = Field(
+        default_factory=list,
+        description="資料庫已刪除、但磁碟檔案刪除失敗而殘留的檔案 URL；需人工清理，重試 purge 不會再選到它們",
+    )

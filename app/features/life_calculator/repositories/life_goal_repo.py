@@ -7,7 +7,7 @@ from sqlalchemy.orm import noload
 
 from app.features.life_calculator.models import LifeGoal
 from app.shared.base_repository import BaseRepository
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.date_utils import now_utc
 
 
@@ -60,6 +60,7 @@ class LifeGoalRepository(BaseRepository[LifeGoal]):
         self,
         user_id: int,
         since: datetime | None,
+        after_id: int | None,
         page: int,
         per_page: int,
     ) -> PaginationResult[LifeGoal]:
@@ -67,6 +68,7 @@ class LifeGoalRepository(BaseRepository[LifeGoal]):
         return await self._list_changed_since(
             self.model.user_id == user_id,
             since=since,
+            after_id=after_id,
             page=page,
             per_page=per_page,
             options=self._read_opts(),
@@ -88,5 +90,5 @@ class LifeGoalRepository(BaseRepository[LifeGoal]):
         await self._save_to_db()
 
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         return (noload(LifeGoal.user), noload(LifeGoal.person))

@@ -52,7 +52,7 @@ Food name, brand, unit, and related fields copied from the associated Fork when 
 _Avoid_: Denormalized fields
 
 **SearchScope**:
-The FoodItem search mode: `ALL` (all Public FoodItems), `MINE` (only the User's Private FoodItems), or `SMART` (prefer the User's Forks, then add Public FoodItems without duplicating sources that already have a Fork).
+The FoodItem／Exercise search mode: `ALL` (all Public items plus the User's Private items), `MINE` (the User's Private items plus Public roots the User created and has not yet Forked), or `SMART` (the User's Private items plus Public items whose source the User has not Forked, so no source appears twice). The PWA offline mirror applies the same sets (`catalogScope.ts` in the frontend).
 
 ---
 
@@ -75,7 +75,7 @@ A personal Exercise automatically derived from a Public Exercise when a User cre
 _Avoid_: Copy, Clone
 
 **Catalog Representative Image**:
-The Admin-managed image for a Public FoodItem or Public Exercise. It is a shared live asset, not part of a Fork's immutable Snapshot. A Fork linked to the same `FileResource` immediately sees Admin replacements; an older Fork with no image remains empty until Admin explicitly runs the matching `sync-forks` operation.
+The image of a Public FoodItem or Public Exercise. It is a shared live asset, not part of a Fork's immutable Snapshot. Admin and any Ordinary User holding the catalog Module plus `FILES` can set or replace it on the Public root (Wiki-style, like other Public edits); a Fork linked to the same `FileResource` immediately sees the replacement, and the User PATCH also fills every existing Fork that has no image in the same transaction. Only the standalone `sync-forks` operation is Admin-only. A Fork's creator may instead repoint their own Fork to a new `FileResource`, leaving the shared one untouched (known-design §35).
 _Avoid_: Image Snapshot, Personal Fork Image
 
 **Library Asset**:

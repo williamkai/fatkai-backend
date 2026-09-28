@@ -1,7 +1,8 @@
 from typing import Any, cast
 
-from app.api.v1.docs.base_doc import VALIDATION_ERROR_422
+from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.api.v1.docs.finance._shared import BASE_RESPONSES, BUSINESS_ERROR_RESPONSES, NOT_FOUND_RESPONSES
+from app.core.exceptions.types import RateLimitError
 
 BUDGET_LIST_SUMMARY = "列出預算"
 BUDGET_LIST_DESC = "列出使用者的所有預算，可依 `is_active` 篩選啟用狀態。"
@@ -35,11 +36,15 @@ BUDGET_GET_SUMMARY = "取得單一預算"
 BUDGET_GET_DESC = "透過 `budget_id` 取得預算詳細資訊（含分類明細）。"
 
 BUDGET_UPDATE_SUMMARY = "修改預算"
-BUDGET_UPDATE_DESC = (
-    "修改預算名稱、起算日、總上限或啟用狀態。"
-    "傳入 `items` 時會全量替換分類明細（先刪後建）；省略 `items` 則不異動明細。"
-    "本 API 無個別 item 端點。"
-)
+BUDGET_UPDATE_DESC = """
+修改預算名稱、起算日、總上限或啟用狀態。本 API 無個別 item 端點。
+
+| 欄位 | 省略 | `null` | 其他 |
+|---|---|---|---|
+| `total_limit_amount` | 不變更 | 清除總預算上限 | 設定新上限 |
+| `items` | 不變更 | 不變更（同省略） | 全量替換分類明細（先刪後建）；`[]` 清空所有明細 |
+| `name`／`billing_start_day`／`is_active` | 不變更 | `422` | 設定新值 |
+"""
 
 BUDGET_DELETE_SUMMARY = "刪除預算"
 BUDGET_DELETE_DESC = "刪除預算及其所有分類明細。已發生的交易不受影響。"
@@ -59,5 +64,7 @@ BUDGET_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDA
 BUDGET_ITEM_RESPONSES = NOT_FOUND_RESPONSES
 BUDGET_WRITE_RESPONSES = cast(
     dict[int | str, dict[str, Any]],
-    NOT_FOUND_RESPONSES | BUSINESS_ERROR_RESPONSES,
+    NOT_FOUND_RESPONSES
+    | BUSINESS_ERROR_RESPONSES
+    | doc_from_exc(RateLimitError, description="預算建立／修改次數超過限制"),
 )

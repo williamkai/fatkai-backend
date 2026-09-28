@@ -21,8 +21,6 @@ class ManageOwnExerciseImageUseCase(ManagePublicExerciseImageUseCase):
         exercise_id: int,
         user_id: int,
         file: UploadFile,
-        *,
-        is_admin: bool = False,
     ) -> FileUploadResponse:
         exercise = await self.exercise_repo.get_by_id_for_update(exercise_id)
         if exercise is None:
@@ -30,7 +28,7 @@ class ManageOwnExerciseImageUseCase(ManagePublicExerciseImageUseCase):
 
         if exercise.parent_id is None:
             return await self._patch_public_root_image(exercise, user_id, file)
-        return await self._patch_own_fork_image(exercise, user_id, file, is_admin=is_admin)
+        return await self._patch_own_fork_image(exercise, user_id, file)
 
     async def _patch_public_root_image(
         self,
@@ -64,12 +62,9 @@ class ManageOwnExerciseImageUseCase(ManagePublicExerciseImageUseCase):
         exercise: Exercise,
         user_id: int,
         file: UploadFile,
-        *,
-        is_admin: bool = False,
     ) -> FileUploadResponse:
-        # 比照 exercise_service.py 的 _get_authorized_exercise(_for_update)：admin 一律放行，
-        # 維持全站權限判斷一致（deep-code-review L-01 同款規則）。
-        if exercise.creator_id != user_id and not is_admin:
+        # Fork 圖片只有 creator 能改，Admin 也不例外（known-design §35；deep-code-review L-040）
+        if exercise.creator_id != user_id:
             raise AccessDeniedError(message="只能管理自己 Fork 的代表圖片")
 
         file_record = await self._attach_new_image_uncommitted(exercise, user_id, file)

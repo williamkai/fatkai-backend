@@ -280,6 +280,17 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         return self
 
+    @model_validator(mode="after")
+    def _validate_production_email_settings(self) -> Self:
+        """production 必須設定 Resend；否則註冊會回成功卻寄不出驗證信（M-002）。"""
+        if self.MODE != "production":
+            return self
+        api_key = self.RESEND.api_key
+        if not api_key or not api_key.strip() or not self.RESEND.from_email:
+            msg = "production 模式必須設定 RESEND__API_KEY 與 RESEND__FROM_EMAIL，否則無法寄出註冊驗證信"
+            raise ValueError(msg)
+        return self
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore",

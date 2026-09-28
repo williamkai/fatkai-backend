@@ -66,17 +66,17 @@ class UserService:
         preferences_patch = update_data.pop("preferences", None)
         profile_data: dict[str, Any] = dict(update_data)
 
+        if not profile_data and preferences_patch is None:
+            return await self.get_me(user_id)
+
+        # 先鎖定並重讀 Profile 再合併 preferences，避免併發 PATCH 互相覆蓋（M-005）
+        profile = await self.user_repo.lock_or_create_profile(user_id)
         if preferences_patch is not None:
-            user = await self.user_repo.get_with_profile_by_id(user_id)
-            current_prefs = (user.profile.preferences if user.profile else None) or {}
-            merged = _merge_preferences(current_prefs, preferences_patch)
+            merged = _merge_preferences(profile.preferences or {}, preferences_patch)
             validated = UserPreferences.model_validate(merged)
             profile_data["preferences"] = validated.model_dump(mode="json")
 
-        if not profile_data:
-            return await self.get_me(user_id)
-
-        user = await self.user_repo.update_profile(user_id=user_id, profile_data=profile_data)
+        user = await self.user_repo.update_profile(profile=profile, profile_data=profile_data)
         await self.session.commit()
         return UserRead.model_validate(user)
 

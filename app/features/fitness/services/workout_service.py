@@ -4,7 +4,7 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessError, DatabaseError, NotFoundError
+from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.fitness.repositories import ExerciseRepository, WorkoutSessionRepository, WorkoutSetRepository
 from app.features.fitness.schemas.workout_schema import (
     WorkoutSearchParams,
@@ -64,6 +64,8 @@ class WorkoutService:
                     if not raced_with_details:
                         raise NotFoundError(message="找不到該健身紀錄") from db_err
                     return WorkoutSessionRead.model_validate(raced_with_details)
+                # 同 owner 查無：這個 client_uuid 屬於其他 User（全表唯一），回 typed 409 而非 500（L-034）
+                raise ConflictError(message="用戶端識別碼衝突，請重新產生後再試一次。") from db_err
             raise
 
         for index, set_in in enumerate(obj_in.sets, 1):
@@ -88,6 +90,7 @@ class WorkoutService:
         page_session_data = await self.workout_session_repo.list_changed_since(
             user_id=user_id,
             since=params.since,
+            after_id=params.after_id,
             page=params.page,
             per_page=params.per_page,
         )

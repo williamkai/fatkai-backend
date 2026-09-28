@@ -130,6 +130,8 @@ class AuthService:
         """
         換證：從 DB 重查最新權限，簽發新 token 對（新 JTI，舊黑名單不受影響）。
         以 Redis SET NX 原子佔用舊 refresh JTI，避免併發換證同時通過檢查（M-06）。
+        DB 讀取與帳號檢查皆在 claim 之前完成，claim 成功後只剩本地簽發，
+        避免 claim 後失敗導致原 token 已作廢卻拿不到新 token（M-001）。
         remaining_ttl <= 0 為 decode 通過後的防禦性拒絕（末秒邊界）。
         """
         payload = self.token_service.decode_refresh_token(refresh_token)
@@ -143,6 +145,17 @@ class AuthService:
             raise TokenExpiredError(message="憑證已過期，請重新登入")
 
         try:
+            user = await self.user_repo.get_full_by_id(user_id=user_id)
+        except NotFoundError:
+            raise AuthenticationError(message="用戶不存在") from None
+
+        if not user.is_active:
+            raise AuthenticationError(message="帳號已被停用")
+
+        if str(user.user_uuid) != user_uuid:
+            raise AuthenticationError(message="憑證使用者資訊不一致")
+
+        try:
             claimed = await self.redis.set(
                 f"{TOKEN_BLACKLIST_PREFIX}{refresh_jti}",
                 "1",
@@ -153,17 +166,6 @@ class AuthService:
             self._raise_redis_unavailable("refresh_claim", exc)
         if not claimed:
             raise AuthenticationError(message="已登出，請重新登入")
-
-        try:
-            user = await self.user_repo.get_full_by_id(user_id=user_id)
-        except NotFoundError:
-            raise AuthenticationError(message="用戶不存在") from None
-
-        if not user.is_active:
-            raise AuthenticationError(message="帳號已被停用")
-
-        if str(user.user_uuid) != user_uuid:
-            raise AuthenticationError(message="憑證使用者資訊不一致")
 
         return self.build_token_for_user(user)
 

@@ -1,7 +1,7 @@
 from datetime import datetime
-from typing import Any, cast
+from typing import cast
 
-from sqlalchemy import ColumnElement, exists, func, or_, select, update
+from sqlalchemy import ColumnElement, SQLColumnExpression, exists, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
@@ -9,7 +9,7 @@ from sqlalchemy.orm import joinedload
 from app.features.image_transform.models import ImageTransformJob
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import ImageTransformStatus
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class ImageTransformJobRepository(BaseRepository[ImageTransformJob]):
@@ -92,7 +92,7 @@ class ImageTransformJobRepository(BaseRepository[ImageTransformJob]):
         return referenced & set(file_ids)
 
     @staticmethod
-    def file_bound_exists(file_id_column: Any) -> ColumnElement[bool]:
+    def file_bound_exists(file_id_column: SQLColumnExpression[int]) -> ColumnElement[bool]:
         """Job 的原圖或結果圖是否引用該 FileResource.id 的 EXISTS 條件。"""
         return exists().where(
             or_(
@@ -114,7 +114,7 @@ class ImageTransformJobRepository(BaseRepository[ImageTransformJob]):
         return cast(CursorResult, result).rowcount
 
     @staticmethod
-    def _with_files_opts() -> tuple:
+    def _with_files_opts() -> LoaderOptions:
         return (
             joinedload(ImageTransformJob.style),
             joinedload(ImageTransformJob.source_file),

@@ -73,6 +73,30 @@ async def test_finance_patch_given_nullable_field_is_null_will_clear_value(
         assert updated[field_name] is None
 
 
+async def test_budget_patch_given_items_null_or_empty_will_keep_or_clear_items(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-037：items 省略／null 不變更明細，非空陣列全量替換、items=[] 清空，回應與持久狀態一致。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    category_id = resource_id(await create_category(api, name="明細分類", category_type="expense"))
+    other_id = resource_id(await create_category(api, name="替換分類", category_type="expense"))
+    budget_id = resource_id(await create_budget(api, name="明細預算", category_id=category_id))
+
+    kept = response_object(await api.patch(f"/budgets/{budget_id}", json={"items": None}))
+    assert [item["category_id"] for item in kept["items"]] == [category_id]
+
+    replaced = response_object(
+        await api.patch(f"/budgets/{budget_id}", json={"items": [{"category_id": other_id, "limit_amount": "10"}]})
+    )
+    assert [item["category_id"] for item in replaced["items"]] == [other_id]
+
+    cleared = response_object(await api.patch(f"/budgets/{budget_id}", json={"items": []}))
+    assert cleared["items"] == []
+    persisted = response_object(await api.get(f"/budgets/{budget_id}"))
+    assert persisted["items"] == []
+
+
 async def _create_patch_resources(api: FinanceApi) -> _PatchResources:
     category_id = resource_id(await create_category(api, name="PATCH分類", category_type="expense"))
     account_id = resource_id(await create_account(api, name="PATCH帳戶", initial_balance="1000"))

@@ -74,7 +74,7 @@ class EmailVerificationService:
             verify_link=self.pending_store.build_verify_link(token),
         )
 
-        return {"message": "帳號已建立，請到信箱進行驗證"}
+        return {"message": "驗證信已寄出，請至信箱完成驗證以建立帳號"}
 
     async def resend_verification(self, email: str) -> dict[str, str]:
         """

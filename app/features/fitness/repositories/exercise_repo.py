@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import Any, Literal, cast
+from typing import Literal, cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, SQLColumnExpression, and_, asc, desc, exists, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,7 +10,7 @@ from app.features.fitness.models import Exercise, WorkoutSet
 from app.features.fitness.repositories._loaders import exercise_read_opts, exercise_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import SearchScope
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class ExerciseRepository(BaseRepository[Exercise]):
@@ -123,6 +123,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         self,
         user_id: int,
         since: datetime | None,
+        after_id: int | None,
         page: int,
         per_page: int,
     ) -> PaginationResult[Exercise]:
@@ -133,6 +134,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         return await self._list_changed_since(
             or_(self.model.is_public.is_(True), self.model.creator_id == user_id),
             since=since,
+            after_id=after_id,
             page=page,
             per_page=per_page,
             options=self._read_opts(),
@@ -297,7 +299,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         return result.rowcount
 
     @staticmethod
-    def file_bound_exists(file_id_column: Any) -> ColumnElement[bool]:
+    def file_bound_exists(file_id_column: SQLColumnExpression[int]) -> ColumnElement[bool]:
         """動作主圖是否引用該 FileResource.id 的 EXISTS 條件。"""
         return exists().where(Exercise.image_file_id == file_id_column)
 
@@ -336,7 +338,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         return stmt.where(or_(self.model.is_public.is_(True), my_private))
 
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         """ExerciseRead 預載代表圖片，其餘 relationship 明確不載入。與 workout_session_repo.py
         共用同一份定義（見 _loaders.py.exercise_read_opts），避免兩處各自維護一份要手動同步。"""
         return exercise_read_opts()

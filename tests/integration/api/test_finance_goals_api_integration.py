@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from uuid import uuid4
+
 import pytest
 from httpx import AsyncClient
 
@@ -47,6 +49,22 @@ async def test_linked_goal_status_sync_given_balance_change_will_match_filters(
     assert persisted["status"] == "active"
     assert goal_id in {item["id"] for item in active}
     assert goal_id in {item["id"] for item in dashboard["active_goals"]}
+
+
+async def test_goal_update_given_manual_completed_below_target_will_stay_active(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-038：completed 由餘額推導，未達標時手動送 completed 仍回 active。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(await create_account(api, name="未達標帳戶", initial_balance="100.00"))
+    goal_id = resource_id(await create_goal(api, account_id=account_id, name="手動完成", target_amount="5000.00"))
+
+    patched = response_object(await api.patch(f"/goals/{goal_id}", json={"status": "completed"}))
+    persisted = response_object(await api.get(f"/goals/{goal_id}"))
+
+    assert patched["status"] == "active"
+    assert persisted["status"] == "active"
 
 
 async def test_soft_delete_goal_given_linked_account_will_hide_from_list(
@@ -264,6 +282,68 @@ async def test_goal_update_given_unarchive_into_occupied_account_will_conflict(
         archived_goal_id,
         resource_id(current_goal),
     }
+
+
+async def test_goal_create_given_same_client_uuid_replayed_will_return_same_goal_and_tombstone_after_delete(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-050：同 client_uuid 重送回同一 Goal；刪除後重送不復活而回 tombstone，/sync 帶出刪除列。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(await create_account(api, name="重送帳戶", initial_balance="100.00"))
+    payload = {
+        "name": "重送目標",
+        "target_amount": "5000.00",
+        "linked_account_id": account_id,
+        "client_uuid": str(uuid4()),
+    }
+
+    first = response_object(await api.post("/goals/", json=payload))
+    replay = response_object(await api.post("/goals/", json=payload))
+    assert replay["id"] == first["id"]
+    assert [item["id"] for item in response_items(await api.get("/goals/"))] == [first["id"]]
+
+    assert (await api.delete(f"/goals/{first['id']}")).status_code == 200
+    after_delete = response_object(await api.post("/goals/", json=payload))
+    synced = {item["id"]: item for item in response_items(await api.get("/goals/sync"))}
+
+    assert after_delete["id"] == first["id"]
+    assert response_items(await api.get("/goals/")) == []
+    assert synced[first["id"]]["deleted_at"] is not None
+
+
+async def test_goal_patch_given_single_field_and_freed_slot_will_keep_omitted_fields_and_unarchive(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-050：只改一欄時其他欄位保留；帳戶上的未封存目標封存後，舊目標可解除封存。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(await create_account(api, name="名額帳戶", initial_balance="100.00"))
+    old_goal = response_object(
+        await api.post(
+            "/goals/",
+            json={
+                "name": "舊目標",
+                "target_amount": "5000.00",
+                "linked_account_id": account_id,
+                "target_date": "2027-01-31",
+                "note": "保留備註",
+            },
+        )
+    )
+    old_id = resource_id(old_goal)
+
+    renamed = response_object(await api.patch(f"/goals/{old_id}", json={"name": "改名目標"}))
+    assert (renamed["name"], renamed["target_date"], renamed["note"]) == ("改名目標", "2027-01-31", "保留備註")
+    assert float(renamed["target_amount"]) == pytest.approx(5000.0)
+
+    await api.patch(f"/goals/{old_id}", json={"status": "archived"})
+    current_id = resource_id(await create_goal(api, account_id=account_id, name="佔位目標", target_amount="9000"))
+    await api.patch(f"/goals/{current_id}", json={"status": "archived"})
+    reopened = await api.patch(f"/goals/{old_id}", json={"status": "active"})
+
+    assert reopened.status_code == 200
+    assert response_object(reopened)["status"] == "active"
 
 
 def _assert_goal_progress(goal: dict[str, object], *, status: str, amount: float) -> None:

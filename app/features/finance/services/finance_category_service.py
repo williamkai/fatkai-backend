@@ -32,7 +32,9 @@ class FinanceCategoryService:
             return CategoryRead.model_validate(existing)
 
         if obj_in.parent_id is not None:
-            parent = await self.category_repo.get_by_user_and_id(user_id, obj_in.parent_id)
+            # 與 delete_category 鎖同一列：parent 若已被並行刪除，鎖定後重讀會查無而回 404；
+            # 若本請求先鎖到，delete 會等本交易 commit 後看到新 child 而回 409（M-006）。
+            parent = await self.category_repo.get_by_user_and_id_for_update(user_id, obj_in.parent_id)
             if not parent:
                 raise NotFoundError(message="找不到父層分類")
             if parent.category_type != obj_in.category_type:
@@ -103,6 +105,7 @@ class FinanceCategoryService:
         page_data_models = await self.category_repo.list_changed_since(
             user_id=user_id,
             since=params.since,
+            after_id=params.after_id,
             page=params.page,
             per_page=params.per_page,
         )

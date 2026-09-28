@@ -72,7 +72,7 @@ class FinanceBudgetService:
             raise
         await self._create_budget_items_uncommitted(budget.id, prepared_items)
 
-        refreshed = await self.budget_repo.get_by_user_and_id(user_id, budget.id)
+        refreshed = await self.budget_repo.get_by_user_and_id_fresh(user_id, budget.id)
         if not refreshed:
             raise NotFoundError(message="找不到該預算")
         result = BudgetRead.model_validate(refreshed)
@@ -84,6 +84,7 @@ class FinanceBudgetService:
         page_data_models = await self.budget_repo.list_changed_since(
             user_id=user_id,
             since=params.since,
+            after_id=params.after_id,
             page=params.page,
             per_page=params.per_page,
         )
@@ -130,7 +131,7 @@ class FinanceBudgetService:
             await self.budget_repo.delete_items_by_budget(budget.id)
             await self._create_budget_items_uncommitted(budget.id, prepared_items)
 
-        updated = await self.budget_repo.get_by_user_and_id(user_id, budget_id)
+        updated = await self.budget_repo.get_by_user_and_id_fresh(user_id, budget_id)
         if updated is None:
             raise NotFoundError(message="找不到該預算")
         result = BudgetRead.model_validate(updated)

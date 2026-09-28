@@ -2,13 +2,19 @@ from datetime import datetime
 
 from pydantic import Field
 
-from app.features.note.schemas.note_schema import NoteSearchParams
+from app.features.note.constants import NOTE_TAG_MAX_LENGTH
+from app.features.note.schemas.note_schema import NoteFileRead, NoteTag
 from app.shared.base_schema import AutoSchema
 from app.shared.types import PublicUserUuid
 
 
-class NotePublicSearchParams(NoteSearchParams):
-    """公開筆記列表查詢參數（免登入）。"""
+class NotePublicSearchParams(AutoSchema):
+    """公開筆記列表查詢參數（免登入）；固定只查 public，因此不提供 visibility（L-051）。"""
+
+    keyword: str | None = Field(default=None, max_length=200, description="比對標題或內容（最多 200 字元）")
+    tag: NoteTag | None = Field(default=None, description=f"精確標籤篩選，最多 {NOTE_TAG_MAX_LENGTH} 字元")
+    page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
+    per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
 
 
 class NotePublicFileRead(AutoSchema):
@@ -49,8 +55,22 @@ class NoteAdminReviewListRead(AutoSchema):
     content_preview: str = Field(..., description="內容純文字摘要（約 80 字）")
     cover_image_url: str | None = Field(None, description="封面圖 URL（內文第一張 Markdown 圖片）")
     author_nickname: str | None = Field(None, description="作者 profile 暱稱；未設定則為 null")
-    created_at: datetime = Field(..., description="申請公開時間（筆記建立時間）")
+    created_at: datetime = Field(..., description="筆記建立時間；審核佇列依此排序，駁回後重新申請不會更新（L-049）")
     updated_at: datetime = Field(..., description="最後更新時間")
+
+
+class NoteAdminReviewDetailRead(AutoSchema):
+    """Admin 審核用的待審筆記詳情（完整內容與附件；含跨 feature 作者暱稱）。"""
+
+    id: int = Field(..., description="筆記 ID")
+    user_id: int = Field(..., description="申請者 user_id")
+    author_nickname: str | None = Field(None, description="作者 profile 暱稱；未設定則為 null")
+    title: str = Field(..., description="筆記標題")
+    content: str = Field(..., description="完整筆記內容（Markdown）")
+    tags: list[str] | None = Field(None, description="標籤列表")
+    created_at: datetime = Field(..., description="筆記建立時間")
+    updated_at: datetime = Field(..., description="最後更新時間")
+    images: list[NoteFileRead] = Field(default_factory=list, description="全部關聯圖片資源")
 
 
 class NotePublicRead(AutoSchema):

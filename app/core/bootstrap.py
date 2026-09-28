@@ -2,6 +2,7 @@ from typing import Any
 from uuid import NAMESPACE_DNS, UUID, uuid4, uuid5
 
 from loguru import logger
+from redis.asyncio import Redis
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import exceptions as exc
 from app.core.config import settings
 from app.database.postgres import transactional
+from app.features.user.services.module_availability_service import ModuleAvailabilityService
 from app.models import FinanceCategory, SystemModule, User, UserRole
 from app.shared.constants import MODULE_CATALOG, FinanceCategoryType, ModuleCode, Permission, RoleName
 from app.shared.security import hash_password
@@ -74,6 +76,14 @@ async def init_system_data(session: AsyncSession) -> None:
     except Exception as e:
         logger.bind(operation="bootstrap", db_exception=type(e).__name__).critical("系統初始化失敗，已回滾")
         raise exc.DatabaseError(message="系統初始化失敗，程序中斷") from e
+
+
+async def sync_module_availability(session: AsyncSession, redis: Redis) -> None:
+    """以 DB `SystemModule.is_active` 重建 Redis 全域停用集合；DB 為唯一資料來源。"""
+    result = await session.execute(select(SystemModule.code).where(SystemModule.is_active.is_(False)))
+    disabled_codes = list(result.scalars().all())
+    await ModuleAvailabilityService(redis).rebuild(disabled_codes)
+    logger.info("   ↳ Module availability synced (disabled={count})", count=len(disabled_codes))
 
 
 async def _init_roles(session: AsyncSession) -> None:

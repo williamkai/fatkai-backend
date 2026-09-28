@@ -8,6 +8,8 @@ import pytest
 from httpx import AsyncClient, Response
 
 from app.core.config import settings
+from app.core.exceptions import DatabaseError
+from app.features.note.repositories import NoteFileAttachmentRepository
 from app.shared.constants import ModuleCode, NoteVisibility
 from tests.support.api_client import async_cookie_login, async_login, auth_headers
 from tests.utility.factory import ApiUserFactory, NoteFactory
@@ -299,6 +301,86 @@ async def _assert_note_is_missing(client: AsyncClient, headers: dict[str, str], 
         "message": "找不到該筆記",
         "data": None,
     }
+
+
+async def test_note_writes_given_user_without_note_module_will_return_403(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-073：NOTE router guard 套用到建立、修改與刪除。"""
+    headers = auth_headers(await async_login(async_client, await api_user_factory.create()))
+    payload = {"title": "x", "content": "x", "tags": [], "visibility": "private"}
+
+    responses = [
+        await async_client.post(_BASE + "/", headers=headers, json=payload),
+        await async_client.patch(f"{_BASE}/1", headers=headers, json={"title": "y"}),
+        await async_client.delete(f"{_BASE}/1", headers=headers),
+    ]
+
+    assert [response.status_code for response in responses] == [403, 403, 403]
+
+
+async def test_note_writes_given_attachment_persist_failure_will_roll_back_note_and_attachments(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-074：Note 已 flush、附件寫入後失敗，create 不留下 Note；PATCH／DELETE 保留原內容與附件。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE, ModuleCode.FILES}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    upload = await async_client.post(
+        "/v1/files/upload", headers=headers, files={"file": ("a.png", _MINIMAL_PNG, "image/png")}
+    )
+    image_url = _success_data(upload)["url"]
+    original = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=headers,
+            json={"title": "原筆記", "content": f"![圖]({image_url})", "tags": [], "visibility": "private"},
+        )
+    )
+    original_save = NoteFileAttachmentRepository.save_changes
+
+    async def failing_save(self: NoteFileAttachmentRepository, *args: Any, **kwargs: Any) -> None:
+        await original_save(self, *args, **kwargs)
+        raise DatabaseError(message="injected")
+
+    monkeypatch.setattr(NoteFileAttachmentRepository, "save_changes", failing_save)
+    created = await async_client.post(
+        _BASE + "/", headers=headers, json={"title": "失敗", "content": f"![圖]({image_url})", "visibility": "private"}
+    )
+    patched = await async_client.patch(f"{_BASE}/{original['id']}", headers=headers, json={"content": "移除附件"})
+    deleted = await async_client.delete(f"{_BASE}/{original['id']}", headers=headers)
+    monkeypatch.undo()
+
+    assert (created.status_code, patched.status_code, deleted.status_code) == (500, 500, 500)
+    listed = _success_data(await async_client.get(_BASE + "/", headers=headers))["items"]
+    assert [item["id"] for item in listed] == [original["id"]]
+    persisted = _success_data(await async_client.get(f"{_BASE}/{original['id']}", headers=headers))
+    assert persisted["content"] == f"![圖]({image_url})"
+    assert [image["url"] for image in persisted["images"]] == [image_url]
+    assert any(upload_dir.iterdir())
+
+
+async def test_approved_public_note_given_content_only_patch_will_stay_public_with_new_content(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    note_factory: NoteFactory,
+) -> None:
+    """R-075：known-design §50，已核准的公開筆記只改內容、不傳 visibility，仍為 public 且公開詳情顯示新內容。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    note_id = await note_factory.create(
+        user_id=credentials.user_id, title="已核准", content="舊內容", tags=[], visibility=NoteVisibility.PUBLIC
+    )
+
+    patched = _success_data(await async_client.patch(f"{_BASE}/{note_id}", headers=headers, json={"content": "新內容"}))
+    async_client.cookies.clear()
+    public = _success_data(await async_client.get(f"{_BASE}/public/{note_id}"))
+
+    assert patched["visibility"] == "public"
+    assert public["content"] == "新內容"
 
 
 def _success_data(response: Response) -> dict[str, Any]:

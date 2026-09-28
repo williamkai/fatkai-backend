@@ -4,7 +4,12 @@ from app.api.dependencies import NoteServiceDep, PublicNoteUseCaseDep
 from app.api.v1.docs.admin import note as admin_note_doc
 from app.features.note.schemas.note_schema import NoteRead
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
-from app.use_cases.note.schemas import NoteAdminReviewListRead, NoteAdminReviewParams, NotePublicSearchParams
+from app.use_cases.note.schemas import (
+    NoteAdminReviewDetailRead,
+    NoteAdminReviewListRead,
+    NoteAdminReviewParams,
+    NotePublicSearchParams,
+)
 
 router = APIRouter()
 
@@ -22,6 +27,21 @@ async def list_pending_notes(
 ) -> PageResponseSchema[NoteAdminReviewListRead]:
     result = await use_case.list_pending_notes(params=params)
     return PageResponseSchema[NoteAdminReviewListRead](data=result)
+
+
+@router.get(
+    "/pending/{note_id}",
+    response_model=ResponseSchema[NoteAdminReviewDetailRead],
+    summary=admin_note_doc.GET_PENDING_SUMMARY,
+    description=admin_note_doc.GET_PENDING_DESC,
+    responses=admin_note_doc.GET_PENDING_RESPONSES,
+)
+async def get_pending_note(
+    note_id: int,
+    use_case: PublicNoteUseCaseDep,
+) -> ResponseSchema[NoteAdminReviewDetailRead]:
+    result = await use_case.get_pending_note_for_review(note_id=note_id)
+    return ResponseSchema[NoteAdminReviewDetailRead](data=result)
 
 
 @router.get(

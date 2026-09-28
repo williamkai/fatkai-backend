@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Self
 from uuid import uuid4
 
 from pydantic import Field, computed_field, field_validator, model_validator
@@ -10,12 +10,16 @@ from app.features.fitness.constants import (
     WORKOUT_DASHBOARD_FILTER_MAX_ITEMS,
     WORKOUT_NOTE_MAX_LENGTH,
 )
-from app.features.fitness.schemas._decimal_types import WorkoutRpeApiDecimal, WorkoutWeightApiDecimal
-from app.shared.base_schema import AutoSchema
+from app.features.fitness.schemas._decimal_types import (
+    WorkoutRpeApiDecimal,
+    WorkoutRpeInputApiDecimal,
+    WorkoutWeightApiDecimal,
+)
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import WORKOUT_SETS_MAX_PER_SESSION
 from app.shared.date_range import validate_date_range_order
 from app.shared.numeric import ApiDecimal, decimal_round, to_decimal
-from app.shared.types import ClientUuid
+from app.shared.types import ClientUuid, SyncAfterId, validate_sync_cursor
 
 FitnessRecordId = Annotated[int, Field(ge=1, le=FITNESS_INTEGER_MAX)]
 WorkoutSessionTitleFilter = Annotated[str, Field(max_length=100)]
@@ -27,7 +31,9 @@ class WorkoutSearchParams(AutoSchema):
     [搜尋參數封裝] 訓練紀錄列表篩選
     """
 
-    keyword: str | None = Field(default=None, description="模糊搜尋標題 (title) 或心得 (note)")
+    keyword: str | None = Field(
+        default=None, max_length=200, description="模糊搜尋標題 (title) 或心得 (note)（最多 200 字元）"
+    )
     start_date: date | None = Field(default=None, description="起始日期 (YYYY-MM-DD)")
     end_date: date | None = Field(default=None, description="結束日期 (YYYY-MM-DD)")
     page: int = Field(default=1, ge=1, description="當前頁碼")
@@ -48,7 +54,13 @@ class WorkoutSyncParams(AutoSchema):
         description="只回傳 updated_at 晚於此時間的紀錄（含已刪除）；未填代表裝置尚無本地鏡像，回傳全部歷史",
     )
     page: int = Field(default=1, ge=1, title="頁碼")
+    after_id: SyncAfterId
     per_page: int = Field(default=100, ge=1, le=200, title="每頁筆數")
+
+    @model_validator(mode="after")
+    def validate_cursor(self) -> Self:
+        validate_sync_cursor(self.since, self.after_id)
+        return self
 
 
 class WorkoutFilterMetadataParams(AutoSchema):
@@ -72,7 +84,9 @@ class WorkoutSetBase(AutoSchema):
 
     weight: WorkoutWeightApiDecimal = Field(default=Decimal("0.00"), description="重量 (kg)", examples=[50.50])
     reps: int = Field(..., gt=0, le=FITNESS_INTEGER_MAX, description="次數 (必須大於 0)", examples=[10])
-    rpe: WorkoutRpeApiDecimal | None = Field(None, description="自覺強度 (RPE 1-10)", examples=[8.0])
+    rpe: WorkoutRpeApiDecimal | None = Field(
+        None, description="自覺強度 (RPE)；寫入限 1–10，早期資料可能為 0", examples=[8.0]
+    )
     rest_seconds: int | None = Field(
         None,
         ge=0,
@@ -89,6 +103,7 @@ class WorkoutSetCreate(WorkoutSetBase):
     """
 
     exercise_id: FitnessRecordId = Field(..., description="動作 ID (可以是公開庫或私有庫的 ID)")
+    rpe: WorkoutRpeInputApiDecimal | None = Field(None, description="自覺強度 (RPE 1-10)", examples=[8.0])
     client_uuid: ClientUuid = Field(default_factory=uuid4)
 
 
@@ -133,7 +148,7 @@ class WorkoutSessionUpdate(AutoSchema):
         max_length=WORKOUT_NOTE_MAX_LENGTH,
         description=f"訓練心得／筆記，最多 {WORKOUT_NOTE_MAX_LENGTH} 字元",
     )
-    start_time: datetime | None = Field(None, description="開始時間")
+    start_time: datetime | None = Field(None, description="開始時間", json_schema_extra=omit_null_in_json_schema)
     end_time: datetime | None = Field(None, description="結束時間")
     sets: list[WorkoutSetCreate] | None = Field(
         None,

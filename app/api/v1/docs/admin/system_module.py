@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from app.api.v1.docs.admin._shared import BASE_RESPONSES
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
-from app.core.exceptions.types import NotFoundError
+from app.core.exceptions.types import NotFoundError, RedisUnavailableError
 from app.shared.constants import MODULE_ACCESS_BULK_GRANT_MAX_USERS
 
 # =========================================
@@ -14,7 +14,8 @@ MODULES_DESC = """
 列出系統中所有的功能模組 (包含啟用與停用狀態的模組)。
 此清單用於後台管理，讓管理員總覽目前系統支援的功能。
 
-模組代碼由後端 `ModuleCode` 與啟動 bootstrap 維護，**不提供** Admin 建立新模組的 API。
+模組代碼由後端 `ModuleCode` 與啟動 bootstrap 維護，**不提供** Admin 建立或刪除模組的 API；
+要暫停模組請改用 PATCH `is_active=false`。
 """
 MODULES_RESPONSES = BASE_RESPONSES
 
@@ -22,27 +23,19 @@ MODULE_UPDATE_SUMMARY = "[Admin] 修改系統模組"
 MODULE_UPDATE_DESC = """
 ## 功能說明
 更新特定系統模組的顯示資訊或全域啟用狀態。
+
+## 全域停用（`is_active=false`）
+- 維護開關：已授權的一般使用者呼叫該模組 API 會立即收到 503 `MODULE_UNAVAILABLE`，Admin 不受限制。
+- 同時從模組目錄隱藏並停止接受新申請。
+- **不改動任何使用者授權**；重新設為 `true` 後，原本已授權的使用者立刻恢復使用。
+- 停用狀態同步到 Redis 失敗時回 503；DB 與快取可能尚未一致，請以相同內容重試。
 """
 MODULE_UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
     | VALIDATION_ERROR_422
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到模組": "找不到該模組"}),
-)
-
-MODULE_DELETE_SUMMARY = "[Admin] 刪除系統模組"
-MODULE_DELETE_DESC = """
-## 功能說明
-徹底刪除系統模組。
-
-## ⚠️ 危險操作警告
-刪除模組會觸發資料庫的 Cascade Delete，**連帶刪除所有使用者的授權紀錄**。請謹慎操作。
-"""
-MODULE_DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
-    dict[int | str, dict[str, Any]],
-    BASE_RESPONSES
-    | VALIDATION_ERROR_422
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到模組": "找不到該模組"}),
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到模組": "找不到該模組"})
+    | doc_from_exc(RedisUnavailableError, description="停用狀態同步失敗，請以相同內容重試"),
 )
 
 # =========================================
@@ -109,10 +102,15 @@ REVOKE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     ),
 )
 
-ACCESS_LOGS_SUMMARY = "[Admin] 搜尋模組授權紀錄 (綜合列表)"
+ACCESS_LOGS_SUMMARY = "[Admin] 搜尋使用者模組授權狀態"
 ACCESS_LOGS_DESC = """
 ## 功能說明
-後台專用的「全能查詢接口」，支援多維度過濾與分頁，方便管理員進行稽核與審查。
+列出每位使用者對各模組**目前**的授權狀態（PENDING／ACTIVE／REJECTED／REVOKED），支援多維度過濾與分頁，
+供管理員審核申請與管理權限。
+
+## 注意
+- 每位使用者對每個模組只有一筆資料；grant／revoke 會原地覆寫狀態，**不保留歷史變更**。
+- 不記錄操作者，**不可作為稽核紀錄**使用。
 """
 ACCESS_LOGS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422

@@ -109,22 +109,23 @@ async def test_get_exercise_by_id_given_private_creator_will_return_read(mock_db
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_exercise_by_id_given_private_admin_will_return_read(mock_db: AsyncMock) -> None:
-    """get_exercise_by_id：admin 可讀取他人私人動作。"""
+async def test_get_exercise_by_id_given_private_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    """get_exercise_by_id：Admin 也不能讀取他人私人動作，與 FoodItem 一致。"""
     ex = _exercise_row(id=4, is_public=False, creator_id=2)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     svc = _svc(mock_db, exercise_repo)
 
-    result = await svc.get_exercise_by_id(4, _token(9, admin=True))
-    assert result.id == 4
+    with pytest.raises(AccessDeniedError):
+        await svc.get_exercise_by_id(4, _token(9, admin=True))
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_exercise_given_admin_and_other_private_exercise_will_succeed(mock_db: AsyncMock) -> None:
-    """update_exercise：admin 對他人私人動作的 PATCH 授權須比對 get_exercise_by_id 的 is_admin 放行
-    （deep-code-review L-01 迴歸測試：read／update 兩路徑的 is_admin 政策必須一致）。"""
+async def test_update_exercise_given_admin_and_other_private_exercise_will_raise_access_denied(
+    mock_db: AsyncMock,
+) -> None:
+    """update_exercise：Admin 也不能修改他人私人動作；read／update 兩路徑的 owner 規則一致（L-01）。"""
     mock_db.commit = AsyncMock()
     ex = _exercise_row(id=15, name="私人動作", part="背", is_public=False, creator_id=2)
     updated = _exercise_row(id=15, name="改過的名字", part="背", is_public=False, creator_id=2)
@@ -136,10 +137,11 @@ async def test_update_exercise_given_admin_and_other_private_exercise_will_succe
     svc = _svc(mock_db, exercise_repo)
 
     obj_in = ExerciseUpdate.model_validate({"name": "改過的名字"})
-    result = await svc.update_exercise(15, _token(9, admin=True), obj_in)
+    with pytest.raises(AccessDeniedError):
+        await svc.update_exercise(15, _token(9, admin=True), obj_in)
 
-    assert result.name == "改過的名字"
-    mock_db.commit.assert_awaited_once()
+    exercise_repo.update.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.unit
@@ -426,7 +428,7 @@ async def test_create_exercise_given_integrity_error_and_race_public_found_will_
         return new_fork
 
     exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, None])
+    exercise_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, None, None])
     exercise_repo.get_public_by_name_and_part = AsyncMock(side_effect=[None, raced_public])
     exercise_repo.create = AsyncMock(side_effect=_create_side_effect)
     exercise_repo.get_by_id_for_update = AsyncMock(return_value=raced_public)
@@ -787,3 +789,39 @@ async def test_update_exercise_given_repo_returns_none_will_raise_not_found(mock
     data = ExerciseUpdate.model_validate({"name": "新名稱"})
     with pytest.raises(NotFoundError, match="找不到該動作"):
         await svc.update_exercise(7, _token(1), data)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_exercise_given_same_uuid_committed_while_waiting_root_lock_will_return_existing_without_overwrite(
+    mock_db: AsyncMock,
+) -> None:
+    """L-042：撞名分支鎖定 Public root 後命中同 key 的 Fork，直接回傳且不以本次 payload 覆寫。"""
+    _stub_begin_nested(mock_db)
+    public_root = _exercise_row(id=40, is_public=True)
+    winner = _exercise_row(id=41, is_public=False, creator_id=1, parent_id=40)
+    events: list[str] = []
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+
+    async def lookup(*_args: object) -> Exercise | None:
+        events.append("uuid")
+        return winner if "lock" in events else None
+
+    async def lock(record_id: int) -> Exercise:
+        assert record_id == 40
+        events.append("lock")
+        return public_root
+
+    exercise_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=lookup)
+    exercise_repo.get_public_by_name_and_part = AsyncMock(return_value=public_root)
+    exercise_repo.get_by_id_for_update = AsyncMock(side_effect=lock)
+    svc = _svc(mock_db, exercise_repo)
+
+    body = ExerciseCreate(name="深蹲", part="腿", exercise_type="機械", description="另一份內容")
+    result = await svc.create_exercise(1, body)
+
+    assert result.id == 41
+    assert events == ["uuid", "lock", "uuid"]
+    exercise_repo.update_instance.assert_not_awaited()
+    exercise_repo.create.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()

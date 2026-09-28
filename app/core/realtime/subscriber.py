@@ -31,6 +31,7 @@ class RealtimeSubscriber:
         self._pattern = pattern
         self._task: asyncio.Task[None] | None = None
         self._consecutive_failures = 0
+        self._stopping = False
 
     def start(self) -> None:
         """在背景建立一個永不 await 完成的 asyncio.Task，跑 _listen() 的無窮迴圈；
@@ -42,6 +43,9 @@ class RealtimeSubscriber:
         避免 process 退出時留下一條還在跑的迴圈。"""
         if self._task is None:
             return
+        # 先標記停止再取消：取消觸發的清理若拋出一般例外，會取代 CancelledError，
+        # supervisor 靠這個旗標判斷不再重連，讓 task 結束、stop() 不會無限等待（M-007）。
+        self._stopping = True
         self._task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await self._task
@@ -62,6 +66,9 @@ class RealtimeSubscriber:
             except asyncio.CancelledError:
                 raise
             except Exception:
+                if self._stopping:
+                    logger.warning("Realtime pub/sub 關閉時清理失敗，已略過並結束監聽")
+                    return
                 self._consecutive_failures += 1
                 if self._consecutive_failures >= _ALERT_AFTER_CONSECUTIVE_FAILURES:
                     logger.exception("Realtime pub/sub 監聽持續中斷，將於稍後重新連線")
@@ -86,8 +93,11 @@ class RealtimeSubscriber:
                     continue
                 await self._dispatch(message["channel"], message["data"])
         finally:
-            await pubsub.punsubscribe(self._pattern)
-            await pubsub.aclose()
+            # punsubscribe 失敗（例如 Redis 已斷線）時仍要關閉連線，避免洩漏
+            try:
+                await pubsub.punsubscribe(self._pattern)
+            finally:
+                await pubsub.aclose()
 
     async def _dispatch(self, channel: str, raw: str) -> None:
         """收到一則 Redis 訊息後的分流：先檢查是不是 publish_force_disconnect() 發出的

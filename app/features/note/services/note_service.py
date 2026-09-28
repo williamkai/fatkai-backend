@@ -1,7 +1,11 @@
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette import status
 
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
+from app.core.realtime import publish_force_disconnect
 from app.features.file.services import FileService
+from app.features.note.constants import note_comments_channel
 from app.features.note.models import NoteFileAttachment
 from app.features.note.repositories import NoteFileAttachmentRepository, NoteRepository, PrivateNoteListProjection
 from app.features.note.schemas.note_schema import (
@@ -25,11 +29,13 @@ class NoteService:
         note_repo: NoteRepository,
         note_file_attachment_repo: NoteFileAttachmentRepository,
         file_service: FileService,
+        redis: Redis,
     ) -> None:
         self.session = session
         self.note_repo = note_repo
         self.note_file_attachment_repo = note_file_attachment_repo
         self.file_service = file_service
+        self.redis = redis
 
     async def create_note(self, current_user: TokenUser, obj_in: NoteCreate) -> NoteRead:
         data = obj_in.model_dump()
@@ -81,19 +87,21 @@ class NoteService:
             raise NotFoundError(message="找不到該筆記")
         if old_note.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權修改此筆記")
+        was_public = old_note.visibility == NoteVisibility.PUBLIC.value
 
+        # title／content／visibility 的 explicit null 已被 schema 拒絕，None 即代表未送出（S-002）
         update_data = obj_in.model_dump(exclude_unset=True)
-        if "visibility" in update_data and update_data["visibility"] is not None:
+        if obj_in.visibility is not None:
             update_data["visibility"] = self._resolve_note_visibility(
                 current=old_note.visibility,
-                requested=update_data["visibility"],
+                requested=obj_in.visibility,
                 is_admin=current_user.is_admin,
             )
         updated_note = await self.note_repo.update(note_id, update_data)
         if not updated_note:
             raise NotFoundError(message="更新失敗，該筆記可能已被刪除")
 
-        if "content" in update_data:
+        if obj_in.content is not None:
             await self._sync_note_content(
                 note_id=updated_note.id,
                 owner_id=old_note.user_id,
@@ -105,6 +113,8 @@ class NoteService:
             raise NotFoundError(message="更新失敗，該筆記可能已被刪除")
         result = NoteRead.model_validate(fresh)
         await self.session.commit()
+        if was_public and result.visibility != NoteVisibility.PUBLIC.value:
+            await self._close_comment_room(note_id)
         return result
 
     async def delete_note(self, note_id: int, current_user: TokenUser) -> bool:
@@ -113,6 +123,7 @@ class NoteService:
             raise NotFoundError(message="找不到該筆記")
         if note.user_id != current_user.user_id:
             raise AccessDeniedError(message="無權刪除此筆記")
+        was_public = note.visibility == NoteVisibility.PUBLIC.value
 
         deleted = await self.note_repo.soft_delete(note_id)
         if not deleted:
@@ -124,6 +135,8 @@ class NoteService:
         # MissingGreenlet（僅整合測試會抓到，mock 測試不會）；note_id 是原始參數，不受影響。
         await self._sync_file_ids(note_id=note_id, file_ids=[])
         await self.session.commit()
+        if was_public:
+            await self._close_comment_room(note_id)
         return True
 
     async def approve_note(self, note_id: int) -> NoteRead:
@@ -138,11 +151,19 @@ class NoteService:
 
     async def take_down_note(self, note_id: int) -> NoteRead:
         """Admin 對已公開內容的即時下架：改回 private，非審核流程的 reject。"""
-        return await self._transition_visibility(
+        result = await self._transition_visibility(
             note_id, NoteVisibility.PUBLIC, NoteVisibility.PRIVATE, invalid_state_message="此筆記目前非公開狀態"
         )
+        await self._close_comment_room(note_id)
+        return result
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _close_comment_room(self, note_id: int) -> None:
+        """Note 離開公開狀態（轉私人、下架、刪除）後，通知所有 worker 關閉該 Note 的匿名留言 WS room，
+        避免已連線的訪客繼續收到留言推播（H-001）。commit 後盡力發布；即使 Redis 失敗，
+        留言寫入本身也會因 Note 非公開而被拒絕，不會再有新內容推播。"""
+        await publish_force_disconnect(self.redis, note_comments_channel(note_id), code=status.WS_1008_POLICY_VIOLATION)
+
     async def _transition_visibility(
         self,
         note_id: int,

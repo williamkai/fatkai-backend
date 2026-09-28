@@ -120,5 +120,6 @@ DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     AUTH_ERROR_401
     | VALIDATION_ERROR_422
     | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到留言": "找不到該留言"})
-    | doc_from_exc(AccessDeniedError, description="權限不足", examples={"無法刪除": "無權刪除此留言"}),
+    | doc_from_exc(AccessDeniedError, description="權限不足", examples={"無法刪除": "無權刪除此留言"})
+    | doc_from_exc(RateLimitError, description="留言次數超過限制"),
 )

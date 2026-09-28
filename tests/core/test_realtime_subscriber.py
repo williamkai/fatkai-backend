@@ -211,3 +211,31 @@ async def test_dispatch_given_normal_message_will_broadcast_local() -> None:
 @pytest.mark.unit
 def test_try_parse_given_invalid_json_will_return_none() -> None:
     assert RealtimeSubscriber._try_parse("not json") is None
+
+
+class _BlockingPubSub(_FakePubSub):
+    """listen() 永遠等待下一則訊息，模擬正常運作中的訂閱；punsubscribe 在清理時失敗。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.punsubscribe = AsyncMock(side_effect=ConnectionError("redis 已斷線"))
+
+    async def __anext__(self) -> dict[str, Any]:
+        await asyncio.Event().wait()
+        raise StopAsyncIteration
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_stop_given_punsubscribe_fails_during_cancel_will_finish_without_reconnect() -> None:
+    """M-007：關閉時清理失敗的例外取代了取消訊號，stop() 仍須完成、aclose 仍被呼叫，且不重新訂閱。"""
+    pubsub = _BlockingPubSub()
+    subscriber, _connection_manager = _subscriber(pubsub)
+    subscriber.start()
+    for _ in range(3):
+        await asyncio.sleep(0)
+
+    await asyncio.wait_for(subscriber.stop(), timeout=1)
+
+    pubsub.aclose.assert_awaited_once()
+    pubsub.psubscribe.assert_awaited_once_with("chat:*")

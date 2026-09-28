@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import cast
+from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient, Response
@@ -167,6 +168,23 @@ async def test_admin_users_given_regular_user_will_enforce_superuser_and_validat
     _assert_validation_error(null_response, location="body", field="is_active")
 
 
+async def test_admin_users_given_nickname_keyword_will_match_profile_nickname(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """Admin User list：keyword 應比對 Profile 暱稱（L-017）。"""
+    nickname = f"暱稱搜尋{uuid4().hex[:8]}"
+    credentials = await api_user_factory.create(nickname=nickname)
+    admin_headers = await _admin_auth_headers(async_client)
+
+    users = await _get_users(async_client, admin_headers, nickname[2:])
+
+    assert users[0].get("id") == credentials.user_id
+    profile = users[0].get("profile")
+    assert isinstance(profile, dict)
+    assert profile.get("nickname") == nickname
+
+
 async def test_admin_users_given_deactivated_user_will_reject_pre_deactivation_access_token(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -186,6 +204,25 @@ async def test_admin_users_given_deactivated_user_will_reject_pre_deactivation_a
 
     after_response = await async_client.get(_USERS_ME, headers=auth_headers(user_token))
     _assert_app_error(after_response, 401, "AUTH_TOKEN_EXPIRED", "權限已變更，請重新換證")
+
+
+async def test_admin_users_given_reactivated_user_will_restore_every_unexpired_refresh(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """停用再啟用：未過期的 refresh 都可恢復；停用期間的嘗試在佔用 JTI 前被拒絕、不會消耗（R-020、M-001）。"""
+    credentials = await api_user_factory.create()
+    unused_refresh = await _login_refresh_token(async_client, credentials)
+    attempted_refresh = await _login_refresh_token(async_client, credentials)
+    admin_headers = await _admin_auth_headers(async_client)
+
+    await _patch_user_active(async_client, admin_headers, credentials.user_id, is_active=False)
+    during_disabled = await _refresh_with(async_client, attempted_refresh)
+    assert during_disabled.status_code == 401
+    await _patch_user_active(async_client, admin_headers, credentials.user_id, is_active=True)
+
+    assert (await _refresh_with(async_client, unused_refresh)).status_code == 200
+    assert (await _refresh_with(async_client, attempted_refresh)).status_code == 200
 
 
 async def test_admin_module_catalog_given_bootstrap_module_will_reject_create_update_and_delete(
@@ -230,11 +267,32 @@ async def test_admin_module_catalog_given_bootstrap_module_will_reject_create_up
     )
     _assert_app_error(missing_patch, 404, "RES_NOT_FOUND", "找不到該模組")
 
+    # 模組清單由 ModuleCode 固定，不提供刪除（L-009）；停用改用 is_active
     delete_response = await async_client.delete(f"{_MODULES}{module_id}", headers=headers)
-    assert _success_data(delete_response) is True
-    assert all(item["code"] != module_code.value for item in await _get_modules(async_client, headers))
-    missing_delete = await async_client.delete(f"{_MODULES}{module_id}", headers=headers)
-    _assert_app_error(missing_delete, 404, "RES_NOT_FOUND", "找不到該模組")
+    assert delete_response.status_code == 405
+    assert any(item["code"] == module_code.value for item in await _get_modules(async_client, headers))
+
+
+async def test_admin_module_disable_given_granted_user_will_block_until_reenabled(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """停用模組後已授權使用者回 503 MODULE_UNAVAILABLE、Admin 不受限；重新啟用後恢復，授權不需重發（L-010）。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
+    user_headers = auth_headers(await async_login(async_client, credentials))
+    admin_headers = await _admin_auth_headers(async_client)
+    module_id = _required_int(await _get_module(async_client, admin_headers, ModuleCode.NOTE), "id")
+    notes_url = f"{settings.API_V1_STR}/notes/"
+
+    await _patch_module_active(async_client, admin_headers, module_id, is_active=False)
+    blocked = await async_client.get(notes_url, headers=user_headers)
+    _assert_app_error(blocked, 503, "MODULE_UNAVAILABLE", "此模組維護中，請稍後再試")
+    admin_response = await async_client.get(notes_url, headers=admin_headers)
+    assert admin_response.status_code == 200
+
+    await _patch_module_active(async_client, admin_headers, module_id, is_active=True)
+    restored = await async_client.get(notes_url, headers=user_headers)
+    assert restored.status_code == 200
 
 
 async def test_admin_access_logs_given_mixed_statuses_will_filter_by_keyword_and_status(
@@ -355,6 +413,92 @@ async def test_admin_module_access_grant_bulk_given_regular_user_will_be_forbidd
     _assert_app_error(response, 403, "AUTH_ACCESS_DENIED", "權限不足：需要管理員權限")
 
 
+async def test_admin_revoke_given_existing_access_token_will_expire_it_and_drop_module_claim(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-011：撤銷後舊 access token 立即 401 AUTH_TOKEN_EXPIRED；重新登入的 token 不含該模組，guarded route 拒絕。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
+    old_headers = auth_headers(await async_login(async_client, credentials))
+    notes_url = f"{settings.API_V1_STR}/notes/"
+    assert (await async_client.get(notes_url, headers=old_headers)).status_code == 200
+
+    await _revoke_access(async_client, await _admin_auth_headers(async_client), credentials, ModuleCode.NOTE)
+
+    expired = await async_client.get(notes_url, headers=old_headers)
+    _assert_app_error(expired, 401, "AUTH_TOKEN_EXPIRED", "權限已變更，請重新換證")
+    new_headers = auth_headers(await async_login(async_client, credentials))
+    assert (await async_client.get(notes_url, headers=new_headers)).status_code == 403
+
+
+async def test_admin_note_list_given_admin_without_note_grant_will_bypass_module_guard(
+    async_client: AsyncClient,
+) -> None:
+    """R-010：bootstrap Admin 沒有 NOTE grant，仍可通過 Module guard 取得自己的 owner-scoped 清單。"""
+    response = await async_client.get(f"{settings.API_V1_STR}/notes/", headers=await _admin_auth_headers(async_client))
+
+    assert response.status_code == 200
+
+
+async def test_admin_user_status_given_admin_role_assignment_or_self_demotion_will_reject(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-012：不可把一般 User 升為 Admin，也不可把唯一 Admin 降為 User；拒絕後角色不變。"""
+    credentials = await api_user_factory.create()
+    headers = await _admin_auth_headers(async_client)
+    roles = await _get_roles(async_client, headers)
+    admin_role_id = _required_int(_role_by_name(roles, RoleName.ADMIN), "id")
+    user_role_id = _required_int(_role_by_name(roles, RoleName.USER), "id")
+    admin_id = _required_int(_object_data(await async_client.get(_USERS_ME, headers=headers)), "id")
+
+    promote = await async_client.patch(
+        f"{_USERS}/{credentials.user_id}/status", headers=headers, json={"role_id": admin_role_id}
+    )
+    demote = await async_client.patch(f"{_USERS}/{admin_id}/status", headers=headers, json={"role_id": user_role_id})
+
+    _assert_app_error(promote, 400, "BIZ_RULE_VIOLATION", "admin 為唯一最高權限者，不可指派給其他使用者")
+    _assert_app_error(demote, 400, "BIZ_RULE_VIOLATION", "不可停權或降權唯一的管理員")
+    users = await _get_users(async_client, headers, credentials.username)
+    assert users[0]["role_name"] == RoleName.USER.value
+
+
+async def test_admin_user_modules_given_empty_or_missing_user_will_distinguish_200_and_404(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-014：存在但沒有授權的 User 回 200 空陣列；不存在的 User 回 404；OpenAPI 宣告對應狀態碼。"""
+    credentials = await api_user_factory.create()
+    headers = await _admin_auth_headers(async_client)
+
+    empty = await _get_user_accesses(async_client, headers, credentials.user_id)
+    missing = await async_client.get(f"{_MODULES}users/999999/modules", headers=headers)
+
+    assert empty == []
+    _assert_app_error(missing, 404, "RES_NOT_FOUND", "使用者不存在")
+    schema = (await async_client.get("/openapi.json")).json()
+    responses = schema["paths"][f"{_MODULES}users/{{user_id}}/modules"]["get"]["responses"]
+    assert {"200", "401", "403", "404", "422"}.issubset(responses)
+
+
+async def test_admin_roles_given_builtin_name_create_will_conflict_and_document_responses(
+    async_client: AsyncClient,
+) -> None:
+    """R-015：以 bootstrap 已存在的 user 建立角色回 409；OpenAPI 宣告 401／403／409／422。"""
+    headers = await _admin_auth_headers(async_client)
+
+    response = await async_client.post(
+        f"{_ROLES}/",
+        headers=headers,
+        json={"name": RoleName.USER.value, "display_name": "重複", "permissions": [], "is_default": False},
+    )
+
+    _assert_app_error(response, 409, "RES_CONFLICT", "角色代碼 user 已存在")
+    schema = (await async_client.get("/openapi.json")).json()
+    responses = schema["paths"][f"{_ROLES}/"]["post"]["responses"]
+    assert {"200", "401", "403", "409", "422"}.issubset(responses)
+
+
 async def _admin_auth_headers(client: AsyncClient) -> dict[str, str]:
     token = await async_cookie_login(
         client,
@@ -372,6 +516,42 @@ async def _get_roles(client: AsyncClient, headers: Mapping[str, str]) -> list[di
 async def _get_modules(client: AsyncClient, headers: Mapping[str, str]) -> list[dict[str, object]]:
     response = await client.get(_MODULES, headers=headers)
     return _object_list(_success_data(response))
+
+
+async def _patch_module_active(
+    client: AsyncClient,
+    headers: Mapping[str, str],
+    module_id: int,
+    *,
+    is_active: bool,
+) -> None:
+    response = await client.patch(f"{_MODULES}{module_id}", headers=headers, json={"is_active": is_active})
+    assert _object_data(response)["is_active"] is is_active
+
+
+async def _login_refresh_token(client: AsyncClient, credentials: ApiUserCredentials) -> str:
+    await async_cookie_login(client, username=credentials.username, password=credentials.password)
+    refresh_token = client.cookies.get("refresh_token")
+    client.cookies.clear()
+    assert refresh_token
+    return refresh_token
+
+
+async def _refresh_with(client: AsyncClient, refresh_token: str) -> Response:
+    response = await client.post("/v1/auth/refresh", headers={"Cookie": f"refresh_token={refresh_token}"})
+    client.cookies.clear()
+    return response
+
+
+async def _patch_user_active(
+    client: AsyncClient,
+    headers: Mapping[str, str],
+    user_id: int,
+    *,
+    is_active: bool,
+) -> None:
+    response = await client.patch(f"{_USERS}/{user_id}/status", headers=headers, json={"is_active": is_active})
+    assert _object_data(response)["is_active"] is is_active
 
 
 async def _get_module(

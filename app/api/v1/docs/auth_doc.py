@@ -56,6 +56,12 @@ refresh Cookie 存在時一定一併撤銷；不接受 body 或 `Authorization` 
 
 Redis 撤銷失敗時回 503，Cookie 不會被清除，前端應提示使用者重試。
 """
+# 可不帶 Cookie（匿名）；帶 Cookie 時須含 refresh_token，單獨 access_token 會回 401
+LOGOUT_SECURITY: list[dict[str, list[str]]] = [
+    {},
+    {"RefreshTokenCookie": []},
+    {"AccessTokenCookie": [], "RefreshTokenCookie": []},
+]
 LOGOUT_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     doc_from_exc(LogoutRevocationError, description="撤銷失敗，Cookie 不會被清除")

@@ -1,12 +1,13 @@
 from datetime import datetime
+from typing import Self
 from uuid import uuid4
 
 from pydantic import Field, model_validator
 
 from app.features.finance.schemas._validators import reject_explicit_null_fields
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import FinanceCategoryType
-from app.shared.types import ClientUuid
+from app.shared.types import ClientUuid, SyncAfterId, validate_sync_cursor
 
 
 class CategoryCreate(AutoSchema):
@@ -28,10 +29,12 @@ class CategoryCreate(AutoSchema):
 class CategoryUpdate(AutoSchema):
     """[更新請求] 修改自訂分類 (全選填；僅自訂分類可修改)"""
 
-    name: str | None = Field(None, min_length=1, max_length=100, description="分類名稱")
+    name: str | None = Field(
+        None, min_length=1, max_length=100, description="分類名稱", json_schema_extra=omit_null_in_json_schema
+    )
     icon: str | None = Field(None, max_length=100, description="圖示")
     color: str | None = Field(None, max_length=30, description="顏色")
-    sort_order: int | None = Field(None, ge=0, description="排序權重")
+    sort_order: int | None = Field(None, ge=0, description="排序權重", json_schema_extra=omit_null_in_json_schema)
 
     @model_validator(mode="after")
     def reject_required_field_nulls(self) -> CategoryUpdate:
@@ -74,7 +77,13 @@ class CategorySyncParams(AutoSchema):
         description="只回傳 updated_at 晚於此時間的紀錄（含已刪除）；未填代表裝置尚無本地鏡像，回傳全部歷史",
     )
     page: int = Field(default=1, ge=1, title="頁碼")
+    after_id: SyncAfterId
     per_page: int = Field(default=100, ge=1, le=200, title="每頁筆數")
+
+    @model_validator(mode="after")
+    def validate_cursor(self) -> Self:
+        validate_sync_cursor(self.since, self.after_id)
+        return self
 
 
 class CategorySyncRead(CategoryRead):

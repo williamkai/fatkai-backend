@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Self
 from uuid import uuid4
 
 from pydantic import Field, model_validator
@@ -6,10 +7,10 @@ from pydantic import Field, model_validator
 from app.features.finance.schemas._decimal_types import FinanceAmount
 from app.features.finance.schemas._validators import reject_explicit_null_fields
 from app.features.finance.schemas.category_schema import CategoryBriefRead
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import FINANCE_BUDGET_ITEMS_MAX, FinanceBudgetPeriodType
 from app.shared.numeric import ApiDecimal
-from app.shared.types import ClientUuid
+from app.shared.types import ClientUuid, SyncAfterId, validate_sync_cursor
 
 
 class BudgetItemCreate(AutoSchema):
@@ -77,22 +78,31 @@ class BudgetCreate(AutoSchema):
 class BudgetUpdate(AutoSchema):
     """[更新請求] 修改預算資訊（全選填）。
 
-    傳入 items 時會在驗證通過後全量替換分類明細；不傳代表不異動。
+    傳入 items 時會在驗證通過後全量替換分類明細；省略或 null 代表不異動。
+    total_limit_amount 為 null 時清除總上限。
     """
 
-    name: str | None = Field(None, min_length=1, max_length=100, description="預算名稱")
+    name: str | None = Field(
+        None, min_length=1, max_length=100, description="預算名稱", json_schema_extra=omit_null_in_json_schema
+    )
     billing_start_day: int | None = Field(
         None,
         ge=1,
         le=31,
         description="每期起算值（monthly: 1~31；yearly: 1~12）",
+        json_schema_extra=omit_null_in_json_schema,
     )
-    total_limit_amount: FinanceAmount | None = Field(None, gt=0, description="總預算上限")
-    is_active: bool | None = Field(None, description="是否啟用")
+    total_limit_amount: FinanceAmount | None = Field(
+        None, gt=0, description="總預算上限（省略 = 不變更；null = 清除上限）"
+    )
+    is_active: bool | None = Field(None, description="是否啟用", json_schema_extra=omit_null_in_json_schema)
     items: list[BudgetItemCreate] | None = Field(
         None,
         max_length=FINANCE_BUDGET_ITEMS_MAX,
-        description=f"分類明細全量替換（None = 不變更）；每個category_id不可重複（最多 {FINANCE_BUDGET_ITEMS_MAX} 筆）",
+        description=(
+            f"分類明細全量替換（省略或 null = 不變更；[] = 清空明細）；"
+            f"每個category_id不可重複（最多 {FINANCE_BUDGET_ITEMS_MAX} 筆）"
+        ),
     )
 
     @model_validator(mode="after")
@@ -139,7 +149,13 @@ class BudgetSyncParams(AutoSchema):
         description="只回傳 updated_at 晚於此時間的紀錄（含已刪除）；未填代表裝置尚無本地鏡像，回傳全部歷史",
     )
     page: int = Field(default=1, ge=1, title="頁碼")
+    after_id: SyncAfterId
     per_page: int = Field(default=100, ge=1, le=200, title="每頁筆數")
+
+    @model_validator(mode="after")
+    def validate_cursor(self) -> Self:
+        validate_sync_cursor(self.since, self.after_id)
+        return self
 
 
 class BudgetSyncRead(BudgetRead):

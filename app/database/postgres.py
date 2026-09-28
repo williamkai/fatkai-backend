@@ -113,9 +113,15 @@ def safe_constraint_name(error: Exception) -> str | None:
     跨層共用：本模組的連線失敗記錄與業務層依 constraint 名稱分流不同 IntegrityError 原因
     （例如 body_metric_service 區分 client_uuid 唯一鍵 vs 同日重複）都靠這個函式。"""
     original = getattr(error, "orig", None)
-    constraint = getattr(original, "constraint_name", None)
-    if constraint is None:
-        constraint = getattr(getattr(original, "diag", None), "constraint_name", None)
+    constraint: object = None
+    # asyncpg 經 SQLAlchemy 轉接時，orig 是轉譯後的 DBAPI 例外，constraint_name 在其 __cause__
+    # （原始的 asyncpg UniqueViolationError）上；psycopg 則放在 orig.diag。三處依序嘗試。
+    for candidate in (original, getattr(original, "__cause__", None)):
+        constraint = getattr(candidate, "constraint_name", None)
+        if constraint is None:
+            constraint = getattr(getattr(candidate, "diag", None), "constraint_name", None)
+        if constraint is not None:
+            break
     if not isinstance(constraint, str) or not constraint.isascii():
         return None
     if not constraint or len(constraint) > 128:
