@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from app.database.postgres import safe_constraint_name
 
 
-class _AsyncpgUniqueViolation(Exception):
+class _AsyncpgUniqueViolationError(Exception):
     constraint_name = "ix_body_metric_logs_client_uuid"
 
 
@@ -18,7 +18,7 @@ class _TranslatedDbapiError(Exception):
 
 def _asyncpg_shaped_error() -> IntegrityError:
     try:
-        raise _TranslatedDbapiError("unique violation") from _AsyncpgUniqueViolation()
+        raise _TranslatedDbapiError("unique violation") from _AsyncpgUniqueViolationError()
     except _TranslatedDbapiError as translated:
         return IntegrityError("INSERT", {}, translated)
 
