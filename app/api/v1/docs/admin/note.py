@@ -11,7 +11,8 @@ LIST_PENDING_SUMMARY = "[Admin] 取得公開申請審核佇列"
 LIST_PENDING_DESC = """
 ## 功能說明
 取得全站 `visibility=pending` 的筆記列表（非 Admin 使用者申請公開、尚未審核），
-依申請時間先進先出排序，支援分頁。
+依**筆記建立時間**由舊到新排序，支援分頁。
+駁回後重新申請的筆記不會重新排到佇列尾端，而是依原本的建立時間排序。
 
 ## 回傳欄位
 - **`user_id`**：申請者 user_id，供 Admin 對照使用者。
@@ -19,6 +20,23 @@ LIST_PENDING_DESC = """
 """
 LIST_PENDING_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
+
+GET_PENDING_SUMMARY = "[Admin] 取得待審筆記全文"
+GET_PENDING_DESC = """
+## 功能說明
+審核前讀取單一 `visibility=pending` 筆記的完整內容與全部附件，避免只看列表摘要就核准或駁回。
+
+## 限制
+- 只回傳目前為 `pending` 的筆記；其他狀態（含他人私人筆記）一律回 404，Admin 不能藉此讀取私人筆記。
+"""
+GET_PENDING_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(
+        NotFoundError, description="資源不存在", examples={"非待審": "找不到該筆記，或該筆記目前非審核中狀態"}
+    ),
 )
 
 APPROVE_SUMMARY = "[Admin] 核准筆記公開申請"

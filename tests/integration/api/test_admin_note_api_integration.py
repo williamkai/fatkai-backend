@@ -36,6 +36,40 @@ async def test_list_pending_notes_given_regular_user_will_return_403(
     assert response.status_code == 403
 
 
+async def test_get_pending_note_given_admin_will_return_full_content_and_hide_other_states(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-050：Admin 審核前可讀待審全文；一般 User 403；私人筆記對 Admin 仍回 404。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}), nickname="申請人")
+    owner_headers = auth_headers(await async_login(async_client, credentials))
+    admin_headers = await _admin_headers(async_client)
+    long_content = "完整審核內容" * 40
+    pending = _success_data(
+        await async_client.post(
+            f"{_NOTES_BASE}/",
+            headers=owner_headers,
+            json={"title": "待審全文", "content": long_content, "tags": ["審核"], "visibility": "public"},
+        )
+    )
+    private = _success_data(
+        await async_client.post(
+            f"{_NOTES_BASE}/",
+            headers=owner_headers,
+            json={"title": "私人筆記", "content": "不給 Admin 看", "tags": [], "visibility": "private"},
+        )
+    )
+
+    detail = _success_data(await async_client.get(f"{_ADMIN_BASE}/pending/{pending['id']}", headers=admin_headers))
+    regular = await async_client.get(f"{_ADMIN_BASE}/pending/{pending['id']}", headers=owner_headers)
+    private_read = await async_client.get(f"{_ADMIN_BASE}/pending/{private['id']}", headers=admin_headers)
+
+    assert (detail["content"], detail["tags"], detail["user_id"]) == (long_content, ["審核"], credentials.user_id)
+    assert detail["author_nickname"] == "申請人"
+    assert regular.status_code == 403
+    assert private_read.status_code == 404
+
+
 async def test_note_review_lifecycle_given_admin_approves_will_expose_publicly(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
