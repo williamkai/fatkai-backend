@@ -172,6 +172,27 @@ async def test_finance_given_user_without_finance_module_will_reject_reads_and_w
         assert response.json()["code"] == "AUTH_ACCESS_DENIED"
 
 
+async def test_transaction_create_given_client_uuid_owned_by_other_user_will_return_conflict(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-034：真實 asyncpg 例外下也要辨識 client_uuid 唯一索引，回 409 而非 404／500，且不新增資料。"""
+    owner = await create_finance_api(async_client, api_user_factory)
+    other = await create_finance_api(async_client, api_user_factory)
+    owner_account = resource_id(await create_account(owner, name="UUID 擁有者", initial_balance="100.00"))
+    other_account = resource_id(await create_account(other, name="UUID 碰撞者", initial_balance="100.00"))
+    category_id = await expense_category_id(owner)
+    client_uuid = "00000000-0000-0000-0000-000000000734"
+    payload = {**_tx_payload(owner_account, "expense", category_id=category_id), "client_uuid": client_uuid}
+    assert (await owner.post("/transactions/", json=payload)).status_code == 200
+
+    collided = await other.post("/transactions/", json={**payload, "account_id": other_account})
+
+    assert collided.status_code == 409
+    assert collided.json()["message"] == "用戶端識別碼衝突，請重新產生後再試一次。"
+    assert response_items(await other.get("/transactions/")) == []
+
+
 def _money(value: object) -> Decimal:
     return Decimal(str(value))
 
