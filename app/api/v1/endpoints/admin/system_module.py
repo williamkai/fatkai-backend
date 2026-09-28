@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import AdminPermissionChangeUseCaseDep, AdminServiceDep
+from app.api.dependencies import AdminPermissionChangeUseCaseDep, AdminServiceDep, UpdateSystemModuleUseCaseDep
 from app.api.v1.docs.admin import system_module as admin_doc
 from app.features.user.schemas.admin_schema import (
     ModuleAccessBulkGrantInput,
@@ -36,22 +36,10 @@ async def get_modules(service: AdminServiceDep) -> ResponseSchema[list[SystemMod
     responses=admin_doc.MODULE_UPDATE_RESPONSES,
 )
 async def update_module(
-    module_id: int, data: SystemModuleUpdate, service: AdminServiceDep
+    module_id: int, data: SystemModuleUpdate, use_case: UpdateSystemModuleUseCaseDep
 ) -> ResponseSchema[SystemModuleRead]:
-    module = await service.update_module(module_id, data)
+    module = await use_case.execute(module_id, data)
     return ResponseSchema[SystemModuleRead](data=module)
-
-
-@router.delete(
-    "/{module_id}",
-    response_model=ResponseSchema[bool],
-    summary=admin_doc.MODULE_DELETE_SUMMARY,
-    description=admin_doc.MODULE_DELETE_DESC,
-    responses=admin_doc.MODULE_DELETE_RESPONSES,
-)
-async def delete_module(module_id: int, service: AdminServiceDep) -> ResponseSchema[bool]:
-    result = await service.delete_module(module_id)
-    return ResponseSchema[bool](data=result)
 
 
 @router.get(

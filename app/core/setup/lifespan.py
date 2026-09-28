@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from loguru import logger
 
-from app.core.bootstrap import init_system_data
+from app.core.bootstrap import init_system_data, sync_module_availability
 from app.core.config import settings
 from app.core.realtime import connection_manager, start_realtime_subscribers, stop_realtime_subscribers
 from app.core.utils.banner import print_banner
@@ -26,6 +26,8 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
 
         async with AsyncSessionLocal() as session:
             await init_system_data(session)
+            # Redis 重啟或被清空後，依 DB 重建模組全域停用集合，避免停用中的模組被放行
+            await sync_module_availability(session, redis_manager.get_client())
 
         # 這裡是整條「WS 推播」架構在 app 啟動時真正被接上的地方：依 registry.py 的
         # REALTIME_CHANNEL_PATTERNS 清單逐一建立並啟動 RealtimeSubscriber，收到訊息後
