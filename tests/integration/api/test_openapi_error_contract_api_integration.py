@@ -17,6 +17,7 @@ _ITEM_ERRORS = frozenset({"401", "403", "404", "422"})
 _BUSINESS_WRITE_ERRORS = frozenset({"400", "401", "403", "404", "422"})
 _CONFLICT_WRITE_ERRORS = frozenset({"400", "401", "403", "404", "409", "422"})
 _ITEM_CONFLICT_ERRORS = frozenset({"401", "403", "404", "409", "422"})
+_RATE_LIMITED_BUSINESS_WRITE_ERRORS = _BUSINESS_WRITE_ERRORS | {"429"}
 # 由 factory 在 api_router 層統一宣告，每個 operation 都應帶有
 _SERVER_ERRORS = frozenset({"500", "503"})
 _HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
@@ -41,11 +42,11 @@ _ERROR_CONTRACTS = (
     ("/v1/finance/categories/{category_id}", "patch", frozenset({"401", "403", "404", "409", "422"})),
     ("/v1/finance/categories/{category_id}", "delete", frozenset({"401", "403", "404", "409", "422"})),
     ("/v1/finance/budgets/", "get", _BASE_ERRORS),
-    ("/v1/finance/budgets/", "post", _BUSINESS_WRITE_ERRORS),
+    ("/v1/finance/budgets/", "post", _RATE_LIMITED_BUSINESS_WRITE_ERRORS),
     ("/v1/finance/budgets/summaries", "get", _BASE_ERRORS),
     ("/v1/finance/budgets/{budget_id}", "get", _ITEM_ERRORS),
     ("/v1/finance/budgets/{budget_id}/summary", "get", _ITEM_ERRORS),
-    ("/v1/finance/budgets/{budget_id}", "patch", _BUSINESS_WRITE_ERRORS),
+    ("/v1/finance/budgets/{budget_id}", "patch", _RATE_LIMITED_BUSINESS_WRITE_ERRORS),
     ("/v1/finance/budgets/{budget_id}", "delete", _ITEM_ERRORS),
     ("/v1/finance/goals/", "get", _BASE_ERRORS),
     ("/v1/finance/goals/", "post", _CONFLICT_WRITE_ERRORS),

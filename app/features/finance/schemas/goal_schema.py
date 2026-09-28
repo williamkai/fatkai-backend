@@ -45,7 +45,12 @@ class GoalUpdate(AutoSchema):
     target_date: date | None = Field(None, description="預計達成日期")
     note: str | None = Field(None, max_length=500, description="備註")
     status: FinanceGoalStatus | None = Field(
-        None, description="目標狀態（可手動標記為 completed / archived）", json_schema_extra=omit_null_in_json_schema
+        None,
+        description=(
+            "目標狀態。只有 archived 由使用者手動設定；未封存時 active／completed 一律依綁定帳戶餘額推導，"
+            "送 completed 但餘額未達標仍會回 active"
+        ),
+        json_schema_extra=omit_null_in_json_schema,
     )
 
     @model_validator(mode="after")
