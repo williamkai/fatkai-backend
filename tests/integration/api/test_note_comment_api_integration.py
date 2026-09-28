@@ -1,4 +1,4 @@
-"""Note Comment HTTP API：父 Note 公開狀態與留言寫入／查詢的邊界（H-001、L-052、L-053）。"""
+"""Note Comment HTTP API：父 Note 公開狀態、留言寫入／查詢邊界與留言串生命週期（H-001、L-052、L-053、R-076）。"""
 
 from __future__ import annotations
 
@@ -80,6 +80,44 @@ async def test_comment_given_public_note_will_update_and_return_author_identity(
     )
 
     assert (updated["id"], updated["author_nickname"], updated["content"]) == (created["id"], "修改者", "第二版")
+
+
+async def test_comment_thread_given_top_level_deleted_will_keep_position_and_replies_and_reject_new_reply(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    note_factory: NoteFactory,
+) -> None:
+    """R-076：刪除頂層留言後仍留在原位置、內容為 null、保留回覆；匿名回覆遮蔽作者；已刪留言不能再被回覆。"""
+    author = await api_user_factory.create()
+    first_headers = auth_headers(await async_login(async_client, await api_user_factory.create(nickname="甲")))
+    second_headers = auth_headers(await async_login(async_client, await api_user_factory.create(nickname="乙")))
+    note_id = await note_factory.create(
+        user_id=author.user_id, title="留言串", content="內容", tags=[], visibility=NoteVisibility.PUBLIC
+    )
+    comments = f"{_NOTES}/{note_id}/comments"
+    top = _success_data(await async_client.post(comments, headers=first_headers, json={"content": "頂層一"}))
+    reply = _success_data(
+        await async_client.post(
+            comments,
+            headers=second_headers,
+            json={"content": "匿名回覆", "parent_comment_id": top["id"], "is_anonymous": True},
+        )
+    )
+    later = _success_data(await async_client.post(comments, headers=second_headers, json={"content": "頂層二"}))
+
+    assert (await async_client.delete(f"{comments}/{top['id']}", headers=first_headers)).status_code == 200
+    threads = _success_data(await async_client.get(comments))["items"]
+    rejected = await async_client.post(
+        comments, headers=second_headers, json={"content": "回覆已刪", "parent_comment_id": top["id"]}
+    )
+
+    assert [thread["comment"]["id"] for thread in threads] == [top["id"], later["id"]]
+    deleted = threads[0]["comment"]
+    assert (deleted["is_deleted"], deleted["content"]) == (True, None)
+    [kept_reply] = threads[0]["replies"]
+    assert (kept_reply["id"], kept_reply["content"]) == (reply["id"], "匿名回覆")
+    assert (kept_reply["author_nickname"], kept_reply["author_uuid"]) == (None, None)
+    assert rejected.status_code == 404
 
 
 def _success_data(response: Response) -> dict[str, Any]:
