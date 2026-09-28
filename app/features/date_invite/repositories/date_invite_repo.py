@@ -4,7 +4,7 @@ from sqlalchemy.orm import joinedload
 
 from app.features.date_invite.models import DateInvite, DateInviteGuest, DateInviteLocation
 from app.shared.base_repository import BaseRepository
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class DateInviteRepository(BaseRepository[DateInvite]):
@@ -53,7 +53,7 @@ class DateInviteRepository(BaseRepository[DateInvite]):
         return result.scalars().first()
 
     @staticmethod
-    def _detail_opts() -> tuple:
+    def _detail_opts() -> LoaderOptions:
         return (
             joinedload(DateInvite.locations).joinedload(DateInviteLocation.location),
             joinedload(DateInvite.guests).joinedload(DateInviteGuest.response),

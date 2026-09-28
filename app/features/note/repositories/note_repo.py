@@ -13,7 +13,7 @@ from app.features.note.constants import NOTE_LIST_CONTENT_SCAN_MAX_CHARS
 from app.features.note.models import Note
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import NoteVisibility
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 ProjectionType = TypeVar("ProjectionType")
 
@@ -254,14 +254,14 @@ class NoteRepository(BaseRepository[Note]):
         )
 
     @staticmethod
-    def _private_read_opts() -> tuple:
+    def _private_read_opts() -> LoaderOptions:
         return (
             selectinload(Note.images),
             noload(Note.user),
         )
 
     @staticmethod
-    def _public_read_opts() -> tuple:
+    def _public_read_opts() -> LoaderOptions:
         return (
             noload(Note.user),
             selectinload(Note.images),

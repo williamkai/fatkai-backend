@@ -11,7 +11,7 @@ from sqlalchemy.orm import joinedload, noload, selectinload
 from app.features.finance.models import FinanceBudget, FinanceBudgetItem
 from app.features.finance.repositories._loaders import category_scalar_opts
 from app.shared.base_repository import BaseRepository
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
@@ -139,7 +139,7 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         return (
             noload(FinanceBudget.user),
             selectinload(FinanceBudget.items).options(

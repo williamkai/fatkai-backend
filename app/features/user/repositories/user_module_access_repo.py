@@ -10,7 +10,7 @@ from app.features.user.models import SystemModule, User, UserModuleAccess
 from app.features.user.repositories._loaders import user_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import ModuleAccessStatus
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
@@ -97,7 +97,7 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
         return await self._paginate(stmt, page, per_page)
 
     @staticmethod
-    def _for_read_opts() -> tuple:
+    def _for_read_opts() -> LoaderOptions:
         return (
             joinedload(UserModuleAccess.user).options(*user_scalar_opts()),
             joinedload(UserModuleAccess.module),

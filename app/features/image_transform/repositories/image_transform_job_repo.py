@@ -9,7 +9,7 @@ from sqlalchemy.orm import joinedload
 from app.features.image_transform.models import ImageTransformJob
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import ImageTransformStatus
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class ImageTransformJobRepository(BaseRepository[ImageTransformJob]):
@@ -114,7 +114,7 @@ class ImageTransformJobRepository(BaseRepository[ImageTransformJob]):
         return cast(CursorResult, result).rowcount
 
     @staticmethod
-    def _with_files_opts() -> tuple:
+    def _with_files_opts() -> LoaderOptions:
         return (
             joinedload(ImageTransformJob.style),
             joinedload(ImageTransformJob.source_file),

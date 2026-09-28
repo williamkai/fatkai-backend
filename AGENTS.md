@@ -313,6 +313,7 @@ Every relationship uses `lazy="raise"`, so repositories decide the exact graph.
 General rules:
 
 - A loader is a function called at query time, such as `options(*self._read_opts())`.
+- Loader helpers return `LoaderOptions` from `app.shared.types`, never a bare `tuple`.
 - Never pre-build module-level tuples such as `_OPTS = (noload(User.role), ...)`; this can trigger mapper configuration during import.
 - Repository loaders never change the repository rule of flush only, no commit.
 

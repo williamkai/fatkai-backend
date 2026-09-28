@@ -9,7 +9,7 @@ from sqlalchemy.orm import joinedload, noload
 from app.features.finance.models import FinanceAccount
 from app.features.finance.repositories._loaders import account_scalar_opts, cc_settings_scalar_opts
 from app.shared.base_repository import BaseRepository
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class FinanceAccountRepository(BaseRepository[FinanceAccount]):
@@ -226,7 +226,7 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         return (
             noload(FinanceAccount.user),
             noload(FinanceAccount.transactions),
@@ -237,5 +237,5 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
         )
 
     @staticmethod
-    def _scalar_opts() -> tuple:
+    def _scalar_opts() -> LoaderOptions:
         return account_scalar_opts()

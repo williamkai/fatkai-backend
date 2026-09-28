@@ -7,7 +7,7 @@ from sqlalchemy.orm import noload
 
 from app.features.life_calculator.models import LifeCalculatorPerson
 from app.shared.base_repository import BaseRepository
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class LifeCalculatorPersonRepository(BaseRepository[LifeCalculatorPerson]):
@@ -75,5 +75,5 @@ class LifeCalculatorPersonRepository(BaseRepository[LifeCalculatorPerson]):
         return await self._latest_changed_at(self.model.user_id == user_id)
 
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         return (noload(LifeCalculatorPerson.user),)

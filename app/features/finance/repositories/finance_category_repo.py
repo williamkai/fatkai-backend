@@ -8,7 +8,7 @@ from sqlalchemy.orm import joinedload, noload
 from app.features.finance.models import FinanceBudgetItem, FinanceCategory, FinanceTransaction
 from app.features.finance.repositories._loaders import category_scalar_opts
 from app.shared.base_repository import BaseRepository
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
@@ -256,7 +256,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         return (
             joinedload(FinanceCategory.parent).options(*category_scalar_opts()),
             noload(FinanceCategory.children),

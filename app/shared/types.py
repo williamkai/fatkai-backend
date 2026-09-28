@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 from uuid import UUID
 
 from pydantic import AfterValidator, Field
@@ -37,3 +37,11 @@ BcryptPassword = Annotated[
     Field(max_length=BCRYPT_MAX_PASSWORD_BYTES),
     AfterValidator(validate_bcrypt_password_bytes),
 ]
+
+if TYPE_CHECKING:
+    # SQLAlchemy 2.0 的 joinedload()／selectinload()／noload() 回傳型別，也是 Load.options() 的參數型別；
+    # 公開的 LoaderOption 太寬，無法傳入巢狀 .options(*opts)，故只在型別檢查時引用
+    from sqlalchemy.orm.strategy_options import _AbstractLoad
+
+# Repository loader helper 的回傳型別
+LoaderOptions = tuple["_AbstractLoad", ...]
