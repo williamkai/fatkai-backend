@@ -13,8 +13,9 @@ from httpx import AsyncClient, Response
 from app.api.dependencies.providers.services import get_auth_service
 from app.api.dependencies.providers.use_cases import get_social_login_use_case
 from app.core.config import settings
-from app.core.exceptions import GoogleOAuthUnavailableError, LogoutRevocationError
+from app.core.exceptions import EmailSendError, GoogleOAuthUnavailableError, LogoutRevocationError
 from app.features.auth.services import ResendEmailSender
+from app.shared.constants import DEFAULT_ACTIVE_MODULES, ModuleCode
 
 _BASE = settings.API_V1_STR
 _PASSWORD = "Password123"
@@ -38,8 +39,12 @@ class CapturedEmail:
 class CapturedEmailSender(ResendEmailSender):
     def __init__(self) -> None:
         self.captured: list[CapturedEmail] = []
+        self.fail_next = False
 
     async def send_verification_email(self, to_email: str, verify_link: str) -> None:
+        if self.fail_next:
+            self.fail_next = False
+            raise EmailSendError()
         self.captured.append(CapturedEmail(to_email=to_email, verify_link=verify_link))
 
 
@@ -381,6 +386,90 @@ async def test_logout_given_no_cookie_or_access_only_will_follow_public_contract
     assert _success_data(anonymous) == {"message": "已成功登出"}
     assert access_only.status_code == 401
     assert access_only.json()["message"] == "認證 Cookie 不完整，無法安全登出"
+
+
+async def test_register_given_send_failure_will_recover_by_resend(
+    auth_client: AsyncClient,
+    captured_email_sender: CapturedEmailSender,
+) -> None:
+    """R-003：註冊寄信失敗時 pending 資料仍保留，重寄成功後可正常驗證並登入。"""
+    captured_email_sender.fail_next = True
+    failed = await _register(auth_client, username="api_send_fail_1", email="api_send_fail1@example.com")
+    assert failed.status_code >= 500
+    assert captured_email_sender.captured == []
+
+    resend = await _resend_verification(auth_client, "api_send_fail1@example.com")
+    assert resend.status_code == 200
+    token = _extract_token_from_verify_link(captured_email_sender.captured[-1].verify_link)
+
+    _assert_verification_succeeds(await _verify(auth_client, token))
+    _assert_session_response(await _login(auth_client, username="api_send_fail_1"))
+
+
+async def test_resend_given_send_failure_will_leave_only_latest_token_valid(
+    auth_client: AsyncClient,
+    captured_email_sender: CapturedEmailSender,
+) -> None:
+    """R-003：重寄失敗後再次重寄，只有最新寄出的 token 有效，最初的 token 已失效。"""
+    register = await _register(auth_client, username="api_resend_fail_1", email="api_resend_fail1@example.com")
+    first_token = _assert_registration_contract(register, captured_email_sender, email="api_resend_fail1@example.com")
+
+    captured_email_sender.fail_next = True
+    failed = await _resend_verification(auth_client, "api_resend_fail1@example.com")
+    assert failed.status_code >= 500
+    retried = await _resend_verification(auth_client, "api_resend_fail1@example.com")
+    assert retried.status_code == 200
+    latest_token = _extract_token_from_verify_link(captured_email_sender.captured[-1].verify_link)
+
+    _assert_verification_fails(await _verify(auth_client, first_token))
+    _assert_verification_succeeds(await _verify(auth_client, latest_token))
+
+
+async def test_register_verify_login_given_inactive_default_module_will_grant_only_active_defaults(
+    auth_client: AsyncClient,
+    captured_email_sender: CapturedEmailSender,
+) -> None:
+    """R-021：新使用者只取得「預設清單中目前啟用」的模組，登入回應的 active_modules 與之一致。"""
+    disabled = ModuleCode.BODY_METRIC
+    admin_headers = await _admin_headers(auth_client)
+    modules = _success_list(await auth_client.get(f"{_BASE}/admin/modules/", headers=admin_headers))
+    module_id = next(m["id"] for m in modules if m["code"] == disabled.value)
+    patch = await auth_client.patch(
+        f"{_BASE}/admin/modules/{module_id}", headers=admin_headers, json={"is_active": False}
+    )
+    assert patch.status_code == 200
+
+    register = await _register(auth_client, username="api_defaults_1", email="api_defaults1@example.com")
+    token = _assert_registration_contract(register, captured_email_sender, email="api_defaults1@example.com")
+    _assert_verification_succeeds(await _verify(auth_client, token))
+    login = await _login(auth_client, username="api_defaults_1")
+
+    user = _success_data(login)["user"]
+    assert isinstance(user, dict)
+    expected = {code.value for code in DEFAULT_ACTIVE_MODULES if code is not disabled}
+    assert set(user["active_modules"]) == expected
+
+
+async def _admin_headers(client: AsyncClient) -> dict[str, str]:
+    response = await client.post(
+        f"{_BASE}/auth/login",
+        json={
+            "username": settings.PROJECT.init_admin.username,
+            "password": settings.PROJECT.init_admin.password.get_secret_value(),
+            "turnstile_token": "dummy",
+        },
+    )
+    access_token = response.cookies.get("access_token")
+    client.cookies.clear()
+    assert access_token
+    return {"Cookie": f"access_token={access_token}"}
+
+
+def _success_list(response: Response) -> list[dict[str, object]]:
+    body = _json_object(response)
+    data = body.get("data")
+    assert isinstance(data, list)
+    return cast(list[dict[str, object]], data)
 
 
 def _auth_set_cookies(response: Response) -> list[str]:
