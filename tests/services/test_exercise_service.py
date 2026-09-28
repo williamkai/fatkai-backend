@@ -109,22 +109,23 @@ async def test_get_exercise_by_id_given_private_creator_will_return_read(mock_db
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_exercise_by_id_given_private_admin_will_return_read(mock_db: AsyncMock) -> None:
-    """get_exercise_by_id：admin 可讀取他人私人動作。"""
+async def test_get_exercise_by_id_given_private_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
+    """get_exercise_by_id：Admin 也不能讀取他人私人動作，與 FoodItem 一致。"""
     ex = _exercise_row(id=4, is_public=False, creator_id=2)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     svc = _svc(mock_db, exercise_repo)
 
-    result = await svc.get_exercise_by_id(4, _token(9, admin=True))
-    assert result.id == 4
+    with pytest.raises(AccessDeniedError):
+        await svc.get_exercise_by_id(4, _token(9, admin=True))
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_exercise_given_admin_and_other_private_exercise_will_succeed(mock_db: AsyncMock) -> None:
-    """update_exercise：admin 對他人私人動作的 PATCH 授權須比對 get_exercise_by_id 的 is_admin 放行
-    （deep-code-review L-01 迴歸測試：read／update 兩路徑的 is_admin 政策必須一致）。"""
+async def test_update_exercise_given_admin_and_other_private_exercise_will_raise_access_denied(
+    mock_db: AsyncMock,
+) -> None:
+    """update_exercise：Admin 也不能修改他人私人動作；read／update 兩路徑的 owner 規則一致（L-01）。"""
     mock_db.commit = AsyncMock()
     ex = _exercise_row(id=15, name="私人動作", part="背", is_public=False, creator_id=2)
     updated = _exercise_row(id=15, name="改過的名字", part="背", is_public=False, creator_id=2)
@@ -136,10 +137,11 @@ async def test_update_exercise_given_admin_and_other_private_exercise_will_succe
     svc = _svc(mock_db, exercise_repo)
 
     obj_in = ExerciseUpdate.model_validate({"name": "改過的名字"})
-    result = await svc.update_exercise(15, _token(9, admin=True), obj_in)
+    with pytest.raises(AccessDeniedError):
+        await svc.update_exercise(15, _token(9, admin=True), obj_in)
 
-    assert result.name == "改過的名字"
-    mock_db.commit.assert_awaited_once()
+    exercise_repo.update.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.unit
