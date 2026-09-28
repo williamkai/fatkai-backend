@@ -1,4 +1,7 @@
-"""Finance 寫入原子性：在已 flush 的步驟後注入失敗，公開 API 讀回的狀態必須完整回滾（R-030、R-035、R-039、R-048、R-051）。"""
+"""
+Finance 寫入原子性：在已 flush 的步驟後注入失敗，公開 API
+讀回的狀態必須完整回滾（R-030、R-035、R-039、R-048、R-051）。
+"""
 
 from __future__ import annotations
 

@@ -33,7 +33,8 @@ GOAL_UPDATE_DESC = """
 ## 狀態規則
 - `archived`：唯一可手動設定的結束狀態；封存後不再隨餘額變動。
 - `active`／`completed`：未封存時一律依綁定帳戶餘額推導（餘額 ≥ 目標金額為 `completed`）。
-  送出 `status=completed` 但餘額未達標時，回應仍為 `active`；解除封存時送 `active` 或 `completed` 皆可，結果同樣依餘額決定。
+  送出 `status=completed` 但餘額未達標時，回應仍為 `active`；
+  解除封存時送 `active` 或 `completed` 皆可，結果同樣依餘額決定。
 """
 
 GOAL_DELETE_SUMMARY = "刪除財務目標"
