@@ -179,7 +179,13 @@ class UserRepository(BaseRepository[User]):
         stmt = select(self.model).options(*self._full_opts()).order_by(desc(self.model.created_at))
         if keyword:
             pattern = f"%{keyword}%"
-            stmt = stmt.where(or_(self.model.username.ilike(pattern), self.model.email.ilike(pattern)))
+            stmt = stmt.where(
+                or_(
+                    self.model.username.ilike(pattern),
+                    self.model.email.ilike(pattern),
+                    self.model.profile.has(UserProfile.nickname.ilike(pattern)),
+                )
+            )
         if is_active is not None:
             stmt = stmt.where(self.model.is_active == is_active)
         if role_id is not None:

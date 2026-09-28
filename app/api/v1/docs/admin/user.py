@@ -14,7 +14,7 @@ GET_USERS_DESC = """
 
 ## 參數說明
 - **page**: 頁碼 (預設 1)。
-- **size**: 每頁筆數 (預設 20, 最大 100)。
+- **per_page**: 每頁筆數 (預設 20, 最大 100)。
 """
 GET_USERS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
