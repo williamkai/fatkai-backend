@@ -84,6 +84,22 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_by_user_and_id_fresh(self, user_id: int, budget_id: int) -> FinanceBudget | None:
+        """寫入後 readback：populate_existing 覆蓋 identity map 裡已載入的 items，
+        否則 bulk delete／新增明細後回應仍是替換前的舊集合。"""
+        stmt = (
+            select(FinanceBudget)
+            .where(
+                FinanceBudget.id == budget_id,
+                FinanceBudget.user_id == user_id,
+                FinanceBudget.deleted_at.is_(None),
+            )
+            .options(*self._read_opts())
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_by_user_and_id_for_update(self, user_id: int, budget_id: int) -> FinanceBudget | None:
         """取得owner-scoped Budget row lock，等待後覆蓋identity map舊值。"""
         stmt = (

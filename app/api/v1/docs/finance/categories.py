@@ -37,9 +37,10 @@ CATEGORY_UPDATE_DESC = "僅可修改使用者自訂分類的名稱、圖示、�
 
 CATEGORY_DELETE_SUMMARY = "刪除自訂分類"
 CATEGORY_DELETE_DESC = """
-刪除未被使用的自訂分類。系統分類不可刪除。
+刪除未被使用的自訂分類（軟刪除：設定 `deleted_at` 並保留資料列，sync 會回傳此 tombstone）。系統分類不可刪除。
 
-只要分類仍有子分類、Transaction 或 BudgetItem 引用，就會回傳 `409 Conflict`；
+只要分類仍有未刪除的子分類、未刪除的 Transaction 或任何 BudgetItem 引用，就會回傳 `409 Conflict`；
+已刪除的 Transaction 不阻擋刪除，其 `category_id` 仍指向保留的分類列。
 本操作不會提升子分類、把歷史 Transaction 改成未分類，或連帶刪除 BudgetItem。
 """
 

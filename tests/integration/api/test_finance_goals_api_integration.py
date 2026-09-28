@@ -49,6 +49,22 @@ async def test_linked_goal_status_sync_given_balance_change_will_match_filters(
     assert goal_id in {item["id"] for item in dashboard["active_goals"]}
 
 
+async def test_goal_update_given_manual_completed_below_target_will_stay_active(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-038：completed 由餘額推導，未達標時手動送 completed 仍回 active。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(await create_account(api, name="未達標帳戶", initial_balance="100.00"))
+    goal_id = resource_id(await create_goal(api, account_id=account_id, name="手動完成", target_amount="5000.00"))
+
+    patched = response_object(await api.patch(f"/goals/{goal_id}", json={"status": "completed"}))
+    persisted = response_object(await api.get(f"/goals/{goal_id}"))
+
+    assert patched["status"] == "active"
+    assert persisted["status"] == "active"
+
+
 async def test_soft_delete_goal_given_linked_account_will_hide_from_list(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

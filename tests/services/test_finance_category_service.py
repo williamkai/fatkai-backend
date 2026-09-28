@@ -115,7 +115,8 @@ async def test_create_child_category_given_parent_deleted_during_race_will_raise
     """M-SP2-B03-08：preflight讀到父分類存在後，並行刪除父分類造成FK違規時應回404，而非誤譯成重複命名409。"""
     parent = _category_row(id=1, name="餐飲", category_type="expense")
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_user_and_id = AsyncMock(side_effect=[parent, None])
+    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=parent)
+    category_repo.get_by_user_and_id = AsyncMock(return_value=None)
     category_repo.name_exists = AsyncMock(return_value=False)
     category_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
     svc = _svc(mock_db, category_repo)
@@ -125,6 +126,27 @@ async def test_create_child_category_given_parent_deleted_during_race_will_raise
             1,
             CategoryCreate.model_validate({"name": "早餐", "category_type": "expense", "parent_id": 1}),
         )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_child_category_given_parent_deleted_before_lock_will_raise_not_found_without_insert(
+    mock_db: AsyncMock,
+) -> None:
+    """M-006：parent 以 FOR UPDATE 鎖定讀取；並行 delete 先 commit 時鎖定查詢查無，回 404 且不 INSERT child。"""
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=None)
+    svc = _svc(mock_db, category_repo)
+
+    with pytest.raises(NotFoundError, match="找不到父層分類"):
+        await svc.create_category(
+            1,
+            CategoryCreate.model_validate({"name": "早餐", "category_type": "expense", "parent_id": 1}),
+        )
+
+    category_repo.get_by_user_and_id_for_update.assert_awaited_once_with(1, 1)
+    category_repo.get_by_user_and_id.assert_not_awaited()
+    category_repo.create.assert_not_awaited()
 
 
 @pytest.mark.unit
