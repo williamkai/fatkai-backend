@@ -56,4 +56,8 @@ class FileResourceRead(AutoSchema):
 class PurgeOrphansResponse(AutoSchema):
     """清除孤兒檔案的回傳格式"""
 
-    deleted_count: int = Field(..., description="已刪除的孤兒檔案數量")
+    deleted_count: int = Field(..., description="已從資料庫刪除的孤兒檔案數量")
+    failed_files: list[str] = Field(
+        default_factory=list,
+        description="資料庫已刪除、但磁碟檔案刪除失敗而殘留的檔案 URL；需人工清理，重試 purge 不會再選到它們",
+    )

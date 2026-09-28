@@ -867,3 +867,22 @@ async def test_discard_generated_file_given_valid_and_invalid_names_will_only_de
     await svc.discard_generated_file("keep.png")
 
     assert [path.name for path in tmp_path.iterdir()] == ["keep.png"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_from_disk_given_one_unlink_fails_will_continue_and_return_failed_urls(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """DB 已 commit 後刪磁碟：單一檔案失敗不中止其他檔案，回傳失敗 URL 供人工清理；缺檔視為已刪（L-027）。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    (tmp_path / "locked.png").mkdir()  # 目錄無法 unlink，模擬權限等 OSError
+    (tmp_path / "ok.png").write_bytes(b"x")
+    urls = [f"{settings.API_V1_STR}/files/public/{name}" for name in ("locked.png", "ok.png", "missing.png")]
+
+    failed = await FileService(mock_db, AsyncMock(spec=FileResourceRepository)).delete_from_disk(urls)
+
+    assert failed == [urls[0]]
+    assert not (tmp_path / "ok.png").exists()
