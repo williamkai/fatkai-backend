@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -91,6 +92,7 @@ def _svc(
         note_repo,
         attachment_repo or AsyncMock(spec=NoteFileAttachmentRepository),
         file_svc or AsyncMock(spec=FileService),
+        AsyncMock(spec=Redis),
     )
 
 
@@ -866,3 +868,62 @@ async def test_delete_note_given_repo_returns_false_will_raise_not_found(mock_db
         await svc.delete_note(17, _token(1))
 
     mock_db.commit.assert_not_awaited()
+
+
+def _capture_force_disconnect(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    publish = AsyncMock()
+    monkeypatch.setattr("app.features.note.services.note_service.publish_force_disconnect", publish)
+    return publish
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("old_visibility", "new_visibility", "expect_disconnect"),
+    [
+        (NoteVisibility.PUBLIC.value, NoteVisibility.PRIVATE.value, True),
+        (NoteVisibility.PUBLIC.value, NoteVisibility.PUBLIC.value, False),
+        (NoteVisibility.PRIVATE.value, NoteVisibility.PRIVATE.value, False),
+    ],
+)
+async def test_update_note_given_visibility_change_will_close_comment_room_only_when_leaving_public(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    old_visibility: str,
+    new_visibility: str,
+    expect_disconnect: bool,
+) -> None:
+    """H-001：只有從 public 轉為非 public 時，才在 commit 後通知所有 worker 關閉匿名留言 room。"""
+    publish = _capture_force_disconnect(monkeypatch)
+    mock_db.commit = AsyncMock()
+    old = _note_row(id=70, visibility=old_visibility)
+    updated = _note_row(id=70, visibility=new_visibility)
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(side_effect=[old, updated])
+    note_repo.update = AsyncMock(return_value=updated)
+    svc = _svc(mock_db, note_repo)
+
+    await svc.update_note(70, _token(1), NoteUpdate.model_validate({"visibility": new_visibility}))
+
+    assert [call.args[1] for call in publish.await_args_list] == (["note:70:comments"] if expect_disconnect else [])
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_take_down_and_delete_public_note_will_close_comment_room(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """H-001：Admin 下架與作者刪除公開筆記，都要關閉該筆記的匿名留言 room。"""
+    publish = _capture_force_disconnect(monkeypatch)
+    mock_db.commit = AsyncMock()
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id = AsyncMock(return_value=_note_row(id=71, visibility=NoteVisibility.PUBLIC.value))
+    note_repo.transition_visibility = AsyncMock(return_value=_note_row(id=71, visibility=NoteVisibility.PRIVATE.value))
+    note_repo.soft_delete = AsyncMock(return_value=True)
+    svc = _svc(mock_db, note_repo)
+
+    await svc.take_down_note(71)
+    await svc.delete_note(71, _token(1))
+
+    assert [call.args[1] for call in publish.await_args_list] == ["note:71:comments", "note:71:comments"]

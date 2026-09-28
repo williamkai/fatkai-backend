@@ -44,9 +44,11 @@ class CommentUseCase:
             user_id=current_user.user_id,
             obj_in=obj_in,
         )
-        await self.session.commit()
+        # 回應在 commit 前組好：commit 後才查 identity 若失敗會回 500，但留言已寫入，
+        # 呼叫端重送 POST 會建立重複留言（L-053）；推播仍維持 commit 後盡力發布。
         identity = await self._resolve_identity(comment)
         comment_read = self._to_read(comment, identity)
+        await self.session.commit()
         await self._publish(note_id, CommentEventType.CREATED, comment_read)
         return comment_read
 
@@ -54,15 +56,18 @@ class CommentUseCase:
         self, note_id: int, comment_id: int, current_user: TokenUser, obj_in: CommentUpdate
     ) -> CommentRead:
         # 跟 create_comment 同一套模式：REST PATCH 完成寫入後，最後一行 _publish() 才是接上 WS 的地方。
+        # 父 Note 必須仍為公開：Note 轉私人／下架／刪除後，既有 WS 連線可能還沒斷，
+        # 不擋的話修改後的內容會推播給原本的匿名訪客（H-001）。
+        await self._ensure_commentable_note(note_id)
         comment = await self.comment_service.update_comment_uncommitted(
             note_id=note_id,
             comment_id=comment_id,
             current_user=current_user,
             obj_in=obj_in,
         )
-        await self.session.commit()
         identity = await self._resolve_identity(comment)
         comment_read = self._to_read(comment, identity)
+        await self.session.commit()
         await self._publish(note_id, CommentEventType.UPDATED, comment_read)
         return comment_read
 

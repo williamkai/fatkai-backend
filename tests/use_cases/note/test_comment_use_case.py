@@ -162,6 +162,25 @@ async def test_update_comment_will_publish_updated_event(mock_db: AsyncMock, moc
     assert CommentEventType.UPDATED.value in payload
 
 
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_comment_given_note_no_longer_public_will_raise_not_found_without_publish(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """H-001：Note 轉私人／下架／刪除後，留言修改被拒且不推播內容給既有 WS 連線。"""
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_public_by_id = AsyncMock(return_value=None)
+    comment_service = AsyncMock(spec=CommentService)
+    use_case = _use_case(mock_db, mock_redis, note_repo=note_repo, comment_service=comment_service)
+
+    with pytest.raises(NotFoundError):
+        await use_case.update_comment(1, 1, _token(1), CommentUpdate(content="洩漏"))
+
+    comment_service.update_comment_uncommitted.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+    mock_redis.publish.assert_not_awaited()
+
+
 # ── list_comments ───────────────────────────────────────────────────────
 
 

@@ -324,12 +324,14 @@ def get_note_service(
     note_repo: NoteRepoDep,
     note_file_attachment_repo: NoteFileAttachmentRepoDep,
     file_service: FileServiceDep,
+    redis: RedisDep,
 ) -> NoteService:
     return NoteService(
         session=session,
         note_repo=note_repo,
         note_file_attachment_repo=note_file_attachment_repo,
         file_service=file_service,
+        redis=redis,
     )
 
 
