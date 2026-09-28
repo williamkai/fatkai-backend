@@ -159,7 +159,7 @@ class BodyMetricService:
         update_data = obj_in.model_dump(exclude_unset=True)
         if all(getattr(log, key, None) == value for key, value in update_data.items()):
             return log
-        await self._merge_metric_updates(user_id, profile, log, update_data)
+        await self._merge_metric_updates(user_id, profile, log, obj_in, update_data)
         body_metric_log = await self.body_metric_repo.update(log_id, update_data)
         if body_metric_log is None:
             raise NotFoundError(message="找不到該紀錄")
@@ -175,15 +175,22 @@ class BodyMetricService:
         user_id: int,
         profile: BodyMetricProfileContext,
         log: BodyMetricLog,
+        obj_in: BodyMetricUpdate,
         update_data: dict[str, Any],
     ) -> None:
-        if not any(key in update_data for key in ("weight", "height", "activity_level")):
+        # 直接讀 BodyMetricUpdate 的型別欄位，不再以字串 key 從 dict 取值（S-002）；
+        # weight 的 explicit null 已被 schema 拒絕，height／activity_level 的 null 代表清除
+        sent = obj_in.model_fields_set
+        sends_height = "height" in sent
+        sends_activity = "activity_level" in sent
+        if obj_in.weight is None and not sends_height and not sends_activity:
             return
-        clears_context = any(key in update_data and update_data[key] is None for key in ("height", "activity_level"))
-        merged_data = {
-            "weight": update_data.get("weight", log.weight),
-            "height": update_data.get("height", log.height),
-            "activity_level": update_data.get("activity_level", log.activity_level),
+        clears_height = sends_height and obj_in.height is None
+        clears_activity = sends_activity and obj_in.activity_level is None
+        merged_data: dict[str, Any] = {
+            "weight": obj_in.weight if obj_in.weight is not None else log.weight,
+            "height": obj_in.height if sends_height else log.height,
+            "activity_level": obj_in.activity_level if sends_activity else log.activity_level,
         }
         merged_data = await self._process_metric_data(
             user_id,
@@ -193,10 +200,11 @@ class BodyMetricService:
             plan_goal_type=log.goal_type,
             plan_calorie_offset=log.calorie_offset,
         )
-        if clears_context:
-            for key in ("height", "activity_level"):
-                if key in update_data and update_data[key] is None:
-                    merged_data[key] = None
+        if clears_height or clears_activity:
+            if clears_height:
+                merged_data["height"] = None
+            if clears_activity:
+                merged_data["activity_level"] = None
             merged_data.update({"bmr": None, "tdee": None, "target_calories": None})
         update_data.update(merged_data)
 

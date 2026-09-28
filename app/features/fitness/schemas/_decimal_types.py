@@ -39,11 +39,23 @@ WorkoutWeightApiDecimal = Annotated[
         decimal_places=WORKOUT_WEIGHT_PLACES,
     ),
 ]
+# 讀取用：保留接受 0，讓收緊前寫入的歷史資料仍可序列化
 WorkoutRpeApiDecimal = Annotated[
     ApiDecimal,
     AfterValidator(_normalize_and_validate(WORKOUT_RPE_PLACES, WORKOUT_RPE_MAX)),
     Field(
         ge=0,
+        le=10,
+        max_digits=WORKOUT_RPE_MAX_DIGITS,
+        decimal_places=WORKOUT_RPE_PLACES,
+    ),
+]
+# 寫入用：RPE 量表為 1–10，0 不是有效輸入（L-047）
+WorkoutRpeInputApiDecimal = Annotated[
+    ApiDecimal,
+    AfterValidator(_normalize_and_validate(WORKOUT_RPE_PLACES, WORKOUT_RPE_MAX)),
+    Field(
+        ge=1,
         le=10,
         max_digits=WORKOUT_RPE_MAX_DIGITS,
         decimal_places=WORKOUT_RPE_PLACES,

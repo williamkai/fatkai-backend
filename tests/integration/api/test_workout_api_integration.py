@@ -46,6 +46,31 @@ async def test_search_workout_logs_given_user_without_workout_log_module_will_re
     }
 
 
+async def test_create_workout_given_client_uuid_owned_by_other_user_will_return_conflict_without_leak(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-034：client_uuid 全表唯一；撞到他人的場次時回 409，不回傳他人資料也不新增任何場次。"""
+    modules = frozenset({ModuleCode.WORKOUT_LOG})
+    owner_headers = auth_headers(await async_login(async_client, await api_user_factory.create(module_codes=modules)))
+    other_headers = auth_headers(await async_login(async_client, await api_user_factory.create(module_codes=modules)))
+    payload = {"title": "UUID 衝突測試", "start_time": _START_TIME, "sets": [], "client_uuid": str(UUID(int=4242))}
+    owned = _success_data(await async_client.post(_BASE + "/", headers=owner_headers, json=payload))
+
+    collided = await async_client.post(_BASE + "/", headers=other_headers, json={**payload, "title": "他人"})
+
+    assert collided.status_code == 409
+    assert collided.json() == {
+        "result": False,
+        "code": "RES_CONFLICT",
+        "message": "用戶端識別碼衝突，請重新產生後再試一次。",
+        "data": None,
+    }
+    await _assert_workout_log_list_is_empty(async_client, other_headers)
+    owner_items = _success_data(await async_client.get(_BASE + "/", headers=owner_headers))["items"]
+    assert [item["id"] for item in owner_items] == [owned["id"]]
+
+
 async def test_workout_log_lifecycle_given_user_with_workout_log_module_will_persist_crud_changes(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
