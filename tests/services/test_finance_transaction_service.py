@@ -27,6 +27,16 @@ def _raise_db_category_fk_violation(*_args: object, **_kwargs: object) -> None:
     raise DatabaseError() from IntegrityError("insert or update violates foreign key constraint", {}, Exception())
 
 
+class _ClientUuidUniqueViolationError(Exception):
+    """模擬 asyncpg 回報的 client_uuid 唯一索引違反（附可辨識的 constraint_name）。"""
+
+    constraint_name = "ix_finance_transactions_client_uuid"
+
+
+def _raise_db_client_uuid_violation(*_args: object, **_kwargs: object) -> None:
+    raise DatabaseError() from IntegrityError("unique violation", {}, _ClientUuidUniqueViolationError("duplicate"))
+
+
 def _raise_raw_category_fk_violation(*_args: object, **_kwargs: object) -> None:
     """模擬 update() 走 Core execute() 時，DB 層 FK 違規未被包裝、直接逸出 IntegrityError。"""
     raise IntegrityError("insert or update violates foreign key constraint", {}, Exception())
@@ -547,3 +557,46 @@ async def test_apply_balance_given_transfer_will_apply_correct_deltas() -> None:
     to_update = account_repo.update_instance.await_args_list[1][0][1]["current_balance"]
     assert from_update == Decimal("4000")
     assert to_update == Decimal("11000")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("transaction_type", "category_id", "transfer_account_id"),
+    [
+        (FinanceTransactionType.EXPENSE, 5, None),
+        (FinanceTransactionType.TRANSFER, None, 2),
+    ],
+)
+async def test_create_transaction_given_client_uuid_taken_by_other_user_will_raise_conflict(
+    transaction_type: FinanceTransactionType,
+    category_id: int | None,
+    transfer_account_id: int | None,
+) -> None:
+    """client_uuid 已被其他使用者占用：不論交易類型一律 409，不誤報找不到分類、也不回 500（L-034）。"""
+    accounts = {1: _account(account_id=1, balance=Decimal("1000")), 2: _account(account_id=2, balance=Decimal("0"))}
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value=accounts)
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_user_and_id_for_update = AsyncMock(
+        return_value=SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
+    )
+    transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
+    transaction_repo.create = AsyncMock(side_effect=_raise_db_client_uuid_violation)
+    svc = _svc(account_repo, transaction_repo=transaction_repo, category_repo=category_repo)
+    obj_in = TransactionCreate(
+        account_id=1,
+        category_id=category_id,
+        transfer_account_id=transfer_account_id,
+        transaction_type=transaction_type,
+        amount=Decimal("100"),
+        transaction_at=now_utc(),
+        merchant=None,
+        description=None,
+        note=None,
+    )
+
+    with pytest.raises(ConflictError, match="用戶端識別碼衝突"):
+        await svc._create_transaction_uncommitted(user_id=1, obj_in=obj_in)
+
+    account_repo.update_instance.assert_not_called()
