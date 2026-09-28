@@ -438,6 +438,54 @@ async def test_prepare_log_data_given_client_uuid_race_will_return_existing(mock
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_prepare_log_data_given_client_uuid_race_will_roll_back_new_fork_with_log_insert(
+    mock_db: AsyncMock,
+) -> None:
+    """L-044：Fork 與 DietLog INSERT 在同一個外層 SAVEPOINT；INSERT 撞 client_uuid 時外層連同新 Fork 一起回滾。"""
+    events: list[str] = []
+
+    def _savepoint() -> AsyncMock:
+        depth = sum(1 for e in events if e.startswith("enter")) + 1
+        cm = AsyncMock()
+
+        async def _enter() -> None:
+            events.append(f"enter{depth}")
+
+        async def _exit(exc_type: type[BaseException] | None, *_args: object) -> None:
+            events.append(f"exit{depth}:{'rollback' if exc_type else 'release'}")
+
+        cm.__aenter__ = AsyncMock(side_effect=_enter)
+        cm.__aexit__ = AsyncMock(side_effect=_exit)
+        return cm
+
+    def _raise_unique_violation(*_args: object, **_kwargs: object) -> None:
+        events.append("log_insert")
+        raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
+
+    async def _create_fork(*_args: object) -> FoodItem:
+        events.append("fork_insert")
+        return _food_item(id=20)
+
+    existing = _diet_log_row(id=99, food_item_id=20)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
+    food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
+    food_repo.create = AsyncMock(side_effect=_create_fork)
+    diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, existing])
+    diet_repo.create = AsyncMock(side_effect=_raise_unique_violation)
+    svc = _svc(mock_db, diet_log_repo=diet_repo, food_item_repo=food_repo)
+    mock_db.begin_nested = MagicMock(side_effect=_savepoint)
+    body = DietLogCreate(food_item_id=10, serving_count=Decimal("1.0"), meal_type=MealType.LUNCH, record_at=None)
+
+    result = await svc._prepare_log_data(1, body)
+
+    assert result is existing
+    assert events == ["enter1", "enter2", "fork_insert", "exit2:release", "log_insert", "exit1:rollback"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_search_logs_given_repo_page_will_map_to_read(mock_db: AsyncMock) -> None:
     """search_logs：分頁結果轉成 PageData[DietLogRead]。"""
     row = _diet_log_row()

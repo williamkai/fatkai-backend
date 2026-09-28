@@ -231,6 +231,11 @@ class FoodItemService:
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _fork_public_with_own_nutrients(self, public_id: int, user_id: int, obj_in: FoodCreate) -> FoodRead:
         """撞名分支：fork 既有公開項目並寫入使用者送出的營養素，commit 後回傳私人 fork。"""
+        # 先鎖 Public root 再以 client_uuid 重查：同 key 並行重送若在等鎖期間已建立 Fork 並 commit，
+        # 直接回傳既有結果，不再以本次 payload 覆寫（L-042）。fork_* 會在同一交易內再鎖同一列，不會等待。
+        await self.food_item_repo.get_by_id_for_update(record_id=public_id)
+        if raced := await self.food_item_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid):
+            return FoodRead.model_validate(raced)
         forked = await fork_food_item(
             self.session, self.food_item_repo, public_id, user_id, client_uuid=obj_in.client_uuid
         )
