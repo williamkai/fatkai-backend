@@ -122,7 +122,10 @@ class DietLogRepository(BaseRepository[DietLog]):
     ) -> PaginationResult[dict[str, Any]]:
         """[資料庫層級加總] 按日分組統計並分頁"""
         stmt = self._daily_summary_grouped_select(user_id, start_date, end_date)
-        raw_pagination = await self.get_with_pagination_query(stmt=stmt, page=page, per_page=per_page, as_mapping=True)
+        # 依台北曆日分組，target_date 本身唯一即為全序；補主鍵排序會讓 PostgreSQL 拒絕 GROUP BY 查詢
+        raw_pagination = await self.get_with_pagination_query(
+            stmt=stmt, page=page, per_page=per_page, as_mapping=True, order_by_id=False
+        )
         return PaginationResult[dict[str, Any]](
             items=raw_pagination["items"],
             total=raw_pagination["total"],

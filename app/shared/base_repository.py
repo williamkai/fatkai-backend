@@ -112,7 +112,13 @@ class BaseRepository[ModelType: Base]:
         return result.rowcount > 0
 
     async def get_with_pagination_query(
-        self, stmt: Select, page: int = 1, per_page: int = 20, as_mapping: bool = False
+        self,
+        stmt: Select,
+        page: int = 1,
+        per_page: int = 20,
+        as_mapping: bool = False,
+        *,
+        order_by_id: bool = True,
     ) -> dict[str, Any]:
         page = max(1, page)
         count_stmt = select(func.count()).select_from(stmt.subquery())
@@ -120,7 +126,9 @@ class BaseRepository[ModelType: Base]:
         total = total_result.scalar() or 0
 
         # 補上主鍵作為次要排序鍵，確保 total order 穩定；呼叫端既有排序鍵不受影響。
-        stmt = stmt.order_by(self.model.id)
+        # GROUP BY 查詢不能排序未分組的主鍵，呼叫端需自行以唯一分組鍵排序並傳 order_by_id=False。
+        if order_by_id:
+            stmt = stmt.order_by(self.model.id)
 
         if per_page > 0:
             stmt = stmt.offset((page - 1) * per_page).limit(per_page)
