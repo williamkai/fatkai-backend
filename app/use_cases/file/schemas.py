@@ -47,7 +47,10 @@ class FileResourceRead(AutoSchema):
     file_type: str | None = Field(None, description="MIME Type")
     purpose: FilePurpose = Field(..., description="用途：attachment=一般附件、library=素材庫永久資產")
     created_at: datetime = Field(..., description="上傳時間")
-    is_bound: bool = Field(..., description="是否被 note 附件表、food 或 exercise 引用（非孤兒）")
+    is_bound: bool = Field(
+        ...,
+        description="是否被 note 附件表、food、exercise、約會地點圖片或圖片轉換 Job（來源／結果）引用（非孤兒）",
+    )
 
 
 class PurgeOrphansResponse(AutoSchema):

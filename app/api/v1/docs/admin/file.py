@@ -22,7 +22,7 @@ Admin 分頁列出系統內上傳的圖片檔案，含綁定狀態。
 `PageResponseSchema`：`data.items` 為當頁檔案；`data.total` 依篩選條件為對應總筆數。
 
 ## 欄位說明
-- `is_bound = true`：被筆記附件表、食物或運動項目引用
+- `is_bound = true`：被筆記附件表、食物、運動項目、約會地點圖片或圖片轉換 Job（來源／結果圖）引用
 - `is_bound = false`：未被任何內容引用
 - `purpose = library`：素材庫永久資產，即使 `is_bound = false` 也不會被孤兒清除
 - `purpose = attachment`：一般附件，未被引用即為孤兒

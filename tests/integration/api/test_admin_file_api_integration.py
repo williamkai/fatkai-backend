@@ -328,6 +328,19 @@ async def test_admin_files_openapi_given_global_scope_will_document_scope_and_re
     assert "素材庫資產本來就不綁定任何內容" in cast(str, purge["description"])
 
 
+async def test_admin_files_openapi_given_is_bound_will_list_every_reference_source(
+    async_client: AsyncClient,
+) -> None:
+    """is_bound 說明須涵蓋全部五種引用來源，避免與實際判斷範圍漂移（L-025）。"""
+    schema = cast(dict[str, object], (await async_client.get("/openapi.json")).json())
+    components = cast(dict[str, dict[str, object]], schema["components"])
+    file_read = cast(dict[str, dict[str, dict[str, str]]], components["schemas"]["FileResourceRead"])
+    description = file_read["properties"]["is_bound"]["description"]
+
+    for source in ("note", "food", "exercise", "約會地點", "圖片轉換 Job"):
+        assert source in description
+
+
 async def _upload_png(client: AsyncClient, headers: dict[str, str]) -> dict[str, object]:
     response = await client.post(
         _UPLOAD,

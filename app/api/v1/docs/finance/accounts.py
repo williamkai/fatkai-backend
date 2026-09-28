@@ -113,6 +113,7 @@ ACCOUNT_REACTIVATE_DESC = """
 ## 規則
 - 只恢復Account本身，不自動恢復封存時soft-delete的Goal
 - 子帳戶的父帳戶若仍封存，須先重新啟用父帳戶
+- 子帳戶的父帳戶若綁定進行中或已完成（未刪除）的Goal，回409；須先解除父帳戶的Goal綁定
 - 若已有同名active Account，回409且維持封存
 - 未封存Account重複呼叫回409
 """

@@ -10,7 +10,8 @@ from app.core.exceptions.types import BusinessError, ConflictError, NotFoundErro
 ROLE_LIST_SUMMARY = "[Admin] 取得角色列表"
 ROLE_LIST_DESC = """
 ## 功能說明
-取得系統內建角色列表（v1 僅 `admin` 與 `user`）。細粒度功能存取由 Module 審核管理，非 Role permissions。
+取得資料庫中所有角色。v1 只允許建立與指派內建的 `admin`、`user`；尚未清除的歷史自訂角色也會出現在清單中，
+方便管理員移轉使用者後刪除，但**不可再指派**給使用者。細粒度功能存取由 Module 審核管理，非 Role permissions。
 """
 ROLE_LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES)
 

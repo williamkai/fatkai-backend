@@ -181,5 +181,8 @@ class AccountSyncRead(AccountRead):
     """[回傳格式] 增量同步專用；額外帶 deleted_at 讓裝置得知伺服器端的刪除。"""
 
     deleted_at: datetime | None = Field(
-        None, description="刪除時間 (UTC)；非 None 代表這筆已被刪除，裝置應從本地鏡像移除"
+        None,
+        description=(
+            "封存時間 (UTC)；非 None 代表帳戶已封存，裝置應保留本地列並標記為封存（維持歷史交易關聯），不可實體移除"
+        ),
     )

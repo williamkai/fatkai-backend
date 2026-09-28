@@ -12,7 +12,7 @@ class FileUploadInput:
 
     def __init__(
         self,
-        file: UploadFile = File(..., description="要上傳的圖片檔案"),
+        file: UploadFile = File(..., description="要上傳的圖片檔案（最大 10 MB）"),
     ) -> None:
         self.file = file
 
