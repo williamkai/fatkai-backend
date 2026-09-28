@@ -1,4 +1,4 @@
-"""Finance 寫入原子性：在已 flush 的步驟後注入失敗，公開 API 讀回的狀態必須完整回滾（R-030、R-035、R-039、R-048）。"""
+"""Finance 寫入原子性：在已 flush 的步驟後注入失敗，公開 API 讀回的狀態必須完整回滾（R-030、R-035、R-039、R-048、R-051）。"""
 
 from __future__ import annotations
 
@@ -10,8 +10,13 @@ import pytest
 from httpx import AsyncClient
 
 from app.core.exceptions import DatabaseError
-from app.features.finance.repositories import FinanceBudgetRepository, FinanceCategoryRepository
-from app.features.finance.services import FinanceAccountService, FinanceBudgetService, FinanceTransactionService
+from app.features.finance.repositories import FinanceBudgetRepository, FinanceCategoryRepository, FinanceGoalRepository
+from app.features.finance.services import (
+    FinanceAccountService,
+    FinanceBudgetService,
+    FinanceGoalService,
+    FinanceTransactionService,
+)
 from tests.integration.api.finance_test_support import (
     FinanceApi,
     create_account,
@@ -172,3 +177,31 @@ async def test_budget_and_category_writes_given_failure_after_flush_will_keep_pr
     assert [(item["category_id"], _money(item["limit_amount"])) for item in items] == [(category, Decimal("100"))]
     assert response_object(await api.get(f"/categories/{category}"))["name"] == "原分類"
     assert response_object(await api.get(f"/categories/{unused}"))["id"] == unused
+
+
+async def test_goal_writes_given_failure_after_flush_will_keep_previous_state(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-051：Goal 建立 INSERT 後、修改寫入並同步進度後、刪除軟刪後失敗，都不留下部分寫入。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    account = resource_id(await create_account(api, name="目標帳戶", initial_balance="100.00"))
+    spare = resource_id(await create_account(api, name="空帳戶", initial_balance="0.00"))
+    goal = resource_id(await create_goal(api, account_id=account, name="原目標", target_amount="5000.00"))
+    _fail_after(monkeypatch, FinanceGoalRepository, "create")
+    _fail_after(monkeypatch, FinanceGoalService, "_persist_linked_goal_sync")
+    _fail_after(monkeypatch, FinanceGoalRepository, "soft_delete")
+
+    created = await api.post("/goals/", json={"name": "新目標", "target_amount": "10.00", "linked_account_id": spare})
+    patched = await api.patch(f"/goals/{goal}", json={"name": "改名", "target_amount": "50.00"})
+    deleted = await api.delete(f"/goals/{goal}")
+
+    assert (created.status_code, patched.status_code, deleted.status_code) == (500, 500, 500)
+    assert {item["id"] for item in response_items(await api.get("/goals/"))} == {goal}
+    persisted = response_object(await api.get(f"/goals/{goal}"))
+    assert (persisted["name"], _money(persisted["target_amount"]), persisted["status"]) == (
+        "原目標",
+        Decimal("5000"),
+        "active",
+    )
