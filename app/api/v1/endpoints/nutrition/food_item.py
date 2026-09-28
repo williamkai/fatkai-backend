@@ -126,7 +126,5 @@ async def patch_food_image(
     current_user: CurrentUser,
     data: FileUploadInput = Depends(),
 ) -> ResponseSchema[FileUploadResponse]:
-    image = await use_case.patch_image(
-        food_id=food_id, user_id=current_user.user_id, file=data.file, is_admin=current_user.is_admin
-    )
+    image = await use_case.patch_image(food_id=food_id, user_id=current_user.user_id, file=data.file)
     return ResponseSchema[FileUploadResponse](data=image)
