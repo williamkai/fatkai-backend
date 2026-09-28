@@ -7,6 +7,7 @@ from app.core.exceptions.types import (
     AuthenticationError,
     ExternalServiceError,
     NotFoundError,
+    ServiceUnavailableError,
     ValidationDocError,
 )
 
@@ -58,3 +59,34 @@ PERMISSION_ERROR_403 = doc_from_exc(AccessDeniedError, description="權限不足
 NOT_FOUND_ERROR_404 = doc_from_exc(NotFoundError, description="找不到指定的資源")
 VALIDATION_ERROR_422 = doc_from_exc(ValidationDocError, description="資料格式錯誤 (Validation Error)")
 EXTERNAL_SERVICE_ERROR_500 = doc_from_exc(ExternalServiceError, description="外部服務異常")
+
+# 💡 通用 5xx：由 factory 在 api_router 層統一掛到所有 endpoint；endpoint 自行宣告的同狀態碼優先
+SERVER_ERROR_500: dict[int, Any] = {
+    500: {
+        "description": "伺服器內部錯誤（資料庫操作失敗或未預期錯誤）",
+        "content": {
+            "application/json": {
+                "examples": {
+                    "資料庫操作失敗": {
+                        "summary": "資料庫操作失敗",
+                        "value": {"result": False, "code": "DB_ERROR", "message": "資料庫操作失敗", "data": None},
+                    },
+                    "未預期錯誤": {
+                        "summary": "未預期錯誤",
+                        "value": {
+                            "result": False,
+                            "code": "INTERNAL_SERVER_ERROR",
+                            "message": "系統發生未預期錯誤，請聯繫管理員",
+                            "data": None,
+                        },
+                    },
+                }
+            }
+        },
+    }
+}
+SERVICE_UNAVAILABLE_503 = doc_from_exc(
+    ServiceUnavailableError,
+    description="依賴服務暫時無法使用（Redis、外部驗證服務等），請稍後重試",
+)
+COMMON_SERVER_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {**SERVER_ERROR_500, **SERVICE_UNAVAILABLE_503}

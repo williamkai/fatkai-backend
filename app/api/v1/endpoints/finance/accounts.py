@@ -166,7 +166,7 @@ async def close_account(
     response_model=ResponseSchema[AccountRead],
     summary=finance_doc.ACCOUNT_REACTIVATE_SUMMARY,
     description=finance_doc.ACCOUNT_REACTIVATE_DESC,
-    responses=finance_doc.ACCOUNT_WRITE_RESPONSES,
+    responses=finance_doc.ACCOUNT_REACTIVATE_RESPONSES,
 )
 async def reactivate_account(
     account_id: int,
