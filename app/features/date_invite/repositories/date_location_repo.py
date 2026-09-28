@@ -1,6 +1,4 @@
-from typing import Any
-
-from sqlalchemy import exists, select
+from sqlalchemy import SQLColumnExpression, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -46,6 +44,6 @@ class DateLocationRepository(BaseRepository[DateLocation]):
         return {row for row in result.scalars().all() if row is not None}
 
     @staticmethod
-    def file_bound_exists(file_id_column: Any) -> ColumnElement[bool]:
+    def file_bound_exists(file_id_column: SQLColumnExpression[int]) -> ColumnElement[bool]:
         """地點圖片是否引用該 FileResource.id 的 EXISTS 條件。"""
         return exists().where(DateLocation.image_file_id == file_id_column)

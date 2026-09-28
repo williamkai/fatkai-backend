@@ -1,6 +1,4 @@
-from typing import Any
-
-from sqlalchemy import ColumnElement, delete, exists, select
+from sqlalchemy import ColumnElement, SQLColumnExpression, delete, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.note.models import NoteFileAttachment
@@ -45,6 +43,6 @@ class NoteFileAttachmentRepository(BaseRepository[NoteFileAttachment]):
         await self._save_to_db(new_items if new_items else None)
 
     @staticmethod
-    def file_bound_exists(file_id_column: Any) -> ColumnElement[bool]:
+    def file_bound_exists(file_id_column: SQLColumnExpression[int]) -> ColumnElement[bool]:
         """筆記附件是否引用該 FileResource.id 的 EXISTS 條件。"""
         return exists().where(NoteFileAttachment.file_resource_id == file_id_column)

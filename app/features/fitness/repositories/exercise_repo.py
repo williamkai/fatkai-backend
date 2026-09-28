@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import Any, Literal, cast
+from typing import Literal, cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, and_, asc, desc, exists, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, SQLColumnExpression, and_, asc, desc, exists, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -297,7 +297,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         return result.rowcount
 
     @staticmethod
-    def file_bound_exists(file_id_column: Any) -> ColumnElement[bool]:
+    def file_bound_exists(file_id_column: SQLColumnExpression[int]) -> ColumnElement[bool]:
         """動作主圖是否引用該 FileResource.id 的 EXISTS 條件。"""
         return exists().where(Exercise.image_file_id == file_id_column)
 
