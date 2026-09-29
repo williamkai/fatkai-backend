@@ -1,7 +1,12 @@
 import contextlib
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+from loguru import logger
 from starlette.websockets import WebSocket
+
+RecipientGuard = Callable[[str, set[int]], Awaitable[set[int]]]
+"""投遞前重驗：傳入 (room, 這個 room 內本 worker 連線的 user_id 集合)，回傳目前仍有權收訊的 user_id 子集。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,15 +71,55 @@ class ConnectionManager:
         if meta.user_id is not None:
             self._discard(self._by_user, (meta.room, meta.user_id), websocket)
 
-    async def broadcast_local(self, room: str, message: str) -> None:
+    async def broadcast_local(
+        self,
+        room: str,
+        message: str,
+        *,
+        recipient_guard: RecipientGuard | None = None,
+        revoked_close_code: int = 1008,
+    ) -> None:
         """只推播給本 worker 手上、屬於這個 room 的連線；跨 worker 的傳遞由 RealtimeSubscriber 負責。
         這是整條推播鏈的最後一步：comment_service/comment_use_case 呼叫 publish_event() 發到 Redis
-        → RealtimeSubscriber 在每個 worker 上收到 → 呼叫這裡把 message 真正 send_text() 給前端。"""
-        for websocket in list(self._rooms.get(room, ())):
+        → RealtimeSubscriber 在每個 worker 上收到 → 呼叫這裡把 message 真正 send_text() 給前端。
+
+        提供 recipient_guard 時，有 user_id 的連線在投遞前會被重新驗證資格：不再有權的連線改以
+        revoked_close_code 關閉、不收到這則訊息，避免撤權通知（Pub/Sub）遺失後舊連線持續收訊（H-002）。
+        驗證本身失敗時採 fail-closed：這則訊息不投遞，但不因暫時性錯誤斷開連線。"""
+        sockets = list(self._rooms.get(room, ()))
+        try:
+            revoked = await self._find_revoked(room, sockets, recipient_guard)
+        except Exception:
+            logger.bind(room=room).exception("realtime 投遞前資格驗證失敗，本則訊息不投遞")
+            return
+        for websocket in sockets:
+            if websocket in revoked:
+                await self._close_revoked(websocket, revoked_close_code)
+                continue
             try:
                 await websocket.send_text(message)
             except Exception:  # noqa: BLE001 — 單一斷線的連線不該中斷整批推播
                 self.disconnect(websocket)
+
+    async def _find_revoked(
+        self, room: str, sockets: list[WebSocket], recipient_guard: RecipientGuard | None
+    ) -> set[WebSocket]:
+        if recipient_guard is None:
+            return set()
+        user_ids = {meta.user_id for ws in sockets if (meta := self._meta.get(ws)) and meta.user_id is not None}
+        if not user_ids:
+            return set()
+        allowed = await recipient_guard(room, user_ids)
+        return {
+            ws
+            for ws in sockets
+            if (meta := self._meta.get(ws)) and meta.user_id is not None and meta.user_id not in allowed
+        }
+
+    async def _close_revoked(self, websocket: WebSocket, code: int) -> None:
+        with contextlib.suppress(Exception):
+            await websocket.close(code=code)
+        self.disconnect(websocket)
 
     async def disconnect_user(self, room: str, user_id: int, *, code: int) -> None:
         """強制中斷指定使用者在這個 room 內、本 worker 手上的所有連線（例如踢人）。

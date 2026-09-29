@@ -124,6 +124,7 @@ SET_DISPLAY_NAME_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     AUTH_ERROR_401
     | VALIDATION_ERROR_422
     | doc_from_exc(AccessDeniedError, description="權限不足", examples={"尚未加入": "您尚未加入此聊天室"})
+    | doc_from_exc(NotFoundError, description="聊天室不存在或已刪除", examples={"聊天室已刪除": "找不到該聊天室"})
     | doc_from_exc(ConflictError, description="名稱衝突", examples={"名稱重複": "這個名稱已經有人在用，請換一個"}),
 )
 
@@ -160,7 +161,9 @@ KICK_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 LIST_MEMBERS_SUMMARY = "取得聊天室成員清單"
 LIST_MEMBERS_DESC = """
 ## 功能說明
-列出此聊天室的成員。房主（或管理員）會看到全部成員，包含已被封鎖的成員；一般成員只看得到未被封鎖的成員。
+列出此聊天室的成員（分頁：`page` 預設 1、`per_page` 預設 20、最大 100）。房主（或管理員）會看到全部成員，
+包含已被封鎖的成員（排在未封鎖成員之後）；一般成員只看得到未被封鎖的成員，`total` 也不含已封鎖成員。
+排序固定為「未封鎖優先、加入時間、ID」，翻頁時不會重複或遺漏。
 
 ## 權限
 一般成員必須自己也是未封鎖的成員才可查詢（需先透過 WebSocket 建立成員資格）。

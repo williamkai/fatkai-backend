@@ -7,6 +7,9 @@ MAX_PENDING_JOBS_PER_USER = 3
 QUEUE_TIMEOUT = timedelta(hours=24)
 # worker 回報開始處理後，超過此時間仍未回報結果即標記失敗：涵蓋 worker 當機或單張跑太久
 PROCESSING_TIMEOUT = timedelta(hours=1)
+# worker 輸出檔超過此時間仍無 FileResource 記錄即視為殘留並清除（M-013）；需遠大於 PROCESSING_TIMEOUT，
+# 避免刪到剛寫出、尚未登記的結果檔
+UNREGISTERED_OUTPUT_MIN_AGE = timedelta(hours=24)
 # 對應 image_transform_jobs.error_message 欄位長度
 ERROR_MESSAGE_MAX_LENGTH = 500
 QUEUE_TIMEOUT_ERROR_MESSAGE = "等待處理太久，請稍後重新上傳"

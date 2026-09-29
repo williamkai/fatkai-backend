@@ -171,7 +171,8 @@ ADD_GUEST_SUMMARY = "新增受邀者，取得其專屬 token"
 ADD_GUEST_DESC = """
 ## 功能說明
 為任務新增一位受邀者，後端會產生其專屬 `token`（隨機字串）。host 需自行複製 `token` 組成邀請連結，
-分享給對應的訪客；系統本身不寄送通知。
+建議放在前端網址的 fragment（例如 `/invite#tk=<token>`），fragment 不會送到伺服器；
+訪客端呼叫 API 時以 `X-Guest-Token` header 帶入。系統本身不寄送通知。
 
 ## 欄位說明
 - **`guest_label`**：host 自行備註是哪位朋友，訪客端不會看到此欄位。

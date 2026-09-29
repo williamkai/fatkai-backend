@@ -46,6 +46,7 @@ This is a single-context repository with root `CONTEXT.md` and `docs/adr/`. See 
 | Intentional implementation tradeoffs | `docs/decisions/known-design-decisions.md` |
 | Production backup and restore | `docs/operations/backup-and-restore.md` |
 | Home server hardware | `docs/operations/server-hardware.md` |
+| Image Toon worker Redis ACL checklist | `docs/operations/image-toon-redis-acl.md` |
 | Image transform engine roadmap | `docs/planning/image-transform-engine.md` |
 | Unresolved review work | `docs/code-review/current.md` |
 | Commit messages | `docs/agent-playbooks/commit-message.md` |
@@ -366,6 +367,7 @@ Never run raw pytest, `python -m pytest`, `uv run pytest`, manual `MODE=testing`
 - Application requests and factories may commit their savepoints; the outer transaction rolls the case back. Test bodies never call `session.commit()` directly.
 - Mark integration DB tests `transactional`; `Base.metadata.create_all()` and sync `TestClient` are forbidden.
 - `make typecheck` covers `app` and the complete `tests` tree; do not maintain a separate migrated-file manifest.
+- `make typecheck-workers` covers `workers/` with the `image-toon` dependency group installed (first run downloads CPU torch); tests under `tests/workers/` that need real Pillow skip themselves in the default environment.
 - API integration tests use one real app lifespan and HTTPX `AsyncClient`; do not create an event loop or app per test.
 - The current shared integration harness starts the app lifespan and cleans dedicated Redis for every integration case; mark Service and infrastructure tests `redis` even when their assertions only target PostgreSQL.
 - Create ORM model instances only through `tests/utility/factory.py`; override relevant fields and use factory defaults.

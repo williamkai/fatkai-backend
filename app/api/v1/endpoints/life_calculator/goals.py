@@ -20,6 +20,7 @@ router = APIRouter()
     response_model=PageResponseSchema[LifeGoalRead],
     summary=goals_doc.SEARCH_GOALS_SUMMARY,
     description=goals_doc.SEARCH_GOALS_DESC,
+    responses=goals_doc.AUTH_RESPONSES,
 )
 async def search_goals(
     service: LifeGoalServiceDep,
@@ -35,6 +36,7 @@ async def search_goals(
     response_model=PageResponseSchema[LifeGoalSyncRead],
     summary=goals_doc.SYNC_GOALS_SUMMARY,
     description=goals_doc.SYNC_GOALS_DESC,
+    responses=goals_doc.AUTH_RESPONSES,
 )
 async def sync_goals(
     service: LifeGoalServiceDep,
@@ -50,6 +52,7 @@ async def sync_goals(
     response_model=ResponseSchema[LifeGoalRead],
     summary=goals_doc.CREATE_GOAL_SUMMARY,
     description=goals_doc.CREATE_GOAL_DESC,
+    responses=goals_doc.CREATE_GOAL_RESPONSES,
 )
 async def create_goal(
     data: LifeGoalCreate,
@@ -65,6 +68,7 @@ async def create_goal(
     response_model=ResponseSchema[LifeGoalRead],
     summary=goals_doc.UPDATE_GOAL_SUMMARY,
     description=goals_doc.UPDATE_GOAL_DESC,
+    responses=goals_doc.UPDATE_GOAL_RESPONSES,
 )
 async def update_goal(
     goal_id: int,
@@ -81,6 +85,7 @@ async def update_goal(
     response_model=ResponseSchema[bool],
     summary=goals_doc.DELETE_GOAL_SUMMARY,
     description=goals_doc.DELETE_GOAL_DESC,
+    responses=goals_doc.ITEM_RESPONSES,
 )
 async def delete_goal(
     goal_id: int,

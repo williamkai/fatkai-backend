@@ -12,8 +12,11 @@ from app.features.date_invite.repositories import (
     DateInviteGuestRepository,
     DateInviteLocationRepository,
     DateInviteRepository,
+    DateInviteResponseRepository,
+    DateLocationRepository,
 )
 from app.features.date_invite.schemas.finalize_schema import FinalizeRequest
+from app.features.date_invite.services import DateInviteService
 from app.features.date_invite.use_cases.finalize_date_invite_use_case import FinalizeDateInviteUseCase
 from app.shared.constants import DateInviteGuestStatus, DateInviteStatus, DateInviteTimePeriod
 
@@ -86,12 +89,15 @@ def _use_case(
     invite_location_repo: AsyncMock | None = None,
     guest_repo: AsyncMock | None = None,
 ) -> FinalizeDateInviteUseCase:
-    return FinalizeDateInviteUseCase(
+    invite_service = DateInviteService(
         mock_db,
         invite_repo or AsyncMock(spec=DateInviteRepository),
         invite_location_repo or AsyncMock(spec=DateInviteLocationRepository),
+        AsyncMock(spec=DateLocationRepository),
         guest_repo or AsyncMock(spec=DateInviteGuestRepository),
+        AsyncMock(spec=DateInviteResponseRepository),
     )
+    return FinalizeDateInviteUseCase(mock_db, invite_service)
 
 
 def _request(**overrides: object) -> FinalizeRequest:
@@ -166,7 +172,9 @@ async def test_execute_given_matching_guest_will_confirm_and_commit_once(mock_db
 
     result = await use_case.execute(host_user_id=1, invite_id=1, payload=_request())
 
-    invite_location_repo.mark_finalized.assert_awaited_once_with(1, 100)
+    invite_location_repo.mark_finalized.assert_awaited_once()
+    invite_id, link_id, snapshot = invite_location_repo.mark_finalized.await_args.args
+    assert (invite_id, link_id, snapshot["name"]) == (1, 100, "測試餐廳")
     invite_repo.update_instance.assert_awaited_once_with(
         invite,
         {

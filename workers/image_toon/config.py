@@ -24,3 +24,8 @@ class WorkerSettings(BaseSettings):
     models_dir: Path = Path("/models")
     # PyTorch 執行緒數；伺服器 2 核 4 緒，見 docs/operations/server-hardware.md
     torch_threads: int = Field(default=2, ge=1, le=64)
+    # 單筆 Job 的執行期限（秒）；超過就回報失敗並結束整個 worker 進程，交給容器 restart policy 重啟（M-015）。
+    # 需大於伺服器實測單張耗時（約 15 分鐘）並小於 API 端 Job 處理逾時
+    job_timeout_seconds: int = Field(default=2700, ge=60)
+    # 原圖像素上限（寬×高）；超過就在解碼前回報失敗，避免極端大圖耗盡記憶體拖垮唯一的 worker（M-016）
+    max_source_pixels: int = Field(default=50_000_000, ge=1)

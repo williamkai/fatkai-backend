@@ -24,7 +24,7 @@ class ChatMessageRead(AutoSchema):
     id: int = Field(..., description="訊息 ID")
     room_id: int = Field(..., description="所屬房間 ID")
     user_id: int = Field(..., description="發送者 ID")
-    display_name: str | None = Field(None, description="發送者當時在此房間的顯示名稱")
+    display_name: str | None = Field(None, description="發送者目前在此房間的顯示名稱（改名後，歷史訊息也會顯示新名稱）")
     is_deleted: bool = Field(..., description="是否已刪除；已刪除時 content 為 null")
     content: str | None = Field(None, description="訊息內容；已刪除則為 null")
     created_at: datetime = Field(..., description="建立時間")

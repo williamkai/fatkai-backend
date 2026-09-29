@@ -184,7 +184,10 @@ class BudgetSummaryRead(AutoSchema):
     period_start: date = Field(..., description="本期起始日")
     period_end: date = Field(..., description="本期結束日")
     total_limit: ApiDecimal | None = Field(None, description="總預算上限（未設定則為 null）")
-    total_spent: ApiDecimal = Field(..., description="本期總支出")
+    total_spent: ApiDecimal = Field(
+        ...,
+        description="本期總支出；有分類明細時為各明細支出加總，沒有明細但設有總上限時為該期全部支出",
+    )
     total_remaining: ApiDecimal | None = Field(None, description="總剩餘額度（未設定上限則為 null）")
     is_over_total: bool = Field(..., description="是否已超過總預算")
     items: list[BudgetItemSummaryRead] = Field(default_factory=list, description="各分類執行明細")

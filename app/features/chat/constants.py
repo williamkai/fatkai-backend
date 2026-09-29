@@ -3,9 +3,11 @@
 from enum import StrEnum
 
 CHAT_ROOM_NAME_MAX_LENGTH = 100
-CHAT_ROOM_PASSWORD_MAX_LENGTH = 100
 CHAT_DISPLAY_NAME_MAX_LENGTH = 50
 CHAT_MESSAGE_CONTENT_MAX_LENGTH = 1000
+
+CHAT_WS_SESSION_RECHECK_SECONDS = 60.0
+"""WS 連線閒置時重驗 Token 撤銷（登出／權限變更）的間隔；不必等到下次發言才生效（Q-014）。"""
 
 CHAT_MESSAGE_EDIT_WINDOW_MINUTES = 60
 """訊息可編輯的時間窗（從 created_at 起算）；僅限制編輯，刪除不受此限。"""

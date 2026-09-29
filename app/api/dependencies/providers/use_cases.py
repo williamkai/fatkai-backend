@@ -36,9 +36,6 @@ from .repos import (
     BodyMetricRepoDep,
     ChatRoomMemberRepoDep,
     CommentRepoDep,
-    DateInviteGuestRepoDep,
-    DateInviteLocationRepoDep,
-    DateInviteRepoDep,
     DateLocationRepoDep,
     DietLogRepoDep,
     ExerciseRepoDep,
@@ -60,6 +57,7 @@ from .services import (
     BodyMetricServiceDep,
     ChatRoomServiceDep,
     CommentServiceDep,
+    DateInviteServiceDep,
     FileServiceDep,
     FinanceAccountServiceDep,
     FinanceBudgetServiceDep,
@@ -458,16 +456,9 @@ NotifyOfflineMembersUseCaseDep = Annotated[NotifyOfflineMembersUseCase, Depends(
 
 def get_finalize_date_invite_use_case(
     session: DBSessionDep,
-    invite_repo: DateInviteRepoDep,
-    invite_location_repo: DateInviteLocationRepoDep,
-    guest_repo: DateInviteGuestRepoDep,
+    invite_service: DateInviteServiceDep,
 ) -> FinalizeDateInviteUseCase:
-    return FinalizeDateInviteUseCase(
-        session=session,
-        invite_repo=invite_repo,
-        invite_location_repo=invite_location_repo,
-        guest_repo=guest_repo,
-    )
+    return FinalizeDateInviteUseCase(session=session, invite_service=invite_service)
 
 
 FinalizeDateInviteUseCaseDep = Annotated[FinalizeDateInviteUseCase, Depends(get_finalize_date_invite_use_case)]

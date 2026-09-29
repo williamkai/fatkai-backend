@@ -14,8 +14,10 @@ class LifeCalculatorPersonRepository(BaseRepository[LifeCalculatorPerson]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=LifeCalculatorPerson, db=db)
 
-    async def get_by_id(self, record_id: int) -> LifeCalculatorPerson | None:
-        stmt = select(self.model).where(self.model.id == record_id).options(*self._read_opts())
+    async def get_owned_by_id(self, record_id: int, user_id: int) -> LifeCalculatorPerson | None:
+        """owner-scope 查詢：他人的 ID 與不存在／已刪除的 ID 都回 None，避免以 ID 探測他人資源（L-058）。"""
+        conditions = [self.model.id == record_id, self.model.user_id == user_id]
+        stmt = select(self.model).where(*conditions).options(*self._read_opts())
         stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalars().first()

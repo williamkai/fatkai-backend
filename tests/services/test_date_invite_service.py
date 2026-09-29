@@ -25,7 +25,8 @@ from app.features.date_invite.schemas.invite_schema import (
 )
 from app.features.date_invite.services.date_invite_guest_service import DateInviteGuestService
 from app.features.date_invite.services.date_invite_service import DateInviteService
-from app.shared.constants import DateInviteStatus
+from app.shared.constants import DateInviteGuestStatus, DateInviteStatus
+from app.utils.date_utils import to_tpe_calendar_date
 
 _BASE_DT = datetime(2026, 1, 15, 12, 0, 0, tzinfo=UTC)
 
@@ -606,3 +607,104 @@ async def test_remove_guest_given_valid_will_delete_and_commit(mock_db: AsyncMoc
     assert result is True
     guest_repo.delete.assert_awaited_once_with(200)
     mock_db.commit.assert_awaited_once()
+
+
+def _responded_guest(slot_hours_ahead: int) -> SimpleNamespace:
+    slot_date = to_tpe_calendar_date(_future(slot_hours_ahead)).isoformat()
+    return _guest_ns(
+        status=DateInviteGuestStatus.RESPONDED.value,
+        response=SimpleNamespace(
+            selected_location_id=100,
+            selected_time_slots=[{"date": slot_date, "period": "evening"}],
+            message=None,
+            submitted_at=_dt(),
+        ),
+    )
+
+
+def _open_invite_with_guest(guest: SimpleNamespace) -> SimpleNamespace:
+    return _invite_ns(available_start_at=_future(1), available_end_at=_future(96), guests=[guest])
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_invite_given_shrunk_window_excludes_existing_response_will_raise_business_error(
+    mock_db: AsyncMock,
+) -> None:
+    """Q-002：縮小可赴約區間後，已有訪客回覆的時段落在新區間外時拒絕，避免留下矛盾的歷史回覆。"""
+    invite = _open_invite_with_guest(_responded_guest(slot_hours_ahead=90))
+    invite_repo = AsyncMock(spec=DateInviteRepository)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=invite)
+    svc = _svc(mock_db, invite_repo=invite_repo)
+
+    with pytest.raises(BusinessError, match="已有訪客回覆"):
+        await svc.update_invite(1, 1, _invite_update(available_end_at=_future(30)))
+
+    invite_repo.update_instance.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_invite_given_shrunk_window_still_contains_responses_will_update(mock_db: AsyncMock) -> None:
+    invite = _open_invite_with_guest(_responded_guest(slot_hours_ahead=26))
+    invite_repo = AsyncMock(spec=DateInviteRepository)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=invite)
+    svc = _svc(mock_db, invite_repo=invite_repo)
+
+    await svc.update_invite(1, 1, _invite_update(available_end_at=_future(50)))
+
+    invite_repo.update_instance.assert_awaited_once()
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_invite_given_window_end_in_past_will_raise_business_error(mock_db: AsyncMock) -> None:
+    """Q-005：可赴約區間必須還有未來的部分，更新時也一樣。"""
+    invite = _invite_ns(available_start_at=_future(-48), available_end_at=_future(96))
+    invite_repo = AsyncMock(spec=DateInviteRepository)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=invite)
+    svc = _svc(mock_db, invite_repo=invite_repo)
+
+    with pytest.raises(BusinessError, match="不可早於現在"):
+        await svc.update_invite(1, 1, _invite_update(available_end_at=_future(-1)))
+
+    invite_repo.update_instance.assert_not_awaited()
+
+
+@pytest.mark.parametrize("status", [DateInviteGuestStatus.RESPONDED.value, DateInviteGuestStatus.CONFIRMED.value])
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_remove_guest_given_finalized_invite_and_replied_guest_will_raise_business_error(
+    mock_db: AsyncMock, status: str
+) -> None:
+    """Q-004：定案後不可移除已回覆／已確認的受邀者（移除會連回覆一起 cascade 刪除）。"""
+    invite_repo = AsyncMock(spec=DateInviteRepository)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(
+        return_value=_invite_ns(status=DateInviteStatus.FINALIZED.value)
+    )
+    guest_repo = AsyncMock(spec=DateInviteGuestRepository)
+    guest_repo.get_by_invite_and_id = AsyncMock(return_value=_guest_ns(id=200, status=status))
+    svc = _svc(mock_db, invite_repo=invite_repo, guest_repo=guest_repo)
+
+    with pytest.raises(BusinessError, match="定案後"):
+        await svc.remove_guest(1, 1, 200)
+
+    guest_repo.delete.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_remove_guest_given_finalized_invite_and_pending_guest_will_delete(mock_db: AsyncMock) -> None:
+    invite_repo = AsyncMock(spec=DateInviteRepository)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(
+        return_value=_invite_ns(status=DateInviteStatus.FINALIZED.value)
+    )
+    guest_repo = AsyncMock(spec=DateInviteGuestRepository)
+    guest_repo.get_by_invite_and_id = AsyncMock(return_value=_guest_ns(id=200, status="pending"))
+    svc = _svc(mock_db, invite_repo=invite_repo, guest_repo=guest_repo)
+
+    assert await svc.remove_guest(1, 1, 200) is True
+    guest_repo.delete.assert_awaited_once_with(200)

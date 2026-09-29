@@ -16,6 +16,13 @@ class ChatRoomMemberListChanged(AutoSchema):
     """[WS 推播] 成員名單有變動（加入／被移出／被解除封鎖），不帶名單內容，前端收到後應重新呼叫成員清單 API"""
 
 
+class ChatRoomMemberListParams(AutoSchema):
+    """[查詢參數封裝] 成員清單分頁"""
+
+    page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
+    per_page: int = Field(default=20, ge=1, le=100, description="每頁成員數 (最大 100)")
+
+
 class ChatRoomMemberRead(AutoSchema):
     """[列表回應] 聊天室成員；房主呼叫時包含已封鎖成員，一般成員只看得到未封鎖成員"""
 

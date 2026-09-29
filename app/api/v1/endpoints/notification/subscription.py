@@ -1,9 +1,12 @@
-from fastapi import APIRouter, Query
+from fastapi import APIRouter
 
 from app.api.dependencies import CurrentUser, NotificationServiceDep
 from app.api.v1.docs.notification import subscription as subscription_doc
-from app.features.notification.constants import PUSH_SUBSCRIPTION_ENDPOINT_MAX_LENGTH
-from app.features.notification.schemas.push_subscription_schema import PushSubscriptionCreate, PushSubscriptionRead
+from app.features.notification.schemas.push_subscription_schema import (
+    PushSubscriptionCreate,
+    PushSubscriptionDelete,
+    PushSubscriptionRead,
+)
 from app.shared.base_schema import ResponseSchema
 
 router = APIRouter()
@@ -33,9 +36,9 @@ async def subscribe(
     responses=subscription_doc.UNSUBSCRIBE_RESPONSES,
 )
 async def unsubscribe(
+    data: PushSubscriptionDelete,
     service: NotificationServiceDep,
     current_user: CurrentUser,
-    endpoint: str = Query(..., min_length=1, max_length=PUSH_SUBSCRIPTION_ENDPOINT_MAX_LENGTH),
 ) -> ResponseSchema[bool]:
-    result = await service.unsubscribe(current_user, endpoint)
+    result = await service.unsubscribe(current_user, data.endpoint)
     return ResponseSchema[bool](data=result)

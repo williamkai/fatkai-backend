@@ -6,6 +6,8 @@ from typing import cast
 
 import pytest
 from httpx import AsyncClient, Response
+from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.core.config import settings
 from app.database.redis import redis_manager
@@ -194,3 +196,88 @@ async def _enqueued_messages() -> list[dict[str, object]]:
         assert fields is not None
         messages.append(json.loads(fields[PAYLOAD_FIELD]))
     return messages
+
+
+async def test_trial_job_given_other_user_will_be_invisible_in_detail_and_list_while_admin_sees_it(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    """R-099：Trial Run 只屬於建立它的 Admin，一般使用者既讀不到 detail 也列不到。"""
+    headers = await _admin_headers(async_client)
+    other_token = await async_login(
+        async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    )
+    await _publish_inventory()
+    job_id = (await _post_trial(async_client, headers, json.dumps(_PARAMS))).json()["data"]["id"]
+
+    other_detail = await async_client.get(
+        f"{settings.API_V1_STR}/image-transforms/{job_id}", headers=auth_headers(other_token)
+    )
+    other_list = await async_client.get(f"{settings.API_V1_STR}/image-transforms", headers=auth_headers(other_token))
+    admin_list = await async_client.get(f"{settings.API_V1_STR}/image-transforms", headers=headers)
+
+    assert other_detail.status_code == 404
+    assert other_list.json()["data"]["items"] == []
+    assert job_id in [job["id"] for job in admin_list.json()["data"]["items"]]
+
+
+async def test_job_params_given_style_edited_after_creation_will_keep_creation_time_snapshot(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    """R-103：Job 保存建立當下的 Generation Params 快照，之後編輯 Style 不會改變既有 Job。"""
+    headers = await _admin_headers(async_client)
+    user_token = await async_login(
+        async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    )
+    await _publish_inventory()
+    style_id = (
+        await async_client.post(
+            f"{_ADMIN}/styles", headers=headers, json={"code": "snapshot_case", "name": "快照測試", "params": _PARAMS}
+        )
+    ).json()["data"]["id"]
+    created = await async_client.post(
+        f"{settings.API_V1_STR}/image-transforms",
+        headers=auth_headers(user_token),
+        files={"file": ("photo.png", _MINIMAL_PNG, "image/png")},
+        data={"style_id": str(style_id)},
+    )
+    job_id = created.json()["data"]["id"]
+    original_params = created.json()["data"]["params"]
+
+    edited = await async_client.patch(
+        f"{_ADMIN}/styles/{style_id}", headers=headers, json={"params": {**_PARAMS, "strength": 0.6, "steps": 30}}
+    )
+    detail = await async_client.get(
+        f"{settings.API_V1_STR}/image-transforms/{job_id}", headers=auth_headers(user_token)
+    )
+
+    assert edited.status_code == 200
+    assert edited.json()["data"]["params"]["strength"] == 0.6
+    assert detail.json()["data"]["params"] == original_params
+    assert original_params["strength"] == 0.4
+    [message] = await _enqueued_messages()
+    assert cast(dict[str, object], message["params"])["strength"] == 0.4
+
+
+async def test_admin_endpoints_given_inventory_read_fails_will_return_503(
+    async_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-100：模型清單讀取遇到 Redis 失敗時，Admin 的 models 與建立 Style 都回 503 而不是 500。"""
+    headers = await _admin_headers(async_client)
+    original_get = Redis.get
+
+    async def get_failing_for_inventory(self: Redis, name: str, *args: object, **kwargs: object) -> object:
+        if name == MODEL_INVENTORY_KEY:  # 只讓模型清單讀取失敗，登入驗證等其他 Redis 讀取照常
+            raise RedisConnectionError("down")
+        return await original_get(self, name, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Redis, "get", get_failing_for_inventory)
+    models = await async_client.get(f"{_ADMIN}/models", headers=headers)
+    created = await async_client.post(
+        f"{_ADMIN}/styles", headers=headers, json={"code": "redis_down", "name": "x", "params": _PARAMS}
+    )
+
+    assert (models.status_code, created.status_code) == (503, 503)

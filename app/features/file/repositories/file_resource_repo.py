@@ -67,6 +67,13 @@ class FileResourceRepository(BaseRepository[FileResource]):
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 
+    async def list_existing_urls(self, urls: list[str]) -> set[str]:
+        """回傳這批 URL 中仍有 FileResource 記錄的子集，供磁碟殘留檔掃描判斷是否已登記。"""
+        if not urls:
+            return set()
+        stmt = select(self.model.url).where(self.model.url.in_(urls))
+        return set((await self.db.execute(stmt)).scalars().all())
+
     async def get_by_id_for_update(self, file_id: int) -> FileResource | None:
         """鎖定FileResource並強制重讀最新scalar state。"""
         stmt = (

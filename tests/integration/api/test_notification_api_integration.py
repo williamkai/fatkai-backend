@@ -90,7 +90,7 @@ async def test_unsubscribe_given_owner_will_delete_and_return_true(
     endpoint = f"https://fcm.googleapis.com/fcm/send/{uuid4().hex}"
     await async_client.post(_BASE, headers=headers, json=_subscribe_payload(endpoint))
 
-    response = await async_client.delete(_BASE, headers=headers, params={"endpoint": endpoint})
+    response = await async_client.request("DELETE", _BASE, headers=headers, json={"endpoint": endpoint})
 
     assert response.status_code == 200
     assert response.json()["data"] is True
@@ -111,7 +111,7 @@ async def test_unsubscribe_given_endpoint_owned_by_another_user_will_return_fals
     await async_client.post(_BASE, headers=owner_headers, json=_subscribe_payload(endpoint))
 
     attacker_headers = await _login_headers(async_client, api_user_factory)
-    response = await async_client.delete(_BASE, headers=attacker_headers, params={"endpoint": endpoint})
+    response = await async_client.request("DELETE", _BASE, headers=attacker_headers, json={"endpoint": endpoint})
 
     assert response.status_code == 200
     assert response.json()["data"] is False
@@ -139,3 +139,49 @@ async def test_subscribe_given_internal_endpoint_will_return_422_and_not_persist
     async with transactional_session_factory() as session:
         row = await session.scalar(select(PushSubscription).where(PushSubscription.endpoint == endpoint))
         assert row is None
+
+
+async def test_unsubscribe_given_endpoint_in_query_will_reject_to_keep_it_out_of_access_logs(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-065：endpoint 是推播 capability，不可放在 URL query（會寫入 access log）；只接受 JSON body。"""
+    headers = auth_headers(await async_login(async_client, await api_user_factory.create()))
+
+    response = await async_client.delete(_BASE, headers=headers, params={"endpoint": "https://fcm.googleapis.com/x"})
+
+    assert response.status_code == 422
+
+
+async def test_subscription_endpoints_given_success_will_return_full_response_envelope_and_read_shape(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-093：subscribe／unsubscribe 的成功回應完整 envelope 與 Read 欄位固定，不回傳金鑰。"""
+    headers = auth_headers(await async_login(async_client, await api_user_factory.create()))
+    endpoint = f"https://fcm.googleapis.com/fcm/send/{uuid4().hex}"
+
+    created = await async_client.post(_BASE, headers=headers, json=_subscribe_payload(endpoint))
+    removed = await async_client.request("DELETE", _BASE, headers=headers, json={"endpoint": endpoint})
+
+    assert set(created.json()) == {"result", "code", "message", "data"}
+    assert created.json()["result"] is True
+    assert set(created.json()["data"]) == {"id", "endpoint", "user_agent", "created_at"}
+    assert created.json()["data"]["endpoint"] == endpoint
+    assert removed.json()["data"] is True
+    assert set(removed.json()) == {"result", "code", "message", "data"}
+
+
+async def test_subscribe_given_invalid_body_will_return_422_with_error_list_data(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-093：body 驗證失敗回 422，data 為錯誤清單；不合法的 endpoint 網域也被拒絕。"""
+    headers = auth_headers(await async_login(async_client, await api_user_factory.create()))
+
+    missing = await async_client.post(_BASE, headers=headers, json={"endpoint": "https://fcm.googleapis.com/x"})
+    bad_domain = await async_client.post(_BASE, headers=headers, json=_subscribe_payload("https://evil.example.com/x"))
+
+    assert missing.status_code == bad_domain.status_code == 422
+    assert isinstance(missing.json()["data"], list)
+    assert isinstance(bad_domain.json()["data"], list)

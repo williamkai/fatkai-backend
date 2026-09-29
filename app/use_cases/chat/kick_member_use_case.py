@@ -27,7 +27,7 @@ class KickMemberUseCase:
 
     async def execute(self, current_user: TokenUser, room_id: int, target_user_id: int) -> None:
         target_is_admin = await self.user_repo.is_admin_by_id(target_user_id)
-        await self.room_service.kick_member_uncommitted(
+        await self.room_service._kick_member_uncommitted(
             current_user, room_id, target_user_id, target_is_admin=target_is_admin
         )
         await self.session.commit()

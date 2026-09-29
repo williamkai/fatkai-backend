@@ -887,3 +887,110 @@ async def test_delete_from_disk_given_one_unlink_fails_will_continue_and_return_
 
     assert failed == [urls[0]]
     assert not (tmp_path / "ok.png").exists()
+
+
+def _file_record(**overrides: object) -> SimpleNamespace:
+    base: dict[str, object] = {"id": 7, "user_id": 1, "purpose": FilePurpose.ATTACHMENT}
+    base.update(overrides)
+    return SimpleNamespace(**base)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_referenceable_file_given_own_file_will_return_locked_record() -> None:
+    """M-009：引用者自己上傳的檔案可被引用，並以鎖定讀取取得。"""
+    svc = _svc(AsyncMock(spec=AsyncSession))
+    record = _file_record(user_id=1)
+    svc.file_resource_repo.get_by_id_for_update = AsyncMock(return_value=record)
+
+    result = await svc.get_referenceable_file_for_update(user_id=1, file_id=7)
+
+    assert result is record
+    svc.file_resource_repo.get_by_id_for_update.assert_awaited_once_with(7)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_referenceable_file_given_library_asset_of_other_user_will_return_record() -> None:
+    """M-009：Admin 上傳的素材庫資產（purpose=library）可被任何 User 引用。"""
+    svc = _svc(AsyncMock(spec=AsyncSession))
+    record = _file_record(user_id=99, purpose=FilePurpose.LIBRARY)
+    svc.file_resource_repo.get_by_id_for_update = AsyncMock(return_value=record)
+
+    result = await svc.get_referenceable_file_for_update(user_id=1, file_id=7)
+
+    assert result is record
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_referenceable_file_given_foreign_attachment_will_raise_not_found() -> None:
+    """M-009：他人的一般附件回與不存在相同的 404，不洩漏該 id 是否存在。"""
+    svc = _svc(AsyncMock(spec=AsyncSession))
+    svc.file_resource_repo.get_by_id_for_update = AsyncMock(return_value=_file_record(user_id=99))
+
+    with pytest.raises(NotFoundError, match="找不到該圖片檔案"):
+        await svc.get_referenceable_file_for_update(user_id=1, file_id=7)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_referenceable_file_given_missing_file_will_raise_not_found() -> None:
+    """M-009：檔案不存在（含已被 purge）同樣回 404。"""
+    svc = _svc(AsyncMock(spec=AsyncSession))
+    svc.file_resource_repo.get_by_id_for_update = AsyncMock(return_value=None)
+
+    with pytest.raises(NotFoundError, match="找不到該圖片檔案"):
+        await svc.get_referenceable_file_for_update(user_id=1, file_id=7)
+
+
+def _age_file(path: Path, seconds: float) -> None:
+    import os
+    import time
+
+    old = time.time() - seconds
+    os.utime(path, (old, old))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_purge_unregistered_generated_files_given_old_unregistered_webp_will_delete_only_that_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """M-013：超過保留時間、DB 沒有 FileResource 的 worker 產出檔要被清掉；已登記或太新的不動。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    orphan, registered, fresh = (f"{uuid.uuid4().hex}.webp" for _ in range(3))
+    other_ext, unrelated = f"{uuid.uuid4().hex}.pdf", "notes.webp"
+    for name in (orphan, registered, fresh, other_ext, unrelated):
+        (tmp_path / name).write_bytes(b"x")
+    for name in (orphan, registered, other_ext, unrelated):
+        _age_file(tmp_path / name, 3 * 3600)
+    svc = _svc(AsyncMock(spec=AsyncSession))
+    registered_url = f"{settings.API_V1_STR}/files/public/{registered}"
+    svc.file_resource_repo.list_existing_urls = AsyncMock(return_value={registered_url})
+
+    removed = await svc.purge_unregistered_generated_files(min_age_seconds=3600)
+
+    assert removed == 1
+    assert not (tmp_path / orphan).exists()
+    for name in (registered, fresh, other_ext, unrelated):
+        assert (tmp_path / name).exists()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_purge_unregistered_generated_files_given_stale_worker_temp_file_will_delete_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """worker 被強制終止時遺留的隱藏暫存檔（.<name>.<hex>.tmp）超過保留時間也要清掉。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    stale = f".{uuid.uuid4().hex}.webp.{uuid.uuid4().hex}.tmp"
+    (tmp_path / stale).write_bytes(b"x")
+    _age_file(tmp_path / stale, 3 * 3600)
+    svc = _svc(AsyncMock(spec=AsyncSession))
+    svc.file_resource_repo.list_existing_urls = AsyncMock(return_value=set())
+
+    removed = await svc.purge_unregistered_generated_files(min_age_seconds=3600)
+
+    assert removed == 1
+    assert not (tmp_path / stale).exists()

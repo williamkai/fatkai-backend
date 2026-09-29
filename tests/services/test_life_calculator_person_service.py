@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
+from app.core.exceptions import BusinessError, NotFoundError
 from app.features.life_calculator.constants import LIFE_CALCULATOR_PEOPLE_MAX_PER_USER
 from app.features.life_calculator.repositories import LifeCalculatorPersonRepository, LifeGoalRepository
 from app.features.life_calculator.schemas.life_calculator_person_schema import (
@@ -59,7 +59,7 @@ def _svc(
 @pytest.mark.asyncio
 async def test_delete_person_given_owned_person_will_unbind_goals_before_commit(mock_db: AsyncMock) -> None:
     person_repo = AsyncMock(spec=LifeCalculatorPersonRepository)
-    person_repo.get_by_id = AsyncMock(return_value=_person(id=7, user_id=1))
+    person_repo.get_owned_by_id = AsyncMock(return_value=_person(id=7, user_id=1))
     person_repo.soft_delete = AsyncMock(return_value=True)
     goal_repo = AsyncMock(spec=LifeGoalRepository)
     goal_repo.unbind_person = AsyncMock(return_value=None)
@@ -75,15 +75,16 @@ async def test_delete_person_given_owned_person_will_unbind_goals_before_commit(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_person_given_not_owner_will_raise_access_denied_and_not_unbind(mock_db: AsyncMock) -> None:
+async def test_delete_person_given_not_owner_will_raise_not_found_and_not_unbind(mock_db: AsyncMock) -> None:
     person_repo = AsyncMock(spec=LifeCalculatorPersonRepository)
-    person_repo.get_by_id = AsyncMock(return_value=_person(id=7, user_id=999))
+    person_repo.get_owned_by_id = AsyncMock(return_value=None)
     goal_repo = AsyncMock(spec=LifeGoalRepository)
     svc = _svc(mock_db, person_repo, goal_repo)
 
-    with pytest.raises(AccessDeniedError):
+    with pytest.raises(NotFoundError, match="找不到該追蹤對象"):
         await svc.delete_person(7, _token(1))
 
+    person_repo.get_owned_by_id.assert_awaited_once_with(7, 1)
     goal_repo.unbind_person.assert_not_called()
     mock_db.commit.assert_not_awaited()
 
@@ -92,7 +93,7 @@ async def test_delete_person_given_not_owner_will_raise_access_denied_and_not_un
 @pytest.mark.asyncio
 async def test_delete_person_given_missing_person_will_raise_not_found(mock_db: AsyncMock) -> None:
     person_repo = AsyncMock(spec=LifeCalculatorPersonRepository)
-    person_repo.get_by_id = AsyncMock(return_value=None)
+    person_repo.get_owned_by_id = AsyncMock(return_value=None)
     svc = _svc(mock_db, person_repo)
 
     with pytest.raises(NotFoundError):
@@ -107,7 +108,7 @@ async def test_delete_person_given_missing_person_will_raise_not_found(mock_db: 
 async def test_update_person_given_owned_person_will_reuse_loaded_instance(mock_db: AsyncMock) -> None:
     person_repo = AsyncMock(spec=LifeCalculatorPersonRepository)
     loaded = _person(id=3, user_id=1)
-    person_repo.get_by_id = AsyncMock(return_value=loaded)
+    person_repo.get_owned_by_id = AsyncMock(return_value=loaded)
     updated = _person(id=3, user_id=1)
     updated.relation_label = "阿公"
     person_repo.update_instance = AsyncMock(return_value=updated)

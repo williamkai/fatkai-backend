@@ -1,3 +1,5 @@
+from datetime import date, datetime
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, NotFoundError
@@ -9,6 +11,7 @@ from app.features.date_invite.repositories import (
     DateInviteResponseRepository,
     DateLocationRepository,
 )
+from app.features.date_invite.schemas.finalize_schema import FinalizeRequest
 from app.features.date_invite.schemas.guest_schema import GuestCreate, GuestRead
 from app.features.date_invite.schemas.invite_schema import (
     InviteCreate,
@@ -18,9 +21,13 @@ from app.features.date_invite.schemas.invite_schema import (
     InviteRead,
     InviteUpdate,
 )
+from app.features.date_invite.schemas.location_schema import LocationRead
 from app.shared.base_schema import PageData
-from app.shared.constants import DateInviteStatus
+from app.shared.constants import DateInviteGuestStatus, DateInviteStatus
 from app.shared.security import generate_secure_token
+from app.utils.date_utils import now_utc, to_tpe_calendar_date
+
+_REPLIED_GUEST_STATUSES = frozenset({DateInviteGuestStatus.RESPONDED.value, DateInviteGuestStatus.CONFIRMED.value})
 
 
 class DateInviteService:
@@ -88,6 +95,10 @@ class DateInviteService:
         end = update_data.get("available_end_at", invite.available_end_at)
         if end <= start:
             raise BusinessError(message="available_end_at 必須晚於 available_start_at")
+        if "available_end_at" in update_data and end <= now_utc():
+            raise BusinessError(message="available_end_at 不可早於現在")
+        if "available_start_at" in update_data or "available_end_at" in update_data:
+            self._assert_responses_within_window(invite, start, end)
         if update_data:
             await self.invite_repo.update_instance(invite, update_data)
         result = await self._get_read(host_user_id, invite_id)
@@ -202,13 +213,73 @@ class DateInviteService:
         return result
 
     async def remove_guest(self, host_user_id: int, invite_id: int, guest_id: int) -> bool:
-        await self._get_authorized_invite_for_update(host_user_id, invite_id)
+        invite = await self._get_authorized_invite_for_update(host_user_id, invite_id)
         guest = await self.guest_repo.get_by_invite_and_id(invite_id, guest_id)
         if not guest:
             raise NotFoundError(message="找不到該受邀者")
+        if invite.status == DateInviteStatus.FINALIZED.value and guest.status in _REPLIED_GUEST_STATUSES:
+            raise BusinessError(message="定案後不可移除已回覆或已確認的受邀者，以免遺失其回覆")
         await self.guest_repo.delete(guest.id)
         await self.session.commit()
         return True
+
+    async def _finalize_invite_uncommitted(
+        self, host_user_id: int, invite_id: int, payload: FinalizeRequest
+    ) -> DateInvite:
+        """定案規則（供 FinalizeDateInviteUseCase 組合，只 flush 不 commit）：任務須為 open、地點屬於此任務、
+        日期在可赴約區間內；標記選定地點、任務轉 finalized，並把回覆與定案地點＋時段吻合的訪客自動確認。
+        回傳重新載入完整關聯的任務。"""
+        invite = await self.invite_repo.get_by_host_and_id_for_update(host_user_id, invite_id)
+        if not invite:
+            raise NotFoundError(message="找不到該約會邀請任務")
+        if invite.status != DateInviteStatus.OPEN.value:
+            raise BusinessError(message="此任務已定案")
+
+        location_link = next((link for link in invite.locations if link.id == payload.location_id), None)
+        if not location_link:
+            raise NotFoundError(message="選擇的地點不屬於此任務")
+
+        available_start_date = to_tpe_calendar_date(invite.available_start_at)
+        available_end_date = to_tpe_calendar_date(invite.available_end_at)
+        if not (available_start_date <= payload.finalized_date <= available_end_date):
+            raise BusinessError(message="定案日期不在可赴約區間內")
+
+        snapshot = LocationRead.model_validate(location_link.location).model_dump(mode="json")
+        await self.invite_location_repo.mark_finalized(invite.id, location_link.id, snapshot)
+        await self.invite_repo.update_instance(
+            invite,
+            {
+                "status": DateInviteStatus.FINALIZED.value,
+                "finalized_date": payload.finalized_date,
+                "finalized_period": payload.finalized_period.value,
+            },
+        )
+
+        target_slot = {"date": payload.finalized_date.isoformat(), "period": payload.finalized_period.value}
+        for guest in invite.guests:
+            if guest.status != DateInviteGuestStatus.RESPONDED.value or guest.response is None:
+                continue
+            matches_location = guest.response.selected_location_id == location_link.id
+            matches_time = target_slot in (guest.response.selected_time_slots or [])
+            if matches_location and matches_time:
+                await self.guest_repo.update_instance(guest, {"status": DateInviteGuestStatus.CONFIRMED.value})
+
+        result = await self.invite_repo.get_by_host_and_id(host_user_id, invite_id)
+        if result is None:
+            raise NotFoundError(message="找不到該約會邀請任務")
+        return result
+
+    @staticmethod
+    def _assert_responses_within_window(invite: DateInvite, start: datetime, end: datetime) -> None:
+        """改動可赴約區間時，已有訪客回覆的時段不可落在新區間（TPE 日曆日）之外（Q-002）；
+        否則會留下矛盾的回覆，Host 需先與訪客確認或請訪客重新回覆。"""
+        start_date, end_date = to_tpe_calendar_date(start), to_tpe_calendar_date(end)
+        for guest in invite.guests:
+            if guest.response is None:
+                continue
+            for slot in guest.response.selected_time_slots or []:
+                if not start_date <= date.fromisoformat(slot["date"]) <= end_date:
+                    raise BusinessError(message="已有訪客回覆的時段落在新的可赴約區間之外，請調整區間或請訪客重新回覆")
 
     async def _get_authorized_invite(self, host_user_id: int, invite_id: int) -> DateInvite:
         invite = await self.invite_repo.get_by_host_and_id(host_user_id, invite_id)

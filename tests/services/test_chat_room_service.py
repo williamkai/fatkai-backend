@@ -14,12 +14,20 @@ from redis.asyncio import Redis
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, BusinessError, ConflictError, DatabaseError
+from app.core.exceptions import (
+    AccessDeniedError,
+    BusinessError,
+    ChatRoomBannedError,
+    ChatRoomPasswordError,
+    ConflictError,
+    DatabaseError,
+    NotFoundError,
+)
 from app.features.chat.repositories import ChatRoomMemberRepository, ChatRoomRepository
 from app.features.chat.schemas.chat_room_schema import ChatRoomCreate, ChatRoomUpdate
 from app.features.chat.services.chat_room_service import ChatRoomService
 from app.shared.constants import RoleName
-from app.shared.security import TokenUser, verify_password
+from app.shared.security import TokenUser, hash_password, verify_password
 from app.utils.date_utils import now_utc
 
 
@@ -256,6 +264,165 @@ async def test_set_display_name_given_concurrent_integrity_error_will_raise_conf
     mock_db.commit.assert_not_awaited()
 
 
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_set_display_name_given_deleted_room_will_raise_not_found_without_update(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """L-060：Room 已刪除時，原成員不可再改 Display Name，回 404 且不寫入、不 commit、不發事件。"""
+    room_repo = AsyncMock(spec=ChatRoomRepository)
+    room_repo.get_by_id = AsyncMock(return_value=None)
+    member_repo = AsyncMock(spec=ChatRoomMemberRepository)
+    member_repo.get_by_room_and_user = AsyncMock(return_value=SimpleNamespace(banned_at=None))
+    svc = _svc(mock_db, mock_redis, room_repo=room_repo, member_repo=member_repo)
+
+    with pytest.raises(NotFoundError, match="找不到該聊天室"):
+        await svc.set_display_name(_token(1), 1, "新暱稱")
+
+    member_repo.update_instance.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+    assert not mock_redis.publish.called
+
+
+@pytest.mark.parametrize("password", ["a" * 73, "密" * 25], ids=["ascii-73-bytes", "cjk-75-bytes"])
+@pytest.mark.unit
+def test_chat_room_password_given_over_72_utf8_bytes_will_raise_validation_error(password: str) -> None:
+    """L-061：bcrypt 上限是 72 bytes；建立與更新都在輸入驗證階段回 422，不等 Service 才丟未宣告的 400。"""
+    with pytest.raises(ValidationError, match="72"):
+        ChatRoomCreate.model_validate({"name": "房", "is_public": False, "password": password})
+    with pytest.raises(ValidationError, match="72"):
+        ChatRoomUpdate.model_validate({"password": password})
+
+
+@pytest.mark.unit
+def test_chat_room_password_given_exactly_72_bytes_will_pass() -> None:
+    assert ChatRoomCreate.model_validate({"name": "房", "is_public": False, "password": "a" * 72}).password == "a" * 72
+    assert (
+        ChatRoomCreate.model_validate({"name": "房", "is_public": False, "password": "密" * 24}).password == "密" * 24
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_authorize_and_join_given_over_72_bytes_password_will_raise_password_error(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """L-061：WS join 帶超長密碼時視為密碼錯誤（對應專用 close code），而不是漏出 AuthenticationError。"""
+    room_repo = AsyncMock(spec=ChatRoomRepository)
+    private_room = SimpleNamespace(id=1, owner_id=1, is_public=False, name="房", password_hash=hash_password("1234"))
+    room_repo.get_by_id = AsyncMock(return_value=private_room)
+    member_repo = AsyncMock(spec=ChatRoomMemberRepository)
+    member_repo.get_by_room_and_user = AsyncMock(return_value=None)
+    svc = _svc(mock_db, mock_redis, room_repo=room_repo, member_repo=member_repo)
+
+    with pytest.raises(ChatRoomPasswordError):
+        await svc.authorize_and_join(_token(2), 1, "a" * 73)
+
+    member_repo.create.assert_not_awaited()
+
+
+def _join_svc(
+    mock_db: AsyncMock, mock_redis: AsyncMock, *, room: SimpleNamespace, member: SimpleNamespace | None
+) -> tuple[ChatRoomService, AsyncMock]:
+    room_repo = AsyncMock(spec=ChatRoomRepository)
+    room_repo.get_by_id = AsyncMock(return_value=room)
+    member_repo = AsyncMock(spec=ChatRoomMemberRepository)
+    member_repo.get_by_room_and_user = AsyncMock(return_value=member)
+    nested = AsyncMock()
+    nested.__aenter__ = AsyncMock(return_value=None)
+    nested.__aexit__ = AsyncMock(return_value=None)
+    mock_db.begin_nested = MagicMock(return_value=nested)
+    return _svc(mock_db, mock_redis, room_repo=room_repo, member_repo=member_repo), member_repo
+
+
+def _public_room() -> SimpleNamespace:
+    return SimpleNamespace(id=1, owner_id=1, is_public=True, name="房", password_hash=None)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_authorize_and_join_given_first_join_will_create_member_commit_and_broadcast(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """R-084：第一次連線建立成員紀錄、commit，並廣播成員清單變動。"""
+    svc, member_repo = _join_svc(mock_db, mock_redis, room=_public_room(), member=None)
+
+    await svc.authorize_and_join(_token(2), 1, None)
+
+    member_repo.create.assert_awaited_once_with({"room_id": 1, "user_id": 2})
+    mock_db.commit.assert_awaited_once()
+    assert mock_redis.publish.called
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_authorize_and_join_given_existing_member_will_not_create_or_broadcast(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """R-084：重複連線不再建立成員，也不重複廣播。"""
+    svc, member_repo = _join_svc(mock_db, mock_redis, room=_public_room(), member=SimpleNamespace(banned_at=None))
+
+    await svc.authorize_and_join(_token(2), 1, None)
+
+    member_repo.create.assert_not_awaited()
+    assert not mock_redis.publish.called
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_authorize_and_join_given_banned_member_will_raise_banned_error(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    svc, member_repo = _join_svc(mock_db, mock_redis, room=_public_room(), member=SimpleNamespace(banned_at=now_utc()))
+
+    with pytest.raises(ChatRoomBannedError):
+        await svc.authorize_and_join(_token(2), 1, None)
+
+    member_repo.create.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_authorize_and_join_given_banned_privileged_admin_will_bypass_ban_check(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """Q-011：Admin 略過 Private 密碼與 banned 檢查（管理需要），見 CONTEXT.md。"""
+    room = SimpleNamespace(id=1, owner_id=9, is_public=False, name="房", password_hash=hash_password("1234"))
+    svc, _ = _join_svc(mock_db, mock_redis, room=room, member=SimpleNamespace(banned_at=now_utc()))
+
+    assert await svc.authorize_and_join(_token(2, admin=True), 1, None) is room
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_authorize_and_join_given_private_room_wrong_password_will_raise_before_creating_member(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    room = SimpleNamespace(id=1, owner_id=9, is_public=False, name="房", password_hash=hash_password("1234"))
+    svc, member_repo = _join_svc(mock_db, mock_redis, room=room, member=None)
+
+    with pytest.raises(ChatRoomPasswordError):
+        await svc.authorize_and_join(_token(2), 1, "0000")
+
+    member_repo.create.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_authorize_and_join_given_race_loser_and_winner_was_banned_will_raise_banned_error(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """Q-012：搶第一次加入的落敗連線，在對方成員列已被 Ban 時，不可視為加入成功。"""
+    svc, member_repo = _join_svc(mock_db, mock_redis, room=_public_room(), member=None)
+    member_repo.get_by_room_and_user = AsyncMock(side_effect=[None, SimpleNamespace(banned_at=now_utc())])
+    member_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+
+    with pytest.raises(ChatRoomBannedError):
+        await svc.authorize_and_join(_token(2), 1, None)
+
+    mock_db.commit.assert_not_awaited()
+
+
 # ── 在線名單讀取（M-02 迴歸：<=0 的殘值不可被算進在線）─────────────────────────
 
 
@@ -289,3 +456,16 @@ async def test_batch_online_counts_given_zero_or_negative_value_will_not_be_coun
     counts = await svc._batch_online_counts([10, 20])
 
     assert counts == {10: 1, 20: 0}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_release_transaction_given_open_read_transaction_will_rollback_to_return_connection(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """M-012：既有成員握手只做唯讀查詢，進入長連線等待前必須結束 transaction 才會歸還 pool connection。"""
+    svc = _svc(mock_db, mock_redis)
+
+    await svc.release_transaction()
+
+    mock_db.rollback.assert_awaited_once()

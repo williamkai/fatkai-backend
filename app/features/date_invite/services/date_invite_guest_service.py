@@ -133,7 +133,9 @@ class DateInviteGuestService:
         if invite.finalized_date is not None:
             finalized_link = next((link for link in invite.locations if link.is_finalized), None)
             if finalized_link:
-                finalized_location = LocationRead.model_validate(finalized_link.location)
+                finalized_location = LocationRead.model_validate(
+                    finalized_link.location_snapshot or finalized_link.location
+                )
 
         return GuestViewRead(
             view=view,

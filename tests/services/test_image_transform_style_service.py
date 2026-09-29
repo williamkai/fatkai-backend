@@ -8,9 +8,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 from redis.asyncio import Redis
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessError, ConflictError, NotFoundError
+from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.image_transform.model_inventory import ModelInventoryReader
 from app.features.image_transform.repositories import ImageTransformStyleRepository
 from app.features.image_transform.schemas.style_admin_schema import (
@@ -69,6 +70,36 @@ async def test_create_style_given_duplicate_code_will_raise_conflict_without_ins
 
     style_repo.create.assert_not_awaited()
     session.commit.assert_not_awaited()
+
+
+def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
+    raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_style_given_concurrent_duplicate_code_will_raise_conflict_not_db_error() -> None:
+    """L-067：pre-check 通過後另一請求搶先建立同 code，唯一索引擋下時回 409，而非 500 DB_ERROR。"""
+    service, session, style_repo = _service()
+    style_repo.code_exists = AsyncMock(return_value=False)
+    style_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+
+    with pytest.raises(ConflictError, match="已存在"):
+        await service.create_style(_create_input())
+
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_style_given_non_unique_db_error_will_keep_database_error() -> None:
+    """只有唯一性衝突轉成 409；其他資料庫錯誤維持 DatabaseError。"""
+    service, _session, style_repo = _service()
+    style_repo.code_exists = AsyncMock(return_value=False)
+    style_repo.create = AsyncMock(side_effect=DatabaseError())
+
+    with pytest.raises(DatabaseError):
+        await service.create_style(_create_input())
 
 
 @pytest.mark.unit
@@ -143,3 +174,69 @@ async def test_delete_style_given_existing_style_will_soft_delete_and_commit() -
 
     style_repo.soft_delete.assert_awaited_once_with(3)
     session.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_style_given_response_read_fails_will_not_commit() -> None:
+    """L-068：回傳內容要在 commit 前組好；讀取失敗走 rollback，不留下 caller 收到 500 卻已建立的 Style。"""
+    service, session, style_repo = _service()
+    style_repo.create = AsyncMock(return_value=SimpleNamespace(id=3))
+    style_repo.get_not_deleted = AsyncMock(side_effect=DatabaseError())
+
+    with pytest.raises(DatabaseError):
+        await service.create_style(_create_input())
+
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_style_given_response_read_fails_will_not_commit() -> None:
+    service, session, style_repo = _service()
+    style_repo.get_not_deleted = AsyncMock(side_effect=[_style_row(), DatabaseError()])
+
+    with pytest.raises(DatabaseError):
+        await service.update_style(3, ImageTransformStyleUpdate.model_validate({"name": "新名稱"}))
+
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_style_given_params_will_validate_against_inventory_before_writing() -> None:
+    """R-106：更新帶 params 時必須先確認模型清單，且驗證發生在寫入之前。"""
+    service, session, style_repo = _service()
+    order: list[str] = []
+    service.inventory.ensure_available = AsyncMock(side_effect=lambda *_: order.append("inventory"))
+    style_repo.update_instance = AsyncMock(side_effect=lambda *_: order.append("write"))
+
+    await service.update_style(3, ImageTransformStyleUpdate.model_validate({"params": _PARAMS}))
+
+    assert order == ["inventory", "write"]
+    session.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_style_given_inventory_rejects_will_not_write_or_commit() -> None:
+    service, session, style_repo = _service()
+    service.inventory.ensure_available = AsyncMock(side_effect=BusinessError(message="找不到 LoRA"))
+
+    with pytest.raises(BusinessError):
+        await service.update_style(3, ImageTransformStyleUpdate.model_validate({"params": _PARAMS}))
+
+    style_repo.update_instance.assert_not_awaited()
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_style_given_no_params_will_skip_inventory_check() -> None:
+    """只改名稱、排序等欄位不需要 worker 在線，不查模型清單。"""
+    service, _session, _style_repo = _service()
+    service.inventory.ensure_available = AsyncMock()
+
+    await service.update_style(3, ImageTransformStyleUpdate.model_validate({"name": "新名稱"}))
+
+    service.inventory.ensure_available.assert_not_awaited()
