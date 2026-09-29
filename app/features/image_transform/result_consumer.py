@@ -27,6 +27,8 @@ _READ_COUNT = 10
 _RETRY_DELAY_SECONDS = 5.0
 # 逾時掃描間隔；多個 uvicorn worker 各自執行，批次 UPDATE 本身冪等
 _SWEEP_INTERVAL_SECONDS = 60.0
+# 殘留輸出檔掃描間隔（M-013）；要掃 uploads 目錄，不需要像逾時掃描那麼頻繁
+_PURGE_INTERVAL_SECONDS = 3600.0
 
 
 class ImageTransformResultConsumer:
@@ -49,6 +51,7 @@ class ImageTransformResultConsumer:
         self._consumer_name = f"{socket.gethostname()}-{os.getpid()}"
         self._task: asyncio.Task[None] | None = None
         self._last_sweep = 0.0
+        self._last_purge = 0.0
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._run())
@@ -80,6 +83,7 @@ class ImageTransformResultConsumer:
                 while True:
                     await self._consume_once()
                     await self._sweep_if_due()
+                    await self._purge_unregistered_if_due()
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -127,6 +131,21 @@ class ImageTransformResultConsumer:
             count = await _build_service(session, self._redis).fail_stale_jobs()
         if count:
             logger.bind(count=count).warning("已將逾時的圖片轉換 Job 標記為 failed")
+
+    async def _purge_unregistered_if_due(self) -> None:
+        """定期清除沒有 FileResource 指向的殘留輸出檔；失敗只記錄，不影響結果回寫迴圈。"""
+        now = time.monotonic()
+        if now - self._last_purge < _PURGE_INTERVAL_SECONDS:
+            return
+        self._last_purge = now
+        try:
+            async with AsyncSessionLocal() as session:
+                count = await _build_service(session, self._redis).purge_unregistered_outputs()
+        except Exception:
+            logger.exception("清除殘留圖片轉換輸出檔失敗，稍後重試")
+            return
+        if count:
+            logger.bind(count=count).warning("已清除沒有記錄指向的殘留圖片轉換輸出檔")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

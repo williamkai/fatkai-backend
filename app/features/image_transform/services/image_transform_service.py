@@ -18,6 +18,7 @@ from app.features.image_transform.constants import (
     QUEUE_TIMEOUT,
     QUEUE_TIMEOUT_ERROR_MESSAGE,
     TIMEOUT_ERROR_MESSAGE,
+    UNREGISTERED_OUTPUT_MIN_AGE,
     USER_GUIDANCE_SCALE_MAX,
     USER_GUIDANCE_SCALE_MIN,
     USER_GUIDANCE_SCALE_STEP,
@@ -139,6 +140,12 @@ class ImageTransformService:
         await self.session.commit()
         return queued + processing
 
+    async def purge_unregistered_outputs(self) -> int:
+        """清除 uploads 內沒有 FileResource 記錄的殘留 worker 產出檔與暫存檔，回傳刪除筆數（M-013）。"""
+        return await self.file_service.purge_unregistered_generated_files(
+            min_age_seconds=UNREGISTERED_OUTPUT_MIN_AGE.total_seconds()
+        )
+
     # ─────────────────────────────────────────────────────────────────────────────
     async def _create_and_enqueue(
         self, user_id: int, file: UploadFile, params: ResolvedGenerationParams, *, style_id: int | None
@@ -159,12 +166,14 @@ class ImageTransformService:
                     "params": params.model_dump(),
                 }
             )
+            # commit 前先組好回傳內容：組裝失敗走 rollback，不會留下已建立、已排入佇列卻回 500 的 Job（L-068）
+            response = await self.get_job(job.id, user_id)
         except BaseException:
             await self.file_service.cleanup_uncommitted_files([source.url])
             raise
         await self.file_service.commit_or_cleanup(source.id, source.url)
         await self._enqueue(job.id, source.url, params)
-        return await self.get_job(job.id, user_id)
+        return response
 
     async def _enqueue(self, job_id: int, source_url: str, params: ResolvedGenerationParams) -> None:
         """排入 worker 佇列；失敗只記錄，Job 維持 pending，由逾時掃描標記為 failed。
@@ -189,7 +198,11 @@ class ImageTransformService:
             )
 
     async def _complete_succeeded(self, job: ImageTransformJob, output_filename: str) -> None:
-        """登記結果圖並把 Job 標記為 succeeded；結果檔驗證失敗改標記 failed 並丟棄檔案。"""
+        """登記結果圖並把 Job 標記為 succeeded；結果檔驗證失敗改標記 failed 並丟棄檔案。
+
+        commit 前的任何失敗（含 DB 錯誤、被取消）都要丟棄 worker 已寫出的結果檔，否則磁碟留下沒有
+        FileResource 指向的檔案（M-013）；commit 階段的補償交給 commit_or_cleanup，這裡不可重複刪除。
+        """
         try:
             result_file = await self.file_service.register_generated_image_uncommitted(job.user_id, output_filename)
         except (BusinessError, NotFoundError, FileStorageError) as error:
@@ -198,15 +211,22 @@ class ImageTransformService:
             await self._mark_failed(job, _INVALID_RESULT_MESSAGE)
             await self.session.commit()
             return
-        await self.job_repo.update_instance(
-            job,
-            {
-                "status": ImageTransformStatus.SUCCEEDED,
-                "result_file_id": result_file.id,
-                "error_message": None,
-                "completed_at": now_utc(),
-            },
-        )
+        except BaseException:
+            await self.file_service.discard_generated_file(output_filename)
+            raise
+        try:
+            await self.job_repo.update_instance(
+                job,
+                {
+                    "status": ImageTransformStatus.SUCCEEDED,
+                    "result_file_id": result_file.id,
+                    "error_message": None,
+                    "completed_at": now_utc(),
+                },
+            )
+        except BaseException:
+            await self.file_service.discard_generated_file(output_filename)
+            raise
         await self.file_service.commit_or_cleanup(result_file.id, result_file.url)
 
     async def _mark_failed(self, job: ImageTransformJob, error_message: str) -> None:

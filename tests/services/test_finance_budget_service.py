@@ -314,3 +314,62 @@ async def test_delete_budget_will_soft_delete_and_commit() -> None:
     budget_repo.delete_items_by_budget.assert_awaited_once_with(7)
     budget_repo.soft_delete.assert_awaited_once_with(7)
     session.commit.assert_awaited_once()
+
+
+def _summary_budget(*, total_limit: Decimal | None) -> FinanceBudget:
+    now = now_utc()
+    return cast(
+        FinanceBudget,
+        SimpleNamespace(
+            id=7,
+            client_uuid="11111111-1111-1111-1111-111111111111",
+            user_id=3,
+            name="生活費",
+            period_type=FinanceBudgetPeriodType.MONTHLY.value,
+            billing_start_day=1,
+            total_limit_amount=total_limit,
+            is_active=True,
+            items=[],
+            created_at=now,
+            updated_at=now,
+        ),
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_build_summary_given_budget_without_items_will_count_all_expense_against_total_limit() -> None:
+    """Q-001：沒有分類明細的 Budget，總上限涵蓋該期全部支出，不再回報 total_spent=0。"""
+    transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
+    transaction_repo.sum_by_type_and_period = AsyncMock(return_value=Decimal("1200"))
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.list_direct_child_ids_by_parent_ids = AsyncMock(return_value={})
+    transaction_repo.sum_by_categories_grouped = AsyncMock(return_value={})
+    service = FinanceBudgetService(
+        AsyncMock(spec=AsyncSession), AsyncMock(spec=FinanceBudgetRepository), category_repo, transaction_repo
+    )
+
+    summary = await service._build_summary(3, _summary_budget(total_limit=Decimal("1000")))
+
+    assert summary.total_spent == Decimal("1200")
+    assert summary.total_remaining == Decimal("-200")
+    assert summary.is_over_total is True
+    assert summary.items == []
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_build_summary_given_budget_without_items_and_no_total_limit_will_skip_expense_query() -> None:
+    """既沒有分類明細也沒有總上限時沒有可比較的對象，不需要多查一次全部支出。"""
+    transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.list_direct_child_ids_by_parent_ids = AsyncMock(return_value={})
+    transaction_repo.sum_by_categories_grouped = AsyncMock(return_value={})
+    service = FinanceBudgetService(
+        AsyncMock(spec=AsyncSession), AsyncMock(spec=FinanceBudgetRepository), category_repo, transaction_repo
+    )
+
+    summary = await service._build_summary(3, _summary_budget(total_limit=None))
+
+    assert summary.total_spent == Decimal("0")
+    transaction_repo.sum_by_type_and_period.assert_not_awaited()

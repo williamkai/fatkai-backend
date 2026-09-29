@@ -1,4 +1,4 @@
-.PHONY: help run run-workers worker-image-toon tune-image-toon db-up db-down db-clean mig-gen mig-up mig-down mig-status lint format typecheck test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
+.PHONY: help run run-workers worker-image-toon tune-image-toon db-up db-down db-clean mig-gen mig-up mig-down mig-status lint format typecheck typecheck-workers test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
 
 # ===== 0. 全域變數設定 =====
 ENV_FILE := .env
@@ -117,6 +117,13 @@ typecheck:
 	@echo "🔎 正在執行 Pyright 型別檢查 (app + 全部 tests)..."
 	@$(UV_RUN) pyright app tests
 	@echo "✅ 型別檢查通過。"
+
+# workers/image_toon 需要 image-toon 依賴群組（torch／diffusers／Pillow）才能解析 import，
+# 與 app／tests 的 typecheck 分開執行；第一次執行會安裝該依賴群組（含 CPU 版 torch，體積大）。
+typecheck-workers:
+	@echo "🔎 正在執行 Pyright 型別檢查 (workers，含 image-toon 依賴群組)..."
+	@$(UV_RUN) --group image-toon pyright -p pyrightconfig.workers.json
+	@echo "✅ Worker 型別檢查通過。"
 
 # ===== 5. 自動化測試 (Pytest) =====
 test:

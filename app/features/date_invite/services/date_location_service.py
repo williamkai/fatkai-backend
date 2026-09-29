@@ -17,7 +17,7 @@ class DateLocationService:
     async def create_location(self, host_user_id: int, obj_in: LocationCreate) -> LocationRead:
         data = obj_in.model_dump()
         data["host_user_id"] = host_user_id
-        await self._lock_image_file(data.get("image_file_id"))
+        await self._lock_image_file(host_user_id, data.get("image_file_id"))
         location = await self.location_repo.create(data)
         result = LocationRead.model_validate(location)
         await self.session.commit()
@@ -31,7 +31,7 @@ class DateLocationService:
     async def update_location(self, host_user_id: int, location_id: int, obj_in: LocationUpdate) -> LocationRead:
         location = await self._get_authorized_location(host_user_id, location_id)
         update_data = obj_in.model_dump(exclude_unset=True)
-        await self._lock_image_file(update_data.get("image_file_id"))
+        await self._lock_image_file(host_user_id, update_data.get("image_file_id"))
         if update_data:
             location = await self.location_repo.update_instance(location, update_data)
         result = LocationRead.model_validate(location)
@@ -44,13 +44,14 @@ class DateLocationService:
         await self.session.commit()
         return True
 
-    async def _lock_image_file(self, image_file_id: int | None) -> None:
+    async def _lock_image_file(self, host_user_id: int, image_file_id: int | None) -> None:
         """
         引用圖片前先鎖定 FileResource：與 Admin purge 並行時由鎖決定先後，
-        purge 先刪除則回 404 而非 FK 違規的 500（L-026）；null 代表不設定或清除圖片，無需鎖定。
+        purge 先刪除則回 404 而非 FK 違規的 500（L-026）；同時限定只能引用自己的檔案或素材庫資產（M-009）。
+        null 代表不設定或清除圖片，無需鎖定。
         """
         if image_file_id is not None:
-            await self.file_service.get_file_by_id_for_update(image_file_id)
+            await self.file_service.get_referenceable_file_for_update(user_id=host_user_id, file_id=image_file_id)
 
     async def _get_authorized_location(self, host_user_id: int, location_id: int) -> DateLocation:
         location = await self.location_repo.get_by_host_and_id(host_user_id, location_id)

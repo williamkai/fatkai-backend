@@ -1,16 +1,19 @@
 import asyncio
 import contextlib
 import json
+import time
 from typing import Any
 
 from loguru import logger
 from redis.asyncio import Redis
 
 from app.core.realtime._constants import FORCE_DISCONNECT_EVENT
-from app.core.realtime.connection_manager import ConnectionManager
+from app.core.realtime.connection_manager import ConnectionManager, RecipientGuard
 
 _RECONNECT_DELAY_SECONDS = 3.0
 _ALERT_AFTER_CONSECUTIVE_FAILURES = 3
+_STABLE_AFTER_SECONDS = 30.0
+"""訂閱成功後需持續運作超過這個秒數才算「穩定」，之後的中斷才會重新從第 1 次計算失敗次數。"""
 
 
 class RealtimeSubscriber:
@@ -25,12 +28,24 @@ class RealtimeSubscriber:
     各自跑一條獨立的背景迴圈（見 start()），彼此互不影響。
     """
 
-    def __init__(self, redis: Redis, connection_manager: ConnectionManager, pattern: str) -> None:
+    def __init__(
+        self,
+        redis: Redis,
+        connection_manager: ConnectionManager,
+        pattern: str,
+        *,
+        recipient_guard: RecipientGuard | None = None,
+        revoked_close_code: int = 1008,
+    ) -> None:
         self._redis = redis
         self._connection_manager = connection_manager
         self._pattern = pattern
+        self._recipient_guard = recipient_guard
+        self._revoked_close_code = revoked_close_code
         self._task: asyncio.Task[None] | None = None
         self._consecutive_failures = 0
+        self._stable_after_seconds = _STABLE_AFTER_SECONDS
+        self._subscribed_at: float | None = None
         self._stopping = False
 
     def start(self) -> None:
@@ -69,6 +84,7 @@ class RealtimeSubscriber:
                 if self._stopping:
                     logger.warning("Realtime pub/sub 關閉時清理失敗，已略過並結束監聽")
                     return
+                self._reset_failures_if_was_stable()
                 self._consecutive_failures += 1
                 if self._consecutive_failures >= _ALERT_AFTER_CONSECUTIVE_FAILURES:
                     logger.exception("Realtime pub/sub 監聽持續中斷，將於稍後重新連線")
@@ -87,7 +103,8 @@ class RealtimeSubscriber:
         pubsub = self._redis.pubsub()
         try:
             await pubsub.psubscribe(self._pattern)
-            self._consecutive_failures = 0
+            # 訂閱成功不代表穩定：反覆「連上就斷」時計數必須累積才會到告警門檻（L-064）
+            self._subscribed_at = time.monotonic()
             async for message in pubsub.listen():
                 if message["type"] != "pmessage":
                     continue
@@ -115,7 +132,15 @@ class RealtimeSubscriber:
             else:
                 await self._connection_manager.disconnect_user(channel, user_id, code=data["code"])
             return
-        await self._connection_manager.broadcast_local(channel, raw)
+        await self._connection_manager.broadcast_local(
+            channel, raw, recipient_guard=self._recipient_guard, revoked_close_code=self._revoked_close_code
+        )
+
+    def _reset_failures_if_was_stable(self) -> None:
+        """上一次訂閱已穩定運作夠久才中斷（例如發版換網路），視為新的一輪異常，失敗計數歸零。"""
+        subscribed_at, self._subscribed_at = self._subscribed_at, None
+        if subscribed_at is not None and time.monotonic() - subscribed_at >= self._stable_after_seconds:
+            self._consecutive_failures = 0
 
     @staticmethod
     def _try_parse(raw: str) -> dict[str, Any] | None:

@@ -32,7 +32,7 @@ GET_VIEW_DESC = """
 - **`trip_recap`**：任務已定案，且定案日期已過（活動已結束）。
 
 ## 權限
-免登入，`token` 無效或不存在時視為找不到資源（404）。
+免登入；訪客 token 放在 `X-Guest-Token` header（不進 URL，避免寫入存取日誌），無效或不存在時視為找不到資源（404）。
 """
 GET_VIEW_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], VALIDATION_ERROR_422 | TOKEN_NOT_FOUND_RESPONSES
@@ -55,16 +55,18 @@ SUBMIT_RESPONSE_DESC = """
 - **`message`**：選填的文字回覆／建議，`attending` 為 `true` 或 `false` 皆可填寫。
 
 ## 限制
-- 任務已定案 (`status=finalized`) 時不可再提交，需改用 `POST /guest/{token}/rsvp` 確認出席。
+- 任務已定案 (`status=finalized`) 時不可再提交，需改用 `POST /guest/rsvp` 確認出席。
 - 超過任務 `expires_at` 後提交一律回傳 400（違反業務規則）。
 """
 SUBMIT_RESPONSE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     VALIDATION_ERROR_422
-    | TOKEN_NOT_FOUND_RESPONSES
     | doc_from_exc(
-        NotFoundError, description="選擇的地點不屬於此任務", examples={"地點不存在": "選擇的地點不屬於此任務"}
+        NotFoundError,
+        description="邀請連結無效，或選擇的地點不屬於此任務",
+        examples={"token 不存在": "邀請連結無效", "地點不存在": "選擇的地點不屬於此任務"},
     )
+    | doc_from_exc(RateLimitError, description="訪客端請求過於頻繁")
     | doc_from_exc(
         BusinessError,
         description="違反業務規則",
@@ -87,7 +89,7 @@ SUBMIT_RSVP_DESC = """
 同一任務可同時有多位訪客確認出席（非淘汰式，非單選一人）。
 
 ## 限制
-- 任務尚未定案時不可呼叫，需改用 `POST /guest/{token}/response` 提交偏好。
+- 任務尚未定案時不可呼叫，需改用 `POST /guest/response` 提交偏好。
 - 定案日期 (`finalized_date`) 已過（活動已結束）時不可再變更。
 """
 SUBMIT_RSVP_RESPONSES: dict[int | str, dict[str, Any]] = cast(

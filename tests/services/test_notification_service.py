@@ -323,3 +323,88 @@ async def test_send_to_users_given_stored_non_allowlisted_endpoint_will_skip_req
     await svc.send_to_users([1], PushNotificationPayload(title="t", body="b", url=None))
 
     assert calls == [alive.endpoint]
+
+
+def _vapid(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.public_key", "pub")
+    monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.private_key", "priv")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_to_users_given_404_will_delete_subscription_like_410(
+    mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-095：推播服務回 404 也代表 endpoint 已失效，與 410 一樣刪除訂閱。"""
+    _vapid(monkeypatch)
+    gone = _subscription(id=1)
+    repo = AsyncMock(spec=PushSubscriptionRepository)
+    repo.list_by_user_ids = AsyncMock(return_value=[gone])
+
+    async def fake_webpush_async(**_kwargs: object) -> None:
+        raise WebPushException("not found", response=SimpleNamespace(status=404))
+
+    monkeypatch.setattr("app.features.notification.services.notification_service.webpush_async", fake_webpush_async)
+
+    await _svc(mock_db, repo).send_to_users([1], PushNotificationPayload(title="t", body="b", url=None))
+
+    repo.delete.assert_awaited_once_with(1)
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_to_users_given_transport_failure_will_keep_subscription_and_still_send_to_others(
+    mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-095：非 WebPushException 的網路層例外只跳過該裝置，不刪訂閱、不 commit，其餘裝置照送。"""
+    _vapid(monkeypatch)
+    broken = _subscription(id=1, endpoint="https://fcm.googleapis.com/fcm/send/broken")
+    alive = _subscription(id=2, endpoint="https://fcm.googleapis.com/fcm/send/alive")
+    repo = AsyncMock(spec=PushSubscriptionRepository)
+    repo.list_by_user_ids = AsyncMock(return_value=[broken, alive])
+    calls: list[str] = []
+
+    async def fake_webpush_async(*, subscription_info: dict, **_kwargs: object) -> None:
+        calls.append(subscription_info["endpoint"])
+        if subscription_info["endpoint"] == broken.endpoint:
+            raise ConnectionRefusedError
+
+    monkeypatch.setattr("app.features.notification.services.notification_service.webpush_async", fake_webpush_async)
+
+    await _svc(mock_db, repo).send_to_users([1], PushNotificationPayload(title="t", body="b", url=None))
+
+    assert calls == [broken.endpoint, alive.endpoint]
+    repo.delete.assert_not_called()
+    mock_db.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("failing_step", ["delete", "commit"])
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_to_users_given_cleanup_write_fails_will_propagate_after_all_devices_were_attempted(
+    mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch, failing_step: str
+) -> None:
+    """R-095：失效訂閱的清理（delete／commit）失敗會往外拋讓呼叫端處理，且所有裝置都已先送過。"""
+    _vapid(monkeypatch)
+    expired = _subscription(id=1, endpoint="https://fcm.googleapis.com/fcm/send/expired")
+    alive = _subscription(id=2, endpoint="https://fcm.googleapis.com/fcm/send/alive")
+    repo = AsyncMock(spec=PushSubscriptionRepository)
+    repo.list_by_user_ids = AsyncMock(return_value=[expired, alive])
+    calls: list[str] = []
+
+    async def fake_webpush_async(*, subscription_info: dict, **_kwargs: object) -> None:
+        calls.append(subscription_info["endpoint"])
+        if subscription_info["endpoint"] == expired.endpoint:
+            raise WebPushException("gone", response=SimpleNamespace(status=410))
+
+    monkeypatch.setattr("app.features.notification.services.notification_service.webpush_async", fake_webpush_async)
+    if failing_step == "delete":
+        repo.delete = AsyncMock(side_effect=DatabaseError())
+    else:
+        mock_db.commit = AsyncMock(side_effect=DatabaseError())
+
+    with pytest.raises(DatabaseError):
+        await _svc(mock_db, repo).send_to_users([1], PushNotificationPayload(title="t", body="b", url=None))
+
+    assert calls == [expired.endpoint, alive.endpoint]

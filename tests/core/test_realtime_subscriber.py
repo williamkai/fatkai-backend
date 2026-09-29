@@ -75,7 +75,9 @@ async def test_listen_once_given_normal_completion_will_cleanup() -> None:
     pubsub.psubscribe.assert_awaited_once_with("chat:*")
     pubsub.punsubscribe.assert_awaited_once_with("chat:*")
     pubsub.aclose.assert_awaited_once()
-    connection_manager.broadcast_local.assert_awaited_once_with("chat:1", pmessage["data"])
+    connection_manager.broadcast_local.assert_awaited_once_with(
+        "chat:1", pmessage["data"], recipient_guard=None, revoked_close_code=1008
+    )
 
 
 @pytest.mark.unit
@@ -161,16 +163,60 @@ async def test_listen_given_failures_reach_alert_threshold_will_escalate_to_exce
     exception_mock.assert_called_once()
 
 
+class _FlappingPubSub(_FakePubSub):
+    """psubscribe 成功但 listen 立刻中斷：模擬反覆短暫連線的不穩定 Redis。"""
+
+    async def __anext__(self) -> dict[str, Any]:
+        raise ConnectionError("listen 中斷")
+
+
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_listen_once_given_resubscribe_succeeds_will_reset_failure_count() -> None:
-    """降噪：重新 psubscribe 成功代表真的連上了，失敗計數要歸零，下次斷線重新從第 1 次算起。"""
-    subscriber, _connection_manager = _subscriber(_FakePubSub())
+async def test_listen_given_flapping_connection_will_still_reach_alert_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """L-064：每次 psubscribe 成功後立刻 listen 失敗，不可因「訂閱成功」就把失敗計數歸零而永遠不告警。"""
+    subscriber, _connection_manager = _subscriber(_FlappingPubSub())
+    sleeps = 0
+
+    async def fake_sleep(_seconds: float) -> None:
+        nonlocal sleeps
+        sleeps += 1
+        if sleeps == 3:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    exception_mock = Mock()
+    monkeypatch.setattr(subscriber_module.logger, "warning", Mock())
+    monkeypatch.setattr(subscriber_module.logger, "exception", exception_mock)
+
+    with pytest.raises(asyncio.CancelledError):
+        await subscriber._listen()
+
+    exception_mock.assert_called_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_listen_given_connection_was_stable_before_failure_will_restart_failure_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """L-064：連線穩定運作超過門檻後才中斷（例如發版換網路），失敗計數重新從第 1 次算起。"""
+    subscriber, _connection_manager = _subscriber(_FlappingPubSub())
     subscriber._consecutive_failures = 2
+    subscriber._stable_after_seconds = 0.0
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock(side_effect=asyncio.CancelledError))
+    warning_mock = Mock()
+    exception_mock = Mock()
+    monkeypatch.setattr(subscriber_module.logger, "warning", warning_mock)
+    monkeypatch.setattr(subscriber_module.logger, "exception", exception_mock)
 
-    await subscriber._listen_once()
+    with pytest.raises(asyncio.CancelledError):
+        await subscriber._listen()
 
-    assert subscriber._consecutive_failures == 0
+    warning_mock.assert_called_once()
+    exception_mock.assert_not_called()
+    assert subscriber._consecutive_failures == 1
 
 
 @pytest.mark.unit
@@ -205,7 +251,9 @@ async def test_dispatch_given_normal_message_will_broadcast_local() -> None:
 
     await subscriber._dispatch("chat:1", '{"type": "message", "id": 1}')
 
-    connection_manager.broadcast_local.assert_awaited_once_with("chat:1", '{"type": "message", "id": 1}')
+    connection_manager.broadcast_local.assert_awaited_once_with(
+        "chat:1", '{"type": "message", "id": 1}', recipient_guard=None, revoked_close_code=1008
+    )
 
 
 @pytest.mark.unit
@@ -239,3 +287,23 @@ async def test_stop_given_punsubscribe_fails_during_cancel_will_finish_without_r
 
     pubsub.aclose.assert_awaited_once()
     pubsub.psubscribe.assert_awaited_once_with("chat:*")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_dispatch_given_recipient_guard_will_forward_guard_and_close_code_to_broadcast() -> None:
+    """H-002：一般事件投遞時要把 recipient_guard 與撤權 close code 交給 ConnectionManager。"""
+    connection_manager = AsyncMock(spec=ConnectionManager)
+    guard = AsyncMock(return_value=set())
+    subscriber = RealtimeSubscriber(
+        AsyncMock(), connection_manager, "chat:*:events", recipient_guard=guard, revoked_close_code=4001
+    )
+
+    await subscriber._dispatch("chat:1:events", '{"event":"message.created","data":{}}')
+
+    connection_manager.broadcast_local.assert_awaited_once_with(
+        "chat:1:events",
+        '{"event":"message.created","data":{}}',
+        recipient_guard=guard,
+        revoked_close_code=4001,
+    )

@@ -7,10 +7,11 @@ from typing import cast
 
 import pytest
 from httpx import AsyncClient, Response
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.redis import redis_manager
+from app.features.file.models import FileResource
 from app.features.image_transform.constants import (
     JOB_STREAM,
     MAX_PENDING_JOBS_PER_USER,
@@ -231,3 +232,92 @@ async def _enqueued_messages() -> list[dict[str, object]]:
         assert fields is not None
         messages.append(json.loads(fields[PAYLOAD_FIELD]))
     return messages
+
+
+async def test_create_image_transform_given_valid_png_will_link_job_to_owned_source_file_resource(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    upload_dir: Path,
+) -> None:
+    """R-098：Job 的 source_file_id 指向這次上傳建立的 FileResource，且該檔案的 owner 就是 Job owner。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    token = await async_login(async_client, credentials)
+
+    data = (await _create(async_client, token)).json()["data"]
+
+    async with transactional_session_factory() as session:
+        job = await session.get(ImageTransformJob, data["id"])
+        assert job is not None
+        source = await session.get(FileResource, job.source_file_id)
+    assert source is not None
+    assert source.user_id == job.user_id == credentials.user_id
+    assert source.url == data["source_url"]
+
+
+async def test_image_transform_read_given_owner_will_list_job_and_expose_stable_response_shape(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    """R-099／R-100：owner 的 list 含該 Job；envelope 與 Job／options 欄位集固定，未完成時 nullable 欄位為 null。"""
+    token = await async_login(
+        async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    )
+    headers = auth_headers(token)
+    job_id = (await _create(async_client, token)).json()["data"]["id"]
+
+    detail = await async_client.get(f"{_URL}/{job_id}", headers=headers)
+    listing = await async_client.get(_URL, headers=headers)
+    options = await async_client.get(f"{_URL}/options", headers=headers)
+
+    job_keys = {
+        "id",
+        "style",
+        "is_trial",
+        "params",
+        "status",
+        "error_message",
+        "source_url",
+        "result_url",
+        "created_at",
+        "completed_at",
+    }
+    assert set(detail.json()) == {"result", "code", "message", "data"}
+    assert set(detail.json()["data"]) == job_keys
+    assert detail.json()["data"]["result_url"] is None
+    assert detail.json()["data"]["error_message"] is None
+    assert detail.json()["data"]["completed_at"] is None
+    assert job_id in [job["id"] for job in listing.json()["data"]["items"]]
+    assert set(listing.json()["data"]["items"][0]) == job_keys
+    assert set(options.json()["data"]) == {"styles", "limits"}
+
+
+async def test_apply_result_given_result_arrives_after_job_already_failed_will_keep_failed_and_discard_output(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    upload_dir: Path,
+) -> None:
+    """R-102：Job 已被逾時標記為 failed 之後才到的成功結果，不可翻轉狀態，產出檔要被清掉、不建立 FileResource。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    token = await async_login(async_client, credentials)
+    job_id = (await _create(async_client, token)).json()["data"]["id"]
+    output = f"{'c' * 32}.png"
+    (upload_dir / output).write_bytes(_MINIMAL_PNG)
+    async with transactional_session_factory() as session:
+        await _set_job_times(session, job_id, created_at=now_utc() - timedelta(hours=25))
+        service = _build_service(session, redis_manager.get_client())
+        assert await service.fail_stale_jobs() == 1
+        await service.apply_result(
+            ImageTransformResultMessage(version=1, job_id=job_id, status="succeeded", output_filename=output)
+        )
+        job = await session.get(ImageTransformJob, job_id, populate_existing=True)
+        registered = (
+            (await session.execute(select(FileResource).where(FileResource.url.like(f"%{output}")))).scalars().all()
+        )
+
+    assert job is not None
+    assert (job.status, job.result_file_id) == (ImageTransformStatus.FAILED, None)
+    assert not (upload_dir / output).exists()
+    assert registered == []

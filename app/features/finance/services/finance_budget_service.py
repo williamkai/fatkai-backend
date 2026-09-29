@@ -231,6 +231,14 @@ class FinanceBudgetService:
             self._build_item_summary(item, rollup_by_item[item.category_id], spent_map) for item in budget_read.items
         ]
         total_spent = sum((summary.spent_amount for summary in item_summaries), start=Decimal("0"))
+        if not item_summaries and budget.total_limit_amount is not None:
+            # 沒有分類明細的 Budget：總上限涵蓋該期全部支出（Q-001），不能回報 0
+            total_spent = await self.transaction_repo.sum_by_type_and_period(
+                user_id=user_id,
+                transaction_type=FinanceTransactionType.EXPENSE.value,
+                start_dt=start_dt,
+                end_dt=end_dt,
+            )
 
         total_limit = budget.total_limit_amount
         total_remaining = decimal_round(total_limit - total_spent, 2) if total_limit is not None else None

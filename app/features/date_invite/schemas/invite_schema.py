@@ -41,6 +41,11 @@ class InviteCreate(AutoSchema):
             raise ValueError("available_end_at 必須晚於 available_start_at")
         if self.expires_at <= now_utc():
             raise ValueError("expires_at 必須晚於現在時間")
+        if self.available_end_at <= now_utc():
+            raise ValueError("available_end_at 不可早於現在")
+        location_ids = [loc.location_id for loc in self.locations]
+        if len(location_ids) != len(set(location_ids)):
+            raise ValueError("locations 不可包含重複的 location_id")
         return self
 
 
@@ -111,6 +116,21 @@ class InviteLocationRead(AutoSchema):
     custom_message: str | None
     is_finalized: bool
     sort_order: int
+
+    @model_validator(mode="before")
+    @classmethod
+    def prefer_finalized_snapshot(cls, data: Any) -> Any:
+        """定案地點顯示定案當下的快照，不受之後修改地點庫的影響（Q-003）；沒有快照的舊資料退回即時地點。"""
+        snapshot = getattr(data, "location_snapshot", None)
+        if getattr(data, "is_finalized", False) and snapshot:
+            return {
+                "id": data.id,
+                "location": snapshot,
+                "custom_message": data.custom_message,
+                "is_finalized": True,
+                "sort_order": data.sort_order,
+            }
+        return data
 
 
 class InviteRead(AutoSchema):

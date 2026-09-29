@@ -153,7 +153,7 @@ async def test_create_location_given_image_file_id_will_lock_file_before_create(
 
     await svc.create_location(host_user_id=1, obj_in=_location_create(name="店", image_file_id=7))
 
-    file_service.get_file_by_id_for_update.assert_awaited_once_with(7)
+    file_service.get_referenceable_file_for_update.assert_awaited_once_with(user_id=1, file_id=7)
 
 
 @pytest.mark.unit
@@ -162,7 +162,7 @@ async def test_create_location_given_purged_image_will_raise_not_found_without_c
     """圖片已被 purge 刪除時回 404，不建立地點、不 commit（L-026）。"""
     location_repo = AsyncMock(spec=DateLocationRepository)
     file_service = AsyncMock(spec=FileService)
-    file_service.get_file_by_id_for_update = AsyncMock(side_effect=NotFoundError(message="找不到該圖片檔案"))
+    file_service.get_referenceable_file_for_update = AsyncMock(side_effect=NotFoundError(message="找不到該圖片檔案"))
     svc = _svc(mock_db, location_repo, file_service)
 
     with pytest.raises(NotFoundError, match="找不到該圖片檔案"):
@@ -185,4 +185,4 @@ async def test_update_location_given_new_image_file_id_will_lock_file_before_upd
     await svc.update_location(host_user_id=1, location_id=1, obj_in=_location_update(image_file_id=8))
     await svc.update_location(host_user_id=1, location_id=1, obj_in=_location_update(image_file_id=None))
 
-    file_service.get_file_by_id_for_update.assert_awaited_once_with(8)
+    file_service.get_referenceable_file_for_update.assert_awaited_once_with(user_id=1, file_id=8)

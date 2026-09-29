@@ -103,7 +103,7 @@ A realtime chat room created by a User (the **Owner**, `owner_id`). Creating a r
 _Avoid_: Channel, Group, Chatroom (one word)
 
 **ChatRoomMember**:
-A User's membership row in one ChatRoom, created the first time that User successfully joins (`authorize_and_join`); `created_at` doubles as the join time, so there is no separate `joined_at`. A member must set a **Display Name** (`display_name`, unique per room) before sending any message; the name is scoped to the room, not global, so the same User can use a different Display Name in a different room. **Banned** (`banned_at` not null) means the Owner (or an `admin`) removed the member from the room: a banned member cannot rejoin, read, or send messages, but the row is kept (not deleted) so history and moderation state survive; **unban** clears `banned_at` back to null and lets the member rejoin. The Owner is never a regular member subject to ban and cannot be kicked.
+A User's membership row in one ChatRoom, created the first time that User successfully joins (`authorize_and_join`); `created_at` doubles as the join time, so there is no separate `joined_at`. A member must set a **Display Name** (`display_name`, unique per room) before sending any message; the name is scoped to the room, not global, so the same User can use a different Display Name in a different room. **Banned** (`banned_at` not null) means the Owner (or an `admin`) removed the member from the room: a banned member cannot rejoin, read, or send messages, but the row is kept (not deleted) so history and moderation state survive; **unban** clears `banned_at` back to null and lets the member rejoin. The Owner is never a regular member subject to ban and cannot be kicked. The Owner and any `admin` bypass the Private room password and the banned check when joining (needed for moderation). A message's `display_name` is resolved live from the member's current Display Name, never snapshotted, so renaming also renames older messages.
 _Avoid_: Participant, Subscriber, Kick (use Ban/Banned for the persisted state; "kick" is only the action name)
 
 **ChatMessage**:
@@ -111,7 +111,7 @@ One message sent by a member into a ChatRoom. Only the author may edit their own
 _Avoid_: Post, Chat log
 
 **Realtime push**:
-Every state change that other connected clients must see (new/edited/deleted message, member-list change such as join/ban/unban, online-count change) is broadcast through Redis Pub/Sub to every worker process subscribed to that room's channel (`chat:{room_id}:events`), then fanned out to the room's local WebSocket connections. Kicking a member or deleting a room additionally force-disconnects the affected WebSocket(s) with a dedicated close code, distinct from the normal event broadcast.
+Every state change that other connected clients must see (new/edited/deleted message, member-list change such as join/ban/unban, online-count change) is broadcast through Redis Pub/Sub to every worker process subscribed to that room's channel (`chat:{room_id}:events`), then fanned out to the room's local WebSocket connections. Kicking a member or deleting a room additionally force-disconnects the affected WebSocket(s) with a dedicated close code, distinct from the normal event broadcast. Because that disconnect is best-effort, every broadcast re-verifies each recipient's membership right before delivery (a short positive cache, never a cached denial) and closes any connection that is no longer an active member; idle connections also re-check token revocation (logout, permission change) about once a minute.
 _Avoid_: Notification (this is in-room live sync, not a User-facing notification feature)
 
 ---
@@ -131,11 +131,11 @@ _Avoid_: Notification (as if it were a stored, listable domain object)
 ### Date Invite
 
 **DateInvite**:
-A dating/outing plan a User (the **Host**) creates with a set of candidate Locations and an available date/time window (`available_start_at`–`available_end_at`), plus a link `expires_at`. Status is `open` (collecting Guest Responses) or `finalized` (the Host picked one Location and one Time Slot). Soft-deleting an Invite invalidates every Guest token derived from it while preserving Guest and Response history rows.
+A dating/outing plan a User (the **Host**) creates with a set of candidate Locations and an available date/time window (`available_start_at`–`available_end_at`), plus a link `expires_at`. Status is `open` (collecting Guest Responses) or `finalized` (the Host picked one Location and one Time Slot). Soft-deleting an Invite invalidates every Guest token derived from it while preserving Guest and Response history rows. `available_end_at` must not be in the past when creating or changing the window, and while `open` the window may not be changed so that an existing Guest Response falls outside it (the Host must ask the Guest to respond again first).
 _Avoid_: Event, Date (ambiguous with a calendar date), Plan
 
 **Guest**:
-An invitee row the Host creates (`add_guest`), identified only by an unguessable `token` — a Guest has no User account of their own. Status moves `pending` -> `responded` (after submitting a Response while the Invite is `open`) -> `confirmed`/`withdrawn` (after RSVP once the Invite is `finalized`); a Guest may also withdraw directly from `pending` or `responded`.
+An invitee row the Host creates (`add_guest`), identified only by an unguessable `token` — a Guest has no User account of their own. Status moves `pending` -> `responded` (after submitting a Response while the Invite is `open`) -> `confirmed`/`withdrawn` (after RSVP once the Invite is `finalized`); a Guest may also withdraw directly from `pending` or `responded`. After the Invite is `finalized`, a `responded` or `confirmed` Guest cannot be removed by the Host (removal would cascade-delete their Response); `pending`/`withdrawn` Guests can still be removed and new Guests can still be added.
 _Avoid_: Invitee, Attendee, Participant
 
 **Response**:
@@ -143,11 +143,11 @@ A Guest's own preference submitted while the Invite is still `open`: either "not
 _Avoid_: Reply, Answer
 
 **Finalize / RSVP**:
-Finalize is the Host's one-time action that locks in one candidate Location and one Time Slot as the plan's outcome; any `responded` Guest whose Response matches that exact Location and Time Slot is auto-confirmed. RSVP is a separate action any Guest can take after finalization to confirm or withdraw attendance to the finalized plan — it is independent of what that Guest originally selected in their Response.
+Finalize is the Host's one-time action that locks in one candidate Location and one Time Slot as the plan's outcome; any `responded` Guest whose Response matches that exact Location and Time Slot is auto-confirmed. RSVP is a separate action any Guest can take after finalization to confirm or withdraw attendance to the finalized plan — it is independent of what that Guest originally selected in their Response, and it is not limited by the Invite's `expires_at` (only by the finalized date having passed).
 _Avoid_: Confirm (ambiguous with the auto-confirm outcome of Finalize)
 
 **Location / DateInviteLocation**:
-A `Location` is a reusable entry in the Host's personal location library (name, address, map link). A `DateInviteLocation` is the join row that makes one Location a candidate for one specific DateInvite, carrying its own custom message and display order; `is_finalized` marks the one candidate chosen at Finalize time.
+A `Location` is a reusable entry in the Host's personal location library (name, address, map link). A `DateInviteLocation` is the join row that makes one Location a candidate for one specific DateInvite, carrying its own custom message and display order; `is_finalized` marks the one candidate chosen at Finalize time, and that row stores a snapshot of the Location as it was at that moment (`location_snapshot`): later edits to the Location library do not change what a finalized Invite shows, while Invites finalized before snapshots existed fall back to the live Location.
 _Avoid_: Place, Venue
 
 ---
@@ -159,7 +159,7 @@ A person a User visualizes remaining lifespan for — themselves or a family mem
 _Avoid_: Contact, Family member
 
 **Life Goal**:
-A personal goal a User tracks toward, optionally bound to one Tracked Person (e.g. "travel around the island with mom"). A Life Goal may be simple (status only: `not_started`/`in_progress`/`done`) or quantified (`target_quantity` + `current_quantity` + a unit, e.g. "learn 10,000 words"), with an optional per-tap increment (`quantity_step`) for quick progress updates.
+A personal goal a User tracks toward, optionally bound to one Tracked Person (e.g. "travel around the island with mom"). A Life Goal may be simple (status only: `not_started`/`in_progress`/`done`) or quantified (`target_quantity` + `current_quantity` + an optional unit, e.g. "learn 10,000 words"), with an optional per-tap increment (`quantity_step`) for quick progress updates.
 _Avoid_: Task, Bucket-list item
 
 ---
@@ -187,7 +187,7 @@ A User-defined income or expense classification that supports a parent/child hie
 _Avoid_: Tag, Type
 
 **Budget**:
-A recurring spending limit for a specific Category. Its period is Monthly or Yearly and may have a configured start day. The system compares accumulated Transaction amounts with the Budget and reports overspending.
+A recurring spending limit for a specific Category. Its period is Monthly or Yearly and may have a configured start day. The system compares accumulated Transaction amounts with the Budget and reports overspending. A Budget with a total limit but no per-Category items compares the total limit against all Expense Transactions in the period; with items, the total is the sum of the items' spending.
 _Avoid_: Limit, Quota
 
 **Goal**:

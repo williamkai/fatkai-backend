@@ -57,7 +57,22 @@ def doc_from_exc(
 AUTH_ERROR_401 = doc_from_exc(AuthenticationError, description="憑證已過期或無效 (認證失敗)")
 PERMISSION_ERROR_403 = doc_from_exc(AccessDeniedError, description="權限不足 (禁止存取)")
 NOT_FOUND_ERROR_404 = doc_from_exc(NotFoundError, description="找不到指定的資源")
-VALIDATION_ERROR_422 = doc_from_exc(ValidationDocError, description="資料格式錯誤 (Validation Error)")
+VALIDATION_ERROR_422: dict[int, Any] = {
+    422: {
+        "description": "資料格式錯誤 (Validation Error)",
+        "content": {
+            "application/json": {
+                "example": {
+                    "result": False,
+                    "code": ValidationDocError.code,
+                    "message": "參數驗證失敗: name: Field required",
+                    # runtime 的 data 是 FastAPI／Pydantic 的錯誤清單，不是 null
+                    "data": [{"type": "missing", "loc": ["body", "name"], "msg": "Field required", "input": {}}],
+                }
+            }
+        },
+    }
+}
 EXTERNAL_SERVICE_ERROR_500 = doc_from_exc(ExternalServiceError, description="外部服務異常")
 
 # 💡 通用 5xx：由 factory 在 api_router 層統一掛到所有 endpoint；endpoint 自行宣告的同狀態碼優先

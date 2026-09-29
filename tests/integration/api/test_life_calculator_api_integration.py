@@ -13,7 +13,9 @@ from uuid import uuid4
 import pytest
 from httpx import AsyncClient
 
+from app.core.exceptions import DatabaseError
 from app.features.life_calculator.constants import LIFE_CALCULATOR_PEOPLE_MAX_PER_USER
+from app.features.life_calculator.repositories import LifeGoalRepository
 from app.utils.date_utils import today_tpe
 from tests.support.api_client import async_login, auth_headers
 from tests.utility.factory import ApiUserFactory
@@ -62,9 +64,13 @@ async def test_person_crud_given_other_user_will_reject_update_and_delete(
     deleted = await async_client.delete(f"{_PEOPLE}{person['id']}", headers=other_headers)
     listed = await async_client.get(_PEOPLE, headers=other_headers)
 
-    assert patched.status_code == 403
-    assert patched.json()["code"] == "AUTH_ACCESS_DENIED"
-    assert deleted.status_code == 403
+    missing = await async_client.patch(f"{_PEOPLE}999999999", headers=other_headers, json={"relation_label": "不存在"})
+
+    # L-058：外人 ID 與不存在 ID 回應一致（404），不讓呼叫者以 ID 探測他人資源
+    assert patched.status_code == 404
+    assert patched.json()["code"] == "RES_NOT_FOUND"
+    assert patched.json() == missing.json()
+    assert deleted.status_code == 404
     assert listed.json()["data"] == []
 
 
@@ -155,8 +161,10 @@ async def test_goal_given_other_users_person_or_goal_will_reject(
 
     assert bind_foreign_person.status_code == 400
     assert bind_foreign_person.json()["code"] == "BIZ_RULE_VIOLATION"
-    assert patch_foreign_goal.status_code == 403
-    assert delete_foreign_goal.status_code == 403
+    missing_goal = await async_client.patch(f"{_GOALS}999999999", headers=other_headers, json={"title": "不存在"})
+    assert patch_foreign_goal.status_code == 404
+    assert patch_foreign_goal.json() == missing_goal.json()
+    assert delete_foreign_goal.status_code == 404
 
 
 async def test_goal_update_given_first_quantify_will_fill_default_current_and_step(
@@ -179,3 +187,137 @@ async def test_goal_update_given_first_quantify_will_fill_default_current_and_st
     assert progressed.json()["data"]["quantity_step"] == 1
     assert cleared.json()["data"]["current_quantity"] is None
     assert cleared.json()["data"]["quantity_step"] is None
+
+
+async def test_goal_update_given_quantity_fields_breaking_invariant_will_reject_with_400(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """M-011：已量化目標不可清空 current；未量化目標不可單獨設定 current，且被拒絕時資料不變。"""
+    headers = await _login_headers(async_client, api_user_factory)
+    quantified = (
+        await async_client.post(
+            _GOALS, headers=headers, json={"title": "背單字", "target_quantity": 100, "quantity_unit": "個"}
+        )
+    ).json()["data"]
+    plain = (await async_client.post(_GOALS, headers=headers, json={"title": "學鋼琴"})).json()["data"]
+
+    clear_current = await async_client.patch(
+        f"{_GOALS}{quantified['id']}", headers=headers, json={"current_quantity": None}
+    )
+    set_current_only = await async_client.patch(f"{_GOALS}{plain['id']}", headers=headers, json={"current_quantity": 5})
+    listed = await async_client.get(_GOALS, headers=headers)
+
+    assert clear_current.status_code == 400
+    assert set_current_only.status_code == 400
+    rows = {row["id"]: row for row in listed.json()["data"]["items"]}
+    assert rows[quantified["id"]]["current_quantity"] == 0
+    assert rows[plain["id"]]["current_quantity"] is None
+
+
+async def test_goal_search_and_sync_given_two_users_will_never_leak_other_users_rows(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-081：Goal search 與 Person／Goal sync 只回自己的資料，另一位使用者看到的是空清單。"""
+    owner_headers = await _login_headers(async_client, api_user_factory)
+    other_headers = await _login_headers(async_client, api_user_factory)
+    person = await _create_person(async_client, owner_headers)
+    goal = (
+        await async_client.post(_GOALS, headers=owner_headers, json={"title": "私人目標", "person_id": person["id"]})
+    ).json()["data"]
+
+    other_search = await async_client.get(_GOALS, headers=other_headers)
+    other_goal_sync = await async_client.get(f"{_GOALS}sync", headers=other_headers)
+    other_person_sync = await async_client.get(f"{_PEOPLE}sync", headers=other_headers)
+    filter_by_foreign_person = await async_client.get(f"{_GOALS}?person_id={person['id']}", headers=other_headers)
+    owner_search = await async_client.get(_GOALS, headers=owner_headers)
+
+    assert other_search.json()["data"]["items"] == []
+    assert other_goal_sync.json()["data"]["items"] == []
+    assert other_person_sync.json()["data"]["items"] == []
+    assert filter_by_foreign_person.json()["data"]["items"] == []
+    assert [row["id"] for row in owner_search.json()["data"]["items"]] == [goal["id"]]
+
+
+async def test_goal_sync_given_deleted_goal_and_unbound_person_will_emit_tombstone_and_unbind_payload(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-081：Goal sync——刪除的目標以 deleted_at tombstone 出現；刪除 Person 後綁定的目標以 person_id=null 出現。"""
+    headers = await _login_headers(async_client, api_user_factory)
+    person = await _create_person(async_client, headers)
+    bound = (
+        await async_client.post(_GOALS, headers=headers, json={"title": "會被解綁", "person_id": person["id"]})
+    ).json()["data"]
+    removed = (await async_client.post(_GOALS, headers=headers, json={"title": "會被刪除"})).json()["data"]
+
+    await async_client.delete(f"{_PEOPLE}{person['id']}", headers=headers)
+    await async_client.delete(f"{_GOALS}{removed['id']}", headers=headers)
+    sync = await async_client.get(f"{_GOALS}sync", headers=headers)
+
+    rows = {row["id"]: row for row in sync.json()["data"]["items"]}
+    assert rows[removed["id"]]["deleted_at"] is not None
+    assert rows[bound["id"]]["person_id"] is None
+    assert rows[bound["id"]]["deleted_at"] is None
+
+
+async def test_sync_given_since_and_keyset_cursor_will_return_only_newer_rows_without_gaps(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-081：since 只回較新的異動；帶 after_id 時以 (updated_at, id) keyset 翻頁，逐頁合併後不重複不遺漏。"""
+    headers = await _login_headers(async_client, api_user_factory)
+    titles = [f"目標 {index}" for index in range(5)]
+    created = [
+        (await async_client.post(_GOALS, headers=headers, json={"title": title})).json()["data"] for title in titles
+    ]
+
+    first_page = (await async_client.get(f"{_GOALS}sync?per_page=2", headers=headers)).json()["data"]
+    collected = [row["id"] for row in first_page["items"]]
+    cursor = first_page["items"][-1]
+    while len(collected) < len(created):
+        page = (
+            await async_client.get(
+                f"{_GOALS}sync",
+                headers=headers,
+                params={"per_page": 2, "since": cursor["updated_at"], "after_id": cursor["id"]},
+            )
+        ).json()["data"]
+        assert page["items"], "keyset 翻頁提早結束"
+        collected.extend(row["id"] for row in page["items"])
+        cursor = page["items"][-1]
+
+    assert sorted(collected) == sorted(goal["id"] for goal in created)
+    assert len(collected) == len(set(collected))
+    newest = created[-1]
+    later = (await async_client.get(f"{_GOALS}sync", headers=headers, params={"since": newest["updated_at"]})).json()[
+        "data"
+    ]
+    assert [row["id"] for row in later["items"]] == []
+
+
+async def test_delete_person_given_unbind_fails_after_soft_delete_will_roll_back_person_delete(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-082：soft-delete Person 成功、解除 Goal 綁定失敗時，前一步一併回滾，Person 與綁定都維持原狀。"""
+    headers = await _login_headers(async_client, api_user_factory)
+    person = await _create_person(async_client, headers)
+    goal = (
+        await async_client.post(_GOALS, headers=headers, json={"title": "陪媽媽環島", "person_id": person["id"]})
+    ).json()["data"]
+
+    async def failing_unbind(*_args: object, **_kwargs: object) -> None:
+        raise DatabaseError()
+
+    monkeypatch.setattr(LifeGoalRepository, "unbind_person", failing_unbind)
+    failed = await async_client.delete(f"{_PEOPLE}{person['id']}", headers=headers)
+    monkeypatch.undo()
+
+    people = await async_client.get(_PEOPLE, headers=headers)
+    goals = await async_client.get(_GOALS, headers=headers)
+    assert failed.status_code == 500
+    assert [row["id"] for row in people.json()["data"]] == [person["id"]]
+    assert {row["id"]: row["person_id"] for row in goals.json()["data"]["items"]}[goal["id"]] == person["id"]

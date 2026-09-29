@@ -66,7 +66,7 @@ finance.register_routes(api_router)
 
 chat.register_routes(api_router)
 
-# ── 約會邀請 Date Invite ── /date-invites/*、/date-invites/guest/*
+# ── 約會邀請 Date Invite ── /date-invites/*、/date-invites/guest/*（token 以 X-Guest-Token header 傳入）
 
 date_invite.register_routes(api_router)
 

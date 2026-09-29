@@ -1,3 +1,7 @@
+from typing import Any, cast
+
+from app.api.v1.docs.base_doc import AUTH_ERROR_401, doc_from_exc
+from app.core.exceptions.types import BusinessError, NotFoundError
 from app.features.life_calculator.constants import LIFE_CALCULATOR_PEOPLE_MAX_PER_USER
 
 # =========================================
@@ -39,3 +43,19 @@ UPDATE_PERSON_DESC = "修改指定追蹤對象的關係/稱謂、生日（不可
 # =========================================
 DELETE_PERSON_SUMMARY = "刪除追蹤對象"
 DELETE_PERSON_DESC = "軟刪除指定追蹤對象；綁定此對象的目標會保留但解除綁定。"
+
+# 全路由需登入（CurrentUser）；Life Calculator 沒有 Module guard，因此沒有 403。
+# 外人的 ID 與不存在的 ID 一律回 404，不洩漏資源是否存在（L-058）。
+AUTH_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], AUTH_ERROR_401)
+CREATE_PERSON_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    AUTH_ERROR_401
+    | doc_from_exc(
+        BusinessError, description="違反業務規則", examples={"超過上限": "追蹤對象最多 N 位，請先刪除不需要的對象"}
+    ),
+)
+ITEM_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    AUTH_ERROR_401
+    | doc_from_exc(NotFoundError, description="資源不存在或不屬於本人", examples={"找不到": "找不到該追蹤對象"}),
+)

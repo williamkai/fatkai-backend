@@ -10,6 +10,7 @@ from app.api.dependencies import (
 from app.api.v1.docs.chat import chat_room as chat_room_doc
 from app.features.chat.schemas.chat_room_member_schema import (
     ChatRoomMemberDisplayNameUpdate,
+    ChatRoomMemberListParams,
     ChatRoomMemberRead,
 )
 from app.features.chat.schemas.chat_room_schema import (
@@ -144,7 +145,7 @@ async def kick_member(
 
 @router.get(
     "/{room_id}/members",
-    response_model=ResponseSchema[list[ChatRoomMemberRead]],
+    response_model=PageResponseSchema[ChatRoomMemberRead],
     summary=chat_room_doc.LIST_MEMBERS_SUMMARY,
     description=chat_room_doc.LIST_MEMBERS_DESC,
     responses=chat_room_doc.LIST_MEMBERS_RESPONSES,
@@ -153,9 +154,10 @@ async def list_members(
     room_id: int,
     service: ChatRoomServiceDep,
     current_user: CurrentUser,
-) -> ResponseSchema[list[ChatRoomMemberRead]]:
-    result = await service.list_members(current_user, room_id)
-    return ResponseSchema[list[ChatRoomMemberRead]](data=result)
+    params: ChatRoomMemberListParams = Depends(),
+) -> PageResponseSchema[ChatRoomMemberRead]:
+    result = await service.list_members(current_user, room_id, params)
+    return PageResponseSchema[ChatRoomMemberRead](data=result)
 
 
 @router.post(
