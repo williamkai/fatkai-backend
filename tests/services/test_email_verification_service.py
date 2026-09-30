@@ -133,6 +133,13 @@ def _user_create() -> UserCreate:
     )
 
 
+def _conflicts(*, email_exists: bool = False, username_exists: bool = False) -> MagicMock:
+    conflicts = MagicMock()
+    conflicts.email_exists = email_exists
+    conflicts.username_exists = username_exists
+    return conflicts
+
+
 def _svc(*, user_repo: AsyncMock, redis: _InMemoryRedis, email_sender: AsyncMock) -> EmailVerificationService:
     return EmailVerificationService(
         user_repo=user_repo,
@@ -145,7 +152,7 @@ def _svc(*, user_repo: AsyncMock, redis: _InMemoryRedis, email_sender: AsyncMock
 @pytest.mark.asyncio
 async def test_register_user_given_email_already_registered_will_raise_conflict() -> None:
     user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_by_email = AsyncMock(return_value=object())
+    user_repo.get_registration_conflicts = AsyncMock(return_value=_conflicts(email_exists=True))
     email_sender = AsyncMock()
     svc = _svc(user_repo=user_repo, redis=_InMemoryRedis(), email_sender=email_sender)
 
@@ -307,3 +314,19 @@ async def test_send_verification_link_will_delegate_to_email_sender() -> None:
     email_sender.send_verification_email.assert_awaited_once_with(
         to_email="re@example.com", verify_link="https://fe.example/verify?token=t"
     )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_register_user_given_email_pending_verification_will_raise_conflict() -> None:
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_registration_conflicts = AsyncMock(return_value=_conflicts())
+    email_sender = AsyncMock()
+    svc = _svc(user_repo=user_repo, redis=_InMemoryRedis(), email_sender=email_sender)
+    await svc.register_user_with_email_verification(_user_create())
+    email_sender.send_verification_email.reset_mock()
+
+    with pytest.raises(ConflictError, match="此 Email 已在等待驗證中"):
+        await svc.register_user_with_email_verification(_user_create())
+
+    email_sender.send_verification_email.assert_not_called()

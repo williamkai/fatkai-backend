@@ -41,7 +41,7 @@ def _auth_service(
     user_repo: UserRepository | AsyncMock,
     token_service: TokenService,
     mock_redis: AsyncMock,
-    permission_epoch_service: AsyncMock | None = None,
+    permission_epoch_service: AsyncMock | PermissionEpochService | None = None,
 ) -> AuthService:
     epoch_svc = permission_epoch_service if permission_epoch_service is not None else _mock_epoch_service()
     return AuthService(mock_db, user_repo, token_service, mock_redis, epoch_svc)
@@ -773,3 +773,38 @@ async def test_assert_session_not_revoked_given_current_session_will_pass(
     )
 
     await svc.assert_session_not_revoked(_ws_token_user(perm_epoch=2))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault_point", ["initial_get", "backfill_set", "lost_race_reread"])
+async def test_get_current_user_given_real_epoch_service_cache_fault_will_fail_closed_with_503(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+    fault_point: str,
+) -> None:
+    """R-127：經實際 PermissionEpochService 的 get／SET NX／lost-race reread 三個故障點，皆不回退 DB 舊 epoch。"""
+    error = RedisError(f"{fault_point} down")
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_permission_epoch_by_id = AsyncMock(return_value=0)
+    epoch_redis = AsyncMock()
+    if fault_point == "initial_get":
+        epoch_redis.get = AsyncMock(side_effect=error)
+    elif fault_point == "backfill_set":
+        epoch_redis.get = AsyncMock(return_value=None)
+        epoch_redis.set = AsyncMock(side_effect=error)
+    else:
+        epoch_redis.get = AsyncMock(side_effect=[None, error])
+        epoch_redis.set = AsyncMock(return_value=False)
+    epoch_service = PermissionEpochService(user_repo=user_repo, redis=epoch_redis)
+    token_service = TokenService()
+    raw = token_service.create_access_token(subject=_USER_UUID, role="user", modules=[], uid=1, perm_epoch=0)
+    mock_redis.exists = AsyncMock(return_value=0)
+    service = _auth_service(mock_db, user_repo, token_service, mock_redis, epoch_service)
+
+    with pytest.raises(RedisUnavailableError) as caught:
+        await service.get_current_user(raw)
+
+    assert caught.value.status_code == 503
+    assert caught.value.code == "SYS_REDIS_UNAVAILABLE"
+    assert caught.value.__cause__ is error

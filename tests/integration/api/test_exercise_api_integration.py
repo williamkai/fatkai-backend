@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -118,6 +119,86 @@ async def test_sync_exercises_given_other_users_public_item_will_be_visible(
     # 公開根項目（parent_id）對其他人可見；owner 自己的私人 fork（id）不可見。
     assert created["parent_id"] in other_ids
     assert created["id"] not in other_ids
+
+
+async def test_sync_exercises_given_referenced_public_root_deleted_will_return_tombstone_to_other_user(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-107：被他人 Workout 引用的 Public root 會軟刪除，其他 User 以舊 cursor 同步要收到 tombstone。"""
+    creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    consumer = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG}))
+    creator_headers = auth_headers(await async_login(async_client, creator))
+    consumer_headers = auth_headers(await async_login(async_client, consumer))
+    source = await _create_collision_exercise(async_client, creator_headers, name="Sync Tombstone Exercise")
+    root_id = source["parent_id"]
+    _success_data(
+        await async_client.post(
+            "/v1/workout-logs/",
+            headers=consumer_headers,
+            json={"start_time": "2026-07-19T12:00:00+08:00", "sets": [{"exercise_id": root_id, "reps": 8}]},
+        )
+    )
+    mirrored = _success_data(await async_client.get(_BASE + "/sync", headers=consumer_headers))
+    root_item = next(item for item in mirrored["items"] if item["id"] == root_id)
+    assert root_item["deleted_at"] is None
+
+    await _delete_exercise(async_client, creator_headers, root_id)
+
+    after_delete = _success_data(
+        await async_client.get(_BASE + "/sync", headers=consumer_headers, params={"since": root_item["updated_at"]})
+    )
+    tombstone = next(item for item in after_delete["items"] if item["id"] == root_id)
+    assert tombstone["deleted_at"] is not None
+
+
+async def test_sync_exercises_given_same_timestamp_rows_will_page_with_after_id_without_gaps(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-107：同一 request 建立的 Public root／owner Fork 共用 updated_at，after_id keyset 跨頁無遺漏、無重複。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    created_ids: set[int] = set()
+    for index in range(2):
+        created = await _create_collision_exercise(async_client, headers, name=f"Sync Keyset Exercise {index}")
+        created_ids |= {created["id"], created["parent_id"]}
+
+    first = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"per_page": 3}))
+    since_before = (datetime.fromisoformat(first["items"][0]["updated_at"]) - timedelta(microseconds=1)).isoformat()
+    collected: list[int] = []
+    params: dict[str, Any] = {"since": since_before, "per_page": 3}
+    for _ in range(4):
+        page = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params=params))
+        if not page["items"]:
+            break
+        collected.extend(item["id"] for item in page["items"])
+        last = page["items"][-1]
+        params = {"since": last["updated_at"], "after_id": last["id"], "per_page": 3}
+
+    assert len(collected) == len(set(collected))
+    assert created_ids <= set(collected)
+
+
+async def test_sync_exercises_given_patch_after_cursor_will_return_updated_row(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-107：保存 cursor 後 PATCH 自己的 Fork，舊 since 增量同步要回傳更新後的內容。
+
+    harness 的 outer transaction 內 `now()` 固定，故 cursor 取較早時間；重點是核對 sync DTO 內容。
+    """
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    created = await _create_exercise(async_client, headers, creator_id=credentials.user_id)
+    first = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    old_cursor = (datetime.fromisoformat(first["items"][0]["updated_at"]) - timedelta(hours=1)).isoformat()
+
+    await _update_exercise(async_client, headers, created["id"], credentials.user_id, created["parent_id"])
+    synced = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": old_cursor}))
+
+    fork_item = next(item for item in synced["items"] if item["id"] == created["id"])
+    assert fork_item["description"] == "更新後的動作說明"
 
 
 async def test_update_exercise_given_null_fields_will_reject_name_and_clear_nullable(

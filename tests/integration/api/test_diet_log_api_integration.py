@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -129,6 +129,60 @@ async def test_sync_diet_logs_given_since_cursor_will_return_only_newer_changes_
     deleted_item = after_delete["items"][0]
     assert deleted_item["id"] == log_id
     assert deleted_item["deleted_at"] is not None
+
+
+async def test_sync_diet_logs_given_patch_after_cursor_will_return_updated_nutrition_and_snapshot(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-110：保存 cursor 後 PATCH serving_count，sync 要送達新的 logged nutrition 與完整 Snapshot 欄位。
+
+    harness 的 outer transaction 內 `now()` 固定，故 cursor 取較早時間；重點是核對 sync DTO 的內容。
+    """
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
+    log_id, _ = await _create_diet_log(async_client, headers, public_food_id)
+    before_patch = _success_data(await async_client.get(_BASE + "/sync", headers=headers))["items"][0]
+    old_cursor = (datetime.fromisoformat(before_patch["updated_at"]) - timedelta(hours=1)).isoformat()
+
+    patched = _success_data(await async_client.patch(f"{_BASE}/{log_id}", headers=headers, json={"serving_count": 3}))
+    synced = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": old_cursor}))
+
+    assert synced["total"] == 1
+    item = synced["items"][0]
+    assert item.pop("deleted_at") is None
+    assert item == patched
+    assert item["serving_count"] == 3
+    for snapshot_field in ("snapshot_food_name", "snapshot_brand", "snapshot_unit", "food_item_id"):
+        assert item[snapshot_field] == before_patch[snapshot_field]
+    assert item["logged_calories"] == before_patch["logged_calories"] * 2
+
+
+async def test_sync_diet_logs_given_same_timestamp_logs_will_page_with_after_id_without_gaps(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-110：同一 request transaction 建立的多筆 log 共用 updated_at，after_id keyset 跨頁無遺漏、無重複。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
+    created_ids = [(await _create_diet_log(async_client, headers, public_food_id))[0] for _ in range(3)]
+
+    collected: list[int] = []
+    first = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"per_page": 2}))
+    assert len({item["updated_at"] for item in first["items"]}) == 1
+    since_before = (datetime.fromisoformat(first["items"][0]["updated_at"]) - timedelta(microseconds=1)).isoformat()
+    params: dict[str, Any] = {"since": since_before, "per_page": 2}
+    for _ in range(4):
+        page = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params=params))
+        if not page["items"]:
+            break
+        collected.extend(item["id"] for item in page["items"])
+        last = page["items"][-1]
+        params = {"since": last["updated_at"], "after_id": last["id"], "per_page": 2}
+
+    assert collected == sorted(created_ids)
 
 
 async def test_sync_food_items_given_public_root_with_fork_deleted_will_return_tombstone(

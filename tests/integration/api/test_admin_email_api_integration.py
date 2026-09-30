@@ -34,9 +34,11 @@ class _StubEmailSender(ResendEmailSender):
     def __init__(self, *, to_raise: Exception | None = None) -> None:
         self.to_raise = to_raise
         self.captured_to_email: str | None = None
+        self.send_count = 0
 
     async def send_test_email(self, to_email: str) -> AdminTestEmailResult:
         self.captured_to_email = to_email
+        self.send_count += 1
         if self.to_raise is not None:
             raise self.to_raise
         return AdminTestEmailResult(
@@ -132,7 +134,8 @@ async def test_test_send_given_too_many_requests_will_return_429(
     transactional_app: FastAPI,
     restore_email_sender_override: None,
 ) -> None:
-    _override_email_sender(transactional_app, _StubEmailSender())
+    sender = _StubEmailSender()
+    _override_email_sender(transactional_app, sender)
     headers = auth_headers(await _admin_login(async_client))
     limit = settings.RATE_LIMIT.admin_test_email_times
 
@@ -144,6 +147,8 @@ async def test_test_send_given_too_many_requests_will_return_429(
     assert [response.status_code for response in responses[:limit]] == [200] * limit
     assert responses[-1].status_code == 429
     assert responses[-1].json()["code"] == "RATE_LIMIT_EXCEEDED"
+    # R-126：429 的請求不得產生寄信副作用
+    assert sender.send_count == limit
 
 
 async def _admin_login(client: AsyncClient) -> str:

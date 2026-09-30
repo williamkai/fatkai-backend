@@ -40,6 +40,9 @@ _TABLES = (
     "date_invite_locations",
     "date_invite_guests",
     "date_invite_responses",
+    "user_module_access",
+    "system_modules",
+    "user_profiles",
 )
 _DIALECT = postgresql.dialect()
 
@@ -49,6 +52,7 @@ def _model_shape(table: Table) -> dict[str, Any]:
         (
             tuple(fk.parent.name for fk in constraint.elements),
             constraint.elements[0].column.table.name,
+            tuple(fk.column.name for fk in constraint.elements),
             constraint.ondelete,
         )
         for constraint in table.foreign_key_constraints
@@ -63,13 +67,23 @@ def _model_shape(table: Table) -> dict[str, Any]:
         }
         | {tuple(sorted(column.name for column in index.columns)) for index in table.indexes if index.unique},
         "index_names": {index.name for index in table.indexes},
+        "index_shapes": {
+            index.name: (tuple(column.name for column in index.columns), bool(index.unique))
+            for index in table.indexes
+            if not index.expressions or all(hasattr(expr, "name") for expr in index.expressions)
+        },
     }
 
 
 def _database_shape(connection: Connection, table_name: str) -> dict[str, Any]:
     inspector = inspect(connection)
     fks = {
-        (tuple(fk["constrained_columns"]), fk["referred_table"], (fk.get("options") or {}).get("ondelete"))
+        (
+            tuple(fk["constrained_columns"]),
+            fk["referred_table"],
+            tuple(fk["referred_columns"]),
+            (fk.get("options") or {}).get("ondelete"),
+        )
         for fk in inspector.get_foreign_keys(table_name)
     }
     unique = {tuple(sorted(uq["column_names"])) for uq in inspector.get_unique_constraints(table_name)}
@@ -87,6 +101,10 @@ def _database_shape(connection: Connection, table_name: str) -> dict[str, Any]:
         "foreign_keys": fks,
         "unique_columns": unique,
         "index_names": {ix["name"] for ix in indexes},
+        "index_shapes": {
+            ix["name"]: (tuple(name for name in ix["column_names"] if name is not None), bool(ix.get("unique")))
+            for ix in indexes
+        },
     }
 
 
@@ -105,6 +123,8 @@ async def test_migrated_schema_given_table_will_match_orm_columns_constraints_an
     assert database["foreign_keys"] == model["foreign_keys"]
     assert database["unique_columns"] == model["unique_columns"]
     assert database["index_names"] >= model["index_names"]
+    # R-129：索引的欄位順序與 unique 旗標也要一致
+    assert {name: database["index_shapes"][name] for name in model["index_shapes"]} == model["index_shapes"]
 
 
 async def test_schema_comparison_given_known_constraints_will_actually_detect_them(transactional_app: FastAPI) -> None:
@@ -114,5 +134,42 @@ async def test_schema_comparison_given_known_constraints_will_actually_detect_th
         _, snapshots = await connection.run_sync(_compare, "date_invite_locations")
 
     assert ("room_id", "user_id") in members["unique_columns"]
-    assert (("room_id",), "chat_rooms", "CASCADE") in members["foreign_keys"]
+    assert (("room_id",), "chat_rooms", ("id",), "CASCADE") in members["foreign_keys"]
     assert snapshots["columns"]["location_snapshot"][1] is True
+
+
+async def test_schema_comparison_given_module_and_profile_tables_will_detect_unique_and_cascade(
+    transactional_app: FastAPI,
+) -> None:
+    """R-122：新納入的三張表，其 composite unique、code unique、user_id unique 與 User FK CASCADE 必須真的被比對到。"""
+    async with engine.connect() as connection:
+        _, access = await connection.run_sync(_compare, "user_module_access")
+        _, modules = await connection.run_sync(_compare, "system_modules")
+        _, profiles = await connection.run_sync(_compare, "user_profiles")
+
+    assert ("module_id", "user_id") in access["unique_columns"]
+    assert (("user_id",), "users", ("id",), "CASCADE") in access["foreign_keys"]
+    assert (("module_id",), "system_modules", ("id",), "CASCADE") in access["foreign_keys"]
+    assert ("code",) in modules["unique_columns"]
+    assert ("user_id",) in profiles["unique_columns"]
+    assert (("user_id",), "users", ("id",), "CASCADE") in profiles["foreign_keys"]
+
+
+async def test_schema_comparison_given_partial_unique_style_code_will_keep_soft_delete_predicate(
+    transactional_app: FastAPI,
+) -> None:
+    """R-129：Style code 的 partial unique 必須保留 `deleted_at IS NULL`，soft-delete 後才能重建同 code。"""
+
+    def _partial_indexes(connection: Connection) -> list[Any]:
+        return [
+            ix
+            for ix in inspect(connection).get_indexes("image_transform_styles")
+            if ix.get("unique") and ix["column_names"] == ["code"]
+        ]
+
+    async with engine.connect() as connection:
+        indexes = await connection.run_sync(_partial_indexes)
+
+    assert len(indexes) == 1
+    predicate = str(indexes[0]["dialect_options"]["postgresql_where"])
+    assert "deleted_at IS NULL" in predicate

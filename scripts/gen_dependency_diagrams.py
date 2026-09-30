@@ -3,6 +3,11 @@
 輸出到 docs/diagrams/dependencies/README.md。只用標準庫的 `ast`，不需要額外套件。
 輸出排序固定，重跑不會產生無意義的 git diff。
 
+分析限制（R-130，僅為靜態參考圖，不可直接當 CI gate）：
+- 不展開 package re-export：`from pkg import X` 只記到 `pkg`，不追到實際定義模組。
+- `if TYPE_CHECKING:` 的 `else` 分支也沿用型別專用標記，可能把執行期 import 誤標為型別 import。
+若未來要當 CI gate，需先補 re-export、TYPE_CHECKING if-else 的反例驗證。
+
 執行方式：make diagrams-deps
 """
 

@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import cast
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient, Response
+from redis.exceptions import RedisError
 
 from app.core.config import settings
 from app.shared.constants import MODULE_CATALOG, ModuleAccessStatus, ModuleCode, RoleName
@@ -168,6 +170,26 @@ async def test_admin_users_given_regular_user_will_enforce_superuser_and_validat
     _assert_validation_error(null_response, location="body", field="is_active")
 
 
+async def test_admin_user_status_given_regular_user_will_reject_patch_and_keep_target_unchanged(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-124：一般 User 對 PATCH /admin/users/{id}/status 得 403，目標 User 狀態不變。"""
+    actor = await api_user_factory.create()
+    target = await api_user_factory.create()
+    actor_headers = auth_headers(await async_login(async_client, actor))
+
+    response = await async_client.patch(
+        f"{_USERS}/{target.user_id}/status",
+        headers=actor_headers,
+        json={"is_active": False},
+    )
+
+    _assert_app_error(response, 403, "AUTH_ACCESS_DENIED", "權限不足：需要管理員權限")
+    users = await _get_users(async_client, await _admin_auth_headers(async_client), target.username)
+    _assert_admin_user(users[0], target, is_active=True)
+
+
 async def test_admin_users_given_nickname_keyword_will_match_profile_nickname(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -293,6 +315,33 @@ async def test_admin_module_disable_given_granted_user_will_block_until_reenable
     await _patch_module_active(async_client, admin_headers, module_id, is_active=True)
     restored = await async_client.get(notes_url, headers=user_headers)
     assert restored.status_code == 200
+
+
+async def test_admin_module_enable_given_redis_srem_failure_will_return_503_and_recover_on_retry(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-121：啟用時 SREM 失敗回 503；DB 已啟用但停用集合保留（fail-closed），重送後恢復。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
+    user_headers = auth_headers(await async_login(async_client, credentials))
+    admin_headers = await _admin_auth_headers(async_client)
+    module_id = _required_int(await _get_module(async_client, admin_headers, ModuleCode.NOTE), "id")
+    notes_url = f"{settings.API_V1_STR}/notes/"
+    await _patch_module_active(async_client, admin_headers, module_id, is_active=False)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("redis.asyncio.Redis.srem", AsyncMock(side_effect=RedisError("srem down")))
+        failed = await async_client.patch(f"{_MODULES}{module_id}", headers=admin_headers, json={"is_active": True})
+        still_blocked = await async_client.get(notes_url, headers=user_headers)
+
+    _assert_app_error(failed, 503, "SYS_REDIS_UNAVAILABLE", "服務狀態暫時無法確認，請稍後再試")
+    _assert_app_error(still_blocked, 503, "MODULE_UNAVAILABLE", "此模組維護中，請稍後再試")
+    persisted = await _get_module(async_client, admin_headers, ModuleCode.NOTE)
+    assert persisted["is_active"] is True
+
+    await _patch_module_active(async_client, admin_headers, module_id, is_active=True)
+    assert (await async_client.get(notes_url, headers=user_headers)).status_code == 200
 
 
 async def test_admin_access_logs_given_mixed_statuses_will_filter_by_keyword_and_status(
@@ -433,11 +482,32 @@ async def test_admin_revoke_given_existing_access_token_will_expire_it_and_drop_
 
 async def test_admin_note_list_given_admin_without_note_grant_will_bypass_module_guard(
     async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-010：bootstrap Admin 沒有 NOTE grant，仍可通過 Module guard 取得自己的 owner-scoped 清單。"""
-    response = await async_client.get(f"{settings.API_V1_STR}/notes/", headers=await _admin_auth_headers(async_client))
+    """R-010／R-117：bootstrap Admin 沒有 NOTE grant，仍可通過 Module guard，且只取得自己的 owner-scoped 清單。"""
+    notes_url = f"{settings.API_V1_STR}/notes/"
+    other = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
+    other_headers = auth_headers(await async_login(async_client, other))
+    foreign = await async_client.post(
+        notes_url,
+        headers=other_headers,
+        json={"title": "他人私有筆記", "content": "foreign", "tags": [], "visibility": "private"},
+    )
+    foreign_id = _object_data(foreign)["id"]
+    admin_headers = await _admin_auth_headers(async_client)
+    own = await async_client.post(
+        notes_url,
+        headers=admin_headers,
+        json={"title": "管理員自己的筆記", "content": "own", "tags": [], "visibility": "private"},
+    )
+    own_id = _object_data(own)["id"]
 
-    assert response.status_code == 200
+    response = await async_client.get(notes_url, headers=admin_headers)
+
+    items = _page_items(response, expected_total=1)
+    assert [item["id"] for item in items] == [own_id]
+    assert foreign_id != own_id
+    assert "他人私有筆記" not in response.text
 
 
 async def test_admin_user_status_given_admin_role_assignment_or_self_demotion_will_reject(

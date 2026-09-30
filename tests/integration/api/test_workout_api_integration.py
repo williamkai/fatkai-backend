@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -162,6 +163,77 @@ async def test_sync_workout_logs_given_sets_only_update_will_still_bump_cursor(
     updated_item = after_sets_update["items"][0]
     assert updated_item["id"] == session_id
     assert len(updated_item["sets"]) == 1
+
+
+async def test_sync_workout_logs_given_sets_update_will_return_nested_sets_in_order_then_tombstone_on_delete(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-108：sets-only PATCH 後核對 nested Set 欄位與順序；含 Sets 的 Session 刪除後以 root tombstone 通知。"""
+    credentials = await api_user_factory.create(
+        module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG})
+    )
+    headers = auth_headers(await async_login(async_client, credentials))
+    exercise_id = await _create_numeric_test_exercise(async_client, headers)
+    created = _success_data(
+        await async_client.post(
+            _BASE + "/", headers=headers, json={"title": "多組", "start_time": _START_TIME, "sets": []}
+        )
+    )
+    session_id = created["id"]
+    sets_payload = [
+        {"exercise_id": exercise_id, "weight": 10.0, "reps": 5},
+        {"exercise_id": exercise_id, "weight": 20.0, "reps": 3},
+        {"exercise_id": exercise_id, "weight": 15.0, "reps": 4},
+    ]
+    patched = await async_client.patch(f"{_BASE}/{session_id}", headers=headers, json={"sets": sets_payload})
+    assert patched.status_code == 200
+
+    synced_item = next(
+        item
+        for item in _success_data(await async_client.get(_BASE + "/sync", headers=headers))["items"]
+        if item["id"] == session_id
+    )
+
+    assert [(row["exercise_id"], row["weight"], row["reps"]) for row in synced_item["sets"]] == [
+        (exercise_id, 10.0, 5),
+        (exercise_id, 20.0, 3),
+        (exercise_id, 15.0, 4),
+    ]
+    assert synced_item["deleted_at"] is None
+
+    await _delete_workout_log(async_client, headers, session_id)
+    tombstone = next(
+        item
+        for item in _success_data(await async_client.get(_BASE + "/sync", headers=headers))["items"]
+        if item["id"] == session_id
+    )
+    assert tombstone["deleted_at"] is not None
+
+
+async def test_sync_workout_logs_given_same_timestamp_sessions_will_page_with_after_id_without_gaps(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-108：同一 transaction 時間建立的多筆 Session，以 (since, after_id) keyset 跨頁無遺漏、無重複。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.WORKOUT_LOG}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    created_ids = [(await _create_workout_log(async_client, headers, credentials.user_id))["id"] for _ in range(3)]
+
+    first = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"per_page": 2}))
+    assert len({item["updated_at"] for item in first["items"]}) == 1
+    since_before = (datetime.fromisoformat(first["items"][0]["updated_at"]) - timedelta(microseconds=1)).isoformat()
+    collected: list[int] = []
+    params: dict[str, Any] = {"since": since_before, "per_page": 2}
+    for _ in range(4):
+        page = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params=params))
+        if not page["items"]:
+            break
+        collected.extend(item["id"] for item in page["items"])
+        last = page["items"][-1]
+        params = {"since": last["updated_at"], "after_id": last["id"], "per_page": 2}
+
+    assert collected == sorted(created_ids)
 
 
 async def test_create_workout_log_given_resent_client_uuid_will_return_same_resource_without_double_fork(

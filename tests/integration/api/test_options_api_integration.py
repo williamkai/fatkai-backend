@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 from httpx import AsyncClient
 
+from app.core.config import settings
 from tests.support.api_client import async_login, auth_headers
 from tests.utility.factory import ApiUserFactory
 
@@ -42,22 +43,59 @@ async def test_get_options_given_missing_credentials_will_return_authentication_
 async def test_get_all_options_given_authenticated_user_without_modules_will_return_finance_options(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """未設定 VAPID 公鑰（.env.test 有設，這裡明確清除）時 notification.vapid_public_key 固定為 null。"""
+    monkeypatch.setattr(settings.VAPID, "public_key", None)
     credentials = await api_user_factory.create()
     token = await async_login(async_client, credentials)
 
     response = await async_client.get(_BASE + "/", headers=auth_headers(token))
 
     assert response.status_code == 200
+    assert response.json() == {
+        "result": True,
+        "code": "SUCCESS",
+        "message": "Success",
+        "data": _expected_app_options(),
+    }
 
-    payload = response.json()
-    assert payload["result"] is True
-    assert payload["code"] == "SUCCESS"
 
-    data = payload["data"]
-    assert data["finance"] == _expected_finance_options()
-    assert "vapid_public_key" in data["notification"]
-    assert isinstance(data["notification"]["vapid_public_key"], (str, type(None)))
+async def test_get_all_options_given_vapid_public_key_configured_will_return_key_string(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-113：設定 VAPID 公鑰時回字串；未設定時（預設）固定為 null，前端視為推播未啟用。"""
+    monkeypatch.setattr(settings.VAPID, "public_key", "test-vapid-public-key")
+    credentials = await api_user_factory.create()
+    token = await async_login(async_client, credentials)
+
+    response = await async_client.get(_BASE + "/", headers=auth_headers(token))
+
+    assert response.status_code == 200
+    assert response.json()["data"]["notification"] == {"vapid_public_key": "test-vapid-public-key"}
+
+
+@pytest.mark.parametrize(
+    ("path", "data_ref"),
+    [(_BASE + "/", "AppOptionsRead"), (_BASE + "/finance", "FinanceOptionsRead")],
+)
+async def test_options_openapi_given_routes_will_declare_401_and_envelope_200_schema(
+    async_client: AsyncClient,
+    path: str,
+    data_ref: str,
+) -> None:
+    """R-113：options 兩個 operation 只宣告 401（加上共通 500／503），200 response 帶完整 envelope schema。"""
+    schema = (await async_client.get("/openapi.json")).json()
+    operation = schema["paths"][path]["get"]
+    responses = operation["responses"]
+    envelope_ref = responses["200"]["content"]["application/json"]["schema"]["$ref"].rsplit("/", 1)[-1]
+    envelope = schema["components"]["schemas"][envelope_ref]
+
+    assert set(responses) == {"200", "401", "500", "503"}
+    assert {"result", "code", "message", "data"} <= set(envelope["properties"])
+    assert data_ref in str(envelope["properties"]["data"])
 
 
 async def test_get_finance_options_given_authenticated_user_without_modules_will_return_finance_options(
@@ -91,7 +129,7 @@ def _expected_finance_options() -> dict[str, list[str]]:
 
 def _expected_notification_options() -> dict[str, str | None]:
     return {
-        "vapid_public_key": None,  # 依實際預期回傳值填充（例如 None 或測試用 Key 字串）
+        "vapid_public_key": None,
     }
 
 

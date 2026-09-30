@@ -158,3 +158,39 @@ async def test_openapi_422_given_validation_error_will_document_error_list_and_m
     assert isinstance(runtime.json()["data"], list)
     assert isinstance(documented["data"], list)
     assert set(documented["data"][0]) <= set(runtime.json()["data"][0]) | {"input"}
+
+
+@pytest.mark.parametrize("status", ["401", "422", "500", "503"])
+async def test_openapi_shared_errors_given_status_will_declare_envelope_schema(
+    async_client: AsyncClient,
+    status: str,
+) -> None:
+    """L-077：共用錯誤回應要有可機器讀取的 ResponseSchema envelope 欄位契約。"""
+    schema = (await async_client.get("/openapi.json")).json()
+    content = schema["paths"]["/v1/finance/accounts/"]["get"]["responses"][status]["content"]["application/json"]
+    ref = content["schema"]["$ref"].rsplit("/", 1)[-1]
+    properties = schema["components"]["schemas"][ref]["properties"]
+
+    assert {"result", "code", "message", "data"} <= set(properties)
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_codes"),
+    [
+        ("401", {"AUTH_FAILED", "AUTH_TOKEN_EXPIRED", "AUTH_TOKEN_INVALID"}),
+        ("503", {"SYS_UNAVAILABLE", "SYS_REDIS_UNAVAILABLE"}),
+        ("500", {"資料庫操作失敗", "未預期錯誤", "未預期錯誤（development）"}),
+    ],
+)
+async def test_openapi_shared_errors_given_status_will_document_reachable_code_examples(
+    async_client: AsyncClient,
+    status: str,
+    expected_codes: set[str],
+) -> None:
+    """L-077：examples 需涵蓋該狀態碼可達的父類／子類 code 與 development 500 變體。"""
+    schema = (await async_client.get("/openapi.json")).json()
+    examples = schema["paths"]["/v1/finance/accounts/"]["get"]["responses"][status]["content"]["application/json"][
+        "examples"
+    ]
+
+    assert set(examples) == expected_codes

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -104,6 +105,31 @@ async def test_sync_food_items_given_since_cursor_will_return_only_newer_changes
 
     caught_up = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": cursor}))
     assert caught_up == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+
+async def test_sync_food_items_given_patch_after_cursor_will_return_updated_fork(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-109：保存 cursor 後 PATCH 自己的 Fork，舊 since 增量同步要回傳更新後的內容。
+
+    harness 的 outer transaction 內 `now()` 固定，故 cursor 取較早時間；重點是核對 sync DTO 內容。
+    """
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    created = await _create_food_item(async_client, headers, creator_id=credentials.user_id)
+    first = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    old_cursor = (datetime.fromisoformat(first["items"][0]["updated_at"]) - timedelta(hours=1)).isoformat()
+
+    patched = await async_client.patch(
+        f"{_BASE}/{created['id']}", headers=headers, json={"description": _UPDATED_DESCRIPTION}
+    )
+    assert patched.status_code == 200
+    synced = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": old_cursor}))
+
+    fork_item = next(item for item in synced["items"] if item["id"] == created["id"])
+    assert fork_item["description"] == _UPDATED_DESCRIPTION
+    assert fork_item["deleted_at"] is None
 
 
 async def test_food_pagination_given_shared_updated_at_will_return_disjoint_complete_pages(
