@@ -215,6 +215,29 @@ async def test_sync_body_metrics_given_101_same_timestamp_records_will_return_al
     assert other_user_sync["total"] == 1
 
 
+async def test_create_body_metric_given_missing_height_and_activity_will_return_inherited_authoritative_fields(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-086：離線建立可省略 height／activity_level；後端繼承舊紀錄後，create／sync response 必須回傳繼承後的權威值。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    await async_client.post(
+        _BASE + "/",
+        headers=headers,
+        json={"record_date": "2026-05-01", "weight": 70.0, "height": 172.0, "activity_level": "moderate"},
+    )
+
+    created = _success_data(
+        await async_client.post(_BASE + "/", headers=headers, json={"record_date": "2026-05-10", "weight": 69.0})
+    )
+    synced = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    synced_item = next(item for item in synced["items"] if item["id"] == created["id"])
+
+    assert (created["height"], created["activity_level"]) == (172.0, "moderate")
+    assert (synced_item["height"], synced_item["activity_level"]) == (172.0, "moderate")
+
+
 async def test_sync_body_metrics_given_patch_after_cursor_will_return_updated_row_with_full_scalar_dto(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

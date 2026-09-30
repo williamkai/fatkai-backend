@@ -518,6 +518,33 @@ async def test_credit_card_settings_given_first_and_later_patch_will_atomically_
     assert (settings["billing_day"], settings["payment_due_day"]) == (8, 25)
 
 
+async def test_credit_card_settings_given_partial_patch_will_keep_omitted_fields_and_clear_explicit_null(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-082：PATCH 只更新有提供的欄位；漏送的 default_payment_account_id 不可被清成 null，明確 null 才清除。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    bank_id = resource_id(await create_account(api, name="預設繳款銀行", initial_balance="1000"))
+    card_id = resource_id(
+        await create_account(api, name="部分更新信用卡", account_type="credit_card", initial_balance="0")
+    )
+    await _patch_payment_account(api, card_id, bank_id)
+
+    partial = await _patch_card_settings(api, card_id, credit_limit="60000", billing_day=3, payment_due_day=18)
+    kept = (await get_account(api, card_id))["credit_card_settings"]
+    cleared = await api.patch(
+        f"/accounts/{card_id}", json={"credit_card_settings": {"default_payment_account_id": None}}
+    )
+    after_clear = (await get_account(api, card_id))["credit_card_settings"]
+
+    assert partial.status_code == 200
+    assert kept["default_payment_account_id"] == bank_id
+    assert float(kept["credit_limit"]) == pytest.approx(60000.0)
+    assert cleared.status_code == 200
+    assert after_clear["default_payment_account_id"] is None
+    assert (after_clear["billing_day"], after_clear["payment_due_day"]) == (3, 18)
+
+
 async def test_account_hierarchy_given_parent_and_children_will_family_balance(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

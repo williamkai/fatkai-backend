@@ -56,6 +56,9 @@ ACCOUNT_CREATE_DESC = """
 ## 信用卡設定
 `account_type=credit_card` 時可傳入 `credit_card_settings`。
 `credit_limit` 為信用上限，僅供 UI 計算可用額度（`credit_limit − current_balance`），後端不參與餘額計算。
+
+修改帳戶時：`credit_card_settings` 傳 `null` 清除整組設定；傳物件則只更新有提供的欄位，
+未提供的欄位維持原值，欄位明確傳 `null` 才清除該欄位。
 """
 
 ACCOUNT_GET_SUMMARY = "取得單一帳戶"

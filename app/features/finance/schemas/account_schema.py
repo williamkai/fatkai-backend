@@ -88,7 +88,11 @@ class AccountUpdate(AutoSchema):
     )
     note: str | None = Field(None, max_length=500, description="備註")
     credit_card_settings: CreditCardSettingsCreate | None = Field(
-        None, description="信用卡設定（傳 null 清除，傳物件則整體覆蓋）"
+        None,
+        description=(
+            "信用卡設定（傳 null 清除整組設定；傳物件則只更新有提供的欄位，"
+            "未提供者維持原值，欄位明確傳 null 則清除該欄位）"
+        ),
     )
 
     @model_validator(mode="after")
