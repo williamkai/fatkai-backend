@@ -22,6 +22,10 @@ _INFRA_FEATURE = "file"
 _KERNEL_FEATURE = "user"
 _VIOLATION = "違規"
 _REVIEW = "待檢視"
+_EXPECTED = "組裝層（預期）"
+_LEVEL_ORDER = {_VIOLATION: 0, _REVIEW: 1, _EXPECTED: 2}
+# 負責把應用程式接起來的檔案：依賴業務層是職責所在，僅列出、不計為待檢視
+_COMPOSITION_ROOTS = ("app/core/factory.py", "app/core/bootstrap.py", "app/core/setup/")
 
 
 @dataclass(frozen=True)
@@ -195,13 +199,22 @@ def _inversion(e: Edge, s: Node, d: Node) -> Finding | None:
     return None
 
 
+def _core_inversion(e: Edge, s: Node, d: Node) -> Finding | None:
+    """core 是基礎層，不應依賴業務層；組裝層（factory／bootstrap／setup）例外但仍列出。"""
+    if s.scope != "core" or d.scope not in {"feature", "root_use_cases", "api"}:
+        return None
+    if e.src_file.startswith(_COMPOSITION_ROOTS):
+        return Finding("core 組裝層依賴業務層（負責接線，預期內）", _EXPECTED, e)
+    return Finding("core 依賴業務層（應改由組裝層注入，避免基礎層反向依賴）", _REVIEW, e)
+
+
 def _check(edges: list[Edge]) -> list[Finding]:
     findings: list[Finding] = []
     for e in edges:
         s, d = classify(e.src_module), classify(e.dst_module)
         if s is None or d is None:
             continue
-        for rule in (_cross_feature, _inversion):
+        for rule in (_cross_feature, _inversion, _core_inversion):
             if (f := rule(e, s, d)) is not None:
                 findings.append(f)
     return findings
@@ -270,12 +283,19 @@ def _findings_section(findings: list[Finding], commits: list[tuple[str, int]]) -
     grouped: dict[tuple[str, str], list[Edge]] = defaultdict(list)
     for f in findings:
         grouped[(f.level, f.rule)].append(f.edge)
-    lines = ["## 規則檢查結果", ""]
+    lines = [
+        "## 規則檢查結果",
+        "",
+        "等級：**違規**＝明確抵觸 `AGENTS.md`；**待檢視**＝可能合理，需人工判斷；"
+        "**組裝層（預期）**＝`core/factory.py`、`core/bootstrap.py`、`core/setup/` 負責接線，"
+        "依賴業務層屬預期，只列出不計入待檢視。",
+        "",
+    ]
     if commits:
         lines += ["### 違規：Repository 不得 commit", "", *(f"- `{p}:{n}`" for p, n in commits), ""]
     else:
         lines += ["- ✅ Repository 內沒有 `.commit()` 呼叫", ""]
-    for (level, rule), es in sorted(grouped.items()):
+    for (level, rule), es in sorted(grouped.items(), key=lambda kv: (_LEVEL_ORDER[kv[0][0]], kv[0][1])):
         lines += [f"### {level}：{rule}（{len(es)} 處）", ""]
         lines += [
             f"- `{e.src_file}:{e.line}` → `{e.dst_module}`" for e in sorted(es, key=lambda x: (x.src_file, x.line))

@@ -111,7 +111,15 @@ flowchart LR
 
 ## 規則檢查結果
 
+等級：**違規**＝明確抵觸 `AGENTS.md`；**待檢視**＝可能合理，需人工判斷；**組裝層（預期）**＝`core/factory.py`、`core/bootstrap.py`、`core/setup/` 負責接線，依賴業務層屬預期，只列出不計入待檢視。
+
 - ✅ Repository 內沒有 `.commit()` 呼叫
+
+### 待檢視：core 依賴業務層（應改由組裝層注入，避免基礎層反向依賴）（3 處）
+
+- `app/core/realtime/registry.py:7` → `app.features.chat.constants`
+- `app/core/realtime/registry.py:8` → `app.features.chat.realtime_guard`
+- `app/core/realtime/registry.py:9` → `app.features.note.constants`
 
 ### 待檢視：feature 內 Use Case 跨 feature 協調（應放 app/use_cases/）（4 處）
 
@@ -119,4 +127,11 @@ flowchart LR
 - `app/features/fitness/use_cases/manage_public_exercise_image.py:7` → `app.features.file.services`
 - `app/features/nutrition/use_cases/manage_public_food_item_image.py:5` → `app.features.file.models`
 - `app/features/nutrition/use_cases/manage_public_food_item_image.py:7` → `app.features.file.services`
+
+### 組裝層（預期）：core 組裝層依賴業務層（負責接線，預期內）（4 處）
+
+- `app/core/bootstrap.py:13` → `app.features.user.services.module_availability_service`
+- `app/core/factory.py:3` → `app.api.v1.api`
+- `app/core/factory.py:4` → `app.api.v1.docs.base_doc`
+- `app/core/setup/lifespan.py:13` → `app.features.image_transform.result_consumer`
 
