@@ -1,4 +1,4 @@
-.PHONY: help run run-workers worker-image-toon tune-image-toon db-up db-down db-clean mig-gen mig-up mig-down mig-status lint format typecheck typecheck-workers test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
+.PHONY: help run run-workers worker-image-toon tune-image-toon db-up db-down db-clean mig-gen mig-up mig-down mig-status diagrams-er diagrams-deps lint format typecheck typecheck-workers test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
 
 # ===== 0. 全域變數設定 =====
 ENV_FILE := .env
@@ -24,6 +24,9 @@ help:
 	@echo "                   make mig-up         (執行遷移升級至最新版)"
 	@echo "                   make mig-down       (降級回到上一個版本)"
 	@echo "                   make mig-status     (查看遷移狀態)"
+	@echo "-------------------------------------------------------------------"
+	@echo "📐 [文件圖表]       make diagrams-er    (由 Model 產生 Mermaid ER 圖到 docs/diagrams/er/)"
+	@echo "                   make diagrams-deps  (分析 import 產生依賴圖並檢查分層規則)"
 	@echo "-------------------------------------------------------------------"
 	@echo "🔎 [代碼品質]       make lint           (執行 Ruff 檢查與修復)"
 	@echo "                   make format         (執行 Ruff 格式化)"
@@ -104,6 +107,13 @@ mig-status:
 	@echo "------------------------------------------------"
 	@echo "最後產生的遷移檔位於："
 	@ls deploy/migrations/versions/*.py | sort | tail -1
+# ===== 3.5 文件圖表 =====
+diagrams-er:
+	$(UV_RUN) python -m scripts.gen_er_diagrams
+
+diagrams-deps:
+	$(UV_RUN) python -m scripts.gen_dependency_diagrams
+
 # ===== 4. 程式碼品質 (Ruff) =====
 lint:
 	$(UV_RUN) ruff check . --fix
