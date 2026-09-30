@@ -2,7 +2,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
-from app.features.user.models import User, UserRole
+from app.features.user.models import SystemModule, User, UserModuleAccess, UserRole
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
@@ -63,14 +63,6 @@ class AdminService:
     async def get_all_modules(self) -> list[SystemModuleRead]:
         all_modules = await self.system_module_repo.get_all()
         return [SystemModuleRead.model_validate(module) for module in all_modules]
-
-    async def update_module_uncommitted(self, module_id: int, obj_in: SystemModuleUpdate) -> SystemModuleRead:
-        """更新模組並 flush；commit 與 Redis 停用集合同步由 UpdateSystemModuleUseCase 負責。"""
-        module = await self.system_module_repo.get_by_id(module_id)
-        if not module:
-            raise NotFoundError(message="找不到該模組")
-        system_module = await self.system_module_repo.update(module_id, obj_in.model_dump(exclude_unset=True))
-        return SystemModuleRead.model_validate(system_module)
 
     # =========================
     # User Module Access 授權管理
@@ -162,9 +154,17 @@ class AdminService:
             raise ConflictError(message="此角色仍有使用者綁定，請先移轉使用者後再刪除") from db_err
         return True
 
-    async def update_user_status_uncommitted(
-        self, user_id: int, obj_in: UserUpdateAdmin
-    ) -> tuple[UserReadAdmin, int | None]:
+    async def _update_module_uncommitted(self, module_id: int, obj_in: SystemModuleUpdate) -> SystemModule:
+        """更新模組並 flush；commit 與 Redis 停用集合同步由 UpdateSystemModuleUseCase 負責。"""
+        module = await self.system_module_repo.get_by_id(module_id)
+        if not module:
+            raise NotFoundError(message="找不到該模組")
+        system_module = await self.system_module_repo.update(module_id, obj_in.model_dump(exclude_unset=True))
+        if system_module is None:
+            raise NotFoundError(message="找不到該模組")
+        return system_module
+
+    async def _update_user_status_uncommitted(self, user_id: int, obj_in: UserUpdateAdmin) -> tuple[User, int | None]:
         update_data = obj_in.model_dump(exclude_unset=True)
         target = await self._get_full_user(user_id)
         new_role = await self._get_valid_role(update_data.get("role_id"))
@@ -194,11 +194,11 @@ class AdminService:
         new_epoch = None
         if is_active_changed or role_changed:
             new_epoch = await self.user_repo.increment_permission_epoch(user_id)
-        return UserReadAdmin.model_validate(user), new_epoch
+        return user, new_epoch
 
-    async def grant_module_access_uncommitted(
+    async def _grant_module_access_uncommitted(
         self, user_id: int, obj_in: ModuleAccessInput
-    ) -> tuple[UserModuleAccessRead, int | None]:
+    ) -> tuple[UserModuleAccess, int | None]:
         module = await self.system_module_repo.get_by_code(obj_in.module_code)
         if not module:
             raise NotFoundError(message="模組不存在")
@@ -207,7 +207,7 @@ class AdminService:
         existing = await self.user_module_access_repo.get_record(user_id, module.id)
         if existing and existing.status == ModuleAccessStatus.ACTIVE:
             # no-op：模組已是目標狀態，不 bump epoch，呼叫端據此略過 prepublish/repair（見 AUTH-L2）。
-            return UserModuleAccessRead.model_validate(existing), None
+            return existing, None
         if existing:
             changed = await self.user_module_access_repo.set_status_if_changed(
                 user_id, module.id, ModuleAccessStatus.ACTIVE
@@ -220,11 +220,11 @@ class AdminService:
             raise DatabaseError(message="模組授權寫入失敗")
         # 並行 grant 已由另一請求轉為 ACTIVE：本請求是 no-op，不重複 bump epoch（L-005）
         new_epoch = await self.user_repo.increment_permission_epoch(user_id) if changed else None
-        return UserModuleAccessRead.model_validate(final_record), new_epoch
+        return final_record, new_epoch
 
-    async def revoke_module_access_uncommitted(
+    async def _revoke_module_access_uncommitted(
         self, user_id: int, obj_in: ModuleAccessInput
-    ) -> tuple[UserModuleAccessRead, int | None]:
+    ) -> tuple[UserModuleAccess, int | None]:
         module = await self.system_module_repo.get_by_code(obj_in.module_code)
         if not module:
             raise NotFoundError(message="模組不存在")
@@ -235,7 +235,7 @@ class AdminService:
             raise NotFoundError(message="該使用者原本就沒有此模組權限")
         if existing.status == ModuleAccessStatus.REVOKED:
             # no-op：模組已是目標狀態，不 bump epoch，呼叫端據此略過 prepublish/repair（見 AUTH-L2）。
-            return UserModuleAccessRead.model_validate(existing), None
+            return existing, None
 
         changed = await self.user_module_access_repo.set_status_if_changed(
             user_id, module.id, ModuleAccessStatus.REVOKED, admin_note="管理員手動撤銷"
@@ -243,7 +243,9 @@ class AdminService:
         # 並行 revoke 已先完成時為 no-op，不重複 bump epoch（L-005）
         new_epoch = await self.user_repo.increment_permission_epoch(user_id) if changed else None
         final_record = await self.user_module_access_repo.get_record(user_id, module.id)
-        return UserModuleAccessRead.model_validate(final_record), new_epoch
+        if final_record is None:
+            raise DatabaseError(message="模組授權寫入失敗")
+        return final_record, new_epoch
 
     async def _insert_active_access(self, user_id: int, module_id: int) -> bool:
         """

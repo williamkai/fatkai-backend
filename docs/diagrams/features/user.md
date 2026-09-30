@@ -161,7 +161,7 @@ sequenceDiagram
 
     AD->>EP: PATCH status
     EP->>UC: update_user_status(user_id, obj_in)
-    UC->>AS: update_user_status_uncommitted
+    UC->>AS: _update_user_status_uncommitted
     AS->>RP: get_full_by_id
     AS->>RP: role_repo.get_by_id 驗證 role
     alt 指派 admin 給非 admin 或停權降權唯一 admin
@@ -186,7 +186,7 @@ sequenceDiagram
     UC-->>AD: UserReadAdmin
 ```
 
-- commit：`AdminPermissionChangeUseCase._commit_with_epoch` 一次 commit；`AdminService.update_user_status_uncommitted` 只 flush。
+- commit：`AdminPermissionChangeUseCase._commit_with_epoch` 一次 commit；`AdminService._update_user_status_uncommitted` 只 flush。
 - 只有 `is_active` 或角色值「真的改變」才 bump epoch；PATCH body 帶相同值為 no-op（`new_epoch` 為 None，直接 commit，不動 Redis）。
 - 業務規則：只能指派 `RoleName.ADMIN`／`RoleName.USER`（`_get_valid_role`）；不可把 admin 指派給其他使用者；不可停權或降權唯一的管理員。
 - Redis 順序（fail-closed）：commit 前 `prepublish_epoch` 失敗（重試 3 次、間隔 0.05 秒後）拋 `EpochSyncError`，此時尚未 commit，DB 會由 `get_db()` rollback；commit 後 `repair_epoch` 失敗同樣拋 `EpochSyncError`（此時 DB 已 commit，請求對管理員顯示失敗，需重試）。
@@ -208,7 +208,7 @@ sequenceDiagram
 
     AD->>EP: POST grant 或 revoke
     EP->>UC: grant_module_access 或 revoke_module_access
-    UC->>AS: grant_module_access_uncommitted
+    UC->>AS: _grant_module_access_uncommitted
     AS->>AS: 查 SystemModule 與 User 存在
     AS->>AR: get_record
     alt grant 且已 ACTIVE
@@ -228,7 +228,7 @@ sequenceDiagram
     UC-->>AD: UserModuleAccessRead
 ```
 
-- revoke 路徑（`revoke_module_access_uncommitted`）：找不到 row 拋 `NotFoundError`；已是 `REVOKED` 為 no-op（`new_epoch` 為 None）；否則 `set_status_if_changed(..., REVOKED, admin_note="管理員手動撤銷")`，changed 才 bump epoch。
+- revoke 路徑（`_revoke_module_access_uncommitted`）：找不到 row 拋 `NotFoundError`；已是 `REVOKED` 為 no-op（`new_epoch` 為 None）；否則 `set_status_if_changed(..., REVOKED, admin_note="管理員手動撤銷")`，changed 才 bump epoch。
 - grant 可把 `PENDING`、`REJECTED`、`REVOKED` 直接轉為 `ACTIVE`，也可對無申請紀錄者直接建立 ACTIVE。
 - 鎖與冪等：`set_status_if_changed` 以 `WHERE status != 目標` 的條件式 UPDATE，並行時只有一個請求 `rowcount == 1`（程式註解 L-005），另一請求不會重複 bump epoch。
 - 錯誤：模組或使用者不存在 `NotFoundError`；寫入後讀不到紀錄拋 `DatabaseError`。
@@ -248,7 +248,7 @@ sequenceDiagram
     UC->>AS: get_target_user_ids_for_bulk_grant
     Note over UC,AS: 不存在的 id 靜默略過
     loop 每位目標使用者
-        UC->>AS: grant_module_access_uncommitted
+        UC->>AS: _grant_module_access_uncommitted
         alt 拋 AppExceptionError
             UC->>UC: failed_count 加 1 並記 warning
         else 成功
@@ -335,7 +335,7 @@ sequenceDiagram
 
     AD->>EP: PATCH modules module_id
     EP->>UC: execute(module_id, obj_in)
-    UC->>AS: update_module_uncommitted
+    UC->>AS: _update_module_uncommitted
     AS->>DB: 查詢並 UPDATE flush
     alt 模組不存在
         AS-->>AD: NotFoundError

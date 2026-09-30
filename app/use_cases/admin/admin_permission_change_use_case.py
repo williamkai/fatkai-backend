@@ -28,17 +28,20 @@ class AdminPermissionChangeUseCase:
         self.permission_epoch_service = permission_epoch_service
 
     async def update_user_status(self, user_id: int, obj_in: UserUpdateAdmin) -> UserReadAdmin:
-        result, new_epoch = await self.admin_service.update_user_status_uncommitted(user_id, obj_in)
+        user, new_epoch = await self.admin_service._update_user_status_uncommitted(user_id, obj_in)
+        result = UserReadAdmin.model_validate(user)  # commit 前建立 DTO，避免讀取已過期的 ORM 屬性
         await self._commit_with_epoch(user_id, new_epoch)
         return result
 
     async def grant_module_access(self, user_id: int, obj_in: ModuleAccessInput) -> UserModuleAccessRead:
-        result, new_epoch = await self.admin_service.grant_module_access_uncommitted(user_id, obj_in)
+        access, new_epoch = await self.admin_service._grant_module_access_uncommitted(user_id, obj_in)
+        result = UserModuleAccessRead.model_validate(access)
         await self._commit_with_epoch(user_id, new_epoch)
         return result
 
     async def revoke_module_access(self, user_id: int, obj_in: ModuleAccessInput) -> UserModuleAccessRead:
-        result, new_epoch = await self.admin_service.revoke_module_access_uncommitted(user_id, obj_in)
+        access, new_epoch = await self.admin_service._revoke_module_access_uncommitted(user_id, obj_in)
+        result = UserModuleAccessRead.model_validate(access)
         await self._commit_with_epoch(user_id, new_epoch)
         return result
 
@@ -60,7 +63,7 @@ class AdminPermissionChangeUseCase:
                 # grant_module_access_uncommitted 對「已是 ACTIVE」的 no-op 情況固定回傳 new_epoch=None
                 # （其餘每一條建立/更新路徑都會呼叫 increment_permission_epoch，恆回傳 int），故不必
                 # 額外呼叫 get_user_access_records 重查一次是否已啟用，避免每位使用者多打 2 次查詢。
-                _, new_epoch = await self.admin_service.grant_module_access_uncommitted(user_id, module_input)
+                _, new_epoch = await self.admin_service._grant_module_access_uncommitted(user_id, module_input)
                 was_active = new_epoch is None
             except AppExceptionError as error:
                 failed_count += 1

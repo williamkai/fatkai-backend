@@ -73,7 +73,7 @@ async def test_update_user_status_given_new_epoch_will_prepublish_before_commit(
     session = AsyncMock(spec=AsyncSession)
     user = _fake_user_read_admin(is_active=False)
     admin_service = AsyncMock(spec=AdminService)
-    admin_service.update_user_status_uncommitted = AsyncMock(return_value=(user, 5))
+    admin_service._update_user_status_uncommitted = AsyncMock(return_value=(user, 5))
     epoch_service = AsyncMock(spec=PermissionEpochService)
     epoch_service.prepublish_epoch = AsyncMock(return_value=None)
     epoch_service.repair_epoch = AsyncMock(return_value=None)
@@ -93,7 +93,7 @@ async def test_grant_module_access_given_existing_epoch_will_repair_redis_and_co
     session = AsyncMock(spec=AsyncSession)
     row = _fake_module_access_row()
     admin_service = AsyncMock(spec=AdminService)
-    admin_service.grant_module_access_uncommitted = AsyncMock(return_value=(row, 2))
+    admin_service._grant_module_access_uncommitted = AsyncMock(return_value=(row, 2))
     epoch_service = AsyncMock(spec=PermissionEpochService)
     epoch_service.prepublish_epoch = AsyncMock(return_value=None)
     epoch_service.repair_epoch = AsyncMock(return_value=None)
@@ -113,7 +113,7 @@ async def test_revoke_module_access_given_repair_failure_will_raise_after_commit
     session = AsyncMock(spec=AsyncSession)
     row = _fake_module_access_row(status=ModuleAccessStatus.REVOKED)
     admin_service = AsyncMock(spec=AdminService)
-    admin_service.revoke_module_access_uncommitted = AsyncMock(return_value=(row, 3))
+    admin_service._revoke_module_access_uncommitted = AsyncMock(return_value=(row, 3))
     epoch_service = AsyncMock(spec=PermissionEpochService)
     epoch_service.prepublish_epoch = AsyncMock(return_value=None)
     epoch_service.repair_epoch = AsyncMock(side_effect=EpochSyncError())
@@ -132,7 +132,7 @@ async def test_revoke_module_access_given_prepublish_failure_will_not_commit() -
     session = AsyncMock(spec=AsyncSession)
     row = _fake_module_access_row(status=ModuleAccessStatus.REVOKED)
     admin_service = AsyncMock(spec=AdminService)
-    admin_service.revoke_module_access_uncommitted = AsyncMock(return_value=(row, 3))
+    admin_service._revoke_module_access_uncommitted = AsyncMock(return_value=(row, 3))
     epoch_service = AsyncMock(spec=PermissionEpochService)
     epoch_service.prepublish_epoch = AsyncMock(side_effect=EpochSyncError())
     use_case = _use_case(session=session, admin_service=admin_service, permission_epoch_service=epoch_service)
@@ -161,7 +161,7 @@ async def test_grant_module_access_bulk_given_mixed_users_will_count_correctly()
             return _fake_module_access_row(user_id=1), None
         return _fake_module_access_row(user_id=user_id), user_id + 10
 
-    admin_service.grant_module_access_uncommitted = AsyncMock(side_effect=_grant_uncommitted)
+    admin_service._grant_module_access_uncommitted = AsyncMock(side_effect=_grant_uncommitted)
     epoch_service = AsyncMock(spec=PermissionEpochService)
     epoch_service.prepublish_epoch = AsyncMock(return_value=None)
     epoch_service.repair_epoch = AsyncMock(return_value=None)
@@ -189,7 +189,7 @@ async def test_grant_module_access_bulk_given_target_ids_will_pass_them_through_
     session = AsyncMock(spec=AsyncSession)
     admin_service = AsyncMock(spec=AdminService)
     admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[5])
-    admin_service.grant_module_access_uncommitted = AsyncMock(return_value=(_fake_module_access_row(user_id=5), 1))
+    admin_service._grant_module_access_uncommitted = AsyncMock(return_value=(_fake_module_access_row(user_id=5), 1))
     epoch_service = AsyncMock(spec=PermissionEpochService)
     epoch_service.prepublish_epoch = AsyncMock(return_value=None)
     epoch_service.repair_epoch = AsyncMock(return_value=None)
@@ -217,7 +217,7 @@ async def test_grant_module_access_bulk_given_one_user_fails_will_continue_other
             raise NotFoundError(message="使用者不存在")
         return _fake_module_access_row(user_id=user_id), 99
 
-    admin_service.grant_module_access_uncommitted = AsyncMock(side_effect=_grant_uncommitted)
+    admin_service._grant_module_access_uncommitted = AsyncMock(side_effect=_grant_uncommitted)
     epoch_service = AsyncMock(spec=PermissionEpochService)
     epoch_service.prepublish_epoch = AsyncMock(return_value=None)
     epoch_service.repair_epoch = AsyncMock(return_value=None)
@@ -239,7 +239,7 @@ async def test_grant_module_access_bulk_given_unexpected_error_will_propagate_no
     session = AsyncMock(spec=AsyncSession)
     admin_service = AsyncMock(spec=AdminService)
     admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[1])
-    admin_service.grant_module_access_uncommitted = AsyncMock(side_effect=RuntimeError("未預期的程式錯誤"))
+    admin_service._grant_module_access_uncommitted = AsyncMock(side_effect=RuntimeError("未預期的程式錯誤"))
     use_case = _use_case(session=session, admin_service=admin_service)
 
     with pytest.raises(RuntimeError, match="未預期的程式錯誤"):
@@ -274,7 +274,7 @@ async def test_grant_module_access_bulk_given_one_repair_epoch_failure_will_stil
     session = AsyncMock(spec=AsyncSession)
     admin_service = AsyncMock(spec=AdminService)
     admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[1, 2])
-    admin_service.grant_module_access_uncommitted = AsyncMock(
+    admin_service._grant_module_access_uncommitted = AsyncMock(
         side_effect=lambda user_id, obj_in: (_fake_module_access_row(user_id=user_id), user_id + 10)  # noqa: ARG005
     )
     epoch_service = AsyncMock(spec=PermissionEpochService)
@@ -298,7 +298,7 @@ async def test_grant_module_access_bulk_given_second_prepublish_failure_will_pro
     session = AsyncMock(spec=AsyncSession)
     admin_service = AsyncMock(spec=AdminService)
     admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[1, 2])
-    admin_service.grant_module_access_uncommitted = AsyncMock(
+    admin_service._grant_module_access_uncommitted = AsyncMock(
         side_effect=lambda user_id, obj_in: (_fake_module_access_row(user_id=user_id), user_id + 10)  # noqa: ARG005
     )
     epoch_service = AsyncMock(spec=PermissionEpochService)

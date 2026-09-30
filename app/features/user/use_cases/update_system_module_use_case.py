@@ -21,7 +21,8 @@ class UpdateSystemModuleUseCase:
         self.module_availability_service = module_availability_service
 
     async def execute(self, module_id: int, obj_in: SystemModuleUpdate) -> SystemModuleRead:
-        result = await self.admin_service.update_module_uncommitted(module_id, obj_in)
+        module = await self.admin_service._update_module_uncommitted(module_id, obj_in)
+        result = SystemModuleRead.model_validate(module)  # commit 前建立 DTO，避免讀取已過期的 ORM 屬性
         if not result.is_active:
             await self.module_availability_service.set_disabled(result.code, disabled=True)
         await self.session.commit()

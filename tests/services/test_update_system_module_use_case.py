@@ -29,7 +29,7 @@ def _use_case(*, is_active: bool) -> tuple[UpdateSystemModuleUseCase, MagicMock]
     manager = MagicMock()
     session = AsyncMock(spec=AsyncSession)
     admin_service = AsyncMock(spec=AdminService)
-    admin_service.update_module_uncommitted = AsyncMock(return_value=_module_read(is_active=is_active))
+    admin_service._update_module_uncommitted = AsyncMock(return_value=_module_read(is_active=is_active))
     availability = AsyncMock(spec=ModuleAvailabilityService)
     manager.attach_mock(session.commit, "commit")
     manager.attach_mock(availability.set_disabled, "set_disabled")
