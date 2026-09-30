@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Request, Response
 
 from app.api.dependencies import (
     AuthServiceDep,
@@ -26,6 +26,7 @@ from app.features.auth.schemas.auth_schema import (
     ResendVerificationRequest,
     VerifyEmailRequest,
 )
+from app.features.auth.services.email_verification_service import RESEND_VERIFICATION_MESSAGE
 from app.features.auth.types import AuthTokens
 from app.shared.base_schema import ResponseSchema
 
@@ -160,16 +161,20 @@ async def verify_email(
     description=auth_doc.RESEND_VERIFICATION_DESC,
     responses=auth_doc.RESEND_VERIFICATION_RESPONSES,
 )
-async def resend_verification(
+async def resend_verification(  # noqa: PLR0913
     request: Request,
     data: ResendVerificationRequest,
+    background_tasks: BackgroundTasks,
     turnstile: TurnstileServiceDep,
     service: EmailVerificationServiceDep,
     _: ResendVerificationRateLimitDep,
 ) -> ResponseSchema[dict[str, str]]:
     await turnstile.verify(token=data.turnstile_token, remote_ip=get_client_ip(request))
-    result = await service.resend_verification(data.email)
-    return ResponseSchema[dict[str, str]](data=result)
+    # 寄信放背景：有無待驗證註冊都回相同 200，寄信故障也不會讓回應洩漏帳號狀態（L-083）
+    verify_link = await service.prepare_resend_verification(data.email)
+    if verify_link is not None:
+        background_tasks.add_task(service.send_verification_link, data.email, verify_link)
+    return ResponseSchema[dict[str, str]](data={"message": RESEND_VERIFICATION_MESSAGE})
 
 
 # ─────────────────────────────────────────────────────────────────────────────

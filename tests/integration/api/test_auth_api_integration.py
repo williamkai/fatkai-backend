@@ -416,8 +416,9 @@ async def test_resend_given_send_failure_will_leave_only_latest_token_valid(
     first_token = _assert_registration_contract(register, captured_email_sender, email="api_resend_fail1@example.com")
 
     captured_email_sender.fail_next = True
-    failed = await _resend_verification(auth_client, "api_resend_fail1@example.com")
-    assert failed.status_code >= 500
+    # 寄信在背景任務執行：回應已先送出（response already started），ASGITransport 會在其後重新拋出背景例外
+    with pytest.raises(RuntimeError, match="response already started"):
+        await _resend_verification(auth_client, "api_resend_fail1@example.com")
     retried = await _resend_verification(auth_client, "api_resend_fail1@example.com")
     assert retried.status_code == 200
     latest_token = _extract_token_from_verify_link(captured_email_sender.captured[-1].verify_link)

@@ -139,3 +139,5 @@ docker compose -f deploy/docker/docker-compose-deploy.yml up -d db backend nginx
 ## 執行狀態
 
 尚未執行。此文件僅為規劃,正式站尚未變更。
+
+> **警告（M-027）**：本文範本沿用 `/var/lib/postgresql/data` 掛載，但 Postgres 18 官方 image 的預設資料目錄已改為 `/var/lib/postgresql/18/docker`。重建或遷移 DB 容器前，先備份並用 `docker inspect` 確認實際 `PGDATA` 與掛載，不要只改掛載路徑就重建；詳見 known-design-decisions §67。

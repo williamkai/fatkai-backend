@@ -16,6 +16,8 @@ from app.features.user.repositories import UserRepository
 from app.features.user.schemas.user_schema import UserCreate
 from app.shared.security import hash_password
 
+RESEND_VERIFICATION_MESSAGE = "若該信箱有待驗證的註冊資料，系統已寄出驗證信"
+
 
 class VerificationEmailSender(Protocol):
     async def send_verification_email(
@@ -76,19 +78,20 @@ class EmailVerificationService:
 
         return {"message": "驗證信已寄出，請至信箱完成驗證以建立帳號"}
 
-    async def resend_verification(self, email: str) -> dict[str, str]:
+    async def prepare_resend_verification(self, email: str) -> str | None:
         """
         1. 依 email 取得目前待驗證 token
-        2. 若存在則由 Store 原子換發 token 並重寄驗證信
-        3. 無論該 email 是否有待驗證資料，一律回傳相同外觀，避免枚舉帳號狀態
+        2. 若存在則由 Store 原子換發 token，回傳新的驗證連結；否則回傳 None
+        寄信由呼叫端交給 BackgroundTasks（`send_verification_link`），使寄信成功與否不影響回應，
+        無論該 email 是否有待驗證資料，對外都是相同的 200，避免藉由寄信故障枚舉帳號狀態（L-083）。
         """
-        if (old_token := await self.pending_store.get_token_by_email(email)) is not None:
-            new_token = await self.pending_store.rotate_registration_token(old_token=old_token, email=email)
-            if new_token is not None:
-                verify_link = self.pending_store.build_verify_link(new_token)
-                await self.email_sender.send_verification_email(
-                    to_email=email,
-                    verify_link=verify_link,
-                )
+        if (old_token := await self.pending_store.get_token_by_email(email)) is None:
+            return None
+        new_token = await self.pending_store.rotate_registration_token(old_token=old_token, email=email)
+        if new_token is None:
+            return None
+        return self.pending_store.build_verify_link(new_token)
 
-        return {"message": "若該信箱有待驗證的註冊資料，系統已寄出驗證信"}
+    async def send_verification_link(self, to_email: str, verify_link: str) -> None:
+        """背景任務：寄出驗證信；失敗時例外照常往外拋給伺服器日誌與 Sentry，不影響已送出的回應。"""
+        await self.email_sender.send_verification_email(to_email=to_email, verify_link=verify_link)
