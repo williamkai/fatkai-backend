@@ -185,3 +185,42 @@ async def test_subscribe_given_invalid_body_will_return_422_with_error_list_data
     assert missing.status_code == bad_domain.status_code == 422
     assert isinstance(missing.json()["data"], list)
     assert isinstance(bad_domain.json()["data"], list)
+
+
+@pytest.mark.parametrize(
+    ("field", "too_long"),
+    [("p256dh", "k" * 256), ("auth", "k" * 256), ("user_agent", "u" * 256)],
+    ids=["p256dh", "auth", "user_agent"],
+)
+async def test_subscribe_given_field_over_length_limit_will_return_422(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    field: str,
+    too_long: str,
+) -> None:
+    """R-093：各欄位長度上限固定（key 255、User-Agent 255、endpoint 500），超過回 422；user_agent 可省略。"""
+    headers = auth_headers(await async_login(async_client, await api_user_factory.create()))
+    endpoint = f"https://fcm.googleapis.com/fcm/send/{uuid4().hex}"
+
+    response = await async_client.post(_BASE, headers=headers, json={**_subscribe_payload(endpoint), field: too_long})
+
+    assert response.status_code == 422
+    assert isinstance(response.json()["data"], list)
+
+
+async def test_subscribe_given_endpoint_over_length_limit_or_missing_user_agent_will_follow_contract(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-093：endpoint 超過 500 字元回 422；沒帶 user_agent（nullable）仍可訂閱並回 null。"""
+    headers = auth_headers(await async_login(async_client, await api_user_factory.create()))
+    long_endpoint = "https://fcm.googleapis.com/fcm/send/" + "a" * 500
+    payload = _subscribe_payload(f"https://fcm.googleapis.com/fcm/send/{uuid4().hex}")
+    payload.pop("user_agent")
+
+    too_long = await async_client.post(_BASE, headers=headers, json=_subscribe_payload(long_endpoint))
+    without_agent = await async_client.post(_BASE, headers=headers, json=payload)
+
+    assert too_long.status_code == 422
+    assert without_agent.status_code == 200
+    assert without_agent.json()["data"]["user_agent"] is None

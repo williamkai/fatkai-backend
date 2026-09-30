@@ -297,6 +297,38 @@ async def test_sync_given_since_and_keyset_cursor_will_return_only_newer_rows_wi
     assert [row["id"] for row in later["items"]] == []
 
 
+async def test_person_sync_given_since_keyset_and_delete_will_page_without_gaps_and_emit_tombstone(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-081：Person sync 以 (updated_at, id) keyset 翻頁無遺漏，刪除以 deleted_at tombstone 出現。"""
+    headers = await _login_headers(async_client, api_user_factory)
+    created = [await _create_person(async_client, headers, relation_label=f"對象 {index}") for index in range(5)]
+
+    first_page = (await async_client.get(f"{_PEOPLE}sync?per_page=2", headers=headers)).json()["data"]
+    collected = [row["id"] for row in first_page["items"]]
+    cursor = first_page["items"][-1]
+    while len(collected) < len(created):
+        page = (
+            await async_client.get(
+                f"{_PEOPLE}sync",
+                headers=headers,
+                params={"per_page": 2, "since": cursor["updated_at"], "after_id": cursor["id"]},
+            )
+        ).json()["data"]
+        assert page["items"], "keyset 翻頁提早結束"
+        collected.extend(row["id"] for row in page["items"])
+        cursor = page["items"][-1]
+    assert sorted(collected) == sorted(person["id"] for person in created)
+    assert len(collected) == len(set(collected))
+
+    removed = created[0]
+    await async_client.delete(f"{_PEOPLE}{removed['id']}", headers=headers)
+    after = (await async_client.get(f"{_PEOPLE}sync", headers=headers)).json()["data"]
+    tombstone = next(row for row in after["items"] if row["id"] == removed["id"])
+    assert tombstone["deleted_at"] is not None
+
+
 async def test_delete_person_given_unbind_fails_after_soft_delete_will_roll_back_person_delete(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

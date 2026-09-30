@@ -368,3 +368,19 @@ async def test_send_message_given_non_member_or_banned_will_raise_access_denied_
 
     message_repo.create.assert_not_awaited()
     assert not mock_redis.publish.called
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_message_given_redis_publish_fails_will_still_return_committed_message(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """R-079：廣播是盡力而為——Redis publisher 失敗不影響已 commit 的訊息，API 仍回傳成功。"""
+    svc, _message_repo = _send_svc(mock_db, mock_redis, member=_member_row(display_name="小明"))
+    mock_redis.publish = AsyncMock(side_effect=ConnectionError("redis down"))
+
+    result = await svc.send_message(_token(1), 1, ChatMessageCreate(content="哈囉"))
+
+    assert result.content == "哈囉"
+    mock_db.commit.assert_awaited_once()
+    mock_db.rollback.assert_not_awaited()

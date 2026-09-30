@@ -77,9 +77,11 @@ class _DictRedis:
 
     def __init__(self) -> None:
         self.store: dict[str, str] = {}
+        self.ttl: dict[str, int | None] = {}
 
     async def set(self, key: str, value: str, ex: int | None = None) -> None:
         self.store[key] = value
+        self.ttl[key] = ex
 
     async def get(self, key: str) -> str | None:
         return self.store.get(key)
@@ -100,7 +102,7 @@ async def test_worker_published_inventory_given_api_reader_will_parse_same_model
     from app.features.image_transform.constants import MODEL_INVENTORY_KEY as API_KEY
     from app.features.image_transform.model_inventory import ModelInventoryReader
     from workers.image_toon.contract import MODEL_INVENTORY_KEY as WORKER_KEY
-    from workers.image_toon.inventory import publish_inventory_forever
+    from workers.image_toon.inventory import INVENTORY_TTL_SECONDS, publish_inventory_forever
 
     _write_safetensors(tmp_path / "toon.safetensors", {_SD15_UNET_KEY: [320, 768]})
     _write_safetensors(tmp_path / "food.safetensors", {_SD15_LORA_KEY: [32, 768]})
@@ -119,6 +121,7 @@ async def test_worker_published_inventory_given_api_reader_will_parse_same_model
     await task
     offline = await reader.get()
 
+    assert redis.ttl[WORKER_KEY] == INVENTORY_TTL_SECONDS  # 停止前持續以固定 TTL 回報，Worker 異常消失時 key 自動過期
     assert online.worker_online is True
     assert [(m.filename, m.kind, m.base) for m in online.models] == [
         ("food.safetensors", "lora", "sd15"),

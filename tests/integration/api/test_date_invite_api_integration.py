@@ -644,6 +644,27 @@ async def test_host_endpoints_given_second_host_will_return_404_and_leave_first_
     assert detail["locations"][0]["custom_message"] is None
 
 
+async def test_location_library_given_second_host_will_not_list_update_or_delete_first_hosts_location(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-078：地點庫也有 owner scope——第二位 Host 列不到、改不了、刪不掉第一位 Host 的地點。"""
+    modules = frozenset({ModuleCode.DATE_INVITE})
+    owner = auth_headers(await async_login(async_client, await api_user_factory.create(module_codes=modules)))
+    intruder = auth_headers(await async_login(async_client, await api_user_factory.create(module_codes=modules)))
+    location = _data(await async_client.post(f"{_BASE}/locations/", headers=owner, json={"name": "私人地點"}))
+    target = f"{_BASE}/locations/{location['id']}"
+
+    listed = await async_client.get(f"{_BASE}/locations/", headers=intruder)
+    patched = await async_client.patch(target, headers=intruder, json={"name": "被改掉"})
+    deleted = await async_client.delete(target, headers=intruder)
+
+    assert [row["id"] for row in _data(listed)["items"]] == []
+    assert (patched.status_code, deleted.status_code) == (404, 404)
+    owner_list = _data(await async_client.get(f"{_BASE}/locations/", headers=owner))
+    assert [(row["id"], row["name"]) for row in owner_list["items"]] == [(location["id"], "私人地點")]
+
+
 async def test_finalize_given_failure_after_writes_will_roll_back_and_keep_invite_open(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

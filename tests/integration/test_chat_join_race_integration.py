@@ -14,10 +14,10 @@ from unittest.mock import AsyncMock
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import ChatRoomBannedError
+from app.core.exceptions import ChatRoomBannedError, NotFoundError
 from app.database.postgres import AsyncSessionLocal
 from app.features.chat.models import ChatRoom, ChatRoomMember
 from app.features.chat.repositories import ChatRoomMemberRepository, ChatRoomRepository
@@ -116,12 +116,67 @@ async def test_authorize_and_join_given_race_loser_and_winner_active_will_join_w
     assert len(await _member_rows(room_id, joiner_id)) == 1
 
 
+async def test_join_lifecycle_given_real_db_will_reuse_single_member_row_through_ban_and_unban(
+    committed_room: tuple[int, int, int],
+) -> None:
+    """R-084：真實 DB／Service——首次加入建立單一成員列；重複加入重用同一列並保留 created_at；
+    Ban 後拒絕加入；Unban 後可重用同一列。"""
+    room_id, _, joiner_id = committed_room
+    async with AsyncSessionLocal() as session:
+        await _service(session).authorize_and_join(_joiner(joiner_id), room_id, None)
+    first = (await _member_rows(room_id, joiner_id))[0]
+
+    async with AsyncSessionLocal() as session:
+        await _service(session).authorize_and_join(_joiner(joiner_id), room_id, None)
+    rows = await _member_rows(room_id, joiner_id)
+    assert [(row.id, row.created_at) for row in rows] == [(first.id, first.created_at)]
+
+    async with AsyncSessionLocal.begin() as session:
+        await session.execute(
+            update(ChatRoomMember)
+            .where(ChatRoomMember.id == first.id)
+            .values(banned_at=datetime(2026, 1, 1, tzinfo=UTC))
+        )
+    async with AsyncSessionLocal() as session:
+        assert await _join_result(session, room_id, joiner_id) == "banned"
+    assert len(await _member_rows(room_id, joiner_id)) == 1
+
+    async with AsyncSessionLocal.begin() as session:
+        await session.execute(update(ChatRoomMember).where(ChatRoomMember.id == first.id).values(banned_at=None))
+    async with AsyncSessionLocal() as session:
+        assert await _join_result(session, room_id, joiner_id) == "joined"
+    rows = await _member_rows(room_id, joiner_id)
+    assert [row.id for row in rows] == [first.id]
+    assert rows[0].banned_at is None
+
+
+async def test_authorize_and_join_given_room_soft_deleted_while_joining_will_reject_and_not_create_member(
+    committed_room: tuple[int, int, int],
+) -> None:
+    """R-086：加入者讀到有效 Room 後，房主的 soft-delete 先於加入者的共享列鎖提交，加入必須被拒且不留成員列。"""
+    room_id, _, joiner_id = committed_room
+    async with AsyncSessionLocal() as deleter, AsyncSessionLocal() as joiner:
+        await ChatRoomRepository(deleter).soft_delete(room_id)  # 已更新但尚未提交：持有 Room 列鎖
+        joiner_pid = await joiner.scalar(select(func.pg_backend_pid()))
+        async with asyncio.TaskGroup() as group:
+            pending = group.create_task(_join_result(joiner, room_id, joiner_id))
+            await _wait_until_blocked(joiner_pid)
+            assert not pending.done()
+            await deleter.commit()
+        assert pending.result() == "not_found"
+
+    assert await _member_rows(room_id, joiner_id) == []
+
+
 async def _join_result(session: AsyncSession, room_id: int, user_id: int) -> str:
     try:
         await _service(session).authorize_and_join(_joiner(user_id), room_id, None)
     except ChatRoomBannedError:
         await session.rollback()
         return "banned"
+    except NotFoundError:
+        await session.rollback()
+        return "not_found"
     return "joined"
 
 

@@ -26,9 +26,11 @@ from app.core.exceptions import (
     NotFoundError,
     RedisUnavailableError,
 )
+from app.core.exceptions.types import RateLimitError
 from app.core.realtime.connection_manager import ConnectionManager
 from app.features.auth.services.auth_service import AuthService
 from app.features.chat.constants import (
+    CHAT_MESSAGE_CONTENT_MAX_LENGTH,
     CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS,
     CHAT_WS_CLOSE_BANNED,
     CHAT_WS_CLOSE_PASSWORD_INCORRECT,
@@ -580,3 +582,95 @@ async def test_chat_room_ws_given_send_rejected_will_reply_business_error_and_sk
 
     assert {"event": "error", "data": {"message": "請先設定暱稱才能發言"}} in _sent_events(ws)
     deps.notify_offline_members_use_case.execute.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_send_rate_limit_exceeded_will_reply_error_and_keep_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-089：每連線發言頻率超限時只回錯誤給這條連線，不寫入、不通知、不斷線。"""
+
+    async def limited(*_args: object, bucket: str, **_kwargs: object) -> None:
+        if bucket == "chat_message_send":
+            raise RateLimitError()
+
+    monkeypatch.setattr("app.api.v1.endpoints.chat.chat_room_ws.check_rate_limit", limited)
+    ws = _ws()
+    ws.receive_text = _frames('{"content": "太快了"}')
+    deps = _connected_deps()
+
+    await _call(ws, deps)
+
+    assert {"event": "error", "data": {"message": "發言太快，請稍後再試"}} in _sent_events(ws)
+    deps.message_service.send_message.assert_not_awaited()
+    deps.notify_offline_members_use_case.execute.assert_not_awaited()
+    ws.close.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_content_over_limit_will_reply_format_error_and_not_write() -> None:
+    """R-089：越界內容（超過 CHAT_MESSAGE_CONTENT_MAX_LENGTH）與格式錯誤同樣只回錯誤、不寫入。"""
+    ws = _ws()
+    ws.receive_text = _frames(json.dumps({"content": "x" * (CHAT_MESSAGE_CONTENT_MAX_LENGTH + 1)}))
+    deps = _connected_deps()
+
+    await _call(ws, deps)
+
+    assert {"event": "error", "data": {"message": "訊息格式錯誤"}} in _sent_events(ws)
+    deps.message_service.send_message.assert_not_awaited()
+    ws.close.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_push_notification_fails_after_message_sent_will_keep_connection_and_message() -> None:
+    """R-097：訊息已成功寫入後離線推播失敗，不撤銷訊息結果、不斷線，後續 frame 仍可處理。"""
+    ws = _ws()
+    ws.receive_text = _frames('{"content": "第一則"}', '{"content": "第二則"}')
+    deps = _connected_deps()
+    deps.message_service.send_message = AsyncMock(return_value=_message(content="ok"))
+    deps.notify_offline_members_use_case.execute = AsyncMock(side_effect=RuntimeError("push provider down"))
+
+    await _call(ws, deps)
+
+    assert deps.message_service.send_message.await_count == 2
+    ws.close.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "outcome", ["sent", "rejected", "invalid"], ids=["send-success", "send-rejected", "invalid-frame"]
+)
+async def test_chat_room_ws_given_each_frame_branch_will_release_transaction_before_next_wait(outcome: str) -> None:
+    """R-096：成功寫入、被業務拒絕、格式錯誤三種 frame 分支處理完都要先釋放 transaction 才等下一個 frame。"""
+    events: list[str] = []
+    ws = _ws()
+    frames = {
+        "sent": '{"content": "hi"}',
+        "rejected": '{"content": "hi"}',
+        "invalid": "not-json",
+    }
+    receive_count = 0
+
+    async def receive() -> str:
+        nonlocal receive_count
+        receive_count += 1
+        events.append("receive")
+        if receive_count == 1:
+            return frames[outcome]
+        raise WebSocketDisconnect()
+
+    ws.receive_text = AsyncMock(side_effect=receive)
+    deps = _connected_deps()
+    if outcome == "rejected":
+        deps.message_service.send_message = AsyncMock(side_effect=BusinessError(message="請先設定暱稱才能發言"))
+    else:
+        deps.message_service.send_message = AsyncMock(return_value=_message(content="hi"))
+    deps.room_service.release_transaction = AsyncMock(side_effect=lambda: events.append("release"))
+
+    await _call(ws, deps)
+
+    assert events == ["release", "receive", "release", "receive"]

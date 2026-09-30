@@ -68,6 +68,26 @@ async def test_create_room_given_chat_module_will_succeed_and_become_owner(
     assert detail.json()["data"]["is_owner"] is True
 
 
+async def test_create_room_given_password_over_bcrypt_limit_will_return_422_and_72_bytes_will_succeed(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-087／L-061：私人房間密碼超過 bcrypt 的 72 bytes（中文一字約 3 bytes）回 422，剛好 72 bytes 可建立。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.CHAT}))
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    too_long = await async_client.post(
+        _BASE, headers=headers, json={"name": "長密碼房", "is_public": False, "password": "密" * 25}
+    )
+    boundary = await async_client.post(
+        _BASE, headers=headers, json={"name": "邊界密碼房", "is_public": False, "password": "密" * 24}
+    )
+
+    assert too_long.status_code == 422
+    assert isinstance(too_long.json()["data"], list)
+    assert boundary.status_code == 200
+
+
 # ── 訊息：封鎖成員的 REST 繞過（M-01 迴歸，前一輪 chat 深度審查記錄的殘餘風險）───────
 
 
