@@ -23,6 +23,13 @@ class LifeGoalRepository(BaseRepository[LifeGoal]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_owned_by_id_for_update(self, record_id: int, user_id: int) -> LifeGoal | None:
+        """owner-scope 並鎖定列：PATCH 以鎖定後的現值合併驗證，避免並行寫入繞過不變量（M-023）。"""
+        conditions = [self.model.id == record_id, self.model.user_id == user_id]
+        stmt = select(self.model).where(*conditions).options(*self._read_opts()).with_for_update(of=self.model)
+        stmt = self._filter_not_deleted(stmt)
+        return (await self.db.execute(stmt)).scalars().first()
+
     async def search_goals(
         self,
         user_id: int,

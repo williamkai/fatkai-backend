@@ -259,12 +259,8 @@ def _iter_calendar_days(start: date, end: date) -> list[date]:
     """
     if end < start:
         return []
-    days: list[date] = []
-    current = start
-    while current <= end:
-        days.append(current)
-        current += timedelta(days=1)
-    return days
+    # 以偏移量產生，避免 end 為 date.max 時計算末日次日而 OverflowError（M-020）
+    return [start + timedelta(days=offset) for offset in range((end - start).days + 1)]
 
 
 def _resolve_effective_window(
@@ -903,6 +899,8 @@ def _goal_projection_end_date(
     eta_date_from_energy: date | None,
 ) -> date | None:
     """延伸推估的曆日上限：ETA 與 180 日 cap 中取最早且晚於 effective_end 者。"""
+    if effective_end > date.max - timedelta(days=GOAL_PROJECTION_MAX_CALENDAR_DAYS):
+        return None  # 已逼近 date.max，無可延伸的曆日（M-020）
     cap_end = effective_end + timedelta(days=GOAL_PROJECTION_MAX_CALENDAR_DAYS)
     candidates: list[date] = [cap_end]
     if eta_date_from_weight is not None:
@@ -1212,7 +1210,10 @@ def _eta_date(effective_end: date, eta_duration_weeks: Decimal | None) -> date |
         return None
     duration_days = eta_duration_weeks * Decimal(7)
     calendar_days = int(duration_days.to_integral_value(rounding=ROUND_CEILING))
-    return effective_end + timedelta(days=calendar_days)
+    try:
+        return effective_end + timedelta(days=calendar_days)
+    except OverflowError:
+        return None  # 推估日期超出 date.max，視為無法推估（M-020）
 
 
 def _verdict_for_goal(goal_type: BodyGoalType, avg_balance: Decimal) -> InsightsVerdict:

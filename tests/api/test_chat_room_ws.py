@@ -143,6 +143,20 @@ async def test_chat_room_ws_given_invalid_auth_will_close_with_policy_violation(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_chat_room_ws_given_auth_redis_unavailable_will_close_with_try_again_later() -> None:
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(side_effect=RedisUnavailableError())
+
+    await _call(ws, deps)
+
+    ws.accept.assert_awaited_once()
+    ws.close.assert_awaited_once_with(code=status.WS_1013_TRY_AGAIN_LATER)
+    deps.room_service.authorize_and_join.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_chat_room_ws_given_room_not_found_will_close_with_policy_violation() -> None:
     ws = _ws()
     deps = _deps()
@@ -193,6 +207,23 @@ async def test_chat_room_ws_given_room_at_capacity_will_close_with_try_again_lat
 
     ws.close.assert_awaited_once_with(code=status.WS_1013_TRY_AGAIN_LATER)
     deps.hub.connect.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_capacity_taken_during_presence_await_will_close_without_hub_connect() -> None:
+    """M-021：Presence await 期間名額被其他握手佔滿，登記前重檢須拒絕並補償上線計數。"""
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token())
+    deps.room_service.authorize_and_join = AsyncMock(return_value=SimpleNamespace(id=1))
+    deps.hub.can_connect = MagicMock(side_effect=[True, False])
+
+    await _call(ws, deps)
+
+    ws.close.assert_awaited_once_with(code=status.WS_1013_TRY_AGAIN_LATER)
+    deps.hub.connect.assert_not_called()
+    deps.hub.disconnect.assert_called_once_with(ws)
 
 
 @pytest.mark.unit

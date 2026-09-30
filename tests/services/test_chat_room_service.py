@@ -356,6 +356,22 @@ async def test_authorize_and_join_given_first_join_will_create_member_commit_and
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_authorize_and_join_given_room_deleted_before_first_join_lock_will_raise_not_found(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """M-025：首次加入前的列鎖重讀發現 Room 已軟刪，不得建立成員。"""
+    svc, member_repo = _join_svc(mock_db, mock_redis, room=_public_room(), member=None)
+    svc.room_repo.get_by_id_for_share = AsyncMock(return_value=None)
+
+    with pytest.raises(NotFoundError):
+        await svc.authorize_and_join(_token(2), 1, None)
+
+    member_repo.create.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_authorize_and_join_given_existing_member_will_not_create_or_broadcast(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:

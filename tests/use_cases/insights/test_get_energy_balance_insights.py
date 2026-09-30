@@ -28,6 +28,7 @@ from app.use_cases.insights.get_energy_balance_insights import (
     _EffectiveWindow,
     _eta_date,
     _eta_duration_weeks,
+    _goal_projection_end_date,
     _iter_calendar_days,
     _resolve_effective_window,
     _sum_balance_after_last_body,
@@ -122,6 +123,18 @@ def _diet_row(
 
 
 @pytest.mark.unit
+def test_iter_calendar_days_given_date_max_will_return_single_day_without_overflow() -> None:
+    assert _iter_calendar_days(date.max, date.max) == [date.max]
+
+
+def test_eta_date_given_result_beyond_date_max_will_return_none() -> None:
+    assert _eta_date(date.max, Decimal("1")) is None
+
+
+def test_goal_projection_end_date_given_effective_end_near_date_max_will_return_none() -> None:
+    assert _goal_projection_end_date(date.max, None, None) is None
+
+
 def test_locf_given_two_snapshots_will_use_first_until_second() -> None:
     """LOCF：3/1～3/25 用第一筆，3/26 起用第二筆。"""
     logs = [

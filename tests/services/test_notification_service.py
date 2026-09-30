@@ -188,6 +188,48 @@ async def test_send_to_users_given_one_device_expired_will_delete_subscription_a
     mock_db.commit.assert_awaited_once()
 
 
+class _ExpiringSubscription(SimpleNamespace):
+    """模擬 BaseRepository.delete() 的 expire_all()：過期後讀取 id 會像 MissingGreenlet 般失敗。"""
+
+    expired: bool = False
+
+    @property
+    def id(self) -> int:
+        if self.expired:
+            raise RuntimeError("MissingGreenlet")
+        return self._id
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_to_users_given_two_expired_devices_will_delete_both_and_commit_once(
+    mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M-018：第一筆 delete 後全域 expire，第二筆不得再讀 ORM 屬性。"""
+    monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.public_key", "pub")
+    monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.private_key", "priv")
+    first = _ExpiringSubscription(_id=1, endpoint="https://fcm.googleapis.com/fcm/send/a", p256dh="k", auth="a")
+    second = _ExpiringSubscription(_id=2, endpoint="https://fcm.googleapis.com/fcm/send/b", p256dh="k", auth="a")
+    repo = AsyncMock(spec=PushSubscriptionRepository)
+    repo.list_by_user_ids = AsyncMock(return_value=[first, second])
+
+    async def fake_delete(_record_id: int) -> None:
+        first.expired = second.expired = True
+
+    repo.delete = AsyncMock(side_effect=fake_delete)
+
+    async def fake_webpush_async(**_kwargs: object) -> None:
+        raise WebPushException("gone", response=SimpleNamespace(status=410))
+
+    monkeypatch.setattr("app.features.notification.services.notification_service.webpush_async", fake_webpush_async)
+    svc = _svc(mock_db, repo)
+
+    await svc.send_to_users([1], PushNotificationPayload(title="t", body="b", url=None))
+
+    assert [call.args[0] for call in repo.delete.await_args_list] == [1, 2]
+    mock_db.commit.assert_awaited_once()
+
+
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_send_to_users_given_one_device_times_out_will_log_and_still_send_to_others(

@@ -84,6 +84,10 @@ async def chat_room_ws(  # noqa: PLR0913
     except AuthenticationError, TokenExpiredError:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
+    except RedisUnavailableError:
+        # 握手已 accept，全域 handler 只處理 HTTP，需在此明確關閉（M-024）
+        await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
+        return
 
     try:
         await room_service.authorize_and_join(current_user, room_id, password)
@@ -125,18 +129,17 @@ async def _run_room_connection(  # noqa: PLR0913
 ) -> None:
     ip = get_client_ip(websocket)
     channel = chat_room_channel(room_id)
-    if not hub.can_connect(
-        channel,
-        ip,
-        max_per_room=_REALTIME.max_connections_per_room,
-        max_per_ip=_REALTIME.max_connections_per_ip,
-    ):
+    if not _hub_has_capacity(hub, channel, ip):
         await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
         return
 
     marked_online = await _try_mark_online(redis, channel, room_id, current_user.user_id)
     session_watcher = asyncio.create_task(_watch_session(websocket, auth_service, current_user))
     try:
+        # 上面已 await Redis Presence，其間可能有其他握手登記；登記前同步重檢，避免超過上限（M-021）
+        if not _hub_has_capacity(hub, channel, ip):
+            await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
+            return
         hub.connect(channel, ip, websocket, user_id=current_user.user_id)
         await _send_joined(websocket)
         keep_open = True
@@ -162,6 +165,15 @@ async def _run_room_connection(  # noqa: PLR0913
             await _try_mark_offline_if_needed(redis, channel, room_id, current_user.user_id, marked_online)
         finally:
             hub.disconnect(websocket)
+
+
+def _hub_has_capacity(hub: ConnectionManagerDep, channel: str, ip: str) -> bool:
+    return hub.can_connect(
+        channel,
+        ip,
+        max_per_room=_REALTIME.max_connections_per_room,
+        max_per_ip=_REALTIME.max_connections_per_ip,
+    )
 
 
 async def _mark_offline(redis: RedisDep, channel: str, room_id: int, user_id: int) -> None:

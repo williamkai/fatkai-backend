@@ -333,6 +333,20 @@ async def test_apply_result_given_job_already_finished_will_discard_output_and_r
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_apply_result_given_job_already_succeeded_will_keep_output_and_rollback() -> None:
+    service, session, job_repo, file_service, _ = _service()
+    job_repo.get_by_id_for_update = AsyncMock(return_value=_job(status=ImageTransformStatus.SUCCEEDED))
+
+    await service.apply_result(_result())
+
+    session.rollback.assert_awaited_once()
+    file_service.discard_generated_file.assert_not_awaited()
+    file_service.register_generated_image_uncommitted.assert_not_awaited()
+    job_repo.update_instance.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_apply_result_given_succeeded_will_register_file_and_mark_succeeded() -> None:
     service, _, job_repo, file_service, _ = _service()
     job = _job()

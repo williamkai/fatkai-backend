@@ -140,6 +140,9 @@ class ChatRoomService:
                 raise ChatRoomPasswordError()
 
         if member is None:
+            # 首次加入前以共享列鎖重確認 Room 仍有效，避免與 delete_room 交錯後加入已刪 Room（M-025）
+            if await self.room_repo.get_by_id_for_share(room_id) is None:
+                raise NotFoundError(message="找不到該聊天室")
             try:
                 async with self.session.begin_nested():
                     await self.member_repo.create({"room_id": room_id, "user_id": current_user.user_id})

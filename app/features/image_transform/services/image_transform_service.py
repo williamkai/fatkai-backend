@@ -113,9 +113,12 @@ class ImageTransformService:
             return
         job = await self.job_repo.get_by_id_for_update(message.job_id)
         if job is None or job.status != ImageTransformStatus.PENDING:
+            already_succeeded = job is not None and job.status == ImageTransformStatus.SUCCEEDED
             await self.session.rollback()
             logger.bind(job_id=message.job_id).warning("圖片轉換結果對應的 Job 不存在或已結束，略過")
-            await self._discard_output(message)
+            # 已成功的 Job 其結果檔已登記為 FileResource，重送不得刪檔（H-003）；異名殘檔交給 purge 清除
+            if not already_succeeded:
+                await self._discard_output(message)
             return
 
         if message.status == "succeeded" and message.output_filename:

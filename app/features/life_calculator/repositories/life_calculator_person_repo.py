@@ -22,6 +22,15 @@ class LifeCalculatorPersonRepository(BaseRepository[LifeCalculatorPerson]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_owned_by_id_for_share(self, record_id: int, user_id: int) -> LifeCalculatorPerson | None:
+        """owner-scope 並加共享列鎖：綁定 Goal 期間 Person 的軟刪除 UPDATE 會等待（M-022）。"""
+        conditions = [self.model.id == record_id, self.model.user_id == user_id]
+        stmt = (
+            select(self.model).where(*conditions).options(*self._read_opts()).with_for_update(read=True, of=self.model)
+        )
+        stmt = self._filter_not_deleted(stmt)
+        return (await self.db.execute(stmt)).scalars().first()
+
     async def list_by_user(self, user_id: int) -> list[LifeCalculatorPerson]:
         """列出使用者所有追蹤對象（自己＋家人），數量通常很少，不分頁。"""
         stmt = (

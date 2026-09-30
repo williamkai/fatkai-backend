@@ -60,7 +60,7 @@ class LifeGoalService:
         return PageData.from_pagination(page_data, [LifeGoalSyncRead.model_validate(m) for m in page_data.items])
 
     async def update_goal(self, goal_id: int, current_user: TokenUser, obj_in: LifeGoalUpdate) -> LifeGoalRead:
-        goal = await self.goal_repo.get_owned_by_id(goal_id, current_user.user_id)
+        goal = await self.goal_repo.get_owned_by_id_for_update(goal_id, current_user.user_id)
         if not goal:
             raise NotFoundError(message="找不到該目標")
 
@@ -129,6 +129,6 @@ class LifeGoalService:
                 raise BusinessError(message="已設定目標總量的目標，累積量與步進值不可清空")
 
     async def _assert_person_owned(self, user_id: int, person_id: int) -> None:
-        person = await self.person_repo.get_owned_by_id(person_id, user_id)
+        person = await self.person_repo.get_owned_by_id_for_share(person_id, user_id)
         if not person:
             raise BusinessError(message="指定的追蹤對象不存在或不屬於此使用者")

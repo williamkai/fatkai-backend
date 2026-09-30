@@ -59,11 +59,14 @@ def sniff_media_mime(content: bytes) -> str | None:
 def _has_mp4_brand(content: bytes) -> bool:
     """比對 ftyp box 的 major brand 與 compatible brands，任一命中白名單即視為 mp4。
 
-    ftyp box 佈局：[0:4] box size、[4:8] `ftyp`、[8:12] major brand、其後每 4 bytes 一個
-    compatible brand。有些編碼器的 major brand 是 mp4 家族以外的值，卻把 mp4 brand 放進
+    ftyp box 佈局：[0:4] box size、[4:8] `ftyp`、[8:12] major brand、[12:16] minor version（非 brand）、
+    [16:] 每 4 bytes 一個 compatible brand。有些編碼器的 major brand 是 mp4 家族以外的值，卻把 mp4 brand 放進
     compatible brands，所以兩邊都要看。box size 來自檔案內容不可信，一律夾在可讀範圍內。
     """
     declared_size = int.from_bytes(content[:4], "big")
     scan_end = min(declared_size if declared_size >= 12 else len(content), len(content), _FTYP_SCAN_LIMIT)
 
-    return any(content[offset : offset + 4] in _MP4_BRANDS for offset in range(8, scan_end - 3, 4))
+    if content[8:12] in _MP4_BRANDS:
+        return True
+    # offset 12 是 minor version，不可當 brand 比對（L-085）
+    return any(content[offset : offset + 4] in _MP4_BRANDS for offset in range(16, scan_end - 3, 4))
