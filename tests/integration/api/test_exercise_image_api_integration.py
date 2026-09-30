@@ -87,6 +87,42 @@ async def test_patch_exercise_image_given_public_root_by_ordinary_user_will_auto
     assert other_fork["image_url"] == image["url"]
 
 
+async def test_patch_exercise_image_given_shared_image_replaced_will_advance_sync_cursor_for_root_and_forks(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    """L-070：原地替換共享 FileResource 後，引用它的 root 與 Fork 都要出現在舊 cursor 的同步並帶新 image_url。"""
+    headers = await _user_headers(async_client, api_user_factory, {ModuleCode.EXERCISE_LIB, ModuleCode.FILES})
+    created = _object_data(
+        await async_client.post(
+            _EXERCISES + "/",
+            headers=headers,
+            json={"name": "替換圖片同步深蹲", "part": "腿", "exercise_type": "槓鈴"},
+        )
+    )
+    public_id, fork_id = cast(int, created["parent_id"]), cast(int, created["id"])
+    first = _object_data(
+        await async_client.patch(
+            f"{_EXERCISES}/{public_id}/image", headers=headers, files={"file": ("a.png", _MINIMAL_PNG, "image/png")}
+        )
+    )
+    synced = _object_data(await async_client.get(f"{_EXERCISES}/sync", headers=headers))
+    cursor = max(item["updated_at"] for item in synced["items"])
+
+    second = _object_data(
+        await async_client.patch(
+            f"{_EXERCISES}/{public_id}/image", headers=headers, files={"file": ("b.png", _MINIMAL_PNG, "image/png")}
+        )
+    )
+    after = _object_data(await async_client.get(f"{_EXERCISES}/sync", headers=headers, params={"since": cursor}))
+
+    assert second["url"] != first["url"]
+    items = {item["id"]: item for item in after["items"]}
+    assert {public_id, fork_id} <= set(items)
+    assert items[public_id]["image_url"] == items[fork_id]["image_url"] == second["url"]
+
+
 async def test_patch_exercise_image_given_own_fork_will_point_to_new_file_without_touching_shared_resource(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

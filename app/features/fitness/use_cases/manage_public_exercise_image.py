@@ -62,6 +62,7 @@ class ManagePublicExerciseImageUseCase:
         """原地替換共享 FileResource 的實體內容；只 flush 不 commit，回傳新紀錄與舊 URL。"""
         file_record = await self.file_service.get_file_by_id_for_update(file_id)
         previous_url = await self.file_service._replace_file_uncommitted(file_record, file)
+        await self.exercise_repo.touch_by_image_file(file_id)
         return file_record, previous_url
 
     async def _get_public_root_for_update(self, exercise_id: int) -> Exercise:

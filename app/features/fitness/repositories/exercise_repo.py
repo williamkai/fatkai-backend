@@ -11,6 +11,7 @@ from app.features.fitness.repositories._loaders import exercise_read_opts, exerc
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import SearchScope
 from app.shared.types import LoaderOptions, PaginationResult
+from app.utils.date_utils import now_utc
 
 
 class ExerciseRepository(BaseRepository[Exercise]):
@@ -292,7 +293,22 @@ class ExerciseRepository(BaseRepository[Exercise]):
                 self.model.image_file_id.is_(None),
                 self.model.deleted_at.is_(None),
             )
-            .values(image_file_id=image_file_id)
+            .values(image_file_id=image_file_id, updated_at=now_utc())
+        )
+        result = cast(CursorResult, await self.db.execute(stmt))
+        await self._save_to_db()
+        return result.rowcount
+
+    async def touch_by_image_file(self, image_file_id: int) -> int:
+        """共享 FileResource 被原地替換後，推進所有引用它的未刪除列（Public root 與 Fork）的 updated_at。
+
+        `image_url` 由 FileResource 動態投影，不存在本表；不推進游標的話，PWA 增量同步不會重拉這些列，
+        裝置會一直留著已失效的舊 URL（L-070）。
+        """
+        stmt = (
+            update(self.model)
+            .where(self.model.image_file_id == image_file_id, self.model.deleted_at.is_(None))
+            .values(updated_at=now_utc())
         )
         result = cast(CursorResult, await self.db.execute(stmt))
         await self._save_to_db()

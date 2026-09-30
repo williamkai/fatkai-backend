@@ -202,15 +202,16 @@ class InsightsWeightSummary(AutoSchema):
         ...,
         description="last_measured - start_weight，僅實測體態點之間",
     )
-    projected_weight_kg: ApiDecimal = Field(
-        ...,
+    projected_weight_kg: ApiDecimal | None = Field(
+        None,
         description=(
-            "錨定推估至 effective_end 的體重 (kg)：last_measured + 延伸區熱量差 / 7700；無延伸區等同 last_measured"
+            "錨定推估至 effective_end 的體重 (kg)：last_measured + 延伸區熱量差 / 7700；無延伸區等同 last_measured。"
+            "延伸區有任何一天沒有可用攝取資料（無實記也無法平均補值）時為 null：未知攝取不可當成零熱量差"
         ),
     )
-    projected_change_kg: ApiDecimal = Field(
-        ...,
-        description="projected_weight_kg - start_weight_kg（實測變化 + 延伸區熱量推估）",
+    projected_change_kg: ApiDecimal | None = Field(
+        None,
+        description="projected_weight_kg - start_weight_kg（實測變化 + 延伸區熱量推估）；無投影時同為 null",
     )
     measured_span_days: int = Field(
         ...,

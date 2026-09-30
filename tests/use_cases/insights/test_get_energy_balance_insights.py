@@ -303,6 +303,41 @@ def test_goal_projection_extension_given_maintain_will_stop_at_target() -> None:
 
 
 @pytest.mark.unit
+def test_summarize_weight_given_extension_without_any_intake_will_not_project_and_skip_goal_progress() -> None:
+    """L-072：延伸區完全沒有可用攝取（無實記也無法補值）時，不輸出數值投影，也不衍生 goal progress。"""
+    body = [
+        _body_log(record_date=date(2026, 3, 1), weight=75.0, tdee=2500.0, target=2100.0),
+        _body_log(record_date=date(2026, 3, 20), weight=74.0, tdee=2480.0, target=2080.0),
+    ]
+    window = _resolve_effective_window(date(2026, 3, 1), date(2026, 3, 25), body)
+    effective_days = _iter_calendar_days(window.effective_start, window.effective_end)
+    locf = _build_locf_series(body, effective_days)
+    window = _apply_can_compute_energy(window, effective_days, locf)
+    consumed_maps = _ConsumedMaps(
+        consumed_by_date={},
+        avg_consumed_kcal=None,
+        diet_recorded_days=0,
+        diet_imputed_days=0,
+    )
+    daily = _build_daily_points(window, locf, consumed_maps, body)
+
+    weight = _summarize_weight(window, daily, body)
+
+    assert weight is not None
+    assert weight.measured_change_kg == _d(-1)
+    assert weight.projected_weight_kg is None
+    assert weight.projected_change_kg is None
+    assert all(p.projected_weight_kg is None for p in daily if p.is_after_last_body)
+    progress = _build_goal_progress(
+        goal_type=BodyGoalType.CUT,
+        target_weight_kg=72.0,
+        weight=weight,
+        window=window,
+    )
+    assert progress is None
+
+
+@pytest.mark.unit
 def test_build_goal_progress_given_two_body_logs_will_include_projection_extension() -> None:
     """goal_progress 含延伸點；execute 路徑整合。"""
     body = [
@@ -322,6 +357,8 @@ def test_build_goal_progress_given_two_body_logs_will_include_projection_extensi
     daily = _build_daily_points(window, locf, consumed_maps, body)
     weight = _summarize_weight(window, daily, body)
     assert weight is not None
+    assert weight.projected_weight_kg is not None
+    assert weight.projected_change_kg is not None
 
     progress = _build_goal_progress(
         goal_type=BodyGoalType.CUT,
@@ -329,6 +366,7 @@ def test_build_goal_progress_given_two_body_logs_will_include_projection_extensi
         weight=weight,
         window=window,
     )
+    assert progress is not None
     assert progress.goal_status == InsightsGoalStatus.IN_PROGRESS
     if progress.rate_from_energy_kg_per_week is not None and progress.rate_from_energy_kg_per_week < 0:
         assert len(progress.projection_extension) > 0
@@ -359,6 +397,8 @@ def test_daily_points_given_deficit_vs_maintenance_will_project_weight_loss() ->
     daily = _build_daily_points(window, locf, consumed_maps, body)
     weight = _summarize_weight(window, daily, body)
     assert weight is not None
+    assert weight.projected_weight_kg is not None
+    assert weight.projected_change_kg is not None
 
     energy = _summarize_energy(daily)
     assert energy.adjusted is not None
@@ -402,6 +442,8 @@ def test_daily_points_given_surplus_vs_maintenance_will_project_weight_gain() ->
     daily = _build_daily_points(window, locf, consumed_maps, body)
     weight = _summarize_weight(window, daily, body)
     assert weight is not None
+    assert weight.projected_weight_kg is not None
+    assert weight.projected_change_kg is not None
     _approx(weight.projected_change_kg, weight.measured_change_kg, abs=0.01)
     assert weight.projected_change_kg > 0
 
@@ -426,6 +468,8 @@ def test_summarize_weight_given_days_after_last_body_will_anchor_projection() ->
     daily = _build_daily_points(window, locf, consumed_maps, body)
     weight = _summarize_weight(window, daily, body)
     assert weight is not None
+    assert weight.projected_weight_kg is not None
+    assert weight.projected_change_kg is not None
     assert window.days_after_last_body == 2
 
     extension_balance = _sum_balance_after_last_body(daily, weight.last_body_date)
@@ -495,6 +539,8 @@ def test_build_tdee_calibration_given_weight_loss_will_compute_delta() -> None:
     daily = _build_daily_points(window, locf, consumed_maps, body)
     weight = _summarize_weight(window, daily, body)
     assert weight is not None
+    assert weight.projected_weight_kg is not None
+    assert weight.projected_change_kg is not None
 
     calibration = _build_tdee_calibration(
         window=window,
@@ -544,6 +590,8 @@ def test_build_tdee_calibration_given_missing_metabolic_snapshot_will_return_non
     daily = _build_daily_points(window, locf, consumed_maps, body)
     weight = _summarize_weight(window, daily, body)
     assert weight is not None
+    assert weight.projected_weight_kg is not None
+    assert weight.projected_change_kg is not None
 
     calibration = _build_tdee_calibration(
         window=window,
@@ -700,6 +748,8 @@ def test_build_tdee_calibration_given_bmr_snapshot_will_expose_locf_bmr() -> Non
     daily = _build_daily_points(window, locf, consumed_maps, body)
     weight = _summarize_weight(window, daily, body)
     assert weight is not None
+    assert weight.projected_weight_kg is not None
+    assert weight.projected_change_kg is not None
 
     calibration = _build_tdee_calibration(
         window=window,
@@ -818,6 +868,7 @@ def test_goal_progress_given_subday_eta_will_extend_to_target_next_day() -> None
         weight=weight,
         window=_minimal_window(effective_end=effective_end),
     )
+    assert progress is not None
 
     assert progress.eta_weeks_from_energy == pytest.approx(0.1)
     assert progress.eta_date_from_energy == date(2026, 4, 1)

@@ -31,10 +31,11 @@ balance_kcal
 projected_weight_kg（摘要）
     錨定推估：last_measured + 延伸區 Σ(consumed - formula_tdee) / 7700；
     無延伸區（effective_end = last_body）時等同 last_measured_weight_kg。
+    延伸區有任何一天沒有可用攝取（無實記也無法平均補值）時為 null，goal_progress 也不輸出（L-072）。
 
 projected_weight_kg（daily 圖表）
     last_body 以前：start + 全區間累積 / 7700（能量理論軌，與實測對照）。
-    last_body 之後：last_measured + 延伸區累積 / 7700（與摘要一致）。
+    last_body 之後：last_measured + 延伸區累積 / 7700（與摘要一致）；當日沒有可用攝取時為 null。
 """
 
 from __future__ import annotations
@@ -408,6 +409,11 @@ def _sum_balance_after_last_body(
     return total
 
 
+def _has_unknown_extension_intake(daily: list[InsightsDailyPoint], last_body_date: date) -> bool:
+    """延伸區（day > last_body_date）是否有任何一天沒有可用攝取（consumed_kcal 為 None）。"""
+    return any(point.target_date > last_body_date and point.consumed_kcal is None for point in daily)
+
+
 def _projected_weight_from_balance(
     anchor_weight: Decimal,
     balance_kcal: Decimal,
@@ -518,7 +524,11 @@ def _accumulate_day_balance(  # noqa: PLR0913
     projected_weight_kg: Decimal | None = None
     if ctx.window.can_compute_energy:
         if last_body_date is not None and day > last_body_date and ctx.last_measured_weight is not None:
-            projected_weight_kg = _projected_weight_from_balance(ctx.last_measured_weight, cum_balance_after_last_body)
+            # 延伸區該日沒有可用攝取（無實記也無法平均補值）：未知攝取不可當成零熱量差，不輸出投影（L-072）
+            if consumed_kcal is not None:
+                projected_weight_kg = _projected_weight_from_balance(
+                    ctx.last_measured_weight, cum_balance_after_last_body
+                )
         elif ctx.start_weight is not None:
             projected_weight_kg = _projected_weight_from_balance(ctx.start_weight, cum_balance_vs_maintenance)
 
@@ -820,9 +830,13 @@ def _summarize_weight(
     first = body_logs_in_query[0]
     last = body_logs_in_query[-1]
     last_measured = to_decimal(last.weight)
+    projected_weight: Decimal | None
     if window.days_after_last_body > 0:
-        extension_balance = _sum_balance_after_last_body(daily, last.record_date)
-        projected_weight = _projected_weight_from_balance(last_measured, extension_balance)
+        if _has_unknown_extension_intake(daily, last.record_date):
+            projected_weight = None  # 延伸區有攝取未知的日子：不輸出數值投影（L-072）
+        else:
+            extension_balance = _sum_balance_after_last_body(daily, last.record_date)
+            projected_weight = _projected_weight_from_balance(last_measured, extension_balance)
     else:
         projected_weight = last_measured
 
@@ -835,10 +849,11 @@ def _summarize_weight(
         start_weight_kg=to_decimal(first.weight),
         last_measured_weight_kg=to_decimal(last.weight),
         measured_change_kg=decimal_round(to_decimal(last.weight) - to_decimal(first.weight), 2),
-        projected_weight_kg=to_decimal(projected_weight),
-        projected_change_kg=decimal_round(
-            to_decimal(projected_weight) - to_decimal(first.weight),
-            2,
+        projected_weight_kg=None if projected_weight is None else to_decimal(projected_weight),
+        projected_change_kg=(
+            None
+            if projected_weight is None
+            else decimal_round(to_decimal(projected_weight) - to_decimal(first.weight), 2)
         ),
         measured_span_days=measured_span_days,
         full_span_days=full_span_days,
@@ -1001,18 +1016,19 @@ def _build_progress_ratio(
     goal_type: BodyGoalType,
     target_weight_kg: Decimal,
     weight: InsightsWeightSummary,
+    projected_weight_kg: Decimal,
 ) -> float | None:
     """目標達成進度比例（0~1）；僅 CUT/BULK 且方向正確時計算，否則 None。"""
     if goal_type == BodyGoalType.CUT and weight.start_weight_kg > target_weight_kg:
         denom = weight.start_weight_kg - target_weight_kg
-        return float(decimal_round((weight.start_weight_kg - weight.projected_weight_kg) / denom, 4))
+        return float(decimal_round((weight.start_weight_kg - projected_weight_kg) / denom, 4))
     if goal_type == BodyGoalType.BULK and weight.start_weight_kg < target_weight_kg:
         denom = target_weight_kg - weight.start_weight_kg
-        return float(decimal_round((weight.projected_weight_kg - weight.start_weight_kg) / denom, 4))
+        return float(decimal_round((projected_weight_kg - weight.start_weight_kg) / denom, 4))
     return None
 
 
-def _build_rates(weight: InsightsWeightSummary) -> tuple[Decimal | None, Decimal | None]:
+def _build_rates(weight: InsightsWeightSummary, projected_change_kg: Decimal) -> tuple[Decimal | None, Decimal | None]:
     """實測與能量推估兩軌的週變化率（kg/週），全程維持 Decimal。"""
     rate_weight: Decimal | None = None
     if weight.measured_span_days > 0:
@@ -1020,7 +1036,7 @@ def _build_rates(weight: InsightsWeightSummary) -> tuple[Decimal | None, Decimal
 
     rate_energy: Decimal | None = None
     if weight.full_span_days > 0:
-        rate_energy = weight.projected_change_kg / (Decimal(weight.full_span_days) / Decimal(7))
+        rate_energy = projected_change_kg / (Decimal(weight.full_span_days) / Decimal(7))
 
     return rate_weight, rate_energy
 
@@ -1060,16 +1076,21 @@ def _build_goal_progress(
     target_weight_kg: Decimal | float,
     weight: InsightsWeightSummary,
     window: _EffectiveWindow,
-) -> InsightsGoalProgress:
+) -> InsightsGoalProgress | None:
     """目標體重進度、週變化率、預估達標週數／日期。
 
     前提：profile 有 target_weight_kg 且 weight 摘要可算。影響 API：`goal_progress` 區塊。
+    延伸區攝取未知、體重無投影時回傳 None（L-072）。
     """
+    projected_weight_kg = weight.projected_weight_kg
+    projected_change_kg = weight.projected_change_kg
+    if projected_weight_kg is None or projected_change_kg is None:
+        return None
     target_weight_kg = to_decimal(target_weight_kg)
-    remaining = _remaining_kg(goal_type, target_weight_kg, weight.projected_weight_kg)
-    goal_status = _goal_status(goal_type, target_weight_kg, weight.projected_weight_kg)
-    progress_ratio = _build_progress_ratio(goal_type, target_weight_kg, weight)
-    rate_weight, rate_energy = _build_rates(weight)
+    remaining = _remaining_kg(goal_type, target_weight_kg, projected_weight_kg)
+    goal_status = _goal_status(goal_type, target_weight_kg, projected_weight_kg)
+    progress_ratio = _build_progress_ratio(goal_type, target_weight_kg, weight, projected_weight_kg)
+    rate_weight, rate_energy = _build_rates(weight, projected_change_kg)
 
     eta_weeks_weight, eta_weeks_energy, eta_date_from_weight, eta_date_from_energy = _build_eta(
         goal_type=goal_type,
@@ -1077,7 +1098,7 @@ def _build_goal_progress(
         rate_weight=rate_weight,
         rate_energy=rate_energy,
         goal_status=goal_status,
-        projected_weight_kg=weight.projected_weight_kg,
+        projected_weight_kg=projected_weight_kg,
         target_weight_kg=target_weight_kg,
         effective_end=window.effective_end,
     )
@@ -1086,7 +1107,7 @@ def _build_goal_progress(
         target_weight_kg=target_weight_kg,
         goal_status=goal_status,
         rate_energy_kg_per_week=rate_energy,
-        projected_weight_kg=weight.projected_weight_kg,
+        projected_weight_kg=projected_weight_kg,
         window=window,
         eta_date_from_weight=eta_date_from_weight,
         eta_date_from_energy=eta_date_from_energy,
@@ -1097,7 +1118,7 @@ def _build_goal_progress(
         target_weight_kg=target_weight_kg,
         start_weight_kg=weight.start_weight_kg,
         last_measured_weight_kg=weight.last_measured_weight_kg,
-        projected_weight_kg=weight.projected_weight_kg,
+        projected_weight_kg=projected_weight_kg,
         remaining_kg=remaining,
         progress_ratio=progress_ratio,
         rate_from_weight_kg_per_week=(float(decimal_round(rate_weight, 4)) if rate_weight is not None else None),

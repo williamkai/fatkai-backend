@@ -75,8 +75,7 @@ async def test_sync_exercises_given_since_cursor_will_return_only_newer_changes(
     api_user_factory: ApiUserFactory,
 ) -> None:
     """
-    注意：不像 BodyMetricLog 一律軟刪除，Exercise 未被任何人使用過的 root 是硬刪除（見 delete_exercise 智慧刪除）。
-    硬刪除的列直接從資料表消失，sync 端點無從得知也無需回報 tombstone，因此這裡不驗證刪除路徑。
+    刪除一律軟刪除並保留 tombstone（L-069），刪除路徑見 test_sync_exercises_given_*_deleted_*。
     """
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
     headers = auth_headers(await async_login(async_client, credentials))
@@ -149,6 +148,30 @@ async def test_sync_exercises_given_referenced_public_root_deleted_will_return_t
         await async_client.get(_BASE + "/sync", headers=consumer_headers, params={"since": root_item["updated_at"]})
     )
     tombstone = next(item for item in after_delete["items"] if item["id"] == root_id)
+    assert tombstone["deleted_at"] is not None
+
+
+async def test_sync_exercises_given_unused_public_root_deleted_will_return_tombstone_to_other_user(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-069：沒有任何引用的 Public root 刪除後也是軟刪除，其他 User 的增量同步要收到 tombstone。"""
+    creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    other = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    creator_headers = auth_headers(await async_login(async_client, creator))
+    other_headers = auth_headers(await async_login(async_client, other))
+    created = await _create_exercise(async_client, creator_headers, creator_id=creator.user_id)
+    root_id, fork_id = created["parent_id"], created["id"]
+    mirrored = _success_data(await async_client.get(_BASE + "/sync", headers=other_headers))
+    root_item = next(item for item in mirrored["items"] if item["id"] == root_id)
+
+    await _delete_exercise(async_client, creator_headers, fork_id)
+    await _delete_exercise(async_client, creator_headers, root_id)
+
+    after = _success_data(
+        await async_client.get(_BASE + "/sync", headers=other_headers, params={"since": root_item["updated_at"]})
+    )
+    tombstone = next(item for item in after["items"] if item["id"] == root_id)
     assert tombstone["deleted_at"] is not None
 
 

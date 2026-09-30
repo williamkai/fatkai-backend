@@ -622,44 +622,49 @@ async def test_delete_exercise_given_has_dependencies_will_soft_delete(mock_db: 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_exercise_given_no_dependencies_will_hard_delete(mock_db: AsyncMock) -> None:
-    """delete_exercise：無關聯時實體刪除。"""
+async def test_delete_exercise_given_no_dependencies_will_soft_delete_and_release_image(
+    mock_db: AsyncMock,
+) -> None:
+    """delete_exercise：無關聯時也軟刪除（保留 tombstone 供 PWA 同步，L-069），並釋放圖片引用。"""
     mock_db.commit = AsyncMock()
-    ex = _exercise_row(id=12, creator_id=1)
+    ex = _exercise_row(id=12, creator_id=1, updated_at=datetime(2020, 1, 1, tzinfo=UTC))
+    ex.image_file_id = 5
+    original_updated_at = ex.updated_at
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_by_id_for_update = AsyncMock(return_value=ex)
     exercise_repo.has_dependencies = AsyncMock(return_value=False)
-    exercise_repo.delete = AsyncMock(return_value=True)
     svc = _svc(mock_db, exercise_repo)
 
     ok = await svc.delete_exercise(12, _token(1))
 
     assert ok is True
-    exercise_repo.delete.assert_awaited_once_with(12)
-    exercise_repo.soft_delete.assert_not_called()
+    assert ex.deleted_at is not None
+    assert ex.updated_at > original_updated_at
+    assert ex.image_file_id is None
+    exercise_repo.delete.assert_not_awaited()
     mock_db.commit.assert_awaited_once()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_exercise_given_admin_and_other_public_root_with_no_deps_will_hard_delete(
+async def test_delete_exercise_given_admin_and_other_public_root_with_no_deps_will_soft_delete(
     mock_db: AsyncMock,
 ) -> None:
-    """delete_exercise：admin 可實體刪除他人的 Public root（無關聯時）。"""
+    """delete_exercise：admin 可軟刪除他人的 Public root（無關聯時）。"""
     mock_db.commit = AsyncMock()
     ex = _exercise_row(id=13, creator_id=2, is_public=True, parent_id=None)
 
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_by_id_for_update.return_value = ex
     exercise_repo.has_dependencies.return_value = False
-    exercise_repo.delete.return_value = True
 
     svc = _svc(mock_db, exercise_repo)
 
     ok = await svc.delete_exercise(13, _token(99, admin=True))
 
     assert ok is True
-    exercise_repo.delete.assert_awaited_once_with(13)
+    assert ex.deleted_at is not None
+    exercise_repo.delete.assert_not_awaited()
     mock_db.commit.assert_awaited_once()
 
 
@@ -736,42 +741,6 @@ async def test_delete_exercise_given_has_dependencies_will_mark_deleted_at_and_c
 
     assert ex.deleted_at is not None
     mock_db.commit.assert_awaited_once()
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_delete_exercise_given_hard_delete_returns_false_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """delete_exercise：競態導致實體刪除零筆時不得 commit。"""
-    ex = _exercise_row(id=15, creator_id=1)
-    exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id_for_update = AsyncMock(return_value=ex)
-    exercise_repo.has_dependencies = AsyncMock(return_value=False)
-    exercise_repo.delete = AsyncMock(return_value=False)
-    svc = _svc(mock_db, exercise_repo)
-
-    with pytest.raises(NotFoundError, match="找不到該動作"):
-        await svc.delete_exercise(15, _token(1))
-
-    mock_db.commit.assert_not_awaited()
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_delete_exercise_given_fk_fallback_returns_false_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """delete_exercise：FK fallback 軟刪除零筆時不得 commit。"""
-    ex = _exercise_row(id=16, creator_id=1)
-    exercise_repo = AsyncMock(spec=ExerciseRepository)
-    exercise_repo.get_by_id_for_update = AsyncMock(return_value=ex)
-    exercise_repo.has_dependencies = AsyncMock(return_value=False)
-    exercise_repo.delete = AsyncMock(side_effect=_raise_db_unique_violation)
-    exercise_repo.soft_delete = AsyncMock(return_value=False)
-    svc = _svc(mock_db, exercise_repo)
-
-    with pytest.raises(NotFoundError, match="找不到該動作"):
-        await svc.delete_exercise(16, _token(1))
-
-    mock_db.rollback.assert_awaited_once()
-    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.unit

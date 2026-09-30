@@ -7,10 +7,11 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload
 
-from app.features.nutrition.models import FoodItem
+from app.features.nutrition.models import DietLog, FoodItem
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import SearchScope
 from app.shared.types import LoaderOptions, PaginationResult
+from app.utils.date_utils import now_utc
 
 
 class FoodItemRepository(BaseRepository[FoodItem]):
@@ -293,7 +294,38 @@ class FoodItemRepository(BaseRepository[FoodItem]):
                 self.model.image_file_id.is_(None),
                 self.model.deleted_at.is_(None),
             )
-            .values(image_file_id=image_file_id)
+            .values(image_file_id=image_file_id, updated_at=now_utc())
+        )
+        result = cast(CursorResult, await self.db.execute(stmt))
+        await self._save_to_db()
+        return result.rowcount
+
+    async def clear_diet_log_references(self, food_id: int) -> int:
+        """把引用該食物的 DietLog.food_item_id 設為 NULL，並推進 updated_at。
+
+        FoodItem 改為軟刪除後資料庫不會觸發 ON DELETE SET NULL；這裡明確寫入並推進同步游標，
+        已同步的裝置才收得到「food_item_id 已清空」的變更（L-071），歷史營養快照不受影響。
+        """
+        stmt = (
+            update(DietLog)
+            .where(DietLog.food_item_id == food_id)
+            .values(food_item_id=None, updated_at=now_utc())
+            .execution_options(synchronize_session=False)
+        )
+        result = cast(CursorResult, await self.db.execute(stmt))
+        await self._save_to_db()
+        return result.rowcount
+
+    async def touch_by_image_file(self, image_file_id: int) -> int:
+        """共享 FileResource 被原地替換後，推進所有引用它的未刪除列（Public root 與 Fork）的 updated_at。
+
+        `image_url` 由 FileResource 動態投影，不存在本表；不推進游標的話，PWA 增量同步不會重拉這些列，
+        裝置會一直留著已失效的舊 URL（L-070）。
+        """
+        stmt = (
+            update(self.model)
+            .where(self.model.image_file_id == image_file_id, self.model.deleted_at.is_(None))
+            .values(updated_at=now_utc())
         )
         result = cast(CursorResult, await self.db.execute(stmt))
         await self._save_to_db()

@@ -582,20 +582,23 @@ async def test_delete_food_given_not_creator_nor_admin_will_raise_access_denied(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_food_given_creator_will_delete_and_commit(mock_db: AsyncMock) -> None:
-    """delete_food：建立者可刪除，並呼叫 delete 與 commit。"""
+async def test_delete_food_given_creator_will_soft_delete_clear_diet_refs_and_commit(mock_db: AsyncMock) -> None:
+    """delete_food：建立者刪除一律軟刪除（L-069），釋放圖片引用並清空飲食紀錄引用（L-071），最後 commit。"""
     mock_db.commit = AsyncMock()
     food = _food_row(id=11, creator_id=1)
+    food.image_file_id = 7
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id_for_update = AsyncMock(return_value=food)
     food_repo.has_forks = AsyncMock(return_value=False)
-    food_repo.delete = AsyncMock(return_value=True)
     svc = _svc(mock_db, food_repo)
 
     ok = await svc.delete_food(11, _token(1))
 
     assert ok is True
-    food_repo.delete.assert_awaited_once_with(11)
+    assert food.deleted_at is not None
+    assert food.image_file_id is None
+    food_repo.delete.assert_not_awaited()
+    food_repo.clear_diet_log_references.assert_awaited_once_with(11)
     mock_db.commit.assert_awaited_once()
 
 
@@ -647,24 +650,23 @@ async def test_delete_food_given_normal_user_and_other_users_food_will_raise_acc
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_food_given_creator_and_unused_public_will_hard_delete(
+async def test_delete_food_given_creator_and_unused_public_will_soft_delete(
     mock_db: AsyncMock,
 ) -> None:
-    """建立者可hard delete尚未產生Fork的Public FoodItem。"""
+    """建立者刪除尚未產生 Fork 的 Public FoodItem：一律軟刪除並保留 tombstone。"""
     mock_db.commit = AsyncMock()
 
     food = _food_row(id=12, creator_id=2)
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id_for_update = AsyncMock(return_value=food)
     food_repo.has_forks = AsyncMock(return_value=False)
-    food_repo.delete = AsyncMock(return_value=True)
     svc = _svc(mock_db, food_repo)
 
     assert await svc.delete_food(12, _token(2)) is True
 
     food_repo.has_forks.assert_awaited_once_with(12)
-    food_repo.delete.assert_awaited_once_with(12)
-    food_repo.soft_delete.assert_not_awaited()
+    assert food.deleted_at is not None
+    food_repo.delete.assert_not_awaited()
     mock_db.commit.assert_awaited_once()
 
 

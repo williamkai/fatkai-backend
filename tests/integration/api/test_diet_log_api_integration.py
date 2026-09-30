@@ -185,6 +185,35 @@ async def test_sync_diet_logs_given_same_timestamp_logs_will_page_with_after_id_
     assert collected == sorted(created_ids)
 
 
+async def test_sync_diet_logs_given_referenced_fork_deleted_will_return_log_with_null_food_item_id(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-071：刪除被引用的 Private Fork 後，DietLog 的 food_item_id 清空並推進 updated_at，Snapshot 不變。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
+    log_id, fork_id = await _create_diet_log(async_client, headers, public_food_id)
+    before = next(
+        item
+        for item in _success_data(await async_client.get(_BASE + "/sync", headers=headers))["items"]
+        if item["id"] == log_id
+    )
+    assert before["food_item_id"] == fork_id
+
+    deleted = await async_client.delete(f"{_FOOD_BASE}/{fork_id}", headers=headers)
+    assert deleted.status_code == 200
+    after = _success_data(
+        await async_client.get(_BASE + "/sync", headers=headers, params={"since": before["updated_at"]})
+    )
+
+    item = next(row for row in after["items"] if row["id"] == log_id)
+    assert item["food_item_id"] is None
+    assert item["snapshot_food_name"] == before["snapshot_food_name"]
+    assert item["logged_calories"] == before["logged_calories"]
+    assert datetime.fromisoformat(item["updated_at"]) > datetime.fromisoformat(before["updated_at"])
+
+
 async def test_sync_food_items_given_public_root_with_fork_deleted_will_return_tombstone(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

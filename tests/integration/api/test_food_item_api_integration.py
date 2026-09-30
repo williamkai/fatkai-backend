@@ -79,9 +79,7 @@ async def test_sync_food_items_given_since_cursor_will_return_only_newer_changes
     api_user_factory: ApiUserFactory,
 ) -> None:
     """
-    注意：不像 BodyMetricLog 一律軟刪除，FoodItem 未被任何人 Fork 過的 root 是硬刪除（見 delete_food），
-    硬刪除的列直接從資料表消失，sync 端點無從得知也無需回報 tombstone，因此這裡不驗證刪除路徑。
-    軟刪除只發生在「公開且已被 Fork」的情境，需要額外的 Fork 設置，交給 DietLog 的 Fork 情境測試覆蓋。
+    刪除一律軟刪除並保留 tombstone（L-069），刪除路徑見 test_sync_food_items_given_*_deleted_*。
     """
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
     headers = auth_headers(await async_login(async_client, credentials))
@@ -130,6 +128,60 @@ async def test_sync_food_items_given_patch_after_cursor_will_return_updated_fork
     fork_item = next(item for item in synced["items"] if item["id"] == created["id"])
     assert fork_item["description"] == _UPDATED_DESCRIPTION
     assert fork_item["deleted_at"] is None
+
+
+async def test_sync_food_items_given_unused_public_root_deleted_will_return_tombstone_to_other_user(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-069：沒有被 Fork 的 Public root 刪除後也是軟刪除，其他 User 的增量同步要收到 tombstone。"""
+    creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    other = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    creator_headers = auth_headers(await async_login(async_client, creator))
+    other_headers = auth_headers(await async_login(async_client, other))
+    created = await _create_food_item(async_client, creator_headers, creator_id=creator.user_id)
+    root_id, fork_id = created["parent_id"], created["id"]
+    mirrored = _success_data(await async_client.get(_BASE + "/sync", headers=other_headers))
+    root_item = next(item for item in mirrored["items"] if item["id"] == root_id)
+
+    await _delete_food_item(async_client, creator_headers, fork_id)
+    await _delete_food_item(async_client, creator_headers, root_id)
+
+    after = _success_data(
+        await async_client.get(_BASE + "/sync", headers=other_headers, params={"since": root_item["updated_at"]})
+    )
+    tombstone = next(item for item in after["items"] if item["id"] == root_id)
+    assert tombstone["deleted_at"] is not None
+
+
+async def test_delete_food_item_given_own_fork_deleted_will_allow_forking_same_public_root_again(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-069：Fork 改為軟刪除後，uq_food_fork 必須排除已刪除列，同一位 User 才能再次 Fork 同一個公版食物。"""
+    creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB, ModuleCode.DIET_LOG}))
+    user = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB, ModuleCode.DIET_LOG}))
+    creator_headers = auth_headers(await async_login(async_client, creator))
+    headers = auth_headers(await async_login(async_client, user))
+    root_id = (await _create_food_item(async_client, creator_headers, creator_id=creator.user_id))["parent_id"]
+
+    def log_payload() -> dict[str, object]:
+        return {
+            "food_item_id": root_id,
+            "serving_count": 1,
+            "meal_type": "lunch",
+            "record_at": "2026-06-01T04:00:00Z",
+        }
+
+    first_fork = _success_data(await async_client.post("/v1/diet-logs/", headers=headers, json=log_payload()))[
+        "food_item_id"
+    ]
+    await _delete_food_item(async_client, headers, first_fork)
+
+    second = await async_client.post("/v1/diet-logs/", headers=headers, json=log_payload())
+
+    second_fork = _success_data(second)["food_item_id"]
+    assert second_fork not in (None, first_fork)
 
 
 async def test_food_pagination_given_shared_updated_at_will_return_disjoint_complete_pages(

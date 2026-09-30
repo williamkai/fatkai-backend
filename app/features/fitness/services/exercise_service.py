@@ -192,9 +192,9 @@ class ExerciseService:
 
     async def delete_exercise(self, exercise_id: int, current_user: TokenUser) -> bool:
         """
-        [智慧刪除機制]
-        有訓練紀錄關聯 → 軟刪除（保護歷史）
-        從未使用過 → 實體刪除（釋放空間）
+        [刪除機制] 一律軟刪除並保留 tombstone，讓 PWA 增量同步能通知其他裝置移除（L-069）。
+        有訓練紀錄關聯 → 保留圖片引用（歷史仍要顯示）
+        從未使用過 → 同時釋放圖片引用
         """
         if not (exercise := await self.exercise_repo.get_by_id_for_update(record_id=exercise_id)):
             raise NotFoundError(message="找不到該動作項目")
@@ -204,26 +204,15 @@ class ExerciseService:
             if not (is_public_root and current_user.is_admin):
                 raise AccessDeniedError(message="您無權刪除此動作")
 
-        if await self.exercise_repo.has_dependencies(exercise_id):
-            exercise.soft_delete()
-            # 明確更新 updated_at，不依賴 Column onupdate：同一 transaction 內 Postgres 的 now() 是
-            # 凍結的，光靠 onupdate=func.now() 不保證比建立當下的 updated_at 更新，PWA 本地鏡像同步的
-            # since 游標會因此漏掉這筆刪除。
-            exercise.updated_at = now_utc()
-        else:
-            try:
-                if not await self.exercise_repo.delete(exercise_id):
-                    raise NotFoundError(message="找不到該動作項目")
-            except DatabaseError as db_err:
-                if not isinstance(db_err.__cause__, IntegrityError):
-                    raise
-
-                # DELETE 已造成交易失敗，必須先 rollback 才能繼續使用 Session
-                await self.session.rollback()
-
-                # rollback 後不再依賴原本已過期的 exercise 物件
-                if not await self.exercise_repo.soft_delete(exercise_id):
-                    raise NotFoundError(message="找不到該動作項目") from db_err
+        # 一律軟刪除：實體刪除會讓其他裝置的本地鏡像永遠收不到刪除通知（L-069）。
+        # 沒有任何引用（誤建）時順便釋放圖片引用，讓檔案可被孤兒檔清理回收。
+        if not await self.exercise_repo.has_dependencies(exercise_id):
+            exercise.image_file_id = None
+        exercise.soft_delete()
+        # 明確更新 updated_at，不依賴 Column onupdate：同一 transaction 內 Postgres 的 now() 是
+        # 凍結的，光靠 onupdate=func.now() 不保證比建立當下的 updated_at 更新，PWA 本地鏡像同步的
+        # since 游標會因此漏掉這筆刪除。
+        exercise.updated_at = now_utc()
 
         await self.session.commit()
         return True

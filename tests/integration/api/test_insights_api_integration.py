@@ -243,3 +243,24 @@ async def test_get_energy_balance_insights_given_populated_users_will_use_only_o
     assert data["energy"]["recorded"]["total_consumed_kcal"] == 3000.0
     assert data["energy"]["adjusted"]["days_included"] == 7
     assert data["weight"]["last_measured_weight_kg"] == 69.0
+
+
+async def test_get_energy_balance_insights_given_extension_without_diet_logs_will_not_project_weight(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-072：有兩筆體態、延伸區完全沒有飲食紀錄時，weight 投影為 null，不把「未知攝取」呈現成體重維持不變。"""
+    credentials = await api_user_factory.create(module_codes=_POPULATED_MODULES)
+    headers = auth_headers(await async_login(async_client, credentials))
+    await _seed_insights_user(async_client, headers, servings_by_day={})
+    await async_client.patch("/v1/users/me", headers=headers, json={"target_weight_kg": 65})
+
+    response = await async_client.get(_BASE, headers=headers, params=_PARAMS)
+
+    data: dict[str, Any] = response.json()["data"]
+    assert data["verdict"]["code"] == "INSUFFICIENT_ENERGY"
+    assert data["weight"]["measured_change_kg"] == -1.0
+    assert data["weight"]["projected_weight_kg"] is None
+    assert data["weight"]["projected_change_kg"] is None
+    assert data["goal_progress"] is None
+    assert all(point["projected_weight_kg"] is None for point in data["daily"] if point["is_after_last_body"])
