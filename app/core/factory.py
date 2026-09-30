@@ -5,7 +5,7 @@ from app.api.v1.docs.base_doc import COMMON_SERVER_ERROR_RESPONSES
 from app.core.config import settings
 from app.core.exceptions.handler import register_exception_handlers
 from app.core.setup.lifespan import lifespan
-from app.core.setup.middleware import init_middlewares
+from app.core.setup.middleware import CorsOuterFastAPI, init_middlewares
 from app.core.setup.monitoring import init_monitoring
 from app.core.setup.routing import init_system_routes
 
@@ -16,7 +16,7 @@ def create_app() -> FastAPI:
     """
     init_monitoring()
 
-    app = FastAPI(
+    app = CorsOuterFastAPI(
         title=settings.PROJECT_NAME,
         version=settings.VERSION,
         lifespan=lifespan,

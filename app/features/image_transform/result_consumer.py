@@ -50,8 +50,9 @@ class ImageTransformResultConsumer:
         )
         self._consumer_name = f"{socket.gethostname()}-{os.getpid()}"
         self._task: asyncio.Task[None] | None = None
-        self._last_sweep = 0.0
-        self._last_purge = 0.0
+        # monotonic 起點為開機時間，初始值用 -inf 才能確保第一次必定到期
+        self._last_sweep = float("-inf")
+        self._last_purge = float("-inf")
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._run())
