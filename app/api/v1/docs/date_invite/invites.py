@@ -16,8 +16,8 @@ CREATE_DESC = """
 ## 時間欄位
 - **`available_start_at`** / **`available_end_at`**：可赴約時間區間，供訪客在此區間內複選日期＋時段；
   `available_end_at` 必須晚於 `available_start_at`。三個時間欄位都須含時區；訪客選日期及 Host 定案以台北曆日判斷。
-- **`expires_at`**：邀請連結有效期限，必須晚於現在時間；超過此時間後所有訪客連結一律視為過期
-  （訪客端顯示 `expired` 畫面）。
+- **`expires_at`**：邀請連結有效期限，必須晚於現在時間；超過此時間後，尚未定案（open）的邀請之回覆與表單視為過期
+  （訪客端顯示 `expired` 畫面）。已定案（finalized）後的 RSVP 不受 `expires_at` 限制，僅以定案日期是否已過判斷。
 
 ## 候選地點
 建立後仍可透過 `POST /date-invites/{invite_id}/locations` 新增、

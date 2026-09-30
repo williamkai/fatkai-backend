@@ -120,7 +120,7 @@ uv sync
 cp .env.example .env
 ```
 
-至少要設定 `SECRET_KEY`、`DATABASE__POSTGRES__*`、`DATABASE__REDIS__*`。Google OAuth、Resend、Sentry 相關設定只在要用到對應整合時才需要。
+至少要設定 `SECRET_KEY`、`DATABASE__POSTGRES__*`、`DATABASE__REDIS__*`；本機開發未申請 Cloudflare Turnstile 時，另須設定 `TURNSTILE_ENABLED=false`（預設啟用且要求 `TURNSTILE_SECRET_KEY`，缺少會在啟動時失敗）。Google OAuth、Resend、Sentry 相關設定只在要用到對應整合時才需要。
 
 啟動基礎設施、跑 migration、啟動開發伺服器：
 

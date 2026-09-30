@@ -9,7 +9,7 @@ FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim@sha256:7cf77f594be8042dab6daa
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 # 只安裝 image-toon group，不含 FastAPI、SQLAlchemy 等 API 依賴
-RUN uv sync --frozen --only-group image-toon --no-install-project
+RUN uv sync --locked --only-group image-toon --no-install-project
 
 # --- 第二階段：Runtime ---
 FROM python:3.14-slim-bookworm@sha256:86f975aca15cf04a40b399eebede9aea7c82eae084d1f1a0a6ef6bcaae871a30
