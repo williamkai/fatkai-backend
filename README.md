@@ -15,6 +15,7 @@
 | 套件管理 | uv |
 | 品質工具 | Ruff、Pyright、pytest |
 | 身分驗證 | JWT HS256、Google OAuth2 PKCE |
+| 背景處理 | 獨立 Worker（`workers/image_toon`），透過 Redis Streams 取 Job；圖片轉換使用 Stable Diffusion 1.5（CPU），重型依賴放在 uv 的 `image-toon` 群組 |
 | 外部服務 | Resend、Cloudflare Turnstile、Sentry |
 | 檔案儲存 | 本機 `UPLOAD_DIR`，可替換成其他實作，封裝在 File feature 底下 |
 
@@ -84,6 +85,7 @@ app/
 | 人生計算器 | 追蹤對象（自己／家人）剩餘壽命視覺化、可量化的人生目標 |
 | 約會邀請 | Host 建立候選地點與時段、訪客免帳號靠 token 回覆、定案與 RSVP |
 | 財務 | 資產／負債帳戶、子帳戶、交易、分類、預算、連結目標 |
+| 圖片轉換 | 後台管理的 Style、使用者可調整的 Generation Params、非同步 Job 與 Worker、Trial Run、Model Inventory |
 | 檔案 | 上傳生命週期、筆記附件、孤兒檔案管理 |
 
 正式網域用語定義在 [`CONTEXT.md`](CONTEXT.md)。架構決策在 [`docs/adr/`](docs/adr/)，實作取捨在 [`docs/decisions/known-design-decisions.md`](docs/decisions/known-design-decisions.md)。
@@ -140,6 +142,7 @@ make run
 # 應用程式
 make run
 make run-workers
+make typecheck-workers   # 需 image-toon 群組，首次會下載 CPU 版 torch；Worker 或其依賴有變動時發版前手動執行
 
 # 品質檢查
 make lint
@@ -175,7 +178,11 @@ make db-clean
 | 架構決策 | [`docs/adr/`](docs/adr/) |
 | 已知的實作取捨 | [`known-design-decisions.md`](docs/decisions/known-design-decisions.md) |
 | 正式環境備份與還原 | [`backup-and-restore.md`](docs/operations/backup-and-restore.md) |
-| 目前待續的 code review | [`docs/code-review/current.md`](docs/code-review/current.md) |
+| Worker 的 Redis 權限隔離 | [`image-toon-redis-acl.md`](docs/operations/image-toon-redis-acl.md) |
+| 圖片轉換設計與進度 | [`image-transform-engine.md`](docs/planning/image-transform-engine.md)、[ADR-0008](docs/adr/0008-background-workers-via-redis-streams.md)、[ADR-0009](docs/adr/0009-image-transform-styles-in-database.md) |
+| 架構圖（依賴、ER、各 feature） | [`docs/diagrams/`](docs/diagrams/) |
+| 版本演進紀錄 | [`docs/version_note/`](docs/version_note/) |
+| 審查紀錄與發版前審查規則 | [`docs/code-review/current.md`](docs/code-review/current.md)、[`review-process.md`](docs/agent-playbooks/review-process.md) |
 | OpenAPI 契約文字 | `app/api/v1/docs/` 與執行中的 `/docs` UI |
 
 功能實際行為以 `app/features/<name>/`、`app/use_cases/`、測試與 OpenAPI 文件為準。這份 README 只維持總覽層級，不要在這裡重複 endpoint 或資料表的完整契約。
