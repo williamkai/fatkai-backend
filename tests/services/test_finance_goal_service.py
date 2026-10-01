@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import BusinessError, ConflictError, NotFoundError
 from app.features.finance.models import FinanceAccount, FinanceGoal
 from app.features.finance.repositories import FinanceAccountRepository, FinanceGoalRepository
-from app.features.finance.schemas.goal_schema import GoalCreate, GoalUpdate
+from app.features.finance.schemas.goal_schema import GoalCreate, GoalRead, GoalUpdate
 from app.features.finance.services.finance_goal_service import FinanceGoalService
 from app.shared.constants import FinanceAccountNature, FinanceGoalStatus
 
@@ -105,6 +105,62 @@ async def test_lock_goal_update_context_given_concurrent_move_will_conflict() ->
 
     with pytest.raises(ConflictError, match="已被其他請求修改"):
         await service._lock_goal_update_context(3, 8, GoalUpdate.model_validate({"target_amount": "40"}))
+
+
+def _archived_goal_on_closed_account() -> tuple[FinanceGoalService, AsyncMock, AsyncMock, FinanceGoal]:
+    """S3：封存目標綁定的帳戶已關閉（鎖不到）。"""
+    goal = cast(
+        FinanceGoal,
+        SimpleNamespace(id=8, user_id=3, linked_account_id=7, status=FinanceGoalStatus.ARCHIVED.value),
+    )
+    session = AsyncMock(spec=AsyncSession)
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={})
+    goal_repo = AsyncMock(spec=FinanceGoalRepository)
+    goal_repo.get_by_user_and_id = AsyncMock(return_value=goal)
+    goal_repo.get_by_user_and_id_for_update = AsyncMock(return_value=goal)
+    goal_repo.update_instance = AsyncMock(return_value=goal)
+    service = FinanceGoalService(session, goal_repo, account_repo)
+    return service, session, goal_repo, goal
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_goal_given_archived_goal_on_closed_account_will_allow_non_account_fields() -> None:
+    """S3：封存目標的帳戶已關閉時，改名／備註不再被「請重試」永遠擋住。"""
+    service, session, goal_repo, goal = _archived_goal_on_closed_account()
+    read = cast(GoalRead, SimpleNamespace(id=8))
+    service._to_read = AsyncMock(return_value=read)  # type: ignore[method-assign]
+
+    result = await service.update_goal(3, 8, GoalUpdate.model_validate({"name": "新名稱"}))
+
+    assert result is read
+    goal_repo.update_instance.assert_awaited_once_with(goal, {"name": "新名稱"})
+    session.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_goal_given_closed_account_and_reactivate_will_raise_clear_conflict() -> None:
+    """S3：要恢復為進行中須先改綁，回明確訊息而不是誤導的「請重試」。"""
+    service, session, goal_repo, _ = _archived_goal_on_closed_account()
+
+    with pytest.raises(ConflictError, match="綁定帳戶已關閉"):
+        await service.update_goal(3, 8, GoalUpdate.model_validate({"status": "active"}))
+
+    goal_repo.update_instance.assert_not_awaited()
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_lock_goal_update_context_given_non_archived_goal_missing_account_will_conflict() -> None:
+    """非封存目標鎖不到原帳戶屬真正的併發異動，維持請重試。"""
+    service, _, _, goal = _archived_goal_on_closed_account()
+    goal.status = FinanceGoalStatus.ACTIVE.value
+
+    with pytest.raises(ConflictError, match="已被其他請求修改"):
+        await service._lock_goal_update_context(3, 8, GoalUpdate.model_validate({"name": "x"}))
 
 
 @pytest.mark.unit
