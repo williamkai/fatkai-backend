@@ -3,7 +3,7 @@
 - `CONTEXT.md`
 - `AGENTS.md`
 - `docs/adr/0001-module-access-in-jwt-with-redis-reauth.md`（前 30 行）
-- `docs/adr/0004-dual-bearer-cookie-and-header-auth.md`（前 40 行）
+- `docs/adr/0004-httponly-cookie-authentication.md`（前 40 行）
 - `app/api/v1/endpoints/auth.py`
 - `app/api/v1/endpoints/user.py`（僅 `register` 段）
 - `app/features/auth/types.py`
