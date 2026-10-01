@@ -1,4 +1,4 @@
-# 後端版本演進紀錄（v0.1.0 → v0.25.0）
+# 後端版本演進紀錄（v0.1.0 → v0.28.0）
 
 > 這份文件是把 `fatkai-api` 這個 private repo 裡，從第一版到目前最新版的所有 release commit 訊息，重新整理成一篇適合公開分享的開發歷程文章。內容以「這個版本做了什麼、為什麼做」為主軸，技術名詞盡量保留（方便同好對照），但拿掉了純內部工程細節（例如個別 migration revision id、逐條 finding 編號）。
 >
@@ -14,7 +14,7 @@
 
 ## 開發階段總覽
 
-在 37 個版本裡，大致可以分成幾個階段：
+在 41 個版本裡，大致可以分成幾個階段：
 
 
 | 階段                           | 版本範圍           | 這個階段在做什麼                                                                                                                                            |
@@ -29,6 +29,7 @@
 | 即時互動與推播基礎設施         | v0.17.0 – v0.18.1 | 新增 Redis Pub/Sub 跨 worker 即時推播基礎設施、聊天室、公開筆記留言、管理員批量授權、Web Push 離線通知，並完成兩輪全 codebase 深度審查與跨專案發版前 review |
 | 小步快跑：新功能與例行審查收斂 | v0.19.0 – v0.22.1 | 人生計算器（目標追蹤）、Admin 測試信件工具、動作／食物代表圖片開放上傳、筆記標籤快篩偏好，並穿插多輪固定節奏的全站／全端深度審查修復                        |
 | 約會邀請與筆記治理             | v0.23.0 – v0.25.0 | 新增約會邀請（date_invite）免登入訪客互動功能、Admin 素材庫上傳、公開筆記改為 Admin 審核制並補上直接下架能力，並轉為每次發版前跨端 code review 的常態品質把關節奏  |
+| 背景 Worker 與深度審查收尾     | v0.25.1 – v0.28.0 | 圖片轉換背景 Worker（Redis Streams）與 SD 模型、風格改由後台管理、全專案深度審查缺陷全數收斂、Redis 權限隔離、發版 tag 驗證與 Postgres volume 修正 |
 
 ---
 
@@ -227,7 +228,7 @@ v0.17.0 上線後一輪深度程式碼審查的修復版本：
 
 ## v0.18.1 — 修正正式環境 307 redirect 協定錯誤與部署告警降噪（2026-08-18）
 
-最新版本，修正正式環境完全打不開的路由問題，附帶部署告警降噪：
+本版修正正式環境完全打不開的路由問題，附帶部署告警降噪：
 
 - **307 redirect 協定錯誤**：nginx 這個 server block 只服務 Cloudflare 終止 TLS 後轉來的流量、本身沒有 `listen 443`，先前 `X-Forwarded-Proto` 用 `$scheme` 永遠送出 `http`；uvicorn 又沒帶 `--proxy-headers`，導致 FastAPI 自動補結尾斜線的 307 redirect 組出 `http://` 開頭的 Location，瀏覽器從 https 頁面過去會被擋掉——任何漏斜線的請求在正式環境上都會整個失敗（由前端推播設定頁的 `GET /v1/options` 觸發並發現）。修正為 nginx 寫死 `X-Forwarded-Proto: https`，uvicorn 加上 `--proxy-headers --forwarded-allow-ips='*'`
 - **部署告警降噪**：`RealtimeSubscriber` 重連新增 `_ALERT_AFTER_CONSECUTIVE_FAILURES=3`，未達門檻只留本機 warning、不送 Sentry，連續失敗到門檻才真正告警，避免部署換版時舊容器網路被拆掉造成的一次性、會自動復原的斷線，每次發版都變成一則無害卻嚇人的 Sentry 新 issue
@@ -308,11 +309,54 @@ v0.17.0 上線後一輪深度程式碼審查的修復版本：
 - 補齊 date-invite feature 的 Service／Use Case／Schema 單元測試
 - 本輪已完成發版前跨端 code review（前端／後端皆無阻塞待辦）
 
+
+## v0.25.1 — 修復約會邀請軟刪除後訪客連結未失效，補齊生命週期測試（2026-09-22）
+
+發版前審查（M-EVAL-01）發現的約會邀請缺口：
+
+- 修復：host 軟刪除邀請後，原訪客 token 仍可讀取內容並在原狀態允許時回覆，未依 OpenAPI 契約全數失效；訪客端唯一 token 查詢入口改為過濾父任務 `deleted_at`，刪除與訪客寫入（response／rsvp）共用父任務列鎖，避免兩者交錯造成不一致狀態
+- 新增 date_invite 完整生命週期 API integration 測試（真實 PostgreSQL）：回覆、日期邊界、定案自動確認、定案後拒絕 response／RSVP、確認撤回，以及兩個方向的真實鎖等待併發案例
+- 文件維護：README／CONTEXT.md 補齊 chat／notification／life_calculator／date_invite 說明，更正過時記載，並把已結案的審查報告整理到 archive
+
+## v0.26.0 — 新增背景 worker 部署框架，修正聊天室與約會邀請邊界問題（2026-09-24）
+
+第一次把「API 之外的背景處理」變成正式的部署元件：
+
+- 新增 `image_toon` worker 骨架：`workers/` 下獨立 Dockerfile 與 `image-toon` dependency group，透過 Redis Streams consumer group 逐筆處理 Job；當時轉換邏輯是空殼，只驗證流程
+- 部署：CI 多 build／push `fatkai-api-image-toon` 映像；worker 屬於 `workers` profile（預設不啟動），build 或部署失敗只記錄警告，不影響 API 部署
+- 修復（chat）：WebSocket 加入失敗時未清理 hub 登記與在線計數；聊天室詳情的在線使用者 ID 僅對有效成員、房主與 Admin 可見
+- 修復（date-invite）：台北曆日邊界、無效時間區間與無時區時間輸入的驗證
+- 修復（finance）：Budget 改為分類驗證通過後才寫入
+- 文件：OpenAPI 說明對齊實際行為；新增全端專案評價與分頁游標契約回歸測試
+
+## v0.27.0 — 圖片轉換接上 SD 模型，風格改由後台管理並開放使用者調整參數（2026-09-26）
+
+背景 Worker 從空殼變成真正能轉圖：
+
+- worker 接上 Stable Diffusion 1.5（CPU）：依 Job 帶來的生成參數轉換，快取主模型與 LoRA 設定，結果輸出 WebP；模型檔缺漏、執行或寫檔失敗都回報 failed，不讓 worker 崩潰
+- 風格改存資料庫（ADR-0009）：新增 `/admin/image-transform` 風格新增／修改／刪除、模型清單與試跑；migration 內建 `cartoon` 與 `illustration`
+- 使用者 API：新增 `GET /image-transforms/options`；建立 Job 改傳 `style_id`（破壞性變更，需搭配前端 v0.37.0），可調整 strength、steps、guidance_scale、seed，Job 保存完整參數快照
+- worker 每 60 秒掃描 models 目錄並回報模型清單與 LoRA 建議觸發詞
+- 逾時改為分段：排隊超過 24 小時、開始處理後超過 1 小時才標記失敗，避免長時間 Job 造成連鎖逾時
+- 部署：worker 唯讀掛載伺服器 models 目錄、新增 Hugging Face 快取 volume、記憶體上限 9g 並禁用 swap、CPU 讓 API 優先
+- 修復（auth）：commit 後修復 permission epoch 時移除預發布的 TTL
+
+## v0.28.0 — 深度程式碼審查修復、Redis 權限隔離與部署強化（2026-10-01）
+
+最新版本。彙整 v0.27.0 之後一整輪全專案深度審查的修復，已確認缺陷全數處理，其餘取捨一律寫進 known-design。含破壞性 API 契約變更，須與前端 v0.38.0 同時上線：
+
+- 新功能：所有 sync endpoint 支援 keyset 游標，翻頁途中資料被更新也不會永久漏同步；模組停用改為即時維護開關（一般使用者回 503 `MODULE_UNAVAILABLE`），移除 Module DELETE；Admin 待審筆記全文 API
+- 破壞性契約：Guest token 改走 `X-Guest-Token` header；推播取消訂閱改為 DELETE JSON body；Chat 成員清單改為分頁物件；insights 的 `formula_tdee_per_day` 改為不含 offset 的公式 TDEE
+- 資料庫 migration：約會邀請定案地點快照、`uq_food_fork` 排除已刪除列、`users.email` 一律轉小寫（忽略大小寫後有重複會中止並列出）
+- 安全與部署：Redis 改以 aclfile 啟動，Worker 使用專用使用者，只能碰自己的 Stream 與模型清單 key；發版 workflow 首步驗證 ref 必須是 `refs/tags/vX.Y.Z`；Postgres 資料 volume 改掛官方路徑 `/var/lib/postgresql`
+- 修復與測試：結果重送誤刪輸出檔、Insights 日期極值等多項缺陷，並補 Result Consumer、代理鏈 IP、schema server default 回歸測試（2164 項通過）
+- 審查機制：全面審查在此收尾，之後改為每次發版前只審查「自上次發版以來」的變更並核對前後端契約
+
 ---
 
 ## 小結
 
-從 v0.1.0 的初版部署，到 v0.25.0 支援 Cookie-only Session、Decimal 全鏈路精度、PWA 全模組離線同步、Redis Pub/Sub 跨 worker 即時推播、免登入訪客互動的個人健康、記帳理財、人生目標追蹤與約會邀請後端，中間經過了幾次比較關鍵的架構轉折：
+從 v0.1.0 的初版部署，到 v0.28.0 支援 Cookie-only Session、Decimal 全鏈路精度、PWA 全模組離線同步、Redis Pub/Sub 跨 worker 即時推播、免登入訪客互動、背景 Worker 圖片轉換的個人健康、記帳理財、人生目標追蹤與約會邀請後端，中間經過了幾次比較關鍵的架構轉折：
 
 1. **v0.3.0**：雙模認證雛形（Header + Cookie）與時區處理標準化
 2. **v0.7.0**：Finance 記帳理財模組上線，業務複雜度大幅提升
@@ -322,5 +366,7 @@ v0.17.0 上線後一輪深度程式碼審查的修復版本：
 6. **v0.17.0**：新增 `app/core/realtime/` Redis Pub/Sub 即時推播基礎設施，第一次讓 API 之外的 WebSocket 長連線成為正式支援的架構元件，聊天室與筆記留言兩個即時功能皆建立於此之上
 7. **v0.19.0 之後**：新功能開發步調放緩為小顆粒度迭代（人生計算器、Admin 測試信件、圖片上傳、偏好欄位），改以固定節奏的全站／全端深度審查（2026-08-21、B14、2026-09-07 三段式）作為主要品質把關機制，取代早期集中一次結案的大型 Code Review
 8. **v0.23.0**：新增約會邀請（date_invite）功能，是第一個核心設計就包含「免登入訪客互動」的業務模組，同時筆記公開機制收斂為 Admin 審核制，往後品質把關進一步固化為每次發版前的常態跨端 code review
+9. **v0.26.0 – v0.27.0**：第一次引入 API 之外的背景 Worker（Redis Streams），並讓圖片轉換接上本機 Stable Diffusion，風格改由後台管理（ADR-0008、ADR-0009）
+10. **v0.28.0**：全專案深度審查收尾，缺陷全數處理、取捨寫入 known-design，並補上 Redis 權限隔離；之後審查改為「發版前只看上次發版以來的變更」
 
 這份紀錄會跟前端的版本演進整併，變成一篇完整記錄這個個人專案從 0 到 1 的全端開發文章。
