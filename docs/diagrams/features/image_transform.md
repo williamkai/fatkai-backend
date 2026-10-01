@@ -346,7 +346,7 @@ flowchart LR
 - 完整 HTTP 前綴：`/v1` 由 `settings.API_V1_STR` 決定，`app/api/v1/api.py` 掛載本 feature 至 `/image-transforms`、admin 至 `/admin` + `/image-transform`；`api_router` 掛到 app 時的最終前綴未逐層讀確認。
 - `workers/image_toon/engine.py` 只讀前 60 行與函式清單（`load_pipeline`、`configure_pipeline`、`transform_image`、`_load_lora`、`_apply_clip_skip`、`_fit_size`），LoRA 載入與 clip_skip 細節未繪入圖；`workers/image_toon/tune.py` 為離線調參工具（`make tune-image-toon`），未逐行讀，也未繪入圖。
 - `app/api/v1/docs/image_transform_doc.py`、`app/api/v1/docs/admin/image_transform.py` 的錯誤回應清單未讀。
-- 各端點實際回傳的 HTTP 狀態碼對應（`BusinessError`、`ConflictError`、`NotFoundError`、`RateLimitError`、`RedisUnavailableError`）需查 `app/core/exceptions.py`，本文件未讀。
+- 各端點實際回傳的 HTTP 狀態碼對應（`BusinessError`、`ConflictError`、`NotFoundError`、`RateLimitError`、`RedisUnavailableError`）需查 `app/core/exceptions/`，本文件未讀。
 - worker 未 `XACK` 的 pending 訊息（結果 XADD 連續失敗後例外外拋，或進程被強制終止）在重啟後是否會被重新處理：`run_consumer` 只以 `>` 讀取新訊息，且原始碼註明 `XAUTOCLAIM` 為 TODO；本文件未驗證實際行為。
 - API 端 consumer 在 `stop()` 時若正處理某筆結果被 `cancel()`，該筆是否已 `XACK`：只讀到 `_consume_once` 的順序（處理後才 `XACK`），未驗證取消時序。
 - `backend` 服務的 compose 區段與 uvicorn worker 數量未讀（`docs/planning/image-transform-engine.md` 提及 `--workers 4`），因此「每個 process 一份 consumer」的實際份數依該文件推論。

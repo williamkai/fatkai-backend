@@ -103,7 +103,7 @@ Web：HttpOnly 的 access_token 與 refresh_token Cookie
 - Web 版 Google OAuth 使用帶 PKCE 的 Authorization Code 流程。
 - 登入、註冊、重寄驗證信流程都套用 Cloudflare Turnstile。
 
-授權機制的設計決策見 [ADR-0001](docs/adr/0001-module-access-in-jwt-with-redis-reauth.md) 與 [ADR-0004](docs/adr/0004-dual-bearer-cookie-and-header-auth.md)。
+授權機制的設計決策見 [ADR-0001](docs/adr/0001-module-access-in-jwt-with-redis-reauth.md) 與 [ADR-0004](docs/adr/0004-httponly-cookie-authentication.md)。
 
 ## 快速開始
 

@@ -16,7 +16,7 @@
 
 這份評價針對目前可見的作品。它可以指出你已展現哪些工程能力，但無法單憑 repository 推算你的年資、職級，或認證正式環境在任何情境下都可靠。
 
-> **後續更新（2026-10-01）**：本評價是 2026-09-22 的快照，原意見不改寫。其後的進展：已完成一次全專案審查（`docs/code-review/nathan-review-2026-10-01-full-project.md`）並修復其中的 Critical（留言 WebSocket 佔連線池）與 11 項 Suggestion／8 項 Nit 中可直接處理者，其餘有明確決議（`known-design-decisions.md` §48、§64～§69）；備份還原已做過一次本機隔離演練並記入 `docs/operations/backup-and-restore.md`（仍缺 production-equivalent 演練與計時的 RTO）；發版保障維持「維護者本機手動 gate」，並把 Worker 型別檢查（`make typecheck-workers`）納入該 gate（§48），不加 CI job。
+> **後續更新（2026-10-01）**：本評價是 2026-09-22 的快照，原意見不改寫。其後的進展：已完成一次全專案審查（`docs/code-review/archive/2026-10-01_nathan-review-full-project.md`）並修復其中的 Critical（留言 WebSocket 佔連線池）與 11 項 Suggestion／8 項 Nit 中可直接處理者，其餘有明確決議（`known-design-decisions.md` §48、§64～§69）；備份還原已做過一次本機隔離演練並記入 `docs/operations/backup-and-restore.md`（仍缺 production-equivalent 演練與計時的 RTO）；發版保障維持「維護者本機手動 gate」，並把 Worker 型別檢查（`make typecheck-workers`）納入該 gate（§48），不加 CI job。
 
 ## 本次最需要先處理的具體問題
 
