@@ -37,9 +37,9 @@ def _raise_db_client_uuid_violation(*_args: object, **_kwargs: object) -> None:
     raise DatabaseError() from IntegrityError("unique violation", {}, _ClientUuidUniqueViolationError("duplicate"))
 
 
-def _raise_raw_category_fk_violation(*_args: object, **_kwargs: object) -> None:
-    """模擬 update() 走 Core execute() 時，DB 層 FK 違規未被包裝、直接逸出 IntegrityError。"""
-    raise IntegrityError("insert or update violates foreign key constraint", {}, Exception())
+def _raise_core_update_category_fk_violation(*_args: object, **_kwargs: object) -> None:
+    """模擬 update() 走 Core execute() 時，DB 層 FK 違規經 execute_write 包成 DatabaseError（S1）。"""
+    raise DatabaseError() from IntegrityError("insert or update violates foreign key constraint", {}, Exception())
 
 
 def _account(
@@ -134,7 +134,7 @@ async def test_create_transaction_given_category_deleted_during_race_will_raise_
 
     category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=category)
+    category_repo.get_by_user_and_id_for_reference = AsyncMock(return_value=category)
 
     transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
     transaction_repo.create = AsyncMock(side_effect=_raise_db_category_fk_violation)
@@ -167,7 +167,7 @@ async def test_validate_create_given_category_id_will_lock_category_row_for_upda
 
     category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=category)
+    category_repo.get_by_user_and_id_for_reference = AsyncMock(return_value=category)
 
     svc = _svc(account_repo, category_repo=category_repo)
     obj_in = TransactionCreate(
@@ -184,7 +184,7 @@ async def test_validate_create_given_category_id_will_lock_category_row_for_upda
 
     await svc._validate_create(user_id=1, obj_in=obj_in)
 
-    category_repo.get_by_user_and_id_for_update.assert_awaited_once_with(1, 5)
+    category_repo.get_by_user_and_id_for_reference.assert_awaited_once_with(1, 5)
     category_repo.get_by_user_and_id.assert_not_called()
 
 
@@ -210,11 +210,11 @@ async def test_update_transaction_given_category_deleted_during_race_will_raise_
 
     category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=category)
+    category_repo.get_by_user_and_id_for_reference = AsyncMock(return_value=category)
 
     transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
     transaction_repo.get_by_user_and_id_for_update = AsyncMock(return_value=tx)
-    transaction_repo.update = AsyncMock(side_effect=_raise_raw_category_fk_violation)
+    transaction_repo.update = AsyncMock(side_effect=_raise_core_update_category_fk_violation)
 
     svc = _svc(account_repo, transaction_repo=transaction_repo, category_repo=category_repo, mock_db=mock_db)
 
@@ -272,7 +272,7 @@ async def test_create_transaction_given_refetch_returns_none_will_not_commit(moc
 
     category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=category)
+    category_repo.get_by_user_and_id_for_reference = AsyncMock(return_value=category)
 
     created_tx = SimpleNamespace(
         id=9,
@@ -578,7 +578,7 @@ async def test_create_transaction_given_client_uuid_taken_by_other_user_will_rai
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value=accounts)
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_user_and_id_for_update = AsyncMock(
+    category_repo.get_by_user_and_id_for_reference = AsyncMock(
         return_value=SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
     )
     transaction_repo = AsyncMock(spec=FinanceTransactionRepository)

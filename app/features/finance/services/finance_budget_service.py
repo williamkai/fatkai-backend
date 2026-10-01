@@ -163,7 +163,7 @@ class FinanceBudgetService:
             return items
 
         category_ids = [item.category_id for item in items]
-        category_map = await self.category_repo.get_by_ids_for_user_for_update(user_id, category_ids)
+        category_map = await self.category_repo.get_by_ids_for_user_for_reference(user_id, category_ids)
         child_ids_by_parent = await self.category_repo.list_direct_child_ids_by_parent_ids(user_id, category_ids)
         assert_no_overlapping_budget_categories(category_ids, child_ids_by_parent)
         for item_in in items:

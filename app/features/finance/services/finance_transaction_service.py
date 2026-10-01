@@ -124,7 +124,7 @@ class FinanceTransactionService:
         if "category_id" in update_data and update_data["category_id"] is not None:
             if tx.transaction_type == FinanceTransactionType.TRANSFER.value:
                 raise BusinessError(message="transfer 交易不可指定 category_id")
-            category = await self.category_repo.get_by_user_and_id_for_update(user_id, update_data["category_id"])
+            category = await self.category_repo.get_by_user_and_id_for_reference(user_id, update_data["category_id"])
             if not category:
                 raise NotFoundError(message="找不到分類")
             self._assert_category_matches_transaction(tx.transaction_type, category.category_type)
@@ -134,8 +134,8 @@ class FinanceTransactionService:
 
         try:
             await self.transaction_repo.update(tx_id, update_data)
-        except IntegrityError as db_err:
-            if "category_id" in update_data:
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError) and "category_id" in update_data:
                 raise NotFoundError(message="找不到分類") from db_err
             raise
 
@@ -232,7 +232,7 @@ class FinanceTransactionService:
 
         category = None
         if obj_in.category_id is not None:
-            category = await self.category_repo.get_by_user_and_id_for_update(user_id, obj_in.category_id)
+            category = await self.category_repo.get_by_user_and_id_for_reference(user_id, obj_in.category_id)
             if not category:
                 raise NotFoundError(message="找不到分類")
 

@@ -1,10 +1,12 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import Any
 
 from loguru import logger
-from sqlalchemy import text
+from sqlalchemy import Result, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.sql import Executable
 
 from app.core.config import settings
 from app.core.exceptions import DatabaseError
@@ -68,6 +70,19 @@ async def save_to_db(session: AsyncSession, instances: DBInstance) -> None:
     except Exception as e:
         _log_db_failure("flush", e)
         raise DatabaseError() from e  # 不把 DB 細節（constraint name、column value）暴露給 caller
+
+
+async def execute_write(session: AsyncSession, stmt: Executable) -> Result[Any]:
+    """Repository 專用封裝：執行 Core UPDATE／DELETE，並與 save_to_db 一致地包成 DatabaseError。
+
+    Core 語句由 execute() 立即送出，唯一鍵／外鍵衝突會在此拋出原生 IntegrityError；
+    Service 依 `DatabaseError.__cause__` 判斷衝突（known-design §10），因此必須在這裡統一包裝。
+    """
+    try:
+        return await session.execute(stmt)
+    except Exception as e:
+        _log_db_failure("execute", e)
+        raise DatabaseError() from e
 
 
 @asynccontextmanager

@@ -1,7 +1,9 @@
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.finance.repositories import FinanceCategoryRepository
@@ -37,6 +39,29 @@ async def test_get_by_user_and_id_for_update_will_owner_scope_and_lock_category(
     assert "finance_categories.user_id" in where_sql
     assert statement._for_update_arg is not None
     assert statement.get_execution_options()["populate_existing"] is True
+
+
+def _compiled_lock_clause(statement: Any) -> str:
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    return sql[sql.index(" FOR ") :]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_reference_lookups_will_use_key_share_while_delete_path_keeps_for_update() -> None:
+    """N2：交易／預算引用分類只加 FOR KEY SHARE（引用者互相相容，系統分類不成為跨使用者序列化點），
+    delete／update／建子分類路徑仍是 FOR UPDATE，兩者互斥。"""
+    reference_db = _db_result(first=SimpleNamespace(id=11))
+    await FinanceCategoryRepository(reference_db).get_by_user_and_id_for_reference(user_id=7, category_id=11)
+    batch_db = _db_result(first=None)
+    batch_db.execute.return_value.scalars.return_value.unique.return_value.all.return_value = []
+    await FinanceCategoryRepository(batch_db).get_by_ids_for_user_for_reference(7, [1, 2])
+    update_db = _db_result(first=SimpleNamespace(id=11))
+    await FinanceCategoryRepository(update_db).get_by_user_and_id_for_update(user_id=7, category_id=11)
+
+    assert _compiled_lock_clause(reference_db.execute.await_args.args[0]).startswith(" FOR KEY SHARE")
+    assert _compiled_lock_clause(batch_db.execute.await_args.args[0]).startswith(" FOR KEY SHARE")
+    assert _compiled_lock_clause(update_db.execute.await_args.args[0]).startswith(" FOR UPDATE")
 
 
 @pytest.mark.unit

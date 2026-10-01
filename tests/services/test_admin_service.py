@@ -873,7 +873,7 @@ async def test_delete_role_given_bound_users_will_raise_conflict_error(mock_db: 
     role = _fake_user_role(name="legacy_editor", is_default=False)
     role_repo = AsyncMock(spec=UserRoleRepository)
     role_repo.get_by_id = AsyncMock(return_value=role)
-    role_repo.delete = AsyncMock(side_effect=IntegrityError("update or delete violates foreign key", {}, Exception()))
+    role_repo.delete = AsyncMock(side_effect=_raise_db_unique_violation)
 
     svc = _admin_service(mock_db, role_repo=role_repo)
     with pytest.raises(ConflictError, match="此角色仍有使用者綁定，請先移轉使用者後再刪除"):

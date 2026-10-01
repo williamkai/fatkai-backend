@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import exceptions as exc
 from app.database.base import Base, SoftDeleteMixin, TimestampMixin
-from app.database.postgres import save_to_db
+from app.database.postgres import execute_write, save_to_db
 from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.date_utils import now_utc
 
@@ -63,7 +63,7 @@ class BaseRepository[ModelType: Base]:
             .values(**obj_in)
             .execution_options(synchronize_session="fetch")
         )
-        await self.db.execute(stmt)
+        await execute_write(self.db, stmt)
         await self._save_to_db()
         return await self.get_by_id(record_id)
 
@@ -81,7 +81,7 @@ class BaseRepository[ModelType: Base]:
 
     async def delete(self, record_id: Any) -> bool:
         stmt = delete(self.model).where(self.model.id == record_id)
-        result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]
+        result = cast(CursorResult, await execute_write(self.db, stmt))
         await self._save_to_db()
         self.db.expire_all()
         return result.rowcount > 0
@@ -106,7 +106,7 @@ class BaseRepository[ModelType: Base]:
             .values(**values)
             .execution_options(synchronize_session="fetch")
         )
-        result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]
+        result = cast(CursorResult, await execute_write(self.db, stmt))
         await self._save_to_db()
         self.db.expire_all()
         return result.rowcount > 0

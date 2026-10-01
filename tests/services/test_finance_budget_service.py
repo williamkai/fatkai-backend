@@ -112,7 +112,7 @@ async def test_update_budget_given_missing_replacement_category_will_reject_befo
         return_value=cast(FinanceBudget, SimpleNamespace(id=7, period_type=FinanceBudgetPeriodType.MONTHLY.value))
     )
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_ids_for_user_for_update = AsyncMock(return_value={})
+    category_repo.get_by_ids_for_user_for_reference = AsyncMock(return_value={})
     category_repo.list_direct_child_ids_by_parent_ids = AsyncMock(return_value={})
     service = FinanceBudgetService(session, budget_repo, category_repo, AsyncMock(spec=FinanceTransactionRepository))
 
@@ -141,7 +141,7 @@ async def test_create_budget_given_category_deleted_during_race_will_raise_not_f
 
     category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_ids_for_user_for_update = AsyncMock(return_value={5: category})
+    category_repo.get_by_ids_for_user_for_reference = AsyncMock(return_value={5: category})
     category_repo.list_direct_child_ids_by_parent_ids = AsyncMock(return_value={})
 
     service = FinanceBudgetService(
@@ -172,7 +172,7 @@ async def test_prepare_budget_items_given_items_will_lock_category_rows_for_upda
 
     category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_ids_for_user_for_update = AsyncMock(return_value={5: category})
+    category_repo.get_by_ids_for_user_for_reference = AsyncMock(return_value={5: category})
     category_repo.list_direct_child_ids_by_parent_ids = AsyncMock(return_value={})
 
     service = FinanceBudgetService(
@@ -185,7 +185,7 @@ async def test_prepare_budget_items_given_items_will_lock_category_rows_for_upda
 
     await service._prepare_budget_items(user_id=3, items=items)
 
-    category_repo.get_by_ids_for_user_for_update.assert_awaited_once_with(3, [5])
+    category_repo.get_by_ids_for_user_for_reference.assert_awaited_once_with(3, [5])
     category_repo.get_by_ids_for_user.assert_not_called()
 
 

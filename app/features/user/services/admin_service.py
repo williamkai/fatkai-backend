@@ -150,8 +150,10 @@ class AdminService:
         try:
             await self.role_repo.delete(role_id)
             await self.session.commit()
-        except IntegrityError as db_err:
-            raise ConflictError(message="此角色仍有使用者綁定，請先移轉使用者後再刪除") from db_err
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError):
+                raise ConflictError(message="此角色仍有使用者綁定，請先移轉使用者後再刪除") from db_err
+            raise
         return True
 
     async def _update_module_uncommitted(self, module_id: int, obj_in: SystemModuleUpdate) -> SystemModule:
