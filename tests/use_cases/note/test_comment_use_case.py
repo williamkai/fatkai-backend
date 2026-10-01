@@ -243,3 +243,20 @@ async def test_ensure_commentable_note_will_delegate_to_note_repo(mock_db: Async
     await use_case.ensure_commentable_note(1)
 
     note_repo.get_public_by_id.assert_awaited_once_with(1)
+
+
+# ── release_transaction ────────────────────────────────────────────────
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_release_transaction_will_rollback_session_to_return_connection(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """C1：留言 WS 通過檢查後必須結束唯讀 transaction，才不會在連線期間佔住 DB connection。"""
+    use_case = _use_case(mock_db, mock_redis)
+
+    await use_case.release_transaction()
+
+    mock_db.rollback.assert_awaited_once()
+    mock_db.commit.assert_not_awaited()

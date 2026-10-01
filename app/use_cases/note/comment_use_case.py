@@ -77,6 +77,16 @@ class CommentUseCase:
         WS 本身完全不觸碰留言的讀寫，讀寫都是走各自獨立的 REST endpoint。"""
         await self._ensure_commentable_note(note_id)
 
+    async def release_transaction(self) -> None:
+        """結束目前的唯讀 transaction，把 DB connection 還給 pool。
+
+        留言 WS 與 request 共用同一個 Session；通過可留言性檢查、進入等待迴圈前必須呼叫，
+        否則 SQLAlchemy autobegin 的 transaction 會佔用 connection 直到連線結束，
+        免登入的長連線可耗盡連線池（C1，比照聊天室 M-012）。
+        呼叫時沒有未提交的寫入，這裡只丟棄唯讀 transaction。
+        """
+        await self.session.rollback()
+
     async def list_comments(self, note_id: int, params: CommentListParams) -> PageData[CommentThreadRead]:
         await self._ensure_commentable_note(note_id)
         page_data = await self.comment_repo.list_top_level_by_note(note_id, page=params.page, per_page=params.per_page)
