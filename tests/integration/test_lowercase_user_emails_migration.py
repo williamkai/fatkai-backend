@@ -1,0 +1,84 @@
+"""users.email 轉小寫 migration 整合測試（S6）：直接對測試 DB 執行 migration 的 upgrade()。"""
+
+from __future__ import annotations
+
+import importlib.util
+from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.features.user.models import User
+from tests.support.integration_database import AsyncSessionFactory
+from tests.utility.factory import ApiUserFactory
+
+pytestmark = [
+    pytest.mark.transactional,
+    pytest.mark.integration,
+    pytest.mark.db,
+    pytest.mark.redis,
+    pytest.mark.asyncio(loop_scope="session"),
+]
+
+_MIGRATION = (
+    Path(__file__).resolve().parents[2]
+    / "deploy/migrations/versions/2026_10_01_1200-c3f8a2d6e911_lowercase_user_emails.py"
+)
+
+
+def _load_migration() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("lowercase_user_emails_migration", _MIGRATION)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+async def _run_upgrade(session: AsyncSession) -> None:
+    module = _load_migration()
+    upgrade: Callable[[], None] = module.upgrade
+
+    def run(sync_session: object) -> None:
+        connection = sync_session.connection()  # type: ignore[attr-defined]
+        with Operations.context(MigrationContext.configure(connection)):
+            upgrade()
+
+    await session.run_sync(run)
+
+
+async def test_upgrade_given_mixed_case_email_will_lowercase_it(
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+
+    async with transactional_session_factory() as session:
+        await session.execute(
+            update(User).where(User.id == credentials.user_id).values(email="Legacy.Mixed@Example.com")
+        )
+
+        await _run_upgrade(session)
+
+        email = await session.scalar(select(User.email).where(User.id == credentials.user_id))
+        assert email == "legacy.mixed@example.com"
+
+
+async def test_upgrade_given_case_insensitive_duplicates_will_abort_and_list_them(
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    first = await api_user_factory.create()
+    second = await api_user_factory.create()
+
+    async with transactional_session_factory() as session:
+        await session.execute(update(User).where(User.id == first.user_id).values(email="dup@example.com"))
+        await session.execute(update(User).where(User.id == second.user_id).values(email="DUP@Example.com"))
+
+        with pytest.raises(RuntimeError, match="dup@example.com"):
+            await _run_upgrade(session)

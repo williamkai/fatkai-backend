@@ -128,7 +128,7 @@ async def _init_superuser(session: AsyncSession) -> None:
     stmt = insert(User).values(
         user_uuid=uuid4(),
         username=settings.PROJECT.init_admin.username,
-        email=settings.PROJECT.init_admin.email,
+        email=settings.PROJECT.init_admin.email.lower(),
         password_hash=hash_password(settings.PROJECT.init_admin.password.get_secret_value()),
         is_active=True,
         role_id=admin_role_id,
