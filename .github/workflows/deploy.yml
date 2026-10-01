@@ -20,6 +20,16 @@ jobs:
       contents: read
       packages: write
     steps:
+      # tag glob `v*.*.*` 不驗 SemVer，workflow_dispatch 也可選 branch；不合法的 ref 不得推送 latest
+      - name: Validate release tag
+        env:
+          RELEASE_REF: ${{ github.ref }}
+        run: |
+          if [[ ! "$RELEASE_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::只允許 vX.Y.Z 格式的 tag 部署，目前 ref：$RELEASE_REF"
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 

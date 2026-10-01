@@ -11,6 +11,7 @@ import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
 _WORKFLOW = (_ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
+_COMPOSE = (_ROOT / "deploy/docker/docker-compose-deploy.yml").read_text(encoding="utf-8")
 _DEPLOY_SH = (_ROOT / "deploy/scripts/deploy.sh").read_text(encoding="utf-8")
 
 _EXPECTED_PERMISSIONS = {
@@ -69,3 +70,41 @@ def test_deploy_script_given_ghcr_token_will_reach_docker_login_only_through_std
     assert len(login_lines) == 1
     assert "--password-stdin" in login_lines[0]
     assert "--password " not in login_lines[0] and " -p " not in login_lines[0]
+
+
+@pytest.mark.unit
+def test_workflow_given_release_ref_will_validate_semver_tag_before_any_publish_step() -> None:
+    build_block = _job_blocks(_WORKFLOW)["build-and-push"]
+    first_step = build_block.split("    steps:\n", 1)[1].split("      - name:", 2)[1]
+    assert first_step.startswith(" Validate release tag"), "ref 驗證必須是第一個 step，早於 push"
+
+    pattern_match = re.search(r"=~ (\^refs/tags/v\[0-9\]\+.*?\$)\s*\]\]", build_block)
+    assert pattern_match is not None
+    pattern = re.compile(pattern_match.group(1).replace("[0-9]+", r"\d+"))
+    assert pattern.match("refs/tags/v1.2.3")
+    for bad in (
+        "refs/tags/vbad.name.1",
+        "refs/heads/dev",
+        "refs/tags/v1.2",
+        "refs/tags/v1.2.3-rc.1",
+        "refs/tags/v1.2.3.4",
+    ):
+        assert pattern.match(bad) is None, bad
+
+
+@pytest.mark.unit
+def test_compose_given_image_toon_worker_will_use_dedicated_redis_user_not_default() -> None:
+    """M-014：Worker 以專用 Redis 使用者連線；該使用者不得取得 @all 或 API auth 相關 key。"""
+    assert "--aclfile" in _COMPOSE
+    assert "--requirepass" not in _COMPOSE, "改用 aclfile 後不應再以全域 requirepass 啟動"
+
+    worker_url = re.search(r"IMAGE_TOON_REDIS_URL=(\S+)", _COMPOSE)
+    assert worker_url is not None
+    assert worker_url.group(1).startswith("redis://image_toon:${IMAGE_TOON_REDIS_PASSWORD:?")
+    assert "DATABASE__REDIS__PASSWORD" not in worker_url.group(1)
+
+    acl_line = next(line for line in _COMPOSE.splitlines() if '"user image_toon on' in line)
+    assert "-@all" in acl_line and "+@all" not in acl_line
+    key_patterns = set(re.findall(r"~(\S+)", acl_line))
+    assert key_patterns == {"jobs:image_toon", "jobs:image_toon:results", "jobs:image_toon:dead", "image_toon:models"}
+    assert not any(key.startswith(("permission_epoch", "*", "system_modules")) for key in key_patterns)
