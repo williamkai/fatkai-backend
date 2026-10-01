@@ -19,7 +19,7 @@ class ManageOwnExerciseImageUseCase(ManagePublicExerciseImageUseCase):
     async def patch_image(
         self,
         exercise_id: int,
-        user_id: int,
+        actor_user_id: int,
         file: UploadFile,
     ) -> FileUploadResponse:
         exercise = await self.exercise_repo.get_by_id_for_update(exercise_id)
@@ -27,8 +27,8 @@ class ManageOwnExerciseImageUseCase(ManagePublicExerciseImageUseCase):
             raise NotFoundError(message="找不到該動作項目")
 
         if exercise.parent_id is None:
-            return await self._patch_public_root_image(exercise, user_id, file)
-        return await self._patch_own_fork_image(exercise, user_id, file)
+            return await self._patch_public_root_image(exercise, actor_user_id, file)
+        return await self._patch_own_fork_image(exercise, actor_user_id, file)
 
     async def _patch_public_root_image(
         self,

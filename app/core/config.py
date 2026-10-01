@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Literal, Self
+from urllib.parse import quote
 
 from pydantic import (
     AnyHttpUrl,
@@ -58,7 +59,8 @@ class RedisConfig(BaseModel):
     @computed_field
     @property
     def url(self) -> str:
-        auth = f":{self.password}@" if self.password else ""
+        # 密碼可能含 / @ : # % 等 URL 保留字元，必須百分比編碼（redis-py 解析時會還原）
+        auth = f":{quote(self.password, safe='')}@" if self.password else ""
         return f"redis://{auth}{self.host}:{self.port}/{self.db}"
 
 

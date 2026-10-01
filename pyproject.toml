@@ -85,7 +85,6 @@ ignore = [
 "__init__.py" = ["F401"]
 "app/core/config.py" = ["S104", "S105"]
 "deploy/migrations/versions/*" = ["E501", "PLR0915"]
-"app/schemas/auth_schema.py" = ["S105"]
 "tests/*" = [
     "S101",    # 允許 assert
     "S105",    # 允許 hardcoded password（測試用假密碼）

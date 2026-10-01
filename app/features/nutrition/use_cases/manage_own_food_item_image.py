@@ -19,7 +19,7 @@ class ManageOwnFoodItemImageUseCase(ManagePublicFoodItemImageUseCase):
     async def patch_image(
         self,
         food_id: int,
-        user_id: int,
+        actor_user_id: int,
         file: UploadFile,
     ) -> FileUploadResponse:
         food = await self.food_item_repo.get_by_id_for_update(food_id)
@@ -27,8 +27,8 @@ class ManageOwnFoodItemImageUseCase(ManagePublicFoodItemImageUseCase):
             raise NotFoundError(message="找不到該食物項目")
 
         if food.parent_id is None:
-            return await self._patch_public_root_image(food, user_id, file)
-        return await self._patch_own_fork_image(food, user_id, file)
+            return await self._patch_public_root_image(food, actor_user_id, file)
+        return await self._patch_own_fork_image(food, actor_user_id, file)
 
     async def _patch_public_root_image(
         self,

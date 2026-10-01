@@ -38,7 +38,7 @@ async def test_food_image_replacement_given_existing_image_will_lock_root_then_f
     file_service.delete_from_disk = AsyncMock(side_effect=lambda _: events.append("delete"))
     use_case = ManagePublicFoodItemImageUseCase(mock_db, food_repo, file_service)
 
-    result = await use_case.patch_image(food_id=11, admin_user_id=7, file=_upload())
+    result = await use_case.patch_image(food_id=11, actor_user_id=7, file=_upload())
 
     assert events == ["root", "file", "replace", "commit", "delete"]
     assert (result.id, result.url) == (31, "/v1/files/public/new.png")
@@ -62,7 +62,7 @@ async def test_exercise_image_replacement_given_existing_image_will_lock_root_th
     file_service.delete_from_disk = AsyncMock(side_effect=lambda _: events.append("delete"))
     use_case = ManagePublicExerciseImageUseCase(mock_db, exercise_repo, file_service)
 
-    result = await use_case.patch_image(exercise_id=12, admin_user_id=7, file=_upload())
+    result = await use_case.patch_image(exercise_id=12, actor_user_id=7, file=_upload())
 
     assert events == ["root", "file", "replace", "commit", "delete"]
     assert (result.id, result.url) == (31, "/v1/files/public/new.png")
@@ -84,7 +84,7 @@ async def test_food_image_attach_given_empty_locked_root_will_not_use_stale_read
     file_service.commit_or_cleanup = AsyncMock()
     use_case = ManagePublicFoodItemImageUseCase(mock_db, food_repo, file_service)
 
-    result = await use_case.patch_image(food_id=11, admin_user_id=7, file=_upload())
+    result = await use_case.patch_image(food_id=11, actor_user_id=7, file=_upload())
 
     assert result.id == 31
     food_repo.get_by_id_for_update.assert_awaited_once_with(11)
@@ -113,7 +113,7 @@ async def test_food_image_replacement_given_commit_failure_will_preserve_primary
     use_case = ManagePublicFoodItemImageUseCase(mock_db, food_repo, file_service)
 
     with pytest.raises(RuntimeError) as exc_info:
-        await use_case.patch_image(food_id=11, admin_user_id=7, file=_upload())
+        await use_case.patch_image(food_id=11, actor_user_id=7, file=_upload())
 
     assert exc_info.value is primary_error
     file_service.commit_or_cleanup.assert_awaited_once_with(31, file_record.url)

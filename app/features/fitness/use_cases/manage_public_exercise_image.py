@@ -21,11 +21,11 @@ class ManagePublicExerciseImageUseCase:
         self.exercise_repo = exercise_repo
         self.file_service = file_service
 
-    async def patch_image(self, exercise_id: int, admin_user_id: int, file: UploadFile) -> FileUploadResponse:
+    async def patch_image(self, exercise_id: int, actor_user_id: int, file: UploadFile) -> FileUploadResponse:
         """設定shared live image，不重新指派既有Fork的image_file_id。"""
         exercise = await self._get_public_root_for_update(exercise_id)
         if exercise.image_file_id is None:
-            file_record = await self._attach_new_image_uncommitted(exercise, admin_user_id, file)
+            file_record = await self._attach_new_image_uncommitted(exercise, actor_user_id, file)
             await self.file_service.commit_or_cleanup(file_record.id, file_record.url)
             return FileUploadResponse.model_validate(file_record)
         file_record, previous_url = await self._replace_image_uncommitted(exercise.image_file_id, file)

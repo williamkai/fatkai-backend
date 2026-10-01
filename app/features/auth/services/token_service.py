@@ -58,15 +58,13 @@ class TokenService:
 
     def decode_access_token(self, token: str) -> AccessTokenClaims:
         """
-        解析 Access Token
-        回傳: { "sub": uuid, "role": role_name, "modules": [...] }
+        解析 Access Token，回傳已驗證的 AccessTokenClaims（欄位以 TypedDict 為準）
         """
         return cast(AccessTokenClaims, self._decode(token, expected_type=TokenType.ACCESS))
 
     def decode_refresh_token(self, token: str) -> TokenClaims:
         """
-        解析 Refresh Token
-        回傳: 回傳: { "sub": uuid, "uid": id }
+        解析 Refresh Token，回傳已驗證的 TokenClaims（欄位以 TypedDict 為準）
         """
         return cast(TokenClaims, self._decode(token, expected_type=TokenType.REFRESH))
 

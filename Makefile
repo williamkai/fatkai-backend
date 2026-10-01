@@ -181,5 +181,5 @@ clean:
 	@find . -type d -name "__pycache__" -exec rm -rf {} +
 	@find . -type d -name ".pytest_cache" -exec rm -rf {} +
 	@find . -type d -name ".ruff_cache" -exec rm -rf {} +
-	@rm -rf htmlcov .coverage .venv uv.lock
+	@rm -rf htmlcov .coverage .venv
 	@echo "✅ 清理完成。若需重建環境請執行 'uv sync'。"
