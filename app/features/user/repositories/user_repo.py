@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import desc, exists, or_, select, update
+from sqlalchemy import desc, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload, selectinload
@@ -38,7 +38,7 @@ class UserRepository(BaseRepository[User]):
         username: str,
     ) -> RegistrationConflictState:
         stmt = select(
-            exists().where(self.model.email == email).label("email_exists"),
+            exists().where(func.lower(self.model.email) == email.lower()).label("email_exists"),
             exists().where(self.model.username == username).label("username_exists"),
         )
 
@@ -162,7 +162,7 @@ class UserRepository(BaseRepository[User]):
         return role_name == RoleName.ADMIN
 
     async def get_by_email(self, email: str) -> User | None:
-        stmt = select(self.model).options(*user_scalar_opts()).where(self.model.email == email)
+        stmt = select(self.model).options(*user_scalar_opts()).where(func.lower(self.model.email) == email.lower())
         result = await self.db.execute(stmt)
         return result.scalars().first()
 

@@ -3,13 +3,13 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, EmailStr, Field, field_validator, model_validator
+from pydantic import AfterValidator, Field, field_validator, model_validator
 
 from app.features.user.schemas.user_preferences_schema import UserPreferencesField, UserPreferencesPatch
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import BodyGoalType, Gender, ModuleAccessStatus, RoleName
 from app.shared.numeric import ApiDecimal, normalize_decimal_places
-from app.shared.types import BcryptPassword, PublicUserUuid
+from app.shared.types import BcryptPassword, NormalizedEmail, PublicUserUuid
 from app.utils.date_utils import today_tpe
 
 # 三個營養素比例的跨欄位規則由 model validator 檢查；寫進欄位說明讓 OpenAPI 呼叫端事先得知（L-013）
@@ -41,7 +41,7 @@ class UserCreate(AutoSchema):
     username: str = Field(
         ..., min_length=3, max_length=50, description="使用者帳號 (必須唯一，建議使用英數組合)", examples=["fatkai"]
     )
-    email: EmailStr = Field(..., max_length=100, description="電子信箱", examples=["kai@example.com"])
+    email: NormalizedEmail = Field(..., max_length=100, description="電子信箱", examples=["kai@example.com"])
     password: BcryptPassword = Field(
         ...,
         min_length=8,

@@ -1,9 +1,9 @@
-from pydantic import EmailStr, Field
+from pydantic import Field
 
 from app.features.auth.constants import EMAIL_VERIFICATION_TOKEN_LENGTH, EMAIL_VERIFICATION_TOKEN_PATTERN
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import RoleName
-from app.shared.types import BcryptPassword
+from app.shared.types import BcryptPassword, NormalizedEmail
 
 
 class LoginRequest(AutoSchema):
@@ -57,7 +57,7 @@ class VerifyEmailRequest(AutoSchema):
 class ResendVerificationRequest(AutoSchema):
     """[Email 重送] 使用者重新要求寄送驗證信（不洩漏帳號是否存在）。"""
 
-    email: EmailStr = Field(..., description="電子信箱")
+    email: NormalizedEmail = Field(..., description="電子信箱")
     turnstile_token: str = Field(
         ...,
         min_length=1,

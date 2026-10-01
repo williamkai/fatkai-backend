@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Annotated
 from uuid import UUID
 
-from pydantic import AfterValidator, Field
+from pydantic import AfterValidator, EmailStr, Field
 
 from app.shared.password import BCRYPT_MAX_PASSWORD_BYTES, validate_bcrypt_password_bytes
 
@@ -33,6 +33,8 @@ ClientUuid = Annotated[
     Field(description="客戶端唯一識別碼（PWA 離線同步用；Web 端自動產生）"),
 ]
 PublicUserUuid = Annotated[UUID, Field(description="使用者公開 UUID")]
+# Email 入口一律轉小寫：同一信箱不因大小寫被視為兩個帳號（S6）；既有大小寫混用的資料列由 Repository 以 lower() 比對相容
+NormalizedEmail = Annotated[EmailStr, AfterValidator(lambda value: value.lower())]
 BcryptPassword = Annotated[
     str,
     Field(max_length=BCRYPT_MAX_PASSWORD_BYTES),
