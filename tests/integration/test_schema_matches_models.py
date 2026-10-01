@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -47,6 +48,31 @@ _TABLES = (
 _DIALECT = postgresql.dialect()
 
 
+_CAST_PATTERN = re.compile(r"::[\w\s\[\]\".]+")
+
+
+def _normalize_default(raw: str | None) -> str | None:
+    """把 model 與 PostgreSQL 反射出的 server default 正規化成可比較的字串（去型別轉型、括號、引號與大小寫）。"""
+    if raw is None:
+        return None
+    text = _CAST_PATTERN.sub("", raw).strip().lower()
+    while text.startswith("(") and text.endswith(")"):
+        text = text[1:-1].strip()
+    if len(text) >= 2 and text[0] == text[-1] == "'":
+        text = text[1:-1]
+    return "now()" if text == "current_timestamp" else text
+
+
+def _model_default(column: Any) -> str | None:
+    if column.server_default is None:
+        return None
+    argument = column.server_default.arg
+    if isinstance(argument, str):
+        return _normalize_default(argument)
+    compiled = argument.compile(dialect=_DIALECT, compile_kwargs={"literal_binds": True})
+    return _normalize_default(str(compiled))
+
+
 def _model_shape(table: Table) -> dict[str, Any]:
     fks = {
         (
@@ -59,6 +85,7 @@ def _model_shape(table: Table) -> dict[str, Any]:
     }
     return {
         "columns": {column.name: (column.type.compile(dialect=_DIALECT), column.nullable) for column in table.columns},
+        "server_defaults": {column.name: _model_default(column) for column in table.columns},
         "foreign_keys": fks,
         "unique_columns": {
             tuple(sorted(column.name for column in constraint.columns))
@@ -98,6 +125,9 @@ def _database_shape(connection: Connection, table_name: str) -> dict[str, Any]:
             column["name"]: (column["type"].compile(dialect=_DIALECT), column["nullable"])
             for column in inspector.get_columns(table_name)
         },
+        "server_defaults": {
+            column["name"]: _normalize_default(column.get("default")) for column in inspector.get_columns(table_name)
+        },
         "foreign_keys": fks,
         "unique_columns": unique,
         "index_names": {ix["name"] for ix in indexes},
@@ -112,6 +142,11 @@ def _compare(connection: Connection, table_name: str) -> tuple[dict[str, Any], d
     return _model_shape(Base.metadata.tables[table_name]), _database_shape(connection, table_name)
 
 
+def _without_identity(defaults: dict[str, str | None]) -> dict[str, str | None]:
+    """identity／serial 主鍵在資料庫端反射為 nextval(...)，model 端不宣告 server_default，視為相同。"""
+    return {name: None if value and value.startswith("nextval(") else value for name, value in defaults.items()}
+
+
 @pytest.mark.parametrize("table_name", _TABLES)
 async def test_migrated_schema_given_table_will_match_orm_columns_constraints_and_indexes(
     transactional_app: FastAPI, table_name: str
@@ -120,6 +155,8 @@ async def test_migrated_schema_given_table_will_match_orm_columns_constraints_an
         model, database = await connection.run_sync(_compare, table_name)
 
     assert database["columns"] == model["columns"]
+    # R-129：server default（含「model 沒宣告、資料庫卻有」）也要一致；identity／serial 主鍵的 nextval 不計入
+    assert _without_identity(database["server_defaults"]) == _without_identity(model["server_defaults"])
     assert database["foreign_keys"] == model["foreign_keys"]
     assert database["unique_columns"] == model["unique_columns"]
     assert database["index_names"] >= model["index_names"]
@@ -136,6 +173,12 @@ async def test_schema_comparison_given_known_constraints_will_actually_detect_th
     assert ("room_id", "user_id") in members["unique_columns"]
     assert (("room_id",), "chat_rooms", ("id",), "CASCADE") in members["foreign_keys"]
     assert snapshots["columns"]["location_snapshot"][1] is True
+
+    # R-129：server default 比對必須真的看到值，而不是兩邊都空
+    async with engine.connect() as connection:
+        model_guests, db_guests = await connection.run_sync(_compare, "date_invite_guests")
+    assert db_guests["server_defaults"]["status"] == "pending"
+    assert model_guests["server_defaults"]["status"] == "pending"
 
 
 async def test_schema_comparison_given_module_and_profile_tables_will_detect_unique_and_cascade(

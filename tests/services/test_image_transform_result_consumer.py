@@ -1,9 +1,11 @@
 # tests/services/test_image_transform_result_consumer.py
-"""ImageTransformResultConsumer 單元測試：殘留輸出檔的定期清除（M-013）。"""
+"""ImageTransformResultConsumer 單元測試：殘留輸出檔清除（M-013）、取消／PEL 與錯誤處理邊界（R-102）。"""
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from redis.exceptions import RedisError
 
 from app.features.image_transform import result_consumer
 from app.features.image_transform.result_consumer import ImageTransformResultConsumer
@@ -123,3 +125,91 @@ async def test_reclaim_stale_pending_given_orphaned_entries_will_claim_process_a
     assert [call.args[-1] for call in redis.xack.await_args_list] == ["3-0", "5-0"]
     assert redis.xautoclaim.await_count == 2
     assert redis.xautoclaim.await_args_list[0].kwargs["min_idle_time"] == result_consumer._PENDING_MIN_IDLE_MS
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_process_entries_given_cancelled_during_handle_will_not_ack_and_leave_entry_pending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-102：處理中被取消（shutdown）時不可 XACK，訊息留在 PEL，由下次啟動 drain 或他人認領。"""
+    consumer, redis, _ = _consumer_with_redis(monkeypatch)
+    monkeypatch.setattr(consumer, "_handle_entry", AsyncMock(side_effect=asyncio.CancelledError))
+
+    with pytest.raises(asyncio.CancelledError):
+        await consumer._process_entries([("1-0", {"payload": "a"}), ("2-0", {"payload": "b"})])
+
+    redis.xack.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_process_entries_given_second_entry_cancelled_will_only_ack_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    consumer, redis, _ = _consumer_with_redis(monkeypatch)
+    monkeypatch.setattr(consumer, "_handle_entry", AsyncMock(side_effect=[None, asyncio.CancelledError]))
+
+    with pytest.raises(asyncio.CancelledError):
+        await consumer._process_entries([("1-0", {"payload": "a"}), ("2-0", {"payload": "b"})])
+
+    assert [call.args[-1] for call in redis.xack.await_args_list] == ["1-0"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fields",
+    [{}, {"payload": "not-json"}, {"payload": '{"version": 2, "job_id": 1, "status": "succeeded"}'}],
+    ids=["missing_field", "invalid_json", "unsupported_version"],
+)
+async def test_handle_entry_given_malformed_message_will_skip_without_touching_service(
+    monkeypatch: pytest.MonkeyPatch, fields: dict[str, str]
+) -> None:
+    """R-102：格式錯誤的訊息只略過（交由逾時掃描收斂），不呼叫 Service、不拋出而阻塞整個迴圈。"""
+    service = AsyncMock()
+    _patch_service(monkeypatch, service)
+    consumer = ImageTransformResultConsumer()
+
+    await consumer._handle_entry(fields)
+
+    service.apply_result.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_handle_entry_given_apply_result_fails_will_swallow_and_allow_ack(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-102：回寫失敗只記錄；訊息仍會被 XACK，Job 由逾時掃描標記 failed，避免毒訊息無限重送。"""
+    service = AsyncMock()
+    service.apply_result = AsyncMock(side_effect=RuntimeError("db down"))
+    _patch_service(monkeypatch, service)
+    consumer = ImageTransformResultConsumer()
+    consumer._redis = AsyncMock()
+    payload = '{"version": 1, "job_id": 7, "status": "succeeded", "output_filename": "a.png"}'
+
+    await consumer._process_entries([("1-0", {"payload": payload})])
+
+    service.apply_result.assert_awaited_once()
+    consumer._redis.xack.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_run_given_redis_error_will_sleep_and_restart_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R-102：Redis 短暫異常時 supervisor 不終止，等待後重新建立 group 並繼續。"""
+    consumer, redis, _ = _consumer_with_redis(monkeypatch)
+    redis.xreadgroup = AsyncMock(side_effect=[RedisError("conn lost"), asyncio.CancelledError])
+    sleeps: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    monkeypatch.setattr(result_consumer.asyncio, "sleep", fake_sleep)
+
+    with pytest.raises(asyncio.CancelledError):
+        await consumer._run()
+
+    assert sleeps == [result_consumer._RETRY_DELAY_SECONDS]
+    assert redis.xgroup_create.await_count == 2  # 重試後重新確保 group 存在
