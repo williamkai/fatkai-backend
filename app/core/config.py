@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Literal, Self
+from urllib.parse import quote
 
 from pydantic import (
     AnyHttpUrl,
@@ -58,7 +59,8 @@ class RedisConfig(BaseModel):
     @computed_field
     @property
     def url(self) -> str:
-        auth = f":{self.password}@" if self.password else ""
+        # 密碼可能含 / @ : # % 等 URL 保留字元，必須百分比編碼（redis-py 解析時會還原）
+        auth = f":{quote(self.password, safe='')}@" if self.password else ""
         return f"redis://{auth}{self.host}:{self.port}/{self.db}"
 
 
@@ -277,6 +279,17 @@ class Settings(BaseSettings):
             return self
         if self.TURNSTILE_ENABLED and (not self.TURNSTILE_SECRET_KEY or not self.TURNSTILE_SECRET_KEY.strip()):
             msg = "已啟用 Turnstile（TURNSTILE_ENABLED=true）時必須設定 TURNSTILE_SECRET_KEY"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _validate_production_email_settings(self) -> Self:
+        """production 必須設定 Resend；否則註冊會回成功卻寄不出驗證信（M-002）。"""
+        if self.MODE != "production":
+            return self
+        api_key = self.RESEND.api_key
+        if not api_key or not api_key.strip() or not self.RESEND.from_email:
+            msg = "production 模式必須設定 RESEND__API_KEY 與 RESEND__FROM_EMAIL，否則無法寄出註冊驗證信"
             raise ValueError(msg)
         return self
 

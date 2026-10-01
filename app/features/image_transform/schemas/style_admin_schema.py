@@ -6,7 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import Field, ValidationError, model_validator
 
 from app.features.image_transform.schemas.generation_params_schema import GenerationParams
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 
 _STYLE_CODE_PATTERN = r"^[a-z][a-z0-9_]{1,29}$"
 # PATCH 不可清除的欄位；明確傳入 null 視為錯誤
@@ -23,11 +23,21 @@ class ImageTransformStyleCreate(AutoSchema):
 
 
 class ImageTransformStyleUpdate(AutoSchema):
-    name: str | None = Field(default=None, min_length=1, max_length=50, description="顯示名稱")
-    description: str | None = Field(default=None, max_length=200, description="風格說明")
-    is_active: bool | None = Field(default=None, description="是否開放一般使用者選用")
-    sort_order: int | None = Field(default=None, ge=0, le=9999, description="排序（小到大）")
-    params: GenerationParams | None = Field(default=None, description="生成參數（整包取代）")
+    name: str | None = Field(
+        default=None, min_length=1, max_length=50, description="顯示名稱", json_schema_extra=omit_null_in_json_schema
+    )
+    description: str | None = Field(
+        default=None, max_length=200, description="風格說明", json_schema_extra=omit_null_in_json_schema
+    )
+    is_active: bool | None = Field(
+        default=None, description="是否開放一般使用者選用", json_schema_extra=omit_null_in_json_schema
+    )
+    sort_order: int | None = Field(
+        default=None, ge=0, le=9999, description="排序（小到大）", json_schema_extra=omit_null_in_json_schema
+    )
+    params: GenerationParams | None = Field(
+        default=None, description="生成參數（整包取代）", json_schema_extra=omit_null_in_json_schema
+    )
 
     @model_validator(mode="after")
     def reject_explicit_null_fields(self) -> Self:

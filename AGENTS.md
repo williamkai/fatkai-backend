@@ -46,6 +46,7 @@ This is a single-context repository with root `CONTEXT.md` and `docs/adr/`. See 
 | Intentional implementation tradeoffs | `docs/decisions/known-design-decisions.md` |
 | Production backup and restore | `docs/operations/backup-and-restore.md` |
 | Home server hardware | `docs/operations/server-hardware.md` |
+| Image Toon worker Redis ACL checklist | `docs/operations/image-toon-redis-acl.md` |
 | Image transform engine roadmap | `docs/planning/image-transform-engine.md` |
 | Unresolved review work | `docs/code-review/current.md` |
 | Commit messages | `docs/agent-playbooks/commit-message.md` |
@@ -126,6 +127,7 @@ app/
 - Consumers import the concrete module: `from app.features.<name>.schemas.<file>_schema import X`.
 - `app/use_cases/__init__.py` may export Use Case classes, never schemas.
 - Schema classes inherit only `AutoSchema`. Use field-level `Annotated` aliases for single-field rounding or sanitization and `model_validator` for cross-field invariants or PATCH reshaping.
+- A PATCH field that may be omitted but rejects explicit `null` keeps the `X | None` type and adds `json_schema_extra=omit_null_in_json_schema` so OpenAPI does not advertise `null`; `tests/schemas/test_non_nullable_patch_fields_json_schema.py` enforces this.
 
 Annotated alias placement:
 
@@ -313,6 +315,7 @@ Every relationship uses `lazy="raise"`, so repositories decide the exact graph.
 General rules:
 
 - A loader is a function called at query time, such as `options(*self._read_opts())`.
+- Loader helpers return `LoaderOptions` from `app.shared.types`, never a bare `tuple`.
 - Never pre-build module-level tuples such as `_OPTS = (noload(User.role), ...)`; this can trigger mapper configuration during import.
 - Repository loaders never change the repository rule of flush only, no commit.
 
@@ -364,6 +367,7 @@ Never run raw pytest, `python -m pytest`, `uv run pytest`, manual `MODE=testing`
 - Application requests and factories may commit their savepoints; the outer transaction rolls the case back. Test bodies never call `session.commit()` directly.
 - Mark integration DB tests `transactional`; `Base.metadata.create_all()` and sync `TestClient` are forbidden.
 - `make typecheck` covers `app` and the complete `tests` tree; do not maintain a separate migrated-file manifest.
+- `make typecheck-workers` covers `workers/` with the `image-toon` dependency group installed (first run downloads CPU torch); tests under `tests/workers/` that need real Pillow skip themselves in the default environment.
 - API integration tests use one real app lifespan and HTTPX `AsyncClient`; do not create an event loop or app per test.
 - The current shared integration harness starts the app lifespan and cleans dedicated Redis for every integration case; mark Service and infrastructure tests `redis` even when their assertions only target PostgreSQL.
 - Create ORM model instances only through `tests/utility/factory.py`; override relevant fields and use factory defaults.

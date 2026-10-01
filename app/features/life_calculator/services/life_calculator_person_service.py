@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, BusinessError, DatabaseError, NotFoundError
+from app.core.exceptions import BusinessError, DatabaseError, NotFoundError
 from app.features.life_calculator.constants import LIFE_CALCULATOR_PEOPLE_MAX_PER_USER
 from app.features.life_calculator.models import LifeCalculatorPerson
 from app.features.life_calculator.repositories import LifeCalculatorPersonRepository, LifeGoalRepository
@@ -47,6 +47,7 @@ class LifeCalculatorPersonService:
         page_data = await self.person_repo.list_changed_since(
             user_id=user_id,
             since=params.since,
+            after_id=params.after_id,
             page=params.page,
             per_page=params.per_page,
         )
@@ -58,11 +59,9 @@ class LifeCalculatorPersonService:
     async def update_person(
         self, person_id: int, current_user: TokenUser, obj_in: LifeCalculatorPersonUpdate
     ) -> LifeCalculatorPersonRead:
-        person = await self.person_repo.get_by_id(person_id)
+        person = await self.person_repo.get_owned_by_id(person_id, current_user.user_id)
         if not person:
             raise NotFoundError(message="找不到該追蹤對象")
-        if person.user_id != current_user.user_id:
-            raise AccessDeniedError(message="無權修改此追蹤對象")
 
         update_data = obj_in.model_dump(exclude_unset=True)
         updated = await self.person_repo.update_instance(person, update_data)
@@ -70,11 +69,9 @@ class LifeCalculatorPersonService:
         return LifeCalculatorPersonRead.model_validate(updated)
 
     async def delete_person(self, person_id: int, current_user: TokenUser) -> bool:
-        person = await self.person_repo.get_by_id(person_id)
+        person = await self.person_repo.get_owned_by_id(person_id, current_user.user_id)
         if not person:
             raise NotFoundError(message="找不到該追蹤對象")
-        if person.user_id != current_user.user_id:
-            raise AccessDeniedError(message="無權刪除此追蹤對象")
         deleted = await self.person_repo.soft_delete(person_id)
         if not deleted:
             raise NotFoundError(message="找不到該追蹤對象")

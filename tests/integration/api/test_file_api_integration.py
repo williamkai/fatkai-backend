@@ -6,10 +6,11 @@ from typing import cast
 
 import pytest
 from httpx import AsyncClient, Response
+from sqlalchemy import func, select
 
 from app.features.file.constants import ORIGINAL_FILENAME_MAX_LENGTH
 from app.features.file.models import FileResource
-from app.shared.constants import ModuleCode
+from app.shared.constants import FilePurpose, ModuleCode
 from tests.support.api_client import async_login, auth_headers
 from tests.support.integration_database import AsyncSessionFactory
 from tests.utility.factory import ApiUserFactory
@@ -167,9 +168,52 @@ async def _assert_file_record(
         record = await session.get(FileResource, file_id)
 
     assert record is not None
-    assert (record.user_id, record.url, record.filename, record.file_type) == (
+    assert (record.user_id, record.url, record.filename, record.file_type, record.purpose) == (
         user_id,
         file_url,
         "test.png",
         "image/png",
+        FilePurpose.ATTACHMENT,
     )
+
+
+async def test_file_upload_openapi_given_success_response_will_declare_non_null_filename(
+    async_client: AsyncClient,
+) -> None:
+    """成功上傳的 filename 一定是非空字串，OpenAPI 不應宣告 null（L-024）。"""
+    schema = (await async_client.get("/openapi.json")).json()
+
+    filename = schema["components"]["schemas"]["FileUploadResponse"]["properties"]["filename"]
+
+    assert filename["type"] == "string"
+    assert "anyOf" not in filename
+
+
+async def test_file_upload_given_storage_unavailable_will_return_503_without_record(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """R-024：上傳目錄無法建立時，route 回 503 統一錯誤 envelope，且不寫入 FileResource。"""
+    blocked = tmp_path / "not-a-directory"
+    blocked.write_bytes(b"")  # 同名檔案讓 mkdir 失敗（FileExistsError 屬 OSError）
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", blocked)
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FILES}))
+    token = await async_login(async_client, credentials)
+
+    response = await _upload_png(async_client, token)
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "result": False,
+        "code": "SYS_FILE_STORAGE_UNAVAILABLE",
+        "message": "檔案儲存服務暫時無法使用，請稍後再試",
+        "data": None,
+    }
+    async with transactional_session_factory() as session:
+        count = await session.scalar(
+            select(func.count()).select_from(FileResource).where(FileResource.user_id == credentials.user_id)
+        )
+    assert count == 0

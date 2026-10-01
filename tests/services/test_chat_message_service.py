@@ -4,6 +4,7 @@
 聚焦編輯／刪除的擁有者與封鎖成員授權矩陣（deep-code-review M-01 迴歸測試）。
 """
 
+import json
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -11,9 +12,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
-from app.features.chat.constants import CHAT_MESSAGE_EDIT_WINDOW_MINUTES
+from app.features.chat.constants import CHAT_MESSAGE_EDIT_WINDOW_MINUTES, ChatEventType, chat_room_channel
 from app.features.chat.repositories import ChatMessageRepository, ChatRoomMemberRepository, ChatRoomRepository
-from app.features.chat.schemas.chat_message_schema import ChatMessageUpdate
+from app.features.chat.schemas.chat_message_schema import ChatMessageCreate, ChatMessageUpdate
 from app.features.chat.services.chat_message_service import ChatMessageService
 from app.shared.constants import RoleName
 from app.shared.security import TokenUser
@@ -286,3 +287,100 @@ async def test_delete_message_given_repo_returns_false_will_raise_not_found(
         await svc.delete_message(_token(1), 1, 1)
 
     mock_db.commit.assert_not_awaited()
+
+
+# ── send_message（R-089／R-090）──────────────────────────────────────────────
+
+
+def _send_svc(
+    mock_db: AsyncMock, mock_redis: AsyncMock, *, member: SimpleNamespace | None, created: SimpleNamespace | None = None
+) -> tuple[ChatMessageService, AsyncMock]:
+    message_repo = AsyncMock(spec=ChatMessageRepository)
+    message_repo.create = AsyncMock(return_value=created or _message_row(content="哈囉"))
+    room_repo = AsyncMock(spec=ChatRoomRepository)
+    room_repo.get_by_id = AsyncMock(return_value=_room_row())
+    member_repo = AsyncMock(spec=ChatRoomMemberRepository)
+    member_repo.get_by_room_and_user = AsyncMock(return_value=member)
+    return _svc(mock_db, mock_redis, message_repo, member_repo, room_repo), message_repo
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_message_given_active_member_will_commit_then_publish_message_created_envelope(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """R-090：廣播的 channel 與 {event, data} 信封固定，且發生在 commit 之後。"""
+    order: list[str] = []
+    svc, message_repo = _send_svc(mock_db, mock_redis, member=_member_row(display_name="小明"))
+    mock_db.commit = AsyncMock(side_effect=lambda: order.append("commit"))
+    mock_redis.publish = AsyncMock(side_effect=lambda *_: order.append("publish"))
+
+    result = await svc.send_message(_token(1), 1, ChatMessageCreate(content="哈囉"))
+
+    message_repo.create.assert_awaited_once_with({"room_id": 1, "user_id": 1, "content": "哈囉"})
+    channel, raw = mock_redis.publish.await_args.args
+    envelope = json.loads(raw)
+    assert order == ["commit", "publish"]
+    assert channel == chat_room_channel(1)
+    assert envelope["event"] == ChatEventType.MESSAGE_CREATED.value
+    assert set(envelope["data"]) == {
+        "id",
+        "room_id",
+        "user_id",
+        "display_name",
+        "is_deleted",
+        "content",
+        "created_at",
+        "updated_at",
+    }
+    assert envelope["data"]["display_name"] == "小明"
+    assert result.content == "哈囉"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_message_given_member_without_display_name_will_raise_business_error_without_write(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    svc, message_repo = _send_svc(mock_db, mock_redis, member=_member_row(display_name=None))
+
+    with pytest.raises(BusinessError, match="暱稱"):
+        await svc.send_message(_token(1), 1, ChatMessageCreate(content="哈囉"))
+
+    message_repo.create.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "member",
+    [None, _member_row(banned_at=now_utc())],
+    ids=["not-a-member", "banned"],
+)
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_message_given_non_member_or_banned_will_raise_access_denied_without_write(
+    mock_db: AsyncMock, mock_redis: AsyncMock, member: SimpleNamespace | None
+) -> None:
+    svc, message_repo = _send_svc(mock_db, mock_redis, member=member)
+
+    with pytest.raises(AccessDeniedError):
+        await svc.send_message(_token(1), 1, ChatMessageCreate(content="哈囉"))
+
+    message_repo.create.assert_not_awaited()
+    assert not mock_redis.publish.called
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_message_given_redis_publish_fails_will_still_return_committed_message(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """R-079：廣播是盡力而為——Redis publisher 失敗不影響已 commit 的訊息，API 仍回傳成功。"""
+    svc, _message_repo = _send_svc(mock_db, mock_redis, member=_member_row(display_name="小明"))
+    mock_redis.publish = AsyncMock(side_effect=ConnectionError("redis down"))
+
+    result = await svc.send_message(_token(1), 1, ChatMessageCreate(content="哈囉"))
+
+    assert result.content == "哈囉"
+    mock_db.commit.assert_awaited_once()
+    mock_db.rollback.assert_not_awaited()

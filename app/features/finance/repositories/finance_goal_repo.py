@@ -10,7 +10,7 @@ from app.features.finance.models import FinanceGoal
 from app.features.finance.repositories._loaders import account_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import FinanceGoalStatus
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class FinanceGoalRepository(BaseRepository[FinanceGoal]):
@@ -177,6 +177,7 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
         self,
         user_id: int,
         since: datetime | None,
+        after_id: int | None,
         page: int,
         per_page: int,
     ) -> PaginationResult[FinanceGoal]:
@@ -184,6 +185,7 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
         return await self._list_changed_since(
             self.model.user_id == user_id,
             since=since,
+            after_id=after_id,
             page=page,
             per_page=per_page,
             options=self._read_opts(),
@@ -195,14 +197,14 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         return (
             joinedload(FinanceGoal.linked_account).options(*account_scalar_opts()),
             noload(FinanceGoal.user),
         )
 
     @staticmethod
-    def _scalar_opts() -> tuple:
+    def _scalar_opts() -> LoaderOptions:
         return (
             noload(FinanceGoal.user),
             noload(FinanceGoal.linked_account),

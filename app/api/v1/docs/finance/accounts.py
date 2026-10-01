@@ -56,6 +56,9 @@ ACCOUNT_CREATE_DESC = """
 ## 信用卡設定
 `account_type=credit_card` 時可傳入 `credit_card_settings`。
 `credit_limit` 為信用上限，僅供 UI 計算可用額度（`credit_limit − current_balance`），後端不參與餘額計算。
+
+修改帳戶時：`credit_card_settings` 傳 `null` 清除整組設定；傳物件則只更新有提供的欄位，
+未提供的欄位維持原值，欄位明確傳 `null` 才清除該欄位。
 """
 
 ACCOUNT_GET_SUMMARY = "取得單一帳戶"
@@ -113,6 +116,7 @@ ACCOUNT_REACTIVATE_DESC = """
 ## 規則
 - 只恢復Account本身，不自動恢復封存時soft-delete的Goal
 - 子帳戶的父帳戶若仍封存，須先重新啟用父帳戶
+- 子帳戶的父帳戶若綁定進行中或已完成（未刪除）的Goal，回409；須先解除父帳戶的Goal綁定
 - 若已有同名active Account，回409且維持封存
 - 未封存Account重複呼叫回409
 """
@@ -128,6 +132,10 @@ ACCOUNT_PARTITION_DESC = """
 - `allocate_amount > 0` → 父帳 → 子帳 transfer；餘額不足則整筆失敗、不留下子帳
 - v1 不支援信用卡／貸款父子帳；不可在子帳下再建子帳
 - 仍可分別呼叫 `POST /accounts/`（空子帳）與 `POST /transactions`（transfer）；UI 分割請走本端點
+
+## 重送
+本端點沒有冪等鍵。成功後以相同內容重送會因子帳同名回 400，不會重複建立子帳或重複撥款；
+若不確定上一次是否成功，請重新讀取帳戶列表確認。
 """
 
 ACCOUNT_SYNC_SUMMARY = "同步帳戶異動（PWA 本地鏡像）"
@@ -139,6 +147,8 @@ ACCOUNT_SYNC_DESC = """
 
 - `since` 省略：代表裝置尚無本地鏡像，回傳全部歷史（含已刪除）作為初始化。
 - 裝置應分頁呼叫直到某一頁筆數小於 `per_page`，代表已追上最新狀態。
+- 第二頁起建議改帶上一頁最後一筆的 `updated_at`（作為 `since`）與 `id`（作為 `after_id`），
+  改用 keyset 分頁；用 `page` 翻頁時，若途中有資料被更新，後面的資料可能被跳過。
 - v1 Local-Only 不支援帳戶階層，回傳的 `is_leaf` / `family_balance` / `children` 等
   階層衍生欄位固定為預設值，不代表實際階層狀態；本機鏡像也不會使用這幾個欄位。
 """
@@ -148,6 +158,11 @@ ACCOUNT_SYNC_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 
 ACCOUNT_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
 ACCOUNT_ITEM_RESPONSES = NOT_FOUND_RESPONSES
+# reactivate 只會回 404／409（無 BusinessError）
+ACCOUNT_REACTIVATE_RESPONSES = cast(
+    dict[int | str, dict[str, Any]],
+    NOT_FOUND_RESPONSES | CONFLICT_ERROR_RESPONSES,
+)
 ACCOUNT_WRITE_RESPONSES = cast(
     dict[int | str, dict[str, Any]],
     NOT_FOUND_RESPONSES | BUSINESS_ERROR_RESPONSES | CONFLICT_ERROR_RESPONSES,

@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, ForeignKey, Index, Integer, Text, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin
@@ -53,6 +54,12 @@ class DateInviteLocation(Base, TimestampMixin):
         Text,
         nullable=True,
         comment="訪客選中此地點時，額外顯示的客製化文字（同一地點在不同任務可各自設定不同文案）",
+    )
+
+    location_snapshot: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB,
+        nullable=True,
+        comment="定案當下的地點資料快照（僅定案那筆有值）；NULL 時退回即時地點",
     )
 
     invite: Mapped[DateInvite] = relationship(back_populates="locations", lazy="raise")

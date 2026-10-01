@@ -7,6 +7,7 @@ from app.features.note.utils.content_preview import build_note_content_summary
 from app.features.user.repositories import UserRepository
 from app.shared.base_schema import PageData
 from app.use_cases.note.schemas import (
+    NoteAdminReviewDetailRead,
     NoteAdminReviewListRead,
     NoteAdminReviewParams,
     NotePublicFileRead,
@@ -38,7 +39,7 @@ class PublicNoteUseCase:
         )
 
     async def list_pending_notes(self, params: NoteAdminReviewParams) -> PageData[NoteAdminReviewListRead]:
-        """Admin 審核佇列：全站 visibility=pending 筆記，先進先出。"""
+        """Admin 審核佇列：全站 visibility=pending 筆記，依筆記建立時間由舊到新（重新申請不更新排序）。"""
         page_data = await self.note_repo.list_pending_notes(page=params.page, per_page=params.per_page)
         records = list(page_data.items)
         nicknames = await self.user_repo.map_nicknames_by_user_ids([note.user_id for note in records])
@@ -60,6 +61,25 @@ class PublicNoteUseCase:
         return PageData.from_pagination(
             page_data,
             [self._to_admin_review_list_read(note, nicknames.get(note.user_id)) for note in records],
+        )
+
+    async def get_pending_note_for_review(self, note_id: int) -> NoteAdminReviewDetailRead:
+        """Admin 審核前讀取待審筆記全文與全部附件；只開放 pending，不讓 Admin 讀取他人私人筆記（L-050）。"""
+        note = await self.note_repo.get_pending_by_id(note_id)
+        if not note:
+            raise NotFoundError(message="找不到該筆記，或該筆記目前非審核中狀態")
+        nicknames = await self.user_repo.map_nicknames_by_user_ids([note.user_id])
+        base = NoteRead.model_validate(note)
+        return NoteAdminReviewDetailRead(
+            id=base.id,
+            user_id=note.user_id,
+            author_nickname=nicknames.get(note.user_id),
+            title=base.title,
+            content=base.content,
+            tags=base.tags,
+            created_at=base.created_at,
+            updated_at=base.updated_at,
+            images=base.images,
         )
 
     async def get_public_note_by_id(self, note_id: int) -> NotePublicRead:

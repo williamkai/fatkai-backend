@@ -133,6 +133,13 @@ def _user_create() -> UserCreate:
     )
 
 
+def _conflicts(*, email_exists: bool = False, username_exists: bool = False) -> MagicMock:
+    conflicts = MagicMock()
+    conflicts.email_exists = email_exists
+    conflicts.username_exists = username_exists
+    return conflicts
+
+
 def _svc(*, user_repo: AsyncMock, redis: _InMemoryRedis, email_sender: AsyncMock) -> EmailVerificationService:
     return EmailVerificationService(
         user_repo=user_repo,
@@ -145,7 +152,7 @@ def _svc(*, user_repo: AsyncMock, redis: _InMemoryRedis, email_sender: AsyncMock
 @pytest.mark.asyncio
 async def test_register_user_given_email_already_registered_will_raise_conflict() -> None:
     user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_by_email = AsyncMock(return_value=object())
+    user_repo.get_registration_conflicts = AsyncMock(return_value=_conflicts(email_exists=True))
     email_sender = AsyncMock()
     svc = _svc(user_repo=user_repo, redis=_InMemoryRedis(), email_sender=email_sender)
 
@@ -225,7 +232,7 @@ async def test_register_user_given_ok_will_store_redis_and_send_email(
 
     result = await svc.register_user_with_email_verification(_user_create())
 
-    assert result == {"message": "帳號已建立，請到信箱進行驗證"}
+    assert result == {"message": "驗證信已寄出，請至信箱完成驗證以建立帳號"}
     assert redis._data.get("pending_reg_email:new@example.com") == "tok_fixed"
     assert redis._data.get("pending_reg_username:newuser") == "tok_fixed"
     raw = redis._data.get("pending_reg:tok_fixed")
@@ -243,72 +250,33 @@ async def test_register_user_given_ok_will_store_redis_and_send_email(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_resend_given_no_pending_email_will_return_generic_success_without_sending() -> None:
-    """反枚舉：查無 pending 資料時仍回 200 通用訊息，不寄信也不洩漏帳號狀態。"""
+async def test_prepare_resend_given_no_pending_email_will_return_none_without_sending() -> None:
+    """反枚舉：查無 pending 資料時不換發 token、不寄信。"""
     email_sender = AsyncMock()
-    svc = _svc(
-        user_repo=AsyncMock(spec=UserRepository),
-        redis=_InMemoryRedis(),
-        email_sender=email_sender,
-    )
+    svc = _svc(user_repo=AsyncMock(spec=UserRepository), redis=_InMemoryRedis(), email_sender=email_sender)
 
-    result = await svc.resend_verification("missing@example.com")
-
-    assert result == {"message": "若該信箱有待驗證的註冊資料，系統已寄出驗證信"}
+    assert await svc.prepare_resend_verification("missing@example.com") is None
     email_sender.send_verification_email.assert_not_awaited()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_resend_given_email_key_without_token_data_will_cleanup_without_sending() -> None:
+async def test_prepare_resend_given_email_key_without_token_data_will_cleanup_without_sending() -> None:
     redis = _InMemoryRedis()
     redis._data["pending_reg_email:ghost@example.com"] = "gone_token"
     email_sender = AsyncMock()
-    svc = _svc(
-        user_repo=AsyncMock(spec=UserRepository),
-        redis=redis,
-        email_sender=email_sender,
-    )
+    svc = _svc(user_repo=AsyncMock(spec=UserRepository), redis=redis, email_sender=email_sender)
 
-    result = await svc.resend_verification("ghost@example.com")
-
-    assert result == {"message": "若該信箱有待驗證的註冊資料，系統已寄出驗證信"}
+    assert await svc.prepare_resend_verification("ghost@example.com") is None
     assert "pending_reg_email:ghost@example.com" not in redis._data
     email_sender.send_verification_email.assert_not_awaited()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_resend_given_pending_and_missing_email_will_return_identical_response_shape() -> None:
-    """反枚舉：有無 pending 註冊資料，回應外觀必須完全相同，只有內部是否寄信不同。"""
-    redis_with_pending = _InMemoryRedis()
-    redis_with_pending._data["pending_reg_email:has-pending@example.com"] = "tok"
-    redis_with_pending._data["pending_reg_username:haspending"] = "tok"
-    redis_with_pending._data["pending_reg:tok"] = json.dumps(
-        {"email": "has-pending@example.com", "username": "haspending", "password_hash": "hx"},
-    )
-    email_sender_with_pending = AsyncMock()
-    svc_with_pending = _svc(
-        user_repo=AsyncMock(spec=UserRepository),
-        redis=redis_with_pending,
-        email_sender=email_sender_with_pending,
-    )
-    svc_without_pending = _svc(
-        user_repo=AsyncMock(spec=UserRepository),
-        redis=_InMemoryRedis(),
-        email_sender=AsyncMock(),
-    )
-
-    result_with_pending = await svc_with_pending.resend_verification("has-pending@example.com")
-    result_without_pending = await svc_without_pending.resend_verification("missing@example.com")
-
-    assert result_with_pending == result_without_pending
-    email_sender_with_pending.send_verification_email.assert_awaited_once()
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_resend_given_ok_will_rotate_token_and_send_email(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_prepare_resend_given_ok_will_rotate_token_and_return_link_without_sending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(
         "app.features.auth.services.pending_registration_store.secrets.token_urlsafe",
         lambda _n: "new_tok",
@@ -317,29 +285,48 @@ async def test_resend_given_ok_will_rotate_token_and_send_email(monkeypatch: pyt
         "app.features.auth.services.pending_registration_store.settings.FRONTEND_URL",
         "https://fe.example/",
     )
-
     redis = _InMemoryRedis()
     redis._data["pending_reg_email:re@example.com"] = "old_tok"
     redis._data["pending_reg_username:reuser"] = "old_tok"
     redis._data["pending_reg:old_tok"] = json.dumps(
         {"email": "re@example.com", "username": "reuser", "password_hash": "hx"},
     )
-
     email_sender = AsyncMock()
-    svc = _svc(
-        user_repo=AsyncMock(spec=UserRepository),
-        redis=redis,
-        email_sender=email_sender,
-    )
+    svc = _svc(user_repo=AsyncMock(spec=UserRepository), redis=redis, email_sender=email_sender)
 
-    result = await svc.resend_verification("re@example.com")
+    link = await svc.prepare_resend_verification("re@example.com")
 
-    assert result == {"message": "若該信箱有待驗證的註冊資料，系統已寄出驗證信"}
+    assert link == "https://fe.example/verify?token=new_tok"
     assert "pending_reg:old_tok" not in redis._data
     assert redis._data.get("pending_reg_email:re@example.com") == "new_tok"
     assert json.loads(redis._data["pending_reg:new_tok"])["username"] == "reuser"
+    email_sender.send_verification_email.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_verification_link_will_delegate_to_email_sender() -> None:
+    email_sender = AsyncMock()
+    svc = _svc(user_repo=AsyncMock(spec=UserRepository), redis=_InMemoryRedis(), email_sender=email_sender)
+
+    await svc.send_verification_link("re@example.com", "https://fe.example/verify?token=t")
 
     email_sender.send_verification_email.assert_awaited_once_with(
-        to_email="re@example.com",
-        verify_link="https://fe.example/verify?token=new_tok",
+        to_email="re@example.com", verify_link="https://fe.example/verify?token=t"
     )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_register_user_given_email_pending_verification_will_raise_conflict() -> None:
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_registration_conflicts = AsyncMock(return_value=_conflicts())
+    email_sender = AsyncMock()
+    svc = _svc(user_repo=user_repo, redis=_InMemoryRedis(), email_sender=email_sender)
+    await svc.register_user_with_email_verification(_user_create())
+    email_sender.send_verification_email.reset_mock()
+
+    with pytest.raises(ConflictError, match="此 Email 已在等待驗證中"):
+        await svc.register_user_with_email_verification(_user_create())
+
+    email_sender.send_verification_email.assert_not_called()

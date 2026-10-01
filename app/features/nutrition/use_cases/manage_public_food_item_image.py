@@ -21,11 +21,11 @@ class ManagePublicFoodItemImageUseCase:
         self.food_item_repo = food_item_repo
         self.file_service = file_service
 
-    async def patch_image(self, food_id: int, admin_user_id: int, file: UploadFile) -> FileUploadResponse:
+    async def patch_image(self, food_id: int, actor_user_id: int, file: UploadFile) -> FileUploadResponse:
         """設定shared live image，不重新指派既有Fork的image_file_id。"""
         food = await self._get_public_root_for_update(food_id)
         if food.image_file_id is None:
-            file_record = await self._attach_new_image_uncommitted(food, admin_user_id, file)
+            file_record = await self._attach_new_image_uncommitted(food, actor_user_id, file)
             await self.file_service.commit_or_cleanup(file_record.id, file_record.url)
             return FileUploadResponse.model_validate(file_record)
         file_record, previous_url = await self._replace_image_uncommitted(food.image_file_id, file)
@@ -62,6 +62,7 @@ class ManagePublicFoodItemImageUseCase:
         """原地替換共享 FileResource 的實體內容；只 flush 不 commit，回傳新紀錄與舊 URL。"""
         file_record = await self.file_service.get_file_by_id_for_update(file_id)
         previous_url = await self.file_service._replace_file_uncommitted(file_record, file)
+        await self.food_item_repo.touch_by_image_file(file_id)
         return file_record, previous_url
 
     async def _get_public_root_for_update(self, food_id: int) -> FoodItem:

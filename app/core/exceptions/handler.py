@@ -73,11 +73,20 @@ def _development_exception_detail(exc: Exception) -> str:
     return str(exc)
 
 
+def _log_app_exception(request: Request, exc: AppExceptionError) -> None:
+    """4xx 的 message 可能含使用者提交的自由文字（如重名的帳戶名稱），
+    只記錄狀態碼與錯誤碼，避免進入 log／Sentry（L-075）；5xx 的 message 由伺服器端產生，保留供除錯。"""
+    prefix = f"[{request.method} {request.url.path}] [{exc.code}]"
+    if exc.status_code >= 500:
+        logger.error(f"{prefix}: {exc.message}")
+        return
+    logger.warning(f"{prefix} status={exc.status_code}")
+
+
 async def _app_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     # 透過 isinstance 讓 Pylance 100% 辨識出子類別屬性，免用 cast
     if isinstance(exc, AppExceptionError):
-        level = "ERROR" if exc.status_code >= 500 else "WARNING"
-        logger.log(level, f"[{request.method} {request.url.path}] [{exc.code}]: {exc.message}")
+        _log_app_exception(request, exc)
         return _make_res(exc.status_code, exc.code, exc.message, exc.data)
     return await _global_exception_handler(request, exc)
 

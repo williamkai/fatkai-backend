@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
-from app.core.bootstrap import _SYSTEM_CATEGORIES, init_system_data
-from app.models import FinanceCategory, User, UserRole
-from app.shared.constants import RoleName
+from app.core.bootstrap import _SYSTEM_CATEGORIES, init_system_data, sync_module_availability
+from app.database.redis import redis_manager
+from app.models import FinanceCategory, SystemModule, User, UserRole
+from app.shared.constants import DISABLED_MODULES_KEY, ModuleCode, RoleName
 from tests.support.integration_database import AsyncSessionFactory
 
 pytestmark = [
@@ -60,3 +61,45 @@ async def test_init_system_data_given_lifespan_baseline_will_keep_system_data_id
             .where(UserRole.name == RoleName.ADMIN)
         )
         assert result.scalar_one() == 1
+
+
+async def test_sync_module_availability_given_disabled_module_in_db_will_rebuild_redis_set(
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """啟動同步：Redis 停用集合以 DB 為準重建，殘留的舊 code 會被清掉。"""
+    redis = redis_manager.get_client()
+    await redis.sadd(DISABLED_MODULES_KEY, ModuleCode.FINANCE.value)
+
+    async with transactional_session_factory() as session:
+        await session.execute(
+            update(SystemModule).where(SystemModule.code == ModuleCode.NOTE.value).values(is_active=False)
+        )
+        await sync_module_availability(session, redis)
+
+    assert await redis.smembers(DISABLED_MODULES_KEY) == {ModuleCode.NOTE.value}
+
+
+async def test_bootstrap_given_admin_disabled_and_renamed_module_will_keep_admin_settings_and_resync_redis(
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """R-120：Admin 維護過的 Module 名稱／is_active，經 startup 同順序重跑後不被 bootstrap 覆寫。"""
+    redis = redis_manager.get_client()
+    async with transactional_session_factory() as session:
+        await session.execute(
+            update(SystemModule)
+            .where(SystemModule.code == ModuleCode.NOTE.value)
+            .values(name="Admin 改名", is_active=False)
+        )
+        await session.commit()
+
+    async with transactional_session_factory() as session:
+        await init_system_data(session)
+    async with transactional_session_factory() as session:
+        await sync_module_availability(session, redis)
+
+    async with transactional_session_factory() as session:
+        module = (
+            await session.execute(select(SystemModule).where(SystemModule.code == ModuleCode.NOTE.value))
+        ).scalar_one()
+        assert (module.name, module.is_active) == ("Admin 改名", False)
+    assert await redis.smembers(DISABLED_MODULES_KEY) == {ModuleCode.NOTE.value}

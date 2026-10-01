@@ -1,6 +1,6 @@
 [project]
 name = "fatkai-api"
-version = "0.27.0"
+version = "0.28.0"
 description = "FastAPI 專案"
 # 🔥 [更新] 鎖定 Python 3.14 或更新版本
 requires-python = ">=3.14"
@@ -85,7 +85,6 @@ ignore = [
 "__init__.py" = ["F401"]
 "app/core/config.py" = ["S104", "S105"]
 "deploy/migrations/versions/*" = ["E501", "PLR0915"]
-"app/schemas/auth_schema.py" = ["S105"]
 "tests/*" = [
     "S101",    # 允許 assert
     "S105",    # 允許 hardcoded password（測試用假密碼）

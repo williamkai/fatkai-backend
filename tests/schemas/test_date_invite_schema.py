@@ -2,6 +2,7 @@
 """date_invite schema validator 單元測試：狀態機前置驗證與 PATCH null 拒絕規則。"""
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
@@ -9,6 +10,7 @@ from pydantic import ValidationError
 from app.features.date_invite.schemas.guest_public_schema import GuestResponseSubmit
 from app.features.date_invite.schemas.invite_schema import (
     InviteCreate,
+    InviteLocationRead,
     InviteLocationsBatchUpdate,
     InviteUpdate,
 )
@@ -119,3 +121,89 @@ def test_invite_locations_batch_update_given_order_only_will_pass() -> None:
     result = _invite_locations_batch_update(order=[1, 2, 3])
     assert result.locations is None
     assert result.order == [1, 2, 3]
+
+
+@pytest.mark.unit
+def test_invite_create_given_duplicate_location_ids_will_raise_validation_error() -> None:
+    """M-008：候選地點 location_id 重複要在 Schema 階段回 422，而不是撞唯一約束變成 500。"""
+    with pytest.raises(ValidationError, match="locations 不可包含重複的 location_id"):
+        _invite_create(
+            title="週末約會",
+            available_start_at=_future(48),
+            available_end_at=_future(72),
+            expires_at=_future(96),
+            locations=[{"location_id": 3}, {"location_id": 5}, {"location_id": 3}],
+        )
+
+
+@pytest.mark.unit
+def test_invite_create_given_distinct_location_ids_will_pass() -> None:
+    result = _invite_create(
+        title="週末約會",
+        available_start_at=_future(48),
+        available_end_at=_future(72),
+        expires_at=_future(96),
+        locations=[{"location_id": 3}, {"location_id": 5}],
+    )
+    assert [loc.location_id for loc in result.locations] == [3, 5]
+
+
+@pytest.mark.unit
+def test_invite_create_given_window_entirely_in_past_will_raise_validation_error() -> None:
+    """Q-005：可赴約區間的結束時間不可早於現在（避免建立一個沒有任何可選日期的邀請）。"""
+    with pytest.raises(ValidationError, match="available_end_at 不可早於現在"):
+        _invite_create(
+            title="週末約會",
+            available_start_at=_future(-72),
+            available_end_at=_future(-24),
+            expires_at=_future(96),
+            locations=[{"location_id": 1}],
+        )
+
+
+def _invite_location_ns(*, is_finalized: bool, snapshot: dict[str, object] | None) -> SimpleNamespace:
+    live = SimpleNamespace(
+        id=1, name="改過的新名稱", address="新地址", note=None, image_url=None, image_file_id=None, map_url=None
+    )
+    return SimpleNamespace(
+        id=100,
+        location=live,
+        location_snapshot=snapshot,
+        custom_message=None,
+        is_finalized=is_finalized,
+        sort_order=0,
+    )
+
+
+_SNAPSHOT = {
+    "id": 1,
+    "name": "定案時的名稱",
+    "address": "定案時地址",
+    "note": None,
+    "image_url": None,
+    "image_file_id": None,
+    "map_url": None,
+}
+
+
+@pytest.mark.unit
+def test_invite_location_read_given_finalized_link_with_snapshot_will_show_snapshot() -> None:
+    """Q-003：定案地點顯示定案當下的快照，之後修改地點庫項目不影響已定案的邀請。"""
+    result = InviteLocationRead.model_validate(_invite_location_ns(is_finalized=True, snapshot=_SNAPSHOT))
+
+    assert result.location.name == "定案時的名稱"
+    assert result.is_finalized is True
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("is_finalized", "snapshot"),
+    [(False, _SNAPSHOT), (True, None)],
+    ids=["not-finalized", "legacy-finalized-without-snapshot"],
+)
+def test_invite_location_read_given_no_applicable_snapshot_will_show_live_location(
+    is_finalized: bool, snapshot: dict[str, object] | None
+) -> None:
+    result = InviteLocationRead.model_validate(_invite_location_ns(is_finalized=is_finalized, snapshot=snapshot))
+
+    assert result.location.name == "改過的新名稱"

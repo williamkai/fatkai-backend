@@ -67,7 +67,7 @@ class ResendEmailSender:
             raise EmailSendError(message="Resend 尚未設定 API Key 或寄件人信箱，請確認環境變數")
 
         resend.api_key = api_key
-        sent_at = now_utc()
+        requested_at = now_utc()
 
         params = {
             "from": str(from_email),
@@ -76,12 +76,14 @@ class ResendEmailSender:
             "html": f"""
                 <p>這是一封測試信件，用於確認目前寄件網域與 Resend 設定是否正常運作。</p>
                 <p>寄件人：{from_email}</p>
-                <p>寄送時間（UTC）：{sent_at.isoformat()}</p>
+                <p>送出時間（UTC）：{requested_at.isoformat()}</p>
             """,
         }
 
         try:
             result = await asyncio.to_thread(resend.Emails.send, cast(Any, params))
+            # 收到 Resend 成功回應後才取時間：代表 Resend 受理時間（SDK 不回傳 provider 時間戳）
+            accepted_at = now_utc()
             logger.info("Resend send_test_email success")
         except Exception as e:
             logger.warning("Resend send_test_email failed: {err}", err=str(e))
@@ -93,5 +95,5 @@ class ResendEmailSender:
             to_email=to_email,
             from_email=str(from_email),
             provider_message_id=message_id,
-            sent_at=sent_at,
+            sent_at=accepted_at,
         )

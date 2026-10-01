@@ -58,6 +58,7 @@ class FoodItemService:
         page_food_item_data = await self.food_item_repo.list_changed_since(
             user_id=user_id,
             since=params.since,
+            after_id=params.after_id,
             page=params.page,
             per_page=params.per_page,
         )
@@ -150,8 +151,10 @@ class FoodItemService:
         """
         撞名分支後，把使用者送出的營養素/業務欄位覆寫進私人 fork——分支的意義就是讓使用者的版本可以
         跟公開版分道揚鑣，不該被既有公開項目的舊數值蓋過。name/brand 不覆寫（本來就是靠這兩者查到撞名）。
+        只覆寫實際送出的欄位（exclude_unset）：沒送的欄位保留 fork 既有內容，
+        使用者先前自訂的營養素不會因為這次 payload 省略而被清成 None（S4）。
         """
-        own_data = obj_in.model_dump(exclude={"name", "brand", "client_uuid"})
+        own_data = obj_in.model_dump(exclude={"name", "brand", "client_uuid"}, exclude_unset=True)
         normalize_food_nutrients(own_data)
         return await self.food_item_repo.update_instance(forked, own_data)
 
@@ -202,27 +205,17 @@ class FoodItemService:
             if not (is_public_root and current_user.is_admin):
                 raise AccessDeniedError(message="您無權刪除此食物")
 
-        if food.is_public and await self.food_item_repo.has_forks(food_id):
-            food.soft_delete()
-            # 明確更新 updated_at，不依賴 Column onupdate：這裡走的是同一個 transaction 內的 ORM
-            # instance flush，Postgres 的 now() 在同一 transaction 內是凍結的，光靠 onupdate=func.now()
-            # 不保證比建立當下的 updated_at 更新，PWA 本地鏡像同步的 since 游標會因此漏掉這筆刪除。
-            food.updated_at = now_utc()
-
-        else:
-            try:
-                if not await self.food_item_repo.delete(food_id):
-                    raise NotFoundError(message="找不到該食物項目")
-            except DatabaseError as db_err:
-                if not isinstance(db_err.__cause__, IntegrityError):
-                    raise
-
-                # DELETE 已造成交易失敗，必須先 rollback 才能繼續使用 Session
-                await self.session.rollback()
-
-                # rollback 後，原本的 `food` 物件狀態已過期，必須透過 repo 執行軟刪除
-                if not await self.food_item_repo.soft_delete(food_id):
-                    raise NotFoundError(message="找不到該食物項目") from db_err
+        # 一律軟刪除並保留 tombstone：實體刪除會讓其他裝置的本地鏡像永遠收不到刪除通知（L-069）。
+        # 公版食物仍被其他人 Fork 時保留圖片引用（Fork 共用同一個 FileResource）；其餘情況釋放圖片引用。
+        if not (food.is_public and await self.food_item_repo.has_forks(food_id)):
+            food.image_file_id = None
+        food.soft_delete()
+        # 明確更新 updated_at，不依賴 Column onupdate：這裡走的是同一個 transaction 內的 ORM
+        # instance flush，Postgres 的 now() 在同一 transaction 內是凍結的，光靠 onupdate=func.now()
+        # 不保證比建立當下的 updated_at 更新，PWA 本地鏡像同步的 since 游標會因此漏掉這筆刪除。
+        food.updated_at = now_utc()
+        # 軟刪除不會觸發 ON DELETE SET NULL：明確清空飲食紀錄的引用並推進其同步游標（L-071）
+        await self.food_item_repo.clear_diet_log_references(food_id)
 
         await self.session.commit()
         return True
@@ -230,6 +223,11 @@ class FoodItemService:
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _fork_public_with_own_nutrients(self, public_id: int, user_id: int, obj_in: FoodCreate) -> FoodRead:
         """撞名分支：fork 既有公開項目並寫入使用者送出的營養素，commit 後回傳私人 fork。"""
+        # 先鎖 Public root 再以 client_uuid 重查：同 key 並行重送若在等鎖期間已建立 Fork 並 commit，
+        # 直接回傳既有結果，不再以本次 payload 覆寫（L-042）。fork_* 會在同一交易內再鎖同一列，不會等待。
+        await self.food_item_repo.get_by_id_for_update(record_id=public_id)
+        if raced := await self.food_item_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid):
+            return FoodRead.model_validate(raced)
         forked = await fork_food_item(
             self.session, self.food_item_repo, public_id, user_id, client_uuid=obj_in.client_uuid
         )

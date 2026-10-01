@@ -48,7 +48,7 @@ async def test_provision_new_user_will_batch_create_module_access_in_one_call() 
     user_repo.create = AsyncMock(return_value=SimpleNamespace(id=42))
     modules = [SimpleNamespace(id=10), SimpleNamespace(id=11), SimpleNamespace(id=12)]
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
-    system_module_repo.get_active_by_codes = AsyncMock(return_value=modules)
+    system_module_repo.get_by_codes = AsyncMock(return_value=modules)
     user_module_access_repo = AsyncMock(spec=UserModuleAccessRepository)
 
     svc = _svc(

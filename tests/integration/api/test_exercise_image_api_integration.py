@@ -87,6 +87,42 @@ async def test_patch_exercise_image_given_public_root_by_ordinary_user_will_auto
     assert other_fork["image_url"] == image["url"]
 
 
+async def test_patch_exercise_image_given_shared_image_replaced_will_advance_sync_cursor_for_root_and_forks(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    """L-070：原地替換共享 FileResource 後，引用它的 root 與 Fork 都要出現在舊 cursor 的同步並帶新 image_url。"""
+    headers = await _user_headers(async_client, api_user_factory, {ModuleCode.EXERCISE_LIB, ModuleCode.FILES})
+    created = _object_data(
+        await async_client.post(
+            _EXERCISES + "/",
+            headers=headers,
+            json={"name": "替換圖片同步深蹲", "part": "腿", "exercise_type": "槓鈴"},
+        )
+    )
+    public_id, fork_id = cast(int, created["parent_id"]), cast(int, created["id"])
+    first = _object_data(
+        await async_client.patch(
+            f"{_EXERCISES}/{public_id}/image", headers=headers, files={"file": ("a.png", _MINIMAL_PNG, "image/png")}
+        )
+    )
+    synced = _object_data(await async_client.get(f"{_EXERCISES}/sync", headers=headers))
+    cursor = max(item["updated_at"] for item in synced["items"])
+
+    second = _object_data(
+        await async_client.patch(
+            f"{_EXERCISES}/{public_id}/image", headers=headers, files={"file": ("b.png", _MINIMAL_PNG, "image/png")}
+        )
+    )
+    after = _object_data(await async_client.get(f"{_EXERCISES}/sync", headers=headers, params={"since": cursor}))
+
+    assert second["url"] != first["url"]
+    items = {item["id"]: item for item in after["items"]}
+    assert {public_id, fork_id} <= set(items)
+    assert items[public_id]["image_url"] == items[fork_id]["image_url"] == second["url"]
+
+
 async def test_patch_exercise_image_given_own_fork_will_point_to_new_file_without_touching_shared_resource(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -160,13 +196,12 @@ async def test_patch_exercise_image_given_others_fork_will_return_access_denied(
     assert not any(upload_dir.iterdir())
 
 
-async def test_patch_exercise_image_given_others_fork_by_admin_will_be_allowed(
+async def test_patch_exercise_image_given_others_fork_by_admin_will_return_access_denied(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
     upload_dir: Path,
 ) -> None:
-    """比照 exercise_service.py 既有的 ownership 檢查慣例（admin 一律放行），
-    admin 可以管理任何使用者的私人 Fork 圖片，不受 creator_id 限制。"""
+    """L-040：Fork 圖片只有 creator 能改，Admin 也回 403，不寫入檔案且 Fork 圖片不變（known-design §35）。"""
     owner_headers = await _user_headers(async_client, api_user_factory, {ModuleCode.EXERCISE_LIB, ModuleCode.FILES})
     created = _object_data(
         await async_client.post(
@@ -184,9 +219,11 @@ async def test_patch_exercise_image_given_others_fork_by_admin_will_be_allowed(
         files={"file": ("moderated.png", _MINIMAL_PNG, "image/png")},
     )
 
-    image = _object_data(response)
     fork = _object_data(await async_client.get(f"{_EXERCISES}/{own_fork_id}", headers=owner_headers))
-    assert fork["image_url"] == image["url"]
+    assert response.status_code == 403
+    assert response.json()["message"] == "只能管理自己 Fork 的代表圖片"
+    assert fork["image_url"] is None
+    assert not any(upload_dir.iterdir())
 
 
 async def test_patch_exercise_image_given_sync_forks_failure_will_not_leave_orphan_file(
@@ -249,6 +286,70 @@ async def test_patch_exercise_image_given_user_without_files_module_will_return_
 
     assert response.status_code == 403
     assert not any(upload_dir.iterdir())
+
+
+async def test_exercise_authorization_matrix_given_foreign_fork_wiki_image_and_admin_routes_will_enforce_boundaries(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    """R-063：他人 Private Fork 的 GET／PATCH／DELETE 拒絕且不變；另一位具 EXERCISE_LIB+FILES 的 User 可 Wiki 更新
+    Public root 圖片；缺 EXERCISE_LIB 或呼叫 Admin 圖片／sync-forks 一律 403 且不寫檔；Admin 可刪除他人 Public root。"""
+    modules = {ModuleCode.EXERCISE_LIB, ModuleCode.FILES}
+    owner_headers = await _user_headers(async_client, api_user_factory, modules)
+    created = _object_data(
+        await async_client.post(_EXERCISES + "/", headers=owner_headers, json={"name": "授權矩陣划船", "part": "背"})
+    )
+    fork_id, root_id = cast(int, created["id"]), cast(int, created["parent_id"])
+    other_headers = await _user_headers(async_client, api_user_factory, modules)
+    files_only_headers = await _user_headers(async_client, api_user_factory, {ModuleCode.FILES})
+    upload = {"file": ("row.png", _MINIMAL_PNG, "image/png")}
+
+    denied = [
+        await async_client.get(f"{_EXERCISES}/{fork_id}", headers=other_headers),
+        await async_client.patch(f"{_EXERCISES}/{fork_id}", headers=other_headers, json={"name": "竄改"}),
+        await async_client.delete(f"{_EXERCISES}/{fork_id}", headers=other_headers),
+        await async_client.patch(f"{_EXERCISES}/{root_id}/image", headers=files_only_headers, files=upload),
+        await async_client.patch(f"/v1/admin/exercises/{root_id}/image", headers=other_headers, files=upload),
+        await async_client.post(f"/v1/admin/exercises/{root_id}/image/sync-forks", headers=other_headers),
+    ]
+    assert [response.status_code for response in denied] == [403] * 6
+    assert not any(upload_dir.iterdir())
+    fork = _object_data(await async_client.get(f"{_EXERCISES}/{fork_id}", headers=owner_headers))
+    assert fork["name"] == "授權矩陣划船"
+
+    wiki_image = _object_data(
+        await async_client.patch(f"{_EXERCISES}/{root_id}/image", headers=other_headers, files=upload)
+    )
+    root = _object_data(await async_client.get(f"{_EXERCISES}/{root_id}", headers=owner_headers))
+    assert root["image_url"] == wiki_image["url"]
+
+    admin_delete = await async_client.delete(f"{_EXERCISES}/{root_id}", headers=await _admin_headers(async_client))
+    assert admin_delete.status_code == 200
+    assert (await async_client.get(f"{_EXERCISES}/{root_id}", headers=owner_headers)).status_code == 404
+
+
+async def test_private_exercise_given_admin_uses_regular_routes_will_preserve_owner_boundary(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """Admin 經一般路由讀、改、刪他人 Private Exercise 都回 403，與 FoodItem 一致，資料不變。"""
+    owner_headers = await _user_headers(async_client, api_user_factory, {ModuleCode.EXERCISE_LIB})
+    created = _object_data(
+        await async_client.post(_EXERCISES + "/", headers=owner_headers, json={"name": "私人邊界臥推", "part": "胸"})
+    )
+    fork_id = cast(int, created["id"])
+    admin_headers = await _admin_headers(async_client)
+
+    responses = [
+        await async_client.get(f"{_EXERCISES}/{fork_id}", headers=admin_headers),
+        await async_client.patch(f"{_EXERCISES}/{fork_id}", headers=admin_headers, json={"name": "管理員改寫"}),
+        await async_client.delete(f"{_EXERCISES}/{fork_id}", headers=admin_headers),
+    ]
+
+    assert [response.status_code for response in responses] == [403, 403, 403]
+    fork = _object_data(await async_client.get(f"{_EXERCISES}/{fork_id}", headers=owner_headers))
+    assert fork["name"] == "私人邊界臥推"
 
 
 async def _user_headers(

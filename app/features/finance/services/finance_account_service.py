@@ -70,6 +70,7 @@ class FinanceAccountService:
         page_data_models = await self.account_repo.list_changed_since(
             user_id=user_id,
             since=params.since,
+            after_id=params.after_id,
             page=params.page,
             per_page=params.per_page,
         )
@@ -111,7 +112,8 @@ class FinanceAccountService:
             if obj_in.credit_card_settings is None:
                 await self.cc_settings_repo.delete_by_account_id(account_id)
             else:
-                cc_data = obj_in.credit_card_settings.model_dump()
+                # 只寫入請求有提供的欄位：漏送的欄位維持原值，明確送 null 才清除該欄位（PWA mirror 可能缺欄位，L-082）
+                cc_data = obj_in.credit_card_settings.model_dump(exclude_unset=True)
                 await self._validate_default_payment_account(
                     user_id,
                     credit_card_account_id=account_id,

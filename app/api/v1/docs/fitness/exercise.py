@@ -17,11 +17,11 @@ SEARCH_DESC = """
 搜尋健身動作資料庫，支援關鍵字、範圍篩選與排序。
 
 ## 篩選參數說明
-- **關鍵字** (`keyword`)：同時搜尋「動作名稱」與「訓練部位」。
+- **關鍵字** (`keyword`)：同時搜尋「動作名稱」、「訓練部位」與「動作類型」。
 - **搜尋範圍** (`scope`)：
-    - `all` (預設)：搜尋所有 Public Exercise。
-    - `mine`：只搜尋自己的 Private Exercise（包含 Fork）。
-    - `smart`：顯示自己的 Private Exercise，加上尚未 Fork 的 Public Exercise，避免同一來源重複。
+    - `all` (預設)：所有 Public Exercise，加上自己的 Private Exercise（單純聯集，不排除已 Fork 的來源）。
+    - `mine`：自己的 Private Exercise（包含 Fork），加上自己建立、但尚未被自己 Fork 的 Public Exercise。
+    - `smart`：自己的 Private Exercise，加上尚未被自己 Fork 的 Public Exercise，避免同一來源重複。
 - **排序** (`sort_by`)：
     - 支援 `updated_at`, `created_at`, `name`, `part`, `exercise_type` (動作類型)。
     - 預設依 `updated_at` 排序。
@@ -121,6 +121,11 @@ Public Exercise 採 Wiki 協作模式：任何具 `EXERCISE_LIB` Module 的User�
 系統更新 `last_editor_id`，但不會轉移 `creator_id` 或建立 Fork。
 
 Private Exercise 只能由其owner修改；其他User無法讀取或修改。
+
+## 欄位省略與 null
+- 省略的欄位不變更。
+- `name` 送 `null` 回 `422`。
+- `part`、`exercise_type`、`description` 送 `null` 會清除該值。
 """
 
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
@@ -152,8 +157,9 @@ DELETE_SUMMARY = "刪除動作"
 DELETE_DESC = """
 ## 智慧刪除機制
 系統會自動判斷該動作是否有被使用過：
-1. **未被使用** (誤建)：執行實體刪除 (Hard Delete)，釋放資料庫空間。
-2. **已被使用** (有訓練紀錄)：執行軟刪除 (Soft Delete)，保護使用者的歷史紀錄不致崩潰。
+一律執行軟刪除 (Soft Delete) 並保留 tombstone，讓 PWA 增量同步能通知其他裝置移除：
+1. **未被使用** (誤建)：軟刪除並釋放圖片引用。
+2. **已被使用** (有訓練紀錄)：軟刪除並保留圖片引用，保護使用者的歷史紀錄不致崩潰。
 
 只有建立者或Admin能刪除；Wiki編輯權不包含刪除權。
 """

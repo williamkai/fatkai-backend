@@ -19,6 +19,7 @@ router = APIRouter()
     response_model=ResponseSchema[list[LifeCalculatorPersonRead]],
     summary=people_doc.LIST_PEOPLE_SUMMARY,
     description=people_doc.LIST_PEOPLE_DESC,
+    responses=people_doc.AUTH_RESPONSES,
 )
 async def list_people(
     service: LifeCalculatorPersonServiceDep,
@@ -33,6 +34,7 @@ async def list_people(
     response_model=PageResponseSchema[LifeCalculatorPersonSyncRead],
     summary=people_doc.SYNC_PEOPLE_SUMMARY,
     description=people_doc.SYNC_PEOPLE_DESC,
+    responses=people_doc.AUTH_RESPONSES,
 )
 async def sync_people(
     service: LifeCalculatorPersonServiceDep,
@@ -48,6 +50,7 @@ async def sync_people(
     response_model=ResponseSchema[LifeCalculatorPersonRead],
     summary=people_doc.CREATE_PERSON_SUMMARY,
     description=people_doc.CREATE_PERSON_DESC,
+    responses=people_doc.CREATE_PERSON_RESPONSES,
 )
 async def create_person(
     data: LifeCalculatorPersonCreate,
@@ -63,6 +66,7 @@ async def create_person(
     response_model=ResponseSchema[LifeCalculatorPersonRead],
     summary=people_doc.UPDATE_PERSON_SUMMARY,
     description=people_doc.UPDATE_PERSON_DESC,
+    responses=people_doc.ITEM_RESPONSES,
 )
 async def update_person(
     person_id: int,
@@ -79,6 +83,7 @@ async def update_person(
     response_model=ResponseSchema[bool],
     summary=people_doc.DELETE_PERSON_SUMMARY,
     description=people_doc.DELETE_PERSON_DESC,
+    responses=people_doc.ITEM_RESPONSES,
 )
 async def delete_person(
     person_id: int,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -44,6 +45,31 @@ async def test_search_workout_logs_given_user_without_workout_log_module_will_re
         "message": "您沒有 WORKOUT_LOG 模組的權限",
         "data": None,
     }
+
+
+async def test_create_workout_given_client_uuid_owned_by_other_user_will_return_conflict_without_leak(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-034：client_uuid 全表唯一；撞到他人的場次時回 409，不回傳他人資料也不新增任何場次。"""
+    modules = frozenset({ModuleCode.WORKOUT_LOG})
+    owner_headers = auth_headers(await async_login(async_client, await api_user_factory.create(module_codes=modules)))
+    other_headers = auth_headers(await async_login(async_client, await api_user_factory.create(module_codes=modules)))
+    payload = {"title": "UUID 衝突測試", "start_time": _START_TIME, "sets": [], "client_uuid": str(UUID(int=4242))}
+    owned = _success_data(await async_client.post(_BASE + "/", headers=owner_headers, json=payload))
+
+    collided = await async_client.post(_BASE + "/", headers=other_headers, json={**payload, "title": "他人"})
+
+    assert collided.status_code == 409
+    assert collided.json() == {
+        "result": False,
+        "code": "RES_CONFLICT",
+        "message": "用戶端識別碼衝突，請重新產生後再試一次。",
+        "data": None,
+    }
+    await _assert_workout_log_list_is_empty(async_client, other_headers)
+    owner_items = _success_data(await async_client.get(_BASE + "/", headers=owner_headers))["items"]
+    assert [item["id"] for item in owner_items] == [owned["id"]]
 
 
 async def test_workout_log_lifecycle_given_user_with_workout_log_module_will_persist_crud_changes(
@@ -137,6 +163,77 @@ async def test_sync_workout_logs_given_sets_only_update_will_still_bump_cursor(
     updated_item = after_sets_update["items"][0]
     assert updated_item["id"] == session_id
     assert len(updated_item["sets"]) == 1
+
+
+async def test_sync_workout_logs_given_sets_update_will_return_nested_sets_in_order_then_tombstone_on_delete(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-108：sets-only PATCH 後核對 nested Set 欄位與順序；含 Sets 的 Session 刪除後以 root tombstone 通知。"""
+    credentials = await api_user_factory.create(
+        module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG})
+    )
+    headers = auth_headers(await async_login(async_client, credentials))
+    exercise_id = await _create_numeric_test_exercise(async_client, headers)
+    created = _success_data(
+        await async_client.post(
+            _BASE + "/", headers=headers, json={"title": "多組", "start_time": _START_TIME, "sets": []}
+        )
+    )
+    session_id = created["id"]
+    sets_payload = [
+        {"exercise_id": exercise_id, "weight": 10.0, "reps": 5},
+        {"exercise_id": exercise_id, "weight": 20.0, "reps": 3},
+        {"exercise_id": exercise_id, "weight": 15.0, "reps": 4},
+    ]
+    patched = await async_client.patch(f"{_BASE}/{session_id}", headers=headers, json={"sets": sets_payload})
+    assert patched.status_code == 200
+
+    synced_item = next(
+        item
+        for item in _success_data(await async_client.get(_BASE + "/sync", headers=headers))["items"]
+        if item["id"] == session_id
+    )
+
+    assert [(row["exercise_id"], row["weight"], row["reps"]) for row in synced_item["sets"]] == [
+        (exercise_id, 10.0, 5),
+        (exercise_id, 20.0, 3),
+        (exercise_id, 15.0, 4),
+    ]
+    assert synced_item["deleted_at"] is None
+
+    await _delete_workout_log(async_client, headers, session_id)
+    tombstone = next(
+        item
+        for item in _success_data(await async_client.get(_BASE + "/sync", headers=headers))["items"]
+        if item["id"] == session_id
+    )
+    assert tombstone["deleted_at"] is not None
+
+
+async def test_sync_workout_logs_given_same_timestamp_sessions_will_page_with_after_id_without_gaps(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-108：同一 transaction 時間建立的多筆 Session，以 (since, after_id) keyset 跨頁無遺漏、無重複。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.WORKOUT_LOG}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    created_ids = [(await _create_workout_log(async_client, headers, credentials.user_id))["id"] for _ in range(3)]
+
+    first = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"per_page": 2}))
+    assert len({item["updated_at"] for item in first["items"]}) == 1
+    since_before = (datetime.fromisoformat(first["items"][0]["updated_at"]) - timedelta(microseconds=1)).isoformat()
+    collected: list[int] = []
+    params: dict[str, Any] = {"since": since_before, "per_page": 2}
+    for _ in range(4):
+        page = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params=params))
+        if not page["items"]:
+            break
+        collected.extend(item["id"] for item in page["items"])
+        last = page["items"][-1]
+        params = {"since": last["updated_at"], "after_id": last["id"], "per_page": 2}
+
+    assert collected == sorted(created_ids)
 
 
 async def test_create_workout_log_given_resent_client_uuid_will_return_same_resource_without_double_fork(

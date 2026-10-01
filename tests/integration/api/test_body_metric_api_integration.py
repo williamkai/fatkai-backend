@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -213,6 +213,91 @@ async def test_sync_body_metrics_given_101_same_timestamp_records_will_return_al
         )
     )
     assert other_user_sync["total"] == 1
+
+
+async def test_create_body_metric_given_missing_height_and_activity_will_return_inherited_authoritative_fields(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-086：離線建立可省略 height／activity_level；後端繼承舊紀錄後，create／sync response 必須回傳繼承後的權威值。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    await async_client.post(
+        _BASE + "/",
+        headers=headers,
+        json={"record_date": "2026-05-01", "weight": 70.0, "height": 172.0, "activity_level": "moderate"},
+    )
+
+    created = _success_data(
+        await async_client.post(_BASE + "/", headers=headers, json={"record_date": "2026-05-10", "weight": 69.0})
+    )
+    synced = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    synced_item = next(item for item in synced["items"] if item["id"] == created["id"])
+
+    assert (created["height"], created["activity_level"]) == (172.0, "moderate")
+    assert (synced_item["height"], synced_item["activity_level"]) == (172.0, "moderate")
+
+
+async def test_sync_body_metrics_given_patch_after_cursor_will_return_updated_row_with_full_scalar_dto(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    body_metric_factory: BodyMetricFactory,
+) -> None:
+    """R-111：保存 cursor 後 PATCH，舊 since 要回傳更新列與最新代謝快照，sync DTO 與 REST DTO 欄位一致。
+
+    harness 的 outer transaction 內 `now()` 固定，故以 factory 建立較舊的 updated_at 作為 cursor，再由 API PATCH。
+    """
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    cursor = now_utc() - timedelta(hours=1)
+    log_id, _ = await body_metric_factory.create(
+        user_id=credentials.user_id, record_date=today_tpe() - timedelta(days=1), updated_at=cursor
+    )
+
+    patched = _success_data(await async_client.patch(f"{_BASE}/{log_id}", headers=headers, json={"weight": 71.0}))
+    synced = _success_data(
+        await async_client.get(_BASE + "/sync", headers=headers, params={"since": cursor.isoformat()})
+    )
+
+    assert synced["total"] == 1
+    item = synced["items"][0]
+    assert item.pop("deleted_at") is None
+    assert item == patched
+    assert item["weight"] == 71.0
+    assert datetime.fromisoformat(item["updated_at"]) > cursor
+
+
+async def test_sync_body_metrics_given_after_id_keyset_will_page_across_same_timestamp_without_gaps(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    body_metric_factory: BodyMetricFactory,
+) -> None:
+    """R-111：同 updated_at 的多筆資料以 (since, after_id) keyset 翻頁，無遺漏、無重複。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    same_updated_at = now_utc()
+    created_ids = {
+        (
+            await body_metric_factory.create(
+                user_id=credentials.user_id,
+                record_date=today_tpe() - timedelta(days=offset),
+                updated_at=same_updated_at,
+            )
+        )[0]
+        for offset in range(5)
+    }
+
+    collected: list[int] = []
+    params: dict[str, Any] = {"since": (same_updated_at - timedelta(microseconds=1)).isoformat(), "per_page": 2}
+    for _ in range(5):
+        page = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params=params))
+        if not page["items"]:
+            break
+        collected.extend(item["id"] for item in page["items"])
+        last = page["items"][-1]
+        params = {"since": last["updated_at"], "after_id": last["id"], "per_page": 2}
+
+    assert collected == sorted(created_ids)
 
 
 async def test_body_metric_write_given_numeric_capacity_boundary_will_round_and_reject_overflow(

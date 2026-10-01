@@ -15,6 +15,8 @@ from app.features.user.schemas.user_schema import UserProfileUpdate
         (UserProfileUpdate, "fat_ratio"),
         (UserProfileUpdate, "goal_type"),
         (UserProfileUpdate, "calorie_offset"),
+        # R-018：偏好設定改為不接受 null（省略代表不變，清空請送空陣列）
+        (UserProfileUpdate, "preferences"),
     ],
 )
 def test_patch_schema_given_required_field_is_explicit_null_will_reject(
@@ -38,7 +40,6 @@ def test_patch_schema_given_required_field_is_explicit_null_will_reject(
         (UserProfileUpdate, "birthday"),
         (UserProfileUpdate, "avatar_url"),
         (UserProfileUpdate, "target_weight_kg"),
-        (UserProfileUpdate, "preferences"),
     ],
 )
 def test_patch_schema_given_nullable_field_is_null_will_preserve_clear(

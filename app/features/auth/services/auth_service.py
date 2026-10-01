@@ -29,6 +29,9 @@ from app.utils.date_utils import now_utc
 
 _LOGOUT_REVOKE_MAX_ATTEMPTS = 3
 _LOGOUT_REVOKE_RETRY_DELAY_SECONDS = 0.05
+# refresh 佔用舊 refresh JTI 時寫入的值；logout 撤銷同一個 JTI 時寫入 "1"（覆寫此值）。
+# 兩者值不同，refresh 才能在簽發前偵測到「佔用之後、簽發之前被 logout 撤銷」，讓登出優先（Q-036）。
+_REFRESH_CLAIM_VALUE = "refreshing"
 
 # 帳號不存在時仍執行一次固定的 bcrypt 比對，避免「帳號不存在」與「密碼錯誤」的回應時間可被區分（timing side-channel）
 _DUMMY_PASSWORD_HASH = "$2b$12$BvQ3mEdgSpEIxWwpH6XSmeA6AtGM.QqjDg9SueBtvO1xdAqTg4f.6"  # noqa: S105 (固定 bcrypt hash 常數，非真實密碼)
@@ -130,6 +133,8 @@ class AuthService:
         """
         換證：從 DB 重查最新權限，簽發新 token 對（新 JTI，舊黑名單不受影響）。
         以 Redis SET NX 原子佔用舊 refresh JTI，避免併發換證同時通過檢查（M-06）。
+        DB 讀取與帳號檢查皆在 claim 之前完成，claim 成功後只剩本地簽發，
+        避免 claim 後失敗導致原 token 已作廢卻拿不到新 token（M-001）。
         remaining_ttl <= 0 為 decode 通過後的防禦性拒絕（末秒邊界）。
         """
         payload = self.token_service.decode_refresh_token(refresh_token)
@@ -143,18 +148,6 @@ class AuthService:
             raise TokenExpiredError(message="憑證已過期，請重新登入")
 
         try:
-            claimed = await self.redis.set(
-                f"{TOKEN_BLACKLIST_PREFIX}{refresh_jti}",
-                "1",
-                nx=True,
-                ex=remaining_ttl,
-            )
-        except RedisError as exc:
-            self._raise_redis_unavailable("refresh_claim", exc)
-        if not claimed:
-            raise AuthenticationError(message="已登出，請重新登入")
-
-        try:
             user = await self.user_repo.get_full_by_id(user_id=user_id)
         except NotFoundError:
             raise AuthenticationError(message="用戶不存在") from None
@@ -165,7 +158,37 @@ class AuthService:
         if str(user.user_uuid) != user_uuid:
             raise AuthenticationError(message="憑證使用者資訊不一致")
 
+        try:
+            claimed = await self.redis.set(
+                f"{TOKEN_BLACKLIST_PREFIX}{refresh_jti}",
+                _REFRESH_CLAIM_VALUE,
+                nx=True,
+                ex=remaining_ttl,
+            )
+        except RedisError as exc:
+            self._raise_redis_unavailable("refresh_claim", exc)
+        if not claimed:
+            raise AuthenticationError(message="已登出，請重新登入")
+
+        await self._ensure_not_logged_out_during_refresh(refresh_jti)
         return self.build_token_for_user(user)
+
+    async def _ensure_not_logged_out_during_refresh(self, refresh_jti: str) -> None:
+        """登出優先（Q-036）：佔用後若同一個 refresh JTI 已被 logout 覆寫，拒絕簽發新 token pair。
+
+        只能縮小而無法消除交錯窗口（logout 若發生在這次檢查之後，新 token 已簽發）。
+        Redis 讀取失敗時不拒絕：此時舊 JTI 已被佔用，拒絕會讓使用者無法重試（M-001），
+        且 logout 的撤銷仍會在其本身的路徑上 fail-closed。
+        """
+        try:
+            current = await self.redis.get(f"{TOKEN_BLACKLIST_PREFIX}{refresh_jti}")
+        except RedisError as exc:
+            logger.bind(operation="refresh_logout_check", redis_exception=type(exc).__name__).warning(
+                "Redis 操作失敗，略過 refresh 與 logout 交錯檢查"
+            )
+            return
+        if current != _REFRESH_CLAIM_VALUE:
+            raise AuthenticationError(message="已登出，請重新登入")
 
     def build_token_for_user(self, user: User) -> AuthTokens:
         """

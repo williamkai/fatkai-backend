@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import Any, TypeVar, cast
+from typing import TypeVar
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -48,6 +48,11 @@ class FinanceGoalService:
             return await self._to_read(existing)
 
         linked_account = await self._assert_account_bindable_for_goal(user_id, obj_in.linked_account_id)
+        # 已持有 Account row lock：同 key 的並行重送可能在等鎖期間由另一請求建立並 commit，
+        # 須在「帳戶已有未封存目標」檢查前再查一次，否則會把重送誤判成 409（L-039）。
+        raced_before_insert = await self.goal_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+        if raced_before_insert:
+            return await self._to_read(raced_before_insert)
         await self._assert_no_non_archived_goal_on_account(user_id, obj_in.linked_account_id)
         data = obj_in.model_dump()
         data["user_id"] = user_id
@@ -91,9 +96,12 @@ class FinanceGoalService:
 
     async def update_goal(self, user_id: int, goal_id: int, obj_in: GoalUpdate) -> GoalRead:
         """修改財務目標資訊（進度由綁定帳戶餘額決定）。"""
-        goal, target_account, update_data = await self._lock_goal_update_context(user_id, goal_id, obj_in)
+        goal, target_account = await self._lock_goal_update_context(user_id, goal_id, obj_in)
+        if target_account is None:
+            return await self._update_goal_on_closed_account(goal, obj_in)
         target_account_id = target_account.id
-        target_status = cast(str, update_data.get("status", goal.status))
+        # status／linked_account_id 的 explicit null 已被 schema 拒絕，None 即代表未送出（S-002）
+        target_status: str = obj_in.status if obj_in.status is not None else goal.status
         changes_account = target_account_id != goal.linked_account_id
         occupies_account_slot = target_status in _NON_ARCHIVED_GOAL_STATUSES
         unarchives_goal = goal.status == FinanceGoalStatus.ARCHIVED.value and occupies_account_slot
@@ -106,7 +114,7 @@ class FinanceGoalService:
                 target_account_id,
                 exclude_goal_id=goal.id,
             )
-        if update_data:
+        if update_data := obj_in.model_dump(exclude_unset=True):
             try:
                 goal = await self.goal_repo.update_instance(goal, update_data)
             except DatabaseError as db_err:
@@ -175,11 +183,14 @@ class FinanceGoalService:
         user_id: int,
         goal_id: int,
         obj_in: GoalUpdate,
-    ) -> tuple[FinanceGoal, FinanceAccount, dict[str, Any]]:
-        """依Account→Goal順序取得fresh update context。"""
+    ) -> tuple[FinanceGoal, FinanceAccount | None]:
+        """依Account→Goal順序取得fresh update context。
+
+        已封存目標綁定的帳戶若已關閉（關帳只軟刪 active／completed 目標），回傳的帳戶為 None
+        （僅在未同時改綁到存活帳戶時），由呼叫端只允許不涉及帳戶綁定的欄位（S3）。
+        """
         candidate = await self._get_authorized_goal(user_id, goal_id)
-        update_data = obj_in.model_dump(exclude_unset=True)
-        requested_id = cast(int | None, update_data.get("linked_account_id"))
+        requested_id = obj_in.linked_account_id
         account_ids = [candidate.linked_account_id]
         if requested_id is not None:
             account_ids.append(requested_id)
@@ -188,12 +199,33 @@ class FinanceGoalService:
         if goal is None:
             raise NotFoundError(message="找不到該財務目標")
         if goal.linked_account_id not in locked_accounts:
-            raise ConflictError(message="財務目標已被其他請求修改，請重試")
-        target_id = cast(int, update_data.get("linked_account_id", goal.linked_account_id))
+            if not self._is_archived_on_closed_account(goal, candidate):
+                raise ConflictError(message="財務目標已被其他請求修改，請重試")
+            if requested_id is None:
+                return goal, None
+        target_id = requested_id if requested_id is not None else goal.linked_account_id
         target_account = locked_accounts.get(target_id)
         if target_account is None:
             raise NotFoundError(message="找不到指定的綁定帳戶")
-        return goal, target_account, update_data
+        return goal, target_account
+
+    @staticmethod
+    def _is_archived_on_closed_account(goal: FinanceGoal, candidate: FinanceGoal) -> bool:
+        """鎖定前後綁定帳戶未變、狀態為封存，且原帳戶鎖不到（已關閉）。"""
+        return goal.linked_account_id == candidate.linked_account_id and goal.status == FinanceGoalStatus.ARCHIVED.value
+
+    async def _update_goal_on_closed_account(self, goal: FinanceGoal, obj_in: GoalUpdate) -> GoalRead:
+        """綁定帳戶已關閉的封存目標：僅允許不涉及帳戶綁定的欄位；要恢復進行中須先改綁到存活帳戶。"""
+        if obj_in.status is not None and obj_in.status != FinanceGoalStatus.ARCHIVED.value:
+            raise ConflictError(message="綁定帳戶已關閉，請先將目標改綁至其他帳戶")
+        if update_data := obj_in.model_dump(exclude_unset=True):
+            await self.goal_repo.update_instance(goal, update_data)
+        refreshed = await self.goal_repo.get_by_user_and_id(goal.user_id, goal.id)
+        if refreshed is None:
+            raise NotFoundError(message="找不到該財務目標")
+        result = await self._to_read(refreshed)
+        await self.session.commit()
+        return result
 
     async def _assert_no_non_archived_goal_on_account(
         self,
@@ -230,6 +262,7 @@ class FinanceGoalService:
         page_data_models = await self.goal_repo.list_changed_since(
             user_id=user_id,
             since=params.since,
+            after_id=params.after_id,
             page=params.page,
             per_page=params.per_page,
         )

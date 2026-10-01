@@ -1,15 +1,16 @@
 from datetime import datetime
-from typing import Any, cast
+from typing import cast
 
-from sqlalchemy import ColumnElement, exists, func, or_, select, update
+from sqlalchemy import ColumnElement, SQLColumnExpression, exists, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
+from app.features.image_transform.constants import JOB_CREATE_LOCK_NAMESPACE
 from app.features.image_transform.models import ImageTransformJob
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import ImageTransformStatus
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class ImageTransformJobRepository(BaseRepository[ImageTransformJob]):
@@ -47,6 +48,13 @@ class ImageTransformJobRepository(BaseRepository[ImageTransformJob]):
             .order_by(self.model.created_at.desc())
         )
         return await self._paginate(stmt, page=page, per_page=per_page)
+
+    async def lock_user_job_creation(self, user_id: int) -> None:
+        """取得 per-user 的交易層 advisory lock（commit／rollback 時自動釋放）。
+
+        「pending 計數 → 建立 Job」是 check-then-act；沒有鎖時併發請求都會看到小於上限而各自建立。
+        """
+        await self.db.execute(select(func.pg_advisory_xact_lock(JOB_CREATE_LOCK_NAMESPACE, user_id)))
 
     async def count_pending_by_user(self, user_id: int) -> int:
         """使用者目前 pending 的 Job 數量，供建立前的同時上限檢查。"""
@@ -92,7 +100,7 @@ class ImageTransformJobRepository(BaseRepository[ImageTransformJob]):
         return referenced & set(file_ids)
 
     @staticmethod
-    def file_bound_exists(file_id_column: Any) -> ColumnElement[bool]:
+    def file_bound_exists(file_id_column: SQLColumnExpression[int]) -> ColumnElement[bool]:
         """Job 的原圖或結果圖是否引用該 FileResource.id 的 EXISTS 條件。"""
         return exists().where(
             or_(
@@ -114,7 +122,7 @@ class ImageTransformJobRepository(BaseRepository[ImageTransformJob]):
         return cast(CursorResult, result).rowcount
 
     @staticmethod
-    def _with_files_opts() -> tuple:
+    def _with_files_opts() -> LoaderOptions:
         return (
             joinedload(ImageTransformJob.style),
             joinedload(ImageTransformJob.source_file),

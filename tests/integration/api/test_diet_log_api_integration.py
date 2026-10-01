@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -131,6 +131,89 @@ async def test_sync_diet_logs_given_since_cursor_will_return_only_newer_changes_
     assert deleted_item["deleted_at"] is not None
 
 
+async def test_sync_diet_logs_given_patch_after_cursor_will_return_updated_nutrition_and_snapshot(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-110：保存 cursor 後 PATCH serving_count，sync 要送達新的 logged nutrition 與完整 Snapshot 欄位。
+
+    harness 的 outer transaction 內 `now()` 固定，故 cursor 取較早時間；重點是核對 sync DTO 的內容。
+    """
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
+    log_id, _ = await _create_diet_log(async_client, headers, public_food_id)
+    before_patch = _success_data(await async_client.get(_BASE + "/sync", headers=headers))["items"][0]
+    old_cursor = (datetime.fromisoformat(before_patch["updated_at"]) - timedelta(hours=1)).isoformat()
+
+    patched = _success_data(await async_client.patch(f"{_BASE}/{log_id}", headers=headers, json={"serving_count": 3}))
+    synced = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": old_cursor}))
+
+    assert synced["total"] == 1
+    item = synced["items"][0]
+    assert item.pop("deleted_at") is None
+    assert item == patched
+    assert item["serving_count"] == 3
+    for snapshot_field in ("snapshot_food_name", "snapshot_brand", "snapshot_unit", "food_item_id"):
+        assert item[snapshot_field] == before_patch[snapshot_field]
+    assert item["logged_calories"] == before_patch["logged_calories"] * 2
+
+
+async def test_sync_diet_logs_given_same_timestamp_logs_will_page_with_after_id_without_gaps(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-110：同一 request transaction 建立的多筆 log 共用 updated_at，after_id keyset 跨頁無遺漏、無重複。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
+    created_ids = [(await _create_diet_log(async_client, headers, public_food_id))[0] for _ in range(3)]
+
+    collected: list[int] = []
+    first = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"per_page": 2}))
+    assert len({item["updated_at"] for item in first["items"]}) == 1
+    since_before = (datetime.fromisoformat(first["items"][0]["updated_at"]) - timedelta(microseconds=1)).isoformat()
+    params: dict[str, Any] = {"since": since_before, "per_page": 2}
+    for _ in range(4):
+        page = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params=params))
+        if not page["items"]:
+            break
+        collected.extend(item["id"] for item in page["items"])
+        last = page["items"][-1]
+        params = {"since": last["updated_at"], "after_id": last["id"], "per_page": 2}
+
+    assert collected == sorted(created_ids)
+
+
+async def test_sync_diet_logs_given_referenced_fork_deleted_will_return_log_with_null_food_item_id(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-071：刪除被引用的 Private Fork 後，DietLog 的 food_item_id 清空並推進 updated_at，Snapshot 不變。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
+    log_id, fork_id = await _create_diet_log(async_client, headers, public_food_id)
+    before = next(
+        item
+        for item in _success_data(await async_client.get(_BASE + "/sync", headers=headers))["items"]
+        if item["id"] == log_id
+    )
+    assert before["food_item_id"] == fork_id
+
+    deleted = await async_client.delete(f"{_FOOD_BASE}/{fork_id}", headers=headers)
+    assert deleted.status_code == 200
+    after = _success_data(
+        await async_client.get(_BASE + "/sync", headers=headers, params={"since": before["updated_at"]})
+    )
+
+    item = next(row for row in after["items"] if row["id"] == log_id)
+    assert item["food_item_id"] is None
+    assert item["snapshot_food_name"] == before["snapshot_food_name"]
+    assert item["logged_calories"] == before["logged_calories"]
+    assert datetime.fromisoformat(item["updated_at"]) > datetime.fromisoformat(before["updated_at"])
+
+
 async def test_sync_food_items_given_public_root_with_fork_deleted_will_return_tombstone(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -228,6 +311,35 @@ async def test_private_nutrition_resources_given_admin_uses_regular_routes_will_
     await _assert_diet_log_is_listed(async_client, owner_headers, log_id, fork_id, 1.5, "lunch", "午餐")
 
 
+async def test_diet_log_given_referenced_fork_hard_deleted_will_keep_snapshot_and_scale_by_ratio(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-056：Private Fork 硬刪除後外鍵 SET NULL，DietLog 保留 Snapshot；改份數時依既有 Snapshot 等比縮放。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
+    log = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=headers,
+            json={"food_item_id": public_food_id, "serving_count": 1.5, "meal_type": "lunch", "record_at": _RECORD_AT},
+        )
+    )
+    fork_id = log["food_item_id"]
+
+    assert (await async_client.delete(f"{_FOOD_BASE}/{fork_id}", headers=headers)).status_code == 200
+    listed = _success_data(await async_client.get(_BASE + "/", headers=headers, params=_LIST_PARAMS))["items"]
+    [orphaned] = [item for item in listed if item["id"] == log["id"]]
+    scaled = _success_data(await async_client.patch(f"{_BASE}/{log['id']}", headers=headers, json={"serving_count": 3}))
+
+    assert orphaned["food_item_id"] is None
+    assert (orphaned["snapshot_food_name"], orphaned["snapshot_brand"]) == (_FOOD_NAME, _FOOD_BRAND)
+    assert scaled["food_item_id"] is None
+    for field in ("logged_calories", "logged_protein", "logged_fat", "logged_carbs"):
+        assert Decimal(str(scaled[field])) == Decimal(str(log[field])) * 2, field
+
+
 async def test_create_diet_logs_batch_given_items_over_limit_will_return_validation_error(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -292,6 +404,121 @@ async def test_create_diet_logs_batch_given_nutrient_product_overflow_will_rollb
         "data": None,
     }
     await _assert_numeric_overflow_batch_rolled_back(transactional_session_factory, credentials.user_id, public_food_id)
+
+
+async def test_diet_log_summary_given_logs_on_two_days_will_group_by_tpe_date_desc(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """GROUP BY 分頁不可附加主鍵排序（原本每次 500）；依台北曆日新到舊分組加總。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    public_id = await _create_public_food(async_client, headers, credentials.user_id)
+    for serving, record_at in (
+        (1, "2026-06-01T12:00:00+08:00"),
+        (2, "2026-06-01T19:00:00+08:00"),
+        (1, "2026-06-02T08:00:00+08:00"),
+    ):
+        payload = {"food_item_id": public_id, "serving_count": serving, "meal_type": "lunch", "record_at": record_at}
+        assert (await async_client.post(_BASE + "/", headers=headers, json=payload)).status_code == 200
+
+    response = await async_client.get(
+        _BASE + "/summary", headers=headers, params={"start_date": "2026-06-01", "end_date": "2026-06-02"}
+    )
+
+    rows = _success_data(response)["items"]
+    assert [(row["target_date"], row["record_count"], float(row["total_calories"])) for row in rows] == [
+        ("2026-06-02", 1, 200.0),
+        ("2026-06-01", 2, 600.0),
+    ]
+
+
+async def test_diet_log_given_second_user_will_isolate_rows_writes_and_batch_references(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """R-059：一般 User 不能改刪他人 DietLog；search／summary／analytics／sync 不含他人 active 或 tombstone；
+    batch 先放合法項再引用他人 Private FoodItem 時整批拒絕，先前項目的 DietLog 與 Fork 都不持久化。"""
+    modules = frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB})
+    owner = await api_user_factory.create(module_codes=modules)
+    intruder = await api_user_factory.create(module_codes=modules)
+    owner_headers = auth_headers(await async_login(async_client, owner))
+    intruder_headers = auth_headers(await async_login(async_client, intruder))
+    creator_headers = auth_headers(
+        await async_login(async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB})))
+    )
+    public_id = _success_data(
+        await async_client.post(_FOOD_BASE + "/", headers=creator_headers, json=_PUBLIC_FOOD_PAYLOAD)
+    )["parent_id"]
+    kept_id, _fork_id = await _create_diet_log(async_client, owner_headers, public_id)
+    tombstone_id, _ = await _create_diet_log(async_client, owner_headers, public_id)
+    assert (await async_client.delete(f"{_BASE}/{tombstone_id}", headers=owner_headers)).status_code == 200
+
+    patched = await async_client.patch(f"{_BASE}/{kept_id}", headers=intruder_headers, json={"serving_count": 9})
+    deleted = await async_client.delete(f"{_BASE}/{kept_id}", headers=intruder_headers)
+    assert (patched.status_code, deleted.status_code) == (403, 403)
+    for path in ("/", "/summary", "/analytics", "/sync"):
+        params = {} if path == "/sync" else _LIST_PARAMS
+        data = _success_data(await async_client.get(_BASE + path, headers=intruder_headers, params=params))
+        assert data.get("items", data.get("daily")) == [], path
+
+    intruder_food_id = _success_data(
+        await async_client.post(
+            _FOOD_BASE + "/", headers=intruder_headers, json={**_PUBLIC_FOOD_PAYLOAD, "name": "他人私有"}
+        )
+    )["id"]
+    unforked_public_id = _success_data(
+        await async_client.post(
+            _FOOD_BASE + "/", headers=creator_headers, json={**_PUBLIC_FOOD_PAYLOAD, "name": "未分支"}
+        )
+    )["parent_id"]
+    item = {"meal_type": "lunch", "record_at": _RECORD_AT, "serving_count": 1}
+    batch = await async_client.post(
+        _BASE + "/batch",
+        headers=owner_headers,
+        json={"items": [{**item, "food_item_id": unforked_public_id}, {**item, "food_item_id": intruder_food_id}]},
+    )
+
+    assert batch.status_code == 403
+    await _assert_numeric_overflow_batch_rolled_back(
+        transactional_session_factory, owner.user_id, unforked_public_id, 2
+    )
+    await _assert_diet_log_is_listed(async_client, owner_headers, kept_id, _fork_id, 1.5, "lunch", "午餐")
+
+
+async def test_create_diet_logs_batch_given_multiple_items_will_keep_input_order_and_persist(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-061：成功 batch 的回應順序與欄位對應輸入，且讀回可見。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    first_food = _success_data(await async_client.post(_FOOD_BASE + "/", headers=headers, json=_PUBLIC_FOOD_PAYLOAD))
+    second_food = _success_data(
+        await async_client.post(_FOOD_BASE + "/", headers=headers, json={**_PUBLIC_FOOD_PAYLOAD, "name": "第二種食物"})
+    )
+    items = [
+        {
+            "food_item_id": first_food["parent_id"],
+            "serving_count": 1,
+            "meal_type": "breakfast",
+            "record_at": _RECORD_AT,
+        },
+        {"food_item_id": second_food["parent_id"], "serving_count": 2, "meal_type": "dinner", "record_at": _RECORD_AT},
+    ]
+
+    response = await async_client.post(_BASE + "/batch", headers=headers, json={"items": items})
+
+    assert response.status_code == 200
+    created = response.json()["data"]
+    assert [(log["food_item_id"], log["meal_type"], float(log["serving_count"])) for log in created] == [
+        (first_food["id"], "breakfast", 1.0),
+        (second_food["id"], "dinner", 2.0),
+    ]
+    assert [log["snapshot_food_name"] for log in created] == [_FOOD_NAME, "第二種食物"]
+    listed = _success_data(await async_client.get(_BASE + "/", headers=headers, params=_LIST_PARAMS))["items"]
+    assert {log["id"] for log in listed} == {log["id"] for log in created}
 
 
 async def test_update_diet_log_given_null_fields_will_reject_required_and_omit_serving_count(
@@ -605,6 +832,7 @@ async def _assert_numeric_overflow_batch_rolled_back(
     session_factory: AsyncSessionFactory,
     user_id: int,
     public_food_id: int,
+    expected_log_count: int = 0,
 ) -> None:
     async with session_factory() as session:
         log_count = await session.scalar(select(func.count()).select_from(DietLog).where(DietLog.user_id == user_id))
@@ -616,7 +844,7 @@ async def _assert_numeric_overflow_batch_rolled_back(
             .where(FoodItem.parent_id == public_food_id, FoodItem.creator_id == user_id)
         )
 
-    assert log_count == 0
+    assert log_count == expected_log_count
     assert fork_count == 0
 
 

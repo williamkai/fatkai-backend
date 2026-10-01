@@ -34,6 +34,8 @@ async def note_comments_ws(
 
     if not await _passes_admission_checks(websocket, note_id, use_case, redis):
         return
+    # 檢查已結束：釋放唯讀 transaction，連線存活期間不佔用 DB connection（C1）。
+    await use_case.release_transaction()
     await _hold_room_connection(websocket, note_id, hub)
 
 

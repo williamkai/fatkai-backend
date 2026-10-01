@@ -9,7 +9,7 @@ from sqlalchemy.orm import joinedload, noload
 from app.features.finance.models import FinanceAccount
 from app.features.finance.repositories._loaders import account_scalar_opts, cc_settings_scalar_opts
 from app.shared.base_repository import BaseRepository
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class FinanceAccountRepository(BaseRepository[FinanceAccount]):
@@ -198,6 +198,7 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
         self,
         user_id: int,
         since: datetime | None,
+        after_id: int | None,
         page: int,
         per_page: int,
     ) -> PaginationResult[FinanceAccount]:
@@ -205,6 +206,7 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
         return await self._list_changed_since(
             self.model.user_id == user_id,
             since=since,
+            after_id=after_id,
             page=page,
             per_page=per_page,
             options=self._read_opts(),
@@ -226,7 +228,7 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         return (
             noload(FinanceAccount.user),
             noload(FinanceAccount.transactions),
@@ -237,5 +239,5 @@ class FinanceAccountRepository(BaseRepository[FinanceAccount]):
         )
 
     @staticmethod
-    def _scalar_opts() -> tuple:
+    def _scalar_opts() -> LoaderOptions:
         return account_scalar_opts()

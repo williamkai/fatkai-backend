@@ -1,4 +1,6 @@
+import os
 import re
+import time
 import unicodedata
 import uuid
 from contextlib import suppress
@@ -6,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import anyio
+from anyio import to_thread
 from fastapi import UploadFile
 from loguru import logger
 from sqlalchemy import select
@@ -43,8 +46,21 @@ _CONTENT_TYPE_EXT: dict[str, str] = {
 # 背景 worker 產出檔名：與上傳相同的 uuid4 hex 命名，只允許靜態圖片副檔名
 _GENERATED_FILENAME_PATTERN = re.compile(r"[0-9a-f]{32}\.(?:jpg|png|webp)")
 
+# 掃描殘留檔用：只處理 worker 的 .webp 輸出與其被強制終止時遺留的隱藏暫存檔（見 workers/image_toon/pipeline.py）
+_SWEEP_OUTPUT_PATTERN = re.compile(r"[0-9a-f]{32}\.webp")
+_SWEEP_TEMP_PATTERN = re.compile(r"\.[0-9a-f]{32}\.webp\.[0-9a-f]{32}\.tmp")
+_SWEEP_QUERY_CHUNK_SIZE = 500
+
 # client 用這些型別表示「我不知道這是什麼」，不算宣告，因此不與 sniff 結果比對
 _GENERIC_CONTENT_TYPES: frozenset[str] = frozenset({"application/octet-stream", "binary/octet-stream"})
+
+
+@dataclass(frozen=True, slots=True)
+class FileDeletionResult:
+    """DB 刪除筆數，以及 commit 後磁碟刪除失敗、需人工清理的 URL。"""
+
+    deleted_count: int
+    failed_urls: list[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,12 +124,13 @@ class FileService:
 
         commit 被取消時結果不確定：用獨立連線 shielded 重新確認該 FileResource 的 url 是否等於
         expected_url。相符代表這次交易其實已落地，不可刪除有效檔；不符（含 row 不存在）才清理磁碟。
+        確認查詢本身失敗時狀態未知，保守保留檔案，並讓原始 commit／取消錯誤繼續傳播（L-022）。
         """
         try:
             await self.session.commit()
         except BaseException:
             with anyio.CancelScope(shield=True):
-                if not await self._file_row_matches_url(file_id, expected_url):
+                if await self._commit_definitely_missing(file_id, expected_url):
                     await self._cleanup_urls_best_effort([expected_url], operation="commit_cancelled")
             raise
 
@@ -127,6 +144,16 @@ class FileService:
         """鎖定指定檔案；供跨Feature write Use Case組合圖片生命週期。"""
         record = await self.file_resource_repo.get_by_id_for_update(file_id)
         if not record:
+            raise NotFoundError(message="找不到該圖片檔案")
+        return record
+
+    async def get_referenceable_file_for_update(self, user_id: int, file_id: int) -> FileResource:
+        """
+        鎖定 user_id 可引用的檔案：自己上傳的檔案，或 Admin 的素材庫資產（purpose=library）。
+        他人的一般附件與不存在的 id 一律回相同 404，避免以 id 探測他人檔案（M-009）。
+        """
+        record = await self.file_resource_repo.get_by_id_for_update(file_id)
+        if not record or (record.user_id != user_id and record.purpose != FilePurpose.LIBRARY):
             raise NotFoundError(message="找不到該圖片檔案")
         return record
 
@@ -211,29 +238,64 @@ class FileService:
             return
         await self._cleanup_path_best_effort(UPLOAD_DIR / filename, operation="discard_generated")
 
+    async def purge_unregistered_generated_files(self, min_age_seconds: float) -> int:
+        """清除超過保留時間、資料庫沒有 FileResource 的 worker 產出檔與遺留暫存檔，回傳刪除筆數。
+
+        API 或 worker 在「檔案已寫出」到「FileResource 已 commit」之間失敗、被取消或被強制終止時，
+        磁碟會留下沒有任何記錄指向的檔案，也不在 orphan purge 範圍內（它只看有記錄的檔案）；
+        保留時間需遠大於 Job 處理逾時，避免刪到剛寫出、尚未登記的檔案（M-013）。
+        """
+        cutoff = time.time() - min_age_seconds
+        candidates, stale_temps = await to_thread.run_sync(self._scan_old_worker_files, cutoff)
+        removed = 0
+        for name in stale_temps:
+            await self._cleanup_path_best_effort(UPLOAD_DIR / name, operation="purge_stale_worker_temp")
+            removed += 1
+        for start in range(0, len(candidates), _SWEEP_QUERY_CHUNK_SIZE):
+            chunk = candidates[start : start + _SWEEP_QUERY_CHUNK_SIZE]
+            urls = {f"{settings.API_V1_STR}/files/public/{name}": name for name in chunk}
+            registered = await self.file_resource_repo.list_existing_urls(list(urls))
+            for url, name in urls.items():
+                if url not in registered:
+                    await self._cleanup_path_best_effort(UPLOAD_DIR / name, operation="purge_unregistered_generated")
+                    removed += 1
+        return removed
+
     async def get_owned_files_by_urls_for_update(self, user_id: int, urls: list[str]) -> list[FileResource]:
-        """依ID升冪鎖定指定使用者上傳且URL符合的檔案。"""
+        """依ID升冪鎖定指定使用者上傳且URL符合的一般附件（不含素材庫資產）。"""
         if not urls:
             return []
         return await self.file_resource_repo.get_by_user_and_urls_for_update(user_id=user_id, urls=urls)
 
-    async def delete_file_records(self, records: list[FileResource]) -> int:
-        """刪除已確認可清的檔案記錄（DB + 磁碟）。呼叫端須已完成綁定檢查；回傳刪除筆數。"""
+    async def delete_file_records(self, records: list[FileResource]) -> FileDeletionResult:
+        """刪除已確認可清的檔案記錄（DB + 磁碟）。呼叫端須已完成綁定檢查。"""
         if not records:
-            return 0
+            return FileDeletionResult(deleted_count=0, failed_urls=[])
         disk_urls = [r.url for r in records]
         count = await self.file_resource_repo.delete_by_ids([r.id for r in records])
         await self.session.commit()
-        await self.delete_from_disk(disk_urls)
-        return count
+        failed_urls = await self.delete_from_disk(disk_urls)
+        return FileDeletionResult(deleted_count=count, failed_urls=failed_urls)
 
-    async def delete_from_disk(self, urls: list[str]) -> None:
-        """在 commit 後依 URL 刪除磁碟檔案；失敗留下的磁碟殘檔須與 DB URL 人工比對清理。"""
+    async def delete_from_disk(self, urls: list[str]) -> list[str]:
+        """
+        在 commit 後依 URL 盡力刪除磁碟檔案，回傳刪除失敗的 URL。
+        DB 已 commit，單一檔案失敗不中止其他檔案、也不拋錯；殘檔記 warning log 供人工清理（L-027）。
+        """
+        failed_urls: list[str] = []
         for url in urls:
             filename = url.rsplit("/", 1)[-1]
-            file_path = anyio.Path(UPLOAD_DIR / filename)
-            with suppress(FileNotFoundError):
-                await file_path.unlink()
+            try:
+                with suppress(FileNotFoundError):
+                    await anyio.Path(UPLOAD_DIR / filename).unlink()
+            except OSError as error:
+                logger.bind(
+                    operation="delete_from_disk",
+                    filename=filename,
+                    fs_exception=type(error).__name__,
+                ).warning("DB 已刪除但磁碟檔案刪除失敗，需人工清理")
+                failed_urls.append(url)
+        return failed_urls
 
     def get_local_file_path(self, filename: str) -> Path:
         """取得本地實體檔案路徑 (供下載/讀取 API 使用)"""
@@ -260,6 +322,21 @@ class FileService:
         return candidate_path
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _scan_old_worker_files(cutoff: float) -> tuple[list[str], list[str]]:
+        """同步掃描 uploads（在 thread 執行）：回傳 (超過 cutoff 的候選輸出檔名, 超過 cutoff 的遺留暫存檔名)。"""
+        candidates: list[str] = []
+        temps: list[str] = []
+        with os.scandir(UPLOAD_DIR) as entries:
+            for entry in entries:
+                if not entry.is_file(follow_symlinks=False) or entry.stat(follow_symlinks=False).st_mtime >= cutoff:
+                    continue
+                if _SWEEP_OUTPUT_PATTERN.fullmatch(entry.name):
+                    candidates.append(entry.name)
+                elif _SWEEP_TEMP_PATTERN.fullmatch(entry.name):
+                    temps.append(entry.name)
+        return candidates, temps
+
     @staticmethod
     def _generated_file_path(filename: str) -> Path:
         """驗證 worker 產出檔名為「32 位 hex + 圖片副檔名」的單一檔名，杜絕路徑穿越。"""
@@ -354,6 +431,19 @@ class FileService:
             if isinstance(error, OSError):
                 raise FileStorageError() from error
             raise
+
+    @staticmethod
+    async def _commit_definitely_missing(file_id: int, expected_url: str) -> bool:
+        """row 確定不是 expected_url 才回 True；確認查詢失敗視為未知，回 False 以保留檔案。"""
+        try:
+            return not await FileService._file_row_matches_url(file_id, expected_url)
+        except Exception as verify_error:
+            logger.bind(
+                operation="commit_verify",
+                file_id=file_id,
+                verify_exception=type(verify_error).__name__,
+            ).warning("commit 失敗後無法確認 FileResource 狀態，保留檔案待人工比對")
+            return False
 
     @staticmethod
     async def _file_row_matches_url(file_id: int, expected_url: str) -> bool:

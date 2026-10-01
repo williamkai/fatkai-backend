@@ -1,6 +1,7 @@
 # tests/services/test_image_transform_service.py
 """ImageTransformService 單元測試（建立 Job、排入佇列、worker 結果回寫與逾時掃描）。"""
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ from redis.asyncio import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessError, NotFoundError
+from app.core.exceptions import BusinessError, DatabaseError, NotFoundError
 from app.features.file.services import FileService
 from app.features.image_transform.constants import (
     ERROR_MESSAGE_MAX_LENGTH,
@@ -23,6 +24,7 @@ from app.features.image_transform.constants import (
     QUEUE_TIMEOUT,
     QUEUE_TIMEOUT_ERROR_MESSAGE,
     TIMEOUT_ERROR_MESSAGE,
+    UNREGISTERED_OUTPUT_MIN_AGE,
 )
 from app.features.image_transform.model_inventory import ModelInventoryReader
 from app.features.image_transform.repositories import ImageTransformJobRepository, ImageTransformStyleRepository
@@ -108,6 +110,23 @@ def _result(status: str = "succeeded", **overrides: object) -> ImageTransformRes
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_create_job_will_lock_user_before_counting_pending_jobs() -> None:
+    """S8：計數前必須先取得 per-user advisory lock，否則併發請求會同時通過 3 個處理中上限。"""
+    service, _, job_repo, _, _ = _service()
+    events: list[str] = []
+    job_repo.lock_user_job_creation = AsyncMock(side_effect=lambda _uid: events.append("lock"))
+    job_repo.count_pending_by_user = AsyncMock(
+        side_effect=lambda _uid: (events.append("count"), MAX_PENDING_JOBS_PER_USER)[1]
+    )
+
+    with pytest.raises(BusinessError):
+        await service.create_job(1, AsyncMock(spec=UploadFile), 1, _no_overrides())
+
+    assert events == ["lock", "count"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_create_job_given_pending_limit_reached_will_raise_without_upload() -> None:
     service, _, job_repo, file_service, redis = _service()
     job_repo.count_pending_by_user = AsyncMock(return_value=MAX_PENDING_JOBS_PER_USER)
@@ -160,6 +179,40 @@ async def test_create_job_given_enqueue_fails_will_still_return_pending_job() ->
 
     assert result.status == ImageTransformStatus.PENDING
     file_service.commit_or_cleanup.assert_awaited_once_with(3, _SOURCE_URL)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_job_given_response_read_fails_will_cleanup_and_neither_commit_nor_enqueue() -> None:
+    """L-068：回傳內容在 commit 前組好；組裝失敗要清掉來源檔並 rollback，不可留下已建立卻回 500 的 Job。"""
+    service, _, job_repo, file_service, redis = _service()
+    job_repo.count_pending_by_user = AsyncMock(return_value=0)
+    file_service._upload_file_uncommitted = AsyncMock(return_value=SimpleNamespace(id=3, url=_SOURCE_URL))
+    job_repo.create = AsyncMock(return_value=_job())
+    job_repo.get_owned_with_files = AsyncMock(side_effect=DatabaseError())
+
+    with pytest.raises(DatabaseError):
+        await service.create_job(1, AsyncMock(spec=UploadFile), 1, _no_overrides())
+
+    file_service.cleanup_uncommitted_files.assert_awaited_once_with([_SOURCE_URL])
+    file_service.commit_or_cleanup.assert_not_awaited()
+    redis.xadd.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_job_given_valid_upload_will_build_response_before_commit() -> None:
+    service, _, job_repo, file_service, _ = _service()
+    job_repo.count_pending_by_user = AsyncMock(return_value=0)
+    file_service._upload_file_uncommitted = AsyncMock(return_value=SimpleNamespace(id=3, url=_SOURCE_URL))
+    job_repo.create = AsyncMock(return_value=_job())
+    order: list[str] = []
+    job_repo.get_owned_with_files = AsyncMock(side_effect=lambda *_: order.append("read") or _job())
+    file_service.commit_or_cleanup = AsyncMock(side_effect=lambda *_: order.append("commit"))
+
+    await service.create_job(1, AsyncMock(spec=UploadFile), 1, _no_overrides())
+
+    assert order == ["read", "commit"]
 
 
 @pytest.mark.unit
@@ -297,6 +350,20 @@ async def test_apply_result_given_job_already_finished_will_discard_output_and_r
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_apply_result_given_job_already_succeeded_will_keep_output_and_rollback() -> None:
+    service, session, job_repo, file_service, _ = _service()
+    job_repo.get_by_id_for_update = AsyncMock(return_value=_job(status=ImageTransformStatus.SUCCEEDED))
+
+    await service.apply_result(_result())
+
+    session.rollback.assert_awaited_once()
+    file_service.discard_generated_file.assert_not_awaited()
+    file_service.register_generated_image_uncommitted.assert_not_awaited()
+    job_repo.update_instance.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_apply_result_given_succeeded_will_register_file_and_mark_succeeded() -> None:
     service, _, job_repo, file_service, _ = _service()
     job = _job()
@@ -376,3 +443,69 @@ async def test_apply_result_given_started_will_record_start_without_touching_sta
     job_repo.update_instance.assert_not_awaited()
     file_service.discard_generated_file.assert_not_awaited()
     session.commit.assert_awaited_once()
+
+
+@pytest.mark.parametrize("failure", [DatabaseError(), asyncio.CancelledError()], ids=["db-error", "cancelled"])
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_apply_result_given_register_fails_before_commit_will_discard_output_and_reraise(
+    failure: BaseException,
+) -> None:
+    """M-013：登記 FileResource 時 DB 失敗或被取消，worker 已寫出的結果檔要清掉，不留下無人認領的檔案。"""
+    service, _, job_repo, file_service, _ = _service()
+    job_repo.get_by_id_for_update = AsyncMock(return_value=_job())
+    file_service.register_generated_image_uncommitted = AsyncMock(side_effect=failure)
+
+    with pytest.raises(type(failure)):
+        await service.apply_result(_result())
+
+    file_service.discard_generated_file.assert_awaited_once_with(_OUTPUT_FILENAME)
+    file_service.commit_or_cleanup.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_apply_result_given_job_update_fails_before_commit_will_discard_output_and_reraise() -> None:
+    service, _, job_repo, file_service, _ = _service()
+    job_repo.get_by_id_for_update = AsyncMock(return_value=_job())
+    file_service.register_generated_image_uncommitted = AsyncMock(
+        return_value=SimpleNamespace(id=11, url="/v1/files/public/" + _OUTPUT_FILENAME)
+    )
+    job_repo.update_instance = AsyncMock(side_effect=DatabaseError())
+
+    with pytest.raises(DatabaseError):
+        await service.apply_result(_result())
+
+    file_service.discard_generated_file.assert_awaited_once_with(_OUTPUT_FILENAME)
+    file_service.commit_or_cleanup.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_apply_result_given_commit_fails_will_not_discard_again() -> None:
+    """commit 階段的補償（含「其實已提交就保留檔案」的判斷）由 commit_or_cleanup 負責，這裡不可重複刪除。"""
+    service, _, job_repo, file_service, _ = _service()
+    job_repo.get_by_id_for_update = AsyncMock(return_value=_job())
+    file_service.register_generated_image_uncommitted = AsyncMock(
+        return_value=SimpleNamespace(id=11, url="/v1/files/public/" + _OUTPUT_FILENAME)
+    )
+    file_service.commit_or_cleanup = AsyncMock(side_effect=DatabaseError())
+
+    with pytest.raises(DatabaseError):
+        await service.apply_result(_result())
+
+    file_service.discard_generated_file.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_purge_unregistered_outputs_will_delegate_to_file_service_with_retention() -> None:
+    service, _, _, file_service, _ = _service()
+    file_service.purge_unregistered_generated_files = AsyncMock(return_value=2)
+
+    removed = await service.purge_unregistered_outputs()
+
+    assert removed == 2
+    file_service.purge_unregistered_generated_files.assert_awaited_once_with(
+        min_age_seconds=UNREGISTERED_OUTPUT_MIN_AGE.total_seconds()
+    )

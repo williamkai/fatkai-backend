@@ -18,6 +18,7 @@ from app.features.fitness.use_cases import (
     ManagePublicExerciseImageUseCase,
 )
 from app.features.nutrition.use_cases import ManageOwnFoodItemImageUseCase, ManagePublicFoodItemImageUseCase
+from app.features.user.use_cases import UpdateSystemModuleUseCase
 from app.use_cases import (
     GetAppOptionsUseCase,
     GetDailyDashboardUseCase,
@@ -35,9 +36,6 @@ from .repos import (
     BodyMetricRepoDep,
     ChatRoomMemberRepoDep,
     CommentRepoDep,
-    DateInviteGuestRepoDep,
-    DateInviteLocationRepoDep,
-    DateInviteRepoDep,
     DateLocationRepoDep,
     DietLogRepoDep,
     ExerciseRepoDep,
@@ -59,12 +57,14 @@ from .services import (
     BodyMetricServiceDep,
     ChatRoomServiceDep,
     CommentServiceDep,
+    DateInviteServiceDep,
     FileServiceDep,
     FinanceAccountServiceDep,
     FinanceBudgetServiceDep,
     FinanceGoalServiceDep,
     FinanceTransactionServiceDep,
     GoogleOAuthServiceDep,
+    ModuleAvailabilityServiceDep,
     NotificationServiceDep,
     PermissionEpochServiceDep,
     UserProvisioningServiceDep,
@@ -288,6 +288,21 @@ def get_admin_permission_change_use_case(
 AdminPermissionChangeUseCaseDep = Annotated[AdminPermissionChangeUseCase, Depends(get_admin_permission_change_use_case)]
 
 
+def get_update_system_module_use_case(
+    session: DBSessionDep,
+    admin_service: AdminServiceDep,
+    module_availability_service: ModuleAvailabilityServiceDep,
+) -> UpdateSystemModuleUseCase:
+    return UpdateSystemModuleUseCase(
+        session=session,
+        admin_service=admin_service,
+        module_availability_service=module_availability_service,
+    )
+
+
+UpdateSystemModuleUseCaseDep = Annotated[UpdateSystemModuleUseCase, Depends(get_update_system_module_use_case)]
+
+
 def get_admin_file_use_case(  # noqa: PLR0913
     file_service: FileServiceDep,
     file_resource_repo: FileResourceRepoDep,
@@ -441,16 +456,9 @@ NotifyOfflineMembersUseCaseDep = Annotated[NotifyOfflineMembersUseCase, Depends(
 
 def get_finalize_date_invite_use_case(
     session: DBSessionDep,
-    invite_repo: DateInviteRepoDep,
-    invite_location_repo: DateInviteLocationRepoDep,
-    guest_repo: DateInviteGuestRepoDep,
+    invite_service: DateInviteServiceDep,
 ) -> FinalizeDateInviteUseCase:
-    return FinalizeDateInviteUseCase(
-        session=session,
-        invite_repo=invite_repo,
-        invite_location_repo=invite_location_repo,
-        guest_repo=guest_repo,
-    )
+    return FinalizeDateInviteUseCase(session=session, invite_service=invite_service)
 
 
 FinalizeDateInviteUseCaseDep = Annotated[FinalizeDateInviteUseCase, Depends(get_finalize_date_invite_use_case)]

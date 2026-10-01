@@ -76,7 +76,7 @@ class InsightsVerdictCode(StrEnum):
     MAINTAIN_DRIFT = "MAINTAIN_DRIFT"  # 維持：灰區，熱量差漂移
     INSUFFICIENT_BODY_METRIC = "INSUFFICIENT_BODY_METRIC"  # 無體態紀錄，無法評分
     INSUFFICIENT_ENERGY = "INSUFFICIENT_ENERGY"  # 無法計算熱量平衡
-    TDEE_HIGHER_THAN_FORMULA = "TDEE_HIGHER_THAN_FORMULA"  # 覆寫 code：反推 TDEE 高於公式
+    TDEE_HIGHER_THAN_FORMULA = "TDEE_HIGHER_THAN_FORMULA"  # 覆寫 code：反推 TDEE 高於公式 TDEE
     TDEE_LOWER_THAN_FORMULA = "TDEE_LOWER_THAN_FORMULA"  # 覆寫 code：反推 TDEE 低於公式
 
 
@@ -107,8 +107,8 @@ class InsightsTdeeCalibration(AutoSchema):
     formula_tdee_per_day: ApiDecimal = Field(
         ...,
         description=(
-            "半開實測區間 [first_body, last_body) 內 LOCF 目標熱量日均 (kcal)，非 raw 公式 TDEE；"
-            "= total_target_kcal / measured_span_days"
+            "半開實測區間 [first_body, last_body) 內 LOCF 公式 TDEE 日均 (kcal)，不含熱量目標 offset；"
+            "= total_target_kcal / measured_span_days − offset_per_day（無 offset 資訊時為目標日均）"
         ),
     )
     actual_tdee_per_day: ApiDecimal | None = Field(
@@ -120,7 +120,7 @@ class InsightsTdeeCalibration(AutoSchema):
     )
     tdee_delta_per_day: ApiDecimal | None = Field(
         None,
-        description="actual - formula_tdee_per_day (kcal/日)；正值表示反推代謝高於目標日均",
+        description="actual - formula_tdee_per_day (kcal/日)；正值表示反推代謝高於公式 TDEE",
     )
     calibrated_target_kcal: ApiDecimal | None = Field(
         None,
@@ -202,15 +202,16 @@ class InsightsWeightSummary(AutoSchema):
         ...,
         description="last_measured - start_weight，僅實測體態點之間",
     )
-    projected_weight_kg: ApiDecimal = Field(
-        ...,
+    projected_weight_kg: ApiDecimal | None = Field(
+        None,
         description=(
-            "錨定推估至 effective_end 的體重 (kg)：last_measured + 延伸區熱量差 / 7700；無延伸區等同 last_measured"
+            "錨定推估至 effective_end 的體重 (kg)：last_measured + 延伸區熱量差 / 7700；無延伸區等同 last_measured。"
+            "延伸區有任何一天沒有可用攝取資料（無實記也無法平均補值）時為 null：未知攝取不可當成零熱量差"
         ),
     )
-    projected_change_kg: ApiDecimal = Field(
-        ...,
-        description="projected_weight_kg - start_weight_kg（實測變化 + 延伸區熱量推估）",
+    projected_change_kg: ApiDecimal | None = Field(
+        None,
+        description="projected_weight_kg - start_weight_kg（實測變化 + 延伸區熱量推估）；無投影時同為 null",
     )
     measured_span_days: int = Field(
         ...,

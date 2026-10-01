@@ -2,14 +2,19 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from httpx import AsyncClient, Response
+from sqlalchemy import delete, func, select
 
 from app.core.config import settings
+from app.core.exceptions import DatabaseError
+from app.features.user.models import UserProfile
+from app.features.user.repositories import UserRepository
 from app.shared.constants import ModuleCode
 from tests.support.api_client import async_cookie_login, async_login, auth_headers
+from tests.support.integration_database import AsyncSessionFactory
 from tests.utility.factory import ApiUserCredentials, ApiUserFactory
 
 _BASE = "/v1/users"
@@ -76,6 +81,61 @@ async def test_target_weight_given_profile_patches_will_persist_validate_and_cle
     cleared = await async_client.patch(_ME, headers=headers, json={"target_weight_kg": None})
     assert _profile(cleared).get("target_weight_kg") is None
     await _assert_target_weight(async_client, headers, expected=None)
+
+
+async def test_profile_patch_given_flush_failure_will_keep_existing_profile_values(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-123：既有 Profile 的寫入在 flush 後失敗，整筆回滾，舊欄位與 preferences 保留。"""
+    credentials = await api_user_factory.create()
+    headers = auth_headers(await async_login(async_client, credentials))
+    seeded = await async_client.patch(_ME, headers=headers, json={"target_weight_kg": 70, "nickname": "舊暱稱"})
+    assert _profile(seeded).get("target_weight_kg") == 70.0
+    original = UserRepository.update_profile
+
+    async def flush_then_fail(self: UserRepository, *args: Any, **kwargs: Any) -> None:
+        await original(self, *args, **kwargs)
+        raise DatabaseError()
+
+    monkeypatch.setattr(UserRepository, "update_profile", flush_then_fail)
+    failed = await async_client.patch(_ME, headers=headers, json={"target_weight_kg": 80, "nickname": "新暱稱"})
+    monkeypatch.undo()
+
+    assert failed.status_code == 500
+    profile = _profile(await async_client.get(_ME, headers=headers))
+    assert (profile.get("target_weight_kg"), profile.get("nickname")) == (70.0, "舊暱稱")
+
+
+async def test_profile_patch_given_first_write_flush_failure_will_not_leave_profile_row(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-123：首次建立 Profile 的寫入失敗後，不得殘留半套 Profile 列。"""
+    credentials = await api_user_factory.create()
+    headers = auth_headers(await async_login(async_client, credentials))
+    async with transactional_session_factory() as session:
+        await session.execute(delete(UserProfile).where(UserProfile.user_id == credentials.user_id))
+        await session.commit()
+    original = UserRepository.update_profile
+
+    async def flush_then_fail(self: UserRepository, *args: Any, **kwargs: Any) -> None:
+        await original(self, *args, **kwargs)
+        raise DatabaseError()
+
+    monkeypatch.setattr(UserRepository, "update_profile", flush_then_fail)
+    failed = await async_client.patch(_ME, headers=headers, json={"target_weight_kg": 80})
+    monkeypatch.undo()
+
+    assert failed.status_code == 500
+    async with transactional_session_factory() as session:
+        remaining = await session.scalar(
+            select(func.count()).select_from(UserProfile).where(UserProfile.user_id == credentials.user_id)
+        )
+    assert remaining == 0
 
 
 async def test_profile_patch_given_null_fields_will_reject_required_and_clear_nullable(

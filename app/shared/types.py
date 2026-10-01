@@ -1,9 +1,10 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Annotated
+from datetime import datetime
+from typing import TYPE_CHECKING, Annotated
 from uuid import UUID
 
-from pydantic import AfterValidator, Field
+from pydantic import AfterValidator, EmailStr, Field
 
 from app.shared.password import BCRYPT_MAX_PASSWORD_BYTES, validate_bcrypt_password_bytes
 
@@ -32,8 +33,38 @@ ClientUuid = Annotated[
     Field(description="客戶端唯一識別碼（PWA 離線同步用；Web 端自動產生）"),
 ]
 PublicUserUuid = Annotated[UUID, Field(description="使用者公開 UUID")]
+# Email 入口一律轉小寫：同一信箱不因大小寫被視為兩個帳號（S6）；既有大小寫混用的資料列由 Repository 以 lower() 比對相容
+NormalizedEmail = Annotated[EmailStr, AfterValidator(lambda value: value.lower())]
 BcryptPassword = Annotated[
     str,
     Field(max_length=BCRYPT_MAX_PASSWORD_BYTES),
     AfterValidator(validate_bcrypt_password_bytes),
 ]
+
+if TYPE_CHECKING:
+    # SQLAlchemy 2.0 的 joinedload()／selectinload()／noload() 回傳型別，也是 Load.options() 的參數型別；
+    # 公開的 LoaderOption 太寬，無法傳入巢狀 .options(*opts)，故只在型別檢查時引用
+    from sqlalchemy.orm.strategy_options import _AbstractLoad
+
+# Repository loader helper 的回傳型別
+LoaderOptions = tuple["_AbstractLoad", ...]
+
+# PWA 本地鏡像同步的 keyset 游標：搭配 since 使用，定位上一頁最後一筆的 (updated_at, id)（R-034）
+SyncAfterId = Annotated[
+    int | None,
+    Field(
+        default=None,
+        ge=1,
+        title="游標 ID",
+        description=(
+            "上一頁最後一筆的 id，需與 since（該筆的 updated_at）一起送出；"
+            "帶入時改用 (updated_at, id) keyset 分頁並忽略 page，翻頁途中資料被更新也不會漏資料"
+        ),
+    ),
+]
+
+
+def validate_sync_cursor(since: datetime | None, after_id: int | None) -> None:
+    """after_id 必須搭配 since：keyset 游標需要完整的 (updated_at, id)。"""
+    if after_id is not None and since is None:
+        raise ValueError("after_id 需與 since 一起提供")

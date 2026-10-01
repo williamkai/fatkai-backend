@@ -55,6 +55,7 @@ class ExerciseService:
         page_exercise_data = await self.exercise_repo.list_changed_since(
             user_id=user_id,
             since=params.since,
+            after_id=params.after_id,
             page=params.page,
             per_page=params.per_page,
         )
@@ -97,13 +98,7 @@ class ExerciseService:
 
         existing_public = await self.exercise_repo.get_public_by_name_and_part(obj_in.name, obj_in.part)
         if existing_public:
-            forked = await fork_exercise(
-                self.session, self.exercise_repo, existing_public.id, user_id, client_uuid=obj_in.client_uuid
-            )
-            forked = await self._apply_own_details(forked, obj_in)
-            result = await self._serialize_forked(forked.id)
-            await self.session.commit()
-            return result
+            return await self._fork_public_with_own_details(existing_public.id, user_id, obj_in)
 
         data = obj_in.model_dump()
         data["creator_id"] = user_id
@@ -125,13 +120,7 @@ class ExerciseService:
                     return ExerciseRead.model_validate(raced)
                 raced_public = await self.exercise_repo.get_public_by_name_and_part(obj_in.name, obj_in.part)
                 if raced_public:
-                    forked = await fork_exercise(
-                        self.session, self.exercise_repo, raced_public.id, user_id, client_uuid=obj_in.client_uuid
-                    )
-                    forked = await self._apply_own_details(forked, obj_in)
-                    result = await self._serialize_forked(forked.id)
-                    await self.session.commit()
-                    return result
+                    return await self._fork_public_with_own_details(raced_public.id, user_id, obj_in)
                 raise ConflictError(message=_DUPLICATE_EXERCISE_MESSAGE) from db_err
             raise
 
@@ -156,8 +145,10 @@ class ExerciseService:
         """
         撞名（同名同部位）分支後，把使用者送出的動作類型/說明覆寫進私人 fork——分支的意義就是讓使用者的
         版本可以跟公開版分道揚鑣，不該被既有公開項目的舊資料蓋過。name/part 不覆寫（本來就是靠這兩者查到撞名）。
+        只覆寫實際送出的欄位（exclude_unset）：沒送的欄位保留 fork 既有內容，
+        使用者先前自訂的內容不會因為這次 payload 省略而被清成 None（S4）。
         """
-        own_data = obj_in.model_dump(exclude={"name", "part", "client_uuid"})
+        own_data = obj_in.model_dump(exclude={"name", "part", "client_uuid"}, exclude_unset=True)
         return await self.exercise_repo.update_instance(forked, own_data)
 
     async def update_exercise(self, exercise_id: int, current_user: TokenUser, obj_in: ExerciseUpdate) -> ExerciseRead:
@@ -203,9 +194,9 @@ class ExerciseService:
 
     async def delete_exercise(self, exercise_id: int, current_user: TokenUser) -> bool:
         """
-        [智慧刪除機制]
-        有訓練紀錄關聯 → 軟刪除（保護歷史）
-        從未使用過 → 實體刪除（釋放空間）
+        [刪除機制] 一律軟刪除並保留 tombstone，讓 PWA 增量同步能通知其他裝置移除（L-069）。
+        有訓練紀錄關聯 → 保留圖片引用（歷史仍要顯示）
+        從未使用過 → 同時釋放圖片引用
         """
         if not (exercise := await self.exercise_repo.get_by_id_for_update(record_id=exercise_id)):
             raise NotFoundError(message="找不到該動作項目")
@@ -215,37 +206,42 @@ class ExerciseService:
             if not (is_public_root and current_user.is_admin):
                 raise AccessDeniedError(message="您無權刪除此動作")
 
-        if await self.exercise_repo.has_dependencies(exercise_id):
-            exercise.soft_delete()
-            # 明確更新 updated_at，不依賴 Column onupdate：同一 transaction 內 Postgres 的 now() 是
-            # 凍結的，光靠 onupdate=func.now() 不保證比建立當下的 updated_at 更新，PWA 本地鏡像同步的
-            # since 游標會因此漏掉這筆刪除。
-            exercise.updated_at = now_utc()
-        else:
-            try:
-                if not await self.exercise_repo.delete(exercise_id):
-                    raise NotFoundError(message="找不到該動作項目")
-            except DatabaseError as db_err:
-                if not isinstance(db_err.__cause__, IntegrityError):
-                    raise
-
-                # DELETE 已造成交易失敗，必須先 rollback 才能繼續使用 Session
-                await self.session.rollback()
-
-                # rollback 後不再依賴原本已過期的 exercise 物件
-                if not await self.exercise_repo.soft_delete(exercise_id):
-                    raise NotFoundError(message="找不到該動作項目") from db_err
+        # 一律軟刪除：實體刪除會讓其他裝置的本地鏡像永遠收不到刪除通知（L-069）。
+        # 沒有任何引用（誤建）時順便釋放圖片引用，讓檔案可被孤兒檔清理回收。
+        if not await self.exercise_repo.has_dependencies(exercise_id):
+            exercise.image_file_id = None
+        exercise.soft_delete()
+        # 明確更新 updated_at，不依賴 Column onupdate：同一 transaction 內 Postgres 的 now() 是
+        # 凍結的，光靠 onupdate=func.now() 不保證比建立當下的 updated_at 更新，PWA 本地鏡像同步的
+        # since 游標會因此漏掉這筆刪除。
+        exercise.updated_at = now_utc()
 
         await self.session.commit()
         return True
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _fork_public_with_own_details(self, public_id: int, user_id: int, obj_in: ExerciseCreate) -> ExerciseRead:
+        """撞名分支：fork 既有公開項目並寫入使用者送出的類型／說明，commit 後回傳私人 fork。"""
+        # 先鎖 Public root 再以 client_uuid 重查：同 key 並行重送若在等鎖期間已建立 Fork 並 commit，
+        # 直接回傳既有結果，不再以本次 payload 覆寫（L-042）。fork_* 會在同一交易內再鎖同一列，不會等待。
+        await self.exercise_repo.get_by_id_for_update(record_id=public_id)
+        if raced := await self.exercise_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid):
+            return ExerciseRead.model_validate(raced)
+        forked = await fork_exercise(
+            self.session, self.exercise_repo, public_id, user_id, client_uuid=obj_in.client_uuid
+        )
+        forked = await self._apply_own_details(forked, obj_in)
+        result = await self._serialize_forked(forked.id)
+        await self.session.commit()
+        return result
+
     async def _get_authorized_exercise(self, exercise_id: int, current_user: TokenUser) -> Exercise:
         """[內部共用] 取得動作 ORM 實例並驗證權限"""
         if not (exercise := await self.exercise_repo.get_read_by_id(record_id=exercise_id)):
             raise NotFoundError(message="找不到該動作項目")
 
-        if not exercise.is_public and exercise.creator_id != current_user.user_id and not current_user.is_admin:
+        # Private Exercise 只有 creator 能讀寫，Admin 也不例外，與 FoodItem 一致（Admin 管理目錄走 /admin 路由）
+        if not exercise.is_public and exercise.creator_id != current_user.user_id:
             raise AccessDeniedError(message="您無權查看或修改此私人動作")
 
         return exercise
@@ -255,8 +251,8 @@ class ExerciseService:
         if not (exercise := await self.exercise_repo.get_read_by_id_for_update(record_id=exercise_id)):
             raise NotFoundError(message="找不到該動作項目")
 
-        # 比對 _get_authorized_exercise（讀取路徑）的 is_admin 放行，維持兩者一致（deep-code-review L-01）
-        if not exercise.is_public and exercise.creator_id != current_user.user_id and not current_user.is_admin:
+        # 與 _get_authorized_exercise（讀取路徑）的 owner 規則一致（deep-code-review L-01）
+        if not exercise.is_public and exercise.creator_id != current_user.user_id:
             raise AccessDeniedError(message="您無權查看或修改此私人動作")
 
         return exercise

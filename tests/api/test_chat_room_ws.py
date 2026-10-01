@@ -8,6 +8,7 @@ message_service／auth_service／hub／redis），驗證 accept-before-close 順
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -16,16 +17,20 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi import WebSocketDisconnect, status
 
-from app.api.v1.endpoints.chat.chat_room_ws import _notify_offline_members, chat_room_ws
+from app.api.v1.endpoints.chat.chat_room_ws import _notify_offline_members, _watch_session, chat_room_ws
 from app.core.exceptions import (
     AuthenticationError,
+    BusinessError,
     ChatRoomBannedError,
     ChatRoomPasswordError,
     NotFoundError,
+    RedisUnavailableError,
 )
+from app.core.exceptions.types import RateLimitError
 from app.core.realtime.connection_manager import ConnectionManager
 from app.features.auth.services.auth_service import AuthService
 from app.features.chat.constants import (
+    CHAT_MESSAGE_CONTENT_MAX_LENGTH,
     CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS,
     CHAT_WS_CLOSE_BANNED,
     CHAT_WS_CLOSE_PASSWORD_INCORRECT,
@@ -140,6 +145,20 @@ async def test_chat_room_ws_given_invalid_auth_will_close_with_policy_violation(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_chat_room_ws_given_auth_redis_unavailable_will_close_with_try_again_later() -> None:
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(side_effect=RedisUnavailableError())
+
+    await _call(ws, deps)
+
+    ws.accept.assert_awaited_once()
+    ws.close.assert_awaited_once_with(code=status.WS_1013_TRY_AGAIN_LATER)
+    deps.room_service.authorize_and_join.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_chat_room_ws_given_room_not_found_will_close_with_policy_violation() -> None:
     ws = _ws()
     deps = _deps()
@@ -190,6 +209,23 @@ async def test_chat_room_ws_given_room_at_capacity_will_close_with_try_again_lat
 
     ws.close.assert_awaited_once_with(code=status.WS_1013_TRY_AGAIN_LATER)
     deps.hub.connect.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_capacity_taken_during_presence_await_will_close_without_hub_connect() -> None:
+    """M-021：Presence await 期間名額被其他握手佔滿，登記前重檢須拒絕並補償上線計數。"""
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token())
+    deps.room_service.authorize_and_join = AsyncMock(return_value=SimpleNamespace(id=1))
+    deps.hub.can_connect = MagicMock(side_effect=[True, False])
+
+    await _call(ws, deps)
+
+    ws.close.assert_awaited_once_with(code=status.WS_1013_TRY_AGAIN_LATER)
+    deps.hub.connect.assert_not_called()
+    deps.hub.disconnect.assert_called_once_with(ws)
 
 
 @pytest.mark.unit
@@ -349,3 +385,292 @@ async def test_notify_offline_members_given_use_case_failure_will_not_raise() ->
     use_case.execute = AsyncMock(side_effect=RuntimeError("push provider down"))
 
     await _notify_offline_members(use_case, room_id=1, sender_user_id=9, message=_message())
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_handshake_and_frames_will_release_transaction_before_each_wait() -> None:
+    """M-012：握手後與每個 frame 處理完（含錯誤 frame）都要結束 transaction，再等待下一個 frame。"""
+    events: list[str] = []
+    ws = _ws()
+
+    async def receive() -> str:
+        events.append("receive")
+        if events.count("receive") == 1:
+            return "not-json"  # 格式錯誤 frame：只回錯誤，不寫 DB
+        raise WebSocketDisconnect()
+
+    ws.receive_text = AsyncMock(side_effect=receive)
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token(user_id=9))
+    deps.room_service.authorize_and_join = AsyncMock(return_value=SimpleNamespace(id=1))
+    deps.room_service.release_transaction = AsyncMock(side_effect=lambda: events.append("release"))
+    deps.hub.can_connect = MagicMock(return_value=True)
+
+    await _call(ws, deps)
+
+    assert events == ["release", "receive", "release", "receive"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_expire_fails_after_hincrby_will_still_decrement_on_disconnect() -> None:
+    """L-063：HINCRBY 已成功但 EXPIRE 失敗時，計數器已被 +1，斷線時必須對稱 -1，否則使用者永遠顯示在線。"""
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token(user_id=9))
+    deps.room_service.authorize_and_join = AsyncMock(return_value=SimpleNamespace(id=1))
+    deps.hub.can_connect = MagicMock(return_value=True)
+    deps.redis.expire = AsyncMock(side_effect=[ConnectionError("redis down"), True])
+
+    await _call(ws, deps)
+
+    assert [call.args[-1] for call in deps.redis.hincrby.await_args_list] == [1, -1]
+    deps.hub.disconnect.assert_called_once_with(ws)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_cancelled_during_mark_online_will_compensate_counter() -> None:
+    """L-063：HINCRBY 成功後在 EXPIRE／推播階段被取消，需補償 -1 再讓取消往外傳。"""
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token(user_id=9))
+    deps.room_service.authorize_and_join = AsyncMock(return_value=SimpleNamespace(id=1))
+    deps.hub.can_connect = MagicMock(return_value=True)
+    deps.redis.expire = AsyncMock(side_effect=[asyncio.CancelledError(), True])
+
+    with pytest.raises(asyncio.CancelledError):
+        await _call(ws, deps)
+
+    assert [call.args[-1] for call in deps.redis.hincrby.await_args_list] == [1, -1]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_watch_session_given_revoked_token_will_close_connection_with_policy_violation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Q-014：閒置的長連線也要定期重驗撤銷（登出／權限變更），不能等到下次發言才發現。"""
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    ws = _ws()
+    auth_service = AsyncMock(spec=AuthService)
+    auth_service.assert_session_not_revoked = AsyncMock(side_effect=AuthenticationError())
+
+    await _watch_session(ws, auth_service, _token(5))
+
+    ws.close.assert_awaited_once_with(code=status.WS_1008_POLICY_VIOLATION)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_watch_session_given_redis_unavailable_will_keep_connection_and_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Redis 暫時不可用不能誤斷合法連線；下一輪重試，之後正常就不關閉。"""
+    sleeps = 0
+
+    async def fake_sleep(_seconds: float) -> None:
+        nonlocal sleeps
+        sleeps += 1
+        if sleeps == 3:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    ws = _ws()
+    auth_service = AsyncMock(spec=AuthService)
+    auth_service.assert_session_not_revoked = AsyncMock(side_effect=[RedisUnavailableError(), None])
+
+    with pytest.raises(asyncio.CancelledError):
+        await _watch_session(ws, auth_service, _token(5))
+
+    assert auth_service.assert_session_not_revoked.await_count == 2
+    ws.close.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_connected_will_stop_session_watcher_on_disconnect() -> None:
+    """連線結束時要取消背景重驗任務，不留下孤兒 task。"""
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token(user_id=9))
+    deps.room_service.authorize_and_join = AsyncMock(return_value=SimpleNamespace(id=1))
+    deps.hub.can_connect = MagicMock(return_value=True)
+
+    await _call(ws, deps)
+    await asyncio.sleep(0)
+
+    leftover = [t for t in asyncio.all_tasks() if t.get_coro().__name__ == "_watch_session"]  # type: ignore[union-attr]
+    assert leftover == []
+
+
+def _frames(*raw_frames: str) -> AsyncMock:
+    """依序吐出 inbound frame，最後以 WebSocketDisconnect 結束收訊迴圈。"""
+    return AsyncMock(side_effect=[*raw_frames, WebSocketDisconnect()])
+
+
+def _connected_deps() -> _Deps:
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token(user_id=9))
+    deps.room_service.authorize_and_join = AsyncMock(return_value=SimpleNamespace(id=1))
+    deps.hub.can_connect = MagicMock(return_value=True)
+    return deps
+
+
+def _sent_events(ws: AsyncMock) -> list[dict[str, object]]:
+    return [json.loads(call.args[0]) for call in ws.send_text.await_args_list]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_valid_frame_will_send_message_then_notify_offline_members_in_order() -> None:
+    """R-089／R-097：有效 frame 先寫入訊息，成功後才通知離線成員（兩段有先後）。"""
+    events: list[str] = []
+    ws = _ws()
+    ws.receive_text = _frames('{"content": "大家好"}')
+    deps = _connected_deps()
+
+    async def send_message(*_args: object) -> ChatMessageRead:
+        events.append("send")
+        return _message(content="大家好")
+
+    async def notify(*_args: object) -> None:
+        events.append("notify")
+
+    deps.message_service.send_message = AsyncMock(side_effect=send_message)
+    deps.notify_offline_members_use_case.execute = AsyncMock(side_effect=notify)
+
+    await _call(ws, deps)
+
+    assert events == ["send", "notify"]
+    call = deps.message_service.send_message.await_args
+    assert call is not None
+    assert call.args[2].content == "大家好"
+    deps.notify_offline_members_use_case.execute.assert_awaited_once_with(1, 9, "小明", "大家好")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "raw", ["not-json", '{"content": ""}', '{"text": "欄位名稱錯"}'], ids=["bad-json", "empty", "wrong-key"]
+)
+async def test_chat_room_ws_given_invalid_frame_will_reply_error_only_to_sender_and_not_write(raw: str) -> None:
+    """R-089：格式錯誤的 frame 只回錯誤給這條連線，不寫入、不通知、不斷線。"""
+    ws = _ws()
+    ws.receive_text = _frames(raw)
+    deps = _connected_deps()
+
+    await _call(ws, deps)
+
+    assert {"event": "error", "data": {"message": "訊息格式錯誤"}} in _sent_events(ws)
+    deps.message_service.send_message.assert_not_awaited()
+    deps.notify_offline_members_use_case.execute.assert_not_awaited()
+    ws.close.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_send_rejected_will_reply_business_error_and_skip_notification() -> None:
+    """R-097：訊息寫入被拒（例如未設暱稱）時，不可通知離線成員。"""
+    ws = _ws()
+    ws.receive_text = _frames('{"content": "hi"}')
+    deps = _connected_deps()
+    deps.message_service.send_message = AsyncMock(side_effect=BusinessError(message="請先設定暱稱才能發言"))
+
+    await _call(ws, deps)
+
+    assert {"event": "error", "data": {"message": "請先設定暱稱才能發言"}} in _sent_events(ws)
+    deps.notify_offline_members_use_case.execute.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_send_rate_limit_exceeded_will_reply_error_and_keep_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-089：每連線發言頻率超限時只回錯誤給這條連線，不寫入、不通知、不斷線。"""
+
+    async def limited(*_args: object, bucket: str, **_kwargs: object) -> None:
+        if bucket == "chat_message_send":
+            raise RateLimitError()
+
+    monkeypatch.setattr("app.api.v1.endpoints.chat.chat_room_ws.check_rate_limit", limited)
+    ws = _ws()
+    ws.receive_text = _frames('{"content": "太快了"}')
+    deps = _connected_deps()
+
+    await _call(ws, deps)
+
+    assert {"event": "error", "data": {"message": "發言太快，請稍後再試"}} in _sent_events(ws)
+    deps.message_service.send_message.assert_not_awaited()
+    deps.notify_offline_members_use_case.execute.assert_not_awaited()
+    ws.close.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_content_over_limit_will_reply_format_error_and_not_write() -> None:
+    """R-089：越界內容（超過 CHAT_MESSAGE_CONTENT_MAX_LENGTH）與格式錯誤同樣只回錯誤、不寫入。"""
+    ws = _ws()
+    ws.receive_text = _frames(json.dumps({"content": "x" * (CHAT_MESSAGE_CONTENT_MAX_LENGTH + 1)}))
+    deps = _connected_deps()
+
+    await _call(ws, deps)
+
+    assert {"event": "error", "data": {"message": "訊息格式錯誤"}} in _sent_events(ws)
+    deps.message_service.send_message.assert_not_awaited()
+    ws.close.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_push_notification_fails_after_message_sent_will_keep_connection_and_message() -> None:
+    """R-097：訊息已成功寫入後離線推播失敗，不撤銷訊息結果、不斷線，後續 frame 仍可處理。"""
+    ws = _ws()
+    ws.receive_text = _frames('{"content": "第一則"}', '{"content": "第二則"}')
+    deps = _connected_deps()
+    deps.message_service.send_message = AsyncMock(return_value=_message(content="ok"))
+    deps.notify_offline_members_use_case.execute = AsyncMock(side_effect=RuntimeError("push provider down"))
+
+    await _call(ws, deps)
+
+    assert deps.message_service.send_message.await_count == 2
+    ws.close.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "outcome", ["sent", "rejected", "invalid"], ids=["send-success", "send-rejected", "invalid-frame"]
+)
+async def test_chat_room_ws_given_each_frame_branch_will_release_transaction_before_next_wait(outcome: str) -> None:
+    """R-096：成功寫入、被業務拒絕、格式錯誤三種 frame 分支處理完都要先釋放 transaction 才等下一個 frame。"""
+    events: list[str] = []
+    ws = _ws()
+    frames = {
+        "sent": '{"content": "hi"}',
+        "rejected": '{"content": "hi"}',
+        "invalid": "not-json",
+    }
+    receive_count = 0
+
+    async def receive() -> str:
+        nonlocal receive_count
+        receive_count += 1
+        events.append("receive")
+        if receive_count == 1:
+            return frames[outcome]
+        raise WebSocketDisconnect()
+
+    ws.receive_text = AsyncMock(side_effect=receive)
+    deps = _connected_deps()
+    if outcome == "rejected":
+        deps.message_service.send_message = AsyncMock(side_effect=BusinessError(message="請先設定暱稱才能發言"))
+    else:
+        deps.message_service.send_message = AsyncMock(return_value=_message(content="hi"))
+    deps.room_service.release_transaction = AsyncMock(side_effect=lambda: events.append("release"))
+
+    await _call(ws, deps)
+
+    assert events == ["release", "receive", "release", "receive"]

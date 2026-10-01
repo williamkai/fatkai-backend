@@ -17,7 +17,7 @@ from app.shared.types import PaginationResult
 class AdminFileFilters:
     """Admin 檔案列表的篩選條件；與分頁參數分開，避免單一查詢方法參數過長。
 
-    `bound_exists` 由呼叫端提供，因為「被引用」跨到 note／food／exercise，
+    `bound_exists` 由呼叫端提供，因為「被引用」跨到 note／food／exercise／date location／image transform job，
     不屬於本 repository 的查詢範圍。
     """
 
@@ -33,12 +33,19 @@ class FileResourceRepository(BaseRepository[FileResource]):
         super().__init__(model=FileResource, db=db)
 
     async def get_by_user_and_urls_for_update(self, user_id: int, urls: list[str]) -> list[FileResource]:
-        """依ID升冪鎖定指定使用者與URL的FileResource。"""
+        """依ID升冪鎖定指定使用者與URL的一般附件 FileResource。
+        素材庫資產（purpose=library）刻意排除：依 Library Asset 契約，系統不追蹤手動貼上的 URL 引用，
+        否則 Admin 把素材貼進自己的 Note 後就會被記成附件而無法刪除（L-048）。"""
         if not urls:
             return []
+        conditions = [
+            self.model.user_id == user_id,
+            self.model.url.in_(urls),
+            self.model.purpose == FilePurpose.ATTACHMENT.value,
+        ]
         stmt = (
             select(self.model)
-            .where(self.model.user_id == user_id, self.model.url.in_(urls))
+            .where(*conditions)
             .order_by(self.model.id)
             .with_for_update()
             .execution_options(populate_existing=True)
@@ -59,6 +66,13 @@ class FileResourceRepository(BaseRepository[FileResource]):
         )
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
+
+    async def list_existing_urls(self, urls: list[str]) -> set[str]:
+        """回傳這批 URL 中仍有 FileResource 記錄的子集，供磁碟殘留檔掃描判斷是否已登記。"""
+        if not urls:
+            return set()
+        stmt = select(self.model.url).where(self.model.url.in_(urls))
+        return set((await self.db.execute(stmt)).scalars().all())
 
     async def get_by_id_for_update(self, file_id: int) -> FileResource | None:
         """鎖定FileResource並強制重讀最新scalar state。"""

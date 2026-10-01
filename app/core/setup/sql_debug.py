@@ -93,8 +93,11 @@ def _bind_holder_to_connection(
     connection: Connection,
 ) -> None:
     holder = session.info.get(_SESSION_HOLDER_KEY)
-    if holder is not None:
-        connection.info[_CONNECTION_HOLDER_KEY] = holder
+    if holder is None:
+        # pool 會重用 connection；未綁 holder 的 Session 必須清掉前一請求殘留，改由目前 ContextVar 計數
+        connection.info.pop(_CONNECTION_HOLDER_KEY, None)
+        return
+    connection.info[_CONNECTION_HOLDER_KEY] = holder
 
 
 def register_sql_debug_listeners(engine: AsyncEngine) -> None:

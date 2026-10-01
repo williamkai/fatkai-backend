@@ -67,7 +67,7 @@ async def test_grant_module_access_uncommitted_given_conflict_on_later_user_will
         admin_svc = _admin_service(session)
 
         # 批次處理 A：僅 flush，模擬 bulk 迴圈尚未 commit 前的狀態。
-        access_a, _epoch_a = await admin_svc.grant_module_access_uncommitted(user_a.user_id, module_input)
+        access_a, _epoch_a = await admin_svc._grant_module_access_uncommitted(user_a.user_id, module_input)
         assert access_a.status == ModuleAccessStatus.ACTIVE
 
         # 模擬「B 的 INSERT 在另一個並行請求（例如使用者自己呼叫 apply_module）搶先落地」：
@@ -93,7 +93,7 @@ async def test_grant_module_access_uncommitted_given_conflict_on_later_user_will
 
         # 批次處理 B：應該撞到唯一約束、走 `_resolve_grant_insert_conflict`，
         # 只回滾 B 這筆 SAVEPOINT，把既有 PENDING winner 升為 ACTIVE。
-        access_b, _epoch_b = await admin_svc.grant_module_access_uncommitted(user_b.user_id, module_input)
+        access_b, _epoch_b = await admin_svc._grant_module_access_uncommitted(user_b.user_id, module_input)
         assert access_b.status == ModuleAccessStatus.ACTIVE
 
         # 對應 `_commit_bulk_with_epochs`：整批僅在最後 commit 一次。

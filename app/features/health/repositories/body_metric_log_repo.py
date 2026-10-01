@@ -7,7 +7,7 @@ from sqlalchemy.orm import noload
 
 from app.features.health.models import BodyMetricLog
 from app.shared.base_repository import BaseRepository
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
@@ -140,6 +140,7 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
         self,
         user_id: int,
         since: datetime | None,
+        after_id: int | None,
         page: int,
         per_page: int,
     ) -> PaginationResult[BodyMetricLog]:
@@ -147,6 +148,7 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
         return await self._list_changed_since(
             self.model.user_id == user_id,
             since=since,
+            after_id=after_id,
             page=page,
             per_page=per_page,
             options=self._read_opts(),
@@ -157,6 +159,6 @@ class BodyMetricLogRepository(BaseRepository[BodyMetricLog]):
         return await self._latest_changed_at(self.model.user_id == user_id)
 
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         """BodyMetricRead 僅用 scalar，不預載 user。"""
         return (noload(BodyMetricLog.user),)

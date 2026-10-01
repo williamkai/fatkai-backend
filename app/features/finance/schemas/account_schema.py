@@ -1,16 +1,16 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, Self
 from uuid import uuid4
 
 from pydantic import Field, model_validator
 
 from app.features.finance.schemas._decimal_types import FinanceAmount
 from app.features.finance.schemas._validators import reject_explicit_null_fields
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
 from app.shared.numeric import ApiDecimal
-from app.shared.types import ClientUuid
+from app.shared.types import ClientUuid, SyncAfterId, validate_sync_cursor
 
 AccountCurrencyValue = Literal["TWD"]
 
@@ -83,10 +83,16 @@ class AccountCreate(AutoSchema):
 class AccountUpdate(AutoSchema):
     """[更新請求] 修改帳戶資訊 (全選填)"""
 
-    name: str | None = Field(None, min_length=1, max_length=100, description="帳戶名稱")
+    name: str | None = Field(
+        None, min_length=1, max_length=100, description="帳戶名稱", json_schema_extra=omit_null_in_json_schema
+    )
     note: str | None = Field(None, max_length=500, description="備註")
     credit_card_settings: CreditCardSettingsCreate | None = Field(
-        None, description="信用卡設定（傳 null 清除，傳物件則整體覆蓋）"
+        None,
+        description=(
+            "信用卡設定（傳 null 清除整組設定；傳物件則只更新有提供的欄位，"
+            "未提供者維持原值，欄位明確傳 null 則清除該欄位）"
+        ),
     )
 
     @model_validator(mode="after")
@@ -174,12 +180,21 @@ class AccountSyncParams(AutoSchema):
         description="只回傳 updated_at 晚於此時間的紀錄（含已刪除）；未填代表裝置尚無本地鏡像，回傳全部歷史",
     )
     page: int = Field(default=1, ge=1, title="頁碼")
+    after_id: SyncAfterId
     per_page: int = Field(default=100, ge=1, le=200, title="每頁筆數")
+
+    @model_validator(mode="after")
+    def validate_cursor(self) -> Self:
+        validate_sync_cursor(self.since, self.after_id)
+        return self
 
 
 class AccountSyncRead(AccountRead):
     """[回傳格式] 增量同步專用；額外帶 deleted_at 讓裝置得知伺服器端的刪除。"""
 
     deleted_at: datetime | None = Field(
-        None, description="刪除時間 (UTC)；非 None 代表這筆已被刪除，裝置應從本地鏡像移除"
+        None,
+        description=(
+            "封存時間 (UTC)；非 None 代表帳戶已封存，裝置應保留本地列並標記為封存（維持歷史交易關聯），不可實體移除"
+        ),
     )

@@ -7,6 +7,7 @@ from starlette import status
 
 from app.core.exceptions import (
     AccessDeniedError,
+    AuthenticationError,
     BusinessError,
     ChatRoomBannedError,
     ChatRoomPasswordError,
@@ -16,9 +17,13 @@ from app.core.exceptions import (
 )
 from app.core.realtime import publish_event, publish_force_disconnect
 from app.features.chat.constants import ChatEventType, chat_room_channel, chat_room_online_members_key
-from app.features.chat.models import ChatRoom
+from app.features.chat.models import ChatRoom, ChatRoomMember
 from app.features.chat.repositories import ChatRoomMemberRepository, ChatRoomRepository
-from app.features.chat.schemas.chat_room_member_schema import ChatRoomMemberListChanged, ChatRoomMemberRead
+from app.features.chat.schemas.chat_room_member_schema import (
+    ChatRoomMemberListChanged,
+    ChatRoomMemberListParams,
+    ChatRoomMemberRead,
+)
 from app.features.chat.schemas.chat_room_schema import (
     ChatRoomCreate,
     ChatRoomDetailRead,
@@ -131,20 +136,24 @@ class ChatRoomService:
         if not is_privileged:
             if member is not None and member.banned_at is not None:
                 raise ChatRoomBannedError()
-            if not room.is_public and (
-                not password or not room.password_hash or not verify_password(password, room.password_hash)
-            ):
+            if not room.is_public and not self._password_matches(password, room.password_hash):
                 raise ChatRoomPasswordError()
 
         if member is None:
+            # 首次加入前以共享列鎖重確認 Room 仍有效，避免與 delete_room 交錯後加入已刪 Room（M-025）
+            if await self.room_repo.get_by_id_for_share(room_id) is None:
+                raise NotFoundError(message="找不到該聊天室")
             try:
                 async with self.session.begin_nested():
                     await self.member_repo.create({"room_id": room_id, "user_id": current_user.user_id})
             except DatabaseError as db_err:
                 if not isinstance(db_err.__cause__, IntegrityError):
                     raise
-                # race：同一使用者兩條連線同時搶第一次加入，唯一索引擋下重複建立；
-                # 對方已經成功加入，視為加入成功即可，不需要讓這條連線的握手失敗。
+                # race：同一使用者兩條連線同時搶第一次加入，唯一索引擋下重複建立；對方已經成功加入。
+                # 但對方加入後可能已被 Ban，落敗方必須重讀成員狀態再判斷，不能直接視為加入成功（Q-012）。
+                winner = await self.member_repo.get_by_room_and_user(room_id, current_user.user_id)
+                if not is_privileged and winner is not None and winner.banned_at is not None:
+                    raise ChatRoomBannedError() from db_err
             await self.session.commit()
             await publish_event(
                 self.redis,
@@ -154,7 +163,17 @@ class ChatRoomService:
             )
         return room
 
+    async def release_transaction(self) -> None:
+        """結束目前的唯讀 transaction，把 DB connection 還給 pool。
+
+        WS 長連線與 request 共用同一個 Session；握手與每個 frame 處理完、進入等待前必須呼叫，
+        否則 SQLAlchemy autobegin 的 transaction 會佔用 connection 直到連線結束（M-012）。
+        呼叫時所有寫入都已由各 Service commit，這裡只丟棄沒有未提交變更的唯讀 transaction。
+        """
+        await self.session.rollback()
+
     async def set_display_name(self, current_user: TokenUser, room_id: int, display_name: str) -> None:
+        await self._get_room_or_raise(room_id)
         member = await self.member_repo.get_by_room_and_user(room_id, current_user.user_id)
         if member is None or member.banned_at is not None:
             raise AccessDeniedError(message="您尚未加入此聊天室")
@@ -180,34 +199,19 @@ class ChatRoomService:
         await self.session.commit()
         await publish_force_disconnect(self.redis, chat_room_channel(room_id), code=status.WS_1001_GOING_AWAY)
 
-    async def kick_member_uncommitted(
-        self, current_user: TokenUser, room_id: int, target_user_id: int, *, target_is_admin: bool
-    ) -> None:
-        """踢人但不 commit；target_is_admin 由呼叫端（跨 feature Use Case）查詢後傳入，
-        Service 本身不得直接查詢 user feature。"""
-        room = await self._get_room_or_raise(room_id)
-        if not current_user.is_admin and current_user.user_id != room.owner_id:
-            raise AccessDeniedError(message="僅房主可移除成員")
-        if target_user_id == room.owner_id:
-            raise AccessDeniedError(message="無法移除房主")
-        if target_is_admin:
-            raise AccessDeniedError(message="無法將管理員移出聊天室")
-        member = await self.member_repo.get_by_room_and_user(room_id, target_user_id)
-        if member is None:
-            raise NotFoundError(message="該使用者不是此聊天室成員")
-        await self.member_repo.update_instance(member, {"banned_at": now_utc()})
-
-    async def list_members(self, current_user: TokenUser, room_id: int) -> list[ChatRoomMemberRead]:
+    async def list_members(
+        self, current_user: TokenUser, room_id: int, params: ChatRoomMemberListParams
+    ) -> PageData[ChatRoomMemberRead]:
         """房主／管理員可看到全部成員（含已封鎖）；一般成員只看得到未封鎖成員，且必須自己也是未封鎖成員。"""
         room = await self._get_room_or_raise(room_id)
         is_privileged = current_user.is_admin or current_user.user_id == room.owner_id
         member = await self.member_repo.get_by_room_and_user(room_id, current_user.user_id)
         if not is_privileged and (member is None or member.banned_at is not None):
             raise AccessDeniedError(message="您尚未加入此聊天室")
-        members = await self.member_repo.list_by_room(room_id)
-        if not is_privileged:
-            members = [m for m in members if m.banned_at is None]
-        return [
+        page_data = await self.member_repo.paginate_by_room(
+            room_id, include_banned=is_privileged, page=params.page, per_page=params.per_page
+        )
+        items = [
             ChatRoomMemberRead(
                 user_id=m.user_id,
                 display_name=m.display_name,
@@ -215,8 +219,9 @@ class ChatRoomService:
                 is_banned=m.banned_at is not None,
                 joined_at=m.created_at,
             )
-            for m in members
+            for m in page_data.items
         ]
+        return PageData.from_pagination(page_data, items)
 
     async def unban_member(self, current_user: TokenUser, room_id: int, target_user_id: int) -> None:
         room = await self._get_room_or_raise(room_id)
@@ -241,6 +246,33 @@ class ChatRoomService:
         return [int(user_id) for user_id, value in raw.items() if int(value) > 0]
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _password_matches(password: str | None, password_hash: str | None) -> bool:
+        """超過 bcrypt 上限的密碼不可能是正確密碼，一律視為不符（L-061），對應專用的密碼錯誤 close code。"""
+        if not password or not password_hash:
+            return False
+        try:
+            return verify_password(password, password_hash)
+        except AuthenticationError:
+            return False
+
+    async def _kick_member_uncommitted(
+        self, current_user: TokenUser, room_id: int, target_user_id: int, *, target_is_admin: bool
+    ) -> ChatRoomMember:
+        """踢人但不 commit；target_is_admin 由呼叫端（跨 feature Use Case）查詢後傳入，
+        Service 本身不得直接查詢 user feature。"""
+        room = await self._get_room_or_raise(room_id)
+        if not current_user.is_admin and current_user.user_id != room.owner_id:
+            raise AccessDeniedError(message="僅房主可移除成員")
+        if target_user_id == room.owner_id:
+            raise AccessDeniedError(message="無法移除房主")
+        if target_is_admin:
+            raise AccessDeniedError(message="無法將管理員移出聊天室")
+        member = await self.member_repo.get_by_room_and_user(room_id, target_user_id)
+        if member is None:
+            raise NotFoundError(message="該使用者不是此聊天室成員")
+        return await self.member_repo.update_instance(member, {"banned_at": now_utc()})
+
     async def _get_room_or_raise(self, room_id: int) -> ChatRoom:
         room = await self.room_repo.get_by_id(room_id)
         if room is None:

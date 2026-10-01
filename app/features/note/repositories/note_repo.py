@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from sqlalchemy import Select, cast, desc, func, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB
@@ -13,7 +13,7 @@ from app.features.note.constants import NOTE_LIST_CONTENT_SCAN_MAX_CHARS
 from app.features.note.models import Note
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import NoteVisibility
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 ProjectionType = TypeVar("ProjectionType")
 
@@ -120,20 +120,7 @@ class NoteRepository(BaseRepository[Note]):
         per_page: int = 20,
     ) -> PaginationResult[PublicNoteListProjection]:
         """公開列表只投影有界content excerpt；暱稱由Use Case批次取得。"""
-        stmt = select(
-            Note.id,
-            Note.user_id,
-            Note.title,
-            Note.tags,
-            Note.visibility,
-            func.substring(
-                func.convert_to(Note.content, "UTF8"),
-                1,
-                _CONTENT_EXCERPT_BYTE_BUDGET,
-            ).label("content_excerpt"),
-            Note.created_at,
-            Note.updated_at,
-        ).where(Note.visibility == NoteVisibility.PUBLIC.value)
+        stmt = self._list_projection_select().where(Note.visibility == NoteVisibility.PUBLIC.value)
 
         if keyword:
             pattern = f"%{keyword}%"
@@ -165,22 +152,9 @@ class NoteRepository(BaseRepository[Note]):
         page: int = 1,
         per_page: int = 20,
     ) -> PaginationResult[PublicNoteListProjection]:
-        """Admin 審核佇列：全站 visibility=pending 筆記，依申請時間先進先出。"""
+        """Admin 審核佇列：全站 visibility=pending 筆記，依筆記建立時間由舊到新；駁回後重新申請不會更新 created_at。"""
         stmt = (
-            select(
-                Note.id,
-                Note.user_id,
-                Note.title,
-                Note.tags,
-                Note.visibility,
-                func.substring(
-                    func.convert_to(Note.content, "UTF8"),
-                    1,
-                    _CONTENT_EXCERPT_BYTE_BUDGET,
-                ).label("content_excerpt"),
-                Note.created_at,
-                Note.updated_at,
-            )
+            self._list_projection_select()
             .where(Note.visibility == NoteVisibility.PENDING.value)
             .order_by(Note.created_at, Note.id)
         )
@@ -195,17 +169,11 @@ class NoteRepository(BaseRepository[Note]):
 
     async def get_public_by_id(self, note_id: int) -> Note | None:
         """取得單一公開筆記；非公開或不存在回傳 None。不載入 user。"""
-        stmt = (
-            select(self.model)
-            .options(*self._public_read_opts())
-            .where(
-                self.model.id == note_id,
-                self.model.visibility == NoteVisibility.PUBLIC.value,
-            )
-        )
-        stmt = self._filter_not_deleted(stmt)
-        result = await self.db.execute(stmt)
-        return result.scalar_one_or_none()
+        return await self._get_by_id_and_visibility(note_id, NoteVisibility.PUBLIC)
+
+    async def get_pending_by_id(self, note_id: int) -> Note | None:
+        """取得單一待審筆記（含全文與附件）供 Admin 審核；非 pending 或不存在回傳 None。"""
+        return await self._get_by_id_and_visibility(note_id, NoteVisibility.PENDING)
 
     async def transition_visibility(
         self, note_id: int, expected: NoteVisibility, target: NoteVisibility
@@ -228,6 +196,37 @@ class NoteRepository(BaseRepository[Note]):
         if result.rowcount == 0:
             return None
         return await self.get_by_id(note_id)
+
+    @staticmethod
+    def _list_projection_select() -> Select[Any]:
+        """公開列表與審核佇列共用的欄位投影：只取有界的 content excerpt，不載入完整內容（S-003）。"""
+        return select(
+            Note.id,
+            Note.user_id,
+            Note.title,
+            Note.tags,
+            Note.visibility,
+            func.substring(
+                func.convert_to(Note.content, "UTF8"),
+                1,
+                _CONTENT_EXCERPT_BYTE_BUDGET,
+            ).label("content_excerpt"),
+            Note.created_at,
+            Note.updated_at,
+        )
+
+    async def _get_by_id_and_visibility(self, note_id: int, visibility: NoteVisibility) -> Note | None:
+        stmt = (
+            select(self.model)
+            .options(*self._public_read_opts())
+            .where(
+                self.model.id == note_id,
+                self.model.visibility == visibility.value,
+            )
+        )
+        stmt = self._filter_not_deleted(stmt)
+        result = await self.db.execute(stmt)
+        return result.scalar_one_or_none()
 
     async def _paginate_projection(
         self,
@@ -254,14 +253,14 @@ class NoteRepository(BaseRepository[Note]):
         )
 
     @staticmethod
-    def _private_read_opts() -> tuple:
+    def _private_read_opts() -> LoaderOptions:
         return (
             selectinload(Note.images),
             noload(Note.user),
         )
 
     @staticmethod
-    def _public_read_opts() -> tuple:
+    def _public_read_opts() -> LoaderOptions:
         return (
             noload(Note.user),
             selectinload(Note.images),

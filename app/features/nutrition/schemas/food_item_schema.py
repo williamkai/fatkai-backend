@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, Self
 from uuid import uuid4
 
 from pydantic import Field, computed_field, model_validator
@@ -15,10 +15,10 @@ from app.features.nutrition.schemas._decimal_types import (
     SodiumApiDecimal,
 )
 from app.features.nutrition.schemas._validators import reject_explicit_null_fields
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import SearchScope
 from app.shared.numeric import ApiDecimal
-from app.shared.types import ClientUuid
+from app.shared.types import ClientUuid, SyncAfterId, validate_sync_cursor
 
 
 class FoodSearchParams(AutoSchema):
@@ -28,8 +28,9 @@ class FoodSearchParams(AutoSchema):
     scope: SearchScope = Field(
         default=SearchScope.ALL,
         description=(
-            "搜尋範圍策略（預設 all）：all=所有 Public、mine=自己的 Private、"
-            "smart=自己的 Private 加上尚未 Fork 的 Public"
+            "搜尋範圍策略（預設 all）：all=所有 Public 加上自己的 Private、"
+            "mine=自己的 Private 加上自己建立且尚未被自己 Fork 的 Public、"
+            "smart=自己的 Private 加上尚未被自己 Fork 的 Public"
         ),
     )
     page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
@@ -49,7 +50,13 @@ class FoodSyncParams(AutoSchema):
         description="只回傳 updated_at 晚於此時間的紀錄（含已刪除）；未填代表裝置尚無本地鏡像，回傳全部歷史",
     )
     page: int = Field(default=1, ge=1, title="頁碼")
+    after_id: SyncAfterId
     per_page: int = Field(default=100, ge=1, le=200, title="每頁筆數")
+
+    @model_validator(mode="after")
+    def validate_cursor(self) -> Self:
+        validate_sync_cursor(self.since, self.after_id)
+        return self
 
 
 class AdminFoodSearchParams(AutoSchema):
@@ -99,16 +106,32 @@ class FoodCreate(AutoSchema):
 class FoodUpdate(AutoSchema):
     """[更新請求] 修改食物資料 (全選填)"""
 
-    name: str | None = Field(None, min_length=1, max_length=100, description="食物名稱")
+    name: str | None = Field(
+        None, min_length=1, max_length=100, description="食物名稱", json_schema_extra=omit_null_in_json_schema
+    )
     brand: str | None = Field(None, max_length=50, description="品牌名稱")
     description: str | None = Field(None, max_length=FOOD_DESCRIPTION_MAX_LENGTH, description="食物描述或備註")
-    serving_amount: ServingApiDecimal | None = Field(None, gt=0, description="每份數量（超過 2 位小數時四捨五入）")
-    serving_unit: str | None = Field(None, max_length=20, description="單位")
-    total_servings: ServingApiDecimal | None = Field(None, gt=0, description="包裝總份數（超過 2 位小數時四捨五入）")
-    calories: CaloriesApiDecimal | None = Field(None, ge=0, description="熱量 (kcal)")
-    protein: MacroApiDecimal | None = Field(None, ge=0, description="蛋白質 (g)")
-    fat: MacroApiDecimal | None = Field(None, ge=0, description="脂肪總量 (g)")
-    carbohydrates: MacroApiDecimal | None = Field(None, ge=0, description="碳水總量 (g)")
+    serving_amount: ServingApiDecimal | None = Field(
+        None, gt=0, description="每份數量（超過 2 位小數時四捨五入）", json_schema_extra=omit_null_in_json_schema
+    )
+    serving_unit: str | None = Field(
+        None, max_length=20, description="單位", json_schema_extra=omit_null_in_json_schema
+    )
+    total_servings: ServingApiDecimal | None = Field(
+        None, gt=0, description="包裝總份數（超過 2 位小數時四捨五入）", json_schema_extra=omit_null_in_json_schema
+    )
+    calories: CaloriesApiDecimal | None = Field(
+        None, ge=0, description="熱量 (kcal)", json_schema_extra=omit_null_in_json_schema
+    )
+    protein: MacroApiDecimal | None = Field(
+        None, ge=0, description="蛋白質 (g)", json_schema_extra=omit_null_in_json_schema
+    )
+    fat: MacroApiDecimal | None = Field(
+        None, ge=0, description="脂肪總量 (g)", json_schema_extra=omit_null_in_json_schema
+    )
+    carbohydrates: MacroApiDecimal | None = Field(
+        None, ge=0, description="碳水總量 (g)", json_schema_extra=omit_null_in_json_schema
+    )
     sodium: SodiumApiDecimal | None = Field(None, ge=0, description="鈉 (mg)")
     sugar: MacroApiDecimal | None = Field(None, ge=0, description="糖 (g)")
     fiber: MacroApiDecimal | None = Field(None, ge=0, description="膳食纖維 (g)")

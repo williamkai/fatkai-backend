@@ -27,10 +27,12 @@ class JobFailedError(Exception):
     """可預期的處理失敗；訊息會回報給 API 並顯示給使用者。"""
 
 
-def process_job(job: JobMessageV2, uploads_dir: Path, renderer: ToonRenderer) -> ResultMessageV1:
+def process_job(
+    job: JobMessageV2, uploads_dir: Path, renderer: ToonRenderer, max_source_pixels: int
+) -> ResultMessageV1:
     """處理單筆 job；輸入錯誤與模型執行失敗都轉成 failed 結果回報，讓試跑的管理員看得到原因。"""
     try:
-        output_filename = _transform(job, uploads_dir, renderer)
+        output_filename = _transform(job, uploads_dir, renderer, max_source_pixels)
     except JobFailedError as error:
         logger.warning("job 處理失敗：job_id=%s reason=%s", job.job_id, error)
         return ResultMessageV1(job_id=job.job_id, status="failed", error=str(error))
@@ -38,7 +40,7 @@ def process_job(job: JobMessageV2, uploads_dir: Path, renderer: ToonRenderer) ->
     return ResultMessageV1(job_id=job.job_id, status="succeeded", output_filename=output_filename)
 
 
-def _transform(job: JobMessageV2, uploads_dir: Path, renderer: ToonRenderer) -> str:
+def _transform(job: JobMessageV2, uploads_dir: Path, renderer: ToonRenderer, max_source_pixels: int) -> str:
     """驗證原圖與模型檔後以模型轉換，結果圖寫回 uploads 並回傳檔名。"""
     if not _SOURCE_FILENAME_PATTERN.fullmatch(job.source_filename):
         raise JobFailedError("原圖檔名格式不正確")
@@ -49,7 +51,7 @@ def _transform(job: JobMessageV2, uploads_dir: Path, renderer: ToonRenderer) -> 
     if missing:
         raise JobFailedError(f"伺服器上找不到模型檔：{', '.join(missing)}")
 
-    source = _open_source(source_path)
+    source = _open_source(source_path, max_source_pixels)
     try:
         result = renderer.render(job.params, source)
     except Exception as error:
@@ -66,10 +68,17 @@ def _transform(job: JobMessageV2, uploads_dir: Path, renderer: ToonRenderer) -> 
     return output_filename
 
 
-def _open_source(source_path: Path) -> Image.Image:
-    """讀入整張原圖後關閉檔案；copy 保留 EXIF，由引擎依拍攝方向轉正。"""
+def _open_source(source_path: Path, max_source_pixels: int) -> Image.Image:
+    """讀入整張原圖後關閉檔案；copy 保留 EXIF，由引擎依拍攝方向轉正。
+
+    先只讀檔頭檢查像素數，超過上限就不解碼（M-016）；解碼一張超大圖可能吃掉數 GB 記憶體。"""
     try:
         with Image.open(source_path) as image:
+            pixels = image.width * image.height
+            if pixels > max_source_pixels:
+                raise JobFailedError(
+                    f"原圖像素過大（{pixels / 1_000_000:.1f} MP，上限 {max_source_pixels / 1_000_000:.1f} MP）"
+                )
             image.load()
             return image.copy()
     except (OSError, Image.DecompressionBombError) as error:

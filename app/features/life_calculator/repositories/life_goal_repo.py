@@ -7,7 +7,7 @@ from sqlalchemy.orm import noload
 
 from app.features.life_calculator.models import LifeGoal
 from app.shared.base_repository import BaseRepository
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.date_utils import now_utc
 
 
@@ -15,11 +15,20 @@ class LifeGoalRepository(BaseRepository[LifeGoal]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=LifeGoal, db=db)
 
-    async def get_by_id(self, record_id: int) -> LifeGoal | None:
-        stmt = select(self.model).where(self.model.id == record_id).options(*self._read_opts())
+    async def get_owned_by_id(self, record_id: int, user_id: int) -> LifeGoal | None:
+        """owner-scope 查詢：他人的 ID 與不存在／已刪除的 ID 都回 None，避免以 ID 探測他人資源（L-058）。"""
+        conditions = [self.model.id == record_id, self.model.user_id == user_id]
+        stmt = select(self.model).where(*conditions).options(*self._read_opts())
         stmt = self._filter_not_deleted(stmt)
         result = await self.db.execute(stmt)
         return result.scalars().first()
+
+    async def get_owned_by_id_for_update(self, record_id: int, user_id: int) -> LifeGoal | None:
+        """owner-scope 並鎖定列：PATCH 以鎖定後的現值合併驗證，避免並行寫入繞過不變量（M-023）。"""
+        conditions = [self.model.id == record_id, self.model.user_id == user_id]
+        stmt = select(self.model).where(*conditions).options(*self._read_opts()).with_for_update(of=self.model)
+        stmt = self._filter_not_deleted(stmt)
+        return (await self.db.execute(stmt)).scalars().first()
 
     async def search_goals(
         self,
@@ -60,6 +69,7 @@ class LifeGoalRepository(BaseRepository[LifeGoal]):
         self,
         user_id: int,
         since: datetime | None,
+        after_id: int | None,
         page: int,
         per_page: int,
     ) -> PaginationResult[LifeGoal]:
@@ -67,6 +77,7 @@ class LifeGoalRepository(BaseRepository[LifeGoal]):
         return await self._list_changed_since(
             self.model.user_id == user_id,
             since=since,
+            after_id=after_id,
             page=page,
             per_page=per_page,
             options=self._read_opts(),
@@ -88,5 +99,5 @@ class LifeGoalRepository(BaseRepository[LifeGoal]):
         await self._save_to_db()
 
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         return (noload(LifeGoal.user), noload(LifeGoal.person))

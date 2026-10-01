@@ -12,7 +12,7 @@ class FileUploadInput:
 
     def __init__(
         self,
-        file: UploadFile = File(..., description="要上傳的圖片檔案"),
+        file: UploadFile = File(..., description="要上傳的圖片檔案（最大 10 MB）"),
     ) -> None:
         self.file = file
 
@@ -35,4 +35,5 @@ class FileUploadResponse(AutoSchema):
 
     id: int = Field(..., description="檔案庫 ID")
     url: str = Field(..., description="對外公開的圖片網址 (前端用這個顯示)")
-    filename: str | None = Field(..., description="原始檔名")
+    # 所有上傳／替換路徑都經 _validate_original_filename，成功時必為非空字串
+    filename: str = Field(..., description="原始檔名")

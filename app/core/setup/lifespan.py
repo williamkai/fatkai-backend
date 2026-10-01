@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from loguru import logger
 
-from app.core.bootstrap import init_system_data
+from app.core.bootstrap import init_system_data, sync_module_availability
 from app.core.config import settings
 from app.core.realtime import connection_manager, start_realtime_subscribers, stop_realtime_subscribers
 from app.core.utils.banner import print_banner
@@ -26,9 +26,11 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
 
         async with AsyncSessionLocal() as session:
             await init_system_data(session)
+            # Redis 重啟或被清空後，依 DB 重建模組全域停用集合，避免停用中的模組被放行
+            await sync_module_availability(session, redis_manager.get_client())
 
         # 這裡是整條「WS 推播」架構在 app 啟動時真正被接上的地方：依 registry.py 的
-        # REALTIME_CHANNEL_PATTERNS 清單逐一建立並啟動 RealtimeSubscriber，收到訊息後
+        # subscriber 清單逐一建立並啟動 RealtimeSubscriber，收到訊息後
         # 呼叫 connection_manager（全 app 共用的同一個 singleton）把訊息 send_text() 給
         # 本 worker 手上對應的 WebSocket 連線。新增訂閱者只需要改 registry.py，這裡不用動。
         realtime_subscribers = start_realtime_subscribers(redis_manager.get_client(), connection_manager)

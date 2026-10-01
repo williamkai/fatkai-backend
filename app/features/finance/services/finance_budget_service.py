@@ -72,7 +72,7 @@ class FinanceBudgetService:
             raise
         await self._create_budget_items_uncommitted(budget.id, prepared_items)
 
-        refreshed = await self.budget_repo.get_by_user_and_id(user_id, budget.id)
+        refreshed = await self.budget_repo.get_by_user_and_id_fresh(user_id, budget.id)
         if not refreshed:
             raise NotFoundError(message="找不到該預算")
         result = BudgetRead.model_validate(refreshed)
@@ -84,6 +84,7 @@ class FinanceBudgetService:
         page_data_models = await self.budget_repo.list_changed_since(
             user_id=user_id,
             since=params.since,
+            after_id=params.after_id,
             page=params.page,
             per_page=params.per_page,
         )
@@ -130,7 +131,7 @@ class FinanceBudgetService:
             await self.budget_repo.delete_items_by_budget(budget.id)
             await self._create_budget_items_uncommitted(budget.id, prepared_items)
 
-        updated = await self.budget_repo.get_by_user_and_id(user_id, budget_id)
+        updated = await self.budget_repo.get_by_user_and_id_fresh(user_id, budget_id)
         if updated is None:
             raise NotFoundError(message="找不到該預算")
         result = BudgetRead.model_validate(updated)
@@ -162,7 +163,7 @@ class FinanceBudgetService:
             return items
 
         category_ids = [item.category_id for item in items]
-        category_map = await self.category_repo.get_by_ids_for_user_for_update(user_id, category_ids)
+        category_map = await self.category_repo.get_by_ids_for_user_for_reference(user_id, category_ids)
         child_ids_by_parent = await self.category_repo.list_direct_child_ids_by_parent_ids(user_id, category_ids)
         assert_no_overlapping_budget_categories(category_ids, child_ids_by_parent)
         for item_in in items:
@@ -230,6 +231,14 @@ class FinanceBudgetService:
             self._build_item_summary(item, rollup_by_item[item.category_id], spent_map) for item in budget_read.items
         ]
         total_spent = sum((summary.spent_amount for summary in item_summaries), start=Decimal("0"))
+        if not item_summaries and budget.total_limit_amount is not None:
+            # 沒有分類明細的 Budget：總上限涵蓋該期全部支出（Q-001），不能回報 0
+            total_spent = await self.transaction_repo.sum_by_type_and_period(
+                user_id=user_id,
+                transaction_type=FinanceTransactionType.EXPENSE.value,
+                start_dt=start_dt,
+                end_dt=end_dt,
+            )
 
         total_limit = budget.total_limit_amount
         total_remaining = decimal_round(total_limit - total_spent, 2) if total_limit is not None else None

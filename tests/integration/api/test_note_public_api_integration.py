@@ -233,6 +233,31 @@ async def test_public_list_given_slashless_or_slashed_path_will_remain_public(
     assert all(response.json()["code"] == "SUCCESS" for response in anonymous + authenticated)
 
 
+async def test_list_public_notes_given_keyword_and_tag_will_match_documented_fields(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    note_factory: NoteFactory,
+) -> None:
+    """L-051：keyword 只比對標題／內容、不比對標籤；tag 精確篩選；公開搜尋不接受 visibility 參數。"""
+    author = await api_user_factory.create()
+    tagged_id = await note_factory.create(
+        user_id=author.user_id,
+        title="一般標題",
+        content="一般內容",
+        tags=["獨特標籤甲"],
+        visibility=NoteVisibility.PUBLIC,
+    )
+
+    by_keyword = _success_data(await async_client.get(_BASE + "/", params={"keyword": "獨特標籤甲"}))
+    by_tag = _success_data(await async_client.get(_BASE + "/", params={"tag": "獨特標籤甲"}))
+    schema = (await async_client.get("/openapi.json")).json()
+    param_names = {param["name"] for param in schema["paths"][_BASE + "/"]["get"]["parameters"]}
+
+    assert by_keyword["items"] == []
+    assert [item["id"] for item in by_tag["items"]] == [tagged_id]
+    assert "visibility" not in param_names and {"keyword", "tag"} <= param_names
+
+
 async def _create_note_via_api(
     client: AsyncClient,
     headers: dict[str, str],

@@ -1,0 +1,77 @@
+# tests/core/test_connection_manager_recipient_guard.py
+"""ConnectionManager.broadcast_local 投遞前重驗（H-002：Ban 通知遺失時，舊連線仍不得收到後續訊息）。"""
+
+from unittest.mock import AsyncMock
+
+import pytest
+from starlette.websockets import WebSocket
+
+from app.core.realtime.connection_manager import ConnectionManager
+
+_ROOM = "chat:1:events"
+_REVOKED_CODE = 4001
+
+
+def _ws() -> AsyncMock:
+    return AsyncMock(spec=WebSocket)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_broadcast_local_given_guard_denies_user_will_close_and_skip_only_that_socket() -> None:
+    manager = ConnectionManager()
+    allowed_ws, banned_ws = _ws(), _ws()
+    manager.connect(_ROOM, "1.1.1.1", allowed_ws, user_id=1)
+    manager.connect(_ROOM, "2.2.2.2", banned_ws, user_id=2)
+    guard = AsyncMock(return_value={1})
+
+    await manager.broadcast_local(_ROOM, "hello", recipient_guard=guard, revoked_close_code=_REVOKED_CODE)
+
+    guard.assert_awaited_once_with(_ROOM, {1, 2})
+    allowed_ws.send_text.assert_awaited_once_with("hello")
+    banned_ws.send_text.assert_not_awaited()
+    banned_ws.close.assert_awaited_once_with(code=_REVOKED_CODE)
+    assert banned_ws not in manager._meta
+    assert allowed_ws in manager._meta
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_broadcast_local_given_socket_without_user_id_will_not_consult_guard() -> None:
+    manager = ConnectionManager()
+    anonymous_ws = _ws()
+    manager.connect("note:1:comments", "1.1.1.1", anonymous_ws)
+    guard = AsyncMock(return_value=set())
+
+    await manager.broadcast_local("note:1:comments", "hi", recipient_guard=guard)
+
+    guard.assert_not_awaited()
+    anonymous_ws.send_text.assert_awaited_once_with("hi")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_broadcast_local_given_guard_raises_will_skip_delivery_without_closing() -> None:
+    """驗證本身失敗（例如 DB 暫時故障）時採 fail-closed：不投遞，但不因暫時性錯誤誤斷合法連線。"""
+    manager = ConnectionManager()
+    ws = _ws()
+    manager.connect(_ROOM, "1.1.1.1", ws, user_id=1)
+    guard = AsyncMock(side_effect=RuntimeError("db down"))
+
+    await manager.broadcast_local(_ROOM, "hello", recipient_guard=guard)
+
+    ws.send_text.assert_not_awaited()
+    ws.close.assert_not_awaited()
+    assert ws in manager._meta
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_broadcast_local_given_no_guard_will_send_to_everyone() -> None:
+    manager = ConnectionManager()
+    ws = _ws()
+    manager.connect(_ROOM, "1.1.1.1", ws, user_id=1)
+
+    await manager.broadcast_local(_ROOM, "hello")
+
+    ws.send_text.assert_awaited_once_with("hello")

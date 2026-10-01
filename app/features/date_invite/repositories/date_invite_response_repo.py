@@ -1,9 +1,8 @@
-from typing import Any
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.date_invite.models import DateInviteResponse
+from app.features.date_invite.types import GuestResponsePayload
 from app.shared.base_repository import BaseRepository
 
 
@@ -24,9 +23,9 @@ class DateInviteResponseRepository(BaseRepository[DateInviteResponse]):
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none() is not None
 
-    async def upsert_for_guest(self, guest_id: int, data: dict[str, Any]) -> DateInviteResponse:
+    async def upsert_for_guest(self, guest_id: int, data: GuestResponsePayload) -> DateInviteResponse:
         """單一 guest 對應一筆回覆（unique constraint），存在則覆蓋、不存在則新建。"""
         existing = await self.get_by_guest(guest_id)
         if existing:
-            return await self.update_instance(existing, data)
+            return await self.update_instance(existing, dict(data))
         return await self.create({**data, "guest_id": guest_id})

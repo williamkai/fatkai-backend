@@ -59,7 +59,7 @@ services:
     # ports:
     #   - "5433:5432"  # 生產環境不建議對外映射
     volumes:
-      - fatkai_api_pg_data:/var/lib/postgresql/data
+      - fatkai_api_pg_data:/var/lib/postgresql
     networks:
       - fastapi_net
     # 加入健康檢查，確保後端啟動時 DB 已可接受連線
@@ -78,8 +78,20 @@ services:
     restart: always
     env_file:
       - ../../.env
-    # 使用環境變數設定密碼
-    command: ["redis-server", "--requirepass", "${DATABASE__REDIS__PASSWORD}"]
+    # ACL（M-014）：default 使用者給 API（密碼不變）；image_toon 使用者只能碰 Worker 的 Stream 與模型清單 key。
+    # 密碼來自 env_file；缺任一個就拒絕啟動，避免以空密碼或無 Worker 使用者的狀態上線。
+    # 變更 Worker 的 Redis 指令或 key 時，同步更新 docs/operations/image-toon-redis-acl.md
+    command:
+      - sh
+      - -c
+      - |
+        : "$${DATABASE__REDIS__PASSWORD:?須在 .env 設定 DATABASE__REDIS__PASSWORD}"
+        : "$${IMAGE_TOON_REDIS_PASSWORD:?須在 .env 設定 IMAGE_TOON_REDIS_PASSWORD}"
+        printf '%s\n' \
+          "user default on >$${DATABASE__REDIS__PASSWORD} ~* &* +@all" \
+          "user image_toon on >$${IMAGE_TOON_REDIS_PASSWORD} resetkeys resetchannels -@all ~jobs:image_toon ~jobs:image_toon:results ~jobs:image_toon:dead ~image_toon:models +xgroup +xreadgroup +xack +xadd +set +del +ping +hello +client|setname +client|setinfo" \
+          > /tmp/users.acl
+        exec redis-server --aclfile /tmp/users.acl
     # 生產環境通常不對外對應 port，僅供內部網路連線
     # 若需對外才取消註解：
     # ports:
@@ -106,7 +118,7 @@ services:
     restart: unless-stopped
     # 只給 Redis 連線資訊，不帶整份 .env（worker 不需要 DB 密碼與 JWT secret）
     environment:
-      - IMAGE_TOON_REDIS_URL=redis://:${DATABASE__REDIS__PASSWORD}@redis:6379/${DATABASE__REDIS__DB:-0}
+      - IMAGE_TOON_REDIS_URL=redis://image_toon:${IMAGE_TOON_REDIS_PASSWORD:?須在 .env 設定 IMAGE_TOON_REDIS_PASSWORD}@redis:6379/${DATABASE__REDIS__DB:-0}
       - OMP_NUM_THREADS=2
       # 第一次載入主模型時 diffusers 會從 Hugging Face 下載 SD 1.5 的設定檔與 tokenizer；快取在 volume，重建容器不必重抓
       - HF_HOME=/cache/huggingface

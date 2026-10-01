@@ -130,6 +130,11 @@ UPDATE_DESC = """
 - 修改 `serving_count` 會**自動觸發營養素重算**。
 - 修改 `meal_type` 或 `record_at` 不會影響營養素，僅改變歸檔。
 
+## 欄位省略與 null
+- 省略的欄位不變更。
+- `serving_count` 送 `null` 視同省略（不變更、不重算），不會清成 0。
+- `meal_type`、`record_at` 送 `null` 回 `422`。
+
 ## 限制
 無法修改 `food_item_id` (更換食物)。若需更換食物，請刪除後重新建立。
 """

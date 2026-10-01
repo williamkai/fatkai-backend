@@ -104,7 +104,7 @@ class SocialLoginUseCase:
         try:
             new_user = await self.user_provisioning.provision_new_user_uncommitted(
                 user_data={
-                    "email": user_info.email,
+                    "email": user_info.email.lower(),
                     "username": None,
                     "password_hash": None,
                     "is_active": user_info.email_verified,

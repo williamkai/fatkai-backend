@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.api.v1.docs.fitness._shared import BASE_RESPONSES
-from app.core.exceptions.types import AccessDeniedError, BusinessError, NotFoundError, RateLimitError
+from app.core.exceptions.types import AccessDeniedError, BusinessError, ConflictError, NotFoundError, RateLimitError
 
 # =========================================
 #  Search API (查詢與列表)
@@ -86,7 +86,12 @@ CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | VALIDATION_ERROR_422
     | doc_from_exc(RateLimitError, description="Workout寫入次數超過共享限制")
     | doc_from_exc(AccessDeniedError, description="動作權限不足", examples={"使用動作權限不足": "您無權使用此私人動作"})
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"}),
+    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"})
+    | doc_from_exc(
+        ConflictError,
+        description="client_uuid 已被其他使用者使用",
+        examples={"識別碼衝突": "用戶端識別碼衝突，請重新產生後再試一次。"},
+    ),
 )
 
 
@@ -104,6 +109,11 @@ UPDATE_DESC = """
 2. **全量替換**：若 Body 中**包含** `sets` 陣列，系統會**先刪除該場次舊有的所有組數**，再依照傳入的陣列重新建立。
 
 寫入時同樣支援「自動 Fork 機制」，確保私有化數據不被污染。
+
+## 欄位省略與 null
+- 省略的欄位不變更。
+- `title`、`note`、`end_time` 送 `null` 會清除該值；`start_time` 送 `null` 回 `422`。
+- `sets` 送 `null` 視同省略（不變更組數）；送 `[]` 則清空所有組數。
 
 ## 限制
 - 若提供 `sets`，最多 100 組（與 list API `per_page` max 對齊）。

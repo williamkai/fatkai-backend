@@ -26,8 +26,12 @@ TX_CREATE_DESC = """
 ## 功能說明
 建立新交易並自動更新相關帳戶餘額與綁定目標進度。整個操作為原子性（全成功或全失敗）。
 
+## 共通規則
+- 所有類型的 `amount` 都必須大於 0；方向由 `transaction_type` 決定。
+- 不適用的欄位會被清除：`transfer` 的 `category_id`、非 `transfer` 的 `transfer_account_id` 一律存為 `null`。
+
 ## 類型說明
-- `income` / `expense`：`category_id` 必填；`amount` 為正數。
+- `income` / `expense`：`category_id` 必填。
 - `transfer`：`transfer_account_id` 必填，不可與 `account_id` 相同。
 - `adjustment_add` / `adjustment_sub`：不需 `category_id`；帳戶餘額加上或減去 `amount`，刪除後可完全回滾。
 """
@@ -39,6 +43,11 @@ TX_UPDATE_SUMMARY = "修改交易"
 TX_UPDATE_DESC = """
 ## 功能說明
 修改交易的金額、時間、描述、分類等欄位，系統自動重新計算帳戶餘額。
+
+## 欄位省略與 null
+- 省略的欄位不變更。
+- `amount`、`transaction_at`、`category_id` 不可設為 `null`（回 422）；`amount` 仍須大於 0。
+- `merchant`、`description`、`note` 送 `null` 代表清除該欄位。
 
 ## 限制
 `account_id` / `transfer_account_id` / `transaction_type` 建立後不可修改。若需更改，請刪除後重建。

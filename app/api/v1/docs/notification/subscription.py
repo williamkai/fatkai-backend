@@ -31,6 +31,9 @@ UNSUBSCRIBE_DESC = """
 ## 功能說明
 依 `endpoint` 移除目前使用者名下的訂閱紀錄；owner-scoped，`endpoint` 不屬於自己時視同不存在，
 回傳 `false` 而非錯誤。
+
+`endpoint` 是推播服務的 capability URL，放在 **JSON body**（`{"endpoint": "..."}`），不可放 URL query，
+避免被 Nginx access log 記錄。
 """
 UNSUBSCRIBE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],

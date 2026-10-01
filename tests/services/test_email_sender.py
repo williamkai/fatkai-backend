@@ -1,6 +1,7 @@
 # tests/services/test_email_sender.py
 """ResendEmailSender 單元測試。"""
 
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
@@ -203,3 +204,47 @@ async def test_send_test_email_given_resend_raises_will_raise_email_send_error(
         await sender.send_test_email("admin@example.com")
 
     assert exc_info.value.__cause__ is boom
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_test_email_given_slow_provider_will_return_time_after_resend_accepts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """send_test_email：sent_at 為收到 Resend 成功回應後的時間，而非呼叫前（L-020）。"""
+    before_send = datetime(2026, 9, 28, 1, 0, 0, tzinfo=UTC)
+    after_send = datetime(2026, 9, 28, 1, 0, 5, tzinfo=UTC)
+    clock = iter([before_send, after_send])
+    monkeypatch.setattr("app.features.auth.services.email_sender.now_utc", lambda: next(clock))
+    _patch_resend_ok(monkeypatch)
+
+    result = await ResendEmailSender().send_test_email("admin@example.com")
+
+    assert result.sent_at == after_send
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_test_email_given_clock_reads_will_sample_accepted_time_after_resend_returns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-125：以事件順序固定 accepted_at 必須在 Resend 成功返回之後才取樣（不只比對兩個時間值）。"""
+    events: list[str] = []
+    instants = iter([datetime(2026, 9, 28, 1, 0, 0, tzinfo=UTC), datetime(2026, 9, 28, 1, 0, 5, tzinfo=UTC)])
+
+    def clock() -> datetime:
+        events.append("clock")
+        return next(instants)
+
+    mock_send = _patch_resend_ok(monkeypatch)
+
+    def send_side_effect(_params: object) -> dict[str, str]:
+        events.append("send")
+        return {"id": "msg_1"}
+
+    mock_send.side_effect = send_side_effect
+    monkeypatch.setattr("app.features.auth.services.email_sender.now_utc", clock)
+
+    await ResendEmailSender().send_test_email("admin@example.com")
+
+    assert events == ["clock", "send", "clock"]

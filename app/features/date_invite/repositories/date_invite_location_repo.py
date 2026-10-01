@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from typing import Any
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,16 +40,18 @@ class DateInviteLocationRepository(BaseRepository[DateInviteLocation]):
             )
         await self._save_to_db()
 
-    async def mark_finalized(self, invite_id: int, invite_location_id: int) -> None:
-        """定案地點：先清除該任務底下舊的 is_finalized，再標記新的一筆。
+    async def mark_finalized(self, invite_id: int, invite_location_id: int, location_snapshot: dict[str, Any]) -> None:
+        """定案地點：先清除該任務底下舊的 is_finalized（含快照），再標記新的一筆並保存地點快照（Q-003）。
         分兩個 UPDATE 依序執行，避免 partial unique index 在同一筆語句內短暫衝突。
         """
         await self.db.execute(
             update(DateInviteLocation)
             .where(DateInviteLocation.invite_id == invite_id, DateInviteLocation.is_finalized.is_(True))
-            .values(is_finalized=False)
+            .values(is_finalized=False, location_snapshot=None)
         )
         await self.db.execute(
-            update(DateInviteLocation).where(DateInviteLocation.id == invite_location_id).values(is_finalized=True)
+            update(DateInviteLocation)
+            .where(DateInviteLocation.id == invite_location_id)
+            .values(is_finalized=True, location_snapshot=location_snapshot)
         )
         await self._save_to_db()

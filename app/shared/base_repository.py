@@ -4,14 +4,14 @@ from math import ceil
 from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import Select, asc, delete, func, select, update
+from sqlalchemy import Select, asc, delete, func, literal, select, tuple_, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import exceptions as exc
 from app.database.base import Base, SoftDeleteMixin, TimestampMixin
-from app.database.postgres import save_to_db
-from app.shared.types import PaginationResult
+from app.database.postgres import execute_write, save_to_db
+from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.date_utils import now_utc
 
 
@@ -63,7 +63,7 @@ class BaseRepository[ModelType: Base]:
             .values(**obj_in)
             .execution_options(synchronize_session="fetch")
         )
-        await self.db.execute(stmt)
+        await execute_write(self.db, stmt)
         await self._save_to_db()
         return await self.get_by_id(record_id)
 
@@ -81,7 +81,7 @@ class BaseRepository[ModelType: Base]:
 
     async def delete(self, record_id: Any) -> bool:
         stmt = delete(self.model).where(self.model.id == record_id)
-        result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]
+        result = cast(CursorResult, await execute_write(self.db, stmt))
         await self._save_to_db()
         self.db.expire_all()
         return result.rowcount > 0
@@ -106,13 +106,19 @@ class BaseRepository[ModelType: Base]:
             .values(**values)
             .execution_options(synchronize_session="fetch")
         )
-        result: CursorResult = await self.db.execute(stmt)  # type: ignore[assignment]
+        result = cast(CursorResult, await execute_write(self.db, stmt))
         await self._save_to_db()
         self.db.expire_all()
         return result.rowcount > 0
 
     async def get_with_pagination_query(
-        self, stmt: Select, page: int = 1, per_page: int = 20, as_mapping: bool = False
+        self,
+        stmt: Select,
+        page: int = 1,
+        per_page: int = 20,
+        as_mapping: bool = False,
+        *,
+        order_by_id: bool = True,
     ) -> dict[str, Any]:
         page = max(1, page)
         count_stmt = select(func.count()).select_from(stmt.subquery())
@@ -120,7 +126,9 @@ class BaseRepository[ModelType: Base]:
         total = total_result.scalar() or 0
 
         # 補上主鍵作為次要排序鍵，確保 total order 穩定；呼叫端既有排序鍵不受影響。
-        stmt = stmt.order_by(self.model.id)
+        # GROUP BY 查詢不能排序未分組的主鍵，呼叫端需自行以唯一分組鍵排序並傳 order_by_id=False。
+        if order_by_id:
+            stmt = stmt.order_by(self.model.id)
 
         if per_page > 0:
             stmt = stmt.offset((page - 1) * per_page).limit(per_page)
@@ -137,15 +145,21 @@ class BaseRepository[ModelType: Base]:
         since: datetime | None,
         page: int,
         per_page: int,
-        options: tuple = (),
+        options: LoaderOptions = (),
+        after_id: int | None = None,
     ) -> PaginationResult[ModelType]:
         """PWA 本地鏡像同步共用查詢：依 updated_at 游標分頁查詢異動紀錄。
         故意不呼叫 _filter_not_deleted：軟刪除的紀錄也要回傳，讓裝置知道要從本地鏡像移除。
         since 為 None 代表裝置尚無本地鏡像，回傳全部歷史（含已刪除）當作初始化。
+        帶 after_id 時改用 (updated_at, id) keyset 條件並忽略 page：offset 分頁在翻頁途中有列被更新時
+        會讓後面的列前移而被永久跳過（R-034）；未帶則維持 offset 分頁以相容舊客戶端。
         """
         model = cast(type[TimestampMixin], self.model)
         stmt = select(self.model).where(*conditions).options(*options)
-        if since is not None:
+        if since is not None and after_id is not None:
+            stmt = stmt.where(tuple_(model.updated_at, self.model.id) > tuple_(literal(since), literal(after_id)))
+            page = 1
+        elif since is not None:
             stmt = stmt.where(model.updated_at > since)
         stmt = stmt.order_by(asc(model.updated_at), asc(self.model.id))
         return await self._paginate(stmt, page=page, per_page=per_page)

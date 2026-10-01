@@ -13,7 +13,8 @@ SEARCH_DESC = """
 獲取使用者的個人筆記列表，支援分頁與關鍵字搜尋。
 
 ## 篩選參數說明
-- **關鍵字** (`keyword`)：將同時比對筆記的「標題」、「內容」與「標籤」。
+- **關鍵字** (`keyword`)：比對筆記的「標題」與「內容」（不含標籤）。
+- **標籤** (`tag`)：精確比對單一標籤。
 - **可見性** (`visibility`)：可篩選 `private` / `public` / `pending` / `rejected`；不帶則回傳本人全部筆記。
 - **分頁機制**：預設每頁 20 筆 (`per_page`)。
 
@@ -92,6 +93,11 @@ UPDATE_DESC = """
 - 非 Admin 使用者送出 `public`：若筆記目前已是 `public`（例如僅編輯內容），維持 `public`、不會重新觸發審核；
   其餘情況（首次申請或曾被 Admin 駁回 `rejected`）一律先轉為 `pending`，需等待 Admin 核准。
 - Admin 帳號送出 `public` 一律略過審核直接生效。
+
+## 欄位省略與 null
+- 省略的欄位不變更。
+- `title`、`content`、`visibility` 送 `null` 回 `422`。
+- `tags` 送 `null` 會清除標籤；送陣列則全量覆蓋。
 """
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], GET_RESPONSES)
 

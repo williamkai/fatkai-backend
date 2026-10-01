@@ -10,7 +10,7 @@ from app.features.finance.models import FinanceTransaction
 from app.features.finance.repositories._loaders import account_scalar_opts, category_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.numeric import to_decimal
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.date_utils import TPE_TZ
 
 
@@ -251,6 +251,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         self,
         user_id: int,
         since: datetime | None,
+        after_id: int | None,
         page: int,
         per_page: int,
     ) -> PaginationResult[FinanceTransaction]:
@@ -258,6 +259,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         return await self._list_changed_since(
             self.model.user_id == user_id,
             since=since,
+            after_id=after_id,
             page=page,
             per_page=per_page,
             options=self._read_opts(),
@@ -269,7 +271,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         return (
             joinedload(FinanceTransaction.account).options(*account_scalar_opts()),
             joinedload(FinanceTransaction.category).options(*category_scalar_opts()),

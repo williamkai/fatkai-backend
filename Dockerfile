@@ -5,7 +5,7 @@ FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim@sha256:7cf77f594be8042dab6daa
 
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN uv sync --locked --no-dev --no-install-project
 
 # --- 第二階段：Runtime ---
 # digest 對應 python:3.14-slim-bookworm；升級方式同上

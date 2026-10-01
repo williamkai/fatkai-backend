@@ -54,6 +54,8 @@ TOKEN_BLACKLIST_PREFIX = "token_blacklist:"  # noqa: S105 (Redis key prefix，�
 PERMISSION_EPOCH_PREFIX = "permission_epoch:"
 # Cache-Aside 回填 TTL（寬鬆於 access token 60 分鐘，減少冷 miss 查 DB）
 PERMISSION_EPOCH_CACHE_TTL_SECONDS = 7200
+# 全域停用中的 Module code 集合；DB SystemModule.is_active 為唯一資料來源，啟動與 Admin 更新時同步
+DISABLED_MODULES_KEY = "system_modules:disabled"
 
 
 # ──────────────────────────────────────────────

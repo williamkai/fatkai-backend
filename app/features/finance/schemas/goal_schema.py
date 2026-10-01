@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Self
 from uuid import uuid4
 
 from pydantic import Field, computed_field, model_validator
@@ -7,10 +8,10 @@ from pydantic import Field, computed_field, model_validator
 from app.features.finance.schemas._decimal_types import FinanceAmount
 from app.features.finance.schemas._validators import reject_explicit_null_fields
 from app.features.finance.schemas.account_schema import AccountBriefRead
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import FinanceGoalStatus
 from app.shared.numeric import ApiDecimal, decimal_round, to_decimal
-from app.shared.types import ClientUuid
+from app.shared.types import ClientUuid, SyncAfterId, validate_sync_cursor
 
 
 class GoalCreate(AutoSchema):
@@ -30,15 +31,27 @@ class GoalCreate(AutoSchema):
 class GoalUpdate(AutoSchema):
     """[更新請求] 修改財務目標 (全選填)"""
 
-    name: str | None = Field(None, min_length=1, max_length=100, description="目標名稱")
-    target_amount: FinanceAmount | None = Field(None, gt=0, description="目標金額")
+    name: str | None = Field(
+        None, min_length=1, max_length=100, description="目標名稱", json_schema_extra=omit_null_in_json_schema
+    )
+    target_amount: FinanceAmount | None = Field(
+        None, gt=0, description="目標金額", json_schema_extra=omit_null_in_json_schema
+    )
     linked_account_id: int | None = Field(
         None,
         description="綁定葉子帳戶 ID（不可設為 null 解除綁定）",
+        json_schema_extra=omit_null_in_json_schema,
     )
     target_date: date | None = Field(None, description="預計達成日期")
     note: str | None = Field(None, max_length=500, description="備註")
-    status: FinanceGoalStatus | None = Field(None, description="目標狀態（可手動標記為 completed / archived）")
+    status: FinanceGoalStatus | None = Field(
+        None,
+        description=(
+            "目標狀態。只有 archived 由使用者手動設定；未封存時 active／completed 一律依綁定帳戶餘額推導，"
+            "送 completed 但餘額未達標仍會回 active"
+        ),
+        json_schema_extra=omit_null_in_json_schema,
+    )
 
     @model_validator(mode="after")
     def reject_required_field_nulls(self) -> GoalUpdate:
@@ -86,7 +99,13 @@ class GoalSyncParams(AutoSchema):
         description="只回傳 updated_at 晚於此時間的紀錄（含已刪除）；未填代表裝置尚無本地鏡像，回傳全部歷史",
     )
     page: int = Field(default=1, ge=1, title="頁碼")
+    after_id: SyncAfterId
     per_page: int = Field(default=100, ge=1, le=200, title="每頁筆數")
+
+    @model_validator(mode="after")
+    def validate_cursor(self) -> Self:
+        validate_sync_cursor(self.since, self.after_id)
+        return self
 
 
 class GoalSyncRead(GoalRead):

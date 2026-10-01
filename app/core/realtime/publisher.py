@@ -39,7 +39,7 @@ async def publish_force_disconnect(redis: Redis, channel: str, *, user_id: int |
 
     跟 publish_event() 走同一個 Redis 頻道，但事件名稱固定用 FORCE_DISCONNECT_EVENT 這個保留字，
     RealtimeSubscriber._dispatch() 靠這個名稱把它跟一般留言/訊息事件分流，不會誤送到前端。
-    目前只有 chat（踢人、刪房）會用到；note 留言 WS 沒有這個機制。
+    chat（踢人、刪房）與 note（筆記轉私人、下架、刪除時關閉匿名留言 room）會用到。
 
     同樣是盡力而為：Redis 失敗只記錄警告，不往外拋（理由同 publish_event）。"""
     payload = {"event": FORCE_DISCONNECT_EVENT, "data": {"user_id": user_id, "code": code}}

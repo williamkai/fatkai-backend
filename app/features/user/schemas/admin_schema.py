@@ -3,7 +3,7 @@ from typing import Self
 
 from pydantic import Field, model_validator
 
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import MODULE_ACCESS_BULK_GRANT_MAX_USERS, ModuleAccessStatus, ModuleCode, RoleName
 from app.shared.types import PublicUserUuid
 
@@ -18,7 +18,7 @@ class UserSearchParams(AutoSchema):
 
     page: int = Field(default=1, ge=1, description="當前頁碼")
     per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
-    keyword: str | None = Field(default=None, description="搜尋帳號、信箱或暱稱")
+    keyword: str | None = Field(default=None, max_length=100, description="搜尋帳號、信箱或暱稱")
     is_active: bool | None = Field(default=None, description="過濾啟用狀態 (True: 正常, False: 停權)")
     role_id: int | None = Field(default=None, description="篩選角色 ID")
 
@@ -26,8 +26,12 @@ class UserSearchParams(AutoSchema):
 class UserUpdateAdmin(AutoSchema):
     """[更新請求] 管理員修改使用者狀態 (Patch)"""
 
-    is_active: bool | None = Field(default=None, description="帳號啟用狀態", examples=[True])
-    role_id: int | None = Field(default=None, description="變更角色 ID", examples=[2])
+    is_active: bool | None = Field(
+        default=None, description="帳號啟用狀態", examples=[True], json_schema_extra=omit_null_in_json_schema
+    )
+    role_id: int | None = Field(
+        default=None, description="變更角色 ID", examples=[2], json_schema_extra=omit_null_in_json_schema
+    )
 
     @model_validator(mode="after")
     def reject_explicit_null_fields(self) -> UserUpdateAdmin:
@@ -41,9 +45,8 @@ class UserUpdateAdmin(AutoSchema):
 class UserProfileSimple(AutoSchema):
     """[Helper] 內嵌在使用者列表中的簡略個資"""
 
+    # 資料最小化：只帶管理列表需要的欄位，不含性別與申請用途（R-017）
     nickname: str | None = Field(default=None, description="暱稱")
-    purpose: str | None = Field(default=None, description="申請用途")
-    gender: str | None = Field(default=None, description="性別")
     avatar_url: str | None = Field(default=None, description="頭像連結")
 
 
@@ -74,9 +77,17 @@ class UserReadAdmin(AutoSchema):
 class SystemModuleUpdate(AutoSchema):
     """[更新請求] 修改系統模組"""
 
-    name: str | None = Field(default=None, min_length=1, max_length=50, description="模組顯示名稱")
+    name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=50,
+        description="模組顯示名稱",
+        json_schema_extra=omit_null_in_json_schema,
+    )
     description: str | None = Field(default=None, description="功能說明")
-    is_active: bool | None = Field(default=None, description="全域啟用狀態 (False 代表該功能維護中)")
+    is_active: bool | None = Field(
+        default=None, description="全域啟用狀態 (False 代表該功能維護中)", json_schema_extra=omit_null_in_json_schema
+    )
 
     @model_validator(mode="after")
     def reject_explicit_null_fields(self) -> Self:
@@ -130,7 +141,7 @@ class ModuleAccessInput(AutoSchema):
 class ModuleAccessSearchParams(AutoSchema):
     """[搜尋參數封裝] 身體數據紀錄列表搜尋"""
 
-    keyword: str | None = Field(default=None, description="搜尋使用者 Email 或 Username")
+    keyword: str | None = Field(default=None, max_length=100, description="搜尋使用者 Email 或 Username")
     module_code: ModuleCode | None = Field(default=None, description="過濾模組代碼 (如: DIET_LOG)")
     status: ModuleAccessStatus | None = Field(default=None, description="過濾狀態 (active, pending, rejected, revoked)")
     page: int = Field(default=1, ge=1, title="頁碼")
@@ -165,9 +176,13 @@ class UserRoleCreate(AutoSchema):
 class UserRoleUpdate(AutoSchema):
     """[更新] 修改角色"""
 
-    display_name: str | None = Field(default=None, max_length=50)
-    permissions: list[str] | None = Field(default=None, description="權限列表 (全量覆蓋)")
-    is_default: bool | None = None
+    display_name: str | None = Field(
+        default=None, min_length=1, max_length=50, json_schema_extra=omit_null_in_json_schema
+    )
+    permissions: list[str] | None = Field(
+        default=None, description="權限列表 (全量覆蓋)", json_schema_extra=omit_null_in_json_schema
+    )
+    is_default: bool | None = Field(None, json_schema_extra=omit_null_in_json_schema)
 
     @model_validator(mode="after")
     def reject_explicit_null_fields(self) -> Self:

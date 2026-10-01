@@ -1,6 +1,6 @@
 """Database／Sentry錯誤內容去敏回歸測試。"""
 
-from typing import cast
+from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -14,7 +14,9 @@ from app.core.bootstrap import init_system_data
 from app.core.exceptions import DatabaseError
 from app.core.exceptions.handler import _global_exception_handler
 from app.core.setup.monitoring import _before_send, _before_send_log, _init_sentry
-from app.database.postgres import engine, save_to_db
+from app.database.postgres import engine, execute_write, save_to_db
+from app.features.finance.models.finance_category import FinanceCategory
+from app.shared.base_repository import BaseRepository
 
 _CANARY = "private-db-canary@example.com"
 
@@ -193,3 +195,44 @@ async def test_bootstrap_given_failure_will_not_log_or_raise_raw_detail() -> Non
     assert _CANARY not in "".join(messages)
     assert _CANARY not in caught.value.message
     session.rollback.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_write_given_integrity_error_will_wrap_as_database_error_with_cause() -> None:
+    """S1：Core UPDATE／DELETE 的唯一鍵衝突要與 flush 一致地包成 DatabaseError，Service 才能轉成 409。"""
+    session = AsyncMock(spec=AsyncSession)
+    error = _integrity_error()
+    session.execute = AsyncMock(side_effect=error)
+    messages: list[str] = []
+    sink_id = logger.add(lambda message: messages.append(str(message)), format="{message} {extra}", level="ERROR")
+
+    try:
+        with pytest.raises(DatabaseError) as caught:
+            await execute_write(session, cast(Any, object()))
+    finally:
+        logger.remove(sink_id)
+
+    assert caught.value.__cause__ is error
+    assert _CANARY not in "".join(messages)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["update", "delete", "soft_delete"])
+async def test_base_repository_given_unique_conflict_on_core_write_will_raise_database_error(operation: str) -> None:
+    """S1：BaseRepository 的 Core 寫入不可漏出原生 IntegrityError。"""
+    session = AsyncMock(spec=AsyncSession)
+    error = _integrity_error()
+    session.execute = AsyncMock(side_effect=error)
+    repo = BaseRepository(FinanceCategory, session)
+    calls = {
+        "update": lambda: repo.update(1, {"name": "x"}),
+        "delete": lambda: repo.delete(1),
+        "soft_delete": lambda: repo.soft_delete(1),
+    }
+
+    with pytest.raises(DatabaseError) as caught:
+        await calls[operation]()
+
+    assert isinstance(caught.value.__cause__, IntegrityError)

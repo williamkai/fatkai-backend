@@ -6,14 +6,14 @@ from uuid import UUID
 
 from sqlalchemy import Numeric, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import noload
+from sqlalchemy.orm import InstrumentedAttribute, noload
 from sqlalchemy.sql import ColumnElement
 from sqlalchemy.sql.selectable import Select
 
 from app.features.nutrition.models import DietLog
 from app.shared.base_repository import BaseRepository
 from app.shared.numeric import decimal_round, to_decimal
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
 
 
@@ -67,6 +67,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         self,
         user_id: int,
         since: datetime | None,
+        after_id: int | None,
         page: int,
         per_page: int,
     ) -> PaginationResult[DietLog]:
@@ -74,6 +75,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         return await self._list_changed_since(
             self.model.user_id == user_id,
             since=since,
+            after_id=after_id,
             page=page,
             per_page=per_page,
             options=self._read_opts(),
@@ -120,7 +122,10 @@ class DietLogRepository(BaseRepository[DietLog]):
     ) -> PaginationResult[dict[str, Any]]:
         """[資料庫層級加總] 按日分組統計並分頁"""
         stmt = self._daily_summary_grouped_select(user_id, start_date, end_date)
-        raw_pagination = await self.get_with_pagination_query(stmt=stmt, page=page, per_page=per_page, as_mapping=True)
+        # 依台北曆日分組，target_date 本身唯一即為全序；補主鍵排序會讓 PostgreSQL 拒絕 GROUP BY 查詢
+        raw_pagination = await self.get_with_pagination_query(
+            stmt=stmt, page=page, per_page=per_page, as_mapping=True, order_by_id=False
+        )
         return PaginationResult[dict[str, Any]](
             items=raw_pagination["items"],
             total=raw_pagination["total"],
@@ -170,11 +175,11 @@ class DietLogRepository(BaseRepository[DietLog]):
         ]
 
     # ── 私有 ────────────────────────────────────────────────────────────────
-    def _record_tpe_calendar_date(self) -> ColumnElement:
+    def _record_tpe_calendar_date(self) -> ColumnElement[date]:
         """飲食紀錄在台北時區的曆日（與 API target_date 語意一致）。"""
         return timestamptz_to_tpe_calendar_date(self.model.record_at)
 
-    def _sum_rounded(self, col, decimals: int = 3) -> ColumnElement:
+    def _sum_rounded(self, col: InstrumentedAttribute[Decimal], decimals: int = 3) -> ColumnElement[Decimal]:
         return func.round(
             func.cast(func.coalesce(func.sum(col), 0), Numeric),
             decimals,
@@ -207,7 +212,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         return self._filter_not_deleted(stmt)
 
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         """DietLogRead 僅用 snapshot 欄位，不預載 user / food_item。"""
         return (
             noload(DietLog.user),

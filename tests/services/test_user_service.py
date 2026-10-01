@@ -42,6 +42,11 @@ def _user_read_source() -> SimpleNamespace:
     )
 
 
+def _locked_profile(*, preferences: dict | None = None) -> SimpleNamespace:
+    """lock_or_create_profile 回傳的假 Profile（只需 preferences 供合併）。"""
+    return SimpleNamespace(user_id=1, preferences=preferences)
+
+
 def _user_with_profile_source(*, preferences: dict | None = None) -> SimpleNamespace:
     profile = SimpleNamespace(
         nickname="凱",
@@ -117,6 +122,7 @@ async def test_update_me_given_patch_will_commit_and_return_user_read(mock_db: A
     """update_me：合併 profile 更新、commit，並回傳 UserRead。"""
     mock_db.commit = AsyncMock()
     user_repo = AsyncMock(spec=UserRepository)
+    user_repo.lock_or_create_profile = AsyncMock(return_value=_locked_profile())
     user_repo.update_profile = AsyncMock(return_value=_user_read_source())
     svc = _svc(mock_db, user_repo=user_repo)
 
@@ -133,7 +139,9 @@ async def test_update_me_given_patch_will_commit_and_return_user_read(mock_db: A
 async def test_update_me_given_target_weight_kg_will_pass_to_update_profile(mock_db: AsyncMock) -> None:
     """update_me：target_weight_kg 會寫入 profile_data 並 commit。"""
     mock_db.commit = AsyncMock()
+    profile = _locked_profile()
     user_repo = AsyncMock(spec=UserRepository)
+    user_repo.lock_or_create_profile = AsyncMock(return_value=profile)
     user_repo.update_profile = AsyncMock(return_value=_user_read_source())
     svc = _svc(mock_db, user_repo=user_repo)
 
@@ -141,7 +149,7 @@ async def test_update_me_given_target_weight_kg_will_pass_to_update_profile(mock
     await svc.update_me(1, body)
 
     user_repo.update_profile.assert_awaited_once_with(
-        user_id=1,
+        profile=profile,
         profile_data={"target_weight_kg": Decimal("72.56")},
     )
     mock_db.commit.assert_awaited_once()
@@ -184,18 +192,19 @@ def test_merge_preferences_given_search_keywords_will_replace_list() -> None:
 async def test_update_me_given_preferences_only_will_merge_and_commit(mock_db: AsyncMock) -> None:
     """update_me：僅 PATCH preferences 時不影響其他 profile 欄位。"""
     mock_db.commit = AsyncMock()
+    profile = _locked_profile(preferences={})
     user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_with_profile_by_id = AsyncMock(return_value=_user_with_profile_source())
+    user_repo.lock_or_create_profile = AsyncMock(return_value=profile)
     user_repo.update_profile = AsyncMock(return_value=_user_with_profile_source())
     svc = _svc(mock_db, user_repo=user_repo)
 
     body = UserProfileUpdate.model_validate({"preferences": {"diet_log": {"search_keywords": ["全家", "雞胸肉"]}}})
     await svc.update_me(1, body)
 
-    user_repo.get_with_profile_by_id.assert_awaited_once_with(1)
+    user_repo.lock_or_create_profile.assert_awaited_once_with(1)
     user_repo.update_profile.assert_awaited_once()
     call_kwargs = user_repo.update_profile.await_args.kwargs
-    assert call_kwargs["user_id"] == 1
+    assert call_kwargs["profile"] is profile
     assert call_kwargs["profile_data"]["preferences"]["diet_log"]["search_keywords"] == ["全家", "雞胸肉"]
     mock_db.commit.assert_awaited_once()
 
@@ -203,20 +212,55 @@ async def test_update_me_given_preferences_only_will_merge_and_commit(mock_db: A
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_me_given_nickname_only_will_not_touch_preferences(mock_db: AsyncMock) -> None:
-    """update_me：僅 PATCH nickname 時不讀取合併 preferences。"""
+    """update_me：僅 PATCH nickname 時不寫入 preferences。"""
     mock_db.commit = AsyncMock()
+    profile = _locked_profile(preferences={"version": 1})
     user_repo = AsyncMock(spec=UserRepository)
+    user_repo.lock_or_create_profile = AsyncMock(return_value=profile)
     user_repo.update_profile = AsyncMock(return_value=_user_read_source())
     svc = _svc(mock_db, user_repo=user_repo)
 
     body = UserProfileUpdate.model_validate({"nickname": "新暱稱"})
     await svc.update_me(1, body)
 
-    user_repo.get_with_profile_by_id.assert_not_awaited()
     user_repo.update_profile.assert_awaited_once_with(
-        user_id=1,
+        profile=profile,
         profile_data={"nickname": "新暱稱"},
     )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_me_given_empty_patch_will_not_lock_profile_or_commit(mock_db: AsyncMock) -> None:
+    """update_me：空 PATCH 直接回傳 get_me，不鎖定 Profile、不 commit。"""
+    mock_db.commit = AsyncMock()
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_full_by_id = AsyncMock(return_value=_user_read_source())
+    svc = _svc(mock_db, user_repo=user_repo)
+
+    await svc.update_me(1, UserProfileUpdate.model_validate({}))
+
+    user_repo.lock_or_create_profile.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_me_given_preferences_patch_will_merge_into_locked_profile(mock_db: AsyncMock) -> None:
+    """update_me：preferences 以鎖定後讀到的最新值為基底合併，保留其他模組 key（M-005）。"""
+    mock_db.commit = AsyncMock()
+    profile = _locked_profile(preferences={"version": 1, "diet_log": {"search_keywords": ["雞胸肉"]}})
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.lock_or_create_profile = AsyncMock(return_value=profile)
+    user_repo.update_profile = AsyncMock(return_value=_user_with_profile_source())
+    svc = _svc(mock_db, user_repo=user_repo)
+
+    body = UserProfileUpdate.model_validate({"preferences": {"note": {"tag_shortcuts": ["旅行"]}}})
+    await svc.update_me(1, body)
+
+    preferences = user_repo.update_profile.await_args.kwargs["profile_data"]["preferences"]
+    assert preferences["diet_log"]["search_keywords"] == ["雞胸肉"]
+    assert preferences["note"]["tag_shortcuts"] == ["旅行"]
 
 
 @pytest.mark.unit
@@ -247,18 +291,19 @@ def test_merge_preferences_given_tag_shortcuts_will_replace_list_and_keep_other_
 async def test_update_me_given_note_preferences_only_will_merge_and_commit(mock_db: AsyncMock) -> None:
     """update_me：僅 PATCH note.tag_shortcuts 時不影響其他 profile 欄位。"""
     mock_db.commit = AsyncMock()
+    profile = _locked_profile(preferences={})
     user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_with_profile_by_id = AsyncMock(return_value=_user_with_profile_source())
+    user_repo.lock_or_create_profile = AsyncMock(return_value=profile)
     user_repo.update_profile = AsyncMock(return_value=_user_with_profile_source())
     svc = _svc(mock_db, user_repo=user_repo)
 
     body = UserProfileUpdate.model_validate({"preferences": {"note": {"tag_shortcuts": ["旅行", "健身"]}}})
     await svc.update_me(1, body)
 
-    user_repo.get_with_profile_by_id.assert_awaited_once_with(1)
+    user_repo.lock_or_create_profile.assert_awaited_once_with(1)
     user_repo.update_profile.assert_awaited_once()
     call_kwargs = user_repo.update_profile.await_args.kwargs
-    assert call_kwargs["user_id"] == 1
+    assert call_kwargs["profile"] is profile
     assert call_kwargs["profile_data"]["preferences"]["note"]["tag_shortcuts"] == ["旅行", "健身"]
     mock_db.commit.assert_awaited_once()
 

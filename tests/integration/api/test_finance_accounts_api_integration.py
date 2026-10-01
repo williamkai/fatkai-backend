@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient, Response
+from sqlalchemy import update
 
+from app.features.finance.models import FinanceAccount
 from tests.integration.api.finance_test_support import (
     FinanceApi,
     create_account,
@@ -20,6 +23,7 @@ from tests.integration.api.finance_test_support import (
     response_object,
     transfer,
 )
+from tests.support.integration_database import AsyncSessionFactory
 from tests.utility.factory import ApiUserFactory
 
 pytestmark = [
@@ -514,6 +518,33 @@ async def test_credit_card_settings_given_first_and_later_patch_will_atomically_
     assert (settings["billing_day"], settings["payment_due_day"]) == (8, 25)
 
 
+async def test_credit_card_settings_given_partial_patch_will_keep_omitted_fields_and_clear_explicit_null(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-082：PATCH 只更新有提供的欄位；漏送的 default_payment_account_id 不可被清成 null，明確 null 才清除。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    bank_id = resource_id(await create_account(api, name="預設繳款銀行", initial_balance="1000"))
+    card_id = resource_id(
+        await create_account(api, name="部分更新信用卡", account_type="credit_card", initial_balance="0")
+    )
+    await _patch_payment_account(api, card_id, bank_id)
+
+    partial = await _patch_card_settings(api, card_id, credit_limit="60000", billing_day=3, payment_due_day=18)
+    kept = (await get_account(api, card_id))["credit_card_settings"]
+    cleared = await api.patch(
+        f"/accounts/{card_id}", json={"credit_card_settings": {"default_payment_account_id": None}}
+    )
+    after_clear = (await get_account(api, card_id))["credit_card_settings"]
+
+    assert partial.status_code == 200
+    assert kept["default_payment_account_id"] == bank_id
+    assert float(kept["credit_limit"]) == pytest.approx(60000.0)
+    assert cleared.status_code == 200
+    assert after_clear["default_payment_account_id"] is None
+    assert (after_clear["billing_day"], after_clear["payment_due_day"]) == (3, 18)
+
+
 async def test_account_hierarchy_given_parent_and_children_will_family_balance(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -734,3 +765,54 @@ def _assert_family_balances(
     assert float(account["children_balance_sum"]) == pytest.approx(children)
     assert float(account["family_balance"]) == pytest.approx(family)
     assert float(account["current_balance"]) + float(account["children_balance_sum"]) == pytest.approx(family)
+
+
+async def test_sync_accounts_given_row_updated_between_pages_will_not_skip_with_keyset_cursor(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """翻頁途中已讀的列被更新而移到最後：keyset 游標（since + after_id）不會跳過下一筆（R-034）。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    ids = [resource_id(await create_account(api, name=f"游標帳戶{index}")) for index in range(3)]
+
+    page1 = response_object(await api.get("/accounts/sync", params={"per_page": 1}))
+    first = page1["items"][0]
+    assert first["id"] == ids[0]
+    await _bump_account_updated_at(transactional_session_factory, ids[0])
+
+    seen: list[int] = [first["id"]]
+    cursor = (first["updated_at"], first["id"])
+    while True:
+        page = response_object(
+            await api.get("/accounts/sync", params={"since": cursor[0], "after_id": cursor[1], "per_page": 1})
+        )
+        if not page["items"]:
+            break
+        item = page["items"][0]
+        seen.append(item["id"])
+        cursor = (item["updated_at"], item["id"])
+
+    assert seen == [ids[0], ids[1], ids[2], ids[0]]
+
+
+async def test_sync_accounts_given_after_id_without_since_will_reject(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+
+    response = await api.get("/accounts/sync", params={"after_id": 1})
+
+    assert response.status_code == 422
+
+
+async def _bump_account_updated_at(session_factory: AsyncSessionFactory, account_id: int) -> None:
+    """模擬另一個請求在翻頁途中更新這筆帳戶：updated_at 推到目前交易時間之後。"""
+    async with session_factory() as session:
+        await session.execute(
+            update(FinanceAccount)
+            .where(FinanceAccount.id == account_id)
+            .values(updated_at=FinanceAccount.updated_at + timedelta(seconds=1))
+        )
+        await session.commit()

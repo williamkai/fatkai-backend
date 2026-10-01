@@ -1,0 +1,218 @@
+"""已遷移的真實資料庫結構與 ORM metadata 一致性（R-083／R-088／R-094／R-101）。
+
+通用 harness 只確認資料表存在；這裡逐表比對欄位型別／nullable、FK delete action、unique 約束與索引，
+讓 migration 與 model 任一邊漏改時能在測試階段被抓到，而不是等到部署。
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import Table, UniqueConstraint, inspect
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.engine import Connection
+
+from app.database.base import Base
+from app.database.postgres import engine
+
+pytestmark = [
+    pytest.mark.transactional,
+    pytest.mark.integration,
+    pytest.mark.db,
+    pytest.mark.redis,
+    pytest.mark.asyncio(loop_scope="session"),
+]
+
+# 已由各功能審查逐一靜態比對過的資料表；新增功能表時把名稱加進來
+_TABLES = (
+    "life_calculator_people",
+    "life_goals",
+    "chat_rooms",
+    "chat_room_members",
+    "chat_messages",
+    "push_subscriptions",
+    "image_transform_styles",
+    "image_transform_jobs",
+    "date_locations",
+    "date_invites",
+    "date_invite_locations",
+    "date_invite_guests",
+    "date_invite_responses",
+    "user_module_access",
+    "system_modules",
+    "user_profiles",
+)
+_DIALECT = postgresql.dialect()
+
+
+_CAST_PATTERN = re.compile(r"::[\w\s\[\]\".]+")
+
+
+def _normalize_default(raw: str | None) -> str | None:
+    """把 model 與 PostgreSQL 反射出的 server default 正規化成可比較的字串（去型別轉型、括號、引號與大小寫）。"""
+    if raw is None:
+        return None
+    text = _CAST_PATTERN.sub("", raw).strip().lower()
+    while text.startswith("(") and text.endswith(")"):
+        text = text[1:-1].strip()
+    if len(text) >= 2 and text[0] == text[-1] == "'":
+        text = text[1:-1]
+    return "now()" if text == "current_timestamp" else text
+
+
+def _model_default(column: Any) -> str | None:
+    if column.server_default is None:
+        return None
+    argument = column.server_default.arg
+    if isinstance(argument, str):
+        return _normalize_default(argument)
+    compiled = argument.compile(dialect=_DIALECT, compile_kwargs={"literal_binds": True})
+    return _normalize_default(str(compiled))
+
+
+def _model_shape(table: Table) -> dict[str, Any]:
+    fks = {
+        (
+            tuple(fk.parent.name for fk in constraint.elements),
+            constraint.elements[0].column.table.name,
+            tuple(fk.column.name for fk in constraint.elements),
+            constraint.ondelete,
+        )
+        for constraint in table.foreign_key_constraints
+    }
+    return {
+        "columns": {column.name: (column.type.compile(dialect=_DIALECT), column.nullable) for column in table.columns},
+        "server_defaults": {column.name: _model_default(column) for column in table.columns},
+        "foreign_keys": fks,
+        "unique_columns": {
+            tuple(sorted(column.name for column in constraint.columns))
+            for constraint in table.constraints
+            if isinstance(constraint, UniqueConstraint)
+        }
+        | {tuple(sorted(column.name for column in index.columns)) for index in table.indexes if index.unique},
+        "index_names": {index.name for index in table.indexes},
+        "index_shapes": {
+            index.name: (tuple(column.name for column in index.columns), bool(index.unique))
+            for index in table.indexes
+            if not index.expressions or all(hasattr(expr, "name") for expr in index.expressions)
+        },
+    }
+
+
+def _database_shape(connection: Connection, table_name: str) -> dict[str, Any]:
+    inspector = inspect(connection)
+    fks = {
+        (
+            tuple(fk["constrained_columns"]),
+            fk["referred_table"],
+            tuple(fk["referred_columns"]),
+            (fk.get("options") or {}).get("ondelete"),
+        )
+        for fk in inspector.get_foreign_keys(table_name)
+    }
+    unique = {tuple(sorted(uq["column_names"])) for uq in inspector.get_unique_constraints(table_name)}
+    indexes = inspector.get_indexes(table_name)
+    unique |= {
+        tuple(sorted(name for name in ix["column_names"] if name is not None))
+        for ix in indexes
+        if ix.get("unique") and ix["column_names"]
+    }
+    return {
+        "columns": {
+            column["name"]: (column["type"].compile(dialect=_DIALECT), column["nullable"])
+            for column in inspector.get_columns(table_name)
+        },
+        "server_defaults": {
+            column["name"]: _normalize_default(column.get("default")) for column in inspector.get_columns(table_name)
+        },
+        "foreign_keys": fks,
+        "unique_columns": unique,
+        "index_names": {ix["name"] for ix in indexes},
+        "index_shapes": {
+            ix["name"]: (tuple(name for name in ix["column_names"] if name is not None), bool(ix.get("unique")))
+            for ix in indexes
+        },
+    }
+
+
+def _compare(connection: Connection, table_name: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    return _model_shape(Base.metadata.tables[table_name]), _database_shape(connection, table_name)
+
+
+def _without_identity(defaults: dict[str, str | None]) -> dict[str, str | None]:
+    """identity／serial 主鍵在資料庫端反射為 nextval(...)，model 端不宣告 server_default，視為相同。"""
+    return {name: None if value and value.startswith("nextval(") else value for name, value in defaults.items()}
+
+
+@pytest.mark.parametrize("table_name", _TABLES)
+async def test_migrated_schema_given_table_will_match_orm_columns_constraints_and_indexes(
+    transactional_app: FastAPI, table_name: str
+) -> None:
+    async with engine.connect() as connection:
+        model, database = await connection.run_sync(_compare, table_name)
+
+    assert database["columns"] == model["columns"]
+    # R-129：server default（含「model 沒宣告、資料庫卻有」）也要一致；identity／serial 主鍵的 nextval 不計入
+    assert _without_identity(database["server_defaults"]) == _without_identity(model["server_defaults"])
+    assert database["foreign_keys"] == model["foreign_keys"]
+    assert database["unique_columns"] == model["unique_columns"]
+    assert database["index_names"] >= model["index_names"]
+    # R-129：索引的欄位順序與 unique 旗標也要一致
+    assert {name: database["index_shapes"][name] for name in model["index_shapes"]} == model["index_shapes"]
+
+
+async def test_schema_comparison_given_known_constraints_will_actually_detect_them(transactional_app: FastAPI) -> None:
+    """避免比對函式寫成「兩邊都空」而永遠通過：已知的唯一約束與 FK delete action 必須真的出現在真實資料庫。"""
+    async with engine.connect() as connection:
+        _, members = await connection.run_sync(_compare, "chat_room_members")
+        _, snapshots = await connection.run_sync(_compare, "date_invite_locations")
+
+    assert ("room_id", "user_id") in members["unique_columns"]
+    assert (("room_id",), "chat_rooms", ("id",), "CASCADE") in members["foreign_keys"]
+    assert snapshots["columns"]["location_snapshot"][1] is True
+
+    # R-129：server default 比對必須真的看到值，而不是兩邊都空
+    async with engine.connect() as connection:
+        model_guests, db_guests = await connection.run_sync(_compare, "date_invite_guests")
+    assert db_guests["server_defaults"]["status"] == "pending"
+    assert model_guests["server_defaults"]["status"] == "pending"
+
+
+async def test_schema_comparison_given_module_and_profile_tables_will_detect_unique_and_cascade(
+    transactional_app: FastAPI,
+) -> None:
+    """R-122：新納入的三張表，其 composite unique、code unique、user_id unique 與 User FK CASCADE 必須真的被比對到。"""
+    async with engine.connect() as connection:
+        _, access = await connection.run_sync(_compare, "user_module_access")
+        _, modules = await connection.run_sync(_compare, "system_modules")
+        _, profiles = await connection.run_sync(_compare, "user_profiles")
+
+    assert ("module_id", "user_id") in access["unique_columns"]
+    assert (("user_id",), "users", ("id",), "CASCADE") in access["foreign_keys"]
+    assert (("module_id",), "system_modules", ("id",), "CASCADE") in access["foreign_keys"]
+    assert ("code",) in modules["unique_columns"]
+    assert ("user_id",) in profiles["unique_columns"]
+    assert (("user_id",), "users", ("id",), "CASCADE") in profiles["foreign_keys"]
+
+
+async def test_schema_comparison_given_partial_unique_style_code_will_keep_soft_delete_predicate(
+    transactional_app: FastAPI,
+) -> None:
+    """R-129：Style code 的 partial unique 必須保留 `deleted_at IS NULL`，soft-delete 後才能重建同 code。"""
+
+    def _partial_indexes(connection: Connection) -> list[Any]:
+        return [
+            ix
+            for ix in inspect(connection).get_indexes("image_transform_styles")
+            if ix.get("unique") and ix["column_names"] == ["code"]
+        ]
+
+    async with engine.connect() as connection:
+        indexes = await connection.run_sync(_partial_indexes)
+
+    assert len(indexes) == 1
+    predicate = str(indexes[0]["dialect_options"]["postgresql_where"])
+    assert "deleted_at IS NULL" in predicate

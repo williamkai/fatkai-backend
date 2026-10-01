@@ -41,7 +41,7 @@ def _auth_service(
     user_repo: UserRepository | AsyncMock,
     token_service: TokenService,
     mock_redis: AsyncMock,
-    permission_epoch_service: AsyncMock | None = None,
+    permission_epoch_service: AsyncMock | PermissionEpochService | None = None,
 ) -> AuthService:
     epoch_svc = permission_epoch_service if permission_epoch_service is not None else _mock_epoch_service()
     return AuthService(mock_db, user_repo, token_service, mock_redis, epoch_svc)
@@ -371,6 +371,7 @@ async def test_refresh_token_given_valid_user_will_return_new_tokens(
     refresh = token_service.create_refresh_token(subject=user.user_uuid, uid=user.id)
     user_repo.get_full_by_id = AsyncMock(return_value=user)
     mock_redis.set = AsyncMock(return_value=True)
+    mock_redis.get = AsyncMock(return_value="refreshing")
     refresh_jti = token_service.decode_refresh_token(refresh)["jti"]
 
     svc = _auth_service(mock_db, user_repo, token_service, mock_redis)
@@ -388,11 +389,55 @@ async def test_refresh_token_given_valid_user_will_return_new_tokens(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_refresh_token_given_logout_revoked_jti_after_claim_will_not_issue_new_tokens(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """Q-036：refresh 佔用舊 refresh JTI 後、簽發前被 logout 覆寫，登出優先，不簽發新 token pair。"""
+    user_repo = AsyncMock(spec=UserRepository)
+    token_service = TokenService()
+    user = _fake_user()
+    refresh = token_service.create_refresh_token(subject=user.user_uuid, uid=user.id)
+    user_repo.get_full_by_id = AsyncMock(return_value=user)
+    mock_redis.set = AsyncMock(return_value=True)
+    mock_redis.get = AsyncMock(return_value="1")  # logout 的 SETEX 值
+
+    svc = _auth_service(mock_db, user_repo, token_service, mock_redis)
+
+    with pytest.raises(AuthenticationError, match="已登出"):
+        await svc.refresh_token(refresh)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_refresh_token_given_redis_error_on_logout_check_will_still_issue_tokens(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """舊 JTI 已被佔用，交錯檢查的 Redis 讀取失敗時不拒絕，避免使用者無法重試（M-001）。"""
+    user_repo = AsyncMock(spec=UserRepository)
+    token_service = TokenService()
+    user = _fake_user()
+    refresh = token_service.create_refresh_token(subject=user.user_uuid, uid=user.id)
+    user_repo.get_full_by_id = AsyncMock(return_value=user)
+    mock_redis.set = AsyncMock(return_value=True)
+    mock_redis.get = AsyncMock(side_effect=RedisError("conn"))
+
+    svc = _auth_service(mock_db, user_repo, token_service, mock_redis)
+    result = await svc.refresh_token(refresh)
+
+    assert result.access_token
+    assert result.refresh_token
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_refresh_token_given_redis_timeout_will_fail_closed_with_503(
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
 ) -> None:
     user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_full_by_id = AsyncMock(return_value=_fake_user())
     token_service = TokenService()
     refresh = token_service.create_refresh_token(subject=_USER_UUID, uid=1)
     mock_redis.set = AsyncMock(side_effect=RedisTimeoutError("stalled"))
@@ -403,7 +448,46 @@ async def test_refresh_token_given_redis_timeout_will_fail_closed_with_503(
 
     assert caught.value.status_code == 503
     assert isinstance(caught.value.__cause__, RedisTimeoutError)
-    user_repo.get_by_uuid.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_refresh_token_given_db_error_before_claim_will_not_consume_refresh_jti(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """refresh_token：DB 查詢失敗時不得先佔用 refresh JTI，讓原 token 可重試（M-001）。"""
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_full_by_id = AsyncMock(side_effect=RuntimeError("db down"))
+    token_service = TokenService()
+    refresh = token_service.create_refresh_token(subject=_USER_UUID, uid=1)
+    mock_redis.set = AsyncMock(return_value=True)
+    service = _auth_service(mock_db, user_repo, token_service, mock_redis)
+
+    with pytest.raises(RuntimeError, match="db down"):
+        await service.refresh_token(refresh)
+
+    mock_redis.set.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_refresh_token_given_uuid_mismatch_will_reject_without_claim(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """refresh_token：token sub 與 DB User UUID 不一致時拒絕，且不佔用 refresh JTI。"""
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_full_by_id = AsyncMock(return_value=_fake_user())
+    token_service = TokenService()
+    refresh = token_service.create_refresh_token(subject="00000000-0000-0000-0000-000000000000", uid=1)
+    mock_redis.set = AsyncMock(return_value=True)
+    service = _auth_service(mock_db, user_repo, token_service, mock_redis)
+
+    with pytest.raises(AuthenticationError, match="憑證使用者資訊不一致"):
+        await service.refresh_token(refresh)
+
+    mock_redis.set.assert_not_awaited()
 
 
 # =====================================================================
@@ -558,18 +642,17 @@ async def test_refresh_token_given_blacklisted_refresh_jti_will_raise_authentica
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
 ) -> None:
-    """refresh_token：refresh JTI 已被佔用（已登出或已換證）時應拋 AuthenticationError，且不查 DB。"""
+    """refresh_token：refresh JTI 已被佔用（已登出或已換證）時應拋 AuthenticationError，不簽發 token pair。"""
     user_repo = AsyncMock(spec=UserRepository)
     token_service = TokenService()
     user = _fake_user()
+    user_repo.get_full_by_id = AsyncMock(return_value=user)
     refresh = token_service.create_refresh_token(subject=user.user_uuid, uid=user.id)
     mock_redis.set = AsyncMock(return_value=None)  # SET NX 失敗：key 已存在
 
     svc = _auth_service(mock_db, user_repo, token_service, mock_redis)
     with pytest.raises(AuthenticationError, match="已登出"):
         await svc.refresh_token(refresh)
-
-    user_repo.get_by_uuid.assert_not_awaited()
 
 
 @pytest.mark.unit
@@ -582,14 +665,13 @@ async def test_refresh_token_given_concurrent_claim_will_raise_authentication_er
     user_repo = AsyncMock(spec=UserRepository)
     token_service = TokenService()
     user = _fake_user()
+    user_repo.get_full_by_id = AsyncMock(return_value=user)
     refresh = token_service.create_refresh_token(subject=user.user_uuid, uid=user.id)
     mock_redis.set = AsyncMock(return_value=False)
 
     svc = _auth_service(mock_db, user_repo, token_service, mock_redis)
     with pytest.raises(AuthenticationError, match="已登出"):
         await svc.refresh_token(refresh)
-
-    user_repo.get_by_uuid.assert_not_awaited()
 
 
 @pytest.mark.unit
@@ -675,6 +757,7 @@ async def test_get_current_user_given_old_token_after_refresh_will_still_raise_t
     user_repo.get_full_by_id = AsyncMock(return_value=user)
     epoch_svc = _mock_epoch_service(current_epoch=1)
     mock_redis.set = AsyncMock(return_value=True)
+    mock_redis.get = AsyncMock(return_value="refreshing")
     mock_redis.exists = AsyncMock(return_value=0)
 
     svc = _auth_service(mock_db, user_repo, token_service, mock_redis, epoch_svc)
@@ -735,3 +818,38 @@ async def test_assert_session_not_revoked_given_current_session_will_pass(
     )
 
     await svc.assert_session_not_revoked(_ws_token_user(perm_epoch=2))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault_point", ["initial_get", "backfill_set", "lost_race_reread"])
+async def test_get_current_user_given_real_epoch_service_cache_fault_will_fail_closed_with_503(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+    fault_point: str,
+) -> None:
+    """R-127：經實際 PermissionEpochService 的 get／SET NX／lost-race reread 三個故障點，皆不回退 DB 舊 epoch。"""
+    error = RedisError(f"{fault_point} down")
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_permission_epoch_by_id = AsyncMock(return_value=0)
+    epoch_redis = AsyncMock()
+    if fault_point == "initial_get":
+        epoch_redis.get = AsyncMock(side_effect=error)
+    elif fault_point == "backfill_set":
+        epoch_redis.get = AsyncMock(return_value=None)
+        epoch_redis.set = AsyncMock(side_effect=error)
+    else:
+        epoch_redis.get = AsyncMock(side_effect=[None, error])
+        epoch_redis.set = AsyncMock(return_value=False)
+    epoch_service = PermissionEpochService(user_repo=user_repo, redis=epoch_redis)
+    token_service = TokenService()
+    raw = token_service.create_access_token(subject=_USER_UUID, role="user", modules=[], uid=1, perm_epoch=0)
+    mock_redis.exists = AsyncMock(return_value=0)
+    service = _auth_service(mock_db, user_repo, token_service, mock_redis, epoch_service)
+
+    with pytest.raises(RedisUnavailableError) as caught:
+        await service.get_current_user(raw)
+
+    assert caught.value.status_code == 503
+    assert caught.value.code == "SYS_REDIS_UNAVAILABLE"
+    assert caught.value.__cause__ is error

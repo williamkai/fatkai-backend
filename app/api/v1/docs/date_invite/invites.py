@@ -16,8 +16,8 @@ CREATE_DESC = """
 ## 時間欄位
 - **`available_start_at`** / **`available_end_at`**：可赴約時間區間，供訪客在此區間內複選日期＋時段；
   `available_end_at` 必須晚於 `available_start_at`。三個時間欄位都須含時區；訪客選日期及 Host 定案以台北曆日判斷。
-- **`expires_at`**：邀請連結有效期限，必須晚於現在時間；超過此時間後所有訪客連結一律視為過期
-  （訪客端顯示 `expired` 畫面）。
+- **`expires_at`**：邀請連結有效期限，必須晚於現在時間；超過此時間後，尚未定案（open）的邀請之回覆與表單視為過期
+  （訪客端顯示 `expired` 畫面）。已定案（finalized）後的 RSVP 不受 `expires_at` 限制，僅以定案日期是否已過判斷。
 
 ## 候選地點
 建立後仍可透過 `POST /date-invites/{invite_id}/locations` 新增、
@@ -171,7 +171,8 @@ ADD_GUEST_SUMMARY = "新增受邀者，取得其專屬 token"
 ADD_GUEST_DESC = """
 ## 功能說明
 為任務新增一位受邀者，後端會產生其專屬 `token`（隨機字串）。host 需自行複製 `token` 組成邀請連結，
-分享給對應的訪客；系統本身不寄送通知。
+建議放在前端網址的 fragment（例如 `/invite#tk=<token>`），fragment 不會送到伺服器；
+訪客端呼叫 API 時以 `X-Guest-Token` header 帶入。系統本身不寄送通知。
 
 ## 欄位說明
 - **`guest_label`**：host 自行備註是哪位朋友，訪客端不會看到此欄位。

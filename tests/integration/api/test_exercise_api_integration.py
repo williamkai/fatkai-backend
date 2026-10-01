@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -74,8 +75,7 @@ async def test_sync_exercises_given_since_cursor_will_return_only_newer_changes(
     api_user_factory: ApiUserFactory,
 ) -> None:
     """
-    注意：不像 BodyMetricLog 一律軟刪除，Exercise 未被任何人使用過的 root 是硬刪除（見 delete_exercise 智慧刪除）。
-    硬刪除的列直接從資料表消失，sync 端點無從得知也無需回報 tombstone，因此這裡不驗證刪除路徑。
+    刪除一律軟刪除並保留 tombstone（L-069），刪除路徑見 test_sync_exercises_given_*_deleted_*。
     """
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
     headers = auth_headers(await async_login(async_client, credentials))
@@ -118,6 +118,110 @@ async def test_sync_exercises_given_other_users_public_item_will_be_visible(
     # 公開根項目（parent_id）對其他人可見；owner 自己的私人 fork（id）不可見。
     assert created["parent_id"] in other_ids
     assert created["id"] not in other_ids
+
+
+async def test_sync_exercises_given_referenced_public_root_deleted_will_return_tombstone_to_other_user(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-107：被他人 Workout 引用的 Public root 會軟刪除，其他 User 以舊 cursor 同步要收到 tombstone。"""
+    creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    consumer = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG}))
+    creator_headers = auth_headers(await async_login(async_client, creator))
+    consumer_headers = auth_headers(await async_login(async_client, consumer))
+    source = await _create_collision_exercise(async_client, creator_headers, name="Sync Tombstone Exercise")
+    root_id = source["parent_id"]
+    _success_data(
+        await async_client.post(
+            "/v1/workout-logs/",
+            headers=consumer_headers,
+            json={"start_time": "2026-07-19T12:00:00+08:00", "sets": [{"exercise_id": root_id, "reps": 8}]},
+        )
+    )
+    mirrored = _success_data(await async_client.get(_BASE + "/sync", headers=consumer_headers))
+    root_item = next(item for item in mirrored["items"] if item["id"] == root_id)
+    assert root_item["deleted_at"] is None
+
+    await _delete_exercise(async_client, creator_headers, root_id)
+
+    after_delete = _success_data(
+        await async_client.get(_BASE + "/sync", headers=consumer_headers, params={"since": root_item["updated_at"]})
+    )
+    tombstone = next(item for item in after_delete["items"] if item["id"] == root_id)
+    assert tombstone["deleted_at"] is not None
+
+
+async def test_sync_exercises_given_unused_public_root_deleted_will_return_tombstone_to_other_user(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-069：沒有任何引用的 Public root 刪除後也是軟刪除，其他 User 的增量同步要收到 tombstone。"""
+    creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    other = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    creator_headers = auth_headers(await async_login(async_client, creator))
+    other_headers = auth_headers(await async_login(async_client, other))
+    created = await _create_exercise(async_client, creator_headers, creator_id=creator.user_id)
+    root_id, fork_id = created["parent_id"], created["id"]
+    mirrored = _success_data(await async_client.get(_BASE + "/sync", headers=other_headers))
+    root_item = next(item for item in mirrored["items"] if item["id"] == root_id)
+
+    await _delete_exercise(async_client, creator_headers, fork_id)
+    await _delete_exercise(async_client, creator_headers, root_id)
+
+    after = _success_data(
+        await async_client.get(_BASE + "/sync", headers=other_headers, params={"since": root_item["updated_at"]})
+    )
+    tombstone = next(item for item in after["items"] if item["id"] == root_id)
+    assert tombstone["deleted_at"] is not None
+
+
+async def test_sync_exercises_given_same_timestamp_rows_will_page_with_after_id_without_gaps(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-107：同一 request 建立的 Public root／owner Fork 共用 updated_at，after_id keyset 跨頁無遺漏、無重複。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    created_ids: set[int] = set()
+    for index in range(2):
+        created = await _create_collision_exercise(async_client, headers, name=f"Sync Keyset Exercise {index}")
+        created_ids |= {created["id"], created["parent_id"]}
+
+    first = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"per_page": 3}))
+    since_before = (datetime.fromisoformat(first["items"][0]["updated_at"]) - timedelta(microseconds=1)).isoformat()
+    collected: list[int] = []
+    params: dict[str, Any] = {"since": since_before, "per_page": 3}
+    for _ in range(4):
+        page = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params=params))
+        if not page["items"]:
+            break
+        collected.extend(item["id"] for item in page["items"])
+        last = page["items"][-1]
+        params = {"since": last["updated_at"], "after_id": last["id"], "per_page": 3}
+
+    assert len(collected) == len(set(collected))
+    assert created_ids <= set(collected)
+
+
+async def test_sync_exercises_given_patch_after_cursor_will_return_updated_row(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-107：保存 cursor 後 PATCH 自己的 Fork，舊 since 增量同步要回傳更新後的內容。
+
+    harness 的 outer transaction 內 `now()` 固定，故 cursor 取較早時間；重點是核對 sync DTO 內容。
+    """
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    created = await _create_exercise(async_client, headers, creator_id=credentials.user_id)
+    first = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    old_cursor = (datetime.fromisoformat(first["items"][0]["updated_at"]) - timedelta(hours=1)).isoformat()
+
+    await _update_exercise(async_client, headers, created["id"], credentials.user_id, created["parent_id"])
+    synced = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": old_cursor}))
+
+    fork_item = next(item for item in synced["items"] if item["id"] == created["id"])
+    assert fork_item["description"] == "更新後的動作說明"
 
 
 async def test_update_exercise_given_null_fields_will_reject_name_and_clear_nullable(
@@ -289,6 +393,99 @@ async def test_exercise_search_scope_given_public_and_private_fork_will_match_ca
     assert mine_ids == {own_fork_id, fork_id}
     # own_root_id 已經被 owner 自己 fork 過（own_fork_id），所以不再出現在 smart 的 valid_public 那一半。
     assert smart_ids == {own_fork_id, fork_id}
+
+
+async def test_exercise_search_scope_given_own_unforked_public_root_will_include_it_in_mine_and_smart(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-045：mine 包含自己建立且尚未被自己 Fork 的 Public root；all 為 Public ∪ 自己的 Private。"""
+    owner = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    other = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    owner_headers = auth_headers(await async_login(async_client, owner))
+    other_headers = auth_headers(await async_login(async_client, other))
+    own_root_id, own_fork_id = await _create_scope_exercise(async_client, owner_headers, "Scope契約動作未分支")
+    other_root_id, other_fork_id = await _create_scope_exercise(async_client, other_headers, "Scope契約動作他人")
+    deleted = await async_client.delete(f"{_BASE}/{own_fork_id}", headers=owner_headers)
+    assert deleted.status_code == 200
+
+    all_ids = await _search_exercise_scope(async_client, owner_headers, "all")
+    mine_ids = await _search_exercise_scope(async_client, owner_headers, "mine")
+    smart_ids = await _search_exercise_scope(async_client, owner_headers, "smart")
+
+    assert all_ids == {own_root_id, other_root_id}
+    assert mine_ids == {own_root_id}
+    assert smart_ids == {own_root_id, other_root_id}
+    assert other_fork_id not in all_ids | mine_ids | smart_ids
+
+
+async def test_exercise_search_given_keyword_matches_exercise_type_will_return_it(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-045：keyword 同時比對名稱、部位與動作類型。"""
+    owner = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    headers = auth_headers(await async_login(async_client, owner))
+    created = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=headers,
+            json={"name": "類型搜尋動作", "part": "背", "exercise_type": "獨特器材類型"},
+        )
+    )
+
+    data = _success_data(await async_client.get(_BASE + "/", headers=headers, params={"keyword": "獨特器材"}))
+
+    assert created["id"] in {item["id"] for item in data["items"]}
+
+
+async def test_exercise_fork_given_root_wiki_edit_and_fork_deleted_will_keep_scalars_and_workout_history(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-064：已建立的 Fork 不隨 Public root 的 Wiki 修改變動；被 WorkoutSet 引用的 Fork 刪除後改為軟刪，歷史仍可讀。"""
+    creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
+    athlete = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG}))
+    creator_headers = auth_headers(await async_login(async_client, creator))
+    athlete_headers = auth_headers(await async_login(async_client, athlete))
+    created = _success_data(
+        await async_client.post(
+            _BASE + "/",
+            headers=creator_headers,
+            json={"name": "歷史保留硬舉", "part": "腿", "exercise_type": "槓鈴", "description": "原始說明"},
+        )
+    )
+    root_id = created["parent_id"]
+    workout = _success_data(
+        await async_client.post(
+            "/v1/workout-logs/",
+            headers=athlete_headers,
+            json={
+                "title": "硬舉日",
+                "start_time": "2026-07-19T12:00:00+08:00",
+                "sets": [{"exercise_id": root_id, "reps": 5}],
+            },
+        )
+    )
+    fork_id = workout["sets"][0]["exercise_id"]
+
+    wiki = await async_client.patch(
+        f"{_BASE}/{root_id}", headers=creator_headers, json={"exercise_type": "壺鈴", "description": "Wiki 新說明"}
+    )
+    fork = _success_data(await async_client.get(f"{_BASE}/{fork_id}", headers=athlete_headers))
+    deleted = await async_client.delete(f"{_BASE}/{fork_id}", headers=athlete_headers)
+    history = _success_data(await async_client.get(f"/v1/workout-logs/{workout['id']}", headers=athlete_headers))
+
+    assert wiki.status_code == 200
+    assert (fork["name"], fork["part"], fork["exercise_type"], fork["description"]) == (
+        "歷史保留硬舉",
+        "腿",
+        "槓鈴",
+        "原始說明",
+    )
+    assert deleted.status_code == 200
+    assert (await async_client.get(f"{_BASE}/{fork_id}", headers=athlete_headers)).status_code == 404
+    assert [(s["exercise_id"], s["exercise_name"]) for s in history["sets"]] == [(fork_id, "歷史保留硬舉")]
 
 
 async def test_public_exercise_given_other_user_will_wiki_edit_but_not_delete_and_workout_will_fork(

@@ -41,7 +41,7 @@ async def patch_exercise_image(
     current_user: CurrentSuperUser,
     data: FileUploadInput = Depends(),
 ) -> ResponseSchema[FileUploadResponse]:
-    image = await use_case.patch_image(exercise_id=exercise_id, admin_user_id=current_user.user_id, file=data.file)
+    image = await use_case.patch_image(exercise_id=exercise_id, actor_user_id=current_user.user_id, file=data.file)
     return ResponseSchema[FileUploadResponse](data=image)
 
 

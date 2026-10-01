@@ -10,7 +10,7 @@ from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import DatabaseError, NotFoundError
 from app.database.postgres import AsyncSessionLocal
 from app.features.date_invite.models import DateInvite, DateInviteGuest, DateInviteResponse
 from app.features.date_invite.repositories import (
@@ -23,6 +23,7 @@ from app.features.date_invite.repositories import (
 from app.features.date_invite.schemas.guest_public_schema import GuestResponseSubmit, GuestRsvpRequest
 from app.features.date_invite.services.date_invite_guest_service import DateInviteGuestService
 from app.features.date_invite.services.date_invite_service import DateInviteService
+from app.features.date_invite.use_cases import finalize_date_invite_use_case as finalize_use_case_module
 from app.features.user.models import User
 from app.shared.constants import DateInviteGuestStatus, ModuleCode
 from app.utils.date_utils import TPE_TZ, now_utc, today_tpe
@@ -57,7 +58,9 @@ async def test_guest_access_given_deleted_invite_will_reject_all_tokens_and_pres
     active_guest = _data(await async_client.post(f"{_BASE}/{active['id']}/guests", headers=headers, json={}))
     _data(
         await async_client.post(
-            f"{_BASE}/guest/{guest['token']}/response", json={"attending": False, "message": "保留的回覆"}
+            f"{_BASE}/guest/response",
+            headers=_guest_headers(guest["token"]),
+            json={"attending": False, "message": "保留的回覆"},
         )
     )
     if finalized:
@@ -81,9 +84,12 @@ async def test_guest_access_given_deleted_invite_will_reject_all_tokens_and_pres
     async with transactional_session_factory() as session:
         assert await session.scalar(select(DateInvite.deleted_at).where(DateInvite.id == invite["id"])) is not None
     assert (await async_client.get(f"{_BASE}/{invite['id']}", headers=headers)).status_code == 404
-    assert (await async_client.get(f"{_BASE}/guest/{active_guest['token']}")).status_code == 200
+    active_headers = _guest_headers(active_guest["token"])
+    assert (await async_client.get(f"{_BASE}/guest/view", headers=active_headers)).status_code == 200
     assert (
-        await async_client.post(f"{_BASE}/guest/{active_guest['token']}/response", json={"attending": False})
+        await async_client.post(
+            f"{_BASE}/guest/response", headers=_guest_headers(active_guest["token"]), json={"attending": False}
+        )
     ).status_code == 200
 
 
@@ -105,12 +111,16 @@ async def _create_invite(client: AsyncClient, headers: dict[str, str]) -> dict[s
     )
 
 
+def _guest_headers(token: str) -> dict[str, str]:
+    return {"X-Guest-Token": token}
+
+
 async def _assert_invalid_token(client: AsyncClient, token: str) -> None:
-    url = f"{_BASE}/guest/{token}"
+    headers = _guest_headers(token)
     responses = [
-        await client.get(url),
-        await client.post(f"{url}/response", json={"attending": False, "message": "不可寫入"}),
-        await client.post(f"{url}/rsvp", json={"attending": True}),
+        await client.get(f"{_BASE}/guest/view", headers=headers),
+        await client.post(f"{_BASE}/guest/response", headers=headers, json={"attending": False, "message": "不可寫入"}),
+        await client.post(f"{_BASE}/guest/rsvp", headers=headers, json={"attending": True}),
     ]
     for response in responses:
         assert response.status_code == 404, response.text
@@ -162,7 +172,8 @@ async def test_full_lifecycle_given_invite_response_finalize_and_rsvp_will_persi
 
     # 日期邊界：候選時段必須落在 available_start_at／available_end_at 之內，違反時整筆回覆不寫入。
     out_of_range = await async_client.post(
-        f"{_BASE}/guest/{guest_unmatched['token']}/response",
+        f"{_BASE}/guest/response",
+        headers=_guest_headers(guest_unmatched["token"]),
         json={
             "attending": True,
             "selected_location_id": invite_location_id,
@@ -175,7 +186,8 @@ async def test_full_lifecycle_given_invite_response_finalize_and_rsvp_will_persi
     # guest_match：回覆的地點與時段之後會與 host 定案結果完全吻合。
     matched = _data(
         await async_client.post(
-            f"{_BASE}/guest/{guest_match['token']}/response",
+            f"{_BASE}/guest/response",
+            headers=_guest_headers(guest_match["token"]),
             json={
                 "attending": True,
                 "selected_location_id": invite_location_id,
@@ -190,7 +202,8 @@ async def test_full_lifecycle_given_invite_response_finalize_and_rsvp_will_persi
     # guest_withdraw：直接表示不克前往。
     withdrawn = _data(
         await async_client.post(
-            f"{_BASE}/guest/{guest_withdraw['token']}/response",
+            f"{_BASE}/guest/response",
+            headers=_guest_headers(guest_withdraw["token"]),
             json={"attending": False, "message": "這週比較忙"},
         )
     )
@@ -225,23 +238,32 @@ async def test_full_lifecycle_given_invite_response_finalize_and_rsvp_will_persi
 
     # 定案後改用 response 端點應被拒絕，訊息指向改用 rsvp。
     rejected = await async_client.post(
-        f"{_BASE}/guest/{guest_match['token']}/response",
+        f"{_BASE}/guest/response",
+        headers=_guest_headers(guest_match["token"]),
         json={"attending": False, "message": "改用 response 應被拒絕"},
     )
     assert rejected.status_code == 400, rejected.text
     assert "請改用確認出席功能" in rejected.json()["message"]
 
     # guest_match 定案後畫面應顯示已確認；guest_unmatched（未曾選中定案方案）畫面應顯示待確認 RSVP。
-    match_view = _data(await async_client.get(f"{_BASE}/guest/{guest_match['token']}"))
+    match_view = _data(await async_client.get(f"{_BASE}/guest/view", headers=_guest_headers(guest_match["token"])))
     assert match_view["view"] == "finalized_confirmed"
-    unmatched_view = _data(await async_client.get(f"{_BASE}/guest/{guest_unmatched['token']}"))
+    unmatched_view = _data(
+        await async_client.get(f"{_BASE}/guest/view", headers=_guest_headers(guest_unmatched["token"]))
+    )
     assert unmatched_view["view"] == "finalized_rsvp"
 
     # RSVP 與原本的 response 選擇無關：guest_match 事後改變心意撤回；guest_unmatched 直接確認出席。
-    match_rsvp = _data(await async_client.post(f"{_BASE}/guest/{guest_match['token']}/rsvp", json={"attending": False}))
+    match_rsvp = _data(
+        await async_client.post(
+            f"{_BASE}/guest/rsvp", headers=_guest_headers(guest_match["token"]), json={"attending": False}
+        )
+    )
     assert match_rsvp["view"] == "withdrawn"
     unmatched_rsvp = _data(
-        await async_client.post(f"{_BASE}/guest/{guest_unmatched['token']}/rsvp", json={"attending": True})
+        await async_client.post(
+            f"{_BASE}/guest/rsvp", headers=_guest_headers(guest_unmatched["token"]), json={"attending": True}
+        )
     )
     assert unmatched_rsvp["view"] == "finalized_confirmed"
 
@@ -270,11 +292,13 @@ async def test_guest_response_given_expired_invite_will_reject_and_show_expired_
     # InviteCreate 要求 expires_at 必須晚於建立當下，過期情境改由 factory 直接覆寫已建立的資料列。
     await date_invite_factory.age_expiry(invite_id=invite["id"], expires_at=now_utc() - timedelta(hours=1))
 
-    view = _data(await async_client.get(f"{_BASE}/guest/{guest['token']}"))
+    view = _data(await async_client.get(f"{_BASE}/guest/view", headers=_guest_headers(guest["token"])))
     assert view["view"] == "expired"
 
     rejected = await async_client.post(
-        f"{_BASE}/guest/{guest['token']}/response", json={"attending": False, "message": "已過期不可送出"}
+        f"{_BASE}/guest/response",
+        headers=_guest_headers(guest["token"]),
+        json={"attending": False, "message": "已過期不可送出"},
     )
     assert rejected.status_code == 400, rejected.text
     assert "邀請已過期" in rejected.json()["message"]
@@ -289,7 +313,9 @@ async def test_guest_rsvp_given_invite_not_yet_finalized_will_reject(
     invite = await _create_invite(async_client, headers)
     guest = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
 
-    rejected = await async_client.post(f"{_BASE}/guest/{guest['token']}/rsvp", json={"attending": True})
+    rejected = await async_client.post(
+        f"{_BASE}/guest/rsvp", headers=_guest_headers(guest["token"]), json={"attending": True}
+    )
     assert rejected.status_code == 400, rejected.text
     assert "此邀請尚未定案" in rejected.json()["message"]
 
@@ -320,7 +346,8 @@ async def test_guest_response_and_finalize_given_tpe_midnight_bounds_will_use_tp
     guest = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
     selected_location_id = invite["locations"][0]["id"]
     response = await async_client.post(
-        f"{_BASE}/guest/{guest['token']}/response",
+        f"{_BASE}/guest/response",
+        headers=_guest_headers(guest["token"]),
         json={
             "attending": True,
             "selected_location_id": selected_location_id,
@@ -521,3 +548,181 @@ def _host_service(session: AsyncSession) -> DateInviteService:
         DateInviteGuestRepository(session),
         DateInviteResponseRepository(session),
     )
+
+
+async def test_guest_access_given_token_in_url_path_or_missing_header_will_reject(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """M-010：token 不可再放進 URL path；缺少 X-Guest-Token header 回 422，舊路徑不存在。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    invite = await _create_invite(async_client, headers)
+    guest = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
+
+    assert (await async_client.get(f"{_BASE}/guest/view")).status_code == 422
+    assert (await async_client.get(f"{_BASE}/guest/{guest['token']}")).status_code == 404
+    assert (await async_client.get(f"{_BASE}/guest/view", headers=_guest_headers(guest["token"]))).status_code == 200
+
+
+async def test_finalized_invite_given_location_edited_after_finalize_will_keep_snapshot_for_host_and_guest(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """Q-003：定案後修改地點庫項目，已定案邀請的定案地點（Host 詳情與 Guest 畫面）仍顯示定案當下的資料。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    invite = await _create_invite(async_client, headers)
+    guest = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
+    link = invite["locations"][0]
+    finalize_date = (now_utc() + timedelta(days=2)).date()
+
+    _data(
+        await async_client.post(
+            f"{_BASE}/{invite['id']}/finalize",
+            headers=headers,
+            json={
+                "location_id": link["id"],
+                "finalized_date": finalize_date.isoformat(),
+                "finalized_period": "evening",
+            },
+        )
+    )
+    _data(
+        await async_client.patch(
+            f"{_BASE}/locations/{link['location']['id']}", headers=headers, json={"name": "定案後才改的名稱"}
+        )
+    )
+
+    detail = _data(await async_client.get(f"{_BASE}/{invite['id']}", headers=headers))
+    guest_view = _data(await async_client.get(f"{_BASE}/guest/view", headers=_guest_headers(guest["token"])))
+
+    assert detail["locations"][0]["location"]["name"] == "測試地點"
+    assert guest_view["finalized_location"]["name"] == "測試地點"
+
+
+async def test_host_endpoints_given_second_host_will_return_404_and_leave_first_hosts_invite_untouched(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-078：第二位 Host 經 HTTP 操作第一位 Host 的邀請，全部回 404（與不存在相同）且資料不變。"""
+    owner = auth_headers(
+        await async_login(async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE})))
+    )
+    intruder = auth_headers(
+        await async_login(async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE})))
+    )
+    invite = await _create_invite(async_client, owner)
+    guest = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=owner, json={}))
+    link = invite["locations"][0]
+    target = f"{_BASE}/{invite['id']}"
+    finalize_body = {
+        "location_id": link["id"],
+        "finalized_date": (now_utc() + timedelta(days=2)).date().isoformat(),
+        "finalized_period": "evening",
+    }
+
+    responses = [
+        await async_client.get(target, headers=intruder),
+        await async_client.patch(target, headers=intruder, json={"title": "被改掉"}),
+        await async_client.patch(
+            f"{target}/locations",
+            headers=intruder,
+            json={"locations": [{"invite_location_id": link["id"], "custom_message": "被改掉"}]},
+        ),
+        await async_client.post(f"{target}/guests", headers=intruder, json={}),
+        await async_client.delete(f"{target}/guests/{guest['id']}", headers=intruder),
+        await async_client.post(f"{target}/finalize", headers=intruder, json=finalize_body),
+        await async_client.delete(target, headers=intruder),
+    ]
+
+    assert [r.status_code for r in responses] == [404] * len(responses)
+    detail = _data(await async_client.get(target, headers=owner))
+    assert detail["title"] == invite["title"]
+    assert detail["status"] == "open"
+    assert [g["id"] for g in detail["guests"]] == [guest["id"]]
+    assert detail["locations"][0]["custom_message"] is None
+
+
+async def test_location_library_given_second_host_will_not_list_update_or_delete_first_hosts_location(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-078：地點庫也有 owner scope——第二位 Host 列不到、改不了、刪不掉第一位 Host 的地點。"""
+    modules = frozenset({ModuleCode.DATE_INVITE})
+    owner = auth_headers(await async_login(async_client, await api_user_factory.create(module_codes=modules)))
+    intruder = auth_headers(await async_login(async_client, await api_user_factory.create(module_codes=modules)))
+    location = _data(await async_client.post(f"{_BASE}/locations/", headers=owner, json={"name": "私人地點"}))
+    target = f"{_BASE}/locations/{location['id']}"
+
+    listed = await async_client.get(f"{_BASE}/locations/", headers=intruder)
+    patched = await async_client.patch(target, headers=intruder, json={"name": "被改掉"})
+    deleted = await async_client.delete(target, headers=intruder)
+
+    assert [row["id"] for row in _data(listed)["items"]] == []
+    assert (patched.status_code, deleted.status_code) == (404, 404)
+    owner_list = _data(await async_client.get(f"{_BASE}/locations/", headers=owner))
+    assert [(row["id"], row["name"]) for row in owner_list["items"]] == [(location["id"], "私人地點")]
+
+
+async def test_finalize_given_failure_after_writes_will_roll_back_and_keep_invite_open(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-079：定案寫入（地點標記、任務狀態）都 flush 後才失敗，整筆回滾，任務仍是 open 且沒有定案地點。"""
+    headers = auth_headers(
+        await async_login(async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE})))
+    )
+    invite = await _create_invite(async_client, headers)
+    link = invite["locations"][0]
+
+    def failing_read(*_args: object, **_kwargs: object) -> None:
+        raise DatabaseError()
+
+    monkeypatch.setattr(finalize_use_case_module.InviteRead, "model_validate", failing_read)
+    failed = await async_client.post(
+        f"{_BASE}/{invite['id']}/finalize",
+        headers=headers,
+        json={
+            "location_id": link["id"],
+            "finalized_date": (now_utc() + timedelta(days=2)).date().isoformat(),
+            "finalized_period": "evening",
+        },
+    )
+    monkeypatch.undo()
+
+    detail = _data(await async_client.get(f"{_BASE}/{invite['id']}", headers=headers))
+    assert failed.status_code == 500
+    assert detail["status"] == "open"
+    assert detail["finalized_date"] is None
+    assert all(not loc["is_finalized"] for loc in detail["locations"])
+
+
+async def test_guest_response_given_failure_after_upsert_will_roll_back_response_and_guest_status(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-079：Guest 回覆的 upsert 已 flush、更新 Guest 狀態時失敗，回覆一併回滾，Guest 仍是 pending。"""
+    headers = auth_headers(
+        await async_login(async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE})))
+    )
+    invite = await _create_invite(async_client, headers)
+    guest = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
+
+    async def failing_update(*_args: object, **_kwargs: object) -> None:
+        raise DatabaseError()
+
+    monkeypatch.setattr(DateInviteGuestRepository, "update_instance", failing_update)
+    failed = await async_client.post(
+        f"{_BASE}/guest/response",
+        headers=_guest_headers(guest["token"]),
+        json={"attending": False, "message": "不會留下來"},
+    )
+    monkeypatch.undo()
+
+    detail = _data(await async_client.get(f"{_BASE}/{invite['id']}", headers=headers))
+    assert failed.status_code == 500
+    assert detail["guests"][0]["status"] == "pending"
+    assert detail["guests"][0]["response"] is None

@@ -52,7 +52,7 @@ DB image 換成 glibc 版。
        - POSTGRES_DB=${DATABASE__POSTGRES__DB_NAME}
        - POSTGRES_INITDB_ARGS=--locale=en_US.UTF-8 --encoding=UTF8
      volumes:
-       - fatkai_api_pg_data_glibc:/var/lib/postgresql/data
+       - fatkai_api_pg_data_glibc:/var/lib/postgresql
    ```
 
    `volumes:` 區塊新增 `fatkai_api_pg_data_glibc:`,**先不要刪除**原本的 `fatkai_api_pg_data:`。
@@ -139,3 +139,5 @@ docker compose -f deploy/docker/docker-compose-deploy.yml up -d db backend nginx
 ## 執行狀態
 
 尚未執行。此文件僅為規劃,正式站尚未變更。
+
+> **注意（M-027，已於 2026-10-01 處理）**：正式站與 dev 的 compose 已改掛載 `/var/lib/postgresql`（Postgres 18 官方 layout，資料實際在 `/var/lib/postgresql/18/docker`），本文範本也已同步。新 volume 掛載後是空庫，遷移一律用 `pg_dumpall` 備份後 restore，並以筆數核對；詳見 known-design-decisions §67。

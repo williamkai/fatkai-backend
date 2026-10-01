@@ -14,6 +14,7 @@ from app.features.user.repositories import (
     UserRoleRepository,
 )
 from app.features.user.schemas.admin_schema import ModuleAccessInput
+from app.features.user.schemas.user_schema import UserProfileUpdate
 from app.features.user.services import AdminService
 from app.features.user.services.user_service import UserService
 from app.shared.constants import ModuleAccessStatus, ModuleCode
@@ -111,7 +112,7 @@ async def test_reapply_module_given_admin_grant_after_stale_read_will_keep_activ
         stale_status = ModuleAccessStatus(stale_record.status)
 
     async with transactional_session_factory() as session:
-        granted, _ = await _admin_service(session).grant_module_access_uncommitted(
+        granted, _ = await _admin_service(session)._grant_module_access_uncommitted(
             credentials.user_id,
             ModuleAccessInput(module_code=ModuleCode.DIET_LOG),
         )
@@ -128,5 +129,101 @@ async def test_reapply_module_given_admin_grant_after_stale_read_will_keep_activ
         current = await repo.get_record(credentials.user_id, module.id)
 
     assert reapplied is False
+    assert current is not None
+    assert current.status == ModuleAccessStatus.ACTIVE.value
+
+
+async def test_update_me_given_user_without_profile_will_create_profile(
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """update_me：缺 Profile 的使用者（如 bootstrap Admin）首次 PATCH 時以 upsert 建立 Profile（M-004）。"""
+    credentials = await api_user_factory.create()
+
+    async with transactional_session_factory() as session:
+        result = await _user_service(session).update_me(
+            credentials.user_id,
+            UserProfileUpdate.model_validate({"nickname": "首次暱稱"}),
+        )
+
+    assert result.profile is not None
+    assert result.profile.nickname == "首次暱稱"
+
+
+async def test_lock_or_create_profile_given_existing_profile_will_return_it_without_insert_error(
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """lock_or_create_profile：Profile 已存在時不重複建立、不觸發 unique 衝突，並保留既有欄位（M-004）。"""
+    credentials = await api_user_factory.create(nickname="既有暱稱")
+
+    async with transactional_session_factory() as session:
+        repo = UserRepository(session)
+        first = await repo.lock_or_create_profile(credentials.user_id)
+        second = await repo.lock_or_create_profile(credentials.user_id)
+
+    assert first.id == second.id
+    assert second.nickname == "既有暱稱"
+
+
+async def test_lock_or_create_profile_given_unknown_user_will_raise_not_found(
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """lock_or_create_profile：使用者不存在時拋 NotFoundError，不因 FK 失敗回 500。"""
+    async with transactional_session_factory() as session:
+        with pytest.raises(NotFoundError, match="使用者不存在"):
+            await UserRepository(session).lock_or_create_profile(999_999)
+
+
+async def test_update_me_given_stale_preferences_in_session_will_merge_latest_committed_value(
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """update_me：Session 內已載入舊 preferences 時，仍以鎖定後重讀的最新值合併，不覆蓋他人寫入（M-005）。"""
+    credentials = await api_user_factory.create(nickname="偏好")
+
+    async with transactional_session_factory() as stale_session:
+        stale_user = await UserRepository(stale_session).get_with_profile_by_id(credentials.user_id)
+        assert stale_user.profile is not None
+
+        async with transactional_session_factory() as other_session:
+            await _user_service(other_session).update_me(
+                credentials.user_id,
+                UserProfileUpdate.model_validate({"preferences": {"diet_log": {"search_keywords": ["雞胸肉"]}}}),
+            )
+
+        result = await _user_service(stale_session).update_me(
+            credentials.user_id,
+            UserProfileUpdate.model_validate({"preferences": {"note": {"tag_shortcuts": ["旅行"]}}}),
+        )
+
+    assert result.profile is not None
+    preferences = result.profile.preferences
+    assert preferences is not None
+    assert preferences.diet_log is not None
+    assert preferences.diet_log.search_keywords == ["雞胸肉"]
+    assert preferences.note is not None
+    assert preferences.note.tag_shortcuts == ["旅行"]
+
+
+async def test_set_status_if_changed_given_same_transition_twice_will_change_only_once(
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """條件式轉態：同一 PENDING→ACTIVE 只第一次回 True，且已載入的 row 會同步為最新狀態（L-005）。"""
+    credentials = await api_user_factory.create(module_accesses={ModuleCode.DIET_LOG: ModuleAccessStatus.PENDING})
+
+    async with transactional_session_factory() as session:
+        module = await SystemModuleRepository(session).get_by_code(ModuleCode.DIET_LOG)
+        assert module is not None
+        repo = UserModuleAccessRepository(session)
+        loaded = await repo.get_record(credentials.user_id, module.id)
+        assert loaded is not None
+
+        first = await repo.set_status_if_changed(credentials.user_id, module.id, ModuleAccessStatus.ACTIVE)
+        second = await repo.set_status_if_changed(credentials.user_id, module.id, ModuleAccessStatus.ACTIVE)
+        current = await repo.get_record(credentials.user_id, module.id)
+
+    assert (first, second) == (True, False)
     assert current is not None
     assert current.status == ModuleAccessStatus.ACTIVE.value

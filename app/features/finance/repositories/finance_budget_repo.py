@@ -11,7 +11,7 @@ from sqlalchemy.orm import joinedload, noload, selectinload
 from app.features.finance.models import FinanceBudget, FinanceBudgetItem
 from app.features.finance.repositories._loaders import category_scalar_opts
 from app.shared.base_repository import BaseRepository
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
@@ -84,6 +84,22 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_by_user_and_id_fresh(self, user_id: int, budget_id: int) -> FinanceBudget | None:
+        """寫入後 readback：populate_existing 覆蓋 identity map 裡已載入的 items，
+        否則 bulk delete／新增明細後回應仍是替換前的舊集合。"""
+        stmt = (
+            select(FinanceBudget)
+            .where(
+                FinanceBudget.id == budget_id,
+                FinanceBudget.user_id == user_id,
+                FinanceBudget.deleted_at.is_(None),
+            )
+            .options(*self._read_opts())
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_by_user_and_id_for_update(self, user_id: int, budget_id: int) -> FinanceBudget | None:
         """取得owner-scoped Budget row lock，等待後覆蓋identity map舊值。"""
         stmt = (
@@ -104,6 +120,7 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
         self,
         user_id: int,
         since: datetime | None,
+        after_id: int | None,
         page: int,
         per_page: int,
     ) -> PaginationResult[FinanceBudget]:
@@ -111,6 +128,7 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
         return await self._list_changed_since(
             self.model.user_id == user_id,
             since=since,
+            after_id=after_id,
             page=page,
             per_page=per_page,
             options=self._read_opts(),
@@ -139,7 +157,7 @@ class FinanceBudgetRepository(BaseRepository[FinanceBudget]):
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         return (
             noload(FinanceBudget.user),
             selectinload(FinanceBudget.items).options(

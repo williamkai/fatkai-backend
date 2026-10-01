@@ -59,7 +59,7 @@ async def test_update_budget_given_full_replace_will_lock_budget_before_items_wr
         ),
     )
     budget_repo.get_by_user_and_id_for_update = AsyncMock(return_value=budget)
-    budget_repo.get_by_user_and_id = AsyncMock(return_value=budget)
+    budget_repo.get_by_user_and_id_fresh = AsyncMock(return_value=budget)
     service = FinanceBudgetService(
         session,
         budget_repo,
@@ -112,7 +112,7 @@ async def test_update_budget_given_missing_replacement_category_will_reject_befo
         return_value=cast(FinanceBudget, SimpleNamespace(id=7, period_type=FinanceBudgetPeriodType.MONTHLY.value))
     )
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_ids_for_user_for_update = AsyncMock(return_value={})
+    category_repo.get_by_ids_for_user_for_reference = AsyncMock(return_value={})
     category_repo.list_direct_child_ids_by_parent_ids = AsyncMock(return_value={})
     service = FinanceBudgetService(session, budget_repo, category_repo, AsyncMock(spec=FinanceTransactionRepository))
 
@@ -141,7 +141,7 @@ async def test_create_budget_given_category_deleted_during_race_will_raise_not_f
 
     category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_ids_for_user_for_update = AsyncMock(return_value={5: category})
+    category_repo.get_by_ids_for_user_for_reference = AsyncMock(return_value={5: category})
     category_repo.list_direct_child_ids_by_parent_ids = AsyncMock(return_value={})
 
     service = FinanceBudgetService(
@@ -172,7 +172,7 @@ async def test_prepare_budget_items_given_items_will_lock_category_rows_for_upda
 
     category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_ids_for_user_for_update = AsyncMock(return_value={5: category})
+    category_repo.get_by_ids_for_user_for_reference = AsyncMock(return_value={5: category})
     category_repo.list_direct_child_ids_by_parent_ids = AsyncMock(return_value={})
 
     service = FinanceBudgetService(
@@ -185,7 +185,7 @@ async def test_prepare_budget_items_given_items_will_lock_category_rows_for_upda
 
     await service._prepare_budget_items(user_id=3, items=items)
 
-    category_repo.get_by_ids_for_user_for_update.assert_awaited_once_with(3, [5])
+    category_repo.get_by_ids_for_user_for_reference.assert_awaited_once_with(3, [5])
     category_repo.get_by_ids_for_user.assert_not_called()
 
 
@@ -198,7 +198,7 @@ async def test_create_budget_given_refetch_returns_none_will_not_commit() -> Non
     budget_repo = AsyncMock(spec=FinanceBudgetRepository)
     budget_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     budget_repo.create = AsyncMock(return_value=SimpleNamespace(id=7))
-    budget_repo.get_by_user_and_id = AsyncMock(return_value=None)
+    budget_repo.get_by_user_and_id_fresh = AsyncMock(return_value=None)
 
     service = FinanceBudgetService(
         session,
@@ -236,7 +236,7 @@ async def test_update_budget_given_refetch_returns_none_will_raise_not_found_and
         ),
     )
     budget_repo.get_by_user_and_id_for_update = AsyncMock(return_value=budget)
-    budget_repo.get_by_user_and_id = AsyncMock(return_value=None)
+    budget_repo.get_by_user_and_id_fresh = AsyncMock(return_value=None)
     service = FinanceBudgetService(
         session,
         budget_repo,
@@ -275,7 +275,7 @@ async def test_update_budget_given_items_only_will_touch_updated_at() -> None:
         ),
     )
     budget_repo.get_by_user_and_id_for_update = AsyncMock(return_value=budget)
-    budget_repo.get_by_user_and_id = AsyncMock(return_value=budget)
+    budget_repo.get_by_user_and_id_fresh = AsyncMock(return_value=budget)
     service = FinanceBudgetService(
         session,
         budget_repo,
@@ -314,3 +314,62 @@ async def test_delete_budget_will_soft_delete_and_commit() -> None:
     budget_repo.delete_items_by_budget.assert_awaited_once_with(7)
     budget_repo.soft_delete.assert_awaited_once_with(7)
     session.commit.assert_awaited_once()
+
+
+def _summary_budget(*, total_limit: Decimal | None) -> FinanceBudget:
+    now = now_utc()
+    return cast(
+        FinanceBudget,
+        SimpleNamespace(
+            id=7,
+            client_uuid="11111111-1111-1111-1111-111111111111",
+            user_id=3,
+            name="生活費",
+            period_type=FinanceBudgetPeriodType.MONTHLY.value,
+            billing_start_day=1,
+            total_limit_amount=total_limit,
+            is_active=True,
+            items=[],
+            created_at=now,
+            updated_at=now,
+        ),
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_build_summary_given_budget_without_items_will_count_all_expense_against_total_limit() -> None:
+    """Q-001：沒有分類明細的 Budget，總上限涵蓋該期全部支出，不再回報 total_spent=0。"""
+    transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
+    transaction_repo.sum_by_type_and_period = AsyncMock(return_value=Decimal("1200"))
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.list_direct_child_ids_by_parent_ids = AsyncMock(return_value={})
+    transaction_repo.sum_by_categories_grouped = AsyncMock(return_value={})
+    service = FinanceBudgetService(
+        AsyncMock(spec=AsyncSession), AsyncMock(spec=FinanceBudgetRepository), category_repo, transaction_repo
+    )
+
+    summary = await service._build_summary(3, _summary_budget(total_limit=Decimal("1000")))
+
+    assert summary.total_spent == Decimal("1200")
+    assert summary.total_remaining == Decimal("-200")
+    assert summary.is_over_total is True
+    assert summary.items == []
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_build_summary_given_budget_without_items_and_no_total_limit_will_skip_expense_query() -> None:
+    """既沒有分類明細也沒有總上限時沒有可比較的對象，不需要多查一次全部支出。"""
+    transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.list_direct_child_ids_by_parent_ids = AsyncMock(return_value={})
+    transaction_repo.sum_by_categories_grouped = AsyncMock(return_value={})
+    service = FinanceBudgetService(
+        AsyncMock(spec=AsyncSession), AsyncMock(spec=FinanceBudgetRepository), category_repo, transaction_repo
+    )
+
+    summary = await service._build_summary(3, _summary_budget(total_limit=None))
+
+    assert summary.total_spent == Decimal("0")
+    transaction_repo.sum_by_type_and_period.assert_not_awaited()

@@ -103,7 +103,7 @@ Web：HttpOnly 的 access_token 與 refresh_token Cookie
 - Web 版 Google OAuth 使用帶 PKCE 的 Authorization Code 流程。
 - 登入、註冊、重寄驗證信流程都套用 Cloudflare Turnstile。
 
-授權機制的設計決策見 [ADR-0001](docs/adr/0001-module-access-in-jwt-with-redis-reauth.md) 與 [ADR-0004](docs/adr/0004-dual-bearer-cookie-and-header-auth.md)。
+授權機制的設計決策見 [ADR-0001](docs/adr/0001-module-access-in-jwt-with-redis-reauth.md) 與 [ADR-0004](docs/adr/0004-httponly-cookie-authentication.md)。
 
 ## 快速開始
 
@@ -120,7 +120,7 @@ uv sync
 cp .env.example .env
 ```
 
-至少要設定 `SECRET_KEY`、`DATABASE__POSTGRES__*`、`DATABASE__REDIS__*`。Google OAuth、Resend、Sentry 相關設定只在要用到對應整合時才需要。
+至少要設定 `SECRET_KEY`、`DATABASE__POSTGRES__*`、`DATABASE__REDIS__*`；本機開發未申請 Cloudflare Turnstile 時，另須設定 `TURNSTILE_ENABLED=false`（預設啟用且要求 `TURNSTILE_SECRET_KEY`，缺少會在啟動時失敗）。Google OAuth、Resend、Sentry 相關設定只在要用到對應整合時才需要。
 
 啟動基礎設施、跑 migration、啟動開發伺服器：
 

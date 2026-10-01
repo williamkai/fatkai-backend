@@ -19,9 +19,9 @@ SEARCH_DESC = """
 ## 篩選參數說明
 - **關鍵字** (`keyword`)：同時搜尋「食物名稱」與「品牌」。
 - **搜尋範圍** (`scope`)：
-    - `all` (預設)：搜尋所有 Public FoodItem。
-    - `mine`：只搜尋自己的 Private FoodItem（包含 Fork）。
-    - `smart`：顯示自己的 Private FoodItem，加上尚未 Fork 的 Public FoodItem，避免同一來源重複。
+    - `all` (預設)：所有 Public FoodItem，加上自己的 Private FoodItem（單純聯集，不排除已 Fork 的來源）。
+    - `mine`：自己的 Private FoodItem（包含 Fork），加上自己建立、但尚未被自己 Fork 的 Public FoodItem。
+    - `smart`：自己的 Private FoodItem，加上尚未被自己 Fork 的 Public FoodItem，避免同一來源重複。
 - **排序** (`sort_by`)：
     - 支援 `updated_at`, `created_at`, `calories`, `protein`, `fat`, `carbohydrates`。
     - 預設依 `updated_at` 排序。
@@ -122,6 +122,12 @@ UPDATE_DESC = """
 - Private Fork 由建立 FoodItem 或建立引用 Public FoodItem 的 DietLog 時自動產生；一般 User API 沒有手動 Fork endpoint。
 
 刪除權限與編輯不同，仍只限 `creator_id`。
+
+## 欄位省略與 null
+- 省略的欄位不變更。
+- `name`、`serving_amount`、`serving_unit`、`total_servings`、`calories`、`protein`、`fat`、`carbohydrates`
+  送 `null` 回 `422`。
+- `brand`、`description`、`sodium`、`sugar`、`fiber`、`saturated_fat`、`trans_fat` 送 `null` 會清除該值。
 """
 
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
@@ -152,8 +158,9 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 DELETE_SUMMARY = "刪除食物"
 DELETE_DESC = """
 ## 刪除機制
-- **一般情況**：執行永久刪除 (Hard Delete)。
-- **公版食物且已被其他使用者建立 Fork**：改為軟刪除 (Soft Delete) 並保留 tombstone，
+- **一律軟刪除** (Soft Delete) 並保留 tombstone，讓 PWA 增量同步能通知其他裝置移除；
+  未被 Fork 的食物同時釋放圖片引用。
+- **公版食物且已被其他使用者建立 Fork**：保留圖片引用，
   source row 與既有 Fork 的 `parent_id` 血緣關係不會被移除，避免破壞他人的分支資料。
 - 無論哪種刪除方式，既有飲食紀錄 (DietLog) 都不受影響，其 `food_item_id` 會自動變為 null 但紀錄本身保留。
 

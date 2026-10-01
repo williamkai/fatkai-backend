@@ -47,7 +47,7 @@ class PendingRegistrationStore:
         return f"{_PREFIX}{token}"
 
     def email_key(self, email: str) -> str:
-        return f"{_EMAIL_PREFIX}{email}"
+        return f"{_EMAIL_PREFIX}{email.lower()}"
 
     def username_key(self, username: str) -> str:
         return f"{_USERNAME_PREFIX}{username}"

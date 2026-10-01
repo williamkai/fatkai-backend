@@ -59,6 +59,7 @@ from .services import (
     ImageTransformStyleServiceDep,
     LifeCalculatorPersonServiceDep,
     LifeGoalServiceDep,
+    ModuleAvailabilityServiceDep,
     NoteServiceDep,
     NotificationServiceDep,
     TokenServiceDep,
@@ -91,6 +92,7 @@ from .use_cases import (
     PartitionFinanceAccountUseCaseDep,
     PublicNoteUseCaseDep,
     SocialLoginUseCaseDep,
+    UpdateSystemModuleUseCaseDep,
     VerifyEmailUseCaseDep,
 )
 
@@ -139,6 +141,7 @@ __all__ = [
     "AuthServiceDep",
     "UserServiceDep",
     "AdminServiceDep",
+    "ModuleAvailabilityServiceDep",
     "EmailVerificationServiceDep",
     "GoogleOAuthServiceDep",
     "UserProvisioningServiceDep",
@@ -179,6 +182,7 @@ __all__ = [
     "CloseFinanceAccountUseCaseDep",
     "PartitionFinanceAccountUseCaseDep",
     "AdminPermissionChangeUseCaseDep",
+    "UpdateSystemModuleUseCaseDep",
     "AdminFileUseCaseDep",
     "ManagePublicFoodItemImageUseCaseDep",
     "ManagePublicExerciseImageUseCaseDep",

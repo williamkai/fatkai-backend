@@ -19,6 +19,7 @@ from app.core.exceptions import (
     FinanceAccountArchivedError,
     NotFoundError,
 )
+from app.database.postgres import safe_constraint_name
 from app.features.finance.models import FinanceAccount, FinanceTransaction
 from app.features.finance.repositories import (
     FinanceAccountRepository,
@@ -40,6 +41,9 @@ from app.features.finance.utils.transaction import expected_category_type_for_tr
 from app.shared.base_schema import PageData
 from app.shared.constants import FinanceAccountNature, FinanceGoalStatus, FinanceTransactionType
 from app.utils.date_utils import TPE_TZ
+
+_CLIENT_UUID_UNIQUE_INDEX = "ix_finance_transactions_client_uuid"
+"""client_uuid 全表唯一索引名稱（見 migration cc66c1947bec）；用於跟分類 FK 違規區分成因（L-034）。"""
 
 
 class FinanceTransactionService:
@@ -99,6 +103,7 @@ class FinanceTransactionService:
         page_data_models = await self.transaction_repo.list_changed_since(
             user_id=user_id,
             since=params.since,
+            after_id=params.after_id,
             page=params.page,
             per_page=params.per_page,
         )
@@ -119,7 +124,7 @@ class FinanceTransactionService:
         if "category_id" in update_data and update_data["category_id"] is not None:
             if tx.transaction_type == FinanceTransactionType.TRANSFER.value:
                 raise BusinessError(message="transfer 交易不可指定 category_id")
-            category = await self.category_repo.get_by_user_and_id_for_update(user_id, update_data["category_id"])
+            category = await self.category_repo.get_by_user_and_id_for_reference(user_id, update_data["category_id"])
             if not category:
                 raise NotFoundError(message="找不到分類")
             self._assert_category_matches_transaction(tx.transaction_type, category.category_type)
@@ -129,8 +134,8 @@ class FinanceTransactionService:
 
         try:
             await self.transaction_repo.update(tx_id, update_data)
-        except IntegrityError as db_err:
-            if "category_id" in update_data:
+        except DatabaseError as db_err:
+            if isinstance(db_err.__cause__, IntegrityError) and "category_id" in update_data:
                 raise NotFoundError(message="找不到分類") from db_err
             raise
 
@@ -185,6 +190,9 @@ class FinanceTransactionService:
                 raced = await self.transaction_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
                 if raced:
                     return raced
+                # owner-scoped 查不到卻撞 client_uuid 唯一索引：UUID 已被其他使用者占用（L-034）
+                if safe_constraint_name(db_err.__cause__) == _CLIENT_UUID_UNIQUE_INDEX:
+                    raise ConflictError(message="用戶端識別碼衝突，請重新產生後再試一次。") from db_err
                 if obj_in.category_id is not None:
                     raise NotFoundError(message="找不到分類") from db_err
             raise
@@ -224,7 +232,7 @@ class FinanceTransactionService:
 
         category = None
         if obj_in.category_id is not None:
-            category = await self.category_repo.get_by_user_and_id_for_update(user_id, obj_in.category_id)
+            category = await self.category_repo.get_by_user_and_id_for_reference(user_id, obj_in.category_id)
             if not category:
                 raise NotFoundError(message="找不到分類")
 

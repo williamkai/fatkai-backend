@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from redis.asyncio import Redis
-from redis.exceptions import WatchError
+from redis.exceptions import RedisError, WatchError
 
 from app.core.exceptions import AuthenticationError, ConflictError, DatabaseError, RoleMissingError
 from app.features.auth.services.pending_registration_store import PendingRegistrationStore
@@ -138,7 +138,7 @@ def _use_case(
 ) -> VerifyEmailUseCase:
     resolved_modules = system_module_repo or AsyncMock(spec=SystemModuleRepository)
     if system_module_repo is None:
-        resolved_modules.get_active_by_codes = AsyncMock(return_value=[])
+        resolved_modules.get_by_codes = AsyncMock(return_value=[])
     provisioning = UserProvisioningService(
         session=mock_db,
         user_repo=user_repo,
@@ -324,3 +324,66 @@ async def test_execute_given_ok_will_commit_and_clear_redis(
     assert "pending_reg:t3" not in redis._data
     assert "pending_reg_email:ok@example.com" not in redis._data
     assert "pending_reg_username:okuser" not in redis._data
+
+
+def _seed_pending(redis: _InMemoryRedis, token: str, email: str, username: str) -> None:
+    redis._data[f"pending_reg:{token}"] = json.dumps({"email": email, "username": username, "password_hash": "h"})
+    redis._data[f"pending_reg_email:{email}"] = token
+    redis._data[f"pending_reg_username:{username}"] = token
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_commit_failure_will_keep_pending_token_for_retry(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-003：建帳 commit 失敗時不清 Redis，同一 token 仍可重試。"""
+    monkeypatch.setattr("app.features.auth.services.user_provisioning_service.UserProfile", SimpleNamespace)
+    mock_db.commit = AsyncMock(side_effect=DatabaseError())
+    redis = _InMemoryRedis()
+    _seed_pending(redis, "t-commit", "commit@example.com", "commituser")
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_default_role = AsyncMock(return_value=SimpleNamespace(id=42))
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.create = AsyncMock(return_value=SimpleNamespace(id=99))
+    user_repo.get_by_email = AsyncMock(return_value=None)
+    user_repo.get_by_username = AsyncMock(return_value=None)
+    use_case = _use_case(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis)
+
+    with pytest.raises(DatabaseError):
+        await use_case.execute("t-commit")
+
+    assert "pending_reg:t-commit" in redis._data
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_redis_delete_fails_after_commit_will_be_idempotent_on_retry(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-003：commit 成功但清 Redis 失敗；同 token 重試時偵測 User 已存在，冪等清理並回成功、不再建帳。"""
+    monkeypatch.setattr("app.features.auth.services.user_provisioning_service.UserProfile", SimpleNamespace)
+    mock_db.commit = AsyncMock()
+    redis = _InMemoryRedis()
+    _seed_pending(redis, "t-del", "del@example.com", "deluser")
+    role_repo = AsyncMock(spec=UserRoleRepository)
+    role_repo.get_default_role = AsyncMock(return_value=SimpleNamespace(id=42))
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.create = AsyncMock(return_value=SimpleNamespace(id=99))
+    user_repo.get_by_email = AsyncMock(side_effect=[None, SimpleNamespace(id=99)])
+    user_repo.get_by_username = AsyncMock(return_value=None)
+    use_case = _use_case(mock_db, user_repo=user_repo, role_repo=role_repo, redis=redis)
+    real_delete = use_case.pending_store.delete
+    use_case.pending_store.delete = AsyncMock(side_effect=[RedisError("down"), None])  # type: ignore[method-assign]
+
+    with pytest.raises(RedisError):
+        await use_case.execute("t-del")
+    use_case.pending_store.delete = real_delete  # type: ignore[method-assign]
+    result = await use_case.execute("t-del")
+
+    assert result == {"message": "驗證成功，請至登入頁面登入"}
+    user_repo.create.assert_awaited_once()
+    mock_db.commit.assert_awaited_once()
+    assert "pending_reg:t-del" not in redis._data

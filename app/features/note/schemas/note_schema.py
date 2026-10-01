@@ -11,7 +11,7 @@ from app.features.note.constants import (
     NOTE_TAG_MAX_LENGTH,
 )
 from app.features.note.utils.file_urls import ensure_note_attachment_limit
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import NoteVisibility
 from app.shared.types import ClientUuid
 
@@ -86,7 +86,7 @@ class NoteUpdate(AutoSchema):
     [更新請求] 修改筆記內容 (全選填)
     """
 
-    title: str | None = Field(None, max_length=200, description="筆記標題")
+    title: str | None = Field(None, max_length=200, description="筆記標題", json_schema_extra=omit_null_in_json_schema)
     content: str | None = Field(
         None,
         max_length=NOTE_CONTENT_MAX_LENGTH,
@@ -94,6 +94,7 @@ class NoteUpdate(AutoSchema):
             f"筆記內容；若修改內容，最多 {NOTE_CONTENT_MAX_LENGTH} 字元，"
             f"系統會自動同步最多 {NOTE_ATTACHMENT_MAX_ITEMS} 個唯一本站檔案 URL"
         ),
+        json_schema_extra=omit_null_in_json_schema,
     )
     tags: list[NoteTag] | None = Field(
         None,
@@ -106,6 +107,7 @@ class NoteUpdate(AutoSchema):
             "可見性：private（設回私人）、public（申請公開；非 Admin 送出後會先變成 "
             "pending 等待審核，已核准公開者再次送出 public 不會重新觸發審核）"
         ),
+        json_schema_extra=omit_null_in_json_schema,
     )
 
     @field_validator("content")

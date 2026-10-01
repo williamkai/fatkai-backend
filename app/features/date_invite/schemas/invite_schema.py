@@ -8,7 +8,7 @@ from pydantic import AwareDatetime, Field, model_validator
 from app.features.date_invite.schemas._validators import reject_explicit_null_fields
 from app.features.date_invite.schemas.guest_schema import GuestRead
 from app.features.date_invite.schemas.location_schema import LocationRead
-from app.shared.base_schema import AutoSchema
+from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import DateInviteStyle, DateInviteTimePeriod
 from app.utils.date_utils import now_utc
 
@@ -41,17 +41,34 @@ class InviteCreate(AutoSchema):
             raise ValueError("available_end_at 必須晚於 available_start_at")
         if self.expires_at <= now_utc():
             raise ValueError("expires_at 必須晚於現在時間")
+        if self.available_end_at <= now_utc():
+            raise ValueError("available_end_at 不可早於現在")
+        location_ids = [loc.location_id for loc in self.locations]
+        if len(location_ids) != len(set(location_ids)):
+            raise ValueError("locations 不可包含重複的 location_id")
         return self
 
 
 class InviteUpdate(AutoSchema):
     """[更新請求] 修改約會邀請任務 (僅 status=open 時可用；不含候選地點，要換地點請重建任務)"""
 
-    title: str | None = Field(None, min_length=1, max_length=200, description="任務標題")
-    available_start_at: AwareDatetime | None = Field(None, description="可赴約時間區間起，須含時區")
-    available_end_at: AwareDatetime | None = Field(None, description="可赴約時間區間迄，須含時區")
-    expires_at: AwareDatetime | None = Field(None, description="邀請連結有效期限，須含時區")
-    style: DateInviteStyle | None = Field(None, description="任務風格，前端依此決定訪客表單頁面的呈現方式與流程")
+    title: str | None = Field(
+        None, min_length=1, max_length=200, description="任務標題", json_schema_extra=omit_null_in_json_schema
+    )
+    available_start_at: AwareDatetime | None = Field(
+        None, description="可赴約時間區間起，須含時區", json_schema_extra=omit_null_in_json_schema
+    )
+    available_end_at: AwareDatetime | None = Field(
+        None, description="可赴約時間區間迄，須含時區", json_schema_extra=omit_null_in_json_schema
+    )
+    expires_at: AwareDatetime | None = Field(
+        None, description="邀請連結有效期限，須含時區", json_schema_extra=omit_null_in_json_schema
+    )
+    style: DateInviteStyle | None = Field(
+        None,
+        description="任務風格，前端依此決定訪客表單頁面的呈現方式與流程",
+        json_schema_extra=omit_null_in_json_schema,
+    )
     style_extra: dict[str, Any] | None = Field(
         None, description="風格專屬的額外參數，結構依 style 而定；可傳 null 清空"
     )
@@ -99,6 +116,21 @@ class InviteLocationRead(AutoSchema):
     custom_message: str | None
     is_finalized: bool
     sort_order: int
+
+    @model_validator(mode="before")
+    @classmethod
+    def prefer_finalized_snapshot(cls, data: Any) -> Any:
+        """定案地點顯示定案當下的快照，不受之後修改地點庫的影響（Q-003）；沒有快照的舊資料退回即時地點。"""
+        snapshot = getattr(data, "location_snapshot", None)
+        if getattr(data, "is_finalized", False) and snapshot:
+            return {
+                "id": data.id,
+                "location": snapshot,
+                "custom_message": data.custom_message,
+                "is_finalized": True,
+                "sort_order": data.sort_order,
+            }
+        return data
 
 
 class InviteRead(AutoSchema):

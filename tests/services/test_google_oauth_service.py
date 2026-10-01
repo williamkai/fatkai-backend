@@ -267,3 +267,36 @@ async def test_handle_callback_given_redis_getdel_failure_will_raise_redis_unava
         await svc.handle_callback(code="auth-code", state="oauth-state")
 
     assert caught.value.status_code == 503
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_handle_callback_given_reused_state_will_reject_without_second_token_exchange(
+    mock_redis: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-002：PKCE verifier 以 GETDEL 單次取出；同一 state 第二次回 401，且不再呼叫 Google token endpoint。"""
+    mock_redis.getdel = AsyncMock(side_effect=["test-code-verifier", None])
+    oauth_client = MagicMock()
+    oauth_client.fetch_token = AsyncMock(return_value={"access_token": "google-access-token"})
+    oauth_client.aclose = AsyncMock()
+    monkeypatch.setattr(
+        "app.features.auth.services.google_oauth_service.AsyncOAuth2Client",
+        MagicMock(return_value=oauth_client),
+    )
+    response = MagicMock(status_code=200)
+    response.json.return_value = {"sub": "google-sub-1", "email": "a@example.com", "email_verified": True}
+    http = MagicMock()
+    http.get = AsyncMock(return_value=response)
+    http.__aenter__ = AsyncMock(return_value=http)
+    http.__aexit__ = AsyncMock(return_value=None)
+    monkeypatch.setattr(
+        "app.features.auth.services.google_oauth_service.httpx.AsyncClient", MagicMock(return_value=http)
+    )
+    svc = GoogleOAuthService(mock_redis)
+
+    await svc.handle_callback(code="auth-code", state="oauth-state")
+    with pytest.raises(AuthenticationError, match="OAuth state 無效或已過期"):
+        await svc.handle_callback(code="auth-code", state="oauth-state")
+
+    oauth_client.fetch_token.assert_awaited_once()

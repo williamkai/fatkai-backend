@@ -123,3 +123,33 @@ async def test_migration_given_empty_schema_will_create_all_metadata_tables(
 
 def _get_table_names(connection: Connection) -> set[str]:
     return set(inspect(connection).get_table_names())
+
+
+_committed_probe_usernames: list[str] = []
+
+
+async def test_commit_given_case_finished_will_roll_back_probe_row_before_next_case_part_one(
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-116（上半）：本案例 commit 一筆 probe User，並記下 username 供下一案例核對；案例結束後 outer 交易 rollback。"""
+    credentials = await api_user_factory.create()
+    _committed_probe_usernames.append(credentials.username)
+
+    async with AsyncSessionLocal() as independent_session:
+        visible_during_case = await independent_session.scalar(select(User.id).where(User.id == credentials.user_id))
+    assert visible_during_case is None
+
+
+async def test_commit_given_previous_case_finished_will_not_leak_probe_row_part_two() -> None:
+    """R-116（下半）：接續前一案例，以獨立 connection 確認前例已提交的 probe row 已隨 outer rollback 消失。"""
+    if not _committed_probe_usernames:
+        pytest.skip("需與 part_one 依序執行才有前例 probe row 可核對")
+
+    async with AsyncSessionLocal() as independent_session:
+        leaked = (
+            await independent_session.scalars(
+                select(User.username).where(User.username.in_(_committed_probe_usernames))
+            )
+        ).all()
+
+    assert leaked == []

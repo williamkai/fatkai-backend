@@ -22,7 +22,7 @@ Admin 分頁列出系統內上傳的圖片檔案，含綁定狀態。
 `PageResponseSchema`：`data.items` 為當頁檔案；`data.total` 依篩選條件為對應總筆數。
 
 ## 欄位說明
-- `is_bound = true`：被筆記附件表、食物或運動項目引用
+- `is_bound = true`：被筆記附件表、食物、運動項目、約會地點圖片或圖片轉換 Job（來源／結果圖）引用
 - `is_bound = false`：未被任何內容引用
 - `purpose = library`：素材庫永久資產，即使 `is_bound = false` 也不會被孤兒清除
 - `purpose = attachment`：一般附件，未被引用即為孤兒
@@ -47,6 +47,10 @@ Admin 刪除系統內指定 ID 的圖片檔案（磁碟 + 資料庫），不限�
 ## 素材庫檔案注意事項
 `purpose = library` 的檔案不綁定任何內容，系統無從得知它的網址被寫在哪裡，
 因此可以直接刪除，但刪除後所有手動引用該網址的位置都會變成死連結。
+
+## 磁碟刪除失敗
+先刪資料庫再刪磁碟檔案。回傳 `true` 代表資料庫紀錄已刪除；若之後磁碟檔案刪除失敗（例如權限問題），
+仍回 `true`，殘留檔案會記錄在伺服器 warning log（`delete_from_disk`），需人工比對清理。
 """
 DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
@@ -70,7 +74,8 @@ PURGE_ORPHANS_DESC = """
 ## 功能說明
 Admin 一次刪除系統內所有 User 中，建立時間已**嚴格超過 24 小時**的未使用孤兒圖片（磁碟 + 資料庫）。
 
-孤兒定義：`purpose = attachment` 且未被 `note_file_attachments`、食物 `image_file_id`、運動 `image_file_id` 任一引用。
+孤兒定義：`purpose = attachment` 且未被 `note_file_attachments`、食物 `image_file_id`、運動 `image_file_id`、
+約會地點 `image_file_id`、圖片轉換 Job（來源／結果圖）任一引用。
 
 `purpose = library` 的素材庫資產本來就不綁定任何內容，一律排除在清除範圍外。
 
@@ -81,7 +86,10 @@ Admin 一次刪除系統內所有 User 中，建立時間已**嚴格超過 24 �
 - 上傳後卻未嵌入任何內容的圖片
 - 從筆記中刪除後不再被引用的圖片
 
-回傳 `deleted_count` 表示實際刪除的檔案數量。
+## 回傳
+- `deleted_count`：已從資料庫刪除的檔案數量。
+- `failed_files`：資料庫已刪除、但磁碟檔案刪除失敗的 URL。單一檔案失敗不會中止其他檔案；
+  這些殘檔不會再被 purge 選到，需人工清理（伺服器 warning log 也有記錄）。
 """
 PURGE_ORPHANS_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],

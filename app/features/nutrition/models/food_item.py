@@ -21,7 +21,7 @@ class FoodItem(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
             "creator_id",
             "parent_id",
             unique=True,
-            postgresql_where=text("parent_id IS NOT NULL"),
+            postgresql_where=text("parent_id IS NOT NULL AND deleted_at IS NULL"),
         ),
         Index(
             "uq_food_public_root_active",

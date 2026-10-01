@@ -2,11 +2,17 @@ from datetime import timedelta
 
 # 每位使用者同時 pending 的 Job 上限；worker 以 CPU 逐筆處理，避免單一使用者塞滿佇列
 MAX_PENDING_JOBS_PER_USER = 3
+# 建立 Job 的 per-user advisory lock 命名空間（pg_advisory_xact_lock 雙 int4 形式的第一個 key），
+# 序列化同一使用者的「計數 → 建立」流程，避免併發請求繞過上限（S8）
+JOB_CREATE_LOCK_NAMESPACE = 0x1A7E0001
 # 逾時分兩段（見 docs/planning/image-transform-engine.md「逾時方案」）：
 # 尚未開始處理的 Job 排隊超過此時間即標記失敗：涵蓋排入佇列失敗、訊息遺失、worker 長時間未啟用
 QUEUE_TIMEOUT = timedelta(hours=24)
 # worker 回報開始處理後，超過此時間仍未回報結果即標記失敗：涵蓋 worker 當機或單張跑太久
 PROCESSING_TIMEOUT = timedelta(hours=1)
+# worker 輸出檔超過此時間仍無 FileResource 記錄即視為殘留並清除（M-013）；需遠大於 PROCESSING_TIMEOUT，
+# 避免刪到剛寫出、尚未登記的結果檔
+UNREGISTERED_OUTPUT_MIN_AGE = timedelta(hours=24)
 # 對應 image_transform_jobs.error_message 欄位長度
 ERROR_MESSAGE_MAX_LENGTH = 500
 QUEUE_TIMEOUT_ERROR_MESSAGE = "等待處理太久，請稍後重新上傳"

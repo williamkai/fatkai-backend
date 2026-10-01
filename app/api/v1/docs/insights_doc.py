@@ -18,6 +18,9 @@ ENERGY_BALANCE_DESC = """
 - **有效區間起日** = max(查詢起日, 查詢區間內第一筆體態日)
 - 缺飲食紀錄日得以有效區間內「有紀錄日」平均攝取補值（`imputed`）
 - 目標熱量：`target_calories ?? tdee`（體態快照，不重新計算 TDEE）
+- **延伸區攝取未知**：最後一次體態之後有任何一天沒有可用攝取（無實記也無法平均補值）時，
+  `weight.projected_weight_kg`／`projected_change_kg` 與延伸區 `daily.projected_weight_kg` 為 `null`，
+  `goal_progress` 不輸出；未知攝取不會被當成「零熱量差、體重不變」。
 - **圖表標灰**：請依 `daily[].consumed_source`（`imputed` 或 `null` 表示非實際紀錄日）
 - **`daily.formula_tdee_kcal`**：當日 LOCF 快照的公式 TDEE（不含 calorie_offset）
 - **`daily.bmr_kcal`**：當日 LOCF 快照 BMR；前端維持帶為 `bmr_kcal`～`formula_tdee_kcal`
@@ -36,7 +39,8 @@ ENERGY_BALANCE_DESC = """
 - 反推攝取：**recorded + imputed**（與 `energy.adjusted` 同假設）；`confidence` 仍依 **recorded** 天數與覆蓋率
 - 日均分母：`measured_span_days = (last_body − first_body).days`，與半開加總天數一致
 - 公式：`actual_tdee_per_day = (total_consumed − Δkg × 7700) / measured_span_days`；
-  `formula_tdee_per_day` 為同區間 LOCF **目標熱量**加總 ÷ `measured_span_days`；
+  `formula_tdee_per_day` 為同區間 LOCF **公式 TDEE**日均（目標熱量日均 − calorie_offset 日均，不含熱量目標 offset；
+  無 offset 資訊時為目標日均）；
   `tdee_delta_per_day = actual − formula`
 - `calibrated_target_kcal` = 反推 TDEE + calorie_offset（未套用 BMR 下限）
 - `locf_bmr_kcal`：last_body 日 LOCF 快照 BMR，供前端 `max(calibrated, bmr)` 與文案

@@ -56,6 +56,12 @@ refresh Cookie 存在時一定一併撤銷；不接受 body 或 `Authorization` 
 
 Redis 撤銷失敗時回 503，Cookie 不會被清除，前端應提示使用者重試。
 """
+# 可不帶 Cookie（匿名）；帶 Cookie 時須含 refresh_token，單獨 access_token 會回 401
+LOGOUT_SECURITY: list[dict[str, list[str]]] = [
+    {},
+    {"RefreshTokenCookie": []},
+    {"AccessTokenCookie": [], "RefreshTokenCookie": []},
+]
 LOGOUT_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     doc_from_exc(LogoutRevocationError, description="撤銷失敗，Cookie 不會被清除")
@@ -101,7 +107,8 @@ RESEND_VERIFICATION_SUMMARY = "[一般] 重送驗證信"
 RESEND_VERIFICATION_DESC = """
 ## 功能說明
 使用者可要求重送驗證信。無論該信箱是否存在待驗證的註冊資料，一律回傳相同 200 訊息，
-只由伺服器內部決定是否實際寄信，避免前端或攻擊者藉由回應外觀枚舉帳號狀態。
+實際寄信由伺服器在背景執行，寄信失敗只記錄於伺服器日誌，不影響回應，
+避免前端或攻擊者藉由回應外觀（含寄信故障時的 500）枚舉帳號狀態。
 """
 RESEND_VERIFICATION_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
@@ -111,7 +118,6 @@ RESEND_VERIFICATION_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         description="人機驗證失敗",
         examples={"缺少權杖": "缺少人機驗證權杖", "驗證失敗": "人機驗證失敗，請重新驗證"},
     )
-    | EXTERNAL_SERVICE_ERROR_500
     | doc_from_exc(RateLimitError, description="重送驗證信次數超過限制"),
 )
 

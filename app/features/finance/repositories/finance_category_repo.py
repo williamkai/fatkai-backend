@@ -8,7 +8,7 @@ from sqlalchemy.orm import joinedload, noload
 from app.features.finance.models import FinanceBudgetItem, FinanceCategory, FinanceTransaction
 from app.features.finance.repositories._loaders import category_scalar_opts
 from app.shared.base_repository import BaseRepository
-from app.shared.types import PaginationResult
+from app.shared.types import LoaderOptions, PaginationResult
 
 
 class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
@@ -95,6 +95,33 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_by_user_and_id_for_reference(
+        self,
+        user_id: int,
+        category_id: int,
+    ) -> FinanceCategory | None:
+        """取得使用者可存取的分類並加 FOR KEY SHARE，供交易／預算「引用」分類使用。
+
+        與 delete／update 路徑的 FOR UPDATE 互斥（引用期間分類不會被刪除），但多個引用者之間互相相容；
+        系統分類（user_id IS NULL）被所有使用者共用，若用 FOR UPDATE 會讓全站交易排隊（N2）。
+        """
+        stmt = (
+            select(FinanceCategory)
+            .options(*category_scalar_opts())
+            .where(
+                FinanceCategory.id == category_id,
+                FinanceCategory.deleted_at.is_(None),
+                or_(
+                    FinanceCategory.user_id.is_(None),
+                    FinanceCategory.user_id == user_id,
+                ),
+            )
+            .with_for_update(read=True, key_share=True, of=FinanceCategory)
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> FinanceCategory | None:
         """依 owner 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。
         刻意包含已刪除列：client_uuid 為全表唯一，重送已刪除資源的建立請求時回傳該 tombstone，
@@ -154,9 +181,12 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         result = await self.db.execute(stmt)
         return {cat.id: cat for cat in result.scalars().unique().all()}
 
-    async def get_by_ids_for_user_for_update(self, user_id: int, category_ids: list[int]) -> dict[int, FinanceCategory]:
-        """批次查詢並鎖定指定分類（含系統分類），與 delete_category 的 FOR UPDATE 序列化，
-        避免預算建立引用到同一時間正被刪除的分類，回傳 {id: FinanceCategory} map。
+    async def get_by_ids_for_user_for_reference(
+        self, user_id: int, category_ids: list[int]
+    ) -> dict[int, FinanceCategory]:
+        """批次查詢指定分類（含系統分類）並加 FOR KEY SHARE，與 delete_category 的 FOR UPDATE 互斥，
+        避免預算建立引用到同一時間正被刪除的分類；引用者之間互相相容，不讓共用的系統分類成為
+        跨使用者的序列化點（N2）。回傳 {id: FinanceCategory} map。
         依 id 升冪鎖定（比照 lock_accounts_for_update_ordered），避免多分類批次鎖定時跟其他
         請求的鎖定順序不一致造成死鎖。"""
         if not category_ids:
@@ -173,7 +203,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
                 ),
             )
             .order_by(FinanceCategory.id)
-            .with_for_update(of=FinanceCategory)
+            .with_for_update(read=True, key_share=True, of=FinanceCategory)
             .execution_options(populate_existing=True)
         )
         result = await self.db.execute(stmt)
@@ -210,6 +240,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         self,
         user_id: int,
         since: datetime | None,
+        after_id: int | None,
         page: int,
         per_page: int,
     ) -> PaginationResult[FinanceCategory]:
@@ -219,6 +250,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         return await self._list_changed_since(
             self.model.user_id == user_id,
             since=since,
+            after_id=after_id,
             page=page,
             per_page=per_page,
             options=self._read_opts(),
@@ -256,7 +288,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod
-    def _read_opts() -> tuple:
+    def _read_opts() -> LoaderOptions:
         return (
             joinedload(FinanceCategory.parent).options(*category_scalar_opts()),
             noload(FinanceCategory.children),

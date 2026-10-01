@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -78,9 +79,7 @@ async def test_sync_food_items_given_since_cursor_will_return_only_newer_changes
     api_user_factory: ApiUserFactory,
 ) -> None:
     """
-    注意：不像 BodyMetricLog 一律軟刪除，FoodItem 未被任何人 Fork 過的 root 是硬刪除（見 delete_food），
-    硬刪除的列直接從資料表消失，sync 端點無從得知也無需回報 tombstone，因此這裡不驗證刪除路徑。
-    軟刪除只發生在「公開且已被 Fork」的情境，需要額外的 Fork 設置，交給 DietLog 的 Fork 情境測試覆蓋。
+    刪除一律軟刪除並保留 tombstone（L-069），刪除路徑見 test_sync_food_items_given_*_deleted_*。
     """
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
     headers = auth_headers(await async_login(async_client, credentials))
@@ -104,6 +103,121 @@ async def test_sync_food_items_given_since_cursor_will_return_only_newer_changes
 
     caught_up = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": cursor}))
     assert caught_up == {"items": [], "total": 0, "page": 1, "per_page": 100, "total_pages": 0}
+
+
+async def test_sync_food_items_given_patch_after_cursor_will_return_updated_fork(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-109：保存 cursor 後 PATCH 自己的 Fork，舊 since 增量同步要回傳更新後的內容。
+
+    harness 的 outer transaction 內 `now()` 固定，故 cursor 取較早時間；重點是核對 sync DTO 內容。
+    """
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    created = await _create_food_item(async_client, headers, creator_id=credentials.user_id)
+    first = _success_data(await async_client.get(_BASE + "/sync", headers=headers))
+    old_cursor = (datetime.fromisoformat(first["items"][0]["updated_at"]) - timedelta(hours=1)).isoformat()
+
+    patched = await async_client.patch(
+        f"{_BASE}/{created['id']}", headers=headers, json={"description": _UPDATED_DESCRIPTION}
+    )
+    assert patched.status_code == 200
+    synced = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params={"since": old_cursor}))
+
+    fork_item = next(item for item in synced["items"] if item["id"] == created["id"])
+    assert fork_item["description"] == _UPDATED_DESCRIPTION
+    assert fork_item["deleted_at"] is None
+
+
+async def test_sync_food_items_given_unused_public_root_deleted_will_return_tombstone_to_other_user(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-069：沒有被 Fork 的 Public root 刪除後也是軟刪除，其他 User 的增量同步要收到 tombstone。"""
+    creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    other = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    creator_headers = auth_headers(await async_login(async_client, creator))
+    other_headers = auth_headers(await async_login(async_client, other))
+    created = await _create_food_item(async_client, creator_headers, creator_id=creator.user_id)
+    root_id, fork_id = created["parent_id"], created["id"]
+    mirrored = _success_data(await async_client.get(_BASE + "/sync", headers=other_headers))
+    root_item = next(item for item in mirrored["items"] if item["id"] == root_id)
+
+    await _delete_food_item(async_client, creator_headers, fork_id)
+    await _delete_food_item(async_client, creator_headers, root_id)
+
+    after = _success_data(
+        await async_client.get(_BASE + "/sync", headers=other_headers, params={"since": root_item["updated_at"]})
+    )
+    tombstone = next(item for item in after["items"] if item["id"] == root_id)
+    assert tombstone["deleted_at"] is not None
+
+
+async def test_delete_food_item_given_own_fork_deleted_will_allow_forking_same_public_root_again(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-069：Fork 改為軟刪除後，uq_food_fork 必須排除已刪除列，同一位 User 才能再次 Fork 同一個公版食物。"""
+    creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB, ModuleCode.DIET_LOG}))
+    user = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB, ModuleCode.DIET_LOG}))
+    creator_headers = auth_headers(await async_login(async_client, creator))
+    headers = auth_headers(await async_login(async_client, user))
+    root_id = (await _create_food_item(async_client, creator_headers, creator_id=creator.user_id))["parent_id"]
+
+    def log_payload() -> dict[str, object]:
+        return {
+            "food_item_id": root_id,
+            "serving_count": 1,
+            "meal_type": "lunch",
+            "record_at": "2026-06-01T04:00:00Z",
+        }
+
+    first_fork = _success_data(await async_client.post("/v1/diet-logs/", headers=headers, json=log_payload()))[
+        "food_item_id"
+    ]
+    await _delete_food_item(async_client, headers, first_fork)
+
+    second = await async_client.post("/v1/diet-logs/", headers=headers, json=log_payload())
+
+    second_fork = _success_data(second)["food_item_id"]
+    assert second_fork not in (None, first_fork)
+
+
+async def test_food_pagination_given_shared_updated_at_will_return_disjoint_complete_pages(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """R-058：同一交易內建立的資料 updated_at 相同，search 翻頁與 sync keyset 翻頁都依 id 決勝，不重複也不遺漏。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    expected: set[int] = set()
+    for index in range(3):
+        root_id, fork_id = await _create_scope_food(async_client, headers, f"分頁契約食物{index}")
+        expected |= {root_id, fork_id}
+
+    search_pages = []
+    for page in (1, 2, 3):
+        params = {"scope": "all", "keyword": "分頁契約食物", "page": page, "per_page": 2}
+        search_pages.append(
+            [
+                item["id"]
+                for item in _success_data(await async_client.get(_BASE + "/", headers=headers, params=params))["items"]
+            ]
+        )
+
+    synced: list[int] = []
+    params: dict[str, str | int] = {"per_page": 2}
+    while True:
+        items = _success_data(await async_client.get(_BASE + "/sync", headers=headers, params=params))["items"]
+        synced.extend(item["id"] for item in items)
+        if len(items) < 2:
+            break
+        params = {"per_page": 2, "since": items[-1]["updated_at"], "after_id": items[-1]["id"]}
+
+    assert [len(page) for page in search_pages] == [2, 2, 2]
+    assert sorted(sum(search_pages, [])) == sorted(expected)
+    assert sorted(synced) == sorted(expected)
 
 
 async def test_sync_food_items_given_other_users_public_item_will_be_visible(
@@ -358,6 +472,30 @@ async def test_food_search_scope_given_public_and_private_fork_will_match_canoni
     assert mine_ids == {own_fork_id, fork_id}
     # own_root_id 已經被 owner 自己 fork 過（own_fork_id），所以不再出現在 smart 的 valid_public 那一半。
     assert smart_ids == {own_fork_id, fork_id}
+
+
+async def test_food_search_scope_given_own_unforked_public_root_will_include_it_in_mine_and_smart(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """L-041：mine 包含自己建立且尚未被自己 Fork 的 Public root；all 為 Public ∪ 自己的 Private。"""
+    owner = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    other = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    owner_headers = auth_headers(await async_login(async_client, owner))
+    other_headers = auth_headers(await async_login(async_client, other))
+    own_root_id, own_fork_id = await _create_scope_food(async_client, owner_headers, "Scope契約食物未分支")
+    other_root_id, other_fork_id = await _create_scope_food(async_client, other_headers, "Scope契約食物他人")
+    deleted = await async_client.delete(f"{_BASE}/{own_fork_id}", headers=owner_headers)
+    assert deleted.status_code == 200
+
+    all_ids = await _search_food_scope(async_client, owner_headers, "all")
+    mine_ids = await _search_food_scope(async_client, owner_headers, "mine")
+    smart_ids = await _search_food_scope(async_client, owner_headers, "smart")
+
+    assert all_ids == {own_root_id, other_root_id}
+    assert mine_ids == {own_root_id}
+    assert smart_ids == {own_root_id, other_root_id}
+    assert other_fork_id not in all_ids | mine_ids | smart_ids
 
 
 async def test_food_update_given_public_and_private_will_apply_wiki_and_owner_permissions(

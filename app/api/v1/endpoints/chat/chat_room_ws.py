@@ -1,3 +1,4 @@
+import asyncio
 import json
 from typing import cast
 
@@ -34,6 +35,7 @@ from app.features.chat.constants import (
     CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS,
     CHAT_WS_CLOSE_BANNED,
     CHAT_WS_CLOSE_PASSWORD_INCORRECT,
+    CHAT_WS_SESSION_RECHECK_SECONDS,
     ChatEventType,
     chat_room_channel,
     chat_room_online_members_key,
@@ -82,6 +84,10 @@ async def chat_room_ws(  # noqa: PLR0913
     except AuthenticationError, TokenExpiredError:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
+    except RedisUnavailableError:
+        # 握手已 accept，全域 handler 只處理 HTTP，需在此明確關閉（M-024）
+        await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
+        return
 
     try:
         await room_service.authorize_and_join(current_user, room_id, password)
@@ -95,8 +101,18 @@ async def chat_room_ws(  # noqa: PLR0913
         await websocket.close(code=CHAT_WS_CLOSE_PASSWORD_INCORRECT)
         return
 
+    # 既有成員的握手只做唯讀查詢；進入長連線前先結束 transaction，別讓 connection 被 WS 佔住（M-012）
+    await room_service.release_transaction()
     await _run_room_connection(
-        websocket, room_id, current_user, message_service, auth_service, hub, redis, notify_offline_members_use_case
+        websocket,
+        room_id,
+        current_user,
+        room_service,
+        message_service,
+        auth_service,
+        hub,
+        redis,
+        notify_offline_members_use_case,
     )
 
 
@@ -104,6 +120,7 @@ async def _run_room_connection(  # noqa: PLR0913
     websocket: WebSocket,
     room_id: int,
     current_user: TokenUser,
+    room_service: ChatRoomServiceDep,
     message_service: ChatMessageServiceDep,
     auth_service: AuthServiceDep,
     hub: ConnectionManagerDep,
@@ -112,17 +129,17 @@ async def _run_room_connection(  # noqa: PLR0913
 ) -> None:
     ip = get_client_ip(websocket)
     channel = chat_room_channel(room_id)
-    if not hub.can_connect(
-        channel,
-        ip,
-        max_per_room=_REALTIME.max_connections_per_room,
-        max_per_ip=_REALTIME.max_connections_per_ip,
-    ):
+    if not _hub_has_capacity(hub, channel, ip):
         await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
         return
 
     marked_online = await _try_mark_online(redis, channel, room_id, current_user.user_id)
+    session_watcher = asyncio.create_task(_watch_session(websocket, auth_service, current_user))
     try:
+        # 上面已 await Redis Presence，其間可能有其他握手登記；登記前同步重檢，避免超過上限（M-021）
+        if not _hub_has_capacity(hub, channel, ip):
+            await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
+            return
         hub.connect(channel, ip, websocket, user_id=current_user.user_id)
         await _send_joined(websocket)
         keep_open = True
@@ -138,24 +155,25 @@ async def _run_room_connection(  # noqa: PLR0913
                 room_id,
                 raw,
             )
+            # 每個 frame 處理完（含錯誤分支與離線推播）就結束 transaction，等下一個 frame 時不佔 connection
+            await room_service.release_transaction()
     except WebSocketDisconnect:
         pass
     finally:
+        session_watcher.cancel()
         try:
             await _try_mark_offline_if_needed(redis, channel, room_id, current_user.user_id, marked_online)
         finally:
             hub.disconnect(websocket)
 
 
-async def _mark_online(redis: RedisDep, channel: str, room_id: int, user_id: int) -> None:
-    """把「這個使用者在這個房間多了一條連線」寫進 Redis Hash（用 hincrby +1，
-    同一使用者可能開多個分頁/裝置各自算一條），再推播最新在線人數／名單給房間內所有連線。"""
-    key = chat_room_online_members_key(room_id)
-    await redis.hincrby(key, str(user_id), 1)
-    # 滑動 TTL：只要這個房間仍有連線異動就會續命；完全沒有動靜的房間最終自然過期，
-    # 避免 worker 異常中止時的殘值永久留存（見 known-design-decisions.md）。
-    await redis.expire(key, CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS)
-    await _publish_online_members(redis, channel, room_id)
+def _hub_has_capacity(hub: ConnectionManagerDep, channel: str, ip: str) -> bool:
+    return hub.can_connect(
+        channel,
+        ip,
+        max_per_room=_REALTIME.max_connections_per_room,
+        max_per_ip=_REALTIME.max_connections_per_ip,
+    )
 
 
 async def _mark_offline(redis: RedisDep, channel: str, room_id: int, user_id: int) -> None:
@@ -169,18 +187,49 @@ async def _mark_offline(redis: RedisDep, channel: str, room_id: int, user_id: in
     await _publish_online_members(redis, channel, room_id)
 
 
+async def _watch_session(websocket: WebSocket, auth_service: AuthServiceDep, current_user: TokenUser) -> None:
+    """閒置連線的撤銷重驗：登出（JTI 黑名單）或權限變更（epoch）後，最慢在下一個檢查週期關閉連線，
+    不必等到使用者下次發言才發現（Q-014）。只用 Redis，不碰請求的 DB Session；Redis 暫時不可用時
+    只記警告並下輪重試，不誤斷合法連線。連線結束時由呼叫端取消本任務。"""
+    while True:
+        await asyncio.sleep(CHAT_WS_SESSION_RECHECK_SECONDS)
+        try:
+            await auth_service.assert_session_not_revoked(current_user)
+        except AuthenticationError, TokenExpiredError:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
+        except RedisUnavailableError:
+            logger.bind(user_id=current_user.user_id).warning("chat WS 撤銷重驗暫時失敗，下輪重試")
+
+
 async def _try_mark_online(redis: RedisDep, channel: str, room_id: int, user_id: int) -> bool:
-    """嘗試標記上線；失敗只記錄警告、不中斷握手，回傳是否成功，供下線時對稱判斷是否要遞減。"""
+    """嘗試標記上線；回傳「計數器是否已 +1」，供下線時對稱遞減。
+
+    用 hincrby +1 記「這個使用者在這個房間多了一條連線」（同一使用者多分頁／裝置各算一條）。
+    +1 成功後的 EXPIRE、推播失敗只記警告、仍視為已標記，否則斷線時不會 -1 而永遠顯示在線；
+    +1 成功後被取消時先補償 -1 再讓取消往外傳（L-063）。TTL 為滑動式：房間有連線異動就續命，
+    完全沒有動靜的房間最終自然過期（見 known-design-decisions.md）。"""
+    key = chat_room_online_members_key(room_id)
     try:
-        await _mark_online(redis, channel, room_id, user_id)
+        await redis.hincrby(key, str(user_id), 1)
     except Exception as error:
-        logger.bind(
-            room_id=room_id,
-            user_id=user_id,
-            redis_exception=type(error).__name__,
-        ).warning("chat WS 上線標記失敗，仍會繼續建立連線")
+        _log_presence_failure(error, room_id, user_id, "chat WS 上線標記失敗，仍會繼續建立連線")
         return False
+    try:
+        await redis.expire(key, CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS)
+        await _publish_online_members(redis, channel, room_id)
+    except asyncio.CancelledError:
+        await asyncio.shield(_try_mark_offline_if_needed(redis, channel, room_id, user_id, True))
+        raise
+    except Exception as error:
+        _log_presence_failure(
+            error, room_id, user_id, "chat WS 上線後續（TTL／推播）失敗，計數器已遞增，仍會繼續建立連線"
+        )
     return True
+
+
+def _log_presence_failure(error: Exception, room_id: int, user_id: int, message: str) -> None:
+    logger.bind(room_id=room_id, user_id=user_id, redis_exception=type(error).__name__).warning(message)
 
 
 async def _try_mark_offline_if_needed(
