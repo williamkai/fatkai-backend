@@ -367,6 +367,6 @@ stateDiagram-v2
 - permission epoch 的 bump 與 `prepublish_epoch`／`repair_epoch` 呼叫端（`app/use_cases/admin/`）未讀，僅依 ADR 與 `PermissionEpochService` 描述。
 - `TurnstileService.verify` 在 `settings.TURNSTILE_ENABLED` 為 false 時直接略過；圖中畫成一律呼叫。
 - `ResendEmailSender` 在未設定 Resend API key 時只 log 不拋錯（呼叫端仍回「已寄出」）；圖中未標示。
-- `provision_new_user_uncommitted` 內 `get_default_role`、`get_active_by_codes` 等 repo 細節未展開。
+- `provision_new_user_uncommitted` 內 `get_default_role`、`get_by_codes` 等 repo 細節未展開。
 - `AuthSessionRead`／`UserInfo` 完整欄位只讀到 class 名稱與部分欄位，未逐一核對。
 - `guards/rate_limit.py` 的 `RegisterRateLimitDep` 用於 `/user/register`；已確認存在，但 `user.py` 只讀了 `register` 一段。

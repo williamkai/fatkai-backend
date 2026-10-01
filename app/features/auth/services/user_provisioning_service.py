@@ -51,7 +51,7 @@ class UserProvisioningService:
         if not (new_user := await self.user_repo.create({**user_data, "role_id": role.id})):
             raise DatabaseError(message="建立帳號失敗")
 
-        active_modules = await self.system_module_repo.get_active_by_codes(DEFAULT_ACTIVE_MODULES)
+        default_modules = await self.system_module_repo.get_by_codes(DEFAULT_ACTIVE_MODULES)
         await self.user_module_access_repo.create_many(
             [
                 {
@@ -59,7 +59,7 @@ class UserProvisioningService:
                     "module_id": module.id,
                     "status": ModuleAccessStatus.ACTIVE,
                 }
-                for module in active_modules
+                for module in default_modules
             ]
         )
 

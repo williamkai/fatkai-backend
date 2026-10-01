@@ -138,7 +138,7 @@ def _use_case(
 ) -> VerifyEmailUseCase:
     resolved_modules = system_module_repo or AsyncMock(spec=SystemModuleRepository)
     if system_module_repo is None:
-        resolved_modules.get_active_by_codes = AsyncMock(return_value=[])
+        resolved_modules.get_by_codes = AsyncMock(return_value=[])
     provisioning = UserProvisioningService(
         session=mock_db,
         user_repo=user_repo,

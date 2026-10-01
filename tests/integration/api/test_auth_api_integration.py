@@ -427,15 +427,16 @@ async def test_resend_given_send_failure_will_leave_only_latest_token_valid(
     _assert_verification_succeeds(await _verify(auth_client, latest_token))
 
 
-async def test_register_verify_login_given_inactive_default_module_will_grant_only_active_defaults(
+async def test_register_verify_login_given_default_module_under_maintenance_will_still_grant_it(
     auth_client: AsyncClient,
     captured_email_sender: CapturedEmailSender,
 ) -> None:
-    """R-021：新使用者只取得「預設清單中目前啟用」的模組，登入回應的 active_modules 與之一致。"""
-    disabled = ModuleCode.BODY_METRIC
+    """S5：預設授權依模組目錄發放，不看 is_active。維護中（is_active=False）註冊的新使用者仍取得
+    完整預設模組，可用性由 require_module 在請求時回 503，重新啟用後即可使用（ADR-0010）。"""
+    maintained = ModuleCode.BODY_METRIC
     admin_headers = await _admin_headers(auth_client)
     modules = _success_list(await auth_client.get(f"{_BASE}/admin/modules/", headers=admin_headers))
-    module_id = next(m["id"] for m in modules if m["code"] == disabled.value)
+    module_id = next(m["id"] for m in modules if m["code"] == maintained.value)
     patch = await auth_client.patch(
         f"{_BASE}/admin/modules/{module_id}", headers=admin_headers, json={"is_active": False}
     )
@@ -448,8 +449,7 @@ async def test_register_verify_login_given_inactive_default_module_will_grant_on
 
     user = _success_data(login)["user"]
     assert isinstance(user, dict)
-    expected = {code.value for code in DEFAULT_ACTIVE_MODULES if code is not disabled}
-    assert set(user["active_modules"]) == expected
+    assert set(user["active_modules"]) == {code.value for code in DEFAULT_ACTIVE_MODULES}
 
 
 async def _admin_headers(client: AsyncClient) -> dict[str, str]:
