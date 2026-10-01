@@ -8,6 +8,8 @@
 
 > **後續更新（2026-09-22，同日稍晚）：M-FS-01 已依方案 A（整輪成功才保存游標＋執行互斥鎖＋舊裝置一次性補漏）修復並驗證，Medium 閘門限制已解除。**本節保留評價當時的原始敘述與重現方式作為紀錄；修復範圍、測試證據與仍存在的限制見 [目前待處理的審查紀錄](code-review/current.md)「M-FS-01 修復內容」。
 
+> **後續更新（2026-10-01）**：本評價是 2026-09-22 的快照，原意見不改寫。其後的進展：Pull sync 另補了「第一頁回看 60 秒、游標取 max 不倒退」（後端 known-design §64 的晚提交寫入問題，前端 `pullSyncCursor.ts`）；全專案審查（`fatkai-api/docs/code-review/nathan-review-2026-10-01-full-project.md`）與前端 code review 的可直接處理項目都已修復；備份還原已做本機隔離演練（仍缺 production-equivalent 演練與計時）；前端跨分頁 owner barrier（H-001 殘餘）依 known-design §34 刻意暫不做。
+
 ## 1. 先看需要處理的問題
 
 ### M-FS-01：Pull sync 在分頁中斷後，可能漏掉相同更新時間的資料

@@ -16,6 +16,8 @@
 
 這份評價針對目前可見的作品。它可以指出你已展現哪些工程能力，但無法單憑 repository 推算你的年資、職級，或認證正式環境在任何情境下都可靠。
 
+> **後續更新（2026-10-01）**：本評價是 2026-09-22 的快照，原意見不改寫。其後的進展：已完成一次全專案審查（`docs/code-review/nathan-review-2026-10-01-full-project.md`）並修復其中的 Critical（留言 WebSocket 佔連線池）與 11 項 Suggestion／8 項 Nit 中可直接處理者，其餘有明確決議（`known-design-decisions.md` §48、§64～§69）；備份還原已做過一次本機隔離演練並記入 `docs/operations/backup-and-restore.md`（仍缺 production-equivalent 演練與計時的 RTO）；發版保障維持「維護者本機手動 gate」，並把 Worker 型別檢查（`make typecheck-workers`）納入該 gate（§48），不加 CI job。
+
 ## 本次最需要先處理的具體問題
 
 > **後續更新（2026-09-22，同日稍晚）：M-EVAL-01 已修復並以真實 PostgreSQL API integration 測試驗證，Medium 閘門限制已解除。**本節保留當時的原始評價敘述作為紀錄；現況與修復內容見 [目前待處理的審查紀錄](code-review/current.md)。
@@ -196,7 +198,7 @@ Pyright 有檢查整個 `app` 與 `tests`，這是優點；目前設定是 `basi
 |---|---|---|
 | 1 | ~~修正 M-EVAL-01，補 date_invite 的真實 API 回歸測試~~（已完成） | 刪除後三個 guest 入口都失效，沒有新的資料異動——已用真實 PostgreSQL API integration 測試驗證，見 current.md |
 | 2 | 補一條 date_invite 的完整生命週期測試 | host 與 guest 看到的狀態一致，權限與日期邊界經過 DB 驗證 |
-| 3 | 在隔離環境做一次備份還原演練 | 備份能還原成可用系統，並知道實際耗時 |
+| 3 | 在隔離環境做一次備份還原演練 | 備份能還原成可用系統，並知道實際耗時（2026-10-01：本機隔離還原已完成並記錄；production-equivalent 演練與計時仍待做） |
 | 4 | 下一次改功能時同步補總覽與領域文件 | 新功能與既有決策的現況能被快速找到 |
 | 5 | 按修改需求逐步整理 Insights | 改一項計算規則時，需要理解的範圍變小 |
 | 6 | 想練交付自動化時，加上最小 CI 品質關卡 | 忘記本機檢查時，流程仍有基本保障 |
