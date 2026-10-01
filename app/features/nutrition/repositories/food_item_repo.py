@@ -139,7 +139,8 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         sort_column = getattr(self.model, sort_by, self.model.updated_at)
         sort_func = desc if order == "desc" else asc
         stmt = stmt.order_by(
-            desc(self.model.creator_id == user_id),
+            # creator_id 為 NULL（系統內建／建立者已刪）時比較結果為 NULL，DESC 預設 NULLS FIRST，需明確排最後（S10）
+            desc(self.model.creator_id == user_id).nulls_last(),
             sort_func(sort_column),
         )
 

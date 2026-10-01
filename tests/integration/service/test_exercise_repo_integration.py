@@ -153,3 +153,31 @@ async def test_fork_unique_index_given_second_active_fork_will_reject_until_firs
         )
         await repository.soft_delete(first_fork_id)
         assert await _create_fork(repository, user_id=credentials.user_id, parent_id=root_id) != first_fork_id
+
+
+async def test_search_exercises_given_null_creator_will_sort_own_items_first(
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """S10：「我的優先」排序遇到 creator_id 為 NULL 的項目（系統內建／建立者已刪）不可排到自己的項目前面。"""
+    credentials = await api_user_factory.create()
+
+    async with transactional_session_factory() as session:
+        repository = ExerciseRepository(session)
+        for name, creator_id in (("a系統動作", None), ("b我的動作", credentials.user_id)):
+            await repository.create(
+                {
+                    "name": name,
+                    "part": "腿",
+                    "creator_id": creator_id,
+                    "last_editor_id": creator_id,
+                    "is_public": True,
+                    "parent_id": None,
+                    "client_uuid": uuid4(),
+                }
+            )
+        await session.flush()
+
+        page = await repository.search_exercises(credentials.user_id, sort_by="name", order="asc")
+
+        assert [item.name for item in page.items] == ["b我的動作", "a系統動作"]
