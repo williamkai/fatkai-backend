@@ -29,6 +29,9 @@ _RETRY_DELAY_SECONDS = 5.0
 _SWEEP_INTERVAL_SECONDS = 60.0
 # 殘留輸出檔掃描間隔（M-013）；要掃 uploads 目錄，不需要像逾時掃描那麼頻繁
 _PURGE_INTERVAL_SECONDS = 3600.0
+# 其他 consumer（已停止或崩潰的舊 process）留下的 pending 訊息，閒置超過此時間才認領；
+# 需遠大於單筆回寫耗時，避免搶走仍在運作的 process 正在處理的訊息（S7）
+_PENDING_MIN_IDLE_MS = 300_000
 
 
 class ImageTransformResultConsumer:
@@ -53,6 +56,7 @@ class ImageTransformResultConsumer:
         # monotonic 起點為開機時間，初始值用 -inf 才能確保第一次必定到期
         self._last_sweep = float("-inf")
         self._last_purge = float("-inf")
+        self._last_reclaim = float("-inf")
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._run())
@@ -69,20 +73,36 @@ class ImageTransformResultConsumer:
     async def _remove_consumer(self) -> None:
         """從 group 移除本 process 的 consumer；名稱含 PID，不移除會隨每次重啟／部署累積。
 
-        每筆結果處理完就 XACK，本 consumer 不會留有 pending 訊息，移除不會遺失結果。
+        停止時若批次中仍有尚未處理（未 XACK）的結果，DELCONSUMER 會連同 pending 一併丟棄，
+        對應 Job 之後會被逾時掃描誤標為 failed、輸出檔被當殘檔清除（S7）；有 pending 時保留 consumer，
+        訊息由下一個 process 的 `_reclaim_stale_pending` 在閒置逾時後認領。
         """
         try:
+            if await self._own_pending_count() > 0:
+                logger.warning("圖片轉換結果 consumer 停止時仍有未處理訊息，保留 consumer 待下次認領")
+                return
             await self._redis.xgroup_delconsumer(RESULT_STREAM, RESULT_CONSUMER_GROUP, self._consumer_name)
         except RedisError as error:
             logger.bind(exception_type=type(error).__name__).warning("移除圖片轉換結果 consumer 失敗")
+
+    async def _own_pending_count(self) -> int:
+        consumers = await self._redis.xinfo_consumers(RESULT_STREAM, RESULT_CONSUMER_GROUP)
+        for consumer in consumers:
+            if consumer.get("name") == self._consumer_name:
+                return int(consumer.get("pending", 0))
+        return 0
 
     async def _run(self) -> None:
         """supervisor：Redis 或資料庫短暫異常時記錄後稍候重試，不讓背景迴圈永久停止。"""
         while True:
             try:
                 await self._ensure_group()
+                # 例外重啟或同名 consumer 重新啟動後，先處理自己已取出但未確認的訊息；
+                # 只讀 ">" 永遠不會再收到它們（S7）
+                await self._drain_own_pending()
                 while True:
                     await self._consume_once()
+                    await self._reclaim_stale_pending_if_due()
                     await self._sweep_if_due()
                     await self._purge_unregistered_if_due()
             except asyncio.CancelledError:
@@ -106,9 +126,45 @@ class ImageTransformResultConsumer:
             count=_READ_COUNT,
             block=_BLOCK_MS,
         )
-        for entry_id, fields in _flatten_entries(response):
+        await self._process_entries(_flatten_entries(response))
+
+    async def _process_entries(self, entries: list[tuple[str, dict[str, str]]]) -> None:
+        for entry_id, fields in entries:
             await self._handle_entry(fields)
             await self._redis.xack(RESULT_STREAM, RESULT_CONSUMER_GROUP, entry_id)
+
+    async def _drain_own_pending(self) -> None:
+        """以 id 0 讀回本 consumer 已投遞但未確認的訊息並處理，直到沒有為止。"""
+        while True:
+            response = await self._redis.xreadgroup(
+                RESULT_CONSUMER_GROUP, self._consumer_name, {RESULT_STREAM: "0"}, count=_READ_COUNT
+            )
+            entries = _flatten_entries(response)
+            if not entries:
+                return
+            await self._process_entries(entries)
+
+    async def _reclaim_stale_pending_if_due(self) -> None:
+        """認領其他 consumer（已停止或崩潰的舊 process）閒置過久的 pending 訊息並處理；與逾時掃描同頻率。"""
+        now = time.monotonic()
+        if now - self._last_reclaim < _SWEEP_INTERVAL_SECONDS:
+            return
+        self._last_reclaim = now
+        start_id = "0-0"
+        while True:
+            response = await self._redis.xautoclaim(
+                RESULT_STREAM,
+                RESULT_CONSUMER_GROUP,
+                self._consumer_name,
+                min_idle_time=_PENDING_MIN_IDLE_MS,
+                start_id=start_id,
+                count=_READ_COUNT,
+            )
+            next_id, entries = _flatten_claimed(response)
+            await self._process_entries(entries)
+            if next_id == "0-0":
+                return
+            start_id = next_id
 
     async def _handle_entry(self, fields: dict[str, str]) -> None:
         """處理單筆結果。格式錯誤或回寫失敗都記錄後確認，不重試；對應 Job 會由逾時掃描標記為 failed。"""
@@ -169,3 +225,11 @@ def _flatten_entries(response: XReadGroupResponse) -> list[tuple[str, dict[str, 
     if not isinstance(response, list):
         raise TypeError(f"預期 RESP2 的 list 回傳格式，實際為 {type(response).__name__}")
     return [(entry_id, fields) for _stream, entries in response for entry_id, fields in entries]
+
+
+def _flatten_claimed(response: object) -> tuple[str, list[tuple[str, dict[str, str]]]]:
+    """XAUTOCLAIM 回傳 [next_start_id, [[id, fields], ...], (deleted_ids)]；連線固定 RESP2。"""
+    if not isinstance(response, list) or len(response) < 2:
+        raise TypeError("預期 RESP2 的 XAUTOCLAIM list 回傳格式")
+    next_id, entries = response[0], response[1]
+    return str(next_id), [(entry_id, fields) for entry_id, fields in entries if fields is not None]
