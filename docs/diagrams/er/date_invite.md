@@ -30,7 +30,7 @@ erDiagram
         INTEGER id PK "主鍵ID"
         INTEGER guest_id FK "受邀者ID"
         INTEGER selected_location_id FK "選擇的候選地點ID（單選）"
-        JSONB selected_time_slots "訪客複選的日期＋時段清單，例如 [{'date': '2026-10-02', 'period': 'full_day'}]；date 須落在所屬任務 available_start_at ~ available_end_at 範圍內，period 值域見 DateInviteTimePeriod"
+        JSONB selected_time_slots "訪客複選的日期＋時段清單，例如 [{'date': '2026-10-02', 'period': 'full_day'}]；date 須落在所屬任務 available_start_at ～ available_end_at 範圍內，period 值域見 DateInviteTimePeriod"
         TIMESTAMP_WITH_TIME_ZONE submitted_at "送出時間"
         VARCHAR(500) message "訪客文字回覆／建議"
         JSONB response_extra "回覆的額外參數，結構視需求而定；新增參數不應再變更表結構"

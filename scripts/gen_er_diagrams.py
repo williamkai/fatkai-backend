@@ -56,7 +56,8 @@ def _attr_line(col: Column) -> str:
     if col.unique:
         keys.append("UK")
     key_part = f" {', '.join(keys)}" if keys else ""
-    comment = (col.comment or "").replace('"', "'").replace("\n", " ").strip()
+    # Mermaid 會把成對的 `~` 當泛型語法解析而失敗，註解中的 `~` 改用全形 `～`
+    comment = (col.comment or "").replace('"', "'").replace("\n", " ").replace("~", "～").strip()
     comment_part = f' "{comment}"' if comment else ""
     return f"        {_type_name(col)} {col.name}{key_part}{comment_part}"
 

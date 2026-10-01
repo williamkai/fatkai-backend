@@ -35,7 +35,7 @@ erDiagram
         INTEGER user_id FK "使用者ID"
         VARCHAR(100) name "預算名稱"
         VARCHAR(20) period_type "預算週期類型 (monthly/yearly)"
-        INTEGER billing_start_day "每期起算值（monthly為日期1~31；yearly為月份1~12）"
+        INTEGER billing_start_day "每期起算值（monthly為日期1～31；yearly為月份1～12）"
         NUMERIC(14__2) total_limit_amount "總預算上限"
         BOOLEAN is_active "是否啟用"
         TIMESTAMP_WITH_TIME_ZONE created_at "建立時間 (UTC)"
