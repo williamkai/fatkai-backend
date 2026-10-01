@@ -76,7 +76,7 @@ class InsightsVerdictCode(StrEnum):
     MAINTAIN_DRIFT = "MAINTAIN_DRIFT"  # 維持：灰區，熱量差漂移
     INSUFFICIENT_BODY_METRIC = "INSUFFICIENT_BODY_METRIC"  # 無體態紀錄，無法評分
     INSUFFICIENT_ENERGY = "INSUFFICIENT_ENERGY"  # 無法計算熱量平衡
-    TDEE_HIGHER_THAN_FORMULA = "TDEE_HIGHER_THAN_FORMULA"  # 覆寫 code：反推 TDEE 高於公式
+    TDEE_HIGHER_THAN_FORMULA = "TDEE_HIGHER_THAN_FORMULA"  # 覆寫 code：反推 TDEE 高於公式 TDEE
     TDEE_LOWER_THAN_FORMULA = "TDEE_LOWER_THAN_FORMULA"  # 覆寫 code：反推 TDEE 低於公式
 
 
@@ -107,8 +107,8 @@ class InsightsTdeeCalibration(AutoSchema):
     formula_tdee_per_day: ApiDecimal = Field(
         ...,
         description=(
-            "半開實測區間 [first_body, last_body) 內 LOCF 目標熱量日均 (kcal)，非 raw 公式 TDEE；"
-            "= total_target_kcal / measured_span_days"
+            "半開實測區間 [first_body, last_body) 內 LOCF 公式 TDEE 日均 (kcal)，不含熱量目標 offset；"
+            "= total_target_kcal / measured_span_days − offset_per_day（無 offset 資訊時為目標日均）"
         ),
     )
     actual_tdee_per_day: ApiDecimal | None = Field(
@@ -120,7 +120,7 @@ class InsightsTdeeCalibration(AutoSchema):
     )
     tdee_delta_per_day: ApiDecimal | None = Field(
         None,
-        description="actual - formula_tdee_per_day (kcal/日)；正值表示反推代謝高於目標日均",
+        description="actual - formula_tdee_per_day (kcal/日)；正值表示反推代謝高於公式 TDEE",
     )
     calibrated_target_kcal: ApiDecimal | None = Field(
         None,

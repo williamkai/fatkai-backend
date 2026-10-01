@@ -674,7 +674,11 @@ def _build_tdee_calibration(
 
     measured_span_days = weight.measured_span_days
     span_days_dec = Decimal(measured_span_days)
-    formula_tdee_per_day = decimal_round(span_totals.total_target_kcal / span_days_dec, 2)
+    # 與實際代謝比較的基準必須是「公式 TDEE」（不含熱量目標 offset）：目標日均 = 公式 TDEE + offset，
+    # 若直接拿目標日均比，有熱量目標的使用者即使公式完全準確也會被誤判為高於／低於公式（S2、Q-B07-06）。
+    # 缺少公式資訊（offset_per_day 為 None）時無法還原，退回目標日均。
+    target_per_day = span_totals.total_target_kcal / span_days_dec
+    formula_tdee_per_day = decimal_round(target_per_day - (span_totals.offset_per_day or Decimal("0")), 2)
     actual_expenditure = span_totals.total_consumed_kcal - (
         to_decimal(weight.measured_change_kg) * Decimal(str(KCAL_PER_KG_FAT))
     )

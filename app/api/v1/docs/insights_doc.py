@@ -39,7 +39,8 @@ ENERGY_BALANCE_DESC = """
 - 反推攝取：**recorded + imputed**（與 `energy.adjusted` 同假設）；`confidence` 仍依 **recorded** 天數與覆蓋率
 - 日均分母：`measured_span_days = (last_body − first_body).days`，與半開加總天數一致
 - 公式：`actual_tdee_per_day = (total_consumed − Δkg × 7700) / measured_span_days`；
-  `formula_tdee_per_day` 為同區間 LOCF **目標熱量**加總 ÷ `measured_span_days`；
+  `formula_tdee_per_day` 為同區間 LOCF **公式 TDEE**日均（目標熱量日均 − calorie_offset 日均，不含熱量目標 offset；
+  無 offset 資訊時為目標日均）；
   `tdee_delta_per_day = actual − formula`
 - `calibrated_target_kcal` = 反推 TDEE + calorie_offset（未套用 BMR 下限）
 - `locf_bmr_kcal`：last_body 日 LOCF 快照 BMR，供前端 `max(calibrated, bmr)` 與文案

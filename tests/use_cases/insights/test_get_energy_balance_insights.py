@@ -521,7 +521,7 @@ def test_calibration_confidence_given_thresholds_will_classify() -> None:
 
 @pytest.mark.unit
 def test_build_tdee_calibration_given_weight_loss_will_compute_delta() -> None:
-    """TDEE 校正：體重下降時 actual 應高於依目標推算的公式日均。"""
+    """TDEE 校正：體重下降時 actual 應高於公式 TDEE（2000）。"""
     body = [
         _body_log(record_date=date(2026, 3, 1), weight=70.0, tdee=2000.0, target=1800.0),
         _body_log(record_date=date(2026, 3, 15), weight=69.5, tdee=2000.0, target=1800.0),
@@ -551,12 +551,8 @@ def test_build_tdee_calibration_given_weight_loss_will_compute_delta() -> None:
     assert calibration is not None
     # 早晨量測：半開區間天數 = measured_span_days（不含 last_body 日）
     span_days = weight.measured_span_days
-    total_target = 1800.0 * span_days
-    _approx(
-        calibration.formula_tdee_per_day,
-        round(total_target / span_days, 2),
-        abs=0.01,
-    )
+    # 比較基準是不含 offset 的公式 TDEE（2000），不是目標日均（1800）（S2）
+    _approx(calibration.formula_tdee_per_day, 2000.0, abs=0.01)
     expected_actual = (1800.0 * span_days - float(weight.measured_change_kg) * KCAL_PER_KG_FAT) / span_days
     _approx(calibration.actual_tdee_per_day, round(expected_actual, 2), abs=0.01)
     assert calibration.tdee_delta_per_day is not None
@@ -567,6 +563,40 @@ def test_build_tdee_calibration_given_weight_loss_will_compute_delta() -> None:
         float(calibration.actual_tdee_per_day) + 1800.0 - 2000.0,
         abs=0.01,
     )
+
+
+@pytest.mark.unit
+def test_build_tdee_calibration_given_accurate_formula_and_calorie_offset_will_not_flag_higher_than_formula() -> None:
+    """S2：減脂 offset −500 且實際代謝等於公式時，delta 應為 0，不可因 offset 被誤判為「高於公式」。
+
+    攝取 = 目標（2000），體重變化恰為 offset 預期的赤字，等於實際消耗 = 公式 TDEE（2500）。
+    """
+    body = [
+        _body_log(record_date=date(2026, 3, 1), weight=70.0, tdee=2500.0, target=2000.0),
+        _body_log(record_date=date(2026, 3, 15), weight=70.0, tdee=2500.0, target=2000.0),
+    ]
+    window = _resolve_effective_window(date(2026, 3, 1), date(2026, 3, 15), body)
+    effective_days = _iter_calendar_days(window.effective_start, window.effective_end)
+    locf = _build_locf_series(body, effective_days)
+    window = _apply_can_compute_energy(window, effective_days, locf)
+    consumed_maps = _ConsumedMaps(
+        consumed_by_date={day: _d(2500) for day in effective_days},
+        avg_consumed_kcal=_d(2500),
+        diet_recorded_days=len(effective_days),
+        diet_imputed_days=0,
+    )
+    daily = _build_daily_points(window, locf, consumed_maps, body)
+    weight = _summarize_weight(window, daily, body)
+    assert weight is not None
+
+    calibration = _build_tdee_calibration(window=window, weight=weight, daily=daily, locf=locf)
+
+    assert calibration is not None
+    # 吃 2500、體重不變 → 實際消耗 2500 = 公式 TDEE，兩者應一致
+    _approx(calibration.formula_tdee_per_day, 2500.0, abs=0.01)
+    _approx(calibration.actual_tdee_per_day, 2500.0, abs=0.01)
+    _approx(calibration.tdee_delta_per_day, 0.0, abs=0.01)
+    assert calibration.calibration_note_code != "TDEE_HIGHER_THAN_FORMULA"
 
 
 @pytest.mark.unit
