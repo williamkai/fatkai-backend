@@ -59,7 +59,7 @@ services:
     # ports:
     #   - "5433:5432"  # 生產環境不建議對外映射
     volumes:
-      - fatkai_api_pg_data:/var/lib/postgresql/data
+      - fatkai_api_pg_data:/var/lib/postgresql
     networks:
       - fastapi_net
     # 加入健康檢查，確保後端啟動時 DB 已可接受連線

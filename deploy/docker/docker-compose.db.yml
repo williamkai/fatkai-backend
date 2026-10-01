@@ -15,7 +15,7 @@ services:
     ports:
       - "${DATABASE__POSTGRES__PORT}:5432"
     volumes:
-      - fatkai_api_dev_pg_data:/var/lib/postgresql/data
+      - fatkai_api_dev_pg_data:/var/lib/postgresql
     networks:
       - fastapi_net
 
