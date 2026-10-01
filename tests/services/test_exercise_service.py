@@ -794,3 +794,28 @@ async def test_create_exercise_given_same_uuid_committed_while_waiting_root_lock
     exercise_repo.update_instance.assert_not_awaited()
     exercise_repo.create.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_exercise_given_existing_fork_and_omitted_fields_will_only_overwrite_sent_fields(
+    mock_db: AsyncMock,
+) -> None:
+    """S4：撞名且已有 Fork 時只覆寫實際送出的欄位；沒送的說明保留，不會被清成 None。"""
+    _stub_begin_nested(mock_db)
+    mock_db.commit = AsyncMock()
+    existing_public = _exercise_row(id=10, name="深蹲", part="腿", is_public=True)
+    existing_fork = _exercise_row(id=55, name="深蹲", part="腿", is_public=False, creator_id=3, parent_id=10)
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
+    exercise_repo.get_public_by_name_and_part = AsyncMock(return_value=existing_public)
+    exercise_repo.get_by_id_for_update = AsyncMock(return_value=existing_public)
+    exercise_repo.get_forked_item_for_update = AsyncMock(return_value=existing_fork)
+    exercise_repo.update_instance = AsyncMock(return_value=existing_fork)
+    exercise_repo.get_read_by_id_fresh = AsyncMock(return_value=existing_fork)
+    svc = _svc(mock_db, exercise_repo)
+
+    await svc.create_exercise(3, ExerciseCreate.model_validate({"name": "深蹲", "part": "腿", "exercise_type": "機械"}))
+
+    sent = exercise_repo.update_instance.await_args[0][1]
+    assert sent == {"exercise_type": "機械"}

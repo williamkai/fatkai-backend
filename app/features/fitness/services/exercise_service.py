@@ -145,8 +145,10 @@ class ExerciseService:
         """
         撞名（同名同部位）分支後，把使用者送出的動作類型/說明覆寫進私人 fork——分支的意義就是讓使用者的
         版本可以跟公開版分道揚鑣，不該被既有公開項目的舊資料蓋過。name/part 不覆寫（本來就是靠這兩者查到撞名）。
+        只覆寫實際送出的欄位（exclude_unset）：沒送的欄位保留 fork 既有內容，
+        使用者先前自訂的內容不會因為這次 payload 省略而被清成 None（S4）。
         """
-        own_data = obj_in.model_dump(exclude={"name", "part", "client_uuid"})
+        own_data = obj_in.model_dump(exclude={"name", "part", "client_uuid"}, exclude_unset=True)
         return await self.exercise_repo.update_instance(forked, own_data)
 
     async def update_exercise(self, exercise_id: int, current_user: TokenUser, obj_in: ExerciseUpdate) -> ExerciseRead:

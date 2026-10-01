@@ -151,8 +151,10 @@ class FoodItemService:
         """
         撞名分支後，把使用者送出的營養素/業務欄位覆寫進私人 fork——分支的意義就是讓使用者的版本可以
         跟公開版分道揚鑣，不該被既有公開項目的舊數值蓋過。name/brand 不覆寫（本來就是靠這兩者查到撞名）。
+        只覆寫實際送出的欄位（exclude_unset）：沒送的欄位保留 fork 既有內容，
+        使用者先前自訂的營養素不會因為這次 payload 省略而被清成 None（S4）。
         """
-        own_data = obj_in.model_dump(exclude={"name", "brand", "client_uuid"})
+        own_data = obj_in.model_dump(exclude={"name", "brand", "client_uuid"}, exclude_unset=True)
         normalize_food_nutrients(own_data)
         return await self.food_item_repo.update_instance(forked, own_data)
 

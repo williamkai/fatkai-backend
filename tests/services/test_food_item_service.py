@@ -730,3 +730,44 @@ async def test_create_food_given_same_uuid_committed_while_waiting_root_lock_wil
     food_repo.update_instance.assert_not_awaited()
     food_repo.create.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_food_given_existing_fork_and_omitted_fields_will_not_overwrite_them_with_none(
+    mock_db: AsyncMock,
+) -> None:
+    """S4：撞名且已有 Fork 時只覆寫實際送出的欄位；沒送的 sodium／sugar 等不會被清成 None。"""
+    _stub_begin_nested(mock_db)
+    mock_db.commit = AsyncMock()
+    existing_public = _food_row(id=10, name="蛋", brand="品牌", is_public=True)
+    existing_fork = _food_row(id=55, name="蛋", brand="品牌", is_public=False, creator_id=3, parent_id=10)
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
+    food_repo.get_public_by_name_and_brand = AsyncMock(return_value=existing_public)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=existing_public)
+    food_repo.get_forked_item_for_update = AsyncMock(return_value=existing_fork)
+    food_repo.update_instance = AsyncMock(return_value=existing_fork)
+    food_repo.get_read_by_id_fresh = AsyncMock(return_value=existing_fork)
+    svc = _svc(mock_db, food_repo)
+
+    body = FoodCreate.model_validate(
+        {
+            "name": "蛋",
+            "brand": "品牌",
+            "serving_amount": "1",
+            "serving_unit": "份",
+            "total_servings": "1",
+            "calories": "120",
+            "protein": "1",
+            "fat": "1",
+            "carbohydrates": "1",
+        }
+    )
+    await svc.create_food(3, body)
+
+    sent = food_repo.update_instance.await_args[0][1]
+    assert sent["calories"] == Decimal("120.0")
+    assert "sodium" not in sent
+    assert "sugar" not in sent
+    assert "description" not in sent
