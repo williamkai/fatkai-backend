@@ -110,6 +110,23 @@ def _result(status: str = "succeeded", **overrides: object) -> ImageTransformRes
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_create_job_will_lock_user_before_counting_pending_jobs() -> None:
+    """S8：計數前必須先取得 per-user advisory lock，否則併發請求會同時通過 3 個處理中上限。"""
+    service, _, job_repo, _, _ = _service()
+    events: list[str] = []
+    job_repo.lock_user_job_creation = AsyncMock(side_effect=lambda _uid: events.append("lock"))
+    job_repo.count_pending_by_user = AsyncMock(
+        side_effect=lambda _uid: (events.append("count"), MAX_PENDING_JOBS_PER_USER)[1]
+    )
+
+    with pytest.raises(BusinessError):
+        await service.create_job(1, AsyncMock(spec=UploadFile), 1, _no_overrides())
+
+    assert events == ["lock", "count"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_create_job_given_pending_limit_reached_will_raise_without_upload() -> None:
     service, _, job_repo, file_service, redis = _service()
     job_repo.count_pending_by_user = AsyncMock(return_value=MAX_PENDING_JOBS_PER_USER)

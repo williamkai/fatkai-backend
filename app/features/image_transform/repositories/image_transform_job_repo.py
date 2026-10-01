@@ -6,6 +6,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
+from app.features.image_transform.constants import JOB_CREATE_LOCK_NAMESPACE
 from app.features.image_transform.models import ImageTransformJob
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import ImageTransformStatus
@@ -47,6 +48,13 @@ class ImageTransformJobRepository(BaseRepository[ImageTransformJob]):
             .order_by(self.model.created_at.desc())
         )
         return await self._paginate(stmt, page=page, per_page=per_page)
+
+    async def lock_user_job_creation(self, user_id: int) -> None:
+        """取得 per-user 的交易層 advisory lock（commit／rollback 時自動釋放）。
+
+        「pending 計數 → 建立 Job」是 check-then-act；沒有鎖時併發請求都會看到小於上限而各自建立。
+        """
+        await self.db.execute(select(func.pg_advisory_xact_lock(JOB_CREATE_LOCK_NAMESPACE, user_id)))
 
     async def count_pending_by_user(self, user_id: int) -> int:
         """使用者目前 pending 的 Job 數量，供建立前的同時上限檢查。"""

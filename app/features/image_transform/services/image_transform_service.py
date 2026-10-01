@@ -154,6 +154,8 @@ class ImageTransformService:
         self, user_id: int, file: UploadFile, params: ResolvedGenerationParams, *, style_id: int | None
     ) -> ImageTransformRead:
         """上傳原圖並建立 pending Job；commit 後才排入 worker 佇列，確保 worker 讀得到 Job 與原圖。"""
+        # 先序列化同一使用者的建立流程再計數，否則併發請求會同時通過上限檢查（S8）；鎖在 commit／rollback 時釋放
+        await self.job_repo.lock_user_job_creation(user_id)
         pending_count = await self.job_repo.count_pending_by_user(user_id)
         if pending_count >= MAX_PENDING_JOBS_PER_USER:
             raise BusinessError(message=f"同時處理中的圖片最多 {MAX_PENDING_JOBS_PER_USER} 張，請等待完成後再上傳")
