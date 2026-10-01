@@ -27,9 +27,11 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     """Upgrade schema."""
     bind = op.get_bind()
-    duplicates = bind.execute(
-        sa.text("SELECT lower(email) FROM users GROUP BY lower(email) HAVING count(*) > 1 ORDER BY 1")
-    ).scalars().all()
+    duplicates = (
+        bind.execute(sa.text("SELECT lower(email) FROM users GROUP BY lower(email) HAVING count(*) > 1 ORDER BY 1"))
+        .scalars()
+        .all()
+    )
     if duplicates:
         raise RuntimeError(
             "users.email 忽略大小寫後有重複，無法轉小寫；請先人工合併這些帳號後再執行 migration："
