@@ -32,7 +32,7 @@ Redis key 類型：`pending_reg:{token}`、`pending_reg_email:{email}`、`pendin
 Web Session 只使用 HttpOnly Cookie（`access_token`、`refresh_token`），JSON 回應不帶 JWT（ADR-0004）。
 
 ## 1. 註冊與 Email 驗證
-`POST /v1/user/register`（入口在 `user.py`，邏輯在 auth 的 `EmailVerificationService`）、`POST /v1/auth/verify-email`、`POST /v1/auth/resend-verification`。
+`POST /v1/users/register`（入口在 `user.py`，邏輯在 auth 的 `EmailVerificationService`）、`POST /v1/auth/verify-email`、`POST /v1/auth/resend-verification`。
 
 ```mermaid
 sequenceDiagram
@@ -362,7 +362,7 @@ stateDiagram-v2
 
 ## 待確認
 - `docs/adr/0001` 寫 epoch cache miss 以 `SETEX` 回填，程式碼 `PermissionEpochService.get_current_for_validation` 實際為 `SET ... NX`（含 H-B01-01 註解）；圖依程式碼繪製，ADR 文字可能未同步。
-- 註冊 endpoint 位於 `app/api/v1/endpoints/user.py`，其他 `user.py` 內容未讀，`/v1/user` 路由前綴為依 `auth.py` 檔頭註解（掛載 `/v1/auth`）類推，`user` 的掛載路徑未實際確認。
+- 註冊 endpoint 位於 `app/api/v1/endpoints/user.py`，其他 `user.py` 內容未讀；掛載前綴已由 `app/api/v1/api.py:37`（`prefix="/users"`）確認為 `/v1/users`，前端 `authAPI.register` 呼叫的也是 `/v1/users/register`。
 - `EMAIL_VERIFICATION_EXPIRE_HOURS`、`JWT` 有效期、各 rate limit 次數皆來自 `settings`，未讀設定檔，圖中未標數值。
 - permission epoch 的 bump 與 `prepublish_epoch`／`repair_epoch` 呼叫端（`app/use_cases/admin/`）未讀，僅依 ADR 與 `PermissionEpochService` 描述。
 - `TurnstileService.verify` 在 `settings.TURNSTILE_ENABLED` 為 false 時直接略過；圖中畫成一律呼叫。
