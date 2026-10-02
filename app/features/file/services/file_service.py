@@ -27,6 +27,9 @@ from app.shared.constants import ALLOWED_IMAGE_TYPES, ALLOWED_MEDIA_TYPES, ALLOW
 UPLOAD_DIR = settings.UPLOAD_DIR
 MAX_IMAGE_SIZE = 10 * 1024 * 1024  # 10 MB
 MAX_VIDEO_SIZE = 200 * 1024 * 1024  # 200 MB
+# 圖片轉換原圖專用上限：worker 會先縮到長邊 256～1024 px 才轉換，大檔不會提升畫質，
+# 放寬只是讓手機高畫素原圖不必先壓縮；一般上傳（筆記、代表圖等）仍用 MAX_IMAGE_SIZE
+MAX_IMAGE_TRANSFORM_SOURCE_SIZE = 50 * 1024 * 1024  # 50 MB
 
 # 讀檔頭用；只要足夠涵蓋所有 magic bytes 判定，其餘內容不必先進記憶體
 _SNIFF_CHUNK_SIZE = 64 * 1024
@@ -80,11 +83,17 @@ class _UploadPolicy:
 
     allowed_types: frozenset[str]
     reject_message: str
+    max_image_size: int = MAX_IMAGE_SIZE
 
 
 _IMAGE_ONLY_POLICY = _UploadPolicy(
     allowed_types=ALLOWED_IMAGE_TYPES,
     reject_message="檔案內容不是有效的圖片格式",
+)
+IMAGE_TRANSFORM_SOURCE_POLICY = _UploadPolicy(
+    allowed_types=ALLOWED_IMAGE_TYPES,
+    reject_message="檔案內容不是有效的圖片格式",
+    max_image_size=MAX_IMAGE_TRANSFORM_SOURCE_SIZE,
 )
 _MEDIA_LIBRARY_POLICY = _UploadPolicy(
     allowed_types=ALLOWED_MEDIA_TYPES,
@@ -92,9 +101,9 @@ _MEDIA_LIBRARY_POLICY = _UploadPolicy(
 )
 
 
-def _max_size_for(mime: str) -> int:
+def _max_size_for(mime: str, policy: _UploadPolicy) -> int:
     """依實際判定出的型別取大小上限；影片與圖片共用單一上限並不合理。"""
-    return MAX_VIDEO_SIZE if mime in ALLOWED_VIDEO_TYPES else MAX_IMAGE_SIZE
+    return MAX_VIDEO_SIZE if mime in ALLOWED_VIDEO_TYPES else policy.max_image_size
 
 
 class FileService:
@@ -361,7 +370,7 @@ class FileService:
             UPLOAD_DIR / unique_filename,
             file=file,
             head=head,
-            max_size=_max_size_for(detected_mime),
+            max_size=_max_size_for(detected_mime, policy),
         )
         url = f"{settings.API_V1_STR}/files/public/{unique_filename}"
         return _StoredFile(url=url, filename=original_filename, file_type=detected_mime)
