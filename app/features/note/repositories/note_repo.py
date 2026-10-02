@@ -171,6 +171,26 @@ class NoteRepository(BaseRepository[Note]):
         """取得單一公開筆記；非公開或不存在回傳 None。不載入 user。"""
         return await self._get_by_id_and_visibility(note_id, NoteVisibility.PUBLIC)
 
+    async def list_public_by_tag_and_authors(self, tag: str, author_ids: list[int], limit: int) -> list[Note]:
+        """取得指定作者的公開筆記（含全文與附件）；依建立時間由舊到新，供固定順序的導覽內容使用。"""
+        if not author_ids:
+            return []
+        conditions = [
+            self.model.visibility == NoteVisibility.PUBLIC.value,
+            self.model.user_id.in_(author_ids),
+            self.model.tags.op("@>")(cast([tag], JSONB)),
+        ]
+        stmt = (
+            select(self.model)
+            .options(*self._public_read_opts())
+            .where(*conditions)
+            .order_by(self.model.created_at, self.model.id)
+            .limit(limit)
+        )
+        stmt = self._filter_not_deleted(stmt)
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
+
     async def get_pending_by_id(self, note_id: int) -> Note | None:
         """取得單一待審筆記（含全文與附件）供 Admin 審核；非 pending 或不存在回傳 None。"""
         return await self._get_by_id_and_visibility(note_id, NoteVisibility.PENDING)

@@ -5,7 +5,9 @@ from pydantic import Field
 from app.features.note.constants import NOTE_TAG_MAX_LENGTH
 from app.features.note.schemas.note_schema import NoteFileRead, NoteTag
 from app.shared.base_schema import AutoSchema
+from app.shared.constants import ModuleCode
 from app.shared.types import PublicUserUuid
+from app.use_cases.note.constants import GuideTopic
 
 
 class NotePublicSearchParams(AutoSchema):
@@ -15,6 +17,12 @@ class NotePublicSearchParams(AutoSchema):
     tag: NoteTag | None = Field(default=None, description=f"精確標籤篩選，最多 {NOTE_TAG_MAX_LENGTH} 字元")
     page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
     per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
+
+
+class NoteGuideParams(AutoSchema):
+    """公開導覽文章查詢參數（免登入）；type 取自 ModuleCode（模組說明）或 GuideTopic（情境導覽），不接受任意 tag。"""
+
+    type: ModuleCode | GuideTopic = Field(..., description="導覽類型：系統模組代碼（模組說明），或情境導覽主題")
 
 
 class NotePublicFileRead(AutoSchema):
