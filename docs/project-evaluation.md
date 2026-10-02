@@ -1,5 +1,7 @@
 # Fatkai API 專案評價
 
+> **歷史評價，非待辦清單（2026-10-02 對齊）**：本文件保留 2026-09-22 的評價與分數，現況見 [current.md](code-review/current.md)。已確認缺陷均已修復或決議；備份已記錄還原，RTO 已決議不設目標、不排程計時演練，見 [Recovery Contract](operations/backup-and-restore.md#recovery-contract)。下方舊建議不自動成為新的續審或實作任務。
+
 評價日期：2026-09-22  
 評價版本：`dev`／`c0e6c43`，`pyproject.toml` 版本為 `0.25.0`  
 評價背景：個人開發、自學練習、實際自用，架構隨需求逐步演進。
@@ -16,7 +18,7 @@
 
 這份評價針對目前可見的作品。它可以指出你已展現哪些工程能力，但無法單憑 repository 推算你的年資、職級，或認證正式環境在任何情境下都可靠。
 
-> **後續更新（2026-10-01）**：本評價是 2026-09-22 的快照，原意見不改寫。其後的進展：已完成一次全專案審查（`docs/code-review/archive/2026-10-01_nathan-review-full-project.md`）並修復其中的 Critical（留言 WebSocket 佔連線池）與 11 項 Suggestion／8 項 Nit 中可直接處理者，其餘有明確決議（`known-design-decisions.md` §48、§64～§69）；備份還原已做過一次本機隔離演練並記入 `docs/operations/backup-and-restore.md`（仍缺 production-equivalent 演練與計時的 RTO）；發版保障維持「維護者本機手動 gate」，並把 Worker 型別檢查（`make typecheck-workers`）納入該 gate（§48），不加 CI job。
+> **後續更新（2026-10-01）**：本評價是 2026-09-22 的快照，原意見不改寫。其後的進展：已完成一次全專案審查（`docs/code-review/archive/2026-10-01_nathan-review-full-project.md`）並修復其中的 Critical（留言 WebSocket 佔連線池）與 11 項 Suggestion／8 項 Nit 中可直接處理者，其餘有明確決議（`known-design-decisions.md` §48、§64～§69）；備份還原已做過一次本機隔離演練並記入 `docs/operations/backup-and-restore.md`（RTO 已決議不設目標，不排程計時的 production-equivalent 演練）；發版保障維持「維護者本機手動 gate」，並把 Worker 型別檢查（`make typecheck-workers`）納入該 gate（§48），不加 CI job。
 
 ## 本次最需要先處理的具體問題
 
@@ -198,7 +200,7 @@ Pyright 有檢查整個 `app` 與 `tests`，這是優點；目前設定是 `basi
 |---|---|---|
 | 1 | ~~修正 M-EVAL-01，補 date_invite 的真實 API 回歸測試~~（已完成） | 刪除後三個 guest 入口都失效，沒有新的資料異動——已用真實 PostgreSQL API integration 測試驗證，見 current.md |
 | 2 | 補一條 date_invite 的完整生命週期測試 | host 與 guest 看到的狀態一致，權限與日期邊界經過 DB 驗證 |
-| 3 | 在隔離環境做一次備份還原演練 | 備份能還原成可用系統，並知道實際耗時（2026-10-01：本機隔離還原已完成並記錄；production-equivalent 演練與計時仍待做） |
+| 3 | 在隔離環境做一次備份還原演練 | 備份能還原成可用系統，並知道實際耗時（2026-10-01：本機隔離還原已完成並記錄；RTO 已決議不設目標，不再列必做的計時演練） |
 | 4 | 下一次改功能時同步補總覽與領域文件 | 新功能與既有決策的現況能被快速找到 |
 | 5 | 按修改需求逐步整理 Insights | 改一項計算規則時，需要理解的範圍變小 |
 | 6 | 想練交付自動化時，加上最小 CI 品質關卡 | 忘記本機檢查時，流程仍有基本保障 |
