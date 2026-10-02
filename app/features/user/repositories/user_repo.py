@@ -161,6 +161,17 @@ class UserRepository(BaseRepository[User]):
         role_name = (await self.db.execute(stmt)).scalar()
         return role_name == RoleName.ADMIN
 
+    async def list_admin_user_ids(self) -> list[int]:
+        """回傳所有 admin 角色且啟用中的使用者 id；供跨 feature 的「站方內容」查詢限定作者（例如公開導覽文章）。"""
+        stmt = (
+            select(User.id)
+            .join(UserRole, User.role_id == UserRole.id)
+            .where(UserRole.name == RoleName.ADMIN.value, User.is_active.is_(True))
+            .order_by(User.id)
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
+
     async def get_by_email(self, email: str) -> User | None:
         stmt = select(self.model).options(*user_scalar_opts()).where(func.lower(self.model.email) == email.lower())
         result = await self.db.execute(stmt)

@@ -6,10 +6,12 @@ from app.features.note.schemas.note_schema import NoteRead
 from app.features.note.utils.content_preview import build_note_content_summary
 from app.features.user.repositories import UserRepository
 from app.shared.base_schema import PageData
+from app.use_cases.note.constants import GUIDE_NOTES_MAX, GUIDE_TAG_PREFIX
 from app.use_cases.note.schemas import (
     NoteAdminReviewDetailRead,
     NoteAdminReviewListRead,
     NoteAdminReviewParams,
+    NoteGuideParams,
     NotePublicFileRead,
     NotePublicListRead,
     NotePublicRead,
@@ -88,6 +90,17 @@ class PublicNoteUseCase:
             raise NotFoundError(message="找不到該筆記")
         nicknames = await self.user_repo.map_nicknames_by_user_ids([note.user_id])
         return self._to_public_read(note, nicknames.get(note.user_id))
+
+    async def list_guide_notes(self, params: NoteGuideParams) -> list[NotePublicRead]:
+        """公開導覽文章：tag=guide:<類型> + 公開 + 作者為 admin；無資料回傳空清單（非 404）。"""
+        admin_ids = await self.user_repo.list_admin_user_ids()
+        notes = await self.note_repo.list_public_by_tag_and_authors(
+            tag=f"{GUIDE_TAG_PREFIX}{params.type}",
+            author_ids=admin_ids,
+            limit=GUIDE_NOTES_MAX,
+        )
+        nicknames = await self.user_repo.map_nicknames_by_user_ids([note.user_id for note in notes])
+        return [self._to_public_read(note, nicknames.get(note.user_id)) for note in notes]
 
     @staticmethod
     def _to_public_read(note: Note, author_nickname: str | None) -> NotePublicRead:

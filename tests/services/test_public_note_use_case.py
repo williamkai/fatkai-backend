@@ -11,10 +11,11 @@ from app.core.config import settings
 from app.core.exceptions import NotFoundError
 from app.features.note.repositories import NoteRepository
 from app.features.user.repositories import UserRepository
-from app.shared.constants import NoteVisibility
+from app.shared.constants import ModuleCode, NoteVisibility
 from app.shared.types import PaginationResult
 from app.use_cases.note import PublicNoteUseCase
-from app.use_cases.note.schemas import NotePublicSearchParams
+from app.use_cases.note.constants import GUIDE_NOTES_MAX, GuideTopic
+from app.use_cases.note.schemas import NoteGuideParams, NotePublicSearchParams
 
 
 def _dt() -> datetime:
@@ -160,3 +161,45 @@ async def test_get_public_note_by_id_given_images_will_omit_filename() -> None:
     assert result.images[0].file_type == "image/jpeg"
     dumped = result.images[0].model_dump()
     assert "filename" not in dumped
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_list_guide_notes_given_type_will_query_prefixed_tag_with_admin_authors() -> None:
+    """list_guide_notes：以 guide:<type> 標籤與 admin 作者清單查詢，並帶上作者暱稱。"""
+    row = _note_row(id=5, user_id=1, tags=["guide:DIET_LOG"])
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.list_public_by_tag_and_authors = AsyncMock(return_value=[row])
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.list_admin_user_ids = AsyncMock(return_value=[1])
+    user_repo.map_nicknames_by_user_ids = AsyncMock(return_value={1: "站長"})
+    uc = _use_case(note_repo=note_repo, user_repo=user_repo)
+
+    result = await uc.list_guide_notes(NoteGuideParams(type=ModuleCode.DIET_LOG))
+
+    note_repo.list_public_by_tag_and_authors.assert_awaited_once_with(
+        tag="guide:DIET_LOG", author_ids=[1], limit=GUIDE_NOTES_MAX
+    )
+    assert [(item.id, item.author_nickname) for item in result] == [(5, "站長")]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_list_guide_notes_given_no_notes_will_return_empty_list() -> None:
+    """list_guide_notes：查無文章時回傳空清單，不拋 NotFoundError。"""
+    note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.list_public_by_tag_and_authors = AsyncMock(return_value=[])
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.list_admin_user_ids = AsyncMock(return_value=[1])
+    user_repo.map_nicknames_by_user_ids = AsyncMock(return_value={})
+    uc = _use_case(note_repo=note_repo, user_repo=user_repo)
+
+    result = await uc.list_guide_notes(NoteGuideParams(type=GuideTopic.WEIGHT_ENERGY_ANALYSIS))
+
+    assert result == []
+
+
+@pytest.mark.unit
+def test_guide_topic_given_module_code_will_not_collide() -> None:
+    """GuideTopic 與 ModuleCode 的值不得重疊，否則同一個 tag 會同時代表模組說明與情境導覽。"""
+    assert {topic.value for topic in GuideTopic}.isdisjoint({code.value for code in ModuleCode})

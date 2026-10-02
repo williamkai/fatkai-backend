@@ -48,3 +48,31 @@ PUBLIC_GET_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到筆記": "找不到該筆記"})
     | doc_from_exc(RateLimitError, description="公開筆記讀取次數超過限制"),
 )
+
+
+# =========================================
+#  Guide Notes API
+# =========================================
+GUIDES_SUMMARY = "公開導覽文章（免登入）"
+GUIDES_DESC = """
+## 功能說明
+依導覽類型取得站方撰寫的公開導覽／說明文章（完整內容與圖片），供首頁導覽與指南頁使用。
+
+## 權限
+- **免登入**，不要求 NOTE 模組權限。
+
+## 查詢條件
+- **type**：兩類。模組說明用系統模組代碼（`ModuleCode`，例如 `DIET_LOG`），新增模組時自動支援；
+  情境導覽用主題（`OVERVIEW`、`WEIGHT_ENERGY_ANALYSIS`、`WORKOUT_PROGRESS`、`SPENDING_ANALYSIS`）。
+- 後端固定篩選：`visibility=public`、作者為 admin 角色且帳號啟用、未刪除。
+- 標籤須包含 `guide:<type>`（例如 `guide:DIET_LOG`）。
+- 其他使用者即使加上相同標籤也不會出現。
+
+## 回傳
+- 依建立時間由舊到新排序，最多 20 篇（有界集合，不分頁）。
+- 該類型尚無文章時回傳空陣列（200），不是 404；前端自行顯示「尚無導覽」。
+"""
+GUIDES_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    VALIDATION_ERROR_422 | doc_from_exc(RateLimitError, description="公開筆記讀取次數超過限制"),
+)
