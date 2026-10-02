@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, FileStorageError, NotFoundError
 from app.features.file.services import FileService
+from app.features.file.services.file_service import IMAGE_TRANSFORM_SOURCE_POLICY
 from app.features.image_transform.constants import (
     ERROR_MESSAGE_MAX_LENGTH,
     JOB_STREAM,
@@ -160,7 +161,9 @@ class ImageTransformService:
         if pending_count >= MAX_PENDING_JOBS_PER_USER:
             raise BusinessError(message=f"同時處理中的圖片最多 {MAX_PENDING_JOBS_PER_USER} 張，請等待完成後再上傳")
 
-        source = await self.file_service._upload_file_uncommitted(user_id=user_id, file=file)
+        source = await self.file_service._upload_file_uncommitted(
+            user_id=user_id, file=file, policy=IMAGE_TRANSFORM_SOURCE_POLICY
+        )
         try:
             job = await self.job_repo.create(
                 {

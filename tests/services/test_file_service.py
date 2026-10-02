@@ -18,7 +18,11 @@ from app.core.exceptions import BusinessError, DatabaseError, FileStorageError, 
 from app.features.file.constants import ORIGINAL_FILENAME_MAX_LENGTH
 from app.features.file.repositories import FileResourceRepository
 from app.features.file.services import FileService
-from app.features.file.services.file_service import MAX_IMAGE_SIZE
+from app.features.file.services.file_service import (
+    IMAGE_TRANSFORM_SOURCE_POLICY,
+    MAX_IMAGE_SIZE,
+    MAX_IMAGE_TRANSFORM_SOURCE_SIZE,
+)
 from app.shared.constants import FilePurpose
 
 # 最小 JPEG 檔頭（通過 magic bytes sniff）
@@ -609,6 +613,32 @@ async def test_upload_file_given_oversized_file_will_raise_business_error(
         await svc.upload_file(1, up)
 
     file_repo.create.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_store_upload_given_image_transform_policy_will_allow_file_over_default_limit(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """圖片轉換原圖政策：超過一般 10 MB 上限但在 50 MB 內可落檔；超過 50 MB 仍拒絕。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    svc = FileService(mock_db, AsyncMock(spec=FileResourceRepository))
+
+    ok = AsyncMock(spec=UploadFile)
+    ok.content_type = "image/jpeg"
+    ok.filename = "phone.jpg"
+    ok.read = _stub_read(_MIN_JPEG_BYTES + b"x" * (MAX_IMAGE_SIZE + 1))
+    stored = await svc._store_upload(ok, IMAGE_TRANSFORM_SOURCE_POLICY)
+    assert stored.file_type == "image/jpeg"
+
+    too_big = AsyncMock(spec=UploadFile)
+    too_big.content_type = "image/jpeg"
+    too_big.filename = "huge.jpg"
+    too_big.read = _stub_read(_MIN_JPEG_BYTES + b"x" * MAX_IMAGE_TRANSFORM_SOURCE_SIZE)
+    with pytest.raises(BusinessError, match="檔案大小超過限制（最大 50 MB）"):
+        await svc._store_upload(too_big, IMAGE_TRANSFORM_SOURCE_POLICY)
 
 
 @pytest.mark.unit
