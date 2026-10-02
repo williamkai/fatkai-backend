@@ -50,6 +50,7 @@ This is a single-context repository with root `CONTEXT.md` and `docs/adr/`. See 
 | Image transform engine roadmap | `docs/planning/image-transform-engine.md` |
 | Unresolved review work | `docs/code-review/current.md` |
 | Commit messages | `docs/agent-playbooks/commit-message.md` |
+| Release SOP | `docs/agent-playbooks/release.md` |
 | Code review | `docs/agent-playbooks/review-process.md` |
 | Deep code review skill | `.agents/skills/deep-code-review/SKILL.md` |
 | Task modes | `docs/agent-playbooks/task-modes.md` |
@@ -383,6 +384,7 @@ Load playbooks only when relevant:
 
 - Named task modes: `docs/agent-playbooks/task-modes.md`
 - Commit-message requests: `docs/agent-playbooks/commit-message.md`
+- Releases (version bump, tag, deploy): `docs/agent-playbooks/release.md`
 - Code reviews and audits: `docs/agent-playbooks/review-process.md`
 
 Cursor slash-command files in `.cursor/commands/` are adapters only. Natural-language requests in other agents apply the same playbook behavior.
