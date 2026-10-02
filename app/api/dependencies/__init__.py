@@ -54,6 +54,7 @@ from .providers import (
     DateInviteServiceDep,
     DateLocationServiceDep,
     DBSessionDep,
+    DeleteImageTransformUseCaseDep,
     DietLogServiceDep,
     EmailSenderDep,
     EmailVerificationServiceDep,
@@ -167,6 +168,7 @@ __all__ = [
     "ImageTransformStyleServiceDep",
     # UseCase
     "AdminFileUseCaseDep",
+    "DeleteImageTransformUseCaseDep",
     "AdminPermissionChangeUseCaseDep",
     "UpdateSystemModuleUseCaseDep",
     "BodyMetricUseCaseDep",

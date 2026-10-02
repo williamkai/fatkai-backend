@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 
 from app.api.dependencies import (
     CurrentUser,
+    DeleteImageTransformUseCaseDep,
     ImageTransformCreateRateLimitDep,
     ImageTransformServiceDep,
     require_module,
@@ -51,6 +52,22 @@ async def create_image_transform(
         user_id=current_user.user_id, file=data.file, style_id=data.style_id, overrides=data.overrides
     )
     return ResponseSchema[ImageTransformRead](data=result)
+
+
+@router.delete(
+    "/{job_id}",
+    response_model=ResponseSchema[bool],
+    summary=image_transform_doc.DELETE_SUMMARY,
+    description=image_transform_doc.DELETE_DESC,
+    responses=image_transform_doc.DELETE_RESPONSES,
+)
+async def delete_image_transform(
+    job_id: int,
+    use_case: DeleteImageTransformUseCaseDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[bool]:
+    result = await use_case.execute(job_id, current_user.user_id)
+    return ResponseSchema[bool](data=result)
 
 
 @router.get(

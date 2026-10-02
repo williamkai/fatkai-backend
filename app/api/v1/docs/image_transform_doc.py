@@ -8,7 +8,7 @@ from app.api.v1.docs.base_doc import (
     VALIDATION_ERROR_422,
     doc_from_exc,
 )
-from app.core.exceptions.types import BusinessError, RateLimitError
+from app.core.exceptions.types import BusinessError, ConflictError, RateLimitError
 
 # =========================================
 #  Options (可選風格與參數範圍)
@@ -99,4 +99,30 @@ DETAIL_DESC = """
 DETAIL_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     AUTH_ERROR_401 | PERMISSION_ERROR_403 | NOT_FOUND_ERROR_404 | VALIDATION_ERROR_422,
+)
+
+DELETE_SUMMARY = "刪除自己的圖片轉換 Job"
+DELETE_DESC = """
+## 功能說明
+刪除目前使用者自己的已完成（`succeeded`）或失敗（`failed`）Job，成功回傳 `data: true`。
+刪除後不再出現在列表中，單筆查詢與重複刪除回傳 404；此操作無法復原。
+不屬於目前使用者的 Job 一律回傳 404，不透露是否存在；管理員也僅能刪除自己的 Job（含 Trial Run）。
+
+## 圖片清理
+同時清除未被其他內容引用、屬於目前使用者的一般附件原圖與結果圖。
+若圖片仍被 Note、FoodItem、Exercise、Location 或其他 Job 引用，或已收編為 Library Asset，則保留檔案。
+資料庫提交後才清除磁碟；磁碟清理失敗會記錄供管理員處理，不影響 Job 已刪除的結果。
+
+## 限制
+須持有 **IMAGE_TOON** 模組（管理員免檢）；不需額外持有 FILES 模組。
+排隊中或處理中的 Job（`pending`）回傳 409，請等待完成或逾時後再刪除。
+此 API 不會取消 worker 的運算。
+"""
+DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    AUTH_ERROR_401
+    | PERMISSION_ERROR_403
+    | NOT_FOUND_ERROR_404
+    | VALIDATION_ERROR_422
+    | doc_from_exc(ConflictError, description="圖片仍在排隊或處理中，請等待完成後再刪除"),
 )
