@@ -39,6 +39,13 @@ class ImageTransformJobRepository(BaseRepository[ImageTransformJob]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_owned_for_update(self, job_id: int, user_id: int) -> ImageTransformJob | None:
+        """依 owner 鎖定 Job，與結果回寫共用列鎖，避免刪除時狀態改變。"""
+        conditions = [self.model.id == job_id, self.model.user_id == user_id]
+        stmt = select(self.model).where(*conditions).with_for_update().execution_options(populate_existing=True)
+        result = await self.db.execute(stmt)
+        return result.scalars().first()
+
     async def paginate_by_user(self, user_id: int, page: int, per_page: int) -> PaginationResult[ImageTransformJob]:
         """使用者自己的 Job 列表，新到舊排序。"""
         stmt = (
@@ -88,13 +95,14 @@ class ImageTransformJobRepository(BaseRepository[ImageTransformJob]):
         conditions = [self.model.started_at < started_before]
         return await self._fail_pending(conditions, error_message=error_message, completed_at=completed_at)
 
-    async def list_referenced_file_ids(self, file_ids: list[int]) -> set[int]:
-        """回傳給定 FileResource ID 中，被任一 Job 當作原圖或結果圖引用者。"""
+    async def list_referenced_file_ids(self, file_ids: list[int], *, exclude_job_id: int | None = None) -> set[int]:
+        """回傳被 Job 引用的 FileResource ID；刪除前可排除即將刪除的 Job。"""
         if not file_ids:
             return set()
-        stmt = select(self.model.source_file_id, self.model.result_file_id).where(
-            or_(self.model.source_file_id.in_(file_ids), self.model.result_file_id.in_(file_ids))
-        )
+        conditions = [or_(self.model.source_file_id.in_(file_ids), self.model.result_file_id.in_(file_ids))]
+        if exclude_job_id is not None:
+            conditions.append(self.model.id != exclude_job_id)
+        stmt = select(self.model.source_file_id, self.model.result_file_id).where(*conditions)
         rows = (await self.db.execute(stmt)).all()
         referenced = {file_id for row in rows for file_id in row if file_id is not None}
         return referenced & set(file_ids)

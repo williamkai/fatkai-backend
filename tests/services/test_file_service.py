@@ -902,6 +902,47 @@ async def test_discard_generated_file_given_valid_and_invalid_names_will_only_de
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.parametrize("registered", [True, False])
+async def test_discard_unregistered_generated_file_given_registration_status_will_only_delete_unregistered(
+    registered: bool,
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    output = tmp_path / _GENERATED_PNG_NAME
+    output.write_bytes(_MIN_PNG_BYTES)
+    repo = AsyncMock(spec=FileResourceRepository)
+    url = f"{settings.API_V1_STR}/files/public/{_GENERATED_PNG_NAME}"
+    repo.list_existing_urls.return_value = {url} if registered else set()
+
+    await FileService(mock_db, repo).discard_unregistered_generated_file(_GENERATED_PNG_NAME)
+
+    assert output.exists() is registered
+    repo.list_existing_urls.assert_awaited_once_with([url])
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_discard_unregistered_generated_file_given_lookup_failure_will_raise_and_keep_output(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    output = tmp_path / _GENERATED_PNG_NAME
+    output.write_bytes(_MIN_PNG_BYTES)
+    repo = AsyncMock(spec=FileResourceRepository)
+    repo.list_existing_urls.side_effect = DatabaseError()
+
+    with pytest.raises(DatabaseError):
+        await FileService(mock_db, repo).discard_unregistered_generated_file(_GENERATED_PNG_NAME)
+
+    assert output.read_bytes() == _MIN_PNG_BYTES
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_delete_from_disk_given_one_unlink_fails_will_continue_and_return_failed_urls(
     mock_db: AsyncMock,
     monkeypatch: pytest.MonkeyPatch,

@@ -247,6 +247,14 @@ class FileService:
             return
         await self._cleanup_path_best_effort(UPLOAD_DIR / filename, operation="discard_generated")
 
+    async def discard_unregistered_generated_file(self, filename: str) -> None:
+        """丟棄遲到結果；已登記的圖片可能在 Job 刪除後仍被其他內容引用，必須保留。"""
+        if not _GENERATED_FILENAME_PATTERN.fullmatch(filename):
+            return
+        url = f"{settings.API_V1_STR}/files/public/{filename}"
+        if url not in await self.file_resource_repo.list_existing_urls([url]):
+            await self.discard_generated_file(filename)
+
     async def purge_unregistered_generated_files(self, min_age_seconds: float) -> int:
         """清除超過保留時間、資料庫沒有 FileResource 的 worker 產出檔與遺留暫存檔，回傳刪除筆數。
 

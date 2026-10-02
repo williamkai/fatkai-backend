@@ -4,14 +4,17 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import cast
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import AsyncClient, Response
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import DatabaseError
 from app.database.redis import redis_manager
 from app.features.file.models import FileResource
+from app.features.file.repositories import FileResourceRepository
 from app.features.image_transform.constants import (
     JOB_STREAM,
     MAX_PENDING_JOBS_PER_USER,
@@ -321,3 +324,203 @@ async def test_apply_result_given_result_arrives_after_job_already_failed_will_k
     assert (job.status, job.result_file_id) == (ImageTransformStatus.FAILED, None)
     assert not (upload_dir / output).exists()
     assert registered == []
+
+
+@pytest.mark.parametrize("status", ["succeeded", "failed"])
+async def test_delete_image_transform_given_finished_job_will_remove_job_and_unbound_files(
+    status: str,
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    upload_dir: Path,
+) -> None:
+    token = await async_login(
+        async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    )
+    data = (await _create(async_client, token)).json()["data"]
+    job_id = data["id"]
+    await _complete_job(transactional_session_factory, upload_dir, job_id, status=status)
+
+    response = await async_client.delete(f"{_URL}/{job_id}", headers=auth_headers(token))
+    detail = await async_client.get(f"{_URL}/{job_id}", headers=auth_headers(token))
+    listing = await async_client.get(_URL, headers=auth_headers(token))
+    repeated = await async_client.delete(f"{_URL}/{job_id}", headers=auth_headers(token))
+
+    assert response.status_code == 200 and response.json()["data"] is True
+    assert detail.status_code == repeated.status_code == 404
+    assert listing.json()["data"]["total"] == 0
+    assert not any(upload_dir.iterdir())
+    async with transactional_session_factory() as session:
+        assert await session.get(ImageTransformJob, job_id) is None
+        assert list((await session.scalars(select(FileResource))).all()) == []
+
+
+@pytest.mark.parametrize("started", [False, True], ids=["queued", "running"])
+async def test_delete_image_transform_given_pending_job_will_return_conflict_and_keep_source(
+    started: bool,
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    upload_dir: Path,
+) -> None:
+    token = await async_login(
+        async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    )
+    data = (await _create(async_client, token)).json()["data"]
+    if started:
+        async with transactional_session_factory() as session:
+            await _build_service(session, redis_manager.get_client()).apply_result(
+                ImageTransformResultMessage(version=1, job_id=data["id"], status="started")
+            )
+
+    response = await async_client.delete(f"{_URL}/{data['id']}", headers=auth_headers(token))
+    detail = await async_client.get(f"{_URL}/{data['id']}", headers=auth_headers(token))
+
+    assert response.status_code == 409
+    assert detail.status_code == 200 and detail.json()["data"]["status"] == "pending"
+    assert (upload_dir / data["source_url"].rsplit("/", 1)[-1]).read_bytes() == _MINIMAL_PNG
+
+
+async def test_delete_image_transform_given_other_users_job_will_return_not_found_and_keep_files(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    upload_dir: Path,
+) -> None:
+    owner = await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    other = await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    owner_token = await async_login(async_client, owner)
+    job_id = (await _create(async_client, owner_token)).json()["data"]["id"]
+    await _complete_job(transactional_session_factory, upload_dir, job_id)
+    other_token = await async_login(async_client, other)
+
+    response = await async_client.delete(f"{_URL}/{job_id}", headers=auth_headers(other_token))
+    detail = await async_client.get(f"{_URL}/{job_id}", headers=auth_headers(owner_token))
+
+    assert response.status_code == 404
+    assert detail.status_code == 200
+    assert len(list(upload_dir.iterdir())) == 2
+
+
+async def test_delete_image_transform_given_missing_module_will_return_access_denied(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    token = await async_login(async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.FILES})))
+
+    response = await async_client.delete(f"{_URL}/999999", headers=auth_headers(token))
+
+    assert response.status_code == 403
+    assert response.json()["message"] == "您沒有 IMAGE_TOON 模組的權限"
+
+
+async def test_delete_image_transform_given_note_reference_and_replayed_result_will_preserve_result_image(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    upload_dir: Path,
+) -> None:
+    token = await async_login(
+        async_client,
+        await api_user_factory.create(
+            module_codes=frozenset({ModuleCode.IMAGE_TOON, ModuleCode.NOTE, ModuleCode.FILES})
+        ),
+    )
+    job_id = (await _create(async_client, token)).json()["data"]["id"]
+    output = await _complete_job(transactional_session_factory, upload_dir, job_id)
+    detail = (await async_client.get(f"{_URL}/{job_id}", headers=auth_headers(token))).json()["data"]
+    note = await async_client.post(
+        "/v1/notes/",
+        headers=auth_headers(token),
+        json={"title": "保留圖片", "content": f"![結果圖]({detail['result_url']})"},
+    )
+    assert note.status_code == 200
+
+    response = await async_client.delete(f"{_URL}/{job_id}", headers=auth_headers(token))
+    async with transactional_session_factory() as session:
+        await _build_service(session, redis_manager.get_client()).apply_result(
+            ImageTransformResultMessage(version=1, job_id=job_id, status="succeeded", output_filename=output)
+        )
+        files = list((await session.scalars(select(FileResource))).all())
+        assert [record.url for record in files] == [detail["result_url"]]
+        assert await session.get(ImageTransformJob, job_id) is None
+    persisted = await async_client.get(f"/v1/notes/{note.json()['data']['id']}", headers=auth_headers(token))
+
+    assert response.status_code == 200
+    assert persisted.status_code == 200
+    assert persisted.json()["data"]["images"][0]["url"] == detail["result_url"]
+    assert (upload_dir / output).read_bytes() == _MINIMAL_PNG
+    assert not (upload_dir / detail["source_url"].rsplit("/", 1)[-1]).exists()
+
+
+async def test_delete_image_transform_given_failed_job_and_late_result_will_discard_output(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    upload_dir: Path,
+) -> None:
+    token = await async_login(
+        async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    )
+    job_id = (await _create(async_client, token)).json()["data"]["id"]
+    await _complete_job(transactional_session_factory, upload_dir, job_id, status="failed")
+    response = await async_client.delete(f"{_URL}/{job_id}", headers=auth_headers(token))
+    output = f"{'d' * 32}.png"
+    (upload_dir / output).write_bytes(_MINIMAL_PNG)
+
+    async with transactional_session_factory() as session:
+        await _build_service(session, redis_manager.get_client()).apply_result(
+            ImageTransformResultMessage(version=1, job_id=job_id, status="succeeded", output_filename=output)
+        )
+        assert await session.get(ImageTransformJob, job_id) is None
+        assert list((await session.scalars(select(FileResource))).all()) == []
+
+    assert response.status_code == 200
+    assert not any(upload_dir.iterdir())
+
+
+async def test_delete_image_transform_given_file_delete_failure_will_roll_back_job_and_keep_disk_files(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    upload_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = await async_login(
+        async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    )
+    job_id = (await _create(async_client, token)).json()["data"]["id"]
+    await _complete_job(transactional_session_factory, upload_dir, job_id)
+    monkeypatch.setattr(
+        FileResourceRepository,
+        "delete_by_ids",
+        AsyncMock(spec=FileResourceRepository.delete_by_ids, side_effect=DatabaseError()),
+    )
+
+    response = await async_client.delete(f"{_URL}/{job_id}", headers=auth_headers(token))
+    detail = await async_client.get(f"{_URL}/{job_id}", headers=auth_headers(token))
+
+    assert response.status_code == 500
+    assert detail.status_code == 200 and detail.json()["data"]["status"] == "succeeded"
+    assert len(list(upload_dir.iterdir())) == 2
+    async with transactional_session_factory() as session:
+        assert await session.get(ImageTransformJob, job_id) is not None
+        assert len(list((await session.scalars(select(FileResource))).all())) == 2
+
+
+async def _complete_job(
+    session_factory: AsyncSessionFactory, upload_dir: Path, job_id: int, *, status: str = "succeeded"
+) -> str:
+    """透過正式結果回寫流程結束 Job，讓刪除測試驗證實際 FileResource 與磁碟生命週期。"""
+    output = f"{'b' * 32}.png"
+    values: dict[str, object] = {"version": 1, "job_id": job_id, "status": status}
+    if status == "succeeded":
+        (upload_dir / output).write_bytes(_MINIMAL_PNG)
+        values["output_filename"] = output
+    else:
+        values["error"] = "轉換失敗"
+    async with session_factory() as session:
+        await _build_service(session, redis_manager.get_client()).apply_result(
+            ImageTransformResultMessage.model_validate(values)
+        )
+    return output

@@ -249,7 +249,7 @@ class ImageTransformService:
 
     async def _discard_output(self, message: ImageTransformResultMessage) -> None:
         if message.output_filename:
-            await self.file_service.discard_generated_file(message.output_filename)
+            await self.file_service.discard_unregistered_generated_file(message.output_filename)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

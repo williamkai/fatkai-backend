@@ -29,6 +29,7 @@ from app.use_cases.admin import AdminPermissionChangeUseCase
 from app.use_cases.chat import KickMemberUseCase, NotifyOfflineMembersUseCase
 from app.use_cases.file import AdminFileUseCase
 from app.use_cases.health import BodyMetricUseCase
+from app.use_cases.image_transform.delete_image_transform import DeleteImageTransformUseCase
 from app.use_cases.note import CommentUseCase, PublicNoteUseCase
 
 from .core import DBSessionDep, RedisDep
@@ -324,6 +325,31 @@ def get_admin_file_use_case(  # noqa: PLR0913
 
 
 AdminFileUseCaseDep = Annotated[AdminFileUseCase, Depends(get_admin_file_use_case)]
+
+
+def get_delete_image_transform_use_case(  # noqa: PLR0913
+    session: DBSessionDep,
+    job_repo: ImageTransformJobRepoDep,
+    file_repo: FileResourceRepoDep,
+    file_service: FileServiceDep,
+    note_attachment_repo: NoteFileAttachmentRepoDep,
+    food_item_repo: FoodItemRepoDep,
+    exercise_repo: ExerciseRepoDep,
+    date_location_repo: DateLocationRepoDep,
+) -> DeleteImageTransformUseCase:
+    return DeleteImageTransformUseCase(
+        session=session,
+        job_repo=job_repo,
+        file_repo=file_repo,
+        file_service=file_service,
+        note_attachment_repo=note_attachment_repo,
+        food_item_repo=food_item_repo,
+        exercise_repo=exercise_repo,
+        date_location_repo=date_location_repo,
+    )
+
+
+DeleteImageTransformUseCaseDep = Annotated[DeleteImageTransformUseCase, Depends(get_delete_image_transform_use_case)]
 
 
 def get_manage_public_food_item_image_use_case(
