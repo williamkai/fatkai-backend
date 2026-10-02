@@ -15,15 +15,18 @@ from app.core.exceptions import DatabaseError
 from app.database.redis import redis_manager
 from app.features.file.models import FileResource
 from app.features.file.repositories import FileResourceRepository
+from app.features.image_transform import result_consumer
 from app.features.image_transform.constants import (
     JOB_STREAM,
     MAX_PENDING_JOBS_PER_USER,
     PAYLOAD_FIELD,
     QUEUE_TIMEOUT_ERROR_MESSAGE,
+    RESULT_CONSUMER_GROUP,
+    RESULT_STREAM,
     TIMEOUT_ERROR_MESSAGE,
 )
 from app.features.image_transform.models import ImageTransformJob
-from app.features.image_transform.result_consumer import _build_service
+from app.features.image_transform.result_consumer import ImageTransformResultConsumer, _build_service
 from app.features.image_transform.schemas.job_message_schema import ImageTransformResultMessage
 from app.shared.constants import ImageTransformStatus, ModuleCode
 from app.utils.date_utils import now_utc
@@ -506,6 +509,93 @@ async def test_delete_image_transform_given_file_delete_failure_will_roll_back_j
     async with transactional_session_factory() as session:
         assert await session.get(ImageTransformJob, job_id) is not None
         assert len(list((await session.scalars(select(FileResource))).all())) == 2
+
+
+async def test_consumer_given_success_and_redelivery_will_persist_one_result_keep_file_and_ack(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    upload_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-102：保留正式 handler／Service／Repository，串起真 Redis、DB 與暫存磁碟。"""
+    token = await async_login(
+        async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    )
+    data = (await _create(async_client, token)).json()["data"]
+    output = f"{'d' * 32}.png"
+    (upload_dir / output).write_bytes(_MINIMAL_PNG)
+    monkeypatch.setattr(result_consumer, "AsyncSessionLocal", transactional_session_factory)
+    message = ImageTransformResultMessage(version=1, job_id=data["id"], status="succeeded", output_filename=output)
+
+    await _consume_result(message)
+    await _consume_result(message)
+
+    detail = await async_client.get(f"{_URL}/{data['id']}", headers=auth_headers(token))
+    assert detail.status_code == 200
+    assert detail.json()["data"]["status"] == "succeeded"
+    async with transactional_session_factory() as session:
+        job = await session.get(ImageTransformJob, data["id"])
+        assert job is not None and job.result_file_id is not None
+        files = list((await session.scalars(select(FileResource))).all())
+        result_file = next(file for file in files if file.id == job.result_file_id)
+        assert result_file.user_id == job.user_id
+        assert result_file.url == detail.json()["data"]["result_url"]
+        assert len(files) == 2
+    assert (upload_dir / output).read_bytes() == _MINIMAL_PNG
+    assert (upload_dir / data["source_url"].rsplit("/", 1)[-1]).exists()
+
+
+async def test_consumer_given_database_write_failure_will_ack_cleanup_output_and_leave_job_for_timeout(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    upload_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """回寫失敗仍 ACK 是既有契約；檔案補償、DB rollback 與後續逾時必須一起成立。"""
+    token = await async_login(
+        async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
+    )
+    data = (await _create(async_client, token)).json()["data"]
+    output = f"{'e' * 32}.png"
+    (upload_dir / output).write_bytes(_MINIMAL_PNG)
+    monkeypatch.setattr(result_consumer, "AsyncSessionLocal", transactional_session_factory)
+    failed_write = AsyncMock(spec=FileResourceRepository.create, side_effect=DatabaseError())
+    monkeypatch.setattr(FileResourceRepository, "create", failed_write)
+
+    await _consume_result(
+        ImageTransformResultMessage(version=1, job_id=data["id"], status="succeeded", output_filename=output)
+    )
+    failed_write.assert_awaited_once()
+
+    detail = await async_client.get(f"{_URL}/{data['id']}", headers=auth_headers(token))
+    assert detail.json()["data"]["status"] == "pending"
+    assert detail.json()["data"]["result_url"] is None
+    assert not (upload_dir / output).exists()
+    assert (upload_dir / data["source_url"].rsplit("/", 1)[-1]).exists()
+    async with transactional_session_factory() as session:
+        assert len(list((await session.scalars(select(FileResource))).all())) == 1
+        await session.execute(
+            update(ImageTransformJob)
+            .where(ImageTransformJob.id == data["id"])
+            .values(created_at=now_utc() - timedelta(hours=25))
+        )
+        assert await _build_service(session, redis_manager.get_client()).fail_stale_jobs() == 1
+    final = await async_client.get(f"{_URL}/{data['id']}", headers=auth_headers(token))
+    assert final.json()["data"]["status"] == "failed"
+
+
+async def _consume_result(message: ImageTransformResultMessage) -> None:
+    consumer = ImageTransformResultConsumer()
+    try:
+        await consumer._ensure_group()
+        await consumer._redis.xadd(RESULT_STREAM, {PAYLOAD_FIELD: message.model_dump_json()})
+        await consumer._consume_once()
+        pending = await consumer._redis.xpending(RESULT_STREAM, RESULT_CONSUMER_GROUP)
+        assert isinstance(pending, dict) and pending["pending"] == 0
+    finally:
+        await consumer._redis.aclose()
 
 
 async def _complete_job(
