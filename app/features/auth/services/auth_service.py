@@ -24,7 +24,7 @@ from app.features.auth.types import AuthTokens
 from app.features.user.models import User
 from app.features.user.repositories import UserRepository
 from app.shared.constants import TOKEN_BLACKLIST_PREFIX
-from app.shared.security import TokenUser, verify_password
+from app.shared.security import TokenUser, verify_password_async
 from app.utils.date_utils import now_utc
 
 _LOGOUT_REVOKE_MAX_ATTEMPTS = 3
@@ -55,7 +55,7 @@ class AuthService:
     async def login(self, data: LoginRequest) -> AuthTokens:
         user = await self.user_repo.get_by_username(data.username)
         stored_hash = user.password_hash if user and user.password_hash else _DUMMY_PASSWORD_HASH
-        password_valid = verify_password(data.password, stored_hash)
+        password_valid = await verify_password_async(data.password, stored_hash)
 
         if not user or not user.password_hash or not password_valid:
             raise AuthenticationError(message="帳號或密碼錯誤")
