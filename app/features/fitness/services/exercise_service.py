@@ -41,6 +41,7 @@ class ExerciseService:
             per_page=params.per_page,
             sort_by=params.sort_by,
             order=params.order,
+            mine_first=params.mine_first,
         )
 
         return PageData.from_pagination(

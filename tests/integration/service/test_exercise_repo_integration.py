@@ -11,7 +11,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import DatabaseError
+from app.features.fitness.models import WorkoutSession, WorkoutSet
 from app.features.fitness.repositories import ExerciseRepository
+from app.shared.constants import SearchScope
+from app.utils.date_utils import now_utc
 from tests.support.integration_database import AsyncSessionFactory
 from tests.utility.factory import ApiUserFactory
 
@@ -181,3 +184,99 @@ async def test_search_exercises_given_null_creator_will_sort_own_items_first(
         page = await repository.search_exercises(credentials.user_id, sort_by="name", order="asc")
 
         assert [item.name for item in page.items] == ["b我的動作", "a系統動作"]
+
+
+async def _create_exercise(
+    repository: ExerciseRepository,
+    name: str,
+    creator_id: int | None,
+    *,
+    is_public: bool = True,
+    parent_id: int | None = None,
+    part: str | None = None,
+) -> int:
+    exercise = await repository.create(
+        {
+            "name": name,
+            "part": part,
+            "creator_id": creator_id,
+            "last_editor_id": creator_id,
+            "is_public": is_public,
+            "parent_id": parent_id,
+            "client_uuid": uuid4(),
+        }
+    )
+    await repository.db.flush()
+    return exercise.id
+
+
+async def test_search_exercises_given_mine_first_will_pin_own_and_false_will_not(
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+
+    async with transactional_session_factory() as session:
+        repository = ExerciseRepository(session)
+        await _create_exercise(repository, "a系統動作", None)
+        await _create_exercise(repository, "b我的動作", credentials.user_id)
+
+        pinned = await repository.search_exercises(credentials.user_id, sort_by="name", order="asc")
+        mixed = await repository.search_exercises(credentials.user_id, sort_by="name", order="asc", mine_first=False)
+
+        assert [item.name for item in pinned.items] == ["b我的動作", "a系統動作"]
+        assert [item.name for item in mixed.items] == ["a系統動作", "b我的動作"]
+
+
+async def test_search_exercises_given_keyword_will_rank_name_before_part_match(
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+
+    async with transactional_session_factory() as session:
+        repository = ExerciseRepository(session)
+        await _create_exercise(repository, "啞鈴划船", None)
+        await _create_exercise(repository, "硬舉", None, part="背")
+        await _create_exercise(repository, "背", None)
+        await _create_exercise(repository, "背部伸展", None)
+
+        page = await repository.search_exercises(credentials.user_id, keyword="背", mine_first=False)
+
+        assert [item.name for item in page.items] == ["背", "背部伸展", "硬舉"]
+
+
+async def test_search_exercises_given_public_scopes_will_exclude_private_forked_and_trained(
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    user_id = credentials.user_id
+
+    async with transactional_session_factory() as session:
+        repository = ExerciseRepository(session)
+        forked_source = await _create_exercise(repository, "已fork來源", None)
+        await _create_exercise(repository, "fork版本", user_id, is_public=False, parent_id=forked_source)
+        trained = await _create_exercise(repository, "已訓練來源", None)
+        deleted_trained = await _create_exercise(repository, "只在已刪除場次出現", None)
+        await _create_exercise(repository, "全新公開", None)
+
+        live_session = WorkoutSession(user_id=user_id, start_time=now_utc(), client_uuid=uuid4())
+        deleted_session = WorkoutSession(
+            user_id=user_id, start_time=now_utc(), client_uuid=uuid4(), deleted_at=now_utc()
+        )
+        session.add_all([live_session, deleted_session])
+        await session.flush()
+        session.add_all(
+            [
+                WorkoutSet(session_id=live_session.id, exercise_id=trained, client_uuid=uuid4()),
+                WorkoutSet(session_id=deleted_session.id, exercise_id=deleted_trained, client_uuid=uuid4()),
+            ]
+        )
+        await session.flush()
+
+        public = await repository.search_exercises(user_id, scope=SearchScope.PUBLIC, sort_by="created_at")
+        unused = await repository.search_exercises(user_id, scope=SearchScope.UNUSED_PUBLIC)
+
+        assert "fork版本" not in {item.name for item in public.items}
+        assert {item.name for item in unused.items} == {"全新公開", "只在已刪除場次出現"}

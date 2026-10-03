@@ -2,13 +2,14 @@ from datetime import datetime
 from typing import Literal, cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, SQLColumnExpression, and_, asc, desc, exists, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, SQLColumnExpression, asc, desc, exists, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.features.fitness.models import Exercise, WorkoutSet
+from app.features.fitness.models import Exercise, WorkoutSession, WorkoutSet
 from app.features.fitness.repositories._loaders import exercise_read_opts, exercise_scalar_opts
 from app.shared.base_repository import BaseRepository
+from app.shared.catalog_search import apply_order, apply_scope, keyword_filter
 from app.shared.constants import SearchScope
 from app.shared.sql_like import LIKE_ESCAPE_CHAR, escape_like
 from app.shared.types import LoaderOptions, PaginationResult
@@ -86,39 +87,24 @@ class ExerciseRepository(BaseRepository[Exercise]):
         per_page: int = 20,
         sort_by: str = "updated_at",
         order: Literal["asc", "desc"] = "desc",
+        mine_first: bool = True,
     ) -> PaginationResult[Exercise]:
 
         stmt = select(self.model).where(self.model.deleted_at.is_(None))
 
-        if scope == SearchScope.MINE:
-            stmt = self._filter_mine_scope(stmt, user_id)
-        elif scope == SearchScope.SMART:
-            stmt = self._filter_smart_scope(stmt, user_id)
-        else:
-            stmt = self._filter_all_scope(stmt, user_id)
-
+        stmt = apply_scope(stmt, self.model, user_id, scope, used_ids=self._trained_exercise_ids(user_id))
         if keyword:
-            pattern = f"%{escape_like(keyword)}%"
-            stmt = stmt.where(
-                or_(
-                    self.model.name.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
-                    self.model.part.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
-                    self.model.exercise_type.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
-                )
-            )
-
-        sort_column = getattr(self.model, sort_by, self.model.updated_at)
-        sort_func = desc if order == "desc" else asc
-
-        stmt = stmt.order_by(
-            # creator_id 為 NULL（系統內建／建立者已刪）時比較結果為 NULL，DESC 預設 NULLS FIRST，需明確排最後（S10）
-            desc(self.model.creator_id == user_id).nulls_last(),
-            sort_func(sort_column),
+            stmt = stmt.where(keyword_filter([self.model.name, self.model.part, self.model.exercise_type], keyword))
+        stmt = apply_order(
+            stmt,
+            self.model,
+            user_id,
+            scope=scope,
+            keyword=keyword,
+            sort_by=sort_by,
+            order=order,
+            mine_first=mine_first,
         )
-
-        if sort_by != "updated_at":
-            stmt = stmt.order_by(desc(self.model.updated_at))
-        stmt = stmt.order_by(sort_func(self.model.id))
         stmt = stmt.options(*self._read_opts())
         return await self._paginate(stmt, page, per_page)
 
@@ -322,38 +308,18 @@ class ExerciseRepository(BaseRepository[Exercise]):
         return exists().where(Exercise.image_file_id == file_id_column)
 
     # ── 私有 ────────────────────────────────────────────────────────────────
-    def _get_forked_parent_ids(self, user_id: int) -> Select:
-        """取得「我已經 Fork 過」的來源動作 ID 列表"""
-        return select(self.model.parent_id).where(
-            self.model.creator_id == user_id, self.model.parent_id.is_not(None), self.model.deleted_at.is_(None)
+    @staticmethod
+    def _trained_exercise_ids(user_id: int) -> Select:
+        """我的（未刪除）訓練紀錄直接引用過的動作 ID，供 unused_public 範圍排除。"""
+        return (
+            select(WorkoutSet.exercise_id)
+            .join(WorkoutSession, WorkoutSession.id == WorkoutSet.session_id)
+            .where(
+                WorkoutSession.user_id == user_id,
+                WorkoutSession.deleted_at.is_(None),
+                WorkoutSet.deleted_at.is_(None),
+            )
         )
-
-    def _filter_smart_scope(self, stmt: Select, user_id: int) -> Select:
-        """Smart Scope: 我的私人 + (公開 - 我Fork過的)"""
-        forked_subquery = self._get_forked_parent_ids(user_id)
-
-        my_private = and_(self.model.creator_id == user_id, self.model.is_public.is_(False))
-        valid_public = and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
-        return stmt.where(or_(my_private, valid_public))
-
-    def _filter_mine_scope(self, stmt: Select, user_id: int) -> Select:
-        """
-        Mine Scope: 我的私人 Exercise + 我自己建立、但還沒被我 Fork 過的公開 Exercise。
-        同 Smart Scope，但公開那段只留「建立者是我自己」的（排除他人建立的公開項目）。
-        """
-        forked_subquery = self._get_forked_parent_ids(user_id)
-        my_private = and_(self.model.creator_id == user_id, self.model.is_public.is_(False))
-        my_public_not_forked = and_(
-            self.model.creator_id == user_id,
-            self.model.is_public.is_(True),
-            self.model.id.not_in(forked_subquery),
-        )
-        return stmt.where(or_(my_private, my_public_not_forked))
-
-    def _filter_all_scope(self, stmt: Select, user_id: int) -> Select:
-        """All Scope: 所有 Public Exercise + 我自己的私人 Exercise（不做 Fork 排除，單純聯集）。"""
-        my_private = and_(self.model.creator_id == user_id, self.model.is_public.is_(False))
-        return stmt.where(or_(self.model.is_public.is_(True), my_private))
 
     @staticmethod
     def _read_opts() -> LoaderOptions:
