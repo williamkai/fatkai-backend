@@ -258,6 +258,37 @@ async def test_list_public_notes_given_keyword_and_tag_will_match_documented_fie
     assert "visibility" not in param_names and {"keyword", "tag"} <= param_names
 
 
+async def test_list_public_notes_given_wildcard_keyword_will_match_literal_text_only(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    note_factory: NoteFactory,
+) -> None:
+    """P3-3：keyword 內的 % 與 _ 是字面文字，不是 LIKE 萬用字元。"""
+    author = await api_user_factory.create()
+    literal_id = await note_factory.create(
+        user_id=author.user_id,
+        title="折扣 100%_特價",
+        content="內容",
+        tags=[],
+        visibility=NoteVisibility.PUBLIC,
+    )
+    await note_factory.create(
+        user_id=author.user_id,
+        title="完全無關的標題",
+        content="內容",
+        tags=[],
+        visibility=NoteVisibility.PUBLIC,
+    )
+
+    percent = _success_data(await async_client.get(_BASE + "/", params={"keyword": "%"}))
+    underscore = _success_data(await async_client.get(_BASE + "/", params={"keyword": "_"}))
+    both = _success_data(await async_client.get(_BASE + "/", params={"keyword": "100%_"}))
+
+    assert [item["id"] for item in percent["items"]] == [literal_id]
+    assert [item["id"] for item in underscore["items"]] == [literal_id]
+    assert [item["id"] for item in both["items"]] == [literal_id]
+
+
 async def _create_note_via_api(
     client: AsyncClient,
     headers: dict[str, str],

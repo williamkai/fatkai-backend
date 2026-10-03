@@ -13,6 +13,7 @@ from app.features.note.constants import NOTE_LIST_CONTENT_SCAN_MAX_CHARS
 from app.features.note.models import Note
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import NoteVisibility
+from app.shared.sql_like import LIKE_ESCAPE_CHAR, escape_like
 from app.shared.types import LoaderOptions, PaginationResult
 
 ProjectionType = TypeVar("ProjectionType")
@@ -88,11 +89,11 @@ class NoteRepository(BaseRepository[Note]):
             stmt = stmt.where(Note.visibility == visibility)
 
         if keyword:
-            pattern = f"%{keyword}%"
+            pattern = f"%{escape_like(keyword)}%"
             stmt = stmt.where(
                 or_(
-                    Note.title.ilike(pattern),
-                    Note.content.ilike(pattern),
+                    Note.title.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
+                    Note.content.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
                 )
             )
 
@@ -123,11 +124,11 @@ class NoteRepository(BaseRepository[Note]):
         stmt = self._list_projection_select().where(Note.visibility == NoteVisibility.PUBLIC.value)
 
         if keyword:
-            pattern = f"%{keyword}%"
+            pattern = f"%{escape_like(keyword)}%"
             stmt = stmt.where(
                 or_(
-                    Note.title.ilike(pattern),
-                    Note.content.ilike(pattern),
+                    Note.title.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
+                    Note.content.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
                 )
             )
 
