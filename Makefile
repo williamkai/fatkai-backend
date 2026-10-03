@@ -1,4 +1,4 @@
-.PHONY: help run run-workers worker-image-toon tune-image-toon db-up db-down db-clean mig-gen mig-up mig-down mig-status diagrams-er diagrams-deps lint format typecheck typecheck-workers test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
+.PHONY: help run run-workers worker-image-toon tune-image-toon dk-up dk-down dk-clean db-mig db-up db-down db-status diagrams-er diagrams-deps lint format typecheck typecheck-workers test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
 
 # ===== 0. 全域變數設定 =====
 ENV_FILE := .env
@@ -16,14 +16,14 @@ help:
 	@echo "                   make worker-image-toon (啟動圖片轉換 worker，連本機 Redis 與 uploads)"
 	@echo "                   make tune-image-toon ARGS=\"...\" (圖片轉換調參數工具)"
 	@echo "-------------------------------------------------------------------"
-	@echo "🐳 [Docker]        make db-up          (啟動資料庫/Redis 容器)"
-	@echo "                   make db-down        (停止並移除容器)"
-	@echo "                   make db-clean       (停止並⚠️刪除所有資料庫 Volume)"
+	@echo "🐳 [Docker]        make dk-up          (啟動資料庫/Redis 容器)"
+	@echo "                   make dk-down        (停止並移除容器)"
+	@echo "                   make dk-clean       (停止並⚠️刪除所有資料庫 Volume)"
 	@echo "-------------------------------------------------------------------"
-	@echo "🗄️  [資料庫遷移]     make mig-gen m=\"x\"  (自動產生遷移腳本並格式化)"
-	@echo "                   make mig-up         (執行遷移升級至最新版)"
-	@echo "                   make mig-down       (降級回到上一個版本)"
-	@echo "                   make mig-status     (查看遷移狀態)"
+	@echo "🗄️  [資料庫遷移]     make db-mig m=\"x\"  (自動產生遷移腳本並格式化)"
+	@echo "                   make db-up         (執行遷移升級至最新版)"
+	@echo "                   make db-down       (降級回到上一個版本)"
+	@echo "                   make db-status     (查看遷移狀態)"
 	@echo "-------------------------------------------------------------------"
 	@echo "📐 [文件圖表]       make diagrams-er    (由 Model 產生 Mermaid ER 圖到 docs/diagrams/er/)"
 	@echo "                   make diagrams-deps  (分析 import 產生依賴圖並檢查分層規則)"
@@ -74,20 +74,20 @@ tune-image-toon:
 	@$(UV_RUN) --group image-toon python -m workers.image_toon.tune $(ARGS)
 
 # ===== 2. Docker 基礎設施管理 =====
-db-up:
+dk-up:
 	@echo "🐳 正在啟動基礎設施容器..."
 	$(COMPOSE_DB) up -d
 
-db-down:
+dk-down:
 	@echo "🛑 正在停止容器..."
 	$(COMPOSE_DB) down
 
-db-clean:
+dk-clean:
 	@echo "⚠️  警告：正在刪除所有資料庫持久化數據..."
 	$(COMPOSE_DB) down -v
 
-# ===== 3. 資料庫遷移 (Alembic) =====
-mig-gen:
+# ===== 3. 資料庫遷移 (Alembic) ===
+db-mig:
 	@if [ -z "$(m)" ]; then \
 		echo "❌ 請提供遷移訊息，例如: make mig-gen m=\"add_new_table\""; \
 		exit 1; \
@@ -97,13 +97,13 @@ mig-gen:
 	@$(UV_RUN) ruff format . 1>/dev/null || true
 	@echo "✅ Migration 生成完成。"
 
-mig-up:
+db-up:
 	$(UV_RUN) alembic -c deploy/alembic.ini upgrade head
 
-mig-down:
+db-down:
 	$(UV_RUN) alembic -c deploy/alembic.ini downgrade -1
 
-mig-status:
+db-status:
 	@$(UV_RUN) alembic -c deploy/alembic.ini current
 	@echo "------------------------------------------------"
 	@echo "最後產生的遷移檔位於："
