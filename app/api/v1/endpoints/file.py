@@ -4,6 +4,7 @@ from fastapi.responses import FileResponse
 from app.api.dependencies import (
     CurrentUser,
     FileServiceDep,
+    FileUploadRateLimitDep,
     require_module,
 )
 from app.api.v1.docs import file_doc
@@ -47,6 +48,7 @@ async def serve_file(filename: str, service: FileServiceDep) -> FileResponse:
 async def upload_image(
     service: FileServiceDep,
     current_user: CurrentUser,
+    _: FileUploadRateLimitDep,
     data: FileUploadInput = Depends(),
 ) -> ResponseSchema[FileUploadResponse]:
     result = await service.upload_file(user_id=current_user.user_id, file=data.file)

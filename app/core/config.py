@@ -145,6 +145,9 @@ class RateLimitConfig(BaseModel):
     # 圖片轉換佔用 worker CPU，以每小時計；同時 pending 上限另由 service 檢查
     image_transform_create_times: int = 20
     image_transform_create_seconds: int = 3600
+    # 一般使用者圖片上傳（單檔最大 10 MB）；限制連續灌檔的速度，不限制總容量（known-design §75）
+    file_upload_times: int = 20
+    file_upload_seconds: int = 60
 
 
 class ImageTransformConfig(BaseModel):

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.features.file.models import FileResource
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import FilePurpose
+from app.shared.sql_like import LIKE_ESCAPE_CHAR, escape_like
 from app.shared.types import PaginationResult
 
 
@@ -98,7 +99,7 @@ class FileResourceRepository(BaseRepository[FileResource]):
         if criteria.user_id is not None:
             conditions.append(self.model.user_id == criteria.user_id)
         if criteria.keyword:
-            conditions.append(self.model.filename.ilike(f"%{criteria.keyword}%"))
+            conditions.append(self.model.filename.ilike(f"%{escape_like(criteria.keyword)}%", escape=LIKE_ESCAPE_CHAR))
         if criteria.media_type:
             conditions.append(self.model.file_type.startswith(f"{criteria.media_type}/"))
         conditions.extend(self._bound_status_conditions(criteria.bound_status, criteria.bound_exists))

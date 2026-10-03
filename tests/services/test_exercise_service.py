@@ -210,6 +210,7 @@ async def test_search_exercises_given_repo_page_will_map_to_page_data(mock_db: A
         per_page=20,
         sort_by="name",
         order="asc",
+        mine_first=True,
     )
     assert result.total == 1
     assert result.items[0].id == 10

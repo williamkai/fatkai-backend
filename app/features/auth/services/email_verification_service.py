@@ -14,7 +14,7 @@ from app.features.auth.types import (
 )
 from app.features.user.repositories import UserRepository
 from app.features.user.schemas.user_schema import UserCreate
-from app.shared.security import hash_password
+from app.shared.security import hash_password_async
 
 RESEND_VERIFICATION_MESSAGE = "若該信箱有待驗證的註冊資料，系統已寄出驗證信"
 
@@ -58,7 +58,7 @@ class EmailVerificationService:
         data: PendingRegistrationData = {
             "email": user_in.email,
             "username": user_in.username,
-            "password_hash": hash_password(user_in.password),
+            "password_hash": await hash_password_async(user_in.password),
         }
 
         conflict = await self.pending_store.reserve_registration(

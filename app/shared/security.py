@@ -1,3 +1,4 @@
+import asyncio
 import secrets
 
 import bcrypt
@@ -43,6 +44,24 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return bcrypt.checkpw(password_bytes, hashed_password.encode("utf-8"))
     except ValueError as exc:
         raise AuthenticationError(message="帳號或密碼錯誤") from exc
+
+
+# bcrypt 是純 CPU 運算：丟到執行緒池避免卡住事件迴圈，並限制每個 worker 同時雜湊的數量，
+# 避免登入尖峰占滿預設執行緒池而拖慢寄信、檔案掃描等其他 to_thread 工作（known-design §32）
+_BCRYPT_MAX_CONCURRENCY = 4
+_bcrypt_semaphore = asyncio.Semaphore(_BCRYPT_MAX_CONCURRENCY)
+
+
+async def hash_password_async(password: str) -> str:
+    """hash_password 的非阻塞版本；例外行為與同步版相同。"""
+    async with _bcrypt_semaphore:
+        return await asyncio.to_thread(hash_password, password)
+
+
+async def verify_password_async(plain_password: str, hashed_password: str) -> bool:
+    """verify_password 的非阻塞版本；例外行為與同步版相同。"""
+    async with _bcrypt_semaphore:
+        return await asyncio.to_thread(verify_password, plain_password, hashed_password)
 
 
 def generate_secure_token(num_bytes: int = 32) -> str:

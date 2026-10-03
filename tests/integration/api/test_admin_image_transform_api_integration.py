@@ -8,12 +8,16 @@ import pytest
 from httpx import AsyncClient, Response
 from redis.asyncio import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
+from sqlalchemy import select
 
 from app.core.config import settings
 from app.database.redis import redis_manager
 from app.features.image_transform.constants import JOB_STREAM, MODEL_INVENTORY_KEY, PAYLOAD_FIELD
+from app.features.image_transform.models import ImageTransformStyle
+from app.features.image_transform.repositories import ImageTransformStyleRepository
 from app.shared.constants import ModuleCode
 from tests.support.api_client import async_cookie_login, async_login, auth_headers
+from tests.support.integration_database import AsyncSessionFactory
 from tests.utility.factory import ApiUserFactory
 
 _ADMIN = f"{settings.API_V1_STR}/admin/image-transform"
@@ -98,6 +102,40 @@ async def test_admin_create_style_given_worker_offline_or_duplicate_code_will_re
     assert missing_model.status_code == 400
     assert "gone.safetensors" in missing_model.json()["message"]
     assert duplicate.status_code == 409
+
+
+async def test_admin_create_style_given_real_unique_collision_will_return_conflict_without_partial_write(
+    async_client: AsyncClient,
+    transactional_session_factory: AsyncSessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-129：只模擬過期的前置查詢結果，flush／UNIQUE 約束與 rollback 使用真 DB。"""
+    headers = await _admin_headers(async_client)
+    await _publish_inventory()
+    before = await async_client.get(f"{_ADMIN}/styles", headers=headers)
+    existing = next(style for style in before.json()["data"] if style["code"] == "cartoon")
+    checked_codes: list[str] = []
+
+    async def precheck(self: ImageTransformStyleRepository, code: str) -> bool:
+        checked_codes.append(code)
+        return False
+
+    monkeypatch.setattr(ImageTransformStyleRepository, "code_exists", precheck)
+
+    response = await async_client.post(
+        f"{_ADMIN}/styles", headers=headers, json={"code": "cartoon", "name": "不應寫入", "params": _PARAMS}
+    )
+
+    assert response.status_code == 409
+    assert response.json()["message"] == "風格代碼 cartoon 已存在"
+    assert checked_codes == ["cartoon"]
+    after = await async_client.get(f"{_ADMIN}/styles", headers=headers)
+    assert after.status_code == 200
+    assert after.json()["data"] == before.json()["data"]
+    async with transactional_session_factory() as session:
+        stmt = select(ImageTransformStyle).where(ImageTransformStyle.code == "cartoon")
+        rows = list((await session.scalars(stmt)).all())
+        assert len(rows) == 1 and rows[0].id == existing["id"]
 
 
 async def test_admin_style_lifecycle_given_valid_params_will_control_user_options(

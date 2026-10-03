@@ -24,13 +24,18 @@ from app.shared.types import ClientUuid, SyncAfterId, validate_sync_cursor
 class FoodSearchParams(AutoSchema):
     """[搜尋參數封裝] 食物資料庫搜尋"""
 
-    keyword: str | None = Field(default=None, description="搜尋食物名稱與品牌")
+    keyword: str | None = Field(
+        default=None,
+        description="搜尋食物名稱與品牌；排序為最近更新（預設）時，名稱完全符合 > 開頭符合 > 包含 > 僅品牌符合 優先",
+    )
     scope: SearchScope = Field(
         default=SearchScope.ALL,
         description=(
             "搜尋範圍策略（預設 all）：all=所有 Public 加上自己的 Private、"
             "mine=自己的 Private 加上自己建立且尚未被自己 Fork 的 Public、"
-            "smart=自己的 Private 加上尚未被自己 Fork 的 Public"
+            "smart=自己的 Private 加上尚未被自己 Fork 的 Public、"
+            "public=僅所有 Public（含自己建立的）、"
+            "unused_public=尚未被自己 Fork 且自己的飲食紀錄從未引用的 Public"
         ),
     )
     page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
@@ -39,6 +44,10 @@ class FoodSearchParams(AutoSchema):
         default="updated_at", description="排序基準欄位"
     )
     order: Literal["asc", "desc"] = Field(default="desc", description="排序方向")
+    mine_first: bool = Field(
+        default=True,
+        description="自己建立的項目是否固定排最前面（預設 true；public／unused_public 範圍無效）",
+    )
 
 
 class FoodSyncParams(AutoSchema):

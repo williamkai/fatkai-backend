@@ -8,6 +8,7 @@ import pytest
 from httpx import AsyncClient, Response
 from sqlalchemy import func, select
 
+from app.core.config import settings
 from app.features.file.constants import ORIGINAL_FILENAME_MAX_LENGTH
 from app.features.file.models import FileResource
 from app.shared.constants import FilePurpose, ModuleCode
@@ -108,6 +109,24 @@ async def test_file_upload_given_filename_boundary_will_accept_255_and_reject_25
     assert invalid_response.status_code == 400
     assert invalid_response.json()["message"] == "檔案名稱不可超過255字元"
     assert set(upload_dir.iterdir()) == stored_files
+
+
+async def test_file_upload_given_too_many_requests_will_return_429_without_extra_file(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    """B-1：超過 file_upload 限流後回 429，被拒絕的請求不得落檔。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FILES}))
+    token = await async_login(async_client, credentials)
+    limit = settings.RATE_LIMIT.file_upload_times
+
+    responses = [await _upload_png(async_client, token) for _ in range(limit + 1)]
+
+    assert [response.status_code for response in responses[:limit]] == [200] * limit
+    assert responses[-1].status_code == 429
+    assert responses[-1].json()["code"] == "RATE_LIMIT_EXCEEDED"
+    assert len(list(upload_dir.iterdir())) == limit
 
 
 async def _upload_png(client: AsyncClient, token: str, *, filename: str = "test.png") -> Response:

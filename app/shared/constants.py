@@ -224,6 +224,8 @@ class SearchScope(StrEnum):
     ALL = "all"  # 全部公開
     MINE = "mine"  # 僅限自己
     SMART = "smart"  # 混合 (先我的，再公開)
+    PUBLIC = "public"  # 僅公開（食物庫專用）
+    UNUSED_PUBLIC = "unused_public"  # 我尚未 Fork 也沒用過的公開項目（食物庫專用）
 
 
 # ──────────────────────────────────────────────

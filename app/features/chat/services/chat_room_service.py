@@ -32,7 +32,7 @@ from app.features.chat.schemas.chat_room_schema import (
     ChatRoomUpdate,
 )
 from app.shared.base_schema import PageData
-from app.shared.security import TokenUser, hash_password, verify_password
+from app.shared.security import TokenUser, hash_password_async, verify_password_async
 from app.utils.date_utils import now_utc
 
 
@@ -50,7 +50,7 @@ class ChatRoomService:
         self.redis = redis
 
     async def create_room(self, current_user: TokenUser, obj_in: ChatRoomCreate) -> ChatRoomListItemRead:
-        password_hash = hash_password(obj_in.password) if obj_in.password else None
+        password_hash = await hash_password_async(obj_in.password) if obj_in.password else None
         room = await self.room_repo.create(
             {
                 "owner_id": current_user.user_id,
@@ -80,7 +80,7 @@ class ChatRoomService:
         if obj_in.name is not None:
             updates["name"] = obj_in.name
         if obj_in.password is not None:
-            updates["password_hash"] = hash_password(obj_in.password)
+            updates["password_hash"] = await hash_password_async(obj_in.password)
         if not updates:
             return
         await self.room_repo.update_instance(room, updates)
@@ -136,7 +136,7 @@ class ChatRoomService:
         if not is_privileged:
             if member is not None and member.banned_at is not None:
                 raise ChatRoomBannedError()
-            if not room.is_public and not self._password_matches(password, room.password_hash):
+            if not room.is_public and not await self._password_matches(password, room.password_hash):
                 raise ChatRoomPasswordError()
 
         if member is None:
@@ -247,12 +247,12 @@ class ChatRoomService:
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod
-    def _password_matches(password: str | None, password_hash: str | None) -> bool:
+    async def _password_matches(password: str | None, password_hash: str | None) -> bool:
         """超過 bcrypt 上限的密碼不可能是正確密碼，一律視為不符（L-061），對應專用的密碼錯誤 close code。"""
         if not password or not password_hash:
             return False
         try:
-            return verify_password(password, password_hash)
+            return await verify_password_async(password, password_hash)
         except AuthenticationError:
             return False
 

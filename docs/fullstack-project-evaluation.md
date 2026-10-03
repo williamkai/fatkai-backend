@@ -1,5 +1,7 @@
 # Fatkai 全端個人專案技術與架構評價
 
+> **歷史評價，非待辦清單（2026-10-02 對齊）**：本文件保留 2026-09-22 的評價與分數，現況見 [current.md](code-review/current.md)。已確認缺陷均已修復或決議；備份已記錄還原，RTO 已決議不設目標、不排程計時演練，見 [Recovery Contract](operations/backup-and-restore.md#recovery-contract)。下方舊建議不自動成為新的續審或實作任務。
+
 評價日期：2026-09-22。對象：同一位維護者開發的後端與前端，合併視為一套產品。
 
 **我的整體判斷：這是一個完成度高、具有實際工程深度的個人全端作品。最值得肯定的是資料與權限的設計、兩端的責任分層，以及已有實測支持的測試投入。下一階段最有價值的工作，是把跨端一致性、真實裝置行為與故障恢復驗證補完整。**
@@ -8,7 +10,7 @@
 
 > **後續更新（2026-09-22，同日稍晚）：M-FS-01 已依方案 A（整輪成功才保存游標＋執行互斥鎖＋舊裝置一次性補漏）修復並驗證，Medium 閘門限制已解除。**本節保留評價當時的原始敘述與重現方式作為紀錄；修復範圍、測試證據與仍存在的限制見 [目前待處理的審查紀錄](code-review/current.md)「M-FS-01 修復內容」。
 
-> **後續更新（2026-10-01）**：本評價是 2026-09-22 的快照，原意見不改寫。其後的進展：Pull sync 另補了「第一頁回看 60 秒、游標取 max 不倒退」（後端 known-design §64 的晚提交寫入問題，前端 `pullSyncCursor.ts`）；全專案審查（`fatkai-api/docs/code-review/archive/2026-10-01_nathan-review-full-project.md`）與前端 code review 的可直接處理項目都已修復；備份還原已做本機隔離演練（仍缺 production-equivalent 演練與計時）；前端跨分頁 owner barrier（H-001 殘餘）依 known-design §34 刻意暫不做。
+> **後續更新（2026-10-01）**：本評價是 2026-09-22 的快照，原意見不改寫。其後的進展：Pull sync 另補了「第一頁回看 60 秒、游標取 max 不倒退」（後端 known-design §64 的晚提交寫入問題，前端 `pullSyncCursor.ts`）；全專案審查（`fatkai-api/docs/code-review/archive/2026-10-01_nathan-review-full-project.md`）與前端 code review 的可直接處理項目都已修復；備份還原已做本機隔離演練（RTO 已決議不設目標，不排程計時演練）；前端跨分頁 owner barrier（H-001 殘餘）依 known-design §34 刻意暫不做。
 
 ## 1. 先看需要處理的問題
 

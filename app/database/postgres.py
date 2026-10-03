@@ -17,7 +17,8 @@ type DBInstance = DeclarativeBase | list[DeclarativeBase]
 engine = create_async_engine(
     settings.DATABASE.postgres.url,
     echo=False,
-    pool_size=20,
+    # 連線預算（known-design §70）：4 workers × (10 + 10) = 80 ≤ PG 可用 97（max_connections 100 − 保留 3）
+    pool_size=10,
     max_overflow=10,
     pool_pre_ping=True,
     pool_recycle=3600,

@@ -213,6 +213,7 @@ async def test_search_foods_given_repo_page_will_map_to_page_data(mock_db: Async
         per_page=20,
         sort_by="calories",
         order="asc",
+        mine_first=True,
     )
     assert result.total == 1
     assert result.items[0].id == 10

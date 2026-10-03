@@ -6,12 +6,14 @@ import importlib.util
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
+from typing import Literal
 
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from app.features.user.models import User
 from tests.support.integration_database import AsyncSessionFactory
@@ -41,15 +43,39 @@ def _load_migration() -> ModuleType:
 
 
 async def _run_upgrade(session: AsyncSession) -> None:
-    module = _load_migration()
-    upgrade: Callable[[], None] = module.upgrade
+    await _run_migration(session, "upgrade")
 
-    def run(sync_session: object) -> None:
-        connection = sync_session.connection()  # type: ignore[attr-defined]
+
+async def _run_migration(session: AsyncSession, direction: Literal["upgrade", "downgrade"]) -> None:
+    module = _load_migration()
+    migration_step: Callable[[], None] = getattr(module, direction)
+
+    def run(sync_session: Session) -> None:
+        connection = sync_session.connection()
         with Operations.context(MigrationContext.configure(connection)):
-            upgrade()
+            migration_step()
 
     await session.run_sync(run)
+
+
+@pytest.mark.parametrize("email", ["Rollback.Mixed@Example.com", "rollback.lower@example.com"])
+async def test_downgrade_given_normalized_email_will_preserve_compatible_data_without_restoring_case(
+    email: str,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """R-129：此資料 migration 的 downgrade 為 no-op，原始大小寫不可逆且不應捏造還原。"""
+    credentials = await api_user_factory.create()
+    async with transactional_session_factory() as session:
+        await session.execute(update(User).where(User.id == credentials.user_id).values(email=email))
+        before_username = await session.scalar(select(User.username).where(User.id == credentials.user_id))
+        await _run_migration(session, "upgrade")
+        await _run_migration(session, "downgrade")
+        row = (await session.execute(select(User.email, User.username).where(User.id == credentials.user_id))).one()
+        assert row.email == email.lower()
+        assert row.username == before_username
+        await _run_migration(session, "upgrade")
+        assert await session.scalar(select(User.email).where(User.id == credentials.user_id)) == email.lower()
 
 
 async def test_upgrade_given_mixed_case_email_will_lowercase_it(

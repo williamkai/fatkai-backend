@@ -562,6 +562,25 @@ async def test_food_delete_openapi_will_document_tombstone_contract_not_permanen
     assert "parent_id" in description
 
 
+async def test_search_food_items_given_wildcard_keyword_will_match_literal_text_only(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """C：keyword 內的 % 與 _ 是字面文字，不是 LIKE 萬用字元。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    _, literal_fork_id = await _create_scope_food(async_client, headers, "百分比%_契約食物")
+    await _create_scope_food(async_client, headers, "無關契約食物")
+
+    found: dict[str, set[int]] = {}
+    for keyword in ("%", "_", "比%_"):
+        params = {"scope": "mine", "keyword": keyword}
+        data = _success_data(await async_client.get(_BASE + "/", headers=headers, params=params))
+        found[keyword] = {item["id"] for item in data["items"]}
+
+    assert found == {"%": {literal_fork_id}, "_": {literal_fork_id}, "比%_": {literal_fork_id}}
+
+
 async def _create_scope_food(client: AsyncClient, headers: dict[str, str], name: str) -> tuple[int, int]:
     """建立即分支：回傳 (公開根項目 id, 建立者自己的私人 fork id)。"""
     data = _success_data(

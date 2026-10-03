@@ -22,9 +22,15 @@ SEARCH_DESC = """
     - `all` (預設)：所有 Public Exercise，加上自己的 Private Exercise（單純聯集，不排除已 Fork 的來源）。
     - `mine`：自己的 Private Exercise（包含 Fork），加上自己建立、但尚未被自己 Fork 的 Public Exercise。
     - `smart`：自己的 Private Exercise，加上尚未被自己 Fork 的 Public Exercise，避免同一來源重複。
+    - `public`：僅所有 Public Exercise（含自己建立的），不含任何 Private。
+    - `unused_public`：Public Exercise 中，尚未被自己 Fork、且自己的訓練紀錄從未直接引用的項目。
 - **排序** (`sort_by`)：
     - 支援 `updated_at`, `created_at`, `name`, `part`, `exercise_type` (動作類型)。
     - 預設依 `updated_at` 排序。
+    - 有 `keyword` 且 `sort_by=updated_at` 時，先依相關度：
+      名稱完全符合 > 開頭符合 > 包含 > 僅部位／類型符合；選擇其他欄位排序時不套用相關度。
+- **自己優先** (`mine_first`)：預設 `true`，自己建立的項目固定排在最前面，其餘依排序參數；
+  設為 `false` 則全部混合排序。`public`／`unused_public` 範圍不套用。
 
 ## 分頁說明
 預設每頁顯示 20 筆 (`per_page`)。

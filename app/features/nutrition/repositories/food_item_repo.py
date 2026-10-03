@@ -2,14 +2,27 @@ from datetime import datetime
 from typing import Literal, cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, SQLColumnExpression, and_, asc, desc, exists, func, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    SQLColumnExpression,
+    asc,
+    desc,
+    exists,
+    func,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload
 
 from app.features.nutrition.models import DietLog, FoodItem
 from app.shared.base_repository import BaseRepository
+from app.shared.catalog_search import apply_order, apply_scope, keyword_filter
 from app.shared.constants import SearchScope
+from app.shared.sql_like import LIKE_ESCAPE_CHAR, escape_like
 from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.date_utils import now_utc
 
@@ -121,33 +134,23 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         per_page: int = 20,
         sort_by: str = "updated_at",
         order: Literal["asc", "desc"] = "desc",
+        mine_first: bool = True,
     ) -> PaginationResult[FoodItem]:
 
         stmt = select(self.model).where(self.model.deleted_at.is_(None))
-
-        if scope == SearchScope.MINE:
-            stmt = self._filter_mine_scope(stmt, user_id)
-        elif scope == SearchScope.SMART:
-            stmt = self._filter_smart_scope(stmt, user_id)
-        else:
-            stmt = self._filter_all_scope(stmt, user_id)
-
+        stmt = apply_scope(stmt, self.model, user_id, scope, used_ids=self._logged_food_ids(user_id))
         if keyword:
-            pattern = f"%{keyword}%"
-            stmt = stmt.where(or_(self.model.name.ilike(pattern), self.model.brand.ilike(pattern)))
-
-        sort_column = getattr(self.model, sort_by, self.model.updated_at)
-        sort_func = desc if order == "desc" else asc
-        stmt = stmt.order_by(
-            # creator_id 為 NULL（系統內建／建立者已刪）時比較結果為 NULL，DESC 預設 NULLS FIRST，需明確排最後（S10）
-            desc(self.model.creator_id == user_id).nulls_last(),
-            sort_func(sort_column),
+            stmt = stmt.where(keyword_filter([self.model.name, self.model.brand], keyword))
+        stmt = apply_order(
+            stmt,
+            self.model,
+            user_id,
+            scope=scope,
+            keyword=keyword,
+            sort_by=sort_by,
+            order=order,
+            mine_first=mine_first,
         )
-
-        if sort_by != "updated_at":
-            stmt = stmt.order_by(desc(self.model.updated_at))
-
-        stmt = stmt.order_by(sort_func(self.model.id))
         stmt = stmt.options(*self._read_opts())
         return await self._paginate(stmt, page=page, per_page=per_page)
 
@@ -191,8 +194,13 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         """Admin 查詢全部 FoodItem，不套用一般 User 的 owner scope。"""
         conditions: list[ColumnElement[bool]] = [self.model.deleted_at.is_(None)]
         if keyword:
-            pattern = f"%{keyword}%"
-            conditions.append(or_(self.model.name.ilike(pattern), self.model.brand.ilike(pattern)))
+            pattern = f"%{escape_like(keyword)}%"
+            conditions.append(
+                or_(
+                    self.model.name.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
+                    self.model.brand.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
+                )
+            )
         if is_public is not None:
             conditions.append(self.model.is_public.is_(is_public))
         if creator_id is not None:
@@ -338,47 +346,14 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         return exists().where(FoodItem.image_file_id == file_id_column)
 
     # ── 私有 ────────────────────────────────────────────────────────────────
-    def _get_forked_parent_ids(self, user_id: int) -> Select:
-        """
-        取得「我已經 Fork 過」的來源食物 ID 列表 (Subquery)
-        對應舊版: _get_forked_public_ids
-        """
-        return select(self.model.parent_id).where(
-            self.model.creator_id == user_id,
-            self.model.parent_id.is_not(None),
-            self.model.deleted_at.is_(None),
+    @staticmethod
+    def _logged_food_ids(user_id: int) -> Select:
+        """我的（未刪除）飲食紀錄直接引用過的食物 ID，供 unused_public 範圍排除。"""
+        return select(DietLog.food_item_id).where(
+            DietLog.user_id == user_id,
+            DietLog.food_item_id.is_not(None),
+            DietLog.deleted_at.is_(None),
         )
-
-    def _filter_smart_scope(self, stmt: Select, user_id: int) -> Select:
-        """
-        Smart Scope (智慧顯示):
-        1. 我的私人食物 (is_public=False)
-        2. 公開食物 (is_public=True)，但排除掉「我已經 Fork 過」的來源
-        """
-        forked_subquery = self._get_forked_parent_ids(user_id)
-        my_private = and_(self.model.creator_id == user_id, self.model.is_public.is_(False))
-        valid_public = and_(self.model.is_public.is_(True), self.model.id.not_in(forked_subquery))
-
-        return stmt.where(or_(my_private, valid_public))
-
-    def _filter_mine_scope(self, stmt: Select, user_id: int) -> Select:
-        """
-        Mine Scope: 我的私人 FoodItem + 我自己建立、但還沒被我 Fork 過的公開 FoodItem。
-        同 Smart Scope，但公開那段只留「建立者是我自己」的（排除他人建立的公開項目）。
-        """
-        forked_subquery = self._get_forked_parent_ids(user_id)
-        my_private = and_(self.model.creator_id == user_id, self.model.is_public.is_(False))
-        my_public_not_forked = and_(
-            self.model.creator_id == user_id,
-            self.model.is_public.is_(True),
-            self.model.id.not_in(forked_subquery),
-        )
-        return stmt.where(or_(my_private, my_public_not_forked))
-
-    def _filter_all_scope(self, stmt: Select, user_id: int) -> Select:
-        """All Scope: 所有 Public FoodItem + 我自己的私人 FoodItem（不做 Fork 排除，單純聯集）。"""
-        my_private = and_(self.model.creator_id == user_id, self.model.is_public.is_(False))
-        return stmt.where(or_(self.model.is_public.is_(True), my_private))
 
     @staticmethod
     def _scalar_opts() -> LoaderOptions:

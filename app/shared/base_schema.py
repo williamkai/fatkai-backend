@@ -49,6 +49,8 @@ class AutoSchema(BaseModel):
         from_attributes=True,
         populate_by_name=True,
         str_strip_whitespace=True,
+        # 回應一律會帶出有預設值的欄位：OpenAPI 回應 schema 要標成 required，前端產生的型別才不會把它們變成可省略
+        json_schema_serialization_defaults_required=True,
     )
 
     @model_serializer(mode="wrap")
