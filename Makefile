@@ -27,6 +27,7 @@ help:
 	@echo "-------------------------------------------------------------------"
 	@echo "📐 [文件圖表]       make diagrams-er    (由 Model 產生 Mermaid ER 圖到 docs/diagrams/er/)"
 	@echo "                   make diagrams-deps  (分析 import 產生依賴圖並檢查分層規則)"
+	@echo "                   make openapi-export out=PATH (離線匯出 OpenAPI 規格，供前端產生型別)"
 	@echo "-------------------------------------------------------------------"
 	@echo "🔎 [代碼品質]       make lint           (執行 Ruff 檢查與修復)"
 	@echo "                   make format         (執行 Ruff 格式化)"
@@ -113,6 +114,9 @@ diagrams-er:
 
 diagrams-deps:
 	$(UV_RUN) python -m scripts.gen_dependency_diagrams
+
+openapi-export:
+	$(UV_RUN) python -m scripts.export_openapi $(out)
 
 # ===== 4. 程式碼品質 (Ruff) =====
 lint:
