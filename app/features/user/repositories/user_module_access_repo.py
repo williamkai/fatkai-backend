@@ -10,6 +10,7 @@ from app.features.user.models import SystemModule, User, UserModuleAccess
 from app.features.user.repositories._loaders import user_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import ModuleAccessStatus
+from app.shared.sql_like import LIKE_ESCAPE_CHAR, escape_like
 from app.shared.types import LoaderOptions, PaginationResult
 
 
@@ -115,7 +116,11 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
         if keyword:
             stmt = stmt.join(UserModuleAccess.user)
             stmt = stmt.options(contains_eager(UserModuleAccess.user).options(*user_scalar_opts()))
-            stmt = stmt.where(User.email.ilike(f"%{keyword}%") | User.username.ilike(f"%{keyword}%"))
+            pattern = f"%{escape_like(keyword)}%"
+            stmt = stmt.where(
+                User.email.ilike(pattern, escape=LIKE_ESCAPE_CHAR)
+                | User.username.ilike(pattern, escape=LIKE_ESCAPE_CHAR)
+            )
         else:
             stmt = stmt.options(joinedload(UserModuleAccess.user).options(*user_scalar_opts()))
 

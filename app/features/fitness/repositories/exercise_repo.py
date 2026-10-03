@@ -10,6 +10,7 @@ from app.features.fitness.models import Exercise, WorkoutSet
 from app.features.fitness.repositories._loaders import exercise_read_opts, exercise_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import SearchScope
+from app.shared.sql_like import LIKE_ESCAPE_CHAR, escape_like
 from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.date_utils import now_utc
 
@@ -97,12 +98,12 @@ class ExerciseRepository(BaseRepository[Exercise]):
             stmt = self._filter_all_scope(stmt, user_id)
 
         if keyword:
-            pattern = f"%{keyword}%"
+            pattern = f"%{escape_like(keyword)}%"
             stmt = stmt.where(
                 or_(
-                    self.model.name.ilike(pattern),
-                    self.model.part.ilike(pattern),
-                    self.model.exercise_type.ilike(pattern),
+                    self.model.name.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
+                    self.model.part.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
+                    self.model.exercise_type.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
                 )
             )
 
@@ -162,12 +163,12 @@ class ExerciseRepository(BaseRepository[Exercise]):
         if creator_id is not None:
             conditions.append(self.model.creator_id == creator_id)
         if keyword:
-            pattern = f"%{keyword}%"
+            pattern = f"%{escape_like(keyword)}%"
             conditions.append(
                 or_(
-                    self.model.name.ilike(pattern),
-                    self.model.part.ilike(pattern),
-                    self.model.exercise_type.ilike(pattern),
+                    self.model.name.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
+                    self.model.part.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
+                    self.model.exercise_type.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
                 )
             )
 

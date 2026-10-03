@@ -12,6 +12,7 @@ from sqlalchemy.sql import ColumnElement
 from app.features.fitness.models import Exercise, WorkoutSession, WorkoutSet
 from app.features.fitness.repositories._loaders import exercise_read_opts
 from app.shared.base_repository import BaseRepository
+from app.shared.sql_like import LIKE_ESCAPE_CHAR, escape_like
 from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
 
@@ -160,8 +161,13 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         if end_date:
             stmt = stmt.where(start_day <= end_date)
         if keyword:
-            pattern = f"%{keyword}%"
-            stmt = stmt.where(or_(self.model.title.ilike(pattern), self.model.note.ilike(pattern)))
+            pattern = f"%{escape_like(keyword)}%"
+            stmt = stmt.where(
+                or_(
+                    self.model.title.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
+                    self.model.note.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
+                )
+            )
 
         stmt = stmt.order_by(desc(self.model.start_time), desc(self.model.id))
         stmt = self._filter_not_deleted(stmt)

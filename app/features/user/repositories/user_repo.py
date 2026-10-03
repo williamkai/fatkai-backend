@@ -12,6 +12,7 @@ from app.features.user.models import User, UserModuleAccess, UserProfile, UserRo
 from app.features.user.repositories._loaders import user_scalar_opts
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import RoleName
+from app.shared.sql_like import LIKE_ESCAPE_CHAR, escape_like
 from app.shared.types import LoaderOptions, PaginationResult
 
 
@@ -190,12 +191,12 @@ class UserRepository(BaseRepository[User]):
         """
         stmt = select(self.model).options(*self._full_opts()).order_by(desc(self.model.created_at))
         if keyword:
-            pattern = f"%{keyword}%"
+            pattern = f"%{escape_like(keyword)}%"
             stmt = stmt.where(
                 or_(
-                    self.model.username.ilike(pattern),
-                    self.model.email.ilike(pattern),
-                    self.model.profile.has(UserProfile.nickname.ilike(pattern)),
+                    self.model.username.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
+                    self.model.email.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
+                    self.model.profile.has(UserProfile.nickname.ilike(pattern, escape=LIKE_ESCAPE_CHAR)),
                 )
             )
         if is_active is not None:

@@ -7,7 +7,7 @@ from app.api.v1.docs.base_doc import (
     VALIDATION_ERROR_422,
     doc_from_exc,
 )
-from app.core.exceptions.types import BusinessError, NotFoundError
+from app.core.exceptions.types import BusinessError, NotFoundError, RateLimitError
 
 # =========================================
 #  Upload API (上傳檔案)
@@ -46,7 +46,8 @@ UPLOAD_RESPONSES: dict[int | str, dict[str, Any]] = cast(
             "格式不符": "僅支援上傳圖片格式 (JPG, PNG, GIF, WEBP)",
             "檔案過大": "檔案大小超過限制（最大 10 MB）",
         },
-    ),
+    )
+    | doc_from_exc(RateLimitError, description="上傳次數超過限制"),
 )
 
 

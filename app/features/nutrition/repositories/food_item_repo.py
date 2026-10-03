@@ -10,6 +10,7 @@ from sqlalchemy.orm import joinedload, noload
 from app.features.nutrition.models import DietLog, FoodItem
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import SearchScope
+from app.shared.sql_like import LIKE_ESCAPE_CHAR, escape_like
 from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.date_utils import now_utc
 
@@ -133,8 +134,13 @@ class FoodItemRepository(BaseRepository[FoodItem]):
             stmt = self._filter_all_scope(stmt, user_id)
 
         if keyword:
-            pattern = f"%{keyword}%"
-            stmt = stmt.where(or_(self.model.name.ilike(pattern), self.model.brand.ilike(pattern)))
+            pattern = f"%{escape_like(keyword)}%"
+            stmt = stmt.where(
+                or_(
+                    self.model.name.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
+                    self.model.brand.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
+                )
+            )
 
         sort_column = getattr(self.model, sort_by, self.model.updated_at)
         sort_func = desc if order == "desc" else asc
@@ -191,8 +197,13 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         """Admin 查詢全部 FoodItem，不套用一般 User 的 owner scope。"""
         conditions: list[ColumnElement[bool]] = [self.model.deleted_at.is_(None)]
         if keyword:
-            pattern = f"%{keyword}%"
-            conditions.append(or_(self.model.name.ilike(pattern), self.model.brand.ilike(pattern)))
+            pattern = f"%{escape_like(keyword)}%"
+            conditions.append(
+                or_(
+                    self.model.name.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
+                    self.model.brand.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
+                )
+            )
         if is_public is not None:
             conditions.append(self.model.is_public.is_(is_public))
         if creator_id is not None:
