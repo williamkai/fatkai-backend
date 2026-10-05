@@ -84,6 +84,41 @@ _Avoid_: Media Library File, Static Asset, Permanent File
 
 ---
 
+### Coaching
+
+**Coach Module**:
+The Module `FITNESS_COACHING` (display name 教練工具). An administrator-approved capability to give training guidance; it is not part of the default Modules. A Trainee needs no Module beyond logging in. It gates only the Coach side: issuing Coaching Invitations, and (in later batches) writing programs and reading a Trainee's Workout Logs. Revoking it pauses the Coach side only; existing Coaching Relationships are kept and the Trainee side keeps working.
+_Avoid_: Trainer Role, Coach Role (Coach and Trainee are positions inside one Coaching Relationship, never a system Role)
+
+**Coaching Invitation**:
+A private, single-use, 7-day link a Coach issues to start a Coaching Relationship. It names no recipient, so whoever consents first becomes the Trainee. Only a SHA-256 hash of the token is stored; the raw token is shown once at creation, so a lost link is revoked and reissued. Status is derived, never stored: `accepted`, then `revoked`, then `expired`, otherwise `pending`. The consent text it was issued under is identified by `consent_version`. Any unknown, revoked, expired, or already-used (by someone else) token answers the same 404, so the API never reveals which case applies.
+_Avoid_: Friend request, Follow, Invite code
+
+**Coaching Relationship**:
+A directed link from a Coach to a Trainee, created when the Trainee accepts a Coaching Invitation; the Coach gives no second confirmation. Many-to-many with no cap, and the same two Users may coach each other (two directed relationships). At most one active (`ended_at IS NULL`) relationship exists per directed pair. Either side may end it, and "unfollow" means the same; ending is permanent, and a new relationship needs a new invitation. A Module revocation never ends a relationship. Consent covers the Trainee's entire Workout Log history (including entries before binding), with `note` and `title` shared; Body Metrics, DietLogs, and private Notes are never shared.
+_Avoid_: Friendship, Subscription, Membership
+
+**Training Template**:
+A Coach's own reusable workout plan (title, note, ordered set targets), kept in a template library only the Coach can see. Using it in a Training Program day or a Training Override *copies* its content; later edits or deletion of the template never change what was copied. A template is a Coach resource, not a Workout Log, and has no Trainee-visible form.
+_Avoid_: Preset, Routine, Plan (reserved for Training Program)
+
+**Set target**:
+One planned set inside a Training Template, Training Program day, or Training Override: required `reps`, optional `weight`, `rpe`, `rest_seconds`, and a note, aligned to Workout Log set fields but never a completed result. Its Exercise must be a live Public Exercise; importing it into a Workout Log goes through the normal Fork rule, and the draft is prefill the Trainee can edit.
+_Avoid_: Planned set (as a stored Workout Set), Prescription
+
+**Training Program**:
+The weekly plan one Coaching Relationship has at a time (at most one active; replacing it soft-deletes the old one). It holds up to seven days keyed by ISO weekday (Monday = 1); a weekday with no row is a rest day, and a day may carry only a note (for example cardio). It ends in effect when the relationship ends.
+_Avoid_: Schedule, Cycle, Assignment
+
+**Training Override**:
+A Coach's special arrangement for one Taipei calendar date within one Coaching Relationship. It replaces the Training Program day for that date as a whole (never appended); its `note` explains why and is shown to the Trainee. At most one active per relationship and date, the date must be today or later when set, and a past one cannot be edited (it can be deleted).
+_Avoid_: Exception, Special day
+
+**Today's training**:
+What a Trainee sees for a date, resolved per active Coaching Relationship: the Training Override if one exists (`source=override`), otherwise the Training Program day for that weekday (`source=program`, empty content means rest), otherwise nothing (`source=none`). Resolving it needs only login and `WORKOUT_LOG`; it never checks whether the Coach still holds the Coach Module.
+
+---
+
 ### Note
 
 **Note**:

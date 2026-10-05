@@ -8,10 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, noload, selectinload
 
 from app.core.exceptions import NotFoundError
-from app.features.user.models import User, UserModuleAccess, UserProfile, UserRole
+from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole
 from app.features.user.repositories._loaders import user_scalar_opts
 from app.shared.base_repository import BaseRepository
-from app.shared.constants import RoleName
+from app.shared.constants import ModuleAccessStatus, ModuleCode, RoleName
 from app.shared.sql_like import LIKE_ESCAPE_CHAR, escape_like
 from app.shared.types import LoaderOptions, PaginationResult
 
@@ -26,6 +26,19 @@ class RegistrationConflictState:
 class PublicUserIdentity:
     user_uuid: UUID
     nickname: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ModuleEligibility:
+    """另一方（非請求者）的 Module 資格投影：JWT 只代表請求者，接受邀請時須查資料庫。"""
+
+    is_active: bool
+    is_admin: bool
+    has_module: bool
+
+    @property
+    def is_eligible(self) -> bool:
+        return self.is_active and (self.is_admin or self.has_module)
 
 
 class UserRepository(BaseRepository[User]):
@@ -155,6 +168,29 @@ class UserRepository(BaseRepository[User]):
             user_id: PublicUserIdentity(user_uuid=user_uuid, nickname=nickname)
             for user_id, user_uuid, nickname in result.all()
         }
+
+    async def get_module_eligibility(self, user_id: int, module_code: ModuleCode) -> ModuleEligibility | None:
+        """單次查詢取得帳號啟用狀態、是否 admin、指定 Module 是否為 ACTIVE；使用者不存在回 None。"""
+        has_module = exists().where(
+            UserModuleAccess.user_id == User.id,
+            UserModuleAccess.module_id == SystemModule.id,
+            SystemModule.code == module_code.value,
+            UserModuleAccess.status == ModuleAccessStatus.ACTIVE,
+        )
+        stmt = (
+            select(User.is_active, UserRole.name, has_module)
+            .join(UserRole, UserRole.id == User.role_id)
+            .where(User.id == user_id)
+        )
+        row = (await self.db.execute(stmt)).first()
+        if row is None:
+            return None
+        is_active, role_name, module_active = row
+        return ModuleEligibility(
+            is_active=is_active,
+            is_admin=role_name == RoleName.ADMIN,
+            has_module=bool(module_active),
+        )
 
     async def is_admin_by_id(self, user_id: int) -> bool:
         """檢查指定使用者是否為 admin 角色；供跨 feature 授權判斷使用（例如聊天室踢人不可踢管理員）。"""

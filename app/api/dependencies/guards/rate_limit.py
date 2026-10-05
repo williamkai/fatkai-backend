@@ -173,6 +173,17 @@ DateInviteGuestRateLimitDep = Annotated[
     ),
 ]
 
+CoachingInvitationTokenRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.coaching_invitation_token_times,
+            seconds=_RATE_LIMIT.coaching_invitation_token_seconds,
+            bucket="coaching_invitation_token",
+        )
+    ),
+]
+
 ImageTransformCreateRateLimitDep = Annotated[
     None,
     Depends(

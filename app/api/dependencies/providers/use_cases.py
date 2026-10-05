@@ -27,6 +27,18 @@ from app.use_cases import (
 )
 from app.use_cases.admin import AdminPermissionChangeUseCase
 from app.use_cases.chat import KickMemberUseCase, NotifyOfflineMembersUseCase
+from app.use_cases.coaching import (
+    AcceptInvitationUseCase,
+    CoachingRelationshipQueryUseCase,
+    GetMyTrainingUseCase,
+    GetWorkoutDraftUseCase,
+    PreviewInvitationUseCase,
+    TraineeWorkoutLogUseCase,
+    TrainingContentQueryUseCase,
+    TrainingOverrideWriteUseCase,
+    TrainingProgramWriteUseCase,
+    TrainingTemplateWriteUseCase,
+)
 from app.use_cases.file import AdminFileUseCase
 from app.use_cases.health import BodyMetricUseCase, GetWeightTrendUseCase
 from app.use_cases.image_transform.delete_image_transform import DeleteImageTransformUseCase
@@ -36,6 +48,7 @@ from .core import DBSessionDep, RedisDep
 from .repos import (
     BodyMetricRepoDep,
     ChatRoomMemberRepoDep,
+    CoachingRelationshipRepoDep,
     CommentRepoDep,
     DateLocationRepoDep,
     DietLogRepoDep,
@@ -48,6 +61,9 @@ from .repos import (
     ImageTransformJobRepoDep,
     NoteFileAttachmentRepoDep,
     NoteRepoDep,
+    TrainingOverrideRepoDep,
+    TrainingProgramRepoDep,
+    TrainingTemplateRepoDep,
     UserRepoDep,
     UserSocialAccountRepoDep,
     WorkoutSessionRepoDep,
@@ -57,6 +73,8 @@ from .services import (
     AuthServiceDep,
     BodyMetricServiceDep,
     ChatRoomServiceDep,
+    CoachingInvitationServiceDep,
+    CoachingRelationshipServiceDep,
     CommentServiceDep,
     DateInviteServiceDep,
     FileServiceDep,
@@ -68,6 +86,9 @@ from .services import (
     ModuleAvailabilityServiceDep,
     NotificationServiceDep,
     PermissionEpochServiceDep,
+    TrainingOverrideServiceDep,
+    TrainingProgramServiceDep,
+    TrainingTemplateServiceDep,
     UserProvisioningServiceDep,
 )
 
@@ -498,3 +519,168 @@ def get_finalize_date_invite_use_case(
 
 
 FinalizeDateInviteUseCaseDep = Annotated[FinalizeDateInviteUseCase, Depends(get_finalize_date_invite_use_case)]
+
+
+def get_preview_invitation_use_case(
+    invitation_service: CoachingInvitationServiceDep,
+    user_repo: UserRepoDep,
+    availability: ModuleAvailabilityServiceDep,
+) -> PreviewInvitationUseCase:
+    return PreviewInvitationUseCase(
+        invitation_service=invitation_service, user_repo=user_repo, availability=availability
+    )
+
+
+PreviewInvitationUseCaseDep = Annotated[PreviewInvitationUseCase, Depends(get_preview_invitation_use_case)]
+
+
+def get_accept_invitation_use_case(  # noqa: PLR0913
+    session: DBSessionDep,
+    invitation_service: CoachingInvitationServiceDep,
+    relationship_service: CoachingRelationshipServiceDep,
+    relationship_repo: CoachingRelationshipRepoDep,
+    user_repo: UserRepoDep,
+    availability: ModuleAvailabilityServiceDep,
+) -> AcceptInvitationUseCase:
+    return AcceptInvitationUseCase(
+        session=session,
+        invitation_service=invitation_service,
+        relationship_service=relationship_service,
+        relationship_repo=relationship_repo,
+        user_repo=user_repo,
+        availability=availability,
+    )
+
+
+AcceptInvitationUseCaseDep = Annotated[AcceptInvitationUseCase, Depends(get_accept_invitation_use_case)]
+
+
+def get_coaching_relationship_query_use_case(
+    relationship_repo: CoachingRelationshipRepoDep,
+    user_repo: UserRepoDep,
+) -> CoachingRelationshipQueryUseCase:
+    return CoachingRelationshipQueryUseCase(relationship_repo=relationship_repo, user_repo=user_repo)
+
+
+CoachingRelationshipQueryUseCaseDep = Annotated[
+    CoachingRelationshipQueryUseCase, Depends(get_coaching_relationship_query_use_case)
+]
+
+
+def get_trainee_workout_log_use_case(
+    relationship_repo: CoachingRelationshipRepoDep,
+    workout_session_repo: WorkoutSessionRepoDep,
+    user_repo: UserRepoDep,
+) -> TraineeWorkoutLogUseCase:
+    return TraineeWorkoutLogUseCase(
+        relationship_repo=relationship_repo,
+        workout_session_repo=workout_session_repo,
+        user_repo=user_repo,
+    )
+
+
+TraineeWorkoutLogUseCaseDep = Annotated[TraineeWorkoutLogUseCase, Depends(get_trainee_workout_log_use_case)]
+
+
+def get_training_template_write_use_case(
+    session: DBSessionDep,
+    template_service: TrainingTemplateServiceDep,
+    exercise_repo: ExerciseRepoDep,
+) -> TrainingTemplateWriteUseCase:
+    return TrainingTemplateWriteUseCase(session=session, template_service=template_service, exercise_repo=exercise_repo)
+
+
+TrainingTemplateWriteUseCaseDep = Annotated[TrainingTemplateWriteUseCase, Depends(get_training_template_write_use_case)]
+
+
+def get_training_program_write_use_case(
+    session: DBSessionDep,
+    program_service: TrainingProgramServiceDep,
+    template_repo: TrainingTemplateRepoDep,
+    exercise_repo: ExerciseRepoDep,
+) -> TrainingProgramWriteUseCase:
+    return TrainingProgramWriteUseCase(
+        session=session,
+        program_service=program_service,
+        template_repo=template_repo,
+        exercise_repo=exercise_repo,
+    )
+
+
+TrainingProgramWriteUseCaseDep = Annotated[TrainingProgramWriteUseCase, Depends(get_training_program_write_use_case)]
+
+
+def get_training_override_write_use_case(  # noqa: PLR0913
+    session: DBSessionDep,
+    override_service: TrainingOverrideServiceDep,
+    template_repo: TrainingTemplateRepoDep,
+    program_repo: TrainingProgramRepoDep,
+    relationship_repo: CoachingRelationshipRepoDep,
+    exercise_repo: ExerciseRepoDep,
+) -> TrainingOverrideWriteUseCase:
+    return TrainingOverrideWriteUseCase(
+        session=session,
+        override_service=override_service,
+        template_repo=template_repo,
+        program_repo=program_repo,
+        relationship_repo=relationship_repo,
+        exercise_repo=exercise_repo,
+    )
+
+
+TrainingOverrideWriteUseCaseDep = Annotated[TrainingOverrideWriteUseCase, Depends(get_training_override_write_use_case)]
+
+
+def get_training_content_query_use_case(  # noqa: PLR0913
+    template_repo: TrainingTemplateRepoDep,
+    program_repo: TrainingProgramRepoDep,
+    override_repo: TrainingOverrideRepoDep,
+    relationship_repo: CoachingRelationshipRepoDep,
+    exercise_repo: ExerciseRepoDep,
+) -> TrainingContentQueryUseCase:
+    return TrainingContentQueryUseCase(
+        template_repo=template_repo,
+        program_repo=program_repo,
+        override_repo=override_repo,
+        relationship_repo=relationship_repo,
+        exercise_repo=exercise_repo,
+    )
+
+
+TrainingContentQueryUseCaseDep = Annotated[TrainingContentQueryUseCase, Depends(get_training_content_query_use_case)]
+
+
+def get_my_training_use_case(  # noqa: PLR0913
+    relationship_repo: CoachingRelationshipRepoDep,
+    program_repo: TrainingProgramRepoDep,
+    override_repo: TrainingOverrideRepoDep,
+    exercise_repo: ExerciseRepoDep,
+    user_repo: UserRepoDep,
+) -> GetMyTrainingUseCase:
+    return GetMyTrainingUseCase(
+        relationship_repo=relationship_repo,
+        program_repo=program_repo,
+        override_repo=override_repo,
+        exercise_repo=exercise_repo,
+        user_repo=user_repo,
+    )
+
+
+GetMyTrainingUseCaseDep = Annotated[GetMyTrainingUseCase, Depends(get_my_training_use_case)]
+
+
+def get_workout_draft_use_case(
+    relationship_repo: CoachingRelationshipRepoDep,
+    program_repo: TrainingProgramRepoDep,
+    override_repo: TrainingOverrideRepoDep,
+    exercise_repo: ExerciseRepoDep,
+) -> GetWorkoutDraftUseCase:
+    return GetWorkoutDraftUseCase(
+        relationship_repo=relationship_repo,
+        program_repo=program_repo,
+        override_repo=override_repo,
+        exercise_repo=exercise_repo,
+    )
+
+
+GetWorkoutDraftUseCaseDep = Annotated[GetWorkoutDraftUseCase, Depends(get_workout_draft_use_case)]

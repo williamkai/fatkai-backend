@@ -4,6 +4,7 @@ from app.api.v1.endpoints import (
     admin,
     auth,
     chat,
+    coaching,
     date_invite,
     file,
     finance,
@@ -65,6 +66,10 @@ finance.register_routes(api_router)
 # ── 聊天室 Chat ── /chat/rooms
 
 chat.register_routes(api_router)
+
+# ── 教練指導 Coaching ── /coaching/invitations、/coaching/relationships（學員端只需登入）
+
+coaching.register_routes(api_router)
 
 # ── 約會邀請 Date Invite ── /date-invites/*、/date-invites/guest/*（token 以 X-Guest-Token header 傳入）
 

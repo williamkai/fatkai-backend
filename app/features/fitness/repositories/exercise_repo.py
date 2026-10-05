@@ -249,6 +249,24 @@ class ExerciseRepository(BaseRepository[Exercise]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def list_public_active_ids(self, exercise_ids: list[int]) -> set[int]:
+        """回傳 ids 中「存活的 Public Exercise」子集（課表只能引用 Public Exercise）；一次批次查詢。"""
+        if not exercise_ids:
+            return set()
+        stmt = select(self.model.id).where(
+            self.model.id.in_(exercise_ids),
+            self.model.is_public.is_(True),
+            self.model.deleted_at.is_(None),
+        )
+        return set((await self.db.execute(stmt)).scalars().all())
+
+    async def list_for_display(self, exercise_ids: list[int]) -> list[Exercise]:
+        """批次載入動作顯示資料（含代表圖片）；刻意包含已軟刪除的列，讓呼叫端標示「已不可用」。"""
+        if not exercise_ids:
+            return []
+        stmt = select(self.model).where(self.model.id.in_(exercise_ids)).options(*self._read_opts())
+        return list((await self.db.execute(stmt)).scalars().all())
+
     async def has_dependencies(self, exercise_id: int) -> bool:
         """檢查直接WorkoutSet或Private Fork lineage引用。"""
         stmt = select(
