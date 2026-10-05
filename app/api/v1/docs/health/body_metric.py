@@ -30,6 +30,33 @@ GET_LATEST_DESC = """
 """
 GET_LATEST_RESPONSES = BASE_RESPONSES | VALIDATION_ERROR_422 | doc_from_exc(NotFoundError, description="找不到任何紀錄")
 # =========================================
+#  Trend API (體重趨勢分析)
+# =========================================
+TREND_SUMMARY = "體重趨勢分析"
+TREND_DESC = """
+## 功能說明
+由後端計算體重的平滑趨勢與統計，讓前端避開單日波動（水分、鹽分、排便）造成的誤判；原始資料請用搜尋 API。
+
+- **daily**：區間內每個曆日一筆。`avg_7d` 為含當日往前 7 個曆日的平均，有效筆數不足 4 筆為 `null`
+  且 `low_confidence=true`；
+  `trend` 為 EWMA（α=0.1），缺紀錄日沿用前一日；`deviation` = 當日體重 − 前一日趨勢，
+  絕對值超過 1.0 kg 時 `flag=likely_water_fluctuation`。
+- **weekly**：週一為起點的平均／最低／最高／筆數，與上週平均的差（kg、%）；
+  不足 4 筆為 `low_confidence`；上週無紀錄時差值為 `null`。
+- **current**：以 `end_date` 為基準。`rate_*` 為每日體重線性回歸斜率換算（**減重為正、增重為負**），
+  `rate_class` 依 28 日 %/週分類（very_slow < 0.25、slow < 0.5、moderate ≤ 1.0、fast > 1.0、gaining < 0）。
+  `is_plateau` 僅在今日 7 日平均 ≥ 21 天前 7 日平均 − 0.2 kg 時為 `true`，資料不足 21 天一律 `false`。
+- **goal**：目標體重取 `target_weight_kg` 參數，未填則用個人檔案；皆無時為 `null`。依 28 日回歸速度 ±20% 給出日期範圍，
+  方向不符（例如目標減重但體重上升）或資料不足時不給日期並回傳 `reason`。
+  與 `GET /insights/energy-balance` 的 `goal_progress` 不同：本處僅依體重回歸，不含熱量資料。
+
+查詢區間最長 366 個曆日；系統會自動往前多讀 28 天資料作為視窗，不影響回傳範圍。
+"""
+TREND_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422
+)
+
+# =========================================
 #  Create API (建立)
 # =========================================
 CREATE_SUMMARY = "新增身體數據"

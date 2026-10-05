@@ -1,6 +1,12 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import BodyMetricServiceDep, BodyMetricUseCaseDep, CurrentUser, require_module
+from app.api.dependencies import (
+    BodyMetricServiceDep,
+    BodyMetricUseCaseDep,
+    CurrentUser,
+    GetWeightTrendUseCaseDep,
+    require_module,
+)
 from app.api.v1.docs.health import body_metric as body_metric_doc
 from app.features.health.schemas.body_metric_schema import (
     BodyMetricCreate,
@@ -13,6 +19,7 @@ from app.features.health.schemas.body_metric_schema import (
 )
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 from app.shared.constants import ModuleCode
+from app.use_cases.health.schemas import WeightTrendParams, WeightTrendResponse
 
 router = APIRouter(dependencies=[Depends(require_module(ModuleCode.BODY_METRIC))])
 
@@ -47,6 +54,22 @@ async def get_latest_log(
 ) -> ResponseSchema[BodyMetricRead]:
     result = await service.get_latest_log(user_id=current_user.user_id, params=params)
     return ResponseSchema[BodyMetricRead](data=result)
+
+
+@router.get(
+    "/trend",
+    response_model=ResponseSchema[WeightTrendResponse],
+    summary=body_metric_doc.TREND_SUMMARY,
+    description=body_metric_doc.TREND_DESC,
+    responses=body_metric_doc.TREND_RESPONSES,
+)
+async def get_weight_trend(
+    use_case: GetWeightTrendUseCaseDep,
+    current_user: CurrentUser,
+    params: WeightTrendParams = Depends(),
+) -> ResponseSchema[WeightTrendResponse]:
+    result = await use_case.execute(user_id=current_user.user_id, params=params)
+    return ResponseSchema[WeightTrendResponse](data=result)
 
 
 @router.get(

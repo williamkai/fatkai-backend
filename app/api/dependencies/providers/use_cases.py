@@ -28,7 +28,7 @@ from app.use_cases import (
 from app.use_cases.admin import AdminPermissionChangeUseCase
 from app.use_cases.chat import KickMemberUseCase, NotifyOfflineMembersUseCase
 from app.use_cases.file import AdminFileUseCase
-from app.use_cases.health import BodyMetricUseCase
+from app.use_cases.health import BodyMetricUseCase, GetWeightTrendUseCase
 from app.use_cases.image_transform.delete_image_transform import DeleteImageTransformUseCase
 from app.use_cases.note import CommentUseCase, PublicNoteUseCase
 
@@ -165,6 +165,16 @@ def get_body_metric_use_case(
 
 
 BodyMetricUseCaseDep = Annotated[BodyMetricUseCase, Depends(get_body_metric_use_case)]
+
+
+def get_weight_trend_use_case(
+    user_repo: UserRepoDep,
+    body_metric_repo: BodyMetricRepoDep,
+) -> GetWeightTrendUseCase:
+    return GetWeightTrendUseCase(user_repo=user_repo, body_metric_repo=body_metric_repo)
+
+
+GetWeightTrendUseCaseDep = Annotated[GetWeightTrendUseCase, Depends(get_weight_trend_use_case)]
 
 
 def get_social_login_use_case(  # noqa: PLR0913
