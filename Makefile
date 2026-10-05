@@ -28,6 +28,7 @@ help:
 	@echo "📐 [文件圖表]       make diagrams-er    (由 Model 產生 Mermaid ER 圖到 docs/diagrams/er/)"
 	@echo "                   make diagrams-deps  (分析 import 產生依賴圖並檢查分層規則)"
 	@echo "                   make openapi-export out=PATH (離線匯出 OpenAPI 規格，供前端產生型別)"
+	@echo "                   make weight-trend-golden out=PATH (匯出體重趨勢黃金資料，供前端本機運算比對)"
 	@echo "-------------------------------------------------------------------"
 	@echo "🔎 [代碼品質]       make lint           (執行 Ruff 檢查與修復)"
 	@echo "                   make format         (執行 Ruff 格式化)"
@@ -117,6 +118,9 @@ diagrams-deps:
 
 openapi-export:
 	$(UV_RUN) python -m scripts.export_openapi $(out)
+
+weight-trend-golden:
+	$(UV_RUN) python -m scripts.export_weight_trend_golden $(out)
 
 # ===== 4. 程式碼品質 (Ruff) =====
 lint:

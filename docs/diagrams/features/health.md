@@ -9,7 +9,8 @@
 - `app/features/health/services/body_metric_service.py`
 - `app/features/health/schemas/body_metric_schema.py`、`app/features/health/schemas/_decimal_types.py`
 - `app/features/health/utils/__init__.py`、`app/features/health/utils/metric_targets.py`、`app/features/health/utils/numeric.py`
-- `app/use_cases/health/body_metric_use_case.py`
+- `app/use_cases/health/body_metric_use_case.py`、`app/use_cases/health/get_weight_trend.py`、`app/use_cases/health/schemas.py`
+- `app/features/health/utils/weight_trend.py`（體重趨勢純計算）
 - `app/use_cases/dashboard/get_daily_dashboard.py`
 - `app/use_cases/insights/get_energy_balance_insights.py`（`_load_daily_series`、`_build_locf_series` 等 health 相關段落）
 - `app/use_cases/sync/get_sync_status_use_case.py`
@@ -25,6 +26,7 @@
 - 本流程只讀取 UserProfile，未讀到任何 health 寫入回 profile 的程式碼（目標體重 `target_weight_kg` 只在 insights 讀取）。
 - 外部服務：PostgreSQL；Redis 僅用於 `require_module` 的模組全域停用檢查。本流程未讀到 Resend、Turnstile 被 health 使用。
 - 也支援 PWA 離線同步：`client_uuid` 冪等建立、`GET /sync` 增量拉取、tombstone（軟刪除）。
+- `GET /trend` 提供體重平滑趨勢分析（見第 9 節）；PWA 本機優先模式在前端重算同一組規則，後端為權威（known-design 第 77 節）。
 
 ## 1. 建立身體指標（POST /v1/body-metrics/）
 `POST /v1/body-metrics/`，router 掛 `require_module(ModuleCode.BODY_METRIC)`，注入 `CurrentUser`。`BodyMetricUseCase.create_log` 先讀 profile，再呼叫 `BodyMetricService._create_log_uncommitted`，最後由 Use Case commit 一次。
@@ -308,8 +310,49 @@ sequenceDiagram
 - 純計算、不寫 DB、不 commit；Insights 也讀 `profile.target_weight_kg` 與 `goal_type`（User 側），health 未寫入這些欄位。
 - 沒有體態紀錄時的 verdict code 為 `INSUFFICIENT_BODY_METRIC`（`app/use_cases/insights/schemas.py`）。
 
-## 9. 相依注入與守衛
-- `BodyMetricRepoDep = get_repo(BodyMetricLogRepository)`（`providers/repos.py`）；`get_body_metric_service` 組 `BodyMetricService(session, body_metric_repo)`；`get_body_metric_use_case` 組 `BodyMetricUseCase(session, user_repo, body_metric_service)`。
+## 9. 體重趨勢分析（GET /v1/body-metrics/trend）
+`GET /v1/body-metrics/trend`，router 掛 `require_module(ModuleCode.BODY_METRIC)`，注入 `CurrentUser` 與 `GetWeightTrendUseCaseDep`。`GetWeightTrendUseCase.execute` 協調 User（目標體重）與 BodyMetric（體重序列），純計算、不寫 DB、不 commit。
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant EP as Endpoint
+    participant UC as GetWeightTrendUseCase
+    participant UR as UserRepository
+    participant BR as BodyMetricLogRepository
+    participant WT as weight_trend utils
+    participant DB as PostgreSQL
+
+    C->>EP: GET body-metrics trend 帶 start_date end_date target_weight_kg 可選
+    Note over EP: WeightTrendParams 驗證區間順序<br/>與 366 日曆天上限
+    EP->>UC: execute user_id params
+    alt 未帶 target_weight_kg
+        UC->>UR: get_with_profile_by_id
+        UR->>DB: 讀 User 與 profile
+        UR-->>UC: profile.target_weight_kg 或 None
+    end
+    UC->>BR: list_logs_in_range_asc 起日往前 28 天 至 end_date
+    BR->>DB: 區間內未刪除紀錄 record_date 遞增
+    BR-->>UC: logs
+    UC->>UC: 建成 record_date 對 weight 序列 每日最多一筆
+    UC->>WT: build_ewma_trend 由區間第一筆起遞推
+    UC->>WT: window_average flag_deviation 逐日填 daily
+    UC->>WT: weekly_stats 週一起算 含與上週平均差
+    UC->>WT: regression_loss_rate 14 與 28 日 classify_rate is_plateau
+    UC->>WT: estimate_goal_eta 依 28 日速度 正負 20 百分比
+    UC-->>EP: WeightTrendResponse daily weekly current goal
+    EP-->>C: ResponseSchema
+```
+
+- 查詢起日往前多撈 `WEIGHT_TREND_LOOKBACK_DAYS`（28）天供視窗、回歸與停滯比較；回傳的 `daily` 只涵蓋 `start_date`～`end_date`，但 EWMA 與週統計用的是整段序列。
+- 全程 `Decimal`，只在輸出時 `decimal_round`（ROUND_HALF_UP）到 2 位；`daily[].weight`、`weekly[].min/max` 為原值。
+- 常數集中在 `app/features/health/constants.py` 的 `WEIGHT_TREND_*`、`WEIGHT_RATE_*`；純函式在 `app/features/health/utils/weight_trend.py`，不碰 DB。
+- 無目標體重時 `goal` 為 `null`；有目標但無趨勢體重時 `goal.reason=no_trend_weight`，其餘原因見 `GoalEtaReason`。
+- 與 `GET /insights/energy-balance` 的 `goal_progress` 不同：本處只依體重回歸，不含熱量資料。
+- 前端 PWA 本機優先模式不呼叫此 API，由本地鏡像在 `weightTrendCompute.ts` 重算；後端改規則後以 `make weight-trend-golden out=PATH` 重產黃金資料給前端比對（known-design 第 77 節）。
+
+## 10. 相依注入與守衛
+- `BodyMetricRepoDep = get_repo(BodyMetricLogRepository)`（`providers/repos.py`）；`get_body_metric_service` 組 `BodyMetricService(session, body_metric_repo)`；`get_body_metric_use_case` 組 `BodyMetricUseCase(session, user_repo, body_metric_service)`；`get_weight_trend_use_case` 組 `GetWeightTrendUseCase(user_repo, body_metric_repo)`（唯讀，不需要 session）。
 - `BodyMetricService` 只注入同 feature 的 repository；User 資料由 `BodyMetricUseCase` 提供 `BodyMetricProfileContext`（Health-owned dataclass），Service 不 import User 模型。
 - 所有 endpoint 都注入 `CurrentUser`；router 級 `require_module(ModuleCode.BODY_METRIC)`，並無 public 路由。
 
