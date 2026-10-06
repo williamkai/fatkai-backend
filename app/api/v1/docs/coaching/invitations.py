@@ -17,6 +17,7 @@ CREATE_DESC = """
 ## 功能說明
 教練建立一份單次使用、7 天有效、不指定收件人的私人邀請。回應的 `token` **只出現這一次**
 （資料庫只存雜湊），遺失請撤銷後重建。
+每位教練同時最多 20 份待接受的邀請，超過回 409，請先撤銷不需要的邀請。
 
 ## 分享方式
 前端將 token 放在 URL fragment（`#tk=...`）分享，不要放進 query；學員登入後再以 body 送到
@@ -27,7 +28,7 @@ CREATE_DESC = """
 須持有 **FITNESS_COACHING** 模組（管理員免檢）。維護中回 503。
 """
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
-    dict[int | str, dict[str, Any]], COACH_BASE_RESPONSES | MAINTENANCE_RESPONSES
+    dict[int | str, dict[str, Any]], COACH_BASE_RESPONSES | MAINTENANCE_RESPONSES | CONFLICT_RESPONSES
 )
 
 # =========================================

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, and_, select
+from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.coaching.constants import InvitationStatus
@@ -32,6 +32,15 @@ class CoachingInvitationRepository(BaseRepository[CoachingInvitation]):
         if for_update:
             stmt = stmt.with_for_update().execution_options(populate_existing=True)
         return (await self.db.execute(stmt)).scalars().first()
+
+    async def count_pending(self, coach_user_id: int, now: datetime) -> int:
+        """該教練目前待接受（未接受、未撤銷、未到期）的邀請數。"""
+        stmt = (
+            select(func.count())
+            .select_from(self.model)
+            .where(self.model.coach_user_id == coach_user_id, self._status_condition(InvitationStatus.PENDING, now))
+        )
+        return (await self.db.execute(stmt)).scalar_one()
 
     async def paginate_by_coach(
         self,

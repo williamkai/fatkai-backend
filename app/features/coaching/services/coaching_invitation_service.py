@@ -7,6 +7,7 @@ from app.core.exceptions import BusinessError, ConflictError, NotFoundError
 from app.features.coaching.constants import (
     COACHING_CONSENT_VERSION,
     INVALID_INVITATION_MESSAGE,
+    INVITATION_MAX_PENDING,
     INVITATION_TTL_DAYS,
     InvitationStatus,
 )
@@ -26,6 +27,9 @@ class CoachingInvitationService:
         self.invitation_repo = invitation_repo
 
     async def create(self, coach_user_id: int) -> InvitationCreated:
+        """建立邀請；待接受的邀請達上限回 409（並行建立可能略超過上限，屬可接受的低風險）。"""
+        if await self.invitation_repo.count_pending(coach_user_id, now_utc()) >= INVITATION_MAX_PENDING:
+            raise ConflictError(message=f"待接受的邀請已達 {INVITATION_MAX_PENDING} 份，請先撤銷不需要的邀請")
         token = generate_secure_token()
         invitation = await self.invitation_repo.create(
             {

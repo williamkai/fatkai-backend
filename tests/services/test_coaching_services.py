@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
-from app.features.coaching.constants import INVALID_INVITATION_MESSAGE, InvitationStatus
+from app.features.coaching.constants import INVALID_INVITATION_MESSAGE, INVITATION_MAX_PENDING, InvitationStatus
 from app.features.coaching.models import CoachingInvitation, CoachingRelationship
 from app.features.coaching.repositories import CoachingInvitationRepository, CoachingRelationshipRepository
 from app.features.coaching.services import CoachingInvitationService, CoachingRelationshipService
@@ -165,6 +165,29 @@ async def test_revoke_given_already_revoked_will_not_write_again() -> None:
 
 
 @pytest.mark.asyncio
+async def test_create_given_pending_at_limit_will_conflict_without_inserting() -> None:
+    service, session, repo = _invitation_service()
+    repo.count_pending.return_value = INVITATION_MAX_PENDING
+
+    with pytest.raises(ConflictError):
+        await service.create(1)
+
+    repo.create.assert_not_awaited()
+    session.commit.assert_not_awaited()
+
+
+async def test_create_given_pending_below_limit_will_insert_and_commit() -> None:
+    service, session, repo = _invitation_service()
+    repo.count_pending.return_value = INVITATION_MAX_PENDING - 1
+    repo.create.return_value = build_coaching_invitation()
+
+    result = await service.create(1)
+
+    assert result.token
+    repo.create.assert_awaited_once()
+    session.commit.assert_awaited_once()
+
+
 async def test_revoke_given_other_users_invitation_will_not_found() -> None:
     service, _, repo = _invitation_service()
     repo.get_owned.return_value = None

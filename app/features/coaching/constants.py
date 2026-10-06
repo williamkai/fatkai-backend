@@ -28,6 +28,7 @@ class RelationshipState(StrEnum):
 
 
 INVITATION_TTL_DAYS = 7
+INVITATION_MAX_PENDING = 20  # 單一教練同時待接受的邀請上限，避免無限建立邀請列
 """私人邀請連結的有效天數（D2）。"""
 
 TOKEN_HASH_LENGTH = 64

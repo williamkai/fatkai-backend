@@ -9,12 +9,14 @@ import pytest
 from httpx import AsyncClient
 
 from app.database.redis import redis_manager
+from app.features.coaching.constants import INVITATION_MAX_PENDING
 from app.shared.constants import DISABLED_MODULES_KEY, ModuleCode
 from app.utils.date_utils import today_tpe
 from tests.integration.api.coaching_test_support import (
     COACH_MODULES,
     COACHING_URL,
     bind_relationship,
+    create_invitation,
     create_public_exercise,
     login_user,
 )
@@ -137,3 +139,24 @@ async def test_coach_routes_given_module_in_maintenance_will_return_unavailable_
 
     assert (templates.status_code, created.status_code) == (503, 503)
     assert invitations.status_code == 200
+
+
+async def test_invitation_create_given_pending_at_limit_will_conflict_until_one_is_revoked(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    _, coach_token = await login_user(async_client, api_user_factory, modules=COACH_MODULES)
+    first = await create_invitation(async_client, coach_token)
+    for _ in range(INVITATION_MAX_PENDING - 1):
+        assert (await create_invitation(async_client, coach_token)).status_code == 200
+
+    over_limit = await create_invitation(async_client, coach_token)
+    revoked = await async_client.post(
+        f"{COACHING_URL}/invitations/{first.json()['data']['id']}/revoke", headers=auth_headers(coach_token)
+    )
+    after_revoke = await create_invitation(async_client, coach_token)
+
+    assert over_limit.status_code == 409
+    assert over_limit.json()["code"] == "RES_CONFLICT"
+    assert revoked.status_code == 200
+    assert after_revoke.status_code == 200
