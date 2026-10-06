@@ -127,8 +127,8 @@ cp .env.example .env
 啟動基礎設施、跑 migration、啟動開發伺服器：
 
 ```bash
+make dk-up
 make db-up
-make mig-up
 make run
 ```
 
@@ -156,18 +156,18 @@ make test-only f=tests/path/to/test_file.py
 make test-cov
 
 # 資料庫 migration
-make mig-gen m="add_new_table"
-make mig-up
-make mig-down
-make mig-status
+make db-mig m="add_new_table"   # 自動產生遷移腳本
+make db-up                      # 升級至最新版
+make db-down                    # 降級回上一個版本（會執行 downgrade，可能刪除資料表）
+make db-status
 
-# 基礎設施
-make db-up
-make db-down
-make db-clean
+# 基礎設施（Docker 容器）
+make dk-up
+make dk-down
+make dk-clean
 ```
 
-測試一律透過 `make test*` 指令執行，不要直接呼叫 pytest。`make db-clean` 會移除資料庫 volume。
+測試一律透過 `make test*` 指令執行，不要直接呼叫 pytest。`make dk-clean` 會移除資料庫 volume。
 
 ## 文件索引
 

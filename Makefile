@@ -1,4 +1,4 @@
-.PHONY: help run run-workers worker-image-toon tune-image-toon dk-up dk-down dk-clean db-mig db-up db-down db-status diagrams-er diagrams-deps lint format typecheck typecheck-workers test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
+.PHONY: help run run-workers worker-image-toon tune-image-toon dk-up dk-down dk-clean db-mig db-up db-down db-status diagrams-er diagrams-deps openapi-export weight-trend-golden lint format typecheck typecheck-workers test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
 
 # ===== 0. 全域變數設定 =====
 ENV_FILE := .env
@@ -22,7 +22,7 @@ help:
 	@echo "-------------------------------------------------------------------"
 	@echo "🗄️  [資料庫遷移]     make db-mig m=\"x\"  (自動產生遷移腳本並格式化)"
 	@echo "                   make db-up         (執行遷移升級至最新版)"
-	@echo "                   make db-down       (降級回到上一個版本)"
+	@echo "                   make db-down       (降級回到上一個版本，會刪除新版本的資料表)"
 	@echo "                   make db-status     (查看遷移狀態)"
 	@echo "-------------------------------------------------------------------"
 	@echo "📐 [文件圖表]       make diagrams-er    (由 Model 產生 Mermaid ER 圖到 docs/diagrams/er/)"
@@ -87,10 +87,10 @@ dk-clean:
 	@echo "⚠️  警告：正在刪除所有資料庫持久化數據..."
 	$(COMPOSE_DB) down -v
 
-# ===== 3. 資料庫遷移 (Alembic) ===
+# ===== 3. 資料庫遷移 (Alembic) =====
 db-mig:
 	@if [ -z "$(m)" ]; then \
-		echo "❌ 請提供遷移訊息，例如: make mig-gen m=\"add_new_table\""; \
+		echo "❌ 請提供遷移訊息，例如: make db-mig m=\"add_new_table\""; \
 		exit 1; \
 	fi
 	@$(UV_RUN) alembic -c deploy/alembic.ini revision --autogenerate -m "$(m)"
@@ -109,6 +109,7 @@ db-status:
 	@echo "------------------------------------------------"
 	@echo "最後產生的遷移檔位於："
 	@ls deploy/migrations/versions/*.py | sort | tail -1
+
 # ===== 3.5 文件圖表 =====
 diagrams-er:
 	$(UV_RUN) python -m scripts.gen_er_diagrams
