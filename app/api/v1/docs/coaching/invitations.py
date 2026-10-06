@@ -4,6 +4,7 @@ from app.api.v1.docs.coaching._shared import (
     BASE_RESPONSES,
     COACH_BASE_RESPONSES,
     CONFLICT_RESPONSES,
+    MAINTENANCE_RESPONSES,
     NOT_FOUND_RESPONSES,
     TOKEN_RESPONSES,
 )
@@ -25,7 +26,9 @@ CREATE_DESC = """
 ## 模組權限
 須持有 **FITNESS_COACHING** 模組（管理員免檢）。維護中回 503。
 """
-CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], COACH_BASE_RESPONSES)
+CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], COACH_BASE_RESPONSES | MAINTENANCE_RESPONSES
+)
 
 # =========================================
 #  List Invitations

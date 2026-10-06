@@ -49,15 +49,20 @@ class TrainingProgramService:
         relationship_id: int,
         days: Mapping[int, TrainingContentInput],
     ) -> TrainingProgram:
-        """建立或取代整份計畫：舊的軟刪除（先 flush 釋放 partial unique）再建新的；空內容的星期不存列。"""
+        """建立或取代整份計畫：舊的軟刪除（先 flush 釋放 partial unique）再建新的；空內容的星期不存列。
+
+        取代時版本號沿用舊計畫 +1，避免持舊版本的 PATCH 誤通過新計畫的比對（ABA）。
+        """
         await self._lock_relationship(coach_user_id, relationship_id)
         existing = await self.program_repo.get_active_by_relationship(relationship_id, for_update=True)
+        next_version = 1
         if existing is not None:
+            next_version = existing.version + 1
             self._mark_deleted(existing)
             await self.program_repo.save()
         program = TrainingProgram(
             relationship_id=relationship_id,
-            version=1,
+            version=next_version,
             days=[
                 self._build_day(weekday, content) for weekday, content in sorted(days.items()) if not content.is_empty
             ],

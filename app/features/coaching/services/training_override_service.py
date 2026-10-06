@@ -117,19 +117,24 @@ class TrainingOverrideService:
         if override.override_date < today_tpe():
             raise BusinessError(message="已過期的特別安排不可修改")
         await self._apply_date(override, body.override_date)
+        try:
+            # savepoint 涵蓋改日期與換組數的所有 flush：並行搶同一日期時，唯一索引衝突不論在哪一次 flush 發生都轉成 409
+            async with self.session.begin_nested():
+                await self._write_content(override, body)
+        except (DatabaseError, IntegrityError) as db_err:
+            # 進入 savepoint 時的 autoflush 會送出已改的日期，其 IntegrityError 不經 Repository 包裝，兩種形式都要處理
+            if isinstance(db_err, IntegrityError) or isinstance(db_err.__cause__, IntegrityError):
+                raise ConflictError(message=_DATE_CONFLICT_MESSAGE) from db_err
+            raise
+        return override
+
+    async def _write_content(self, override: TrainingOverride, body: OverrideUpdate) -> None:
         if body.content is not None:
             override.title = body.content.title
             override.note = body.content.note
             await self.override_repo.replace_sets(override, build_set_rows(TrainingOverrideSet, body.content.sets))
         override.updated_at = now_utc()
-        try:
-            async with self.session.begin_nested():
-                await self.override_repo.save()
-        except DatabaseError as db_err:
-            if isinstance(db_err.__cause__, IntegrityError):
-                raise ConflictError(message=_DATE_CONFLICT_MESSAGE) from db_err
-            raise
-        return override
+        await self.override_repo.save()
 
     async def _apply_date(self, override: TrainingOverride, new_date: date | None) -> None:
         if new_date is None or new_date == override.override_date:

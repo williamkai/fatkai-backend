@@ -20,6 +20,9 @@ BASE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 COACH_BASE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BASE_RESPONSES | PERMISSION_ERROR_403
 )
+MAINTENANCE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], doc_from_exc(ServiceUnavailableError, description="教練模組維護中")
+)
 NOT_FOUND_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], doc_from_exc(NotFoundError, description="資源不存在或不屬於本人")
 )

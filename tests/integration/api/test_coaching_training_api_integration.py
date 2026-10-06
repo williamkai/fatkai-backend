@@ -181,7 +181,7 @@ async def test_program_given_replace_and_patch_will_keep_single_active_program_a
         url,
         headers=auth_headers(coach_token),
         json={
-            "expected_version": 1,
+            "expected_version": 2,
             "days": [
                 {"weekday": 5, "content": _content(exercise_id, title="加重", reps=3)},
                 {"weekday": 6, "content": _content(exercise_id, title="新增")},
@@ -190,18 +190,18 @@ async def test_program_given_replace_and_patch_will_keep_single_active_program_a
     )
     stale = await async_client.patch(url, headers=auth_headers(coach_token), json={"expected_version": 1, "days": []})
     cleared = await async_client.patch(
-        url, headers=auth_headers(coach_token), json={"expected_version": 2, "days": [{"weekday": 6, "content": {}}]}
+        url, headers=auth_headers(coach_token), json={"expected_version": 3, "days": [{"weekday": 6, "content": {}}]}
     )
 
     assert first.json()["data"]["id"] != second.json()["data"]["id"]
     assert [day["weekday"] for day in second.json()["data"]["days"]] == [5]
-    assert second.json()["data"]["version"] == 1
+    assert first.json()["data"]["version"] == 1 and second.json()["data"]["version"] == 2
     days = {day["weekday"]: day for day in patched.json()["data"]["days"]}
-    assert patched.json()["data"]["version"] == 2 and sorted(days) == [5, 6]
+    assert patched.json()["data"]["version"] == 3 and sorted(days) == [5, 6]
     assert (days[5]["title"], days[5]["sets"][0]["reps"]) == ("加重", 3)
     assert stale.status_code == 409
     assert [day["weekday"] for day in cleared.json()["data"]["days"]] == [5]
-    assert cleared.json()["data"]["version"] == 3
+    assert cleared.json()["data"]["version"] == 4
 
 
 async def test_program_given_duplicate_weekdays_or_both_sources_will_return_validation_error(
@@ -398,9 +398,16 @@ async def test_my_training_given_invalid_params_or_missing_module_will_reject(
     both = await _my_training(async_client, trainee_token, date=today, week_of=today)
     no_module = await _my_training(async_client, no_module_token)
     default_today = await _my_training(async_client, trainee_token)
+    extreme_week = await _my_training(async_client, trainee_token, week_of="9999-12-31")
+    extreme_draft = await async_client.get(
+        f"{COACHING_URL}/my-training/workout-draft",
+        headers=auth_headers(trainee_token),
+        params={"relationship_id": "1", "date": "9999-12-31", "program_weekday": "7"},
+    )
 
     assert both.status_code == 400
     assert no_module.status_code == 403
+    assert (extreme_week.status_code, extreme_draft.status_code) == (422, 422)
     assert default_today.json()["data"]["start_date"] == today
 
 
