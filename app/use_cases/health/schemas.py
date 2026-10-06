@@ -5,9 +5,9 @@ from typing import Self
 
 from pydantic import Field, model_validator
 
-from app.features.health.constants import GoalEtaReason, WeightDayFlag, WeightRateClass
+from app.features.health.constants import BODY_METRIC_MAX, GoalEtaReason, WeightDayFlag, WeightRateClass
 from app.shared.base_schema import AutoSchema
-from app.shared.date_range import validate_date_range_order
+from app.shared.date_range import SupportedDate, validate_date_range_order
 from app.shared.numeric import ApiDecimal
 
 _MAX_SPAN_DAYS = 366
@@ -16,11 +16,14 @@ _MAX_SPAN_DAYS = 366
 class WeightTrendParams(AutoSchema):
     """[查詢參數] 體重趨勢分析區間（台北曆日）。"""
 
-    start_date: date = Field(..., title="起始日期", description="YYYY-MM-DD（含）")
-    end_date: date = Field(..., title="結束日期", description="YYYY-MM-DD（含）；current 與目標預估以此日為基準")
+    start_date: SupportedDate = Field(..., title="起始日期", description="YYYY-MM-DD（含）")
+    end_date: SupportedDate = Field(
+        ..., title="結束日期", description="YYYY-MM-DD（含）；current 與目標預估以此日為基準"
+    )
     target_weight_kg: ApiDecimal | None = Field(
         None,
         gt=0,
+        le=BODY_METRIC_MAX,
         title="目標體重覆寫",
         description="未填則使用個人檔案的 target_weight_kg；兩者皆無時不回傳 goal",
     )

@@ -31,6 +31,8 @@ _USER_ID = 1
 
 Series = dict[date, str]
 
+_Case = tuple[str, date, date, Series, str | None] | tuple[str, date, date, Series, str | None, str]
+
 
 class _FakeBodyMetricRepo:
     def __init__(self, series: Series) -> None:
@@ -45,17 +47,22 @@ class _FakeBodyMetricRepo:
 
 
 class _FakeUserRepo:
-    def __init__(self, target: str | None) -> None:
+    def __init__(self, target: str | None, goal_type: str) -> None:
         self._target = target
+        self._goal_type = goal_type
 
     async def get_with_profile_by_id(self, user_id: int) -> SimpleNamespace:
-        profile = SimpleNamespace(target_weight_kg=Decimal(self._target)) if self._target is not None else None
+        if self._target is None:
+            return SimpleNamespace(profile=None)
+        profile = SimpleNamespace(target_weight_kg=Decimal(self._target), goal_type=self._goal_type)
         return SimpleNamespace(profile=profile)
 
 
-async def _run_case(name: str, start: date, end: date, series: Series, target: str | None) -> dict[str, Any]:
+async def _run_case(  # noqa: PLR0913
+    name: str, start: date, end: date, series: Series, target: str | None, goal_type: str = "maintain"
+) -> dict[str, Any]:
     use_case = GetWeightTrendUseCase(
-        user_repo=cast(UserRepository, _FakeUserRepo(target)),
+        user_repo=cast(UserRepository, _FakeUserRepo(target, goal_type)),
         body_metric_repo=cast(BodyMetricLogRepository, _FakeBodyMetricRepo(series)),
     )
     result = await use_case.execute(
@@ -67,15 +74,16 @@ async def _run_case(name: str, start: date, end: date, series: Series, target: s
         "start": start.isoformat(),
         "end": end.isoformat(),
         "target": target,
+        "goal_type": goal_type,
         "records": [[day.isoformat(), weight] for day, weight in sorted(series.items())],
         "expected": result.model_dump(mode="json"),
     }
 
 
-def _build_cases() -> list[tuple[str, date, date, Series, str | None]]:
+def _build_cases() -> list[_Case]:
     rng = random.Random(7)  # noqa: S311 - 固定種子的測資，非密碼學用途
     day = _BASE
-    cases: list[tuple[str, date, date, Series, str | None]] = []
+    cases: list[_Case] = []
 
     def at(offset: int) -> date:
         return day + timedelta(days=offset)
@@ -114,6 +122,12 @@ def _build_cases() -> list[tuple[str, date, date, Series, str | None]]:
     # EWMA 第二步為 70.005，驗證 ROUND_HALF_UP 邊界
     boundary: Series = {at(0): "70", at(1): "70.05", at(2): "70.1", at(3): "69.95", at(4): "70.2"}
     cases.append(("half_boundary", at(0), at(6), boundary, "68"))
+
+    # 越過目標視為達成：減脂（cut）趨勢低於目標、增肌（bulk）趨勢高於目標
+    cut_overshoot: Series = {at(i): str(round(72 - 0.1 * i, 2)) for i in range(40)}
+    cases.append(("cut_overshoot", at(0), at(39), cut_overshoot, "70", "cut"))
+    bulk_overshoot: Series = {at(i): str(round(60 + 0.1 * i, 2)) for i in range(40)}
+    cases.append(("bulk_overshoot", at(0), at(39), bulk_overshoot, "62", "bulk"))
 
     # 區間內沒有任何紀錄
     cases.append(("empty", at(0), at(6), {}, "68"))

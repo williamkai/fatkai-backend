@@ -123,3 +123,55 @@ async def test_trend_given_end_before_start_will_return_validation_error(
     )
 
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"start_date": "2026-06-01", "end_date": "2026-06-10", "target_weight_kg": "1e30"},
+        {"start_date": "2026-06-01", "end_date": "2026-06-10", "target_weight_kg": "10000"},
+        {"start_date": "0001-01-01", "end_date": "2026-06-10"},
+        {"start_date": "2026-06-01", "end_date": "9999-12-31"},
+    ],
+)
+async def test_trend_given_out_of_range_target_or_dates_will_return_validation_error(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    params: dict[str, str],
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    response = await async_client.get(_URL, params=params, headers=headers)
+
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("profile_extra", "expected_reason"),
+    [
+        ({"goal_type": "cut", "calorie_offset": -500}, "goal_reached"),
+        ({"goal_type": "maintain", "calorie_offset": 0}, "wrong_direction"),
+    ],
+)
+async def test_trend_given_trend_below_profile_target_will_follow_goal_type(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    body_metric_factory: BodyMetricFactory,
+    profile_extra: dict[str, object],
+    expected_reason: str,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    profile = await async_client.patch(
+        "/v1/users/me",
+        headers=headers,
+        json={"gender": "M", "birthday": "1990-01-01", "target_weight_kg": 90, **profile_extra},
+    )
+    assert profile.status_code == 200
+    await _seed_losing_series(body_metric_factory, credentials.user_id)
+
+    response = await async_client.get(_URL, params=_params(), headers=headers)
+
+    assert response.status_code == 200
+    assert response.json()["data"]["goal"]["reason"] == expected_reason

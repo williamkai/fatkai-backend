@@ -23,6 +23,7 @@ from app.features.health.constants import (
     WeightDayFlag,
     WeightRateClass,
 )
+from app.shared.constants import BodyGoalType
 from app.shared.numeric import decimal_round
 
 WeightSeries = dict[date, Decimal]
@@ -149,10 +150,15 @@ def estimate_goal_eta(
     target: Decimal,
     loss_rate_kg_per_week: Decimal | None,
     today: date,
+    goal_type: BodyGoalType | None = None,
 ) -> GoalEta:
-    """以回歸速度 ±20% 預估達標日期範圍；方向不符或資料不足時回傳原因。"""
+    """以回歸速度 ±20% 預估達標日期範圍；方向不符或資料不足時回傳原因。
+
+    已達成：趨勢體重剛好等於目標，或依目標類型已越過目標（cut：趨勢 ≤ 目標；bulk：趨勢 ≥ 目標）。
+    沒有目標類型（或 maintain）時無法判斷方向，只認「剛好等於」。
+    """
     remaining = trend_weight - target
-    if remaining == 0:
+    if remaining == 0 or _is_overshot(remaining, goal_type):
         return GoalEta(remaining, None, None, GoalEtaReason.GOAL_REACHED)
     if loss_rate_kg_per_week is None:
         return GoalEta(remaining, None, None, GoalEtaReason.INSUFFICIENT_DATA)
@@ -161,6 +167,15 @@ def estimate_goal_eta(
     fast = remaining / (loss_rate_kg_per_week * (_ONE + WEIGHT_TREND_ETA_SPEED_BAND))
     slow = remaining / (loss_rate_kg_per_week * (_ONE - WEIGHT_TREND_ETA_SPEED_BAND))
     return GoalEta(remaining, _date_after_weeks(today, fast), _date_after_weeks(today, slow), None)
+
+
+def _is_overshot(remaining: Decimal, goal_type: BodyGoalType | None) -> bool:
+    """remaining = 趨勢體重 - 目標體重；cut 要往下、bulk 要往上，越過目標即視為達成。"""
+    if goal_type is BodyGoalType.CUT:
+        return remaining <= 0
+    if goal_type is BodyGoalType.BULK:
+        return remaining >= 0
+    return False
 
 
 def _days_back(day: date, window_days: int) -> list[date]:

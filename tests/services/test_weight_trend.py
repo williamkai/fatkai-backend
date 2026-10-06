@@ -17,6 +17,7 @@ from app.features.health.utils.weight_trend import (
     weekly_stats,
     window_average,
 )
+from app.shared.constants import BodyGoalType
 
 pytestmark = pytest.mark.unit
 
@@ -208,3 +209,36 @@ def test_estimate_goal_eta_given_no_rate_will_return_insufficient_data() -> None
 def test_estimate_goal_eta_given_goal_reached_will_return_reason() -> None:
     eta = estimate_goal_eta(Decimal("65"), Decimal("65"), Decimal("0.3"), date(2026, 10, 1))
     assert eta.reason is GoalEtaReason.GOAL_REACHED
+
+
+@pytest.mark.parametrize(
+    ("trend", "target", "goal_type", "rate"),
+    [
+        (Decimal("64.2"), Decimal("65"), BodyGoalType.CUT, Decimal("0.3")),
+        (Decimal("64.2"), Decimal("65"), BodyGoalType.CUT, None),
+        (Decimal("66"), Decimal("65"), BodyGoalType.BULK, Decimal("-0.3")),
+        (Decimal("66"), Decimal("65"), BodyGoalType.BULK, None),
+    ],
+)
+def test_estimate_goal_eta_given_overshot_target_will_return_goal_reached(
+    trend: Decimal,
+    target: Decimal,
+    goal_type: BodyGoalType,
+    rate: Decimal | None,
+) -> None:
+    eta = estimate_goal_eta(trend, target, rate, date(2026, 10, 1), goal_type)
+    assert eta.reason is GoalEtaReason.GOAL_REACHED
+    assert eta.eta_earliest is None
+
+
+@pytest.mark.parametrize("goal_type", [None, BodyGoalType.MAINTAIN])
+def test_estimate_goal_eta_given_overshoot_without_direction_will_keep_wrong_direction(
+    goal_type: BodyGoalType | None,
+) -> None:
+    eta = estimate_goal_eta(Decimal("64.2"), Decimal("65"), Decimal("0.3"), date(2026, 10, 1), goal_type)
+    assert eta.reason is GoalEtaReason.WRONG_DIRECTION
+
+
+def test_estimate_goal_eta_given_cut_and_still_above_target_will_return_range() -> None:
+    eta = estimate_goal_eta(Decimal("70"), Decimal("65"), Decimal("0.5"), date(2026, 10, 1), BodyGoalType.CUT)
+    assert eta.reason is None

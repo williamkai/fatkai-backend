@@ -23,6 +23,7 @@ from app.features.health.utils.weight_trend import (
     window_average,
 )
 from app.features.user.repositories import UserRepository
+from app.shared.constants import BodyGoalType
 from app.shared.numeric import decimal_round
 from app.use_cases.health.schemas import (
     WeightTrendCurrent,
@@ -49,10 +50,12 @@ class GetWeightTrendUseCase:
         self.body_metric_repo = body_metric_repo
 
     async def execute(self, user_id: int, params: WeightTrendParams) -> WeightTrendResponse:
+        user = await self.user_repo.get_with_profile_by_id(user_id=user_id)
+        profile = user.profile
         target = params.target_weight_kg
         if target is None:
-            user = await self.user_repo.get_with_profile_by_id(user_id=user_id)
-            target = user.profile.target_weight_kg if user.profile is not None else None
+            target = profile.target_weight_kg if profile is not None else None
+        goal_type = BodyGoalType(profile.goal_type) if profile is not None else None
 
         fetch_start = params.start_date - timedelta(days=WEIGHT_TREND_LOOKBACK_DAYS)
         logs = await self.body_metric_repo.list_logs_in_range_asc(user_id, fetch_start, params.end_date)
@@ -64,7 +67,7 @@ class GetWeightTrendUseCase:
             daily=self._build_daily(weights, trend, params),
             weekly=[self._to_weekly(s) for s in weekly_stats(weights, params.start_date, params.end_date)],
             current=current,
-            goal=self._build_goal(target, trend.get(params.end_date), weights, params.end_date),
+            goal=self._build_goal(target, goal_type, trend.get(params.end_date), weights, params.end_date),
         )
 
     @staticmethod
@@ -113,6 +116,7 @@ class GetWeightTrendUseCase:
     @staticmethod
     def _build_goal(
         target: Decimal | None,
+        goal_type: BodyGoalType | None,
         trend_weight: Decimal | None,
         weights: WeightSeries,
         end: date,
@@ -128,7 +132,7 @@ class GetWeightTrendUseCase:
                 reason=GoalEtaReason.NO_TREND_WEIGHT,
             )
         rate_28 = regression_loss_rate_kg_per_week(weights, end, WEIGHT_TREND_LONG_RATE_DAYS)
-        eta = estimate_goal_eta(trend_weight, target, rate_28, end)
+        eta = estimate_goal_eta(trend_weight, target, rate_28, end, goal_type)
         return WeightTrendGoal(
             target=target,
             remaining_kg=decimal_round(eta.remaining_kg, _PLACES),
