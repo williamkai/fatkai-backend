@@ -86,6 +86,7 @@ class ModuleCode(StrEnum):
     CHAT = "CHAT"
     DATE_INVITE = "DATE_INVITE"
     IMAGE_TOON = "IMAGE_TOON"
+    FITNESS_COACHING = "FITNESS_COACHING"
 
 
 class ModuleMeta(TypedDict):
@@ -115,6 +116,10 @@ MODULE_CATALOG: dict[ModuleCode, ModuleMeta] = {
     ModuleCode.IMAGE_TOON: {
         "name": "圖片轉換",
         "description": "上傳圖片交由背景 worker 轉換為動畫風格；受限於 CPU 資源需申請核准",
+    },
+    ModuleCode.FITNESS_COACHING: {
+        "name": "教練工具",
+        "description": "擔任教練：邀請學員綁定並提供訓練指導；學員端只需登入，不需此模組",
     },
 }
 

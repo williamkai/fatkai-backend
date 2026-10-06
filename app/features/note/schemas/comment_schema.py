@@ -29,7 +29,7 @@ class CommentUpdate(AutoSchema):
 
 class CommentPatch(AutoSchema):
     """
-    [即時推播] comment_updated / comment_deleted 共用的局部異動內容；
+    [即時推播] comment_deleted 的局部異動內容；comment_updated 推播完整的 CommentRead。
     前端已持有完整項目，只需覆寫這幾個欄位（刪除時 content 為 null，語意比照 CommentRead）。
     """
 

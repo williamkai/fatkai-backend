@@ -214,7 +214,8 @@ sequenceDiagram
     end
 ```
 
-- 每個 worker 各有一份 `ConnectionManager`（app 級 singleton，經 `ConnectionManagerDep` 注入）與一個 `RealtimeSubscriber`（`start_realtime_subscribers` 依 `NOTE_COMMENTS_CHANNEL_PATTERN = "note:*:comments"` 啟動）；Redis Pub/Sub 讓所有 worker 都收到事件，各自推給本機連線。
+- 每個 worker 各有一份 `ConnectionManager`（app 級 singleton，經 `ConnectionManagerDep` 注入）與一個 `RealtimeSubscriber`（`start_realtime_subscribers` 依 `NOTE_COMMENTS_CHANNEL_PATTERN = "note:*:comments"` 啟動）；WebSocket 物件只存在接收連線的 process，純記憶體廣播無法跨 process，因此由 Redis Pub/Sub 讓所有 worker 都收到事件，各自推給本機連線。
+- 共用傳輸機制放在 `app/core/realtime/`，不綁業務模型，供 Note 與 Chat 共用；避免新增可被其他 Service 注入的 Infrastructure Feature，維持 `file/` 是唯一例外的邊界。
 - room key 與 publish 頻道都由 `note_comments_channel(note_id)` 產生，才能對到同一批連線。
 - WS 訊息信封為 `{"event": ..., "data": ...}`；事件值來自 `CommentEventType`：`comment_created`、`comment_updated`、`comment_deleted`。
 - WS 連線本身不寫入留言；只接收 server 推送。發文者自己的連線也會收到自己的事件。

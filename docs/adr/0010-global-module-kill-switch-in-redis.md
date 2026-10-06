@@ -18,7 +18,7 @@ The database row is the only source of truth. Redis key `system_modules:disabled
 
 - One extra Redis `SMEMBERS` per Module-guarded request for regular Users. The set holds at most a few codes.
 - If Redis is flushed while the app keeps running, disabled Modules reopen until the next startup or the next PATCH of that Module.
-- The PWA must not treat `MODULE_UNAVAILABLE` as "server unreachable": its generic 503 handling would switch every Module to offline mode. Tracked in `docs/code-review/frontend-followups.md`.
+- The PWA must not treat `MODULE_UNAVAILABLE` as "server unreachable": keep drafts pending for the disabled Module instead of switching every Module to offline mode.
 - `SystemModule.is_active` no longer only hides the catalog and blocks new applications; it also blocks use.
 
 ## Considered Options

@@ -1,7 +1,8 @@
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -9,7 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppExceptionError
 from app.features.chat.models import ChatMessage, ChatRoom, ChatRoomMember
+from app.features.coaching.models import (
+    CoachingInvitation,
+    CoachingRelationship,
+    TrainingOverride,
+    TrainingProgram,
+    TrainingProgramDay,
+    TrainingTemplate,
+)
 from app.features.date_invite.models import DateInvite
+from app.features.fitness.models import Exercise
 from app.features.health.models.body_metric_log import BodyMetricLog
 from app.features.note.models import Note
 from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole, UserSocialAccount
@@ -71,6 +81,108 @@ def build_user_module_access(
         module_id=module_id,
         status=status,
     )
+
+
+def build_coaching_relationship(
+    *,
+    coach_user_id: int,
+    trainee_user_id: int,
+    consent_version: int = 1,
+    ended_at: datetime | None = None,
+    ended_by_user_id: int | None = None,
+    created_at: datetime | None = None,
+) -> CoachingRelationship:
+    """建立尚未加入 Session 的指導關係；預設為有效關係。"""
+    relationship = CoachingRelationship(
+        coach_user_id=coach_user_id,
+        trainee_user_id=trainee_user_id,
+        consent_version=consent_version,
+        ended_at=ended_at,
+        ended_by_user_id=ended_by_user_id,
+    )
+    if created_at is not None:
+        relationship.created_at = created_at
+    return relationship
+
+
+def build_coaching_invitation(  # noqa: PLR0913
+    *,
+    coach_user_id: int,
+    expires_at: datetime,
+    token_hash: str | None = None,
+    consent_version: int = 1,
+    revoked_at: datetime | None = None,
+    accepted_by_user_id: int | None = None,
+    accepted_at: datetime | None = None,
+    relationship_id: int | None = None,
+    created_at: datetime | None = None,
+) -> CoachingInvitation:
+    """建立尚未加入 Session 的邀請；token_hash 省略時產生隨機 64 字元 hex。"""
+    invitation = CoachingInvitation(
+        coach_user_id=coach_user_id,
+        token_hash=token_hash or uuid4().hex + uuid4().hex,
+        expires_at=expires_at,
+        consent_version=consent_version,
+        revoked_at=revoked_at,
+        accepted_by_user_id=accepted_by_user_id,
+        accepted_at=accepted_at,
+        relationship_id=relationship_id,
+    )
+    if created_at is not None:
+        invitation.created_at = created_at
+    return invitation
+
+
+def build_exercise(*, creator_id: int, name: str, part: str | None = None, is_public: bool = True) -> Exercise:
+    """建立尚未加入 Session 的動作（預設為 Public root）。"""
+    return Exercise(
+        name=name,
+        part=part,
+        is_public=is_public,
+        creator_id=creator_id,
+        last_editor_id=creator_id,
+        parent_id=None,
+        client_uuid=uuid4(),
+    )
+
+
+def build_training_set_row[T](
+    model: Callable[..., T],
+    *,
+    exercise_id: int,
+    set_order: int = 1,
+    reps: int = 10,
+    weight: Decimal | None = None,
+    rpe: Decimal | None = None,
+    rest_seconds: int | None = None,
+) -> T:
+    """建立模板、計畫某天或特別安排的一組目標（model 為三張組數子表之一）。"""
+    return model(
+        exercise_id=exercise_id,
+        set_order=set_order,
+        reps=reps,
+        weight=weight,
+        rpe=rpe,
+        rest_seconds=rest_seconds,
+    )
+
+
+def build_training_template(*, coach_user_id: int, title: str | None = None) -> TrainingTemplate:
+    return TrainingTemplate(coach_user_id=coach_user_id, title=title, version=1, sets=[])
+
+
+def build_training_program(*, relationship_id: int, days: list[TrainingProgramDay] | None = None) -> TrainingProgram:
+    return TrainingProgram(relationship_id=relationship_id, version=1, days=days or [])
+
+
+def build_training_day(*, weekday: int, sets: list[Any] | None = None) -> TrainingProgramDay:
+    return TrainingProgramDay(weekday=weekday, sets=sets or [])
+
+
+def build_training_override(
+    *, relationship_id: int, override_date: date, sets: list[Any] | None = None
+) -> TrainingOverride:
+    return TrainingOverride(relationship_id=relationship_id, override_date=override_date, sets=sets or [])
 
 
 def build_user_profile(*, user_id: int, nickname: str | None) -> UserProfile:

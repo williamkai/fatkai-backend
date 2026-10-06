@@ -6,6 +6,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.postgres import get_db
 from app.features.chat.repositories import ChatMessageRepository, ChatRoomMemberRepository, ChatRoomRepository
+from app.features.coaching.repositories import (
+    CoachingInvitationRepository,
+    CoachingRelationshipRepository,
+    TrainingOverrideRepository,
+    TrainingProgramRepository,
+    TrainingTemplateRepository,
+)
 from app.features.date_invite.repositories import (
     DateInviteGuestRepository,
     DateInviteLocationRepository,
@@ -94,6 +101,13 @@ DateInviteRepoDep = Annotated[DateInviteRepository, Depends(get_repo(DateInviteR
 DateInviteLocationRepoDep = Annotated[DateInviteLocationRepository, Depends(get_repo(DateInviteLocationRepository))]
 DateInviteGuestRepoDep = Annotated[DateInviteGuestRepository, Depends(get_repo(DateInviteGuestRepository))]
 DateInviteResponseRepoDep = Annotated[DateInviteResponseRepository, Depends(get_repo(DateInviteResponseRepository))]
+CoachingInvitationRepoDep = Annotated[CoachingInvitationRepository, Depends(get_repo(CoachingInvitationRepository))]
+CoachingRelationshipRepoDep = Annotated[
+    CoachingRelationshipRepository, Depends(get_repo(CoachingRelationshipRepository))
+]
+TrainingTemplateRepoDep = Annotated[TrainingTemplateRepository, Depends(get_repo(TrainingTemplateRepository))]
+TrainingProgramRepoDep = Annotated[TrainingProgramRepository, Depends(get_repo(TrainingProgramRepository))]
+TrainingOverrideRepoDep = Annotated[TrainingOverrideRepository, Depends(get_repo(TrainingOverrideRepository))]
 ImageTransformJobRepoDep = Annotated[ImageTransformJobRepository, Depends(get_repo(ImageTransformJobRepository))]
 ImageTransformStyleRepoDep = Annotated[ImageTransformStyleRepository, Depends(get_repo(ImageTransformStyleRepository))]
 

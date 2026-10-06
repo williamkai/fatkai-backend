@@ -14,6 +14,13 @@ from app.features.auth.services import (
 from app.features.auth.services.pending_registration_store import PendingRegistrationStore
 from app.features.auth.services.turnstile_service import TurnstileService
 from app.features.chat.services import ChatMessageService, ChatRoomService
+from app.features.coaching.services import (
+    CoachingInvitationService,
+    CoachingRelationshipService,
+    TrainingOverrideService,
+    TrainingProgramService,
+    TrainingTemplateService,
+)
 from app.features.date_invite.services import DateInviteGuestService, DateInviteService, DateLocationService
 from app.features.file.services import FileService
 from app.features.finance.services import (
@@ -38,6 +45,8 @@ from .repos import (
     ChatMessageRepoDep,
     ChatRoomMemberRepoDep,
     ChatRoomRepoDep,
+    CoachingInvitationRepoDep,
+    CoachingRelationshipRepoDep,
     CommentRepoDep,
     DateInviteGuestRepoDep,
     DateInviteLocationRepoDep,
@@ -63,6 +72,9 @@ from .repos import (
     PushSubscriptionRepoDep,
     RoleRepoDep,
     SystemModuleRepoDep,
+    TrainingOverrideRepoDep,
+    TrainingProgramRepoDep,
+    TrainingTemplateRepoDep,
     UserModuleAccessRepoDep,
     UserRepoDep,
     UserSocialAccountRepoDep,
@@ -498,6 +510,58 @@ def get_date_location_service(
 
 
 DateLocationServiceDep = Annotated[DateLocationService, Depends(get_date_location_service)]
+
+
+def get_coaching_invitation_service(
+    session: DBSessionDep,
+    invitation_repo: CoachingInvitationRepoDep,
+) -> CoachingInvitationService:
+    return CoachingInvitationService(session=session, invitation_repo=invitation_repo)
+
+
+CoachingInvitationServiceDep = Annotated[CoachingInvitationService, Depends(get_coaching_invitation_service)]
+
+
+def get_coaching_relationship_service(
+    session: DBSessionDep,
+    relationship_repo: CoachingRelationshipRepoDep,
+) -> CoachingRelationshipService:
+    return CoachingRelationshipService(session=session, relationship_repo=relationship_repo)
+
+
+CoachingRelationshipServiceDep = Annotated[CoachingRelationshipService, Depends(get_coaching_relationship_service)]
+
+
+def get_training_template_service(
+    session: DBSessionDep,
+    template_repo: TrainingTemplateRepoDep,
+) -> TrainingTemplateService:
+    return TrainingTemplateService(session=session, template_repo=template_repo)
+
+
+TrainingTemplateServiceDep = Annotated[TrainingTemplateService, Depends(get_training_template_service)]
+
+
+def get_training_program_service(
+    session: DBSessionDep,
+    program_repo: TrainingProgramRepoDep,
+    relationship_repo: CoachingRelationshipRepoDep,
+) -> TrainingProgramService:
+    return TrainingProgramService(session=session, program_repo=program_repo, relationship_repo=relationship_repo)
+
+
+TrainingProgramServiceDep = Annotated[TrainingProgramService, Depends(get_training_program_service)]
+
+
+def get_training_override_service(
+    session: DBSessionDep,
+    override_repo: TrainingOverrideRepoDep,
+    relationship_repo: CoachingRelationshipRepoDep,
+) -> TrainingOverrideService:
+    return TrainingOverrideService(session=session, override_repo=override_repo, relationship_repo=relationship_repo)
+
+
+TrainingOverrideServiceDep = Annotated[TrainingOverrideService, Depends(get_training_override_service)]
 
 
 def get_date_invite_service(  # noqa: PLR0913

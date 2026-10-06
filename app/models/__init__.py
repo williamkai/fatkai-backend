@@ -8,6 +8,17 @@ Alembic env.py 執行 `import app.models` 時，
 """
 
 from app.features.chat.models import ChatMessage, ChatRoom, ChatRoomMember
+from app.features.coaching.models import (
+    CoachingInvitation,
+    CoachingRelationship,
+    TrainingOverride,
+    TrainingOverrideSet,
+    TrainingProgram,
+    TrainingProgramDay,
+    TrainingProgramDaySet,
+    TrainingTemplate,
+    TrainingTemplateSet,
+)
 from app.features.date_invite.models import (
     DateInvite,
     DateInviteGuest,
@@ -71,4 +82,13 @@ __all__ = [
     "DateInviteResponse",
     "ImageTransformJob",
     "ImageTransformStyle",
+    "CoachingInvitation",
+    "CoachingRelationship",
+    "TrainingTemplate",
+    "TrainingTemplateSet",
+    "TrainingProgram",
+    "TrainingProgramDay",
+    "TrainingProgramDaySet",
+    "TrainingOverride",
+    "TrainingOverrideSet",
 ]

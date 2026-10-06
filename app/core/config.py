@@ -142,6 +142,9 @@ class RateLimitConfig(BaseModel):
     admin_test_email_seconds: int = 60
     date_invite_guest_times: int = 60
     date_invite_guest_seconds: int = 60
+    # 教練邀請預覽／接受：token 為高熵隨機值，限速只用來擋猜測與灌請求
+    coaching_invitation_token_times: int = 20
+    coaching_invitation_token_seconds: int = 60
     # 圖片轉換佔用 worker CPU，以每小時計；同時 pending 上限另由 service 檢查
     image_transform_create_times: int = 20
     image_transform_create_seconds: int = 3600
@@ -274,6 +277,8 @@ class Settings(BaseSettings):
                     chat_message_write_seconds=60,
                     date_invite_guest_times=10000,
                     date_invite_guest_seconds=60,
+                    coaching_invitation_token_times=10000,
+                    coaching_invitation_token_seconds=60,
                     image_transform_create_times=10000,
                     image_transform_create_seconds=60,
                 ),
