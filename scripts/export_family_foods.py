@@ -19,6 +19,7 @@ from app.utils.date_utils import now_utc
 type JsonValue = str | int | float | bool | None | list[JsonValue] | dict[str, JsonValue]
 type JsonObject = dict[str, JsonValue]
 
+_MAX_CONSECUTIVE_FAILURES = 5
 _BASE_URL = "https://foodsafety.family.com.tw/Web_FFD_2022"
 _HEADERS = {
     "accept": "application/json, text/plain, */*",
@@ -35,6 +36,12 @@ class FamilyExportError(AppExceptionError):
     code = "FAMILY_EXPORT_FAILED"
 
 
+class FamilyProductNotFoundError(FamilyExportError):
+    """來源回應「查無資料」：商品已下架或清單過期。"""
+
+    code = "FAMILY_PRODUCT_NOT_FOUND"
+
+
 def _objects(value: JsonValue, field: str) -> list[JsonObject]:
     if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
         raise FamilyExportError(f"來源欄位 {field} 必須是物件陣列")
@@ -47,6 +54,24 @@ def _text(value: JsonValue, field: str) -> str:
     return value
 
 
+def _optional_text(value: JsonValue, field: str) -> str | None:
+    """來源可能缺值：None 或空白字串一律存成 null，其餘必須是字串。"""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise FamilyExportError(f"來源欄位 {field} 必須是字串或 null")
+    return value.strip() or None
+
+
+def _text_list(value: JsonValue, field: str) -> list[str]:
+    """來源字串陣列欄位可為空：None、空陣列與 [""] 都視為沒有資料，空白元素會被濾掉。"""
+    if value is None:
+        return []
+    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+        raise FamilyExportError(f"來源欄位 {field} 必須是字串陣列或 null")
+    return [text for item in value if (text := cast(str, item).strip())]
+
+
 def request_list(client: httpx.Client, endpoint: str, payload: JsonObject, referer: str) -> list[JsonObject]:
     try:
         response = client.post(f"{_BASE_URL}/ws/{endpoint}", json=payload, headers={"referer": referer})
@@ -54,6 +79,8 @@ def request_list(client: httpx.Client, endpoint: str, payload: JsonObject, refer
         data = cast(JsonValue, response.json())
     except (httpx.HTTPError, ValueError) as error:
         raise FamilyExportError(f"{endpoint} 請求失敗：{error}") from error
+    if isinstance(data, dict) and data.get("RESULT_CODE") == "99" and data.get("RESULT_DESC") == "查無資料":
+        raise FamilyProductNotFoundError(f"{endpoint} 查無資料")
     if not isinstance(data, dict) or data.get("RESULT_CODE") != "00":
         raise FamilyExportError(f"{endpoint} 未回傳成功的 RESULT_CODE")
     return _objects(data.get("LIST"), "LIST")
@@ -117,10 +144,13 @@ def select_product(item: JsonObject, cmno: str) -> JsonObject:
     return {
         "CMNO": cmno,
         "PRODNAME": _text(item.get("PRODNAME"), "PRODNAME"),
+        "VEND_DESC": _optional_text(item.get("VEND_DESC"), "VEND_DESC"),
+        "CATEGORY_ID": _optional_text(item.get("CATEGORY_ID"), "CATEGORY_ID"),
         "CATEGORY_NAME": _text(item.get("CATEGORY_NAME"), "CATEGORY_NAME"),
         "NOTE": _text(item.get("NOTE"), "NOTE"),
         "PROD_PIC": picture,
         "NUTRIENTS": cast(JsonValue, nutrients),
+        "ANAPHY": cast(JsonValue, _text_list(item.get("ANAPHY"), "ANAPHY")),
     }
 
 
@@ -154,9 +184,53 @@ def build_document(selection: ListSelection, ids: list[str], selected: list[str]
         "selected_count": len(selected),
         "selected_cmnos": cast(JsonValue, selected),
         "completed_cmnos": [],
+        "skipped_cmnos": [],
+        "failed_cmnos": [],
         "coverage_note": "僅涵蓋指定 QKQ_ID／FS01 的清單回應；尚未確認全站篩選與分頁完整性。",
         "products": [],
     }
+
+
+def fetch_product_items(client: httpx.Client, cmno: str) -> list[JsonObject] | None:
+    """抓單一商品詳細資料；查無資料（已下架）回傳 None，其餘錯誤以 FamilyExportError 拋出。"""
+    try:
+        items = request_list(client, "QueryFsProductByItem", {"CMNO": cmno}, f"{_BASE_URL}/product/{cmno}")
+    except FamilyProductNotFoundError:
+        return None
+    if not items:
+        raise FamilyExportError(f"商品 {cmno} 沒有詳細資料")
+    return items
+
+
+def crawl_details(
+    client: httpx.Client, output: Path, document: JsonObject, selected: list[str], interval: float
+) -> None:
+    """逐筆抓詳細資料：單筆失敗記入 failed_cmnos 並繼續，連續失敗過多才中止。"""
+    products = cast(list[JsonValue], document["products"])
+    completed = cast(list[JsonValue], document["completed_cmnos"])
+    skipped = cast(list[JsonValue], document["skipped_cmnos"])
+    failed = cast(list[JsonValue], document["failed_cmnos"])
+    consecutive_failures = 0
+    for index, cmno in enumerate(selected, start=1):
+        time.sleep(interval)
+        label = f"[{index}/{len(selected)}]"
+        try:
+            items = fetch_product_items(client, cmno)
+            if items is None:
+                skipped.append(cmno)
+                print(f"{label} 查無資料，已跳過 {cmno}")
+            else:
+                products.extend(select_product(item, cmno) for item in items)
+                completed.append(cmno)
+                print(f"{label} 已儲存 {cmno}")
+            consecutive_failures = 0
+        except FamilyExportError as error:
+            consecutive_failures += 1
+            failed.append({"cmno": cmno, "reason": error.message})
+            print(f"{label} 失敗，已記錄 {cmno}：{error.message}", file=sys.stderr)
+        save_export(output, document)
+        if consecutive_failures >= _MAX_CONSECUTIVE_FAILURES:
+            raise FamilyExportError(f"連續 {consecutive_failures} 筆失敗，可能被限流或來源異常，已保存目前進度")
 
 
 def export_products(
@@ -176,20 +250,8 @@ def export_products(
         save_export(output, document)
         print(f"已保存 {len(selected)} 個去重後的 CMNO，尚未抓取詳細資料")
         return
-    products: list[JsonValue] = []
-    document["products"] = products
     save_export(output, document)
-    completed: list[JsonValue] = []
-    for index, cmno in enumerate(selected, start=1):
-        time.sleep(interval)
-        items = request_list(client, "QueryFsProductByItem", {"CMNO": cmno}, f"{_BASE_URL}/product/{cmno}")
-        if not items:
-            raise FamilyExportError(f"商品 {cmno} 沒有詳細資料")
-        products.extend(select_product(item, cmno) for item in items)
-        completed.append(cmno)
-        document["completed_cmnos"] = completed
-        save_export(output, document)
-        print(f"[{index}/{len(selected)}] 已儲存 {cmno}")
+    crawl_details(client, output, document, selected, interval)
     document["status"] = "completed"
     save_export(output, document)
 
