@@ -15,7 +15,7 @@ from app.features.nutrition.schemas._decimal_types import (
     SodiumApiDecimal,
 )
 from app.features.nutrition.schemas._validators import reject_explicit_null_fields
-from app.features.nutrition.schemas.food_vendor_schema import VendorBrief
+from app.features.nutrition.schemas.food_vendor_schema import FoodVendorBrief
 from app.features.nutrition.utils import build_source_label
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import Allergen, SearchScope, VendorChannel
@@ -225,7 +225,7 @@ class FoodRead(AutoSchema):
     id: int = Field(..., description="系統食物 ID")
     name: str = Field(..., description="食物名稱")
     brand: str | None = Field(None, description="商品品牌（不是販售通路）")
-    vendors: list[VendorBrief] = Field(default_factory=list, description="在哪些廠商買得到")
+    vendors: list[FoodVendorBrief] = Field(default_factory=list, description="在哪些廠商買得到")
     category_id: int | None = Field(None, description="食物分類 ID")
     category_name: str | None = Field(None, description="食物分類名稱")
     manufacturer: str | None = Field(None, description="製造商名稱")

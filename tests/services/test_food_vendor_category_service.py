@@ -6,8 +6,8 @@ import pytest
 
 from app.core.exceptions import ConflictError, NotFoundError
 from app.features.nutrition.repositories import FoodCategoryRepository, FoodVendorRepository
-from app.features.nutrition.schemas.food_category_schema import CategoryCreate, CategoryUpdate
-from app.features.nutrition.schemas.food_vendor_schema import VendorCreate, VendorUpdate
+from app.features.nutrition.schemas.food_category_schema import FoodCategoryCreate, FoodCategoryUpdate
+from app.features.nutrition.schemas.food_vendor_schema import FoodVendorCreate, FoodVendorUpdate
 from app.features.nutrition.services import FoodCategoryService, FoodVendorService
 from app.shared.constants import VendorChannel
 from tests.utility.factory import build_food_category, build_food_vendor
@@ -25,8 +25,8 @@ def _category_service(mock_db: AsyncMock) -> tuple[FoodCategoryService, AsyncMoc
     return FoodCategoryService(mock_db, repo), repo
 
 
-def _vendor_create() -> VendorCreate:
-    return VendorCreate(code="family_mart", name="全家", channel=VendorChannel.CONVENIENCE_STORE)
+def _vendor_create() -> FoodVendorCreate:
+    return FoodVendorCreate(code="family_mart", name="全家", channel=VendorChannel.CONVENIENCE_STORE)
 
 
 async def test_create_vendor_given_new_code_and_name_will_commit_once(mock_db: AsyncMock) -> None:
@@ -63,7 +63,7 @@ async def test_update_vendor_given_missing_id_will_raise_not_found(mock_db: Asyn
     repo.get_by_id.return_value = None
 
     with pytest.raises(NotFoundError):
-        await service.update_vendor(9, VendorUpdate(name="新名"))
+        await service.update_vendor(9, FoodVendorUpdate(name="新名"))
 
     mock_db.commit.assert_not_called()
 
@@ -74,7 +74,7 @@ async def test_update_vendor_given_name_taken_by_other_will_raise_conflict(mock_
     repo.is_name_taken.return_value = True
 
     with pytest.raises(ConflictError):
-        await service.update_vendor(1, VendorUpdate(name="別人的名字"))
+        await service.update_vendor(1, FoodVendorUpdate(name="別人的名字"))
 
     repo.update_instance.assert_not_called()
     mock_db.commit.assert_not_called()
@@ -86,7 +86,7 @@ async def test_update_vendor_given_no_effective_change_will_not_write_or_commit(
     vendor.id = 1
     repo.get_by_id.return_value = vendor
 
-    result = await service.update_vendor(1, VendorUpdate(name="全家"))
+    result = await service.update_vendor(1, FoodVendorUpdate(name="全家"))
 
     assert result.name == "全家"
     repo.update_instance.assert_not_called()
@@ -134,7 +134,7 @@ async def test_create_category_given_duplicate_name_will_raise_conflict(mock_db:
     repo.is_name_taken.return_value = True
 
     with pytest.raises(ConflictError):
-        await service.create_category(CategoryCreate(code="rice_roll", name="飯糰壽司"))
+        await service.create_category(FoodCategoryCreate(code="rice_roll", name="飯糰壽司"))
 
     repo.create.assert_not_called()
 
@@ -144,7 +144,7 @@ async def test_update_category_given_missing_id_will_raise_not_found(mock_db: As
     repo.get_by_id.return_value = None
 
     with pytest.raises(NotFoundError):
-        await service.update_category(9, CategoryUpdate(is_active=False))
+        await service.update_category(9, FoodCategoryUpdate(is_active=False))
 
 
 async def test_delete_category_given_in_use_will_raise_conflict_and_keep_row(mock_db: AsyncMock) -> None:
@@ -162,4 +162,4 @@ async def test_delete_category_given_in_use_will_raise_conflict_and_keep_row(moc
 @pytest.mark.parametrize("bad_code", ["Family", "1abc", "a", "with space", "中文"])
 def test_vendor_create_given_invalid_code_will_reject(bad_code: str) -> None:
     with pytest.raises(ValueError, match="code"):
-        VendorCreate(code=bad_code, name="全家", channel=VendorChannel.OTHER)
+        FoodVendorCreate(code=bad_code, name="全家", channel=VendorChannel.OTHER)

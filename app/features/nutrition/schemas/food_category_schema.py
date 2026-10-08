@@ -6,7 +6,7 @@ from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 _CODE_PATTERN = r"^[a-z][a-z0-9_]{1,29}$"
 
 
-class CategoryCreate(AutoSchema):
+class FoodCategoryCreate(AutoSchema):
     """[Admin 建立請求] 新增食物分類"""
 
     code: str = Field(
@@ -17,7 +17,7 @@ class CategoryCreate(AutoSchema):
     is_active: bool = Field(default=True, description="是否啟用")
 
 
-class CategoryUpdate(AutoSchema):
+class FoodCategoryUpdate(AutoSchema):
     """[Admin 更新請求] 修改食物分類（全選填；代碼不可改）"""
 
     name: str | None = Field(
@@ -33,12 +33,12 @@ class CategoryUpdate(AutoSchema):
     )
 
     @model_validator(mode="after")
-    def reject_required_field_nulls(self) -> CategoryUpdate:
+    def reject_required_field_nulls(self) -> FoodCategoryUpdate:
         reject_explicit_null_fields(self, ("name", "sort_order", "is_active"))
         return self
 
 
-class CategoryRead(AutoSchema):
+class FoodCategoryRead(AutoSchema):
     """[回傳格式] 食物分類"""
 
     id: int = Field(..., description="分類 ID")

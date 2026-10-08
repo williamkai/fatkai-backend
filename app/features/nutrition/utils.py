@@ -10,6 +10,8 @@ from app.core.exceptions import AccessDeniedError, DatabaseError, NotFoundError
 from app.features.nutrition.constants import PLACES_CALORIES, PLACES_MACROS, PLACES_SERVING, PLACES_SODIUM
 from app.features.nutrition.models import FoodItem
 from app.features.nutrition.repositories import FoodItemRepository
+from app.features.nutrition.schemas.options_schema import NutritionOptionItem, NutritionOptionsRead
+from app.shared.constants import Allergen, VendorChannel
 from app.shared.numeric import decimal_round, to_decimal
 
 
@@ -27,6 +29,14 @@ def round_logged_nutrients(raw: dict[str, Decimal]) -> dict[str, Decimal]:
         "logged_carbs": decimal_round(to_decimal(raw["logged_carbs"]), PLACES_MACROS),
         "logged_sodium": decimal_round(to_decimal(raw["logged_sodium"]), PLACES_SODIUM),
     }
+
+
+def build_nutrition_options() -> NutritionOptionsRead:
+    """從常數組裝營養選項（通路類型與過敏原的代碼與中文標籤，無 DB）。"""
+    return NutritionOptionsRead(
+        vendor_channels=[NutritionOptionItem(value=channel.value, label=channel.label) for channel in VendorChannel],
+        allergens=[NutritionOptionItem(value=allergen.value, label=allergen.label) for allergen in Allergen],
+    )
 
 
 def build_source_label(vendor_names: Sequence[str], brand: str | None) -> str | None:

@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import ConflictError, DatabaseError, NotFoundError
 from app.features.nutrition.models import FoodCategory
 from app.features.nutrition.repositories import FoodCategoryRepository
-from app.features.nutrition.schemas.food_category_schema import CategoryCreate, CategoryRead, CategoryUpdate
+from app.features.nutrition.schemas.food_category_schema import FoodCategoryCreate, FoodCategoryRead, FoodCategoryUpdate
 
 _DUPLICATE_MESSAGE = "分類代碼或名稱已存在"
 
@@ -14,12 +14,12 @@ class FoodCategoryService:
         self.session = session
         self.food_category_repo = food_category_repo
 
-    async def list_categories(self, *, include_inactive: bool) -> list[CategoryRead]:
+    async def list_categories(self, *, include_inactive: bool) -> list[FoodCategoryRead]:
         """列出分類；一般使用者只看啟用中，Admin 可含停用。"""
         categories = await self.food_category_repo.list_all(include_inactive=include_inactive)
-        return [CategoryRead.model_validate(category) for category in categories]
+        return [FoodCategoryRead.model_validate(category) for category in categories]
 
-    async def create_category(self, obj_in: CategoryCreate) -> CategoryRead:
+    async def create_category(self, obj_in: FoodCategoryCreate) -> FoodCategoryRead:
         if await self.food_category_repo.is_code_taken(obj_in.code) or await self.food_category_repo.is_name_taken(
             obj_in.name
         ):
@@ -31,13 +31,13 @@ class FoodCategoryService:
                 raise ConflictError(message=_DUPLICATE_MESSAGE) from db_err
             raise
         await self.session.commit()
-        return CategoryRead.model_validate(category)
+        return FoodCategoryRead.model_validate(category)
 
-    async def update_category(self, category_id: int, obj_in: CategoryUpdate) -> CategoryRead:
+    async def update_category(self, category_id: int, obj_in: FoodCategoryUpdate) -> FoodCategoryRead:
         category = await self._get_or_raise(category_id)
         changes = {k: v for k, v in obj_in.model_dump(exclude_unset=True).items() if getattr(category, k) != v}
         if not changes:
-            return CategoryRead.model_validate(category)
+            return FoodCategoryRead.model_validate(category)
         if "name" in changes and await self.food_category_repo.is_name_taken(changes["name"], exclude_id=category_id):
             raise ConflictError(message=_DUPLICATE_MESSAGE)
         try:
@@ -49,7 +49,7 @@ class FoodCategoryService:
         if "name" in changes:
             await self.food_category_repo.touch_foods(category_id)
         await self.session.commit()
-        return CategoryRead.model_validate(category)
+        return FoodCategoryRead.model_validate(category)
 
     async def delete_category(self, category_id: int) -> bool:
         """軟刪除分類；仍有食物使用時拒絕，請改為停用。"""

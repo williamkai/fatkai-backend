@@ -7,7 +7,7 @@ from app.shared.constants import VendorChannel
 _CODE_PATTERN = r"^[a-z][a-z0-9_]{1,29}$"
 
 
-class VendorCreate(AutoSchema):
+class FoodVendorCreate(AutoSchema):
     """[Admin 建立請求] 新增食物廠商"""
 
     code: str = Field(
@@ -19,7 +19,7 @@ class VendorCreate(AutoSchema):
     is_active: bool = Field(default=True, description="是否啟用")
 
 
-class VendorUpdate(AutoSchema):
+class FoodVendorUpdate(AutoSchema):
     """[Admin 更新請求] 修改食物廠商（全選填；代碼不可改）"""
 
     name: str | None = Field(
@@ -38,19 +38,19 @@ class VendorUpdate(AutoSchema):
     )
 
     @model_validator(mode="after")
-    def reject_required_field_nulls(self) -> VendorUpdate:
+    def reject_required_field_nulls(self) -> FoodVendorUpdate:
         reject_explicit_null_fields(self, ("name", "channel", "sort_order", "is_active"))
         return self
 
 
-class VendorBrief(AutoSchema):
+class FoodVendorBrief(AutoSchema):
     """[回傳格式] 食物所屬廠商的精簡資訊"""
 
     id: int = Field(..., description="廠商 ID")
     name: str = Field(..., description="顯示名稱")
 
 
-class VendorRead(AutoSchema):
+class FoodVendorRead(AutoSchema):
     """[回傳格式] 食物廠商"""
 
     id: int = Field(..., description="廠商 ID")

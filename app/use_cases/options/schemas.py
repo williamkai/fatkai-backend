@@ -1,5 +1,6 @@
 from app.features.finance.schemas.options_schema import FinanceOptionsRead
 from app.features.notification.schemas.options_schema import NotificationOptionsRead
+from app.features.nutrition.schemas.options_schema import NutritionOptionsRead
 from app.shared.base_schema import AutoSchema
 
 
@@ -8,3 +9,4 @@ class AppOptionsRead(AutoSchema):
 
     finance: FinanceOptionsRead
     notification: NotificationOptionsRead
+    nutrition: NutritionOptionsRead
