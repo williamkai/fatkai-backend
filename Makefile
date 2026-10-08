@@ -1,4 +1,4 @@
-.PHONY: help run run-workers worker-image-toon tune-image-toon dk-up dk-down dk-clean db-mig db-up db-down db-status diagrams-er diagrams-deps openapi-export weight-trend-golden lint format typecheck typecheck-workers test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
+.PHONY: help run run-workers worker-image-toon tune-image-toon dk-up dk-down dk-clean db-mig db-up db-down db-status diagrams-er diagrams-deps openapi-export weight-trend-golden family-build family-crawl family-clean lint format typecheck typecheck-workers test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
 
 # ===== 0. 全域變數設定 =====
 ENV_FILE := .env
@@ -29,6 +29,12 @@ help:
 	@echo "                   make diagrams-deps  (分析 import 產生依賴圖並檢查分層規則)"
 	@echo "                   make openapi-export out=PATH (離線匯出 OpenAPI 規格，供前端產生型別)"
 	@echo "                   make weight-trend-golden out=PATH (匯出體重趨勢黃金資料，供前端本機運算比對)"
+	@echo "-------------------------------------------------------------------"
+	@echo "🍙 [全家匯入]       詳見 scripts/family_mart/README.md"
+	@echo "                   匯入檔已整理好放在 scripts/family_mart/import/（進版控），由 Postman 或前端頁面送出"
+	@echo "                   make family-build   (改了 rules/ 規則才需要；重新轉換並更新 import/，報告在 out/reports/)"
+	@echo "                   make family-crawl   (很少用：重爬全家網站，結果放 out/crawl/)"
+	@echo "                   make family-clean   (清掉 out/)"
 	@echo "-------------------------------------------------------------------"
 	@echo "🔎 [代碼品質]       make lint           (執行 Ruff 檢查與修復)"
 	@echo "                   make format         (執行 Ruff 格式化)"
@@ -122,6 +128,21 @@ openapi-export:
 
 weight-trend-golden:
 	$(UV_RUN) python -m scripts.export_weight_trend_golden $(out)
+
+# ===== 3.6 全家匯入（說明與流程見 scripts/family_mart/README.md）=====
+FAMILY_OUT := scripts/family_mart/out
+
+# 只讀 source/ 與 rules/，寫 import/（要進版控的匯入檔）與 out/reports/（報告）；不連資料庫
+family-build:
+	$(UV_RUN) python -m scripts.family_mart.build
+
+# 重爬全家網站（很少用）：結果在 out/crawl/，確認後自行覆蓋 source/ 的兩個檔
+family-crawl:
+	$(UV_RUN) python -m scripts.family_mart.crawl --output $(FAMILY_OUT)/crawl/cmnos.json --list-only --filter 1 --filter 2 --filter 3 --filter 4 --filter 5
+	$(UV_RUN) python -m scripts.family_mart.crawl --ids-file $(FAMILY_OUT)/crawl/cmnos.json --output $(FAMILY_OUT)/crawl/foods-details.json --interval 1
+
+family-clean:
+	rm -rf $(FAMILY_OUT)
 
 # ===== 4. 程式碼品質 (Ruff) =====
 lint:

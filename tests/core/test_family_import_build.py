@@ -4,10 +4,11 @@ from typing import Any
 
 import pytest
 
-from scripts.build_family_import import (
+from scripts.family_mart.build import (
     DbFood,
     FamilyImportBuildError,
     NormalizeLog,
+    apply_brands,
     apply_fixes,
     dedupe_by_key,
     map_allergens,
@@ -359,9 +360,34 @@ def test_apply_fixes_given_unsupported_or_invalid_change_will_stop(field_name: s
 
 
 def test_unfixed_warnings_given_fixed_code_will_hide_it_from_report() -> None:
-    from scripts.build_family_import import BuildState, MatchResult, _unfixed_warnings
+    from scripts.family_mart.build import BuildState, MatchResult, _unfixed_warnings
 
     log = NormalizeLog(warnings=["- `1` 甲：咖啡因無法解析", "- `2` 乙：咖啡因無法解析"])
     state = BuildState({}, {}, MatchResult(), set(), [], [], {}, log, ["- `1` 甲：caffeine None → 66.0"])
 
     assert _unfixed_warnings(state) == ["- `2` 乙：咖啡因無法解析"]
+
+
+def test_apply_brands_given_prefix_will_set_brand_and_strip_the_first_listed_prefix() -> None:
+    records = [{"vendor_product_code": "1", "name": "統一麥香紅茶"}, {"vendor_product_code": "2", "name": "統一布丁"}]
+
+    apply_brands(records, [("統一麥香", "麥香"), ("統一", "統一")])
+
+    assert [(r["brand"], r["name"]) for r in records] == [("麥香", "紅茶"), ("統一", "布丁")]
+
+
+def test_apply_brands_given_name_too_short_after_strip_will_leave_it_and_report() -> None:
+    records = [{"vendor_product_code": "1", "name": "養樂多"}]
+
+    notes = apply_brands(records, [("養樂多", "養樂多")])
+
+    assert "brand" not in records[0]
+    assert records[0]["name"] == "養樂多"
+    assert len(notes) == 1
+
+
+def test_apply_brands_given_clash_after_strip_will_stop() -> None:
+    records = [{"vendor_product_code": "1", "name": "義美豆漿"}, {"vendor_product_code": "2", "name": "義美　豆漿"}]
+
+    with pytest.raises(FamilyImportBuildError, match="撞名"):
+        apply_brands(records, [("義美", "義美")])

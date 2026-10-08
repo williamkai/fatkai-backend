@@ -1,7 +1,7 @@
 """把全家爬蟲 JSON 轉成 Catalog Import 用的正規化匯入檔，並產出人工決策用的報告；不連接資料庫。
 
 流程：爬蟲 JSON → 去重 → 套用人工改名 → 同名自動加註 → 與 DB 既有食物比對 → 套用人工連結 → 輸出分批匯入檔。
-人工決策都用檔案回饋（--rename-file／--link-file／--exclude-file），不必手改 JSON。
+人工決策都放在 rules/ 與 out/db/links.csv，不必手改 JSON；一般用 make family-build 執行。
 """
 
 import argparse
@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.exceptions.base import AppExceptionError
+from scripts.family_mart import paths
 
 type Record = dict[str, Any]
 type Key = str
@@ -25,6 +26,7 @@ VENDOR_CODE = "family_mart"
 IMAGE_BASE_URL = "https://foodsafety.family.com.tw/product_img/"
 _SIMILAR_RATIO = 0.85
 _DEFAULT_BATCH_SIZE = 500
+_MIN_NAME_AFTER_BRAND = 2
 
 # 全家 CATEGORY_NAME → (系統分類 code, 顯示名稱)；與遷移檔 seed 一致，可自行調整合併方式
 CATEGORY_MAP: dict[str, tuple[str, str]] = {
@@ -202,7 +204,7 @@ def _caffeine_from_volume(
         return (
             None,
             f"「{raw}」換算成每 100 毫升 {concentration:g} 毫克，數值異常（可能是來源誤植），"
-            "請確認後用 --fixes-file 修正",
+            "請確認後寫入 rules/fixes.csv 修正",
         )
     if serving_unit.lower() in _VOLUME_UNITS and volume > 0:
         return round(milligrams * serving_amount / volume, 2), None
@@ -517,7 +519,7 @@ def apply_fixes(records: dict[Key, Record], fixes: list[tuple[str, str, str]]) -
             lines.append(f"- `{code}`：找不到這個商品，修正未套用")
             continue
         if field_name not in _FIX_NUMERIC_FIELDS | _FIX_TEXT_FIELDS:
-            raise FamilyImportBuildError(f"--fixes-file 不支援欄位 {field_name}（CMNO {code}）")
+            raise FamilyImportBuildError(f"fixes.csv 不支援欄位 {field_name}（CMNO {code}）")
         converted: Any = value or None
         if field_name in _FIX_NUMERIC_FIELDS and value:
             converted = float(value)
@@ -588,6 +590,41 @@ def _name_changes(state: BuildState) -> list[Record]:
     ]
 
 
+def read_brands(path: Path | None) -> list[tuple[str, str]]:
+    """品牌對照表 prefix,brand；長前綴優先，避免短前綴吃掉較精確的品牌。"""
+    pairs = [(row["prefix"].strip(), row["brand"].strip()) for row in _read_csv(path)]
+    return sorted(pairs, key=lambda pair: len(pair[0]), reverse=True)
+
+
+def apply_brands(records: list[Record], brands: list[tuple[str, str]]) -> list[str]:
+    """名稱以對照表前綴開頭者補上 brand 並去掉前綴；去掉後不足 2 字的不動。回傳報告用的說明列。
+
+    去前綴後「名稱＋品牌」若在批次內重複就停止：API 也會拒絕，先在這裡指出是哪幾筆。
+    """
+    notes: list[str] = []
+    seen: dict[tuple[str, str], str] = {}
+    for record in records:
+        name = str(record["name"])
+        for prefix, brand in brands:
+            if not name.startswith(prefix):
+                continue
+            rest = name[len(prefix) :].lstrip(" 　-－:：")
+            if len(rest) < _MIN_NAME_AFTER_BRAND:
+                notes.append(f"- `{record['vendor_product_code']}` {name}：去掉品牌「{brand}」後名稱太短，未補品牌")
+                break
+            record["brand"], record["name"] = brand, rest
+            break
+        key = (str(record["name"]).lower(), str(record.get("brand") or "").lower())
+        if key in seen:
+            raise FamilyImportBuildError(
+                f"品牌去前綴後撞名：{record['brand']}｜{record['name']}"
+                f"（{seen[key]} 與 {record['vendor_product_code']}），"
+                "請在 rules/renames.csv 指定名稱區分"
+            )
+        seen[key] = str(record["vendor_product_code"])
+    return notes
+
+
 def build(args: argparse.Namespace) -> None:
     products: list[Record] = json.loads(args.input.read_text(encoding="utf-8"))["products"]
     log = NormalizeLog()
@@ -608,12 +645,16 @@ def build(args: argparse.Namespace) -> None:
             records[key]["link_to_food_item_id"] = food_id
     pending = {key for key in match.clashes if key not in links}
     state = BuildState(records, original, match, pending, differ, unresolved, links, log, applied_fixes)
-    ready = [record for key, record in records.items() if key not in pending]
+    ready = [dict(record) for key, record in records.items() if key not in pending]
+    brand_notes = apply_brands(ready, read_brands(args.brand_file))
+    log.warnings.extend(brand_notes)
     out_dir: Path = args.output_dir
-    out_dir.mkdir(parents=True, exist_ok=True)
-    batches = write_batches(out_dir, ready, args.batch_size)
-    _write_outputs(out_dir, state)
-    write_report(out_dir, _sections(state), _summary(state, ready, batches))
+    batches_dir, reports_dir = args.import_dir, out_dir / "reports"
+    batches_dir.mkdir(parents=True, exist_ok=True)
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    batches = write_batches(batches_dir, ready, args.batch_size)
+    _write_outputs(reports_dir, state)
+    write_report(reports_dir, _sections(state), _summary(state, ready, batches))
     print(f"去重後 {len(records)} 筆 → 可匯入 {len(ready)} 筆（{len(batches)} 批）、待決定 {len(pending)} 筆")
 
 
@@ -684,8 +725,6 @@ def _write_outputs(out_dir: Path, state: BuildState) -> None:
     _write_csv(out_dir / "pending.csv", pending_rows, ["vendor_product_code", "name", "reason"])
     _write_csv(out_dir / "caffeine-check.csv", _caffeine_rows(state), _CAFFEINE_COLUMNS)
     _write_csv(out_dir / "packages.csv", _package_rows(state), _PACKAGE_COLUMNS)
-    categories = [{"code": code, "name": name} for code, name in sorted(set(CATEGORY_MAP.values()))]
-    (out_dir / "category-seed.json").write_text(json.dumps(categories, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def _unfixed_warnings(state: BuildState) -> list[str]:
@@ -712,12 +751,12 @@ def _sections(state: BuildState) -> dict[str, list[str]]:
     return {
         "同 CMNO 多筆合併時有差異（取熱量最高者、過敏原取聯集）": state.differ,
         "來源明顯錯誤、已自動更正": sorted(set(state.log.fixes)),
-        "欄位無法確定（已留空，未猜測；可用 --fixes-file 補值）": _unfixed_warnings(state),
-        "人工修正（--fixes-file）已套用": state.applied_fixes,
+        "欄位無法確定（已留空，未猜測；可用 rules/fixes.csv 補值）": _unfixed_warnings(state),
+        "人工修正（rules/fixes.csv）已套用": state.applied_fixes,
         "已自動加註／改名": changed,
-        "同名但無法自動區分（請用 --rename-file）": state.unresolved,
+        "同名但無法自動區分（請用 rules/renames.csv）": state.unresolved,
         "待決定：與 DB 衝突（未寫入匯入檔）": clashes,
-        "疑似同商品候選（確認後把 link-candidates.csv 的列留下並用 --link-file 傳回）": candidates,
+        "疑似同商品候選（確認後寫入 rules/links.csv 再重跑 make family-build）": candidates,
     }
 
 
@@ -733,18 +772,21 @@ def _summary(state: BuildState, ready: list[Record], batches: list[Path]) -> lis
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--input", type=Path, required=True, help="爬蟲輸出 JSON")
-    parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--existing", type=Path, help="DB 匯出的 TSV（欄位見 README）")
-    parser.add_argument("--rename-file", type=Path, help="CSV：vendor_product_code,name")
+    parser.add_argument("--input", type=Path, default=paths.FOODS_FILE, help="爬蟲輸出 JSON")
+    parser.add_argument("--output-dir", type=Path, default=paths.OUT_DIR, help="報告等中間檔的資料夾")
+    parser.add_argument("--import-dir", type=Path, default=paths.IMPORT_DIR, help="最終匯入檔的資料夾（要進版控）")
+    parser.add_argument("--existing", type=Path, help="（選用）DB 匯出的 TSV，用來提前比對名稱衝突；匯入檔本身不需要")
+    parser.add_argument("--rename-file", type=Path, default=paths.RENAMES_FILE, help="CSV：vendor_product_code,name")
     parser.add_argument(
         "--link-file",
         type=Path,
-        help="CSV：vendor_product_code,food_item_id（可直接用 link-candidates.csv）",
+        default=paths.LINKS_FILE,
+        help="CSV：vendor_product_code,food_item_id（人工確認為同一商品的既有食物，id 以正式區為準）",
     )
     parser.add_argument(
-        "--fixes-file", type=Path, help="CSV：vendor_product_code,field,value（逐筆修正欄位，如咖啡因、單位）"
+        "--fixes-file", type=Path, default=paths.FIXES_FILE, help="CSV：vendor_product_code,field,value"
     )
+    parser.add_argument("--brand-file", type=Path, default=paths.BRANDS_FILE, help="CSV：prefix,brand")
     parser.add_argument("--exclude-file", type=Path, help="每行一個不匯入的 CMNO，# 開頭為註解")
     parser.add_argument("--batch-size", type=int, default=_DEFAULT_BATCH_SIZE)
     build(parser.parse_args())

@@ -263,7 +263,7 @@ _VENDORS: list[tuple[str, str, str]] = [
     ("sihai_youlong", "四海遊龍", "restaurant"),
 ]
 
-# (code, 顯示名稱)；與 scripts/build_family_import.py 的 CATEGORY_MAP 一致
+# (code, 顯示名稱)；與 scripts/family_mart/build.py 的 CATEGORY_MAP 一致
 _CATEGORIES: list[tuple[str, str]] = [
     ("main_meal", "主餐麵飯"),
     ("rice_roll", "飯糰壽司"),
