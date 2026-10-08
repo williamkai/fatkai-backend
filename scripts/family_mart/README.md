@@ -47,7 +47,7 @@ scripts/family_mart/
 
 規則檔格式：
 
-- `fixes.csv`：`vendor_product_code,field,value`，`value` 留空代表清空。可改欄位：`serving_unit`、`serving_amount`、`total_servings`、`calories`、`protein`、`fat`、`saturated_fat`、`trans_fat`、`carbohydrates`、`sugar`、`sodium`、`caffeine`、`category_code`、`external_image_url`、`manufacturer`。
+- `fixes.csv`：`vendor_product_code,field,value`，`value` 留空代表清空。可改欄位：`serving_unit`、`serving_amount`、`total_servings`、`calories`、`protein`、`fat`、`saturated_fat`、`trans_fat`、`carbohydrates`、`sugar`、`sodium`、`caffeine`、`category_code`、`external_image_url`、`manufacturer`、`brand`（單筆指定品牌，不靠名稱前綴）。
 - `renames.csv`：`vendor_product_code,name`。
 - `brands.csv`：`prefix,brand`。名稱以 `prefix` 開頭就補上品牌並去掉前綴（`義美厚奶茶` → 品牌「義美」、名稱「厚奶茶」）；長前綴優先；去掉後不足 2 字的不動；去前綴後名稱＋品牌撞名會停止。只收明確的商品品牌，不用製造商當品牌。
 - `links.csv`：`vendor_product_code,food_item_id,name`，確認是同一商品的既有食物，匯入時不新建、只新增全家關聯並更新數值。

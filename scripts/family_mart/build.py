@@ -82,7 +82,7 @@ _REQUIRED_NUMERIC_FIELDS = frozenset(
     {"serving_amount", "total_servings", "calories", "protein", "fat", "carbohydrates"}
 )
 _FIX_NUMERIC_FIELDS = _REQUIRED_NUMERIC_FIELDS | {"saturated_fat", "trans_fat", "sugar", "sodium", "caffeine"}
-_FIX_TEXT_FIELDS = frozenset({"serving_unit", "category_code", "external_image_url", "manufacturer"})
+_FIX_TEXT_FIELDS = frozenset({"serving_unit", "category_code", "external_image_url", "manufacturer", "brand"})
 _COMPANY_SUFFIXES = ("股份有限公司", "有限公司", "企業社", "食品工業", "食品")
 
 
@@ -527,7 +527,7 @@ def apply_fixes(records: dict[Key, Record], fixes: list[tuple[str, str, str]]) -
             raise FamilyImportBuildError(f"{field_name} 不可清空（CMNO {code}）")
         if field_name == "category_code" and converted not in valid_categories:
             raise FamilyImportBuildError(f"未知的 category_code {converted}（CMNO {code}）")
-        lines.append(f"- `{code}` {records[code]['name']}：{field_name} {records[code][field_name]} → {converted}")
+        lines.append(f"- `{code}` {records[code]['name']}：{field_name} {records[code].get(field_name)} → {converted}")
         records[code][field_name] = converted
     return lines
 
