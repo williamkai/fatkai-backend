@@ -17,7 +17,7 @@ SEARCH_DESC = """
 搜尋食物資料庫，支援關鍵字、範圍篩選與多種排序方式。
 
 ## 篩選參數說明
-- **關鍵字** (`keyword`)：同時搜尋「食物名稱」與「品牌」。
+- **關鍵字** (`keyword`)：同時搜尋「食物名稱」、「品牌」與「廠商名稱」。
 - **搜尋範圍** (`scope`)：
     - `all` (預設)：所有 Public FoodItem，加上自己的 Private FoodItem（單純聯集，不排除已 Fork 的來源）。
     - `mine`：自己的 Private FoodItem（包含 Fork），加上自己建立、但尚未被自己 Fork 的 Public FoodItem。

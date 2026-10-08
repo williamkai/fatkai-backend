@@ -42,7 +42,7 @@ from app.features.image_transform.models import ImageTransformJob, ImageTransfor
 from app.features.life_calculator.models import LifeCalculatorPerson, LifeGoal
 from app.features.note.models import Comment, Note, NoteFileAttachment
 from app.features.notification.models import PushSubscription
-from app.features.nutrition.models import DietLog, FoodItem
+from app.features.nutrition.models import DietLog, FoodCategory, FoodItem, FoodVendor, FoodVendorItem
 from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole, UserSocialAccount
 
 __all__ = [
@@ -58,7 +58,10 @@ __all__ = [
     "FinanceCreditCardSettings",
     "FinanceGoal",
     "FinanceTransaction",
+    "FoodCategory",
     "FoodItem",
+    "FoodVendor",
+    "FoodVendorItem",
     "DietLog",
     "Exercise",
     "WorkoutSession",

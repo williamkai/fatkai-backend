@@ -17,7 +17,11 @@ from app.features.fitness.use_cases import (
     ManageOwnExerciseImageUseCase,
     ManagePublicExerciseImageUseCase,
 )
-from app.features.nutrition.use_cases import ManageOwnFoodItemImageUseCase, ManagePublicFoodItemImageUseCase
+from app.features.nutrition.use_cases import (
+    ImportFoodCatalogUseCase,
+    ManageOwnFoodItemImageUseCase,
+    ManagePublicFoodItemImageUseCase,
+)
 from app.features.user.use_cases import UpdateSystemModuleUseCase
 from app.use_cases import (
     GetAppOptionsUseCase,
@@ -57,7 +61,9 @@ from .repos import (
     FinanceCategoryRepoDep,
     FinanceSyncStatusRepoDep,
     FinanceTransactionRepoDep,
+    FoodCategoryRepoDep,
     FoodItemRepoDep,
+    FoodVendorRepoDep,
     ImageTransformJobRepoDep,
     NoteFileAttachmentRepoDep,
     NoteRepoDep,
@@ -399,6 +405,23 @@ ManagePublicFoodItemImageUseCaseDep = Annotated[
     ManagePublicFoodItemImageUseCase,
     Depends(get_manage_public_food_item_image_use_case),
 ]
+
+
+def get_import_food_catalog_use_case(
+    session: DBSessionDep,
+    food_item_repo: FoodItemRepoDep,
+    food_vendor_repo: FoodVendorRepoDep,
+    food_category_repo: FoodCategoryRepoDep,
+) -> ImportFoodCatalogUseCase:
+    return ImportFoodCatalogUseCase(
+        session=session,
+        food_item_repo=food_item_repo,
+        food_vendor_repo=food_vendor_repo,
+        food_category_repo=food_category_repo,
+    )
+
+
+ImportFoodCatalogUseCaseDep = Annotated[ImportFoodCatalogUseCase, Depends(get_import_food_catalog_use_case)]
 
 
 def get_manage_own_food_item_image_use_case(

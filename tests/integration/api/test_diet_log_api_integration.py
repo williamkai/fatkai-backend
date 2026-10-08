@@ -858,11 +858,18 @@ def _food_contract(
     return {
         "id": food_id,
         **_PUBLIC_FOOD_PAYLOAD,
+        "vendors": [],
+        "category_id": None,
+        "category_name": None,
+        "manufacturer": None,
+        "caffeine": None,
+        "allergens": None,
         "is_public": is_public,
         "creator_id": creator_id,
         "parent_id": parent_id,
         "image_url": None,
         "display_title": f"{_FOOD_BRAND} {_FOOD_NAME}",
+        "source_label": _FOOD_BRAND,
     }
 
 

@@ -5,7 +5,9 @@ from app.api.v1.endpoints.admin import (
     email,
     exercise,
     file,
+    food_category,
     food_item,
+    food_vendor,
     image_transform,
     note,
     role,
@@ -23,6 +25,8 @@ admin_router.include_router(user.router, prefix="/users", tags=["Admin - Users"]
 admin_router.include_router(role.router, prefix="/roles", tags=["Admin - Roles"])
 admin_router.include_router(system_module.router, prefix="/modules", tags=["Admin - Modules"])
 admin_router.include_router(food_item.router, prefix="/food-items", tags=["Admin - FoodItems"])
+admin_router.include_router(food_vendor.router, prefix="/food-vendors", tags=["Admin - FoodVendors"])
+admin_router.include_router(food_category.router, prefix="/food-categories", tags=["Admin - FoodCategories"])
 admin_router.include_router(exercise.router, prefix="/exercises", tags=["Admin - Exercises"])
 admin_router.include_router(file.router, prefix="/files", tags=["Admin - Files"])
 admin_router.include_router(email.router, prefix="/email", tags=["Admin - Email"])

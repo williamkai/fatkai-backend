@@ -1,24 +1,31 @@
+from collections.abc import Sequence
 from datetime import datetime
-from typing import Literal, cast
+from typing import Any, Literal, cast
 from uuid import UUID
 
 from sqlalchemy import (
     ColumnElement,
+    Integer,
     Select,
     SQLColumnExpression,
     asc,
+    delete,
     desc,
     exists,
     func,
+    insert,
+    literal,
     or_,
     select,
     update,
 )
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, noload
+from sqlalchemy.orm import joinedload, noload, selectinload
 
-from app.features.nutrition.models import DietLog, FoodItem
+from app.database.postgres import execute_write
+from app.features.nutrition.models import DietLog, FoodItem, FoodVendor, FoodVendorItem
 from app.shared.base_repository import BaseRepository
 from app.shared.catalog_search import apply_order, apply_scope, keyword_filter
 from app.shared.constants import SearchScope
@@ -135,12 +142,18 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         sort_by: str = "updated_at",
         order: Literal["asc", "desc"] = "desc",
         mine_first: bool = True,
+        vendor_id: int | None = None,
+        channel: str | None = None,
+        category_id: int | None = None,
     ) -> PaginationResult[FoodItem]:
 
         stmt = select(self.model).where(self.model.deleted_at.is_(None))
+        stmt = stmt.where(*self._vendor_conditions(vendor_id, channel))
+        if category_id is not None:
+            stmt = stmt.where(self.model.category_id == category_id)
         stmt = apply_scope(stmt, self.model, user_id, scope, used_ids=self._logged_food_ids(user_id))
         if keyword:
-            stmt = stmt.where(keyword_filter([self.model.name, self.model.brand], keyword))
+            stmt = stmt.where(self._keyword_condition(keyword))
         stmt = apply_order(
             stmt,
             self.model,
@@ -194,13 +207,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         """Admin 查詢全部 FoodItem，不套用一般 User 的 owner scope。"""
         conditions: list[ColumnElement[bool]] = [self.model.deleted_at.is_(None)]
         if keyword:
-            pattern = f"%{escape_like(keyword)}%"
-            conditions.append(
-                or_(
-                    self.model.name.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
-                    self.model.brand.ilike(pattern, escape=LIKE_ESCAPE_CHAR),
-                )
-            )
+            conditions.append(self._keyword_condition(keyword))
         if is_public is not None:
             conditions.append(self.model.is_public.is_(is_public))
         if creator_id is not None:
@@ -253,6 +260,105 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
+
+    async def list_public_roots_with_vendor(self, vendor_id: int) -> Sequence[FoodItem]:
+        """在某廠商買得到的全部 active Public root（含其廠商關聯），供 Catalog Import 比對商品身分。"""
+        linked = select(FoodVendorItem.food_item_id).where(FoodVendorItem.vendor_id == vendor_id)
+        stmt = (
+            select(self.model)
+            .where(self.model.id.in_(linked), *self._active_public_root_conditions())
+            .options(*self._scalar_with_listings_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().all()
+
+    async def list_public_roots_by_lower_names(self, lower_names: set[str]) -> Sequence[FoodItem]:
+        """名稱（不分大小寫）落在集合內的 active Public root，供 Catalog Import 一次檢查名稱衝突。"""
+        stmt = (
+            select(self.model)
+            .where(func.lower(self.model.name).in_(lower_names), *self._active_public_root_conditions())
+            .options(*self._scalar_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().all()
+
+    async def list_forks_of(self, parent_ids: set[int]) -> Sequence[FoodItem]:
+        """指定 Public root 的 active Private Fork（全部使用者），供 Catalog Import 一併更新。"""
+        stmt = (
+            select(self.model)
+            .where(
+                self.model.parent_id.in_(parent_ids),
+                self.model.is_public.is_(False),
+                self.model.deleted_at.is_(None),
+            )
+            .options(*self._scalar_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().all()
+
+    async def list_public_roots_by_ids(self, food_ids: set[int]) -> Sequence[FoodItem]:
+        """依 ID 取 active Public root（含其廠商關聯），供 Catalog Import 連結既有食物。"""
+        stmt = (
+            select(self.model)
+            .where(self.model.id.in_(food_ids), *self._active_public_root_conditions())
+            .options(*self._scalar_with_listings_opts())
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().all()
+
+    async def add_vendor_items(self, rows: list[dict[str, Any]]) -> None:
+        """批次新增廠商關聯並一次 flush；同時推進這些食物的 updated_at，讓 PWA 增量同步看得到新的廠商。"""
+        if rows:
+            await self._save_to_db(instances=[FoodVendorItem(**row) for row in rows])
+            await self._touch_foods({row["food_item_id"] for row in rows})
+
+    async def copy_vendor_items(self, source_food_id: int, target_food_id: int) -> None:
+        """建立 Fork 時複製來源食物的廠商關聯；Fork 是建立當下的個人副本，之後不隨來源變動。"""
+        source = select(
+            literal(target_food_id, Integer),
+            FoodVendorItem.vendor_id,
+            FoodVendorItem.vendor_product_code,
+            FoodVendorItem.vendor_category_raw,
+        ).where(FoodVendorItem.food_item_id == source_food_id)
+        stmt = insert(FoodVendorItem).from_select(
+            ["food_item_id", "vendor_id", "vendor_product_code", "vendor_category_raw"], source
+        )
+        await execute_write(self.db, stmt)
+        await self._save_to_db()
+
+    async def replace_vendor_ids(self, food_id: int, vendor_ids: list[int]) -> None:
+        """以整組取代的語意更新食物的販售廠商；既有關聯保留其商品代碼，不依賴實例是否載入過關聯。"""
+        removal = delete(FoodVendorItem).where(FoodVendorItem.food_item_id == food_id)
+        if vendor_ids:
+            removal = removal.where(FoodVendorItem.vendor_id.not_in(vendor_ids))
+        await execute_write(self.db, removal)
+        if vendor_ids:
+            stmt = (
+                pg_insert(FoodVendorItem)
+                .values([{"food_item_id": food_id, "vendor_id": vendor_id} for vendor_id in vendor_ids])
+                .on_conflict_do_nothing(index_elements=["food_item_id", "vendor_id"])
+            )
+            await execute_write(self.db, stmt)
+        await self._save_to_db()
+        await self._touch_foods({food_id})
+
+    async def create_many(self, rows: list[dict[str, Any]]) -> list[FoodItem]:
+        """批次建立並一次 flush，回傳已取得 id 的實例。"""
+        instances = [self.model(**row) for row in rows]
+        await self._save_to_db(instances=instances)
+        return instances
+
+    async def apply_changes(self, changes: list[tuple[FoodItem | FoodVendorItem, dict[str, Any]]]) -> None:
+        """批次套用食物或廠商關聯的欄位變更並一次 flush；明確推進 updated_at 讓 PWA 增量同步看得到。"""
+        touched: set[int] = set()
+        for entity, values in changes:
+            for field_name, value in values.items():
+                setattr(entity, field_name, value)
+            entity.updated_at = now_utc()
+            if isinstance(entity, FoodVendorItem):
+                touched.add(entity.food_item_id)
+        await self._save_to_db()
+        await self._touch_foods(touched)
 
     async def get_forked_item(self, user_id: int, original_food_id: int) -> FoodItem | None:
         """
@@ -346,6 +452,40 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         return exists().where(FoodItem.image_file_id == file_id_column)
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _touch_foods(self, food_ids: set[int]) -> None:
+        """推進食物的 updated_at：廠商關聯變動不會更新食物本身，裝置的增量同步需要靠它得知有變動。"""
+        if food_ids:
+            stmt = update(self.model).where(self.model.id.in_(food_ids)).values(updated_at=now_utc())
+            await execute_write(self.db, stmt)
+
+    @staticmethod
+    def _active_public_root_conditions() -> list[ColumnElement[bool]]:
+        return [FoodItem.parent_id.is_(None), FoodItem.is_public.is_(True), FoodItem.deleted_at.is_(None)]
+
+    @staticmethod
+    def _keyword_condition(keyword: str) -> ColumnElement[bool]:
+        """名稱、品牌或任一販售廠商名稱符合關鍵字。"""
+        pattern = f"%{escape_like(keyword)}%"
+        by_vendor_name = (
+            select(FoodVendorItem.food_item_id)
+            .join(FoodVendor, FoodVendor.id == FoodVendorItem.vendor_id)
+            .where(FoodVendor.name.ilike(pattern, escape=LIKE_ESCAPE_CHAR), FoodVendor.deleted_at.is_(None))
+        )
+        return or_(keyword_filter([FoodItem.name, FoodItem.brand], keyword), FoodItem.id.in_(by_vendor_name))
+
+    @staticmethod
+    def _vendor_conditions(vendor_id: int | None, channel: str | None) -> list[ColumnElement[bool]]:
+        """依販售廠商或通路類型篩選：任一關聯符合即可。"""
+        if vendor_id is None and channel is None:
+            return []
+        linked = select(FoodVendorItem.food_item_id).join(FoodVendor, FoodVendor.id == FoodVendorItem.vendor_id)
+        linked = linked.where(FoodVendor.deleted_at.is_(None))
+        if vendor_id is not None:
+            linked = linked.where(FoodVendorItem.vendor_id == vendor_id)
+        if channel is not None:
+            linked = linked.where(FoodVendor.channel == channel)
+        return [FoodItem.id.in_(linked)]
+
     @staticmethod
     def _logged_food_ids(user_id: int) -> Select:
         """我的（未刪除）飲食紀錄直接引用過的食物 ID，供 unused_public 範圍排除。"""
@@ -364,15 +504,32 @@ class FoodItemRepository(BaseRepository[FoodItem]):
             noload(FoodItem.parent),
             noload(FoodItem.derived_items),
             noload(FoodItem.image_file),
+            noload(FoodItem.vendor_items),
+            noload(FoodItem.category),
+        )
+
+    @staticmethod
+    def _scalar_with_listings_opts() -> LoaderOptions:
+        """Catalog Import 用：只多載入廠商關聯（to-many），不載入廠商本身與其他 relationship。"""
+        return (
+            noload(FoodItem.creator),
+            noload(FoodItem.last_editor),
+            noload(FoodItem.parent),
+            noload(FoodItem.derived_items),
+            noload(FoodItem.image_file),
+            noload(FoodItem.category),
+            selectinload(FoodItem.vendor_items),
         )
 
     @staticmethod
     def _read_opts() -> LoaderOptions:
-        """FoodRead 預載代表圖片，其餘 relationship 明確不載入。"""
+        """FoodRead 預載代表圖片與分類（to-one）、販售廠商（to-many），其餘 relationship 明確不載入。"""
         return (
             noload(FoodItem.creator),
             noload(FoodItem.last_editor),
             noload(FoodItem.parent),
             noload(FoodItem.derived_items),
             joinedload(FoodItem.image_file),
+            selectinload(FoodItem.vendor_items).joinedload(FoodVendorItem.vendor),
+            joinedload(FoodItem.category),
         )

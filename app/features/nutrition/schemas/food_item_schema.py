@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal, Self
 from uuid import uuid4
 
-from pydantic import Field, computed_field, model_validator
+from pydantic import Field, computed_field, field_validator, model_validator
 
 from app.features.nutrition.constants import FOOD_DESCRIPTION_MAX_LENGTH
 from app.features.nutrition.schemas._decimal_types import (
@@ -15,10 +15,26 @@ from app.features.nutrition.schemas._decimal_types import (
     SodiumApiDecimal,
 )
 from app.features.nutrition.schemas._validators import reject_explicit_null_fields
+from app.features.nutrition.schemas.food_vendor_schema import VendorBrief
+from app.features.nutrition.utils import build_source_label
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
-from app.shared.constants import SearchScope
+from app.shared.constants import Allergen, SearchScope, VendorChannel
 from app.shared.numeric import ApiDecimal
 from app.shared.types import ClientUuid, SyncAfterId, validate_sync_cursor
+
+
+def _dedupe_allergens(value: list[Allergen] | None) -> list[Allergen] | None:
+    """過敏原保留首次出現順序並去除重複。"""
+    return None if value is None else list(dict.fromkeys(value))
+
+
+def _validate_vendor_ids(value: list[int] | None) -> list[int] | None:
+    """廠商 ID 必須為正整數，保留首次出現順序並去除重複。"""
+    if value is None:
+        return None
+    if any(vendor_id < 1 for vendor_id in value):
+        raise ValueError("vendor_ids 必須為正整數")
+    return list(dict.fromkeys(value))
 
 
 class FoodSearchParams(AutoSchema):
@@ -38,6 +54,9 @@ class FoodSearchParams(AutoSchema):
             "unused_public=尚未被自己 Fork 且自己的飲食紀錄從未引用的 Public"
         ),
     )
+    vendor_id: int | None = Field(default=None, ge=1, description="只看在此廠商買得到的食物")
+    channel: VendorChannel | None = Field(default=None, description="只看在此通路類型（如超商）買得到的食物")
+    category_id: int | None = Field(default=None, ge=1, description="只看此食物分類")
     page: int = Field(default=1, ge=1, description="當前頁碼 (從 1 開始)")
     per_page: int = Field(default=20, ge=1, le=100, description="每頁顯示筆數 (最大 100)")
     sort_by: Literal["updated_at", "created_at", "calories", "protein", "fat", "carbohydrates"] = Field(
@@ -91,7 +110,11 @@ class FoodCreate(AutoSchema):
     """[建立請求] 新增食物資料"""
 
     name: str = Field(..., min_length=1, max_length=100, description="食物名稱", examples=["大燕麥片"])
-    brand: str | None = Field(None, max_length=50, description="品牌名稱", examples=["桂格"])
+    brand: str | None = Field(None, max_length=50, description="商品品牌（不是販售通路）", examples=["桂格"])
+    vendor_ids: list[int] | None = Field(
+        None, max_length=10, description="在哪些廠商買得到（需為啟用中的廠商；未提供代表不指定）"
+    )
+    category_id: int | None = Field(None, ge=1, description="食物分類 ID（需為啟用中的分類）")
     description: str | None = Field(None, max_length=FOOD_DESCRIPTION_MAX_LENGTH, description="食物描述或備註")
     serving_amount: ServingApiDecimal = Field(
         Decimal("1.00"), gt=0, description="每份數量（超過 2 位小數時四捨五入）", examples=[100.00]
@@ -109,7 +132,16 @@ class FoodCreate(AutoSchema):
     fiber: MacroApiDecimal | None = Field(None, ge=0, description="膳食纖維 (g)")
     saturated_fat: MacroApiDecimal | None = Field(None, ge=0, description="飽和脂肪 (g)")
     trans_fat: MacroApiDecimal | None = Field(None, ge=0, description="反式脂肪 (g)")
+    caffeine: MacroApiDecimal | None = Field(None, ge=0, description="咖啡因 (mg)")
+    allergens: list[Allergen] | None = Field(
+        None, max_length=len(Allergen), description="過敏原代碼；未提供代表未知，空陣列代表已確認無"
+    )
     client_uuid: ClientUuid = Field(default_factory=uuid4)
+
+    @field_validator("allergens")
+    @classmethod
+    def dedupe_allergens(cls, value: list[Allergen] | None) -> list[Allergen] | None:
+        return _dedupe_allergens(value)
 
 
 class FoodUpdate(AutoSchema):
@@ -118,7 +150,14 @@ class FoodUpdate(AutoSchema):
     name: str | None = Field(
         None, min_length=1, max_length=100, description="食物名稱", json_schema_extra=omit_null_in_json_schema
     )
-    brand: str | None = Field(None, max_length=50, description="品牌名稱")
+    brand: str | None = Field(None, max_length=50, description="商品品牌（不是販售通路）")
+    vendor_ids: list[int] | None = Field(
+        None,
+        max_length=10,
+        description="在哪些廠商買得到，整組取代；空陣列代表清除",
+        json_schema_extra=omit_null_in_json_schema,
+    )
+    category_id: int | None = Field(None, ge=1, description="食物分類 ID；明確傳 null 代表清除")
     description: str | None = Field(None, max_length=FOOD_DESCRIPTION_MAX_LENGTH, description="食物描述或備註")
     serving_amount: ServingApiDecimal | None = Field(
         None, gt=0, description="每份數量（超過 2 位小數時四捨五入）", json_schema_extra=omit_null_in_json_schema
@@ -146,6 +185,20 @@ class FoodUpdate(AutoSchema):
     fiber: MacroApiDecimal | None = Field(None, ge=0, description="膳食纖維 (g)")
     saturated_fat: MacroApiDecimal | None = Field(None, ge=0, description="飽和脂肪 (g)")
     trans_fat: MacroApiDecimal | None = Field(None, ge=0, description="反式脂肪 (g)")
+    caffeine: MacroApiDecimal | None = Field(None, ge=0, description="咖啡因 (mg)")
+    allergens: list[Allergen] | None = Field(
+        None, max_length=len(Allergen), description="過敏原代碼；null 代表改回未知，空陣列代表已確認無"
+    )
+
+    @field_validator("allergens")
+    @classmethod
+    def dedupe_allergens(cls, value: list[Allergen] | None) -> list[Allergen] | None:
+        return _dedupe_allergens(value)
+
+    @field_validator("vendor_ids")
+    @classmethod
+    def validate_vendor_ids(cls, value: list[int] | None) -> list[int] | None:
+        return _validate_vendor_ids(value)
 
     @model_validator(mode="after")
     def reject_required_field_nulls(self) -> FoodUpdate:
@@ -160,6 +213,7 @@ class FoodUpdate(AutoSchema):
                 "protein",
                 "fat",
                 "carbohydrates",
+                "vendor_ids",
             ),
         )
         return self
@@ -170,7 +224,11 @@ class FoodRead(AutoSchema):
 
     id: int = Field(..., description="系統食物 ID")
     name: str = Field(..., description="食物名稱")
-    brand: str | None = Field(None, description="品牌名稱")
+    brand: str | None = Field(None, description="商品品牌（不是販售通路）")
+    vendors: list[VendorBrief] = Field(default_factory=list, description="在哪些廠商買得到")
+    category_id: int | None = Field(None, description="食物分類 ID")
+    category_name: str | None = Field(None, description="食物分類名稱")
+    manufacturer: str | None = Field(None, description="製造商名稱")
     description: str | None = Field(None, description="食物描述或備註")
     serving_amount: ApiDecimal = Field(..., description="每份數量")
     serving_unit: str = Field(..., description="單位")
@@ -184,6 +242,10 @@ class FoodRead(AutoSchema):
     sugar: ApiDecimal | None = Field(None, description="糖 (g)")
     fiber: ApiDecimal | None = Field(None, description="膳食纖維 (g)")
     sodium: ApiDecimal | None = Field(None, description="鈉 (mg)")
+    caffeine: ApiDecimal | None = Field(None, description="咖啡因 (mg)")
+    allergens: list[Allergen] | None = Field(
+        None, description="過敏原代碼；null=未知（不可視為安全），空陣列=來源標示無過敏原"
+    )
     is_public: bool = Field(..., description="是否公開至全域食物庫")
     creator_id: int | None = Field(None, description="建立者 ID")
     parent_id: int | None = Field(None, description="來源食物 ID (Fork 而來)")
@@ -195,6 +257,11 @@ class FoodRead(AutoSchema):
     def display_title(self) -> str:
         brand_str = f"{self.brand} " if self.brand else ""
         return f"{brand_str}{self.name}"
+
+    @computed_field
+    def source_label(self) -> str | None:
+        """統一的來源顯示文字（廠商與品牌）。"""
+        return build_source_label([vendor.name for vendor in self.vendors], self.brand)
 
 
 class FoodSyncRead(FoodRead):

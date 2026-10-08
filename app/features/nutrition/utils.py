@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -28,6 +29,21 @@ def round_logged_nutrients(raw: dict[str, Decimal]) -> dict[str, Decimal]:
     }
 
 
+def build_source_label(vendor_names: Sequence[str], brand: str | None) -> str | None:
+    """統一的來源顯示文字。
+
+    0 家：僅品牌；1 家：與品牌相同則只顯示一個，否則 `廠商｜品牌`；
+    2 家：`甲、乙｜品牌`；3 家以上：`甲、乙 等N家｜品牌`；品牌為空則省略 `｜品牌`。
+    """
+    names = list(dict.fromkeys(name for name in vendor_names if name))
+    if not names:
+        return brand or None
+    if len(names) == 1 and brand and brand.lower() == names[0].lower():
+        return names[0]
+    shown = "、".join(names[:2]) + (f" 等{len(names)}家" if len(names) > 2 else "")
+    return f"{shown}｜{brand}" if brand else shown
+
+
 def normalize_food_nutrients(data: dict[str, object]) -> None:
     """就地正規化食物營養素欄位（建立 / 更新前呼叫）。"""
     decimal_fields: dict[str, int] = {
@@ -41,6 +57,7 @@ def normalize_food_nutrients(data: dict[str, object]) -> None:
         "trans_fat": PLACES_MACROS,
         "sugar": PLACES_MACROS,
         "fiber": PLACES_MACROS,
+        "caffeine": PLACES_MACROS,
         "sodium": PLACES_SODIUM,
     }
     for field, places in decimal_fields.items():
@@ -89,7 +106,10 @@ async def fork_food_item(
     # 5. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-11）
     try:
         async with session.begin_nested():
-            return await food_item_repo.create(food_data)
+            fork = await food_item_repo.create(food_data)
+            # 廠商關聯在建立當下複製，Fork 不隨來源之後的變動而改變（與營養素的 Fork 語意一致）
+            await food_item_repo.copy_vendor_items(original_food.id, fork.id)
+            return fork
     except DatabaseError as db_err:
         if isinstance(db_err.__cause__, IntegrityError):
             existing_fork = await food_item_repo.get_forked_item_for_update(user_id, original_food.id)
