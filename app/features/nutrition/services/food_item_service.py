@@ -238,6 +238,8 @@ class FoodItemService:
         food.updated_at = now_utc()
         # 軟刪除不會觸發 ON DELETE SET NULL：明確清空飲食紀錄的引用並推進其同步游標（L-071）
         await self.food_item_repo.clear_diet_log_references(food_id)
+        # 釋放廠商商品代碼：唯一索引不看 deleted_at，否則同一商品之後無法再匯入（M-102）
+        await self.food_item_repo.release_vendor_product_codes(food_id)
 
         await self.session.commit()
         return True

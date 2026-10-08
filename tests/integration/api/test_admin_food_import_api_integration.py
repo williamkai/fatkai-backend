@@ -189,3 +189,23 @@ async def test_import_given_link_to_existing_food_will_make_it_available_at_both
     assert item["id"] == food_id
     assert {vendor["id"] for vendor in item["vendors"]} == {first_vendor["id"], second_vendor["id"]}
     assert item["source_label"].endswith("｜統一")
+
+
+async def test_import_given_deleted_imported_food_will_allow_reimporting_the_same_vendor_code(
+    async_client: AsyncClient,
+) -> None:
+    admin = await admin_headers(async_client)
+    vendor = await create_vendor(async_client, admin)
+    category = await create_category(async_client, admin)
+    payload = _payload(vendor, category, [{"vendor_product_code": "DEL1", "name": f"會被刪除{unique_suffix()}"}])
+    first = data_of(await async_client.post(ADMIN_IMPORT, headers=admin, json=payload))
+    food_id = first["items"][0]["food_item_id"]
+    deleted = await async_client.delete(f"{USER_FOODS}{food_id}", headers=admin)
+
+    again = await async_client.post(ADMIN_IMPORT, headers=admin, json=payload)
+
+    assert deleted.status_code == 200
+    assert again.status_code == 200
+    result = data_of(again)
+    assert (result["created"], result["failed"]) == (1, 0)
+    assert result["items"][0]["food_item_id"] != food_id

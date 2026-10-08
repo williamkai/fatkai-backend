@@ -6,6 +6,7 @@ from uuid import uuid4
 from pydantic import Field, computed_field, field_validator, model_validator
 
 from app.features.nutrition.constants import FOOD_DESCRIPTION_MAX_LENGTH
+from app.features.nutrition.labels import build_source_label
 from app.features.nutrition.schemas._decimal_types import (
     CaloriesApiDecimal,
     MacroApiDecimal,
@@ -16,7 +17,6 @@ from app.features.nutrition.schemas._decimal_types import (
 )
 from app.features.nutrition.schemas._validators import reject_explicit_null_fields
 from app.features.nutrition.schemas.food_vendor_schema import FoodVendorBrief
-from app.features.nutrition.utils import build_source_label
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import Allergen, SearchScope, VendorChannel
 from app.shared.numeric import ApiDecimal

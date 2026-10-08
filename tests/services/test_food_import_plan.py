@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from app.features.nutrition.labels import build_source_label
 from app.features.nutrition.models import FoodItem
 from app.features.nutrition.schemas.food_import_schema import FoodImportItem, FoodImportRequest, FoodImportStatus
 from app.features.nutrition.use_cases._food_import_plan import (
@@ -13,7 +14,6 @@ from app.features.nutrition.use_cases._food_import_plan import (
     plan_fork_updates,
     plan_import,
 )
-from app.features.nutrition.utils import build_source_label
 from app.shared.constants import Allergen
 from tests.utility.factory import build_food_item, build_food_vendor_item
 

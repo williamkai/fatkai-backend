@@ -313,18 +313,31 @@ class FoodItemRepository(BaseRepository[FoodItem]):
             await self._touch_foods({row["food_item_id"] for row in rows})
 
     async def copy_vendor_items(self, source_food_id: int, target_food_id: int) -> None:
-        """建立 Fork 時複製來源食物的廠商關聯；Fork 是建立當下的個人副本，之後不隨來源變動。"""
+        """建立 Fork 時複製來源食物的廠商關聯；Fork 是建立當下的個人副本，之後不隨來源變動。
+
+        不複製 vendor_product_code：商品代碼是 Public root 的商品身分，在同一廠商內唯一
+        （uq_food_vendor_item_code），複製給 Fork 會違反唯一索引；Fork 只需要知道在哪些廠商買得到。
+        """
         source = select(
             literal(target_food_id, Integer),
             FoodVendorItem.vendor_id,
-            FoodVendorItem.vendor_product_code,
             FoodVendorItem.vendor_category_raw,
         ).where(FoodVendorItem.food_item_id == source_food_id)
-        stmt = insert(FoodVendorItem).from_select(
-            ["food_item_id", "vendor_id", "vendor_product_code", "vendor_category_raw"], source
-        )
+        stmt = insert(FoodVendorItem).from_select(["food_item_id", "vendor_id", "vendor_category_raw"], source)
         await execute_write(self.db, stmt)
         await self._save_to_db()
+
+    async def release_vendor_product_codes(self, food_id: int) -> None:
+        """食物被軟刪除時釋放它的廠商商品代碼，保留廠商關聯本身。
+
+        uq_food_vendor_item_code 不看 deleted_at；不釋放的話，同一代碼再次匯入會被已刪除食物佔住，整批 409。
+        """
+        stmt = (
+            update(FoodVendorItem)
+            .where(FoodVendorItem.food_item_id == food_id, FoodVendorItem.vendor_product_code.is_not(None))
+            .values(vendor_product_code=None, updated_at=now_utc())
+        )
+        await execute_write(self.db, stmt)
 
     async def replace_vendor_ids(self, food_id: int, vendor_ids: list[int]) -> None:
         """以整組取代的語意更新食物的販售廠商；既有關聯保留其商品代碼，不依賴實例是否載入過關聯。"""

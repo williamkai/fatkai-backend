@@ -16,6 +16,7 @@ from app.features.nutrition.models import DietLog, FoodItem, FoodVendorItem
 from app.features.nutrition.repositories import FoodCategoryRepository, FoodItemRepository, FoodVendorRepository
 from app.features.nutrition.schemas.food_import_schema import FoodImportRequest, FoodImportResult, FoodImportStatus
 from app.features.nutrition.use_cases import ImportFoodCatalogUseCase
+from app.features.nutrition.utils import fork_food_item
 from tests.support.integration_database import AsyncSessionFactory
 from tests.utility.factory import (
     ApiUserFactory,
@@ -470,3 +471,70 @@ async def test_execute_given_link_without_nutrition_changes_will_still_advance_f
 
         await session.refresh(existing)
         assert existing.updated_at > before
+
+
+async def test_fork_given_imported_food_with_vendor_code_will_copy_vendor_without_code(
+    api_user_factory: ApiUserFactory, transactional_session_factory: AsyncSessionFactory
+) -> None:
+    async with transactional_session_factory() as session:
+        s = await _build_scenario(session, api_user_factory)
+        await s.use_case.execute(s.admin_id, _request(s, [_item("FORK1", "可被 Fork 的飯糰")]))
+        root = await _load_food(s, "FORK1")
+        eater = await api_user_factory.create()
+
+        fork = await fork_food_item(session, FoodItemRepository(session), root.id, eater.user_id)
+
+        listings = (
+            (await session.execute(select(FoodVendorItem).where(FoodVendorItem.food_item_id == fork.id)))
+            .scalars()
+            .all()
+        )
+        assert [(link.vendor_id, link.vendor_product_code) for link in listings] == [(s.vendor_id, None)]
+        assert (await _load_listing(s, "FORK1")).food_item_id == root.id
+
+
+async def test_execute_given_update_brand_will_rename_set_brand_and_let_untouched_fork_follow(
+    api_user_factory: ApiUserFactory, transactional_session_factory: AsyncSessionFactory
+) -> None:
+    async with transactional_session_factory() as session:
+        s = await _build_scenario(session, api_user_factory)
+        root, fork, log = await _arrange_adopted_food_with_fork(s)
+        item = _item("BR1", "鮪魚飯糰", brand="測試品牌", link_to_food_item_id=root.id)
+        options: dict[str, Any] = {
+            "on_existing": "update",
+            "include_edited": True,
+            "update_forks": True,
+            "update_brand": True,
+        }
+
+        first = await s.use_case.execute(s.admin_id, _request(s, [item], **options))
+        for entity in (root, fork, log):
+            await session.refresh(entity)
+
+        assert (first.linked, first.forks_updated) == (1, 1)
+        assert [(root.name, root.brand), (fork.name, fork.brand)] == [("鮪魚飯糰", "測試品牌")] * 2
+        assert log.snapshot_food_name == "我的鮪魚飯糰"
+        second = await s.use_case.execute(
+            s.admin_id, _request(s, [item.copy() | {"link_to_food_item_id": None}], **options)
+        )
+        assert (second.updated, second.skipped, second.failed) == (0, 1, 0)
+
+
+async def test_execute_given_update_brand_clashing_with_other_food_will_fail_and_write_nothing(
+    api_user_factory: ApiUserFactory, transactional_session_factory: AsyncSessionFactory
+) -> None:
+    async with transactional_session_factory() as session:
+        s = await _build_scenario(session, api_user_factory)
+        root, _, _ = await _arrange_adopted_food_with_fork(s)
+        session.add(build_food_item(name="鮪魚飯糰", brand="測試品牌", creator_id=s.admin_id))
+        await session.flush()
+        item = _item("BR2", "鮪魚飯糰", brand="測試品牌", link_to_food_item_id=root.id)
+
+        with pytest.raises(BusinessError):
+            await s.use_case.execute(
+                s.admin_id,
+                _request(s, [item], on_existing="update", include_edited=True, update_brand=True),
+            )
+
+        await session.refresh(root)
+        assert (root.name, root.brand) == ("我的鮪魚飯糰", None)
