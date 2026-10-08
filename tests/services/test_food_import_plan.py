@@ -402,7 +402,62 @@ def test_plan_fork_updates_given_plan_without_changes_will_do_nothing() -> None:
     assert plan.fork_changes == []
 
 
-@pytest.mark.parametrize("flag", ["update_forks", "include_edited"])
+def test_plan_import_given_update_brand_will_rename_and_set_brand_even_when_nutrition_same() -> None:
+    planned = _plan(
+        [_item(name="厚奶茶", brand="義美")],
+        vendor_roots=[_food(name="義美厚奶茶")],
+        name_roots=[],
+        on_existing="update",
+        update_brand=True,
+    )
+
+    assert planned[0].status is FoodImportStatus.UPDATED
+    assert planned[0].changes == {"name": "厚奶茶", "brand": "義美"}
+
+
+def test_plan_import_given_update_brand_without_flag_will_leave_name_and_brand_alone() -> None:
+    planned = _plan([_item(name="厚奶茶", brand="義美")], vendor_roots=[_food(name="義美厚奶茶")], on_existing="update")
+
+    assert planned[0].status is FoodImportStatus.SKIPPED
+    assert planned[0].changes == {}
+
+
+def test_plan_import_given_update_brand_clashing_with_other_food_will_fail() -> None:
+    other = _food(food_id=5, name="厚奶茶", brand="義美", code=None)
+
+    planned = _plan(
+        [_item(name="厚奶茶", brand="義美")],
+        vendor_roots=[_food(name="義美厚奶茶")],
+        name_roots=[other],
+        on_existing="update",
+        update_brand=True,
+    )
+
+    assert planned[0].status is FoodImportStatus.FAILED
+    assert "id=5" in (planned[0].reason or "")
+
+
+def test_plan_import_given_update_brand_on_edited_food_without_include_edited_will_not_rename() -> None:
+    planned = _plan(
+        [_item(name="厚奶茶", brand="義美")],
+        vendor_roots=[_food(name="義美厚奶茶", last_editor_id=3)],
+        on_existing="update",
+        update_brand=True,
+    )
+
+    assert planned[0].status is FoodImportStatus.SKIPPED
+    assert planned[0].changes == {}
+
+
+def test_plan_import_given_update_brand_and_item_without_brand_will_not_touch_name() -> None:
+    planned = _plan(
+        [_item(name="厚奶茶")], vendor_roots=[_food(name="義美厚奶茶")], on_existing="update", update_brand=True
+    )
+
+    assert "name" not in planned[0].changes
+
+
+@pytest.mark.parametrize("flag", ["update_forks", "include_edited", "update_brand"])
 def test_import_request_given_update_flags_without_update_mode_will_be_rejected(flag: str) -> None:
     payload: dict[str, Any] = {"vendor_code": "family_mart", "items": [_item()], flag: True}
 

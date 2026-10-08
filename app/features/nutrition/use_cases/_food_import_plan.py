@@ -9,7 +9,7 @@ from app.features.nutrition.models import FoodItem, FoodVendorItem
 from app.features.nutrition.schemas.food_import_schema import FoodImportItem, FoodImportRequest, FoodImportStatus
 from app.features.nutrition.utils import normalize_food_nutrients
 
-# 來源擁有、重新匯入時可更新的食物欄位；name、description、brand 由人工維護，絕不覆寫
+# 來源擁有、重新匯入時可更新的食物欄位；name、description、brand 由人工維護，只有明確指定 update_brand 才改 name＋brand
 SOURCE_OWNED_FIELDS: tuple[str, ...] = (
     "category_id",
     "serving_amount",
@@ -28,6 +28,8 @@ SOURCE_OWNED_FIELDS: tuple[str, ...] = (
     "allergens",
     "external_image_url",
 )
+
+_NO_DIFF_REASON = "無差異"
 
 type IdentityKey = str
 type NameKey = tuple[str, str]
@@ -114,6 +116,15 @@ class _NameRegistry:
         self._claimed.add(key)
         return None
 
+    def rename(self, food: FoodItem, key: NameKey) -> str | None:
+        """既有食物改成新的名稱鍵；撞到「別的」既有食物或本批已預定的名稱則回傳原因。"""
+        if (clash := self._existing.get(key)) is not None and clash.id != food.id:
+            return f"改名後與既有食物（id={clash.id}）同名同品牌，請改名或排除"
+        if key in self._claimed:
+            return "改名後與本批其他項目名稱重複"
+        self._claimed.add(key)
+        return None
+
 
 def plan_import(request: FoodImportRequest, ctx: ImportContext) -> list[PlannedItem]:
     """逐筆判斷 created / linked / updated / skipped / failed；整批是否寫入由呼叫端決定。"""
@@ -136,7 +147,33 @@ def plan_import(request: FoodImportRequest, ctx: ImportContext) -> list[PlannedI
             planned.append(_plan_existing(index, item, found, ctx.category_ids[item.category_code], request))
         else:
             planned.append(_plan_new(index, item, ctx, names))
+    if request.update_brand:
+        for plan in planned:
+            _apply_brand_update(plan, names, request)
     return planned
+
+
+def _apply_brand_update(plan: PlannedItem, names: _NameRegistry, request: FoodImportRequest) -> None:
+    """update_brand：已存在的食物改用項目的 name＋brand；人工編輯過又未指定 include_edited 的不動。
+
+    名稱＋品牌與其他公開食物衝突時該筆失敗。無差異的項目若只有品牌／名稱不同，會升級為 updated。
+    """
+    food, item = plan.food, plan.item
+    reworkable = plan.status in (FoodImportStatus.UPDATED, FoodImportStatus.LINKED) or (
+        plan.status is FoodImportStatus.SKIPPED and plan.reason == _NO_DIFF_REASON
+    )
+    if food is None or not item.brand or not reworkable:
+        return
+    if food.last_editor_id is not None and not request.include_edited:
+        return
+    if (food.name, food.brand) == (item.name, item.brand):
+        return
+    if (reason := names.rename(food, name_key(item.name, item.brand))) is not None:
+        plan.status, plan.reason, plan.changes = FoodImportStatus.FAILED, reason, {}
+        return
+    plan.changes |= {"name": item.name, "brand": item.brand}
+    if plan.status is FoodImportStatus.SKIPPED:
+        plan.status, plan.reason = FoodImportStatus.UPDATED, None
 
 
 def _index_vendor_listings(ctx: ImportContext) -> dict[IdentityKey, tuple[FoodItem, FoodVendorItem]]:
@@ -281,7 +318,7 @@ def _plan_existing(
         else {}
     )
     if not changes and not listing_changes:
-        return PlannedItem(index, item, FoodImportStatus.SKIPPED, "無差異", food)
+        return PlannedItem(index, item, FoodImportStatus.SKIPPED, _NO_DIFF_REASON, food)
     return PlannedItem(
         index,
         item,

@@ -72,7 +72,8 @@ class FoodImportRequest(AutoSchema):
     vendor_code: str = Field(..., min_length=2, max_length=30, description="廠商穩定代碼（須已存在且啟用）")
     dry_run: bool = Field(default=False, description="只回報結果，不寫入資料庫")
     on_existing: Literal["skip", "update"] = Field(
-        default="skip", description="身分已存在時：skip=略過；update=僅更新來源擁有的欄位（不改名稱、品牌與描述）"
+        default="skip",
+        description="身分已存在時：skip=略過；update=僅更新來源擁有的欄位（名稱、品牌、描述除非指定 update_brand）",
     )
     include_edited: bool = Field(
         default=False, description="update 時是否連已被人工編輯過（last_editor_id 非空）的項目一併更新"
@@ -84,13 +85,21 @@ class FoodImportRequest(AutoSchema):
             "使用者自己調整過的欄位不動；飲食紀錄快照永遠不動。需搭配 on_existing=update"
         ),
     )
+    update_brand: bool = Field(
+        default=False,
+        description=(
+            "update 時，項目有填 brand 的食物改用項目的 name 與 brand（補寫品牌並去掉名稱中的品牌前綴）；"
+            "改名後名稱＋品牌與其他公開食物衝突則該筆失敗。搭配 update_forks 時，未調整過的 Fork 一併跟著改；"
+            "飲食紀錄快照永遠不動。需搭配 on_existing=update"
+        ),
+    )
     items: list[FoodImportItem] = Field(..., min_length=1, max_length=FOOD_IMPORT_MAX_ITEMS, description="匯入項目")
 
     @model_validator(mode="after")
     def require_update_for_flags(self) -> Self:
-        """include_edited／update_forks 只在 update 時有意義；明確拒絕而不是悄悄忽略。"""
-        if self.on_existing != "update" and (self.update_forks or self.include_edited):
-            raise ValueError("include_edited、update_forks 需搭配 on_existing=update")
+        """include_edited／update_forks／update_brand 只在 update 時有意義；明確拒絕而不是悄悄忽略。"""
+        if self.on_existing != "update" and (self.update_forks or self.include_edited or self.update_brand):
+            raise ValueError("include_edited、update_forks、update_brand 需搭配 on_existing=update")
         return self
 
 
