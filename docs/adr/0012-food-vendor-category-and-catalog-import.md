@@ -1,59 +1,115 @@
-# Model Food Vendor and Category as Tables, and Import Vendor Catalogs Through an Admin API
+# 食物廠商與分類建模，以及管理員商品匯入
 
-`FoodItem.brand` has been used as both the product brand and the place where the food is sold: `全家` appears in `brand` beside real brands such as `味王`. That conflation blocks the next feature, which recommends what a User can still eat within a calorie and nutrient budget, narrowed by where they are shopping (convenience store, a specific chain) and by what kind of food they want. It also leaves no stable identity for bulk-imported vendor data. A second problem appears as soon as more than one Vendor is imported: a national-brand product such as 統一無加糖高纖豆漿 is sold at 全家, 7-11, and 全聯, and more than half of the 全家 catalog is of this kind, so one Vendor per FoodItem would create the same food once per Vendor.
+## 背景
 
-## Decision
+過去 `FoodItem.brand` 同時表示「商品品牌」與「在哪裡買」，例如「味王」和「全家」都被放在品牌欄位。這會讓搜尋與未來的食物推薦難以分別依品牌、購買通路、食物種類及營養額度篩選，也缺少可供重複匯入辨識的穩定商品身分。
 
-Separate four concepts instead of overloading `brand`:
+同一款商品可能同時在全家、7-11、全聯販售。若每個 FoodItem 只能有一個廠商，就會為同一商品建立多筆食物，營養資料也必須重複維護。
 
-| Concept | Storage | Example |
-|---|---|---|
-| Brand | `food_items.brand`, free text, optional | 味王, 洪師父 |
-| Food Vendor | `food_vendors` table, linked many-to-many through `food_vendor_items` | 全家, 7-11, 某早餐店 |
-| Vendor Channel | persisted enum column on `food_vendors` | convenience store, night market, home-cooked |
-| Food Category | `food_categories` table, `food_items.category_id` FK, optional | rice roll, beverage, snack |
+本決策將商品本身與販售地點分開：一個 FoodItem 可以連到多個 Food Vendor，匯入身分使用「廠商＋商品代碼」，製造商只保留為資訊。
 
-- **Vendor and Category are Admin-maintained tables**, not enums, so adding a chain or a category needs no deployment. Vendor Channel stays an enum because it is a small, stable classification that code branches on; the enum belongs in `app/shared/constants.py`.
-- **A FoodItem is the product; the Vendors that sell it are a separate relation.** `food_vendor_items(food_item_id, vendor_id, vendor_product_code, vendor_category_raw)` records where a FoodItem can be bought. It is unique on `(food_item_id, vendor_id)`, and `vendor_product_code` is unique per Vendor when present, so one Vendor product maps to exactly one FoodItem. A product sold by several Vendors is one FoodItem with several rows, so nutrition is stored and edited once. `vendor_product_code` and `vendor_category_raw` live on the relation because they belong to the Vendor, not the product.
-- **Category is system-owned and vendor-independent.** Each Vendor labels food differently, so the Vendor's own label is kept as `vendor_category_raw` on the relation for re-mapping and is never used to filter. A User may only pick an existing Category when creating or editing a Public FoodItem.
-- **Manufacturer is plain text** (`manufacturer`, optional). No feature filters by it; it is informational only and takes no part in product identity. Promote it to a table later with a migration from `DISTINCT manufacturer` if a feature needs it.
-- **Identity of an imported product** is `(vendor, vendor_product_code)`, enforced by the unique index `uq_food_vendor_item_code` on `food_vendor_items`. The 全家 source returns some `CMNO`s several times under different registered companies (for example 屏榮 and 晉欣, which are the same group), with slightly different figures (a few kcal). Those are one product, not several: the offline script merges them into one record by taking the whole record with the highest calories (conservative for a calorie limit, never mixing fields from different records) and the union of allergens (never rely on which record happened to list fewer), and reports every merge that differed. `manufacturer` is kept as information from the chosen record.
-- **Name uniqueness** returns to `(lower(name), lower(COALESCE(brand, '')))` for active Public roots, because a Vendor is no longer part of a FoodItem. Two different products that share a generic name (for example each chain's own `雞胸肉沙拉`) must be told apart by a short qualifier such as `雞胸肉沙拉（7-11）`. Names are curated for Users and are not copies of the source name; because identity is the Vendor code, renaming never breaks re-import. The import script adds a qualifier only for different products that share a name, trying serving size first (`韓式泡菜（64公克）`), then manufacturer, then product code.
-- **Fork** copies `category_id` as before and, at creation time, copies the source FoodItem's `food_vendor_items`. A Fork is a personal copy as of creation, so later changes to the Public FoodItem's Vendors do not reach it, which matches how nutrition fields behave (ADR-0002). Copying means searches and filters by Vendor treat Public roots and Forks uniformly under every `SearchScope`. A **DietLog Snapshot does not record a Vendor**: a DietLog states what was eaten, not where it was bought, and the Vendor is only a way to narrow search and recommendation. `snapshot_brand` keeps its meaning, and historical values such as `全家` that were written when the Brand was misused are left untouched.
-- **New nutrient column** `caffeine` (mg, nullable) because the 全家 source reports it for beverages and a "limit caffeine" filter is expected.
-- **Allergens**: `allergens` is a PostgreSQL `text[]` on `food_items` with a GIN index, holding English codes from a persisted enum in `app/shared/constants.py` (not the Vendor's Chinese labels, so renaming a label never corrupts data). `NULL` means unknown (for example a User-created food); an empty array means the source declared no allergens. A future "exclude allergen" recommendation filter must treat `NULL` as unknown, never as safe.
-- **Display label**: the API returns `brand` and `vendors` (`[{id, name}]`) as raw fields plus a computed `source_label` so every client formats them identically. With no Vendor it is the Brand; with one Vendor it is `vendor｜brand` (or just the Vendor when the two are equal, as with 麥當勞); with two it is `甲、乙｜brand`; with three or more it is `甲、乙 等N家｜brand`; the `｜brand` part is omitted when there is no Brand; with neither it is `null`.
-- **Search filters**: `vendor_id`, `channel`, and `category_id` narrow a food search. A FoodItem matches a Vendor or Channel filter when any of its Vendor relations does. The keyword also matches Vendor names.
-- **Choosing Vendors**: a User creating or editing a FoodItem sends `vendor_ids` (optional, at most 10, each an active Vendor). On PATCH it replaces the whole set and an empty array clears it, which keeps the semantics simple for a personal-scale system.
-- **External Image URL**: `external_image_url` (String 500, nullable) lets a Public FoodItem point at a Vendor-hosted picture. `image_url` returns the uploaded `image_file` first and falls back to the External Image URL. It is part of the Catalog Representative Image and follows known-design §35 (shared live, not copied into a Fork Snapshot).
-- **Catalog Import** is an Admin-only endpoint that accepts an already-normalized JSON document (JSON only; CSV is deliberately not supported because it cannot express null versus empty, arrays, or numeric types, and conversion belongs in `scripts/`). The API does not know any Vendor's raw format (`CMNO`, `NOTE`, and so on); an offline script converts and validates the source first. One request targets one Vendor (`vendor_code` at the top level) with at most 500 items, because nginx limits request bodies to 1 MB by default. The Vendor and every Category referenced must already exist. The request is all-or-nothing: preflight validates every item and, if any item is invalid, writes nothing and reports every problem by item index. `dry_run` returns the same report without writing. Each item reports `created / linked / updated / skipped / failed`. The Use Case lives in `features/nutrition/use_cases/`, plans every item with a pure function (so it is unit-testable without a database), loads all comparison data in a fixed number of queries, writes new and changed rows with one flush each, and commits once. It does not call `FoodItemService.create_food`, whose Fork-on-create and wiki rules are user-specific; it shares only `normalize_food_nutrients` so imported numbers use the same precision as user-entered ones.
-- **Two write modes**: an item without `link_to_food_item_id` creates a Public FoodItem and its Vendor relation. An item with `link_to_food_item_id`, set after a maintainer confirmed the two are the same product, creates no FoodItem and only adds this Vendor's relation to the existing one, leaving its name and nutrition untouched. The target must be an active Public root with no relation to this Vendor, or one whose relation has no product code yet (a relation left by the migration), in which case the code is filled in. Whether two items are "the same product" is decided by a person, helped by a comparison report from the offline script (same name and nutrition, same name but different nutrition, or a similar name with equal calories); the API never merges automatically. Linking together with `on_existing = update` also brings the existing FoodItem's source-owned fields (never its name) in line with the source, which is how a hand-entered Public food is corrected to the Vendor's figures in one run; a food edited by a person needs `include_edited = true` for that.
-- **Name conflicts** are checked against every active Public root, not only the Vendor's: a new item with the same name and Brand as an existing food fails and the message points to `link_to_food_item_id`, so a cross-Vendor duplicate is resolved by linking instead of creating a lookalike.
-- **Re-import policy**: `on_existing` is `skip` (default) or `update`. `update` only touches source-owned fields (nutrients, serving, Category, allergens, caffeine, External Image URL, and `vendor_category_raw` on the relation) and never `name`, `brand`, or `description` unless the request sets `update_brand = true` (only with `update`): an item that carries a `brand` then also rewrites the food's `name` and `brand` (used to backfill brands and strip the brand prefix from the name; a resulting name + brand clash with another Public root fails that item, and edited foods still need `include_edited`). Forks follow under the same field-by-field rule. A Public root with a non-null `last_editor_id` has been edited by a person and is skipped with an "edited" note unless the request sets `include_edited = true`. The import itself never writes `last_editor_id`, so one import is not mistaken for a human edit by the next. By default Forks are never modified by an import (ADR-0002). A request may set `update_forks = true` (only with `update`) to carry the same source-owned changes to the Private Forks of the updated foods, field by field: a Fork field follows only while it still equals the Public value from before the update, so a value the User adjusted is left alone. DietLog Snapshots are never touched, so recorded history does not change. This is a deliberate, opt-in exception to ADR-0002 for correcting hand-entered foods to a Vendor's official figures; `dry_run` reports how many Forks would change.
-- **Existing data is adopted, not deleted.** Public roots that already exist (including those with `brand='全家'`) have Forks referenced by DietLogs, and `parent_id` is `RESTRICT`. The migration creates a Vendor relation for matching rows (Forks included) and clears the misused Brand. A maintainer renames the rows by hand to the Vendor's formal name, and a source row that matches an existing Public root is either left out of the import file or imported with `link_to_food_item_id`, never created twice.
+## 決策
 
-## Why
+### 品牌、廠商、通路與分類
 
-- A relational Vendor removes repeated free-text values, supports Vendor-level filtering with an indexed integer, and lets Channel express "any convenience store" without listing chains.
-- Recommendation queries filter by Vendor or Channel, Category, and numeric ranges. The relation table is small and indexed by Vendor; Category keeps a partial index limited to active Public roots, which stays small even as Forks grow.
-- National-brand products dominate convenience-store catalogs, so modelling "where it is sold" as a relation avoids repeating the same food per Vendor, keeps one nutrition record to edit, and lets the recommendation list show each food once.
-- Source identity must survive renaming because names are deliberately curated.
+| 概念 | 儲存方式 | 例子 |
+| --- | --- | --- |
+| Brand／商品品牌 | `food_items.brand`，選填文字 | 味王、洪師父 |
+| Food Vendor／販售廠商 | `food_vendors`，透過 `food_vendor_items` 與食物建立多對多關聯 | 全家、7-11、某早餐店 |
+| Vendor Channel／通路類型 | `food_vendors` 的固定 enum 欄位 | 超商、超市、夜市、家庭自製 |
+| Food Category／食物分類 | `food_categories`，食物以選填的 `category_id` 外鍵引用 | 飯糰、飲料、零食 |
 
-## Considered Options
+- **廠商與分類由管理員維護。** 新增連鎖店或食物分類只需新增資料，不必部署程式。通路類型是少量、穩定且程式會使用的分類，維持 enum，定義於 `app/shared/constants.py`。
+- **FoodItem 表示商品，廠商關聯表示在哪裡買得到。** `food_vendor_items` 保存 `food_item_id`、`vendor_id`、`vendor_product_code`、`vendor_category_raw`。同一食物與同一廠商只能有一筆關聯；有填商品代碼時，該代碼在同一廠商內必須唯一。同一商品跨廠商販售時，透過多筆關聯共用一份營養資料。
+- **食物分類由系統統一管理。** 廠商自己的分類名稱另存為 `vendor_category_raw`，供查閱與重新對應，不直接用來篩選。使用者建立或編輯公開食物時，只能選既有且啟用中的分類；編輯時保留原有的停用分類不會被拒絕。
+- **Manufacturer／製造商是選填文字。** `manufacturer` 只提供資訊，不參與商品身分或篩選。目前不另外建立製造商表；未來確有查詢需求，再從既有文字資料遷移。
 
-- **Keep using `brand` for the Vendor**: no migration, but permanently conflates brand and place, and `味王紅燒牛腩` cannot be told apart from `聯夏紅燒牛腩` sold at 全家.
-- **One Vendor per FoodItem (`food_items.vendor_id`)**: the first implementation. Simplest, but it duplicates every cross-Vendor product and merging duplicates after Forks exist would require repointing Forks and DietLogs. Rejected before release.
-- **Leave `vendor_id` empty for national brands**: avoids duplicates but those foods would vanish from a "convenience store" filter, which is exactly where they are bought. Rejected.
-- **Make Vendor and Category enums**: simpler, but every new chain or category needs a deployment.
-- **One FoodItem per source `CMNO`, picking one Manufacturer's values**: avoids duplicate-looking names, but silently discards real data. Rejected in favor of one FoodItem per Manufacturer with qualified names the maintainer can edit.
-- **Manufacturer as a table now**: more normalized, but no feature uses it yet. Deferred.
-- **Download vendor images into our own storage**: avoids hotlinking risk, but costs storage and copying effort. Deferred; the External Image URL is a fallback-able pointer, so the images can be mirrored later without a schema change.
-- **Teach the import API each Vendor's raw format**: couples the API to crawler output. Rejected; conversion stays offline.
+### 商品身分與同名處理
 
-## Consequences
+- **匯入商品以「廠商＋商品代碼」辨識。** 資料庫透過 `uq_food_vendor_item_code` 保證唯一性。名稱可以人工整理，製造商也可能有不同登記名稱，兩者都不作為匯入身分，因此改名不會破壞重複匯入的對應。
+- **全家來源中同一個 `CMNO` 的重複紀錄合併為一筆。** 整理腳本採用熱量最高者的整筆資料，避免低估熱量，也避免拼湊不同紀錄的營養欄位；過敏原則取所有紀錄的聯集，避免漏掉標示。製造商保留採用紀錄的值，有差異的合併會列入報告供人工檢查。這是全家整理腳本的規則；匯入 API 收到批次內重複商品代碼時會拒絕，不自行合併。
+- **未刪除的公開根項目，其「名稱＋品牌」必須唯一。** 比較方式為 `(lower(name), lower(COALESCE(brand, '')))`，不分大小寫，沒有品牌視為空字串。不同商品都叫「雞胸肉沙拉」時，需加上「（7-11）」等區別。腳本只對不同商品的同名衝突加註記，依序嘗試份量、製造商簡稱、商品代碼。
+- **跨廠商商品由人確認後連結。** 商品代碼只在各自廠商內有意義，不能靠跨廠商代碼或相似名稱自動判定同一商品。整理腳本提供同名、營養相同或相似名稱的候選報告，由維護者決定是否使用 `link_to_food_item_id`。
 
-- Requires one migration that adds `food_vendors`, `food_categories`, `food_vendor_items`, and the new `food_items` columns and indexes, seeds initial Vendors and Categories, and moves channel-style Brands to Vendor relations. The migration must be rehearsed on a restored production backup before release.
-- The frontend and the PWA offline mirror must sync the Vendor and Category tables, show `vendors` and `source_label`, and handle an External Image URL that fails to load. This is a separate effort after the backend settles.
-- Vendor-hosted images may change path, add referer checks, or disappear. The frontend needs a fallback, and the PWA offline cache cannot store cross-origin images as readable responses.
-- Changing the Public FoodItem schema (`vendors`, `source_label`, `vendor_ids`, new nutrient and allergen fields) requires the frontend types and parsing to be updated.
-- A Vendor cannot be deleted while any active FoodItem is linked to it; deactivate it instead.
+### 私人 Fork 與飲食歷史
+
+- **Fork 保存建立當下的個人副本。** 建立時複製分類及廠商關聯，讓公開食物與私人 Fork 都能依廠商篩選。關聯只複製 `vendor_id`、`vendor_category_raw`，不複製 `vendor_product_code`，避免占用公開商品的唯一身分。之後公開食物的廠商或營養異動，通常不會自動套用到既有 Fork；匯入的 `update_forks` 是下述明確選用的例外。
+- **DietLog Snapshot 不記錄購買廠商。** 飲食紀錄保存吃了什麼及當時的營養資訊，廠商僅用於搜尋與推薦。`snapshot_brand` 保留原本意義，過去誤把「全家」記成品牌的歷史快照也不回寫修改。代表圖片的共享／同步規則依 known-design §35，不屬於營養快照。相關原則見 [ADR-0002](0002-fork-on-log-diet-food-snapshot.md)。
+
+### 營養、顯示、篩選與圖片
+
+- **咖啡因：** 新增 `caffeine`，單位為 mg，允許 `null` 表示未知，供未來限制咖啡因的篩選使用。
+- **過敏原：** `allergens` 使用 PostgreSQL `text[]` 與 GIN 索引，保存 `app/shared/constants.py` 中的英文 enum 代碼。`null` 表示未知；`[]` 表示來源明確標示無過敏原；有值則表示來源列出的過敏原。中文顯示名稱可以調整，代碼維持穩定。未來的排除過敏原推薦，必須把未知與來源標示無分開。
+- **來源顯示：** API 回傳 `brand`、`vendors`（`[{id, name}]`）及後端計算的 `source_label`。沒有廠商時顯示品牌；一家顯示「廠商｜品牌」，兩者相同時只顯示一次；兩家顯示「甲、乙｜品牌」；三家以上顯示「甲、乙 等N家｜品牌」。沒有品牌就省略品牌部分，兩者皆無則為 `null`。
+- **搜尋篩選：** 支援 `vendor_id`、`channel`、`category_id`，食物的任一廠商關聯符合指定廠商或通路即可匹配；關鍵字也會搜尋廠商名稱。停用廠商在通路篩選的線上／離線差異與重新評估條件，見 known-design §81。
+- **選擇廠商：** 建立或編輯食物可送出 `vendor_ids`，最多 10 個。新選入的廠商須啟用；編輯時保留既有的停用廠商不會被拒絕。PATCH 省略此欄位表示不變，送陣列表示整組取代，送 `[]` 表示清除，明確送 `null` 會被拒絕。
+- **外部圖片：** `external_image_url` 是最多 500 字元、選填且僅接受 HTTPS 的廠商圖片網址。`image_url` 優先使用已上傳的 `image_file`，沒有才使用外部網址。圖片的共享／同步規則依 known-design §35；前端須處理廠商圖片失效並顯示備援。
+
+### 管理員匯入
+
+`POST /v1/admin/food-items/import` 只供管理員使用。輸入為已正規化的 JSON；廠商原始格式（如全家 `CMNO`、`NOTE`）先由 `scripts/` 的腳本轉換。暫不支援 CSV，避免額外定義空值、陣列及數值型別的轉換規則。
+
+- **單次一個廠商，最多 500 筆。** 頂層以 `vendor_code` 指定廠商。廠商及使用到的分類必須既有且啟用；筆數限制配合 nginx 預設 1MB 的請求上限，JSON 仍須符合實際大小上限。
+- **先試跑，再正式寫入。** `dry_run=true` 執行預檢並回報 `created / linked / updated / skipped / failed`，不寫入。通過請求格式驗證且廠商有效時，試跑即使有逐筆業務問題也回 200 報告；正式匯入有預檢失敗則回 400 `BIZ_RULE_VIOLATION`，`data` 附逐筆報告，整批不寫入。格式不符仍回 422，找不到啟用廠商回 404。
+- **整批成功或整批不寫入。** Use Case 位於 `app/features/nutrition/use_cases/`，先以固定數量的查詢取得比對資料，再用純函式規劃所有項目，預檢完成才批次寫入並 commit 一次。並行寫入造成的唯一性衝突回 409，該批回滾；試跑通過不保證正式寫入時資料完全沒變。
+- **匯入直接管理公開根項目。** 不呼叫帶有使用者建立／Fork 規則的 `FoodItemService.create_food`，只共用 `normalize_food_nutrients`，讓匯入與使用者輸入採用相同營養數值精度。
+
+| 匯入情況 | 處理方式 |
+| --- | --- |
+| 商品身分不存在，未指定 `link_to_food_item_id` | 建立公開 FoodItem 及廠商關聯。 |
+| 指定 `link_to_food_item_id` | 連到既有、未刪除的公開根項目；新增廠商關聯，或替遷移留下的無商品代碼關聯補上代碼。 |
+| 目標已連到同一廠商且商品代碼相同 | 視為既有商品，依 `on_existing` 略過或更新。 |
+| 目標在該廠商已有其他商品代碼，或商品代碼已屬於其他食物 | 回報失敗，不自行合併或改綁商品身分。 |
+| 新商品與既有公開食物同名同品牌 | 回報失敗；維護者需改名、排除，或確認同一商品後指定連結。 |
+
+單純連結保留原有名稱與營養。搭配 `on_existing=update` 時可依更新規則調整來源欄位；名稱與品牌只有明確指定 `update_brand` 且符合條件時才修改。
+
+### 重複匯入與覆蓋範圍
+
+| 選項 | 規則 |
+| --- | --- |
+| `on_existing=skip`（API 預設） | 略過已存在的商品身分。 |
+| `on_existing=update` | 更新來源欄位：營養、份量、分類、咖啡因、過敏原、外部圖片網址及廠商關聯的原始分類。沒有差異則略過。 |
+| `include_edited=true` | 允許覆蓋 `last_editor_id` 非空、已被人工編輯的食物。未指定時保留人工修改；新連結仍可建立，來源欄位不覆蓋。 |
+| `update_brand=true` | 項目有非空品牌時，也以匯入項目的 `name`、`brand` 改寫名稱與品牌。改名若與其他公開食物或本批項目衝突，該筆失敗。人工編輯過的食物仍需 `include_edited`。 |
+| `update_forks=true` | 將食物欄位變更逐欄位套用到私人 Fork；只有仍等於「公開食物更新前的值」的欄位跟著改，使用者調整過的值保留。 |
+
+`include_edited`、`update_brand`、`update_forks` 的 API 預設皆為 `false`，啟用時必須搭配 `on_existing=update`。前端或一次性匯入作業可以明確設定不同選項；操作流程與本版設定見 [發版操作清單](../operations/release-food-vendor-catalog.md)。
+
+`description` 不會因 `update_brand` 被覆蓋；`manufacturer` 目前只在匯入建立新食物時寫入，不屬於重新匯入的更新欄位。匯入也不寫 `last_editor_id`，避免下次匯入將前次匯入誤認為人工修改。
+
+`update_forks` 不新增或替換 Fork 的廠商關聯；它是 ADR-0002 的明確選用例外，用於修正仍與公開值相同的食物欄位。`dry_run` 會回報受影響的 Fork 數量。DietLog Snapshot 永遠不改，已記錄的飲食歷史維持原值。
+
+### 舊資料遷移
+
+既有公開食物及其 Fork 已被飲食紀錄引用，`parent_id` 也有 `RESTRICT` 約束，因此保留既有食物。遷移將「全家」等誤作品牌的值轉成廠商關聯（含 Fork），再清空誤用的品牌；歷史飲食快照不改。
+
+維護者依需要人工整理名稱。來源商品若已對應到既有公開食物，就排除該商品或使用 `link_to_food_item_id` 連結，避免重複建立。
+
+## 採用理由
+
+- 廠商使用資料表，能避免重複的自由文字，並以索引支援「指定店家」與「任一超商」篩選。
+- 商品與廠商採多對多關聯，同一跨通路商品只需維護一份營養資料，也能在推薦清單中只出現一次。
+- 分類獨立於廠商，方便組合廠商、通路、食物種類及營養範圍。關聯表依廠商建立索引；公開食物分類索引限定未刪除的公開根項目，避免隨 Fork 增長。
+- 商品代碼提供穩定匯入身分，讓人工改名不影響之後的重新匯入。
+
+## 曾考慮的方案
+
+- **繼續以 `brand` 表示販售地點：** 不需遷移，但會持續混淆品牌與通路，無法清楚區分全家販售的味王與聯夏商品。未採用。
+- **一個 FoodItem 只能有一個廠商：** 實作較簡單，但跨通路商品會重複；有 Fork 與飲食紀錄後再合併也更困難。發版前改採多對多關聯。
+- **跨通路商品不填廠商：** 可避免重複，但這些商品會從超商篩選中消失。未採用。
+- **廠商與食物分類都使用 enum：** 實作較簡單，但每次新增都要部署。改以管理員維護的資料表處理，只有通路類型維持 enum。
+- **同一 `CMNO` 依製造商拆成多筆食物：** 來源可能以同集團不同登記公司重複列出同一商品，拆筆會重複商品，也與「廠商＋商品代碼」唯一身分衝突。未採用；全家腳本按商品代碼合併，整筆採用最高熱量紀錄、過敏原取聯集，並保留差異報告。
+- **同一 `CMNO` 任意挑一筆、直接丟棄其他紀錄：** 可能漏掉過敏原與資料差異。未採用。
+- **現在就建立製造商表：** 尚無篩選或查詢需求，先保留文字欄位。
+- **現在就下載廠商圖片到自有儲存：** 可降低外部網址失效風險，但增加儲存與整理成本，暫緩；未來可沿用既有圖片欄位處理。
+- **讓 API 解析每個廠商的原始格式：** 會讓 API 與爬蟲來源耦合。轉換維持在離線腳本，API 只接受統一格式。
+
+## 影響與落地要求
+
+- 需要資料庫遷移：新增 `food_vendors`、`food_categories`、`food_vendor_items`、食物新欄位與索引，建立初始廠商／分類並轉換舊通路品牌。發版前須用正式備份還原後演練遷移，確認清空舊品牌不會造成名稱唯一性衝突。
+- 前端與 PWA Local Mirror 須配合新欄位、廠商／分類資料、來源標籤、過敏原三態及圖片失敗備援；新增欄位不代表舊鏡像會自動補齊，須依前端升級與重新同步策略處理。
+- 廠商圖片可能改網址、加入防盜連結或消失；前端需要備援，不能假設 PWA 可將跨來源圖片存成可讀取的離線回應。
+- 食物 API 契約變更時，前端型別、表單序列化、回應解析及離線同步欄位要同步調整。
+- 仍有未刪除食物引用的廠商不能刪除，可改為停用；首次停用前須依 known-design §81 統一通路篩選的線上／離線規則。
+- 部署依 [發版操作清單](../operations/release-food-vendor-catalog.md) 執行：先後端與遷移、驗證成功後再部署前端；資料匯入另由管理員逐批試跑並確認後寫入。
