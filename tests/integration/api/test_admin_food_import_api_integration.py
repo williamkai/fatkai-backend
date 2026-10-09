@@ -80,6 +80,35 @@ async def test_import_given_valid_items_will_be_searchable_by_vendor_with_source
     assert item["image_url"] == "https://example.com/p.jpg"
 
 
+async def test_smart_search_given_bulk_import_by_same_admin_will_show_private_fork_first(
+    async_client: AsyncClient,
+) -> None:
+    admin = await admin_headers(async_client)
+    suffix = unique_suffix()
+    private_body = {"name": f"{suffix}自用食物", "calories": 100, "protein": 5, "fat": 3, "carbohydrates": 15}
+    private = data_of(await async_client.post(USER_FOODS, headers=admin, json=private_body))
+    vendor = await create_vendor(async_client, admin)
+    category = await create_category(async_client, admin)
+    body = _payload(
+        vendor,
+        category,
+        [{"vendor_product_code": f"A{index}", "name": f"{suffix}匯入{index}"} for index in range(25)],
+    )
+    imported = data_of(await async_client.post(ADMIN_IMPORT, headers=admin, json=body))
+    assert imported["created"] == 25
+    params = {"keyword": suffix, "scope": "smart", "per_page": 1}
+
+    first = data_of(await async_client.get(USER_FOODS, headers=admin, params=params))
+    assert first["total"] == 26
+    assert first["items"][0]["id"] == private["id"]
+    assert first["items"][0]["is_public"] is False
+    second = data_of(await async_client.get(USER_FOODS, headers=admin, params=params | {"page": 2}))
+    assert second["items"][0]["is_public"] is True
+    assert second["items"][0]["id"] in {item["food_item_id"] for item in imported["items"]}
+    mixed = data_of(await async_client.get(USER_FOODS, headers=admin, params=params | {"mine_first": "false"}))
+    assert mixed["items"][0]["is_public"] is True
+
+
 async def test_import_given_dry_run_will_not_create_foods(
     async_client: AsyncClient, api_user_factory: ApiUserFactory
 ) -> None:

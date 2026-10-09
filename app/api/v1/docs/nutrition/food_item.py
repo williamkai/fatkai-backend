@@ -29,7 +29,8 @@ SEARCH_DESC = """
     - 預設依 `updated_at` 排序。
     - 有 `keyword` 且 `sort_by=updated_at` 時，先依相關度：
       名稱完全符合 > 開頭符合 > 包含 > 僅品牌符合；選擇營養素排序時不套用相關度。
-- **自己優先** (`mine_first`)：預設 `true`，自己建立的項目固定排在最前面，其餘依排序參數；
+- **自己優先** (`mine_first`)：預設 `true`；`smart` 僅將自己的 Private FoodItem（包含 Fork）排在最前面，
+  Public FoodItem 不論建立者是誰，一律依排序參數排列。`all`／`mine` 則優先自己建立的項目；
   設為 `false` 則全部混合排序。`public`／`unused_public` 範圍不套用。
 
 ## 分頁說明

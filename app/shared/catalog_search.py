@@ -91,7 +91,8 @@ def apply_order(  # noqa: PLR0913
 ) -> Select[Any]:
     """ORDER BY：我的優先 → 關鍵字相關度 → sort_by → updated_at DESC → id。
 
-    - 我的優先：creator_id 為 NULL（系統內建／建立者已刪）時比較結果為 NULL，DESC 預設 NULLS FIRST，
+    - SMART 只優先自己的 Private；Public 不因建立者或 creator_id 為 NULL 而額外分層。
+    - ALL／MINE 的建立者優先：creator_id 為 NULL 時比較結果為 NULL，DESC 預設 NULLS FIRST，
       需明確排最後（S10）。
     - 相關度只在預設的 updated_at 排序時套用；使用者明確選其他欄位時要的是該欄位順序。
     """
@@ -99,7 +100,10 @@ def apply_order(  # noqa: PLR0913
     sort_func = desc if order == "desc" else asc
 
     if mine_first and scope not in _SCOPES_WITHOUT_MINE_FIRST:
-        stmt = stmt.order_by(desc(model.creator_id == user_id).nulls_last())
+        priority = model.creator_id == user_id
+        if scope == SearchScope.SMART:
+            priority = and_(priority, model.is_public.is_(False))
+        stmt = stmt.order_by(desc(priority).nulls_last())
     if keyword and sort_by == "updated_at":
         stmt = stmt.order_by(keyword_rank(model.name, keyword))
     stmt = stmt.order_by(sort_func(sort_column))

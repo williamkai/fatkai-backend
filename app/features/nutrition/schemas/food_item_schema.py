@@ -65,7 +65,10 @@ class FoodSearchParams(AutoSchema):
     order: Literal["asc", "desc"] = Field(default="desc", description="排序方向")
     mine_first: bool = Field(
         default=True,
-        description="自己建立的項目是否固定排最前面（預設 true；public／unused_public 範圍無效）",
+        description=(
+            "是否優先顯示自己的項目（預設 true）：smart 僅優先自己的 Private；"
+            "all／mine 優先自己建立的項目；false 為混合排序；public／unused_public 範圍無效"
+        ),
     )
 
 

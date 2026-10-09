@@ -97,6 +97,8 @@ _Avoid_: Hotlink, Remote image
 **SearchScope**:
 The FoodItem／Exercise search mode: `ALL` (all Public items plus the User's Private items), `MINE` (the User's Private items plus Public roots the User created and has not yet Forked), or `SMART` (the User's Private items plus Public items whose source the User has not Forked, so no source appears twice). The PWA offline mirror applies the same sets (`catalogScope.ts` in the frontend).
 
+With `mine_first=true`, `SMART` puts only the User's Private items first; Public items follow the requested sort regardless of creator. `ALL` and `MINE` retain creator-based priority. `mine_first=false` mixes both sets under the requested sort, and `PUBLIC`／`UNUSED_PUBLIC` never apply this priority.
+
 ---
 
 ### Body Metrics and Fitness
