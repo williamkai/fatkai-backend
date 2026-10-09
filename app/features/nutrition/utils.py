@@ -9,6 +9,8 @@ from app.core.exceptions import AccessDeniedError, DatabaseError, NotFoundError
 from app.features.nutrition.constants import PLACES_CALORIES, PLACES_MACROS, PLACES_SERVING, PLACES_SODIUM
 from app.features.nutrition.models import FoodItem
 from app.features.nutrition.repositories import FoodItemRepository
+from app.features.nutrition.schemas.options_schema import NutritionOptionItem, NutritionOptionsRead
+from app.shared.constants import Allergen, VendorChannel
 from app.shared.numeric import decimal_round, to_decimal
 
 
@@ -28,6 +30,14 @@ def round_logged_nutrients(raw: dict[str, Decimal]) -> dict[str, Decimal]:
     }
 
 
+def build_nutrition_options() -> NutritionOptionsRead:
+    """從常數組裝營養選項（通路類型與過敏原的代碼與中文標籤，無 DB）。"""
+    return NutritionOptionsRead(
+        vendor_channels=[NutritionOptionItem(value=channel.value, label=channel.label) for channel in VendorChannel],
+        allergens=[NutritionOptionItem(value=allergen.value, label=allergen.label) for allergen in Allergen],
+    )
+
+
 def normalize_food_nutrients(data: dict[str, object]) -> None:
     """就地正規化食物營養素欄位（建立 / 更新前呼叫）。"""
     decimal_fields: dict[str, int] = {
@@ -41,6 +51,7 @@ def normalize_food_nutrients(data: dict[str, object]) -> None:
         "trans_fat": PLACES_MACROS,
         "sugar": PLACES_MACROS,
         "fiber": PLACES_MACROS,
+        "caffeine": PLACES_MACROS,
         "sodium": PLACES_SODIUM,
     }
     for field, places in decimal_fields.items():
@@ -89,7 +100,10 @@ async def fork_food_item(
     # 5. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-11）
     try:
         async with session.begin_nested():
-            return await food_item_repo.create(food_data)
+            fork = await food_item_repo.create(food_data)
+            # 廠商關聯在建立當下複製，Fork 不隨來源之後的變動而改變（與營養素的 Fork 語意一致）
+            await food_item_repo.copy_vendor_items(original_food.id, fork.id)
+            return fork
     except DatabaseError as db_err:
         if isinstance(db_err.__cause__, IntegrityError):
             existing_fork = await food_item_repo.get_forked_item_for_update(user_id, original_food.id)

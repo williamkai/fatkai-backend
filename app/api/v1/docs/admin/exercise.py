@@ -54,3 +54,17 @@ SYNC_IMAGE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         examples={"尚未設定": "Public Exercise 尚未設定代表圖片"},
     ),
 )
+
+BULK_SYNC_IMAGE_SUMMARY = "[Admin] 批量同步全部 Public Exercise 代表圖片至空白 Fork"
+BULK_SYNC_IMAGE_DESC = """
+掃描全部 Public Exercise，把代表圖片（shared live image）補給其底下 `image_file_id IS NULL` 的 Private Fork；
+以單一 SQL 完成並只 commit 一次。
+
+- 已有圖片的 Fork 不會被重新指派；沒有代表圖片的 Public Exercise 會被略過，不會報錯。
+- `dry_run=true` 只回傳將更新的 Fork 數，不寫入。
+- 重複執行是安全的，只會處理仍為空白的 Fork。
+"""
+BULK_SYNC_IMAGE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    BASE_RESPONSES | VALIDATION_ERROR_422,
+)

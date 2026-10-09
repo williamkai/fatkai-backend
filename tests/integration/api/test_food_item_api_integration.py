@@ -753,6 +753,10 @@ def _food_item_contract(
         "id": food_id,
         "name": _FOOD_NAME,
         "brand": "新鮮",
+        "vendors": [],
+        "category_id": None,
+        "category_name": None,
+        "manufacturer": None,
         "description": description,
         "serving_amount": 100.0,
         "serving_unit": "g",
@@ -766,11 +770,14 @@ def _food_item_contract(
         "sugar": 0.0,
         "fiber": 0.0,
         "sodium": 74.0,
+        "caffeine": None,
+        "allergens": None,
         "is_public": is_public,
         "creator_id": creator_id,
         "parent_id": parent_id,
         "image_url": None,
         "display_title": "新鮮 交易式雞胸肉",
+        "source_label": "新鮮",
     }
 
 

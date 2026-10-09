@@ -1,11 +1,12 @@
+from collections.abc import Sequence
 from uuid import uuid4
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError, NotFoundError
+from app.core.exceptions import AccessDeniedError, BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.nutrition.models import FoodItem
-from app.features.nutrition.repositories import FoodItemRepository
+from app.features.nutrition.repositories import FoodCategoryRepository, FoodItemRepository, FoodVendorRepository
 from app.features.nutrition.schemas.food_item_schema import (
     AdminFoodSearchParams,
     FoodCreate,
@@ -28,9 +29,13 @@ class FoodItemService:
         self,
         session: AsyncSession,
         food_item_repo: FoodItemRepository,
+        food_vendor_repo: FoodVendorRepository,
+        food_category_repo: FoodCategoryRepository,
     ) -> None:
         self.session = session
         self.food_item_repo = food_item_repo
+        self.food_vendor_repo = food_vendor_repo
+        self.food_category_repo = food_category_repo
 
     async def search_foods(
         self,
@@ -46,6 +51,9 @@ class FoodItemService:
             sort_by=params.sort_by,
             order=params.order,
             mine_first=params.mine_first,
+            vendor_id=params.vendor_id,
+            channel=params.channel.value if params.channel else None,
+            category_id=params.category_id,
         )
         return PageData.from_pagination(
             page_food_item_data,
@@ -102,11 +110,12 @@ class FoodItemService:
         if existing:
             return FoodRead.model_validate(existing)
 
+        await self._ensure_refs_usable(obj_in.vendor_ids, obj_in.category_id)
         existing_public = await self.food_item_repo.get_public_by_name_and_brand(obj_in.name, obj_in.brand)
         if existing_public:
             return await self._fork_public_with_own_nutrients(existing_public.id, user_id, obj_in)
 
-        data = obj_in.model_dump()
+        data = obj_in.model_dump(exclude={"vendor_ids"})
         normalize_food_nutrients(data)
         data["creator_id"] = user_id
         data["last_editor_id"] = user_id
@@ -118,6 +127,7 @@ class FoodItemService:
         try:
             async with self.session.begin_nested():
                 food_item = await self.food_item_repo.create(data)
+                await self.food_item_repo.replace_vendor_ids(food_item.id, obj_in.vendor_ids or [])
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
                 # race：可能是同一個 client_uuid 的重送已經完成（fork 已建立），
@@ -155,8 +165,10 @@ class FoodItemService:
         只覆寫實際送出的欄位（exclude_unset）：沒送的欄位保留 fork 既有內容，
         使用者先前自訂的營養素不會因為這次 payload 省略而被清成 None（S4）。
         """
-        own_data = obj_in.model_dump(exclude={"name", "brand", "client_uuid"}, exclude_unset=True)
+        own_data = obj_in.model_dump(exclude={"name", "brand", "vendor_ids", "client_uuid"}, exclude_unset=True)
         normalize_food_nutrients(own_data)
+        if obj_in.vendor_ids is not None:
+            await self.food_item_repo.replace_vendor_ids(forked.id, obj_in.vendor_ids)
         return await self.food_item_repo.update_instance(forked, own_data)
 
     async def update_food(self, food_id: int, current_user: TokenUser, obj_in: FoodUpdate) -> FoodRead:
@@ -170,15 +182,20 @@ class FoodItemService:
         food_item = await self._get_authorized_food_for_update(food_id=food_id, current_user=current_user)
 
         update_data = obj_in.model_dump(exclude_unset=True)
+        new_vendor_ids: list[int] | None = update_data.pop("vendor_ids", None)
         normalize_food_nutrients(update_data)
         actual_updates = {k: v for k, v in update_data.items() if getattr(food_item, k, None) != v}
+        current_vendor_ids = {item.vendor_id for item in food_item.vendor_items}
+        vendor_changed = new_vendor_ids is not None and set(new_vendor_ids) != current_vendor_ids
 
-        if not actual_updates:
+        if not actual_updates and not vendor_changed:
             return FoodRead.model_validate(food_item)
 
+        added_vendor_ids = [v for v in new_vendor_ids or [] if v not in current_vendor_ids]
+        await self._ensure_refs_usable(added_vendor_ids, actual_updates.get("category_id"))
         if (
-            ("name" in actual_updates or "brand" in actual_updates)
-            and food_item.is_public
+            food_item.is_public
+            and {"name", "brand"} & actual_updates.keys()
             and await self.food_item_repo.is_food_exists(
                 actual_updates.get("name", food_item.name),
                 actual_updates.get("brand", food_item.brand),
@@ -189,13 +206,17 @@ class FoodItemService:
 
         actual_updates["last_editor_id"] = current_user.user_id
         try:
-            updated_food = await self.food_item_repo.update_instance(food_item, actual_updates)
+            await self.food_item_repo.update_instance(food_item, actual_updates)
+            if vendor_changed and new_vendor_ids is not None:
+                await self.food_item_repo.replace_vendor_ids(food_id, new_vendor_ids)
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):
                 raise ConflictError(message=_DUPLICATE_FOOD_MESSAGE) from db_err
             raise
+        # 廠商關聯與分類可能剛被改掉：commit 前重查並預載 relationship，避免序列化到舊的或未載入的關聯。
+        result = await self._serialize_forked(food_id)
         await self.session.commit()
-        return FoodRead.model_validate(updated_food)
+        return result
 
     async def delete_food(self, food_id: int, current_user: TokenUser) -> bool:
         if not (food := await self.food_item_repo.get_by_id_for_update(food_id)):
@@ -217,11 +238,22 @@ class FoodItemService:
         food.updated_at = now_utc()
         # 軟刪除不會觸發 ON DELETE SET NULL：明確清空飲食紀錄的引用並推進其同步游標（L-071）
         await self.food_item_repo.clear_diet_log_references(food_id)
+        # 釋放廠商商品代碼：唯一索引不看 deleted_at，否則同一商品之後無法再匯入（M-102）
+        await self.food_item_repo.release_vendor_product_codes(food_id)
 
         await self.session.commit()
         return True
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _ensure_refs_usable(self, vendor_ids: Sequence[int] | None, category_id: int | None) -> None:
+        """送出的廠商與分類必須存在且啟用；None 或空集合代表不指定，不檢查。"""
+        if vendor_ids:
+            usable = await self.food_vendor_repo.get_active_ids(vendor_ids)
+            if set(vendor_ids) - usable:
+                raise BusinessError(message="找不到指定的廠商，或該廠商已停用")
+        if category_id is not None and await self.food_category_repo.get_active_by_id(category_id) is None:
+            raise BusinessError(message="找不到指定的分類，或該分類已停用")
+
     async def _fork_public_with_own_nutrients(self, public_id: int, user_id: int, obj_in: FoodCreate) -> FoodRead:
         """撞名分支：fork 既有公開項目並寫入使用者送出的營養素，commit 後回傳私人 fork。"""
         # 先鎖 Public root 再以 client_uuid 重查：同 key 並行重送若在等鎖期間已建立 Fork 並 commit，

@@ -43,6 +43,9 @@ _Avoid_: Shared food, Global food
 A personal copy automatically derived from a Public FoodItem. When a User creates a DietLog that references a Public FoodItem, the system automatically creates a Private FoodItem Fork for that DietLog. Later edits to the Public FoodItem's scalar and nutritional fields do not affect the Fork; the Catalog Representative Image is the explicit shared-live exception.
 _Avoid_: Copy, Clone
 
+**Public FoodItem naming rule**:
+Two active Public roots may share a `name` only when they differ in Brand. Different products with the same generic name must be distinguishable, so an Admin or the import script appends a short qualifier such as `鮪魚飯糰（屏榮）` instead of relying on Manufacturer or Vendor. Names are curated for the User and are not required to match the Vendor's source name.
+
 **DietLog**:
 A record of what a User consumed during a meal or time period. It always references a Private FoodItem (Fork) and stores Snapshot fields.
 _Avoid_: MealLog, FoodRecord
@@ -51,8 +54,50 @@ _Avoid_: MealLog, FoodRecord
 Food name, brand, unit, and related fields copied from the associated Fork when a DietLog is created. The Snapshot preserves complete historical calculation data even if the Fork is later deleted, and it allows batch calorie aggregation without a JOIN.
 _Avoid_: Denormalized fields
 
+**Brand**:
+The product's own brand, such as 味王 or 洪師父, stored as optional free text on a FoodItem. A Brand says who owns the product name; it never says where the product is sold. Using `brand` to record a store or channel (for example `全家`) is the legacy mistake ADR-0012 corrects.
+_Avoid_: Store, Shop, Channel
+
+**Food Vendor**:
+A place or channel where a FoodItem can be obtained, such as 全家, 7-11, a breakfast shop, or a night-market stall. Vendors are rows in `food_vendors`, created and maintained only by an Admin, and each belongs to one Vendor Channel. A FoodItem can be sold by several Vendors through `food_vendor_items`, so a national-brand product is one FoodItem, not one per Vendor; home-cooked or unknown-source food has none. A Vendor narrows search and recommendation; a DietLog does not record it.
+_Avoid_: Store, Shop, Source, Brand
+
+**Vendor Channel**:
+The persisted enum on a Food Vendor that classifies where it sits in the real world: convenience store, supermarket, restaurant, night market, home-cooked, and similar values. It lets a recommendation query narrow to "any convenience store" without naming each Vendor. Adding a Vendor needs no deployment; adding a new Vendor Channel value does.
+_Avoid_: Vendor type, Source type
+
+**Food Category**:
+A system-owned classification of what a FoodItem is, such as rice roll, beverage, or snack. Categories are rows in `food_categories`, maintained only by an Admin, and a User creating or editing a Public FoodItem may choose only from existing rows. A Category is independent of Vendor: the same Category spans every Vendor, so recommendation can filter by Category alone, by Vendor Channel alone, or both. A Vendor's own labelling is preserved separately as `vendor_category_raw` and is never used for filtering.
+_Avoid_: Tag, Type, Label
+
+**Manufacturer**:
+The company that produced a FoodItem, stored as optional free text (`manufacturer`) for information only. It differs from Brand and Vendor: 全家 sells it, 味王 brands it, a contract factory makes it. It is not part of product identity and not a table, because no feature filters by it. Promote it to a table only when a feature needs to query by it.
+_Avoid_: Supplier, Factory, Producer
+
+**Vendor Product Code**:
+The Vendor's own identifier for a product, such as 全家 `CMNO`, stored as `vendor_product_code` on the Vendor relation. Together with the Vendor it is the stable identity of an imported FoodItem. Identity never depends on `name` or `manufacturer`, so renaming a FoodItem does not break re-import, and one Vendor product made under several registered companies is still one FoodItem.
+_Avoid_: SKU, External ID
+
+**Catalog Import**:
+An Admin-only batch operation that creates, links, or updates Public FoodItems from a normalized JSON document. An item may carry `link_to_food_item_id` to attach this Vendor to an existing FoodItem instead of creating a lookalike. Vendor-specific source formats (such as the 全家 crawl output) are converted by an offline script before upload; the API never parses a Vendor's raw format. The Vendor and every Category in the payload must already exist.
+_Avoid_: Sync, Seed
+
+**Allergen**:
+A food allergen declared by the source, stored as an English code in `food_items.allergens` (a text array). `NULL` means unknown, such as a User-created food, and must never be treated as safe; an empty array means the source declared no allergens. Codes come from the `Allergen` enum; the Vendor's Chinese labels are converted by the import script.
+_Avoid_: Allergy tag, Warning
+
+**Source label**:
+The computed display text for where a FoodItem comes from, built from its Vendor names and Brand: no Vendor → the Brand; one Vendor → `vendor｜brand` (or one name when equal); two → `甲、乙｜brand`; three or more → `甲、乙 等N家｜brand`; neither → null. Every client uses this one rule.
+_Avoid_: Display name, Title
+
+**External Image URL**:
+An absolute image URL on a Public FoodItem (`external_image_url`) that points to a Vendor-hosted picture. `image_url` resolves to the uploaded `image_file` when present, otherwise to the External Image URL. It is part of the Catalog Representative Image, so it is shared live and is not copied into a Fork Snapshot.
+_Avoid_: Hotlink, Remote image
+
 **SearchScope**:
 The FoodItem／Exercise search mode: `ALL` (all Public items plus the User's Private items), `MINE` (the User's Private items plus Public roots the User created and has not yet Forked), or `SMART` (the User's Private items plus Public items whose source the User has not Forked, so no source appears twice). The PWA offline mirror applies the same sets (`catalogScope.ts` in the frontend).
+
+With `mine_first=true`, `SMART` puts only the User's Private items first; Public items follow the requested sort regardless of creator. `ALL` and `MINE` retain creator-based priority. `mine_first=false` mixes both sets under the requested sort, and `PUBLIC`／`UNUSED_PUBLIC` never apply this priority.
 
 ---
 

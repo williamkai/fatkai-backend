@@ -137,4 +137,33 @@ def _expected_app_options() -> dict[str, Any]:
     return {
         "finance": _expected_finance_options(),
         "notification": _expected_notification_options(),
+        "nutrition": _expected_nutrition_options(),
+    }
+
+
+def _expected_nutrition_options() -> dict[str, Any]:
+    return {
+        "vendor_channels": [
+            {"value": "convenience_store", "label": "超商"},
+            {"value": "supermarket", "label": "超市／量販"},
+            {"value": "restaurant", "label": "餐廳"},
+            {"value": "street_food", "label": "小吃／夜市"},
+            {"value": "home_cooked", "label": "自家煮"},
+            {"value": "other", "label": "其他"},
+        ],
+        "allergens": [
+            {"value": "milk", "label": "牛奶、羊奶及其製品"},
+            {"value": "egg", "label": "蛋類及其製品"},
+            {"value": "gluten", "label": "含麩質之穀物及其製品"},
+            {"value": "soy", "label": "大豆及其製品"},
+            {"value": "sesame", "label": "芝麻及其製品"},
+            {"value": "nut_seed", "label": "堅果類、種子類及其製品"},
+            {"value": "peanut", "label": "花生及其製品"},
+            {"value": "fish", "label": "魚類及其製品"},
+            {"value": "crustacean", "label": "甲殼類及其製品"},
+            {"value": "mollusc", "label": "軟體動物類及其製品"},
+            {"value": "mango", "label": "芒果及其製品"},
+            {"value": "kiwi", "label": "奇異果及其製品"},
+            {"value": "sulfite", "label": "亞硫酸鹽類（二氧化硫殘留量每公斤十毫克以上）"},
+        ],
     }

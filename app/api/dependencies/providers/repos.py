@@ -40,7 +40,12 @@ from app.features.image_transform.repositories import ImageTransformJobRepositor
 from app.features.life_calculator.repositories import LifeCalculatorPersonRepository, LifeGoalRepository
 from app.features.note.repositories import CommentRepository, NoteFileAttachmentRepository, NoteRepository
 from app.features.notification.repositories import PushSubscriptionRepository
-from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
+from app.features.nutrition.repositories import (
+    DietLogRepository,
+    FoodCategoryRepository,
+    FoodItemRepository,
+    FoodVendorRepository,
+)
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
@@ -70,6 +75,8 @@ SystemModuleRepoDep = Annotated[SystemModuleRepository, Depends(get_repo(SystemM
 UserModuleAccessRepoDep = Annotated[UserModuleAccessRepository, Depends(get_repo(UserModuleAccessRepository))]
 DietLogRepoDep = Annotated[DietLogRepository, Depends(get_repo(DietLogRepository))]
 FoodItemRepoDep = Annotated[FoodItemRepository, Depends(get_repo(FoodItemRepository))]
+FoodVendorRepoDep = Annotated[FoodVendorRepository, Depends(get_repo(FoodVendorRepository))]
+FoodCategoryRepoDep = Annotated[FoodCategoryRepository, Depends(get_repo(FoodCategoryRepository))]
 ExerciseRepoDep = Annotated[ExerciseRepository, Depends(get_repo(ExerciseRepository))]
 WorkoutSessionRepoDep = Annotated[WorkoutSessionRepository, Depends(get_repo(WorkoutSessionRepository))]
 WorkoutSetRepoDep = Annotated[WorkoutSetRepository, Depends(get_repo(WorkoutSetRepository))]

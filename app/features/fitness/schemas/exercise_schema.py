@@ -32,7 +32,10 @@ class ExerciseSearchParams(AutoSchema):
     order: Literal["asc", "desc"] = Field(default="desc", description="排序方向")
     mine_first: bool = Field(
         default=True,
-        description="自己建立的項目是否固定排最前面（預設 true；public／unused_public 範圍無效）",
+        description=(
+            "是否優先顯示自己的項目（預設 true）：smart 僅優先自己的 Private；"
+            "all／mine 優先自己建立的項目；false 為混合排序；public／unused_public 範圍無效"
+        ),
     )
 
 
@@ -138,3 +141,10 @@ class ExerciseImageSyncResult(AutoSchema):
     """Public Exercise 代表圖片同步結果。"""
 
     updated_count: int = Field(..., ge=0, description="本次補上代表圖片的 Private Fork 數量")
+
+
+class ExerciseImageBulkSyncResult(AutoSchema):
+    """全部 Public Exercise 代表圖片批量同步結果。"""
+
+    dry_run: bool = Field(..., description="是否僅預覽；true 時未寫入任何資料")
+    updated_count: int = Field(..., ge=0, description="本次（或預覽時將會）補上代表圖片的 Private Fork 數量")

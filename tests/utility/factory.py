@@ -1,6 +1,6 @@
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
@@ -8,6 +8,7 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import app.models  # noqa: F401  確保所有 ORM mapper 已註冊，單獨執行測試時 relationship 才找得到對應類別
 from app.core.exceptions import AppExceptionError
 from app.features.chat.models import ChatMessage, ChatRoom, ChatRoomMember
 from app.features.coaching.models import (
@@ -22,8 +23,9 @@ from app.features.date_invite.models import DateInvite
 from app.features.fitness.models import Exercise
 from app.features.health.models.body_metric_log import BodyMetricLog
 from app.features.note.models import Note
+from app.features.nutrition.models import DietLog, FoodCategory, FoodItem, FoodVendor, FoodVendorItem
 from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole, UserSocialAccount
-from app.shared.constants import ModuleAccessStatus, ModuleCode, NoteVisibility, RoleName
+from app.shared.constants import ModuleAccessStatus, ModuleCode, NoteVisibility, RoleName, VendorChannel
 from app.shared.security import hash_password
 from tests.support.integration_database import AsyncSessionFactory
 
@@ -142,6 +144,84 @@ def build_exercise(*, creator_id: int, name: str, part: str | None = None, is_pu
         creator_id=creator_id,
         last_editor_id=creator_id,
         parent_id=None,
+        client_uuid=uuid4(),
+    )
+
+
+def build_food_vendor(
+    *, code: str, name: str, channel: VendorChannel = VendorChannel.CONVENIENCE_STORE, is_active: bool = True
+) -> FoodVendor:
+    """建立尚未加入 Session 的食物廠商。"""
+    return FoodVendor(code=code, name=name, channel=channel.value, is_active=is_active, sort_order=0)
+
+
+def build_food_category(*, code: str, name: str, is_active: bool = True) -> FoodCategory:
+    """建立尚未加入 Session 的食物分類。"""
+    return FoodCategory(code=code, name=name, is_active=is_active, sort_order=0)
+
+
+def build_diet_log(*, user_id: int, food_item_id: int, name: str, calories: Decimal) -> DietLog:
+    """建立尚未加入 Session 的飲食紀錄（快照欄位寫入當下的名稱與熱量）。"""
+    return DietLog(
+        user_id=user_id,
+        food_item_id=food_item_id,
+        meal_type="lunch",
+        record_at=datetime(2026, 10, 1, 12, 0, tzinfo=UTC),
+        serving_count=Decimal("1.00"),
+        snapshot_food_name=name,
+        snapshot_unit="公克",
+        logged_calories=calories,
+        logged_protein=Decimal("1.00"),
+        logged_fat=Decimal("1.00"),
+        logged_carbs=Decimal("1.00"),
+        logged_sodium=Decimal("0"),
+        client_uuid=uuid4(),
+    )
+
+
+def build_food_vendor_item(
+    *, vendor_id: int, food_item_id: int | None = None, vendor_product_code: str | None = None, raw: str | None = None
+) -> FoodVendorItem:
+    """建立尚未加入 Session 的食物廠商關聯。"""
+    return FoodVendorItem(
+        food_item_id=food_item_id,
+        vendor_id=vendor_id,
+        vendor_product_code=vendor_product_code,
+        vendor_category_raw=raw,
+    )
+
+
+def build_food_item(  # noqa: PLR0913
+    *,
+    name: str,
+    id: int | None = None,
+    creator_id: int | None = None,
+    last_editor_id: int | None = None,
+    brand: str | None = None,
+    category_id: int | None = None,
+    manufacturer: str | None = None,
+    calories: Decimal = Decimal("100.0"),
+    is_public: bool = True,
+    parent_id: int | None = None,
+) -> FoodItem:
+    """建立尚未加入 Session 的食物（預設 Public root；營養素用最小合法值，可覆寫熱量）。"""
+    return FoodItem(
+        id=id,
+        name=name,
+        brand=brand,
+        category_id=category_id,
+        manufacturer=manufacturer,
+        calories=calories,
+        protein=Decimal("1.00"),
+        fat=Decimal("1.00"),
+        carbohydrates=Decimal("1.00"),
+        serving_amount=Decimal("100.00"),
+        serving_unit="公克",
+        total_servings=Decimal("1.00"),
+        is_public=is_public,
+        creator_id=creator_id,
+        last_editor_id=last_editor_id,
+        parent_id=parent_id,
         client_uuid=uuid4(),
     )
 

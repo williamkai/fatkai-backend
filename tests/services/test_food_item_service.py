@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError, NotFoundError
-from app.features.nutrition.repositories import FoodItemRepository
+from app.features.nutrition.repositories import FoodCategoryRepository, FoodItemRepository, FoodVendorRepository
 from app.features.nutrition.schemas.food_item_schema import (
     AdminFoodSearchParams,
     FoodCreate,
@@ -97,6 +97,10 @@ def _minimal_create() -> FoodCreate:
         fiber=None,
         saturated_fat=None,
         trans_fat=None,
+        vendor_ids=None,
+        category_id=None,
+        caffeine=None,
+        allergens=None,
     )
 
 
@@ -109,7 +113,12 @@ def _stub_begin_nested(mock_db: AsyncMock) -> None:
 
 
 def _svc(mock_db: AsyncMock, food_repo: AsyncMock) -> FoodItemService:
-    return FoodItemService(mock_db, food_repo)
+    return FoodItemService(
+        mock_db,
+        food_repo,
+        AsyncMock(spec=FoodVendorRepository),
+        AsyncMock(spec=FoodCategoryRepository),
+    )
 
 
 @pytest.mark.unit
@@ -214,6 +223,9 @@ async def test_search_foods_given_repo_page_will_map_to_page_data(mock_db: Async
         sort_by="calories",
         order="asc",
         mine_first=True,
+        vendor_id=None,
+        channel=None,
+        category_id=None,
     )
     assert result.total == 1
     assert result.items[0].id == 10
@@ -492,6 +504,7 @@ async def test_update_food_given_change_will_update_last_editor_and_commit(mock_
     food_repo.get_read_by_id_for_update = AsyncMock(return_value=food)
     food_repo.is_food_exists = AsyncMock(return_value=False)
     food_repo.update_instance = AsyncMock(return_value=updated)
+    food_repo.get_read_by_id_fresh = AsyncMock(return_value=updated)
     svc = _svc(mock_db, food_repo)
 
     obj_in = FoodUpdate.model_validate({"name": "新名"})

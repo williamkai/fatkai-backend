@@ -36,7 +36,12 @@ from app.features.image_transform.services import ImageTransformService, ImageTr
 from app.features.life_calculator.services import LifeCalculatorPersonService, LifeGoalService
 from app.features.note.services import CommentService, NoteService
 from app.features.notification.services import NotificationService
-from app.features.nutrition.services import DietLogService, FoodItemService
+from app.features.nutrition.services import (
+    DietLogService,
+    FoodCategoryService,
+    FoodItemService,
+    FoodVendorService,
+)
 from app.features.user.services import AdminService, ModuleAvailabilityService, UserService
 
 from .core import DBSessionDep, RedisDep
@@ -62,7 +67,9 @@ from .repos import (
     FinanceCreditCardSettingsRepoDep,
     FinanceGoalRepoDep,
     FinanceTransactionRepoDep,
+    FoodCategoryRepoDep,
     FoodItemRepoDep,
+    FoodVendorRepoDep,
     ImageTransformJobRepoDep,
     ImageTransformStyleRepoDep,
     LifeCalculatorPersonRepoDep,
@@ -220,8 +227,15 @@ GoogleOAuthServiceDep = Annotated[GoogleOAuthService, Depends(get_google_oauth_s
 def get_food_item_service(
     session: DBSessionDep,
     food_item_repo: FoodItemRepoDep,
+    food_vendor_repo: FoodVendorRepoDep,
+    food_category_repo: FoodCategoryRepoDep,
 ) -> FoodItemService:
-    return FoodItemService(session=session, food_item_repo=food_item_repo)
+    return FoodItemService(
+        session=session,
+        food_item_repo=food_item_repo,
+        food_vendor_repo=food_vendor_repo,
+        food_category_repo=food_category_repo,
+    )
 
 
 FoodItemServiceDep = Annotated[FoodItemService, Depends(get_food_item_service)]
@@ -240,6 +254,20 @@ def get_diet_log_service(
 
 
 DietLogServiceDep = Annotated[DietLogService, Depends(get_diet_log_service)]
+
+
+def get_food_vendor_service(session: DBSessionDep, food_vendor_repo: FoodVendorRepoDep) -> FoodVendorService:
+    return FoodVendorService(session=session, food_vendor_repo=food_vendor_repo)
+
+
+FoodVendorServiceDep = Annotated[FoodVendorService, Depends(get_food_vendor_service)]
+
+
+def get_food_category_service(session: DBSessionDep, food_category_repo: FoodCategoryRepoDep) -> FoodCategoryService:
+    return FoodCategoryService(session=session, food_category_repo=food_category_repo)
+
+
+FoodCategoryServiceDep = Annotated[FoodCategoryService, Depends(get_food_category_service)]
 
 
 # ==========================================

@@ -42,3 +42,9 @@ backend-context.json
 # image_toon 模型權重與調參數輸出
 /models/
 /tune_output/
+
+# --- 轉換腳本的暫存產出（可由 data/ 的原始資料與腳本重新產生）---
+tmp/
+
+# 全家匯入工具的產出（可由 make family-build 重新產生）
+scripts/family_mart/out/

@@ -167,6 +167,72 @@ _MEAL_TYPE_LABELS: dict[MealType, str] = {
     MealType.SNACK: "點心",
 }
 
+
+class VendorChannel(StrEnum):
+    """食物廠商通路類型 (對應 food_vendors.channel)；新增值需部署，新增廠商不需要"""
+
+    CONVENIENCE_STORE = "convenience_store"  # 超商
+    SUPERMARKET = "supermarket"  # 超市／量販
+    RESTAURANT = "restaurant"  # 餐廳／連鎖餐飲
+    STREET_FOOD = "street_food"  # 小吃店／攤販／夜市
+    HOME_COOKED = "home_cooked"  # 自家煮
+    OTHER = "other"
+
+    @property
+    def label(self) -> str:
+        """回傳中文顯示名稱"""
+        return _VENDOR_CHANNEL_LABELS[self]
+
+
+_VENDOR_CHANNEL_LABELS: dict[VendorChannel, str] = {
+    VendorChannel.CONVENIENCE_STORE: "超商",
+    VendorChannel.SUPERMARKET: "超市／量販",
+    VendorChannel.RESTAURANT: "餐廳",
+    VendorChannel.STREET_FOOD: "小吃／夜市",
+    VendorChannel.HOME_COOKED: "自家煮",
+    VendorChannel.OTHER: "其他",
+}
+
+
+class Allergen(StrEnum):
+    """食品過敏原代碼 (對應 food_items.allergens 陣列元素)；DB 存英文代碼，不存來源中文標示"""
+
+    MILK = "milk"
+    EGG = "egg"
+    GLUTEN = "gluten"
+    SOY = "soy"
+    SESAME = "sesame"
+    NUT_SEED = "nut_seed"
+    PEANUT = "peanut"
+    FISH = "fish"
+    CRUSTACEAN = "crustacean"
+    MOLLUSC = "mollusc"
+    MANGO = "mango"
+    KIWI = "kiwi"
+    SULFITE = "sulfite"
+
+    @property
+    def label(self) -> str:
+        """回傳中文顯示名稱"""
+        return _ALLERGEN_LABELS[self]
+
+
+_ALLERGEN_LABELS: dict[Allergen, str] = {
+    Allergen.MILK: "牛奶、羊奶及其製品",
+    Allergen.EGG: "蛋類及其製品",
+    Allergen.GLUTEN: "含麩質之穀物及其製品",
+    Allergen.SOY: "大豆及其製品",
+    Allergen.SESAME: "芝麻及其製品",
+    Allergen.NUT_SEED: "堅果類、種子類及其製品",
+    Allergen.PEANUT: "花生及其製品",
+    Allergen.FISH: "魚類及其製品",
+    Allergen.CRUSTACEAN: "甲殼類及其製品",
+    Allergen.MOLLUSC: "軟體動物類及其製品",
+    Allergen.MANGO: "芒果及其製品",
+    Allergen.KIWI: "奇異果及其製品",
+    Allergen.SULFITE: "亞硫酸鹽類（二氧化硫殘留量每公斤十毫克以上）",
+}
+
 # Aggregate 寫入陣列上限（對齊 list API per_page max=100；M-R3-12）
 DIET_LOG_BATCH_MAX_ITEMS = 100
 WORKOUT_SETS_MAX_PER_SESSION = 100

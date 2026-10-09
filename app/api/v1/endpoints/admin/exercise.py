@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from app.api.dependencies import CurrentSuperUser, ExerciseServiceDep, ManagePublicExerciseImageUseCaseDep
 from app.api.v1.docs.admin import exercise as admin_doc
 from app.features.file.schemas.file_schema import FileUploadInput, FileUploadResponse
 from app.features.fitness.schemas.exercise_schema import (
     AdminExerciseSearchParams,
+    ExerciseImageBulkSyncResult,
     ExerciseImageSyncResult,
     ExerciseRead,
 )
@@ -58,3 +59,18 @@ async def sync_exercise_image_to_forks(
 ) -> ResponseSchema[ExerciseImageSyncResult]:
     result = await use_case.sync_empty_forks(exercise_id)
     return ResponseSchema[ExerciseImageSyncResult](data=result)
+
+
+@router.post(
+    "/image/sync-forks",
+    response_model=ResponseSchema[ExerciseImageBulkSyncResult],
+    summary=admin_doc.BULK_SYNC_IMAGE_SUMMARY,
+    description=admin_doc.BULK_SYNC_IMAGE_DESC,
+    responses=admin_doc.BULK_SYNC_IMAGE_RESPONSES,
+)
+async def bulk_sync_exercise_images_to_forks(
+    use_case: ManagePublicExerciseImageUseCaseDep,
+    dry_run: bool = Query(False, description="true 時僅預覽統計，不寫入"),
+) -> ResponseSchema[ExerciseImageBulkSyncResult]:
+    result = await use_case.sync_all_empty_forks(dry_run)
+    return ResponseSchema[ExerciseImageBulkSyncResult](data=result)
