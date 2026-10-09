@@ -1,10 +1,11 @@
 from datetime import datetime
-from typing import Literal, cast
+from typing import Any, Literal, cast
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, Select, SQLColumnExpression, asc, desc, exists, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.features.fitness.models import Exercise, WorkoutSession, WorkoutSet
 from app.features.fitness.repositories._loaders import exercise_read_opts, exercise_scalar_opts
@@ -305,6 +306,33 @@ class ExerciseRepository(BaseRepository[Exercise]):
         await self._save_to_db()
         return result.rowcount
 
+    async def count_fork_image_gaps(self) -> int:
+        """統計全部 Public 根項目底下代表圖片為空、可被補上的 Private Fork 數。"""
+        public, fork = aliased(Exercise), aliased(Exercise)
+        stmt = (
+            select(func.count())
+            .select_from(fork)
+            .join(public, fork.parent_id == public.id)
+            .where(*self._public_fork_gap_conditions(public, fork))
+        )
+        return int((await self.db.execute(stmt)).scalar_one())
+
+    async def assign_all_public_images_to_empty_forks(self) -> int:
+        """以單一 UPDATE ... FROM 把全部 Public 根項目的代表圖片補給圖片為空的直接 Fork；回傳被更新的 Fork 數。"""
+        public = aliased(Exercise)
+        stmt = (
+            update(self.model)
+            .where(
+                self.model.parent_id == public.id,
+                *self._public_fork_gap_conditions(public, self.model),
+            )
+            .values(image_file_id=public.image_file_id, updated_at=now_utc())
+            .execution_options(synchronize_session=False)
+        )
+        result = cast(CursorResult, await self.db.execute(stmt))
+        await self._save_to_db()
+        return result.rowcount
+
     async def touch_by_image_file(self, image_file_id: int) -> int:
         """共享 FileResource 被原地替換後，推進所有引用它的未刪除列（Public root 與 Fork）的 updated_at。
 
@@ -326,6 +354,19 @@ class ExerciseRepository(BaseRepository[Exercise]):
         return exists().where(Exercise.image_file_id == file_id_column)
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _public_fork_gap_conditions(public: Any, fork: Any) -> list[ColumnElement[bool]]:
+        """Public 根項目（未刪除、已有圖片）與其圖片為空的私人 Fork（未刪除）。"""
+        return [
+            public.is_public.is_(True),
+            public.parent_id.is_(None),
+            public.deleted_at.is_(None),
+            public.image_file_id.is_not(None),
+            fork.is_public.is_(False),
+            fork.deleted_at.is_(None),
+            fork.image_file_id.is_(None),
+        ]
+
     @staticmethod
     def _trained_exercise_ids(user_id: int) -> Select:
         """我的（未刪除）訓練紀錄直接引用過的動作 ID，供 unused_public 範圍排除。"""

@@ -8,6 +8,7 @@ from sqlalchemy import (
     Integer,
     Select,
     SQLColumnExpression,
+    and_,
     asc,
     delete,
     desc,
@@ -22,7 +23,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, noload, selectinload
+from sqlalchemy.orm import aliased, joinedload, noload, selectinload
 
 from app.database.postgres import execute_write
 from app.features.nutrition.models import DietLog, FoodItem, FoodVendor, FoodVendorItem
@@ -412,17 +413,74 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         result = await self.db.execute(stmt)
         return {row for row in result.scalars().all() if row is not None}
 
-    async def assign_image_to_empty_forks(self, public_food_id: int, image_file_id: int) -> int:
-        """將 Public FoodItem 代表圖片批次指派給圖片為空的直接 Fork。"""
+    async def assign_image_to_empty_forks(
+        self,
+        public_food_id: int,
+        image_file_id: int | None,
+        external_image_url: str | None = None,
+    ) -> int:
+        """將 Public FoodItem 代表圖片（自有檔案與外部網址）批次補給對應欄位為空的直接 Fork。
+
+        兩個欄位各自只補空值、互不影響；回傳至少有一個欄位被補上的 Fork 數。
+        """
+        gaps = self._fork_image_gap_conditions(self.model, image_file_id, external_image_url)
+        if not gaps:
+            return 0
+        values: dict[str, Any] = {}
+        if image_file_id is not None:
+            values["image_file_id"] = func.coalesce(self.model.image_file_id, image_file_id)
+        if external_image_url is not None:
+            values["external_image_url"] = func.coalesce(self.model.external_image_url, external_image_url)
         stmt = (
             update(self.model)
             .where(
                 self.model.parent_id == public_food_id,
                 self.model.is_public.is_(False),
-                self.model.image_file_id.is_(None),
                 self.model.deleted_at.is_(None),
+                or_(*gaps),
             )
-            .values(image_file_id=image_file_id, updated_at=now_utc())
+            .values(**values, updated_at=now_utc())
+        )
+        result = cast(CursorResult, await self.db.execute(stmt))
+        await self._save_to_db()
+        return result.rowcount
+
+    async def count_fork_image_gaps(self) -> tuple[int, int, int]:
+        """統計全部 Public 根項目底下待補圖的 Fork：(檔案圖缺口數, 外部圖缺口數, 至少一項缺口的 Fork 數)。"""
+        public, fork = aliased(FoodItem), aliased(FoodItem)
+        file_gap = and_(fork.image_file_id.is_(None), public.image_file_id.is_not(None))
+        external_gap = and_(fork.external_image_url.is_(None), public.external_image_url.is_not(None))
+        stmt = (
+            select(
+                func.count().filter(file_gap),
+                func.count().filter(external_gap),
+                func.count().filter(or_(file_gap, external_gap)),
+            )
+            .select_from(fork)
+            .join(public, fork.parent_id == public.id)
+            .where(*self._public_fork_conditions(public, fork))
+        )
+        row = (await self.db.execute(stmt)).one()
+        return int(row[0]), int(row[1]), int(row[2])
+
+    async def assign_all_public_images_to_empty_forks(self) -> int:
+        """以單一 UPDATE ... FROM 把全部 Public 根項目的代表圖片補給欄位為空的直接 Fork；回傳被更新的 Fork 數。"""
+        public = aliased(FoodItem)
+        file_gap = and_(self.model.image_file_id.is_(None), public.image_file_id.is_not(None))
+        external_gap = and_(self.model.external_image_url.is_(None), public.external_image_url.is_not(None))
+        stmt = (
+            update(self.model)
+            .where(
+                self.model.parent_id == public.id,
+                *self._public_fork_conditions(public, self.model),
+                or_(file_gap, external_gap),
+            )
+            .values(
+                image_file_id=func.coalesce(self.model.image_file_id, public.image_file_id),
+                external_image_url=func.coalesce(self.model.external_image_url, public.external_image_url),
+                updated_at=now_utc(),
+            )
+            .execution_options(synchronize_session=False)
         )
         result = cast(CursorResult, await self.db.execute(stmt))
         await self._save_to_db()
@@ -470,6 +528,30 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         if food_ids:
             stmt = update(self.model).where(self.model.id.in_(food_ids)).values(updated_at=now_utc())
             await execute_write(self.db, stmt)
+
+    @staticmethod
+    def _public_fork_conditions(public: Any, fork: Any) -> list[ColumnElement[bool]]:
+        """Public 根項目（未刪除）與其私人 Fork（未刪除）的共同篩選條件。"""
+        return [
+            public.is_public.is_(True),
+            public.parent_id.is_(None),
+            public.deleted_at.is_(None),
+            fork.is_public.is_(False),
+            fork.deleted_at.is_(None),
+        ]
+
+    @staticmethod
+    def _fork_image_gap_conditions(
+        model: Any,
+        image_file_id: int | None,
+        external_image_url: str | None,
+    ) -> list[ColumnElement[bool]]:
+        gaps: list[ColumnElement[bool]] = []
+        if image_file_id is not None:
+            gaps.append(model.image_file_id.is_(None))
+        if external_image_url is not None:
+            gaps.append(model.external_image_url.is_(None))
+        return gaps
 
     @staticmethod
     def _active_public_root_conditions() -> list[ColumnElement[bool]]:

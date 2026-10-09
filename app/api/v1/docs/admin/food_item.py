@@ -37,9 +37,10 @@ PATCH_IMAGE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 
 SYNC_IMAGE_SUMMARY = "[Admin] 同步 Public FoodItem 代表圖片至空白 Fork"
 SYNC_IMAGE_DESC = """
-把 Public FoodItem 的shared live image批次指派給 `image_file_id IS NULL` 的既有 Private Fork。
+把 Public FoodItem 的shared live image批次指派給 `image_file_id IS NULL` 的既有 Private Fork，
+並把 `external_image_url` 補給該欄位為空的 Private Fork（兩個欄位各自只補空值）。
 
-已有圖片的 Private Fork 不會被重新指派；重複執行時只會處理仍為空白的 Fork。
+已有值的欄位不會被覆蓋；重複執行時只會處理仍為空白的 Fork。
 完成指派後，未來Admin替換同一FileResource時，該Fork會立即看到最新圖片。
 """
 SYNC_IMAGE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
@@ -49,9 +50,23 @@ SYNC_IMAGE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | VALIDATION_ERROR_422
     | doc_from_exc(
         BusinessError,
-        description="公開食物尚無代表圖片",
+        description="公開食物尚無代表圖片（自有圖片與外部圖片網址皆為空）",
         examples={"尚未設定": "Public FoodItem 尚未設定代表圖片"},
     ),
+)
+
+BULK_SYNC_IMAGE_SUMMARY = "[Admin] 批量同步全部 Public FoodItem 代表圖片至空白 Fork"
+BULK_SYNC_IMAGE_DESC = """
+掃描全部 Public FoodItem，把代表圖片補給其底下欄位為空的 Private Fork；以單一 SQL 完成並只 commit 一次。
+
+- `image_file_id` 與 `external_image_url` 各自只補空值，已有值的 Fork 欄位不會被覆蓋。
+- 沒有任何代表圖片的 Public FoodItem 會被略過，不會報錯。
+- `dry_run=true` 只回傳統計（缺檔案圖、缺外部圖、將更新的 Fork 數），不寫入。
+- 重複執行是安全的，只會處理仍為空白的 Fork。
+"""
+BULK_SYNC_IMAGE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    BASE_RESPONSES | VALIDATION_ERROR_422,
 )
 
 IMPORT_SUMMARY = "[Admin] 匯入廠商食物資料"

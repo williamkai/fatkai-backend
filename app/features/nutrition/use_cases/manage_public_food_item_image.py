@@ -7,7 +7,7 @@ from app.features.file.schemas.file_schema import FileUploadResponse
 from app.features.file.services import FileService
 from app.features.nutrition.models import FoodItem
 from app.features.nutrition.repositories import FoodItemRepository
-from app.features.nutrition.schemas.food_item_schema import FoodImageSyncResult
+from app.features.nutrition.schemas.food_item_schema import FoodImageBulkSyncResult, FoodImageSyncResult
 
 
 class ManagePublicFoodItemImageUseCase:
@@ -34,13 +34,29 @@ class ManagePublicFoodItemImageUseCase:
         return FileUploadResponse.model_validate(file_record)
 
     async def sync_empty_forks(self, food_id: int) -> FoodImageSyncResult:
-        """把 Public FoodItem 代表圖片指派給圖片為空的既有 Private Fork。"""
+        """把 Public FoodItem 代表圖片（自有檔案與外部網址）補給對應欄位為空的既有 Private Fork。"""
         food = await self._get_public_root(food_id)
-        if food.image_file_id is None:
+        if food.image_file_id is None and food.external_image_url is None:
             raise BusinessError(message="Public FoodItem 尚未設定代表圖片")
-        updated_count = await self.food_item_repo.assign_image_to_empty_forks(food.id, food.image_file_id)
+        updated_count = await self.food_item_repo.assign_image_to_empty_forks(
+            food.id, food.image_file_id, food.external_image_url
+        )
         await self.session.commit()
         return FoodImageSyncResult(updated_count=updated_count)
+
+    async def sync_all_empty_forks(self, dry_run: bool) -> FoodImageBulkSyncResult:
+        """掃描全部 Public FoodItem，把代表圖片補給欄位為空的 Private Fork；dry_run 僅統計不寫入。"""
+        file_count, external_count, fork_count = await self.food_item_repo.count_fork_image_gaps()
+        updated_count = fork_count
+        if not dry_run and fork_count > 0:
+            updated_count = await self.food_item_repo.assign_all_public_images_to_empty_forks()
+            await self.session.commit()
+        return FoodImageBulkSyncResult(
+            dry_run=dry_run,
+            file_image_count=file_count,
+            external_image_count=external_count,
+            updated_count=updated_count,
+        )
 
     async def _attach_new_image_uncommitted(
         self,

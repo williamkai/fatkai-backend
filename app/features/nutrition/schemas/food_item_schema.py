@@ -275,4 +275,13 @@ class FoodSyncRead(FoodRead):
 class FoodImageSyncResult(AutoSchema):
     """Public FoodItem 代表圖片同步結果。"""
 
-    updated_count: int = Field(..., ge=0, description="本次補上代表圖片的 Private Fork 數量")
+    updated_count: int = Field(..., ge=0, description="本次補上代表圖片（檔案或外部網址）的 Private Fork 數量")
+
+
+class FoodImageBulkSyncResult(AutoSchema):
+    """全部 Public FoodItem 代表圖片批量同步結果。"""
+
+    dry_run: bool = Field(..., description="是否僅預覽；true 時未寫入任何資料")
+    file_image_count: int = Field(..., ge=0, description="缺自有圖片、可補上的 Private Fork 數量")
+    external_image_count: int = Field(..., ge=0, description="缺外部圖片網址、可補上的 Private Fork 數量")
+    updated_count: int = Field(..., ge=0, description="本次（或預覽時將會）被更新的 Private Fork 數量")

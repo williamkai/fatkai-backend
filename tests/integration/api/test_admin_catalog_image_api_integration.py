@@ -439,3 +439,80 @@ def _object_data(response: Response) -> dict[str, Any]:
     assert body["result"] is True
     assert isinstance(body["data"], dict)
     return cast(dict[str, Any], body["data"])
+
+
+async def test_bulk_sync_food_image_given_empty_forks_will_preview_then_assign(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    upload_dir: Path,
+) -> None:
+    admin_headers = await _admin_headers(async_client)
+    public_food = _object_data(await async_client.post(_FOOD_ITEMS + "/", headers=admin_headers, json=_food_payload()))
+    food_id = cast(int, public_food["parent_id"])
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
+    user_headers = auth_headers(await async_login(async_client, credentials))
+    log = _object_data(
+        await async_client.post(
+            "/v1/diet-logs/",
+            headers=user_headers,
+            json={"food_item_id": food_id, "serving_count": 1, "meal_type": "lunch"},
+        )
+    )
+    fork_id = cast(int, log["food_item_id"])
+    image = await _patch_image(async_client, f"{_ADMIN_FOOD_ITEMS}/{food_id}/image", admin_headers, "food.png")
+    bulk_path = f"{_ADMIN_FOOD_ITEMS}/image/sync-forks"
+
+    preview = _object_data(await async_client.post(bulk_path, headers=admin_headers, params={"dry_run": True}))
+
+    assert preview["dry_run"] is True
+    assert preview["file_image_count"] >= 2
+    assert preview["updated_count"] >= 2
+    untouched = _object_data(await async_client.get(f"{_FOOD_ITEMS}/{fork_id}", headers=user_headers))
+    assert untouched["image_url"] is None
+
+    applied = _object_data(await async_client.post(bulk_path, headers=admin_headers))
+
+    assert applied["dry_run"] is False
+    assert applied["updated_count"] == preview["updated_count"]
+    fork = _object_data(await async_client.get(f"{_FOOD_ITEMS}/{fork_id}", headers=user_headers))
+    assert fork["image_url"] == image["url"]
+    again = _object_data(await async_client.post(bulk_path, headers=admin_headers))
+    assert again["updated_count"] == 0
+
+
+async def test_bulk_sync_exercise_image_given_empty_forks_will_assign_public_image(
+    async_client: AsyncClient,
+    upload_dir: Path,
+) -> None:
+    admin_headers = await _admin_headers(async_client)
+    public_exercise = _object_data(
+        await async_client.post(
+            _EXERCISES + "/",
+            headers=admin_headers,
+            json={"name": "Admin 批量同步深蹲", "part": "腿", "exercise_type": "槓鈴"},
+        )
+    )
+    exercise_id = cast(int, public_exercise["parent_id"])
+    fork_id = cast(int, public_exercise["id"])
+    image = await _patch_image(async_client, f"{_ADMIN_EXERCISES}/{exercise_id}/image", admin_headers, "exercise.png")
+    bulk_path = f"{_ADMIN_EXERCISES}/image/sync-forks"
+
+    applied = _object_data(await async_client.post(bulk_path, headers=admin_headers))
+
+    assert applied["dry_run"] is False
+    assert applied["updated_count"] >= 1
+    fork = _object_data(await async_client.get(f"{_EXERCISES}/{fork_id}", headers=admin_headers))
+    assert fork["image_url"] == image["url"]
+    again = _object_data(await async_client.post(bulk_path, headers=admin_headers))
+    assert again["updated_count"] == 0
+
+
+async def test_bulk_sync_image_given_regular_user_will_return_access_denied(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    for path in (f"{_ADMIN_FOOD_ITEMS}/image/sync-forks", f"{_ADMIN_EXERCISES}/image/sync-forks"):
+        assert (await async_client.post(path, headers=headers)).status_code == 403
