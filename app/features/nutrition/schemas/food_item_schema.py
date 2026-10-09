@@ -146,6 +146,11 @@ class FoodCreate(AutoSchema):
     def dedupe_allergens(cls, value: list[Allergen] | None) -> list[Allergen] | None:
         return _dedupe_allergens(value)
 
+    @field_validator("vendor_ids")
+    @classmethod
+    def validate_vendor_ids(cls, value: list[int] | None) -> list[int] | None:
+        return _validate_vendor_ids(value)
+
 
 class FoodUpdate(AutoSchema):
     """[更新請求] 修改食物資料 (全選填)"""

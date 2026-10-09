@@ -259,3 +259,70 @@ async def test_rename_vendor_and_category_given_linked_foods_will_advance_their_
     refreshed = data_of(await async_client.get(f"{USER_FOODS}{created['id']}", headers=headers))
     assert refreshed["vendors"][0]["name"] == f"新{vendor['name']}"
     assert refreshed["category_name"] == f"新{category['name']}"
+
+
+async def test_update_food_given_deactivated_vendor_and_category_will_keep_them_and_accept_edit(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory
+) -> None:
+    admin = await admin_headers(async_client)
+    vendor = await create_vendor(async_client, admin)
+    category = await create_category(async_client, admin)
+    headers = await _user_headers(async_client, api_user_factory)
+    created = data_of(
+        await async_client.post(
+            USER_FOODS,
+            headers=headers,
+            json=_food(f"停用後編輯{unique_suffix()}", vendor_ids=[vendor["id"]], category_id=category["id"]),
+        )
+    )
+    await async_client.patch(f"{ADMIN_VENDORS}{vendor['id']}", headers=admin, json={"is_active": False})
+    await async_client.patch(f"{ADMIN_CATEGORIES}{category['id']}", headers=admin, json={"is_active": False})
+
+    edited = data_of(
+        await async_client.patch(
+            f"{USER_FOODS}{created['id']}",
+            headers=headers,
+            json={"vendor_ids": [vendor["id"]], "category_id": category["id"], "calories": 120},
+        )
+    )
+
+    assert (edited["vendors"], edited["category_id"], edited["calories"]) == ([_brief(vendor)], category["id"], 120)
+
+
+async def test_update_food_given_newly_added_inactive_vendor_will_return_business_error(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory
+) -> None:
+    admin = await admin_headers(async_client)
+    stopped = await create_vendor(async_client, admin)
+    await async_client.patch(f"{ADMIN_VENDORS}{stopped['id']}", headers=admin, json={"is_active": False})
+    headers = await _user_headers(async_client, api_user_factory)
+    created = data_of(await async_client.post(USER_FOODS, headers=headers, json=_food(f"新增停用{unique_suffix()}")))
+
+    response = await async_client.patch(
+        f"{USER_FOODS}{created['id']}", headers=headers, json={"vendor_ids": [stopped["id"]]}
+    )
+
+    assert (response.status_code, response.json()["code"]) == (400, "BIZ_RULE_VIOLATION")
+
+
+async def test_update_food_given_category_null_will_clear_and_allergens_will_keep_unknown_and_none_distinct(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory
+) -> None:
+    admin = await admin_headers(async_client)
+    category = await create_category(async_client, admin)
+    headers = await _user_headers(async_client, api_user_factory)
+    created = data_of(
+        await async_client.post(
+            USER_FOODS,
+            headers=headers,
+            json=_food(f"過敏原{unique_suffix()}", category_id=category["id"], allergens=["milk"]),
+        )
+    )
+    url = f"{USER_FOODS}{created['id']}"
+
+    none_listed = data_of(await async_client.patch(url, headers=headers, json={"allergens": []}))
+    unknown = data_of(await async_client.patch(url, headers=headers, json={"allergens": None}))
+    cleared = data_of(await async_client.patch(url, headers=headers, json={"category_id": None}))
+
+    assert (none_listed["allergens"], unknown["allergens"]) == ([], None)
+    assert (cleared["category_id"], cleared["category_name"]) == (None, None)
