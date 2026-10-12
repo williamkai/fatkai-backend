@@ -1,9 +1,23 @@
 from __future__ import annotations
 
-from pydantic import Field, model_validator
+from typing import Annotated
+from urllib.parse import urlsplit
+
+from pydantic import AfterValidator, Field, model_validator
 
 from app.features.date_invite.schemas._validators import reject_explicit_null_fields
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
+
+
+def _require_http_url(value: str) -> str:
+    """只允許 http/https 且含 host 的網址，擋掉 javascript:、data: 等 scheme（訪客端會以 href 綁定）。"""
+    parts = urlsplit(value)
+    if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+        raise ValueError("網址必須是 http 或 https 開頭")
+    return value
+
+
+HttpUrlStr = Annotated[str, AfterValidator(_require_http_url)]
 
 
 class LocationCreate(AutoSchema):
@@ -12,9 +26,9 @@ class LocationCreate(AutoSchema):
     name: str = Field(..., min_length=1, max_length=100, description="地點名稱")
     address: str | None = Field(None, max_length=255, description="地址")
     note: str | None = Field(None, description="備註")
-    image_url: str | None = Field(None, max_length=2048, description="外部圖片網址")
+    image_url: HttpUrlStr | None = Field(None, max_length=2048, description="外部圖片網址")
     image_file_id: int | None = Field(None, description="已上傳圖片的檔案資源ID")
-    map_url: str | None = Field(None, max_length=2048, description="外部地圖連結（如 Google Maps 分享網址）")
+    map_url: HttpUrlStr | None = Field(None, max_length=2048, description="外部地圖連結（如 Google Maps 分享網址）")
 
 
 class LocationUpdate(AutoSchema):
@@ -25,9 +39,9 @@ class LocationUpdate(AutoSchema):
     )
     address: str | None = Field(None, max_length=255, description="地址")
     note: str | None = Field(None, description="備註")
-    image_url: str | None = Field(None, max_length=2048, description="外部圖片網址")
+    image_url: HttpUrlStr | None = Field(None, max_length=2048, description="外部圖片網址")
     image_file_id: int | None = Field(None, description="已上傳圖片的檔案資源ID")
-    map_url: str | None = Field(None, max_length=2048, description="外部地圖連結")
+    map_url: HttpUrlStr | None = Field(None, max_length=2048, description="外部地圖連結")
 
     @model_validator(mode="after")
     def reject_required_field_nulls(self) -> LocationUpdate:
