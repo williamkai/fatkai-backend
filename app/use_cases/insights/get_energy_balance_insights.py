@@ -44,6 +44,7 @@ import dataclasses
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, Decimal
+from typing import NamedTuple
 
 from app.features.health.models import BodyMetricLog
 from app.features.health.repositories import BodyMetricLogRepository
@@ -1074,6 +1075,51 @@ def _build_eta(  # noqa: PLR0913
     )
 
 
+class _GoalEta(NamedTuple):
+    """兩軌 ETA 週數／日期與其後的體重推估延伸點。"""
+
+    weeks_from_weight: float | None
+    weeks_from_energy: float | None
+    date_from_weight: date | None
+    date_from_energy: date | None
+    projection_extension: list[InsightsGoalProjectionPoint]
+
+
+def _build_goal_eta(  # noqa: PLR0913
+    *,
+    goal_type: BodyGoalType,
+    remaining: Decimal,
+    rate_weight: Decimal | None,
+    rate_energy: Decimal | None,
+    goal_status: InsightsGoalStatus,
+    projected_weight_kg: Decimal,
+    target_weight_kg: Decimal,
+    window: _EffectiveWindow,
+) -> _GoalEta:
+    """組合 ETA（實測 vs 能量推估）與 effective_end 之後的推估延伸。"""
+    weeks_weight, weeks_energy, date_weight, date_energy = _build_eta(
+        goal_type=goal_type,
+        remaining=remaining,
+        rate_weight=rate_weight,
+        rate_energy=rate_energy,
+        goal_status=goal_status,
+        projected_weight_kg=projected_weight_kg,
+        target_weight_kg=target_weight_kg,
+        effective_end=window.effective_end,
+    )
+    extension = _build_goal_projection_extension(
+        goal_type=goal_type,
+        target_weight_kg=target_weight_kg,
+        goal_status=goal_status,
+        rate_energy_kg_per_week=rate_energy,
+        projected_weight_kg=projected_weight_kg,
+        window=window,
+        eta_date_from_weight=date_weight,
+        eta_date_from_energy=date_energy,
+    )
+    return _GoalEta(weeks_weight, weeks_energy, date_weight, date_energy, extension)
+
+
 def _build_goal_progress(
     *,
     goal_type: BodyGoalType,
@@ -1096,7 +1142,7 @@ def _build_goal_progress(
     progress_ratio = _build_progress_ratio(goal_type, target_weight_kg, weight, projected_weight_kg)
     rate_weight, rate_energy = _build_rates(weight, projected_change_kg)
 
-    eta_weeks_weight, eta_weeks_energy, eta_date_from_weight, eta_date_from_energy = _build_eta(
+    eta = _build_goal_eta(
         goal_type=goal_type,
         remaining=remaining,
         rate_weight=rate_weight,
@@ -1104,17 +1150,7 @@ def _build_goal_progress(
         goal_status=goal_status,
         projected_weight_kg=projected_weight_kg,
         target_weight_kg=target_weight_kg,
-        effective_end=window.effective_end,
-    )
-    projection_extension = _build_goal_projection_extension(
-        goal_type=goal_type,
-        target_weight_kg=target_weight_kg,
-        goal_status=goal_status,
-        rate_energy_kg_per_week=rate_energy,
-        projected_weight_kg=projected_weight_kg,
         window=window,
-        eta_date_from_weight=eta_date_from_weight,
-        eta_date_from_energy=eta_date_from_energy,
     )
 
     return InsightsGoalProgress(
@@ -1127,11 +1163,11 @@ def _build_goal_progress(
         progress_ratio=progress_ratio,
         rate_from_weight_kg_per_week=(float(decimal_round(rate_weight, 4)) if rate_weight is not None else None),
         rate_from_energy_kg_per_week=(float(decimal_round(rate_energy, 4)) if rate_energy is not None else None),
-        eta_weeks_from_weight=eta_weeks_weight,
-        eta_weeks_from_energy=eta_weeks_energy,
-        eta_date_from_weight=eta_date_from_weight,
-        eta_date_from_energy=eta_date_from_energy,
-        projection_extension=projection_extension,
+        eta_weeks_from_weight=eta.weeks_from_weight,
+        eta_weeks_from_energy=eta.weeks_from_energy,
+        eta_date_from_weight=eta.date_from_weight,
+        eta_date_from_energy=eta.date_from_energy,
+        projection_extension=eta.projection_extension,
     )
 
 

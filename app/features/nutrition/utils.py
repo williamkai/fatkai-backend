@@ -67,14 +67,9 @@ async def fork_food_item(
     *,
     client_uuid: UUID | None = None,
 ) -> FoodItem:
-    """
-    [業務邏輯] 準備使用某個食物前的處理 (Fork 機制)。
-    共用邏輯：`DietLogService`（引用既有食物記錄飲食）與 `FoodItemService`（建立全新食物即分支）都靠這個函式
-    確保「使用者實際在用的一定是自己的私人 fork」。
-
-    `client_uuid` 只在呼叫端要求 fork 具備特定身分時才給（例如 `FoodItemService.create_food` 把
-    使用者送出的 client_uuid 指定給新建的 fork，讓離線重送的冪等查詢能直接命中 fork）；
-    預設 `None` 時沿用原本行為，隨機產生一個新的 UUID。
+    """[業務邏輯] 準備使用某個食物前的處理 (Fork 機制)：確保使用者實際在用的一定是自己的私人 fork。
+    `DietLogService` 與 `FoodItemService` 共用；`client_uuid` 只在呼叫端要求 fork 具備特定身分時才給
+    （例如 create_food 把使用者送出的值指定給新建的 fork，讓離線重送的冪等查詢命中 fork），預設隨機產生。
     """
     # 1. 取得原始食物
     original_food = await food_item_repo.get_by_id_for_update(record_id=food_id)
@@ -93,9 +88,7 @@ async def fork_food_item(
         return existing_fork
 
     # 4. 資料複製：只複製資料表欄位並覆寫擁有者與來源（見 _build_fork_data）
-    food_data = _build_fork_data(original_food, user_id, client_uuid)
-
-    # image_file_id 刻意隨 Public FoodItem 複製，讓新 Fork 直接共用同一個 FileResource。
+    food_data = _build_fork_data(original_food, user_id, client_uuid)  # image_file_id 刻意共用同一個 FileResource
 
     # 5. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-11）
     try:

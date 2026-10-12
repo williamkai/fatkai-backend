@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, TypeVar
 
-from sqlalchemy import Select, cast, desc, func, or_, select, update
+from sqlalchemy import Label, Select, cast, desc, func, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import CursorResult, RowMapping
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -76,11 +76,7 @@ class NoteRepository(BaseRepository[Note]):
             Note.title,
             Note.tags,
             Note.visibility,
-            func.substring(
-                func.convert_to(Note.content, "UTF8"),
-                1,
-                _CONTENT_EXCERPT_BYTE_BUDGET,
-            ).label("content_excerpt"),
+            self._content_excerpt(),
             Note.created_at,
             Note.updated_at,
         ).where(Note.user_id == user_id)
@@ -219,6 +215,13 @@ class NoteRepository(BaseRepository[Note]):
         return await self.get_by_id(note_id)
 
     @staticmethod
+    def _content_excerpt() -> Label[bytes]:
+        """有界 content excerpt：只取前 N bytes，不載入完整內容。"""
+        return func.substring(func.convert_to(Note.content, "UTF8"), 1, _CONTENT_EXCERPT_BYTE_BUDGET).label(
+            "content_excerpt"
+        )
+
+    @staticmethod
     def _list_projection_select() -> Select[Any]:
         """公開列表與審核佇列共用的欄位投影：只取有界的 content excerpt，不載入完整內容（S-003）。"""
         return select(
@@ -227,11 +230,7 @@ class NoteRepository(BaseRepository[Note]):
             Note.title,
             Note.tags,
             Note.visibility,
-            func.substring(
-                func.convert_to(Note.content, "UTF8"),
-                1,
-                _CONTENT_EXCERPT_BYTE_BUDGET,
-            ).label("content_excerpt"),
+            NoteRepository._content_excerpt(),
             Note.created_at,
             Note.updated_at,
         )

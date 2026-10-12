@@ -67,38 +67,8 @@ async def chat_room_ws(  # noqa: PLR0913
     # 先完成握手，後續拒絕連線才能傳遞自訂 close code。
     await websocket.accept()
 
-    try:
-        await check_rate_limit(
-            websocket,
-            redis,
-            times=_RATE_LIMIT.chat_ws_connect_times,
-            seconds=_RATE_LIMIT.chat_ws_connect_seconds,
-            bucket="chat_ws_connect",
-        )
-    except RateLimitError:
-        await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
-        return
-
-    try:
-        current_user = await get_ws_current_user(websocket, auth_service)
-    except AuthenticationError, TokenExpiredError:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        return
-    except RedisUnavailableError:
-        # 握手已 accept，全域 handler 只處理 HTTP，需在此明確關閉（M-024）
-        await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
-        return
-
-    try:
-        await room_service.authorize_and_join(current_user, room_id, password)
-    except NotFoundError:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        return
-    except ChatRoomBannedError:
-        await websocket.close(code=CHAT_WS_CLOSE_BANNED)
-        return
-    except ChatRoomPasswordError:
-        await websocket.close(code=CHAT_WS_CLOSE_PASSWORD_INCORRECT)
+    current_user = await _admit_connection(websocket, redis, room_service, auth_service, room_id, password)
+    if current_user is None:
         return
 
     # 既有成員的握手只做唯讀查詢；進入長連線前先結束 transaction，別讓 connection 被 WS 佔住（M-012）
@@ -114,6 +84,41 @@ async def chat_room_ws(  # noqa: PLR0913
         redis,
         notify_offline_members_use_case,
     )
+
+
+async def _admit_connection(  # noqa: PLR0913
+    websocket: WebSocket,
+    redis: RedisDep,
+    room_service: ChatRoomServiceDep,
+    auth_service: AuthServiceDep,
+    room_id: int,
+    password: str | None,
+) -> TokenUser | None:
+    """握手後的准入檢查（限流 → 驗證身分 → 房間授權與加入）；任一步失敗就以對應 close code 關閉並回傳 None。"""
+    current_user: TokenUser | None = None
+    close_code: int
+    try:
+        await check_rate_limit(
+            websocket,
+            redis,
+            times=_RATE_LIMIT.chat_ws_connect_times,
+            seconds=_RATE_LIMIT.chat_ws_connect_seconds,
+            bucket="chat_ws_connect",
+        )
+        current_user = await get_ws_current_user(websocket, auth_service)
+        await room_service.authorize_and_join(current_user, room_id, password)
+        return current_user
+    except RateLimitError, RedisUnavailableError:
+        # 握手已 accept，全域 handler 只處理 HTTP，Redis 不可用也需在此明確關閉（M-024）
+        close_code = status.WS_1013_TRY_AGAIN_LATER
+    except AuthenticationError, TokenExpiredError, NotFoundError:
+        close_code = status.WS_1008_POLICY_VIOLATION
+    except ChatRoomBannedError:
+        close_code = CHAT_WS_CLOSE_BANNED
+    except ChatRoomPasswordError:
+        close_code = CHAT_WS_CLOSE_PASSWORD_INCORRECT
+    await websocket.close(code=close_code)
+    return None
 
 
 async def _run_room_connection(  # noqa: PLR0913

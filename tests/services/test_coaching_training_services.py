@@ -24,7 +24,7 @@ from app.features.coaching.schemas.training_schema import (
     TrainingSetInput,
 )
 from app.features.coaching.services import TrainingOverrideService, TrainingProgramService, TrainingTemplateService
-from app.features.coaching.services._training_rows import build_set_rows, content_from_rows
+from app.features.coaching.services.training_rows import build_set_rows, content_from_rows
 from app.utils.date_utils import today_tpe
 
 pytestmark = pytest.mark.unit

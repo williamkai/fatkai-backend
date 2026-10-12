@@ -132,26 +132,6 @@ class ExerciseService:
         await self.session.commit()
         return result
 
-    async def _serialize_forked(self, forked_id: int) -> ExerciseRead:
-        """Fork 完成、commit 前重新查詢：`create()`/`update_instance()` 的 `db.refresh()` 不會
-        補載入從未載入過的 `image_file` relationship，直接序列化剛建立的 Fork 在代表圖片非
-        null 時會因 `lazy="raise"` 500（M-NUT/FIT-01）；改用已有 joinedload(image_file) 的
-        `get_read_by_id_fresh()`（PATCH 流程已在用同一個方法）重查後再序列化。"""
-        fresh = await self.exercise_repo.get_read_by_id_fresh(forked_id)
-        if not fresh:
-            raise NotFoundError(message="找不到該動作項目")
-        return ExerciseRead.model_validate(fresh)
-
-    async def _apply_own_details(self, forked: Exercise, obj_in: ExerciseCreate) -> Exercise:
-        """
-        撞名（同名同部位）分支後，把使用者送出的動作類型/說明覆寫進私人 fork——分支的意義就是讓使用者的
-        版本可以跟公開版分道揚鑣，不該被既有公開項目的舊資料蓋過。name/part 不覆寫（本來就是靠這兩者查到撞名）。
-        只覆寫實際送出的欄位（exclude_unset）：沒送的欄位保留 fork 既有內容，
-        使用者先前自訂的內容不會因為這次 payload 省略而被清成 None（S4）。
-        """
-        own_data = obj_in.model_dump(exclude={"name", "part", "client_uuid"}, exclude_unset=True)
-        return await self.exercise_repo.update_instance(forked, own_data)
-
     async def update_exercise(self, exercise_id: int, current_user: TokenUser, obj_in: ExerciseUpdate) -> ExerciseRead:
         """
         [公開項目編輯策略 - Wiki 協作模式]
@@ -219,6 +199,26 @@ class ExerciseService:
 
         await self.session.commit()
         return True
+
+    async def _serialize_forked(self, forked_id: int) -> ExerciseRead:
+        """Fork 完成、commit 前重新查詢：`create()`/`update_instance()` 的 `db.refresh()` 不會
+        補載入從未載入過的 `image_file` relationship，直接序列化剛建立的 Fork 在代表圖片非
+        null 時會因 `lazy="raise"` 500（M-NUT/FIT-01）；改用已有 joinedload(image_file) 的
+        `get_read_by_id_fresh()`（PATCH 流程已在用同一個方法）重查後再序列化。"""
+        fresh = await self.exercise_repo.get_read_by_id_fresh(forked_id)
+        if not fresh:
+            raise NotFoundError(message="找不到該動作項目")
+        return ExerciseRead.model_validate(fresh)
+
+    async def _apply_own_details(self, forked: Exercise, obj_in: ExerciseCreate) -> Exercise:
+        """
+        撞名（同名同部位）分支後，把使用者送出的動作類型/說明覆寫進私人 fork——分支的意義就是讓使用者的
+        版本可以跟公開版分道揚鑣，不該被既有公開項目的舊資料蓋過。name/part 不覆寫（本來就是靠這兩者查到撞名）。
+        只覆寫實際送出的欄位（exclude_unset）：沒送的欄位保留 fork 既有內容，
+        使用者先前自訂的內容不會因為這次 payload 省略而被清成 None（S4）。
+        """
+        own_data = obj_in.model_dump(exclude={"name", "part", "client_uuid"}, exclude_unset=True)
+        return await self.exercise_repo.update_instance(forked, own_data)
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _fork_public_with_own_details(self, public_id: int, user_id: int, obj_in: ExerciseCreate) -> ExerciseRead:

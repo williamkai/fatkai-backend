@@ -12,7 +12,7 @@ from app.features.coaching.schemas.training_schema import (
     OverrideUpdate,
     TrainingContentInput,
 )
-from app.features.coaching.services._training_rows import build_set_rows
+from app.features.coaching.services.training_rows import build_set_rows
 from app.shared.base_schema import PageData
 from app.utils.date_utils import now_utc, today_tpe
 
