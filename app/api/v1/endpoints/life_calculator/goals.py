@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser, LifeGoalServiceDep
 from app.api.v1.docs.life_calculator import goals as goals_doc
+from app.features.life_calculator.schemas._types import LifeCalculatorRecordId
 from app.features.life_calculator.schemas.life_goal_schema import (
     LifeGoalCreate,
     LifeGoalRead,
@@ -71,7 +72,7 @@ async def create_goal(
     responses=goals_doc.UPDATE_GOAL_RESPONSES,
 )
 async def update_goal(
-    goal_id: int,
+    goal_id: LifeCalculatorRecordId,
     data: LifeGoalUpdate,
     service: LifeGoalServiceDep,
     current_user: CurrentUser,
@@ -88,7 +89,7 @@ async def update_goal(
     responses=goals_doc.ITEM_RESPONSES,
 )
 async def delete_goal(
-    goal_id: int,
+    goal_id: LifeCalculatorRecordId,
     service: LifeGoalServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[bool]:

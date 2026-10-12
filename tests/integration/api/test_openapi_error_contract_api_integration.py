@@ -54,7 +54,7 @@ _ERROR_CONTRACTS = (
     ("/v1/finance/goals/{goal_id}", "get", _ITEM_ERRORS),
     ("/v1/finance/goals/{goal_id}", "patch", _CONFLICT_WRITE_ERRORS),
     ("/v1/finance/goals/{goal_id}", "delete", _ITEM_ERRORS),
-    ("/v1/food-items/{food_id}", "patch", frozenset({"401", "403", "404", "409", "422"})),
+    ("/v1/food-items/{food_id}", "patch", frozenset({"400", "401", "403", "404", "409", "422"})),
     ("/v1/diet-logs/batch", "post", frozenset({"401", "403", "404", "422", "429"})),
     ("/v1/workout-logs/", "post", frozenset({"401", "403", "404", "409", "422", "429"})),
     ("/v1/workout-logs/{session_id}", "patch", frozenset({"400", "401", "403", "404", "422", "429"})),

@@ -11,6 +11,7 @@ Canonical domain 常數（Enum 與跨模組數值）。
 勿將「僅供某 endpoint 顯示」的 DTO enum 放進此檔，避免表現層污染全域命名空間。
 """
 
+from decimal import Decimal
 from enum import StrEnum
 from typing import TypedDict
 
@@ -269,19 +270,16 @@ _ACTIVITY_LEVEL_LABELS: dict[ActivityLevel, str] = {
 }
 
 # 對應 Mifflin-St Jeor 公式的 TDEE 乘數
-ACTIVITY_MULTIPLIERS: dict[ActivityLevel, float] = {
-    ActivityLevel.SEDENTARY: 1.2,
-    ActivityLevel.LIGHT: 1.375,
-    ActivityLevel.MODERATE: 1.55,
-    ActivityLevel.ACTIVE: 1.725,
-    ActivityLevel.VERY_ACTIVE: 1.9,
+ACTIVITY_MULTIPLIERS: dict[ActivityLevel, Decimal] = {
+    ActivityLevel.SEDENTARY: Decimal("1.2"),
+    ActivityLevel.LIGHT: Decimal("1.375"),
+    ActivityLevel.MODERATE: Decimal("1.55"),
+    ActivityLevel.ACTIVE: Decimal("1.725"),
+    ActivityLevel.VERY_ACTIVE: Decimal("1.9"),
 }
 
-KCAL_PER_KG_FAT: float = 7700.0
+KCAL_PER_KG_FAT: int = 7700
 """脂肪質量換算常數 (kcal/kg)，綜合分析理論體重用；僅供參考。"""
-
-GOAL_REACHED_TOLERANCE_KG: float = 0.5
-"""目標體重達標容許誤差 (kg)，cut/bulk/maintain 達標判斷用。"""
 
 
 # ──────────────────────────────────────────────

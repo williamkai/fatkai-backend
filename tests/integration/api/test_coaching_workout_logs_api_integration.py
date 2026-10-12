@@ -173,6 +173,25 @@ async def test_trainee_logs_given_trainee_workout_log_module_revoked_will_return
     assert response.json()["message"] == "學員目前無法分享訓練紀錄"
 
 
+async def test_trainee_logs_given_deactivated_trainee_will_deny_list_and_detail(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    _, coach_token = await login_user(async_client, api_user_factory, modules=_COACH_LOG_MODULES)
+    trainee, trainee_token = await login_user(async_client, api_user_factory, modules=_TRAINEE_MODULES)
+    relationship_id = await bind_relationship(async_client, coach_token, trainee_token)
+    log = await _create_log(async_client, trainee_token, "私人標題", "私人備註", "2026-01-01T00:00:00Z")
+    await api_user_factory.set_active(trainee.user_id, is_active=False)
+
+    for response in (
+        await _list_logs(async_client, coach_token, relationship_id),
+        await _get_log(async_client, coach_token, relationship_id, log["id"]),
+    ):
+        assert response.status_code == 403
+        assert response.json()["message"] == "學員目前無法分享訓練紀錄"
+
+
 # ── helpers ──────────────────────────────────────────────────────────────────
 
 

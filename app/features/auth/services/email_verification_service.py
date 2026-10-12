@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from app.core.exceptions import ConflictError
+from app.core.exceptions import AppExceptionError, ConflictError
 from app.features.auth.services.pending_registration_store import (
     PendingRegistrationStore,
 )
@@ -71,10 +71,15 @@ class EmailVerificationService:
         if conflict is PendingRegistrationConflict.USERNAME:
             raise ConflictError(message="此使用者名稱已在等待驗證中，請稍後再試或使用其他名稱")
 
-        await self.email_sender.send_verification_email(
-            to_email=user_in.email,
-            verify_link=self.pending_store.build_verify_link(token),
-        )
+        try:
+            await self.email_sender.send_verification_email(
+                to_email=user_in.email,
+                verify_link=self.pending_store.build_verify_link(token),
+            )
+        except AppExceptionError:
+            # 寄信失敗後可直接重試註冊；Store 僅刪除仍屬於此 token 的索引，保留並行換發的資料。
+            await self.pending_store.delete(token, user_in.email, user_in.username)
+            raise
 
         return {"message": "驗證信已寄出，請至信箱完成驗證以建立帳號"}
 

@@ -204,4 +204,6 @@ async def test_create_new_oauth_user_given_google_name_will_pass_normalized_nick
 
     await use_case._create_new_oauth_user(_oauth_user_info(name))
 
-    assert provision.await_args.kwargs["nickname"] == expected
+    call = provision.await_args
+    assert call is not None
+    assert call.kwargs["nickname"] == expected

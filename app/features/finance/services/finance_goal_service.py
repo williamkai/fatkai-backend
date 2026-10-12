@@ -1,4 +1,3 @@
-from decimal import Decimal
 from typing import TypeVar
 
 from sqlalchemy.exc import IntegrityError
@@ -248,7 +247,7 @@ class FinanceGoalService:
         """以綁定帳戶餘額覆蓋 current_amount 與 status；GoalRead／GoalSyncRead 共用同一套規則。"""
         acc = goal.linked_account
         if acc and acc.deleted_at is None:
-            current = Decimal(str(acc.current_balance))
+            current = acc.current_balance
             read = read.model_copy(update={"current_amount": current})
             if current >= read.target_amount and goal.status == FinanceGoalStatus.ACTIVE.value:
                 read = read.model_copy(update={"status": FinanceGoalStatus.COMPLETED.value})

@@ -9,7 +9,7 @@ from app.features.user.schemas.user_preferences_schema import UserPreferencesFie
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import BodyGoalType, Gender, ModuleAccessStatus, RoleName
 from app.shared.numeric import ApiDecimal, normalize_decimal_places
-from app.shared.types import BcryptPassword, NormalizedEmail, PublicUserUuid
+from app.shared.types import BcryptPassword, NormalizedEmail, PublicUserUuid, TurnstileToken
 from app.utils.date_utils import today_tpe
 
 # 三個營養素比例的跨欄位規則由 model validator 檢查；寫進欄位說明讓 OpenAPI 呼叫端事先得知（L-013）
@@ -48,7 +48,7 @@ class UserCreate(AutoSchema):
         description="登入密碼（至少8碼，需含大小寫字母與數字，UTF-8編碼最多72 bytes）",
         examples=["Secret123"],
     )
-    turnstile_token: str = Field(
+    turnstile_token: TurnstileToken = Field(
         ...,
         min_length=1,
         description="Cloudflare Turnstile 一次性 token",

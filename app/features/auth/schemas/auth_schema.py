@@ -3,20 +3,20 @@ from pydantic import Field
 from app.features.auth.constants import EMAIL_VERIFICATION_TOKEN_LENGTH, EMAIL_VERIFICATION_TOKEN_PATTERN
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import RoleName
-from app.shared.types import BcryptPassword, NormalizedEmail
+from app.shared.types import BcryptPassword, NormalizedEmail, TurnstileToken
 
 
 class LoginRequest(AutoSchema):
     """[登入請求] 用戶端發送帳號密碼進行驗證。"""
 
-    username: str = Field(..., description="使用者帳號 (Username)", examples=["fatkai"], min_length=3)
+    username: str = Field(..., description="使用者帳號 (Username)", examples=["fatkai"], min_length=3, max_length=50)
     password: BcryptPassword = Field(
         ...,
         description="登入密碼（UTF-8編碼最多72 bytes）",
         examples=["password123"],
         min_length=6,
     )
-    turnstile_token: str = Field(
+    turnstile_token: TurnstileToken = Field(
         ...,
         min_length=1,
         description="Cloudflare Turnstile 一次性 token（由前端 widget 產生）",
@@ -58,7 +58,7 @@ class ResendVerificationRequest(AutoSchema):
     """[Email 重送] 使用者重新要求寄送驗證信（不洩漏帳號是否存在）。"""
 
     email: NormalizedEmail = Field(..., description="電子信箱")
-    turnstile_token: str = Field(
+    turnstile_token: TurnstileToken = Field(
         ...,
         min_length=1,
         description="Cloudflare Turnstile 一次性 token",
@@ -76,5 +76,10 @@ class GoogleLoginUrlResponse(AutoSchema):
 class GoogleCallbackRequest(AutoSchema):
     """[Google OAuth] 前端 callback 送回的授權碼與 state。"""
 
-    code: str = Field(..., description="Google 授權碼（從 redirect query string 取得）")
-    state: str = Field(..., description="CSRF 防護用 state（從 redirect query string 取得，需與 sessionStorage 比對）")
+    code: str = Field(..., min_length=1, max_length=512, description="Google 授權碼（從 redirect query string 取得）")
+    state: str = Field(
+        ...,
+        min_length=1,
+        max_length=512,
+        description="CSRF 防護用 state（從 redirect query string 取得，需與 sessionStorage 比對）",
+    )

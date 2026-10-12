@@ -3,6 +3,7 @@ from datetime import date, datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, NotFoundError
+from app.features.date_invite.constants import INVITE_LOCATIONS_MAX_ITEMS
 from app.features.date_invite.models import DateInvite
 from app.features.date_invite.repositories import (
     DateInviteGuestRepository,
@@ -149,6 +150,8 @@ class DateInviteService:
         existing = await self.invite_location_repo.list_by_invite(invite_id)
         if any(loc.location_id == obj_in.location_id for loc in existing):
             raise BusinessError(message="此地點已經是候選地點之一")
+        if len(existing) >= INVITE_LOCATIONS_MAX_ITEMS:
+            raise BusinessError(message=f"候選地點最多 {INVITE_LOCATIONS_MAX_ITEMS} 個")
 
         await self.invite_location_repo.create(
             {

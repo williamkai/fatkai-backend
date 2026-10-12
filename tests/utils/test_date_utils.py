@@ -8,25 +8,25 @@ from app.utils.date_utils import TPE_TZ, UTC_TZ, now_tpe, now_utc, to_tpe_calend
 
 
 @pytest.mark.unit
-def test_now_utc_returns_utc_aware_datetime() -> None:
+def test_now_utc_given_clock_will_return_utc_aware_datetime() -> None:
     dt = now_utc()
     assert dt.tzinfo is not None
     assert dt.tzinfo == UTC_TZ
 
 
 @pytest.mark.unit
-def test_now_tpe_returns_tpe_aware_datetime() -> None:
+def test_now_tpe_given_clock_will_return_tpe_aware_datetime() -> None:
     dt = now_tpe()
     assert dt.tzinfo == TPE_TZ
 
 
 @pytest.mark.unit
-def test_today_tpe_matches_now_tpe_calendar_date() -> None:
+def test_today_tpe_given_clock_will_match_now_tpe_calendar_date() -> None:
     assert today_tpe() == now_tpe().date()
 
 
 @pytest.mark.unit
-def test_utc_instant_date_differs_from_tpe_calendar_near_midnight() -> None:
+def test_calendar_date_given_utc_evening_will_differ_from_tpe_calendar() -> None:
     """UTC 4/18 17:30 = 台北 4/19 01:30；說明為何不可用 UTC.date() 當「今天」。"""
     instant = datetime(2026, 4, 18, 17, 30, 0, tzinfo=UTC)
     assert instant.date() == date(2026, 4, 18)

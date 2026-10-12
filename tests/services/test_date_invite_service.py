@@ -324,6 +324,24 @@ async def test_add_invite_location_given_duplicate_location_will_raise_business_
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_add_invite_location_given_twenty_candidates_will_reject_before_write(mock_db: AsyncMock) -> None:
+    invite_repo = AsyncMock(spec=DateInviteRepository)
+    invite_repo.get_by_host_and_id_for_update.return_value = _invite_ns()
+    location_repo = AsyncMock(spec=DateLocationRepository)
+    location_repo.get_by_host_and_id.return_value = _location_ns(id=21)
+    links = AsyncMock(spec=DateInviteLocationRepository)
+    links.list_by_invite.return_value = [_invite_location_ns(location_id=i) for i in range(1, 21)]
+    service = _svc(mock_db, invite_repo=invite_repo, location_repo=location_repo, invite_location_repo=links)
+
+    with pytest.raises(BusinessError, match="候選地點最多 20 個"):
+        await service.add_invite_location(1, 1, _invite_location_input(location_id=21))
+
+    links.create.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_add_invite_location_given_valid_will_create_and_expire_session(mock_db: AsyncMock) -> None:
     invite = _invite_ns()
     invite_repo = AsyncMock(spec=DateInviteRepository)

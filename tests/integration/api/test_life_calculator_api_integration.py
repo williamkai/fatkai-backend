@@ -33,6 +33,35 @@ pytestmark = [
 ]
 
 
+@pytest.mark.parametrize("endpoint", (_PEOPLE, _GOALS))
+async def test_create_given_other_user_client_uuid_will_return_conflict_without_new_row(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory, endpoint: str
+) -> None:
+    payload: dict[str, object] = {"title": "目標"} if endpoint == _GOALS else _person_payload()
+    payload["client_uuid"] = str(uuid4())
+    owner = await _login_headers(async_client, api_user_factory)
+    first = await async_client.post(endpoint, headers=owner, json=payload)
+    assert first.status_code == 200, first.text
+    other = await _login_headers(async_client, api_user_factory)
+
+    collision = await async_client.post(endpoint, headers=other, json=payload)
+    assert collision.status_code == 409, collision.text
+    assert collision.json()["code"] == "RES_CONFLICT"
+    listed = await async_client.get(endpoint, headers=other)
+    rows = listed.json()["data"] if endpoint == _PEOPLE else listed.json()["data"]["items"]
+    assert rows == []
+
+
+@pytest.mark.parametrize("endpoint", (_PEOPLE, _GOALS))
+@pytest.mark.parametrize("record_id", (0, 2_147_483_648))
+async def test_life_calculator_path_given_invalid_id_will_return_422(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory, endpoint: str, record_id: int
+) -> None:
+    headers = await _login_headers(async_client, api_user_factory)
+    response = await async_client.delete(f"{endpoint}{record_id}", headers=headers)
+    assert response.status_code == 422
+
+
 def _person_payload(**overrides: object) -> dict[str, object]:
     payload: dict[str, object] = {"relation_label": "媽媽", "birthday": "1970-01-01", "gender": "F"}
     payload.update(overrides)

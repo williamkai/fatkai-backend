@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from pydantic import AfterValidator, Field, model_validator
 
+from app.features.date_invite.constants import LOCATION_NOTE_MAX_LENGTH
 from app.features.date_invite.schemas._validators import reject_explicit_null_fields
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 
@@ -25,7 +26,7 @@ class LocationCreate(AutoSchema):
 
     name: str = Field(..., min_length=1, max_length=100, description="地點名稱")
     address: str | None = Field(None, max_length=255, description="地址")
-    note: str | None = Field(None, description="備註")
+    note: str | None = Field(None, max_length=LOCATION_NOTE_MAX_LENGTH, description="備註")
     image_url: HttpUrlStr | None = Field(None, max_length=2048, description="外部圖片網址")
     image_file_id: int | None = Field(None, description="已上傳圖片的檔案資源ID")
     map_url: HttpUrlStr | None = Field(None, max_length=2048, description="外部地圖連結（如 Google Maps 分享網址）")
@@ -38,7 +39,7 @@ class LocationUpdate(AutoSchema):
         None, min_length=1, max_length=100, description="地點名稱", json_schema_extra=omit_null_in_json_schema
     )
     address: str | None = Field(None, max_length=255, description="地址")
-    note: str | None = Field(None, description="備註")
+    note: str | None = Field(None, max_length=LOCATION_NOTE_MAX_LENGTH, description="備註")
     image_url: HttpUrlStr | None = Field(None, max_length=2048, description="外部圖片網址")
     image_file_id: int | None = Field(None, description="已上傳圖片的檔案資源ID")
     map_url: HttpUrlStr | None = Field(None, max_length=2048, description="外部地圖連結")

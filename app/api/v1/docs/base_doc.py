@@ -20,7 +20,7 @@ from app.shared.base_schema import ResponseSchema
 def doc_from_exc(
     exc_class: type[AppExceptionError],
     description: str | None = None,
-    examples: dict[str, str] | None = None,  # 🔥 這裡補上 examples 參數
+    examples: dict[str, str] | None = None,
     variants: Sequence[type[AppExceptionError]] | None = None,
 ) -> dict[int, Any]:
     """
@@ -51,7 +51,6 @@ def doc_from_exc(
             }
         }
 
-    # 💡 1. 如果有傳入 examples (多重情境展開)
     if examples:
         openapi_examples = {}
         for summary_name, msg in examples.items():
@@ -67,7 +66,6 @@ def doc_from_exc(
             }
         }
 
-    # 💡 2. 如果沒有傳入 examples (維持原本的單一範例)
     return {
         status_code: {
             "description": description or default_message,
@@ -81,7 +79,6 @@ def doc_from_exc(
     }
 
 
-# 💡 預先生成全域常用的標準錯誤，供其他模組直接引用
 AUTH_ERROR_401 = doc_from_exc(
     AuthenticationError,
     description="憑證已過期或無效 (認證失敗)",

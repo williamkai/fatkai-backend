@@ -389,18 +389,18 @@ async def test_logout_given_no_cookie_or_access_only_will_follow_public_contract
     assert access_only.json()["message"] == "認證 Cookie 不完整，無法安全登出"
 
 
-async def test_register_given_send_failure_will_recover_by_resend(
+async def test_register_given_send_failure_will_release_reservation_and_recover_by_retry(
     auth_client: AsyncClient,
     captured_email_sender: CapturedEmailSender,
 ) -> None:
-    """R-003：註冊寄信失敗時 pending 資料仍保留，重寄成功後可正常驗證並登入。"""
+    """N5：寄信失敗釋放該次保留，同一帳號與信箱可直接重新註冊。"""
     captured_email_sender.fail_next = True
     failed = await _register(auth_client, username="api_send_fail_1", email="api_send_fail1@example.com")
     assert failed.status_code >= 500
     assert captured_email_sender.captured == []
 
-    resend = await _resend_verification(auth_client, "api_send_fail1@example.com")
-    assert resend.status_code == 200
+    retried = await _register(auth_client, username="api_send_fail_1", email="api_send_fail1@example.com")
+    assert retried.status_code == 200
     token = _extract_token_from_verify_link(captured_email_sender.captured[-1].verify_link)
 
     _assert_verification_succeeds(await _verify(auth_client, token))

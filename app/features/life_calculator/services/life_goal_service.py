@@ -3,7 +3,7 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessError, DatabaseError, NotFoundError
+from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.life_calculator.models import LifeGoal
 from app.features.life_calculator.repositories import LifeCalculatorPersonRepository, LifeGoalRepository
 from app.features.life_calculator.schemas.life_goal_schema import (
@@ -103,6 +103,7 @@ class LifeGoalService:
                 raced = await self.goal_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
                 if raced:
                     return raced
+                raise ConflictError(message="用戶端識別碼衝突，請重新產生後再試一次。") from db_err
             raise
 
     @staticmethod

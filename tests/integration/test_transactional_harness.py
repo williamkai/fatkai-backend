@@ -12,7 +12,7 @@ from app.database.postgres import AsyncSessionLocal, engine
 from app.database.redis import redis_manager
 from app.features.user.models import SystemModule, User, UserModuleAccess
 from app.shared.constants import ModuleAccessStatus, ModuleCode
-from tests.support.integration_database import AsyncSessionFactory
+from tests.support.integration_database import AsyncSessionFactory, create_transactional_session_factory
 from tests.support.integration_resources import build_advisory_lock_key
 from tests.utility.factory import ApiUserFactory
 
@@ -125,31 +125,19 @@ def _get_table_names(connection: Connection) -> set[str]:
     return set(inspect(connection).get_table_names())
 
 
-_committed_probe_usernames: list[str] = []
-
-
-async def test_commit_given_case_finished_will_roll_back_probe_row_before_next_case_part_one(
-    api_user_factory: ApiUserFactory,
+async def test_commit_given_outer_transaction_rolled_back_will_remove_probe_without_test_order_dependency(
+    transactional_app: FastAPI,
 ) -> None:
-    """R-116（上半）：本案例 commit 一筆 probe User，並記下 username 供下一案例核對；案例結束後 outer 交易 rollback。"""
-    credentials = await api_user_factory.create()
-    _committed_probe_usernames.append(credentials.username)
+    """單一案例覆蓋 savepoint commit 與 outer rollback，單跑也必須完成驗證。"""
+    async with engine.connect() as connection:
+        outer_transaction = await connection.begin()
+        try:
+            factory = ApiUserFactory(create_transactional_session_factory(connection))
+            credentials = await factory.create()
+            assert await connection.scalar(select(User.id).where(User.id == credentials.user_id)) == credentials.user_id
+        finally:
+            await outer_transaction.rollback()
 
     async with AsyncSessionLocal() as independent_session:
-        visible_during_case = await independent_session.scalar(select(User.id).where(User.id == credentials.user_id))
-    assert visible_during_case is None
-
-
-async def test_commit_given_previous_case_finished_will_not_leak_probe_row_part_two() -> None:
-    """R-116（下半）：接續前一案例，以獨立 connection 確認前例已提交的 probe row 已隨 outer rollback 消失。"""
-    if not _committed_probe_usernames:
-        pytest.skip("需與 part_one 依序執行才有前例 probe row 可核對")
-
-    async with AsyncSessionLocal() as independent_session:
-        leaked = (
-            await independent_session.scalars(
-                select(User.username).where(User.username.in_(_committed_probe_usernames))
-            )
-        ).all()
-
-    assert leaked == []
+        leaked = await independent_session.scalar(select(User.id).where(User.username == credentials.username))
+    assert leaked is None

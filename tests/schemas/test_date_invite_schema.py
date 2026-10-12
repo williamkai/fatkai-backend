@@ -239,5 +239,5 @@ def test_location_url_given_non_http_value_will_reject(schema: type[BaseModel], 
 def test_location_url_given_http_or_null_will_accept(schema: type[BaseModel], value: str | None) -> None:
     result = schema.model_validate({"name": "咖啡廳", "map_url": value, "image_url": value})
 
-    assert result.map_url == value
-    assert result.image_url == value
+    assert result.model_dump()["map_url"] == value
+    assert result.model_dump()["image_url"] == value

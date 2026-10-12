@@ -35,7 +35,7 @@ class CloseFinanceAccountUseCase:
             account_id,
             related_account_ids=related_account_ids,
         )
-        balance = Decimal(str(account.current_balance))
+        balance = account.current_balance
 
         if account.parent_id is not None:
             await self._transfer_child_balance_if_needed(

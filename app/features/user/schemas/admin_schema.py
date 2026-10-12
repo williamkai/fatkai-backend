@@ -84,7 +84,7 @@ class SystemModuleUpdate(AutoSchema):
         description="模組顯示名稱",
         json_schema_extra=omit_null_in_json_schema,
     )
-    description: str | None = Field(default=None, description="功能說明")
+    description: str | None = Field(default=None, max_length=1000, description="功能說明")
     is_active: bool | None = Field(
         default=None, description="全域啟用狀態 (False 代表該功能維護中)", json_schema_extra=omit_null_in_json_schema
     )
@@ -139,7 +139,7 @@ class ModuleAccessInput(AutoSchema):
 
 
 class ModuleAccessSearchParams(AutoSchema):
-    """[搜尋參數封裝] 身體數據紀錄列表搜尋"""
+    """[搜尋參數封裝] Admin 模組授權紀錄搜尋參數"""
 
     keyword: str | None = Field(default=None, max_length=100, description="搜尋使用者 Email 或 Username")
     module_code: ModuleCode | None = Field(default=None, description="過濾模組代碼 (如: DIET_LOG)")

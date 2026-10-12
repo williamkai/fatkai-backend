@@ -27,11 +27,12 @@ from app.models import DietLog, FoodItem
 from app.shared.base_schema import PageData
 from app.shared.constants import MealType, RoleName
 from app.shared.security import TokenUser
+from tests.utility.factory import build_diet_log, build_food_item
 
 
 def _food_item(**kwargs: object) -> FoodItem:
     """建立僅供屬性讀取的 FoodItem 實例（供 fork_food_item 與 inspect 使用）。"""
-    f = FoodItem()
+    f = build_food_item(name="測試飯")
     defaults: dict[str, object] = {
         "id": 1,
         "parent_id": None,
@@ -61,7 +62,7 @@ def _food_item(**kwargs: object) -> FoodItem:
 
 def _diet_log_row(**kwargs: object) -> DietLog:
     """建立 DietLog 實例供 DietLogRead.model_validate。"""
-    d = DietLog()
+    d = build_diet_log(user_id=1, food_item_id=10, name="飯", calories=Decimal("100.0"))
     now = datetime(2026, 4, 1, 12, 0, 0, tzinfo=UTC)
     defaults: dict[str, object] = {
         "id": 1,

@@ -41,15 +41,6 @@ class DietLogRepository(BaseRepository[DietLog]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    async def get_by_id_for_user(self, log_id: int, user_id: int) -> DietLog | None:
-        """取得使用者特定飲食紀錄（IDOR 防護）。"""
-        stmt = (
-            select(self.model).where(self.model.id == log_id, self.model.user_id == user_id).options(*self._read_opts())
-        )
-        stmt = self._filter_not_deleted(stmt)
-        result = await self.db.execute(stmt)
-        return result.scalars().first()
-
     async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> DietLog | None:
         """依 owner 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。
         刻意包含已刪除列：client_uuid 為全表唯一，重送已刪除資源的建立請求時回傳該 tombstone，

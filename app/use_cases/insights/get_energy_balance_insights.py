@@ -420,7 +420,7 @@ def _projected_weight_from_balance(
 ) -> Decimal:
     """錨定體重 + 熱量差換算體重變化（7700 kcal/kg）。"""
     return decimal_round(
-        anchor_weight + balance_kcal / Decimal(str(KCAL_PER_KG_FAT)),
+        anchor_weight + balance_kcal / to_decimal(KCAL_PER_KG_FAT),
         2,
     )
 
@@ -680,7 +680,7 @@ def _build_tdee_calibration(
     target_per_day = span_totals.total_target_kcal / span_days_dec
     formula_tdee_per_day = decimal_round(target_per_day - (span_totals.offset_per_day or Decimal("0")), 2)
     actual_expenditure = span_totals.total_consumed_kcal - (
-        to_decimal(weight.measured_change_kg) * Decimal(str(KCAL_PER_KG_FAT))
+        to_decimal(weight.measured_change_kg) * to_decimal(KCAL_PER_KG_FAT)
     )
     actual_tdee_per_day = decimal_round(actual_expenditure / span_days_dec, 2)
     tdee_delta = decimal_round(actual_tdee_per_day - formula_tdee_per_day, 2)
@@ -882,7 +882,7 @@ def _summarize_reference(
         if track is None:
             return None
         estimated = decimal_round(
-            track.total_balance_vs_maintenance_kcal / Decimal(str(KCAL_PER_KG_FAT)),
+            track.total_balance_vs_maintenance_kcal / to_decimal(KCAL_PER_KG_FAT),
             2,
         )
         delta: Decimal | None = None

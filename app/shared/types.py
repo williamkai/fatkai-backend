@@ -40,6 +40,7 @@ BcryptPassword = Annotated[
     Field(max_length=BCRYPT_MAX_PASSWORD_BYTES),
     AfterValidator(validate_bcrypt_password_bytes),
 ]
+TurnstileToken = Annotated[str, Field(min_length=1, max_length=2048)]
 
 if TYPE_CHECKING:
     # SQLAlchemy 2.0 的 joinedload()／selectinload()／noload() 回傳型別，也是 Load.options() 的參數型別；

@@ -14,18 +14,19 @@ from unittest.mock import AsyncMock
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
+from redis.asyncio import Redis
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ChatRoomBannedError, NotFoundError
 from app.database.postgres import AsyncSessionLocal
-from app.features.chat.models import ChatRoom, ChatRoomMember
+from app.features.chat.models import ChatRoomMember
 from app.features.chat.repositories import ChatRoomMemberRepository, ChatRoomRepository
 from app.features.chat.services.chat_room_service import ChatRoomService
 from app.features.user.models import User
 from app.shared.constants import RoleName
 from app.shared.security import TokenUser
-from tests.utility.factory import ApiUserFactory
+from tests.utility.factory import ApiUserFactory, build_chat_room, build_chat_room_member
 
 pytestmark = [
     pytest.mark.transactional,
@@ -44,7 +45,7 @@ async def committed_room(transactional_app: FastAPI) -> AsyncIterator[tuple[int,
     joiner = await factory.create()
     try:
         async with AsyncSessionLocal.begin() as session:
-            room = ChatRoom(owner_id=owner.user_id, name="併發房間", is_public=True)
+            room = build_chat_room(owner_id=owner.user_id, name="併發房間", is_public=True)
             session.add(room)
             await session.flush()
             room_id = room.id
@@ -55,7 +56,9 @@ async def committed_room(transactional_app: FastAPI) -> AsyncIterator[tuple[int,
 
 
 def _service(session: AsyncSession) -> ChatRoomService:
-    return ChatRoomService(session, ChatRoomRepository(session), ChatRoomMemberRepository(session), AsyncMock())
+    return ChatRoomService(
+        session, ChatRoomRepository(session), ChatRoomMemberRepository(session), AsyncMock(spec=Redis)
+    )
 
 
 def _joiner(user_id: int) -> TokenUser:
@@ -83,7 +86,9 @@ async def test_authorize_and_join_given_race_loser_and_winner_banned_before_comm
     """Q-012：贏家的成員列（已被 Ban）提交後，被唯一索引擋下的落敗連線不可視為加入成功。"""
     room_id, _, joiner_id = committed_room
     async with AsyncSessionLocal() as winner, AsyncSessionLocal() as loser:
-        winner.add(ChatRoomMember(room_id=room_id, user_id=joiner_id, banned_at=datetime(2026, 1, 1, tzinfo=UTC)))
+        winner.add(
+            build_chat_room_member(room_id=room_id, user_id=joiner_id, banned_at=datetime(2026, 1, 1, tzinfo=UTC))
+        )
         await winner.flush()
         loser_pid = await loser.scalar(select(func.pg_backend_pid()))
         async with asyncio.TaskGroup() as group:
@@ -104,7 +109,7 @@ async def test_authorize_and_join_given_race_loser_and_winner_active_will_join_w
     """R-086：兩條連線同時搶第一次加入，恰好一筆成員列，落敗方握手成功。"""
     room_id, _, joiner_id = committed_room
     async with AsyncSessionLocal() as winner, AsyncSessionLocal() as loser:
-        winner.add(ChatRoomMember(room_id=room_id, user_id=joiner_id))
+        winner.add(build_chat_room_member(room_id=room_id, user_id=joiner_id))
         await winner.flush()
         loser_pid = await loser.scalar(select(func.pg_backend_pid()))
         async with asyncio.TaskGroup() as group:
@@ -187,7 +192,7 @@ async def test_release_transaction_given_existing_member_handshake_will_end_read
     release_transaction 之後必須真的不在 transaction 內，連線才會歸還 pool。"""
     room_id, _, joiner_id = committed_room
     async with AsyncSessionLocal.begin() as session:
-        session.add(ChatRoomMember(room_id=room_id, user_id=joiner_id))
+        session.add(build_chat_room_member(room_id=room_id, user_id=joiner_id))
 
     async with AsyncSessionLocal() as session:
         service = _service(session)

@@ -13,16 +13,6 @@ class FoodVendorRepository(BaseRepository[FoodVendor]):
     def __init__(self, db: AsyncSession) -> None:
         super().__init__(model=FoodVendor, db=db)
 
-    async def get_active_by_id(self, vendor_id: int) -> FoodVendor | None:
-        """取得未刪除且啟用中的廠商，供食物選用時驗證。"""
-        stmt = select(self.model).where(
-            self.model.id == vendor_id,
-            self.model.is_active.is_(True),
-            self.model.deleted_at.is_(None),
-        )
-        result = await self.db.execute(stmt)
-        return result.scalars().first()
-
     async def get_active_ids(self, vendor_ids: Sequence[int]) -> set[int]:
         """回傳給定 ID 中存在且啟用的廠商 ID，一次查詢驗證整組。"""
         stmt = select(self.model.id).where(

@@ -143,7 +143,9 @@ async def test_create_comment_given_anonymous_will_publish_with_null_identity(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_comment_will_publish_updated_event(mock_db: AsyncMock, mock_redis: AsyncMock) -> None:
+async def test_update_comment_given_owned_comment_will_publish_updated_event(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
     updated = _comment_row(id=1, user_id=1, content="改過了")
     comment_service = AsyncMock(spec=CommentService)
     comment_service.update_comment_uncommitted = AsyncMock(return_value=updated)
@@ -186,7 +188,7 @@ async def test_update_comment_given_note_no_longer_public_will_raise_not_found_w
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_list_comments_will_group_replies_and_mask_anonymous_identity(
+async def test_list_comments_given_replies_and_anonymous_authors_will_group_and_mask_identity(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
     note_repo = AsyncMock(spec=NoteRepository)
@@ -235,7 +237,9 @@ async def test_list_comments_will_group_replies_and_mask_anonymous_identity(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_ensure_commentable_note_will_delegate_to_note_repo(mock_db: AsyncMock, mock_redis: AsyncMock) -> None:
+async def test_ensure_commentable_note_given_note_id_will_delegate_to_note_repo(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_public_by_id = AsyncMock(return_value=SimpleNamespace(id=1))
     use_case = _use_case(mock_db, mock_redis, note_repo=note_repo)
@@ -250,7 +254,7 @@ async def test_ensure_commentable_note_will_delegate_to_note_repo(mock_db: Async
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_release_transaction_will_rollback_session_to_return_connection(
+async def test_release_transaction_given_active_session_will_rollback_to_return_connection(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
     """C1：留言 WS 通過檢查後必須結束唯讀 transaction，才不會在連線期間佔住 DB connection。"""

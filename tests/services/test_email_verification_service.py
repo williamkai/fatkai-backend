@@ -11,8 +11,8 @@ import pytest
 from redis.asyncio import Redis
 from redis.exceptions import WatchError
 
-from app.core.exceptions import ConflictError
-from app.features.auth.services.email_verification_service import EmailVerificationService
+from app.core.exceptions import ConflictError, ExternalServiceError
+from app.features.auth.services.email_verification_service import EmailVerificationService, VerificationEmailSender
 from app.features.auth.services.pending_registration_store import PendingRegistrationStore
 from app.features.user.repositories import UserRepository
 from app.features.user.schemas.user_schema import UserCreate
@@ -330,3 +330,23 @@ async def test_register_user_given_email_pending_verification_will_raise_conflic
         await svc.register_user_with_email_verification(_user_create())
 
     email_sender.send_verification_email.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_register_user_given_email_send_failure_will_release_reservation_and_allow_retry() -> None:
+    user_repo = AsyncMock(spec=UserRepository)
+    user_repo.get_registration_conflicts.return_value = _conflicts()
+    sender = AsyncMock(spec=VerificationEmailSender)
+    sender.send_verification_email.side_effect = ExternalServiceError(message="寄信服務失敗")
+    redis = _InMemoryRedis()
+    service = _svc(user_repo=user_repo, redis=redis, email_sender=sender)
+
+    with pytest.raises(ExternalServiceError):
+        await service.register_user_with_email_verification(_user_create())
+
+    assert redis._data == {}
+    sender.send_verification_email.side_effect = None
+    result = await service.register_user_with_email_verification(_user_create())
+    assert result["message"] == "驗證信已寄出，請至信箱完成驗證以建立帳號"
+    assert await redis.get("pending_reg_email:new@example.com") is not None
