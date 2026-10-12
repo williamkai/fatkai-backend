@@ -85,7 +85,7 @@ _ERROR_CONTRACTS = (
     ("/v1/chat/rooms/{room_id}/members/{user_id}/unban", "post", _ITEM_CONFLICT_ERRORS),
     ("/v1/chat/rooms/{room_id}/messages", "get", _ITEM_ERRORS),
     # Notification（R-093）
-    ("/v1/notifications/subscriptions", "post", _AUTH_QUERY_ERRORS),
+    ("/v1/notifications/subscriptions", "post", _AUTH_QUERY_ERRORS | {"429"}),
     ("/v1/notifications/subscriptions", "delete", _AUTH_QUERY_ERRORS),
     # Image Transform（R-100）
     ("/v1/image-transforms/options", "get", frozenset({"401", "403"})),

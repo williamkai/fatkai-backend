@@ -4,7 +4,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import WebSocketDisconnect
+from fastapi import WebSocketDisconnect, status
 
 from app.api.v1.endpoints.note import note_comment_ws
 from app.core.exceptions import NotFoundError
@@ -62,3 +62,19 @@ async def test_note_comments_ws_given_note_not_found_will_close_without_holding_
 
 def _raise_disconnect() -> None:
     raise WebSocketDisconnect()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_note_comments_ws_given_client_sends_frame_will_close_with_policy_violation() -> None:
+    """S15：留言 WS 不接受客戶端訊息，收到任何 frame 即關閉連線。"""
+    ws = _ws()
+    ws.receive_text = AsyncMock(return_value="x" * 100)
+    use_case = AsyncMock(spec=CommentUseCase)
+    hub = MagicMock()
+    hub.can_connect = MagicMock(return_value=True)
+
+    await _run(ws, use_case, hub)
+
+    ws.close.assert_awaited_once_with(code=status.WS_1008_POLICY_VIOLATION)
+    hub.disconnect.assert_called_once_with(ws)

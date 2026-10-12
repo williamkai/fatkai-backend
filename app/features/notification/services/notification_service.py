@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions import DatabaseError, NotificationNotConfiguredError
+from app.features.notification.constants import PUSH_SUBSCRIPTIONS_MAX_PER_USER
 from app.features.notification.models import PushSubscription
 from app.features.notification.repositories import PushSubscriptionRepository
 from app.features.notification.schemas.push_subscription_schema import (
@@ -45,8 +46,10 @@ class NotificationService:
             subscription = await self.subscription_repo.update_instance(existing, values)
         else:
             subscription = await self._create_or_recover(obj_in.endpoint, values)
+        subscription_read = PushSubscriptionRead.model_validate(subscription)
+        await self.subscription_repo.prune_oldest_beyond_limit(current_user.user_id, PUSH_SUBSCRIPTIONS_MAX_PER_USER)
         await self.session.commit()
-        return PushSubscriptionRead.model_validate(subscription)
+        return subscription_read
 
     async def unsubscribe(self, current_user: TokenUser, endpoint: str) -> bool:
         deleted = await self.subscription_repo.delete_by_owner_and_endpoint(current_user.user_id, endpoint)

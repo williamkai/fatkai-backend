@@ -126,6 +126,8 @@ class RateLimitConfig(BaseModel):
     public_note_read_seconds: int = 60
     finance_budget_write_times: int = 30
     finance_budget_write_seconds: int = 60
+    push_subscription_write_times: int = 10
+    push_subscription_write_seconds: int = 60
     comment_write_times: int = 10
     comment_write_seconds: int = 60
     note_comments_ws_connect_times: int = 10
@@ -263,6 +265,8 @@ class Settings(BaseSettings):
                     public_note_read_seconds=60,
                     finance_budget_write_times=10000,
                     finance_budget_write_seconds=60,
+                    push_subscription_write_times=10000,
+                    push_subscription_write_seconds=60,
                     comment_write_times=10000,
                     comment_write_seconds=60,
                     note_comments_ws_connect_times=10000,
@@ -298,6 +302,22 @@ class Settings(BaseSettings):
         api_key = self.RESEND.api_key
         if not api_key or not api_key.strip() or not self.RESEND.from_email:
             msg = "production 模式必須設定 RESEND__API_KEY 與 RESEND__FROM_EMAIL，否則無法寄出註冊驗證信"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _validate_production_security_settings(self) -> Self:
+        """production 啟動時擋下高風險設定：CORS 萬用字元、關閉 Turnstile、非 https 或 localhost 的前端網址。"""
+        if self.MODE != "production":
+            return self
+        if any(origin.strip() == "*" for origin in self.BACKEND_CORS_ORIGINS):
+            msg = 'production 模式的 BACKEND_CORS_ORIGINS 不可包含 "*"（CORS 會帶 Cookie 憑證）'
+            raise ValueError(msg)
+        if not self.TURNSTILE_ENABLED:
+            msg = "production 模式必須啟用 Turnstile（TURNSTILE_ENABLED=true）"
+            raise ValueError(msg)
+        if self.FRONTEND_URL.scheme != "https" or self.FRONTEND_URL.host in {"localhost", "127.0.0.1", "::1"}:
+            msg = "production 模式的 FRONTEND_URL 必須是 https 且不可指向 localhost"
             raise ValueError(msg)
         return self
 

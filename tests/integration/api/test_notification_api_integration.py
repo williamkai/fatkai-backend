@@ -13,6 +13,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
+from app.features.notification.constants import PUSH_SUBSCRIPTIONS_MAX_PER_USER
 from app.features.notification.models import PushSubscription
 from tests.support.api_client import async_login, auth_headers
 from tests.support.integration_database import AsyncSessionFactory
@@ -224,3 +225,27 @@ async def test_subscribe_given_endpoint_over_length_limit_or_missing_user_agent_
     assert too_long.status_code == 422
     assert without_agent.status_code == 200
     assert without_agent.json()["data"]["user_agent"] is None
+
+
+async def test_subscribe_given_over_per_user_limit_will_keep_only_newest_subscriptions(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """S16：單一使用者超過訂閱上限時淘汰最舊的，數量維持上限。"""
+    headers = await _login_headers(async_client, api_user_factory)
+    endpoints = [
+        f"https://fcm.googleapis.com/fcm/send/{uuid4().hex}" for _ in range(PUSH_SUBSCRIPTIONS_MAX_PER_USER + 2)
+    ]
+
+    for endpoint in endpoints:
+        response = await async_client.post(_BASE, headers=headers, json=_subscribe_payload(endpoint))
+        assert response.status_code == 200, response.text
+
+    async with transactional_session_factory() as session:
+        stored = set(
+            (
+                await session.scalars(select(PushSubscription.endpoint).where(PushSubscription.endpoint.in_(endpoints)))
+            ).all()
+        )
+    assert stored == set(endpoints[-PUSH_SUBSCRIPTIONS_MAX_PER_USER:])

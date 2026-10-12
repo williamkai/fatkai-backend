@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
+from app.features.note.constants import COMMENT_REPLIES_MAX_PER_THREAD
 from app.features.note.repositories import CommentRepository, NoteRepository
 from app.features.note.schemas.comment_schema import CommentCreate, CommentUpdate
 from app.features.note.services.comment_service import CommentService
@@ -94,6 +95,7 @@ async def test_create_comment_given_valid_top_level_parent_will_create_reply(
     parent = _comment_row(id=5, note_id=1, parent_comment_id=None)
     comment_repo = AsyncMock(spec=CommentRepository)
     comment_repo.get_by_id = AsyncMock(return_value=parent)
+    comment_repo.count_replies = AsyncMock(return_value=0)
     comment_repo.create = AsyncMock(return_value=_comment_row(id=11, parent_comment_id=5))
     svc = _svc(mock_db, mock_redis, comment_repo=comment_repo)
 
@@ -101,6 +103,23 @@ async def test_create_comment_given_valid_top_level_parent_will_create_reply(
 
     call_data = comment_repo.create.await_args.args[0]
     assert call_data["parent_comment_id"] == 5
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_comment_given_thread_reply_limit_reached_will_raise_business_error(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """S18：單串回覆數有上限，避免免登入公開列表一次載入無界回覆。"""
+    comment_repo = AsyncMock(spec=CommentRepository)
+    comment_repo.get_by_id = AsyncMock(return_value=_comment_row(id=5, note_id=1, parent_comment_id=None))
+    comment_repo.count_replies = AsyncMock(return_value=COMMENT_REPLIES_MAX_PER_THREAD)
+    svc = _svc(mock_db, mock_redis, comment_repo=comment_repo)
+
+    with pytest.raises(BusinessError, match="回覆已達上限"):
+        await svc.create_comment_uncommitted(1, user_id=2, obj_in=CommentCreate(content="r", parent_comment_id=5))
+
+    comment_repo.create.assert_not_called()
 
 
 @pytest.mark.unit

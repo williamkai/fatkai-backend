@@ -12,6 +12,8 @@ NOTE_TAG_MAX_ITEMS = 20
 NOTE_TAG_MAX_LENGTH = 50
 
 COMMENT_CONTENT_MAX_LENGTH = 1000
+COMMENT_REPLIES_MAX_PER_THREAD = 200
+"""單一頂層留言底下的回覆數上限（含已刪除）；公開留言列表免登入且一次載入整串回覆，必須有界。"""
 
 
 class CommentEventType(StrEnum):

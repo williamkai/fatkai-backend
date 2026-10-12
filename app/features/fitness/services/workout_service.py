@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
@@ -5,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.features.fitness.models import Exercise
 from app.features.fitness.repositories import ExerciseRepository, WorkoutSessionRepository, WorkoutSetRepository
 from app.features.fitness.schemas.workout_schema import (
     WorkoutSearchParams,
@@ -12,6 +14,7 @@ from app.features.fitness.schemas.workout_schema import (
     WorkoutSessionRead,
     WorkoutSessionSyncRead,
     WorkoutSessionUpdate,
+    WorkoutSetCreate,
     WorkoutSyncParams,
 )
 from app.features.fitness.utils import fork_exercise
@@ -68,8 +71,9 @@ class WorkoutService:
                 raise ConflictError(message="用戶端識別碼衝突，請重新產生後再試一次。") from db_err
             raise
 
+        forked_by_id = await self._fork_exercises_in_lock_order(user_id, obj_in.sets)
         for index, set_in in enumerate(obj_in.sets, 1):
-            forked_exercise = await fork_exercise(self.session, self.exercise_repo, set_in.exercise_id, user_id)
+            forked_exercise = forked_by_id[set_in.exercise_id]
 
             set_data = set_in.model_dump()
             set_data["session_id"] = new_session.id
@@ -142,10 +146,8 @@ class WorkoutService:
 
         if obj_in.sets is not None:
             # fork_exercise 只做 flush，與後續的 delete + create 共同原子提交
-            forked_exercises = []
-            for set_in in obj_in.sets:
-                forked_exercise = await fork_exercise(self.session, self.exercise_repo, set_in.exercise_id, user_id)
-                forked_exercises.append((set_in, forked_exercise))
+            forked_by_id = await self._fork_exercises_in_lock_order(user_id, obj_in.sets)
+            forked_exercises = [(set_in, forked_by_id[set_in.exercise_id]) for set_in in obj_in.sets]
 
             await self.workout_set_repo.delete_by_session_id(session_id)
 
@@ -173,6 +175,15 @@ class WorkoutService:
         await self.workout_set_repo.soft_delete_by_session_id(session_id)
         await self.session.commit()
         return True
+
+    async def _fork_exercises_in_lock_order(
+        self, user_id: int, sets: Sequence[WorkoutSetCreate]
+    ) -> dict[int, Exercise]:
+        """依遞增 id 對不重複的動作逐一 fork；fork 會鎖 Public Exercise 列，固定順序避免並行交易互相死結。"""
+        return {
+            exercise_id: await fork_exercise(self.session, self.exercise_repo, exercise_id, user_id)
+            for exercise_id in sorted({set_in.exercise_id for set_in in sets})
+        }
 
     def _normalize_set_data(self, set_data: dict[str, Any]) -> None:
         """寫入前正規化重量與 RPE 小數位（對齊 workout_sets Numeric）。"""

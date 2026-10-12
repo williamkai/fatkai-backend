@@ -80,7 +80,7 @@ CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | doc_from_exc(
         BusinessError,
         description="業務規則錯誤",
-        examples={"巢狀回覆": "不支援巢狀回覆，請回覆至原留言"},
+        examples={"巢狀回覆": "不支援巢狀回覆，請回覆至原留言", "回覆已達上限": "此留言的回覆已達上限（200 則）"},
     )
     | doc_from_exc(RateLimitError, description="留言次數超過限制"),
 )

@@ -14,14 +14,24 @@ class FoodVendorRepository(BaseRepository[FoodVendor]):
         super().__init__(model=FoodVendor, db=db)
 
     async def get_active_ids(self, vendor_ids: Sequence[int]) -> set[int]:
-        """回傳給定 ID 中存在且啟用的廠商 ID，一次查詢驗證整組。"""
-        stmt = select(self.model.id).where(
-            self.model.id.in_(vendor_ids),
-            self.model.is_active.is_(True),
-            self.model.deleted_at.is_(None),
+        """回傳給定 ID 中存在且啟用的廠商 ID，一次查詢驗證整組。
+        加 FOR SHARE：與 `lock_for_delete` 的 FOR UPDATE 互斥，
+        避免食物寫入與廠商刪除並行時留下指向已刪廠商的關聯（N10）。"""
+        stmt = (
+            select(self.model.id)
+            .where(
+                self.model.id.in_(vendor_ids),
+                self.model.is_active.is_(True),
+                self.model.deleted_at.is_(None),
+            )
+            .with_for_update(read=True, of=self.model)
         )
         result = await self.db.execute(stmt)
         return set(result.scalars().all())
+
+    async def lock_for_delete(self, vendor_id: int) -> None:
+        """鎖定廠商列（FOR UPDATE），等待並行中以此廠商建立／編輯食物的交易提交後，才檢查是否仍被引用。"""
+        await self.db.execute(select(self.model.id).where(self.model.id == vendor_id).with_for_update())
 
     async def get_active_by_code(self, code: str) -> FoodVendor | None:
         """依穩定代碼取得啟用中的廠商，供匯入指定廠商。"""

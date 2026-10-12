@@ -54,6 +54,7 @@ class FoodVendorService:
     async def delete_vendor(self, vendor_id: int) -> bool:
         """軟刪除廠商；仍有食物使用時拒絕，請改為停用。"""
         await self._get_or_raise(vendor_id)
+        await self.food_vendor_repo.lock_for_delete(vendor_id)
         if await self.food_vendor_repo.is_referenced(vendor_id):
             raise ConflictError(message="仍有食物使用此廠商，無法刪除；請改為停用")
         await self.food_vendor_repo.soft_delete(vendor_id)
