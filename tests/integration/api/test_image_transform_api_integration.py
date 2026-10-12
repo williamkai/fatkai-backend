@@ -210,7 +210,7 @@ async def test_image_transform_timeouts_given_queued_and_started_jobs_will_fail_
 
 async def _set_job_times(session: AsyncSession, job_id: int, **values: datetime) -> None:
     await session.execute(update(ImageTransformJob).where(ImageTransformJob.id == job_id).values(**values))
-    await session.commit()
+    await session.flush()
 
 
 async def _create(client: AsyncClient, token: str, **overrides: str) -> Response:

@@ -119,7 +119,7 @@ async def test_profile_patch_given_first_write_flush_failure_will_not_leave_prof
     headers = auth_headers(await async_login(async_client, credentials))
     async with transactional_session_factory() as session:
         await session.execute(delete(UserProfile).where(UserProfile.user_id == credentials.user_id))
-        await session.commit()
+        await session.flush()
     original = UserRepository.update_profile
 
     async def flush_then_fail(self: UserRepository, *args: Any, **kwargs: Any) -> None:
