@@ -373,3 +373,60 @@ async def test_build_summary_given_budget_without_items_and_no_total_limit_will_
 
     assert summary.total_spent == Decimal("0")
     transaction_repo.sum_by_type_and_period.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_list_active_summaries_given_many_budgets_in_same_period_will_query_children_and_spent_once() -> None:
+    """S5：Dashboard 不再逐筆預算查詢；子分類與同期間支出加總各只查一次，且各預算仍得到正確金額。"""
+    now = now_utc()
+
+    def _budget(budget_id: int, category_id: int, limit: str) -> FinanceBudget:
+        return cast(
+            FinanceBudget,
+            SimpleNamespace(
+                id=budget_id,
+                client_uuid=f"11111111-1111-1111-1111-11111111111{budget_id}",
+                user_id=3,
+                name=f"預算{budget_id}",
+                period_type=FinanceBudgetPeriodType.MONTHLY.value,
+                billing_start_day=1,
+                total_limit_amount=None,
+                is_active=True,
+                items=[
+                    SimpleNamespace(
+                        id=budget_id,
+                        category_id=category_id,
+                        limit_amount=Decimal(limit),
+                        category=SimpleNamespace(
+                            id=category_id,
+                            name=f"分類{category_id}",
+                            category_type="expense",
+                            icon=None,
+                            parent_id=None,
+                        ),
+                    )
+                ],
+                created_at=now,
+                updated_at=now,
+            ),
+        )
+
+    budget_repo = AsyncMock(spec=FinanceBudgetRepository)
+    budget_repo.list_by_user = AsyncMock(
+        return_value=[_budget(1, 10, "100"), _budget(2, 11, "50"), _budget(3, 12, "80")]
+    )
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.list_direct_child_ids_by_parent_ids = AsyncMock(return_value={})
+    transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
+    transaction_repo.sum_by_categories_grouped = AsyncMock(
+        return_value={10: Decimal("30"), 11: Decimal("70"), 12: Decimal("0")}
+    )
+    service = FinanceBudgetService(AsyncMock(spec=AsyncSession), budget_repo, category_repo, transaction_repo)
+
+    summaries = await service.list_active_summaries(3)
+
+    category_repo.list_direct_child_ids_by_parent_ids.assert_awaited_once()
+    transaction_repo.sum_by_categories_grouped.assert_awaited_once()
+    assert [summary.items[0].spent_amount for summary in summaries] == [Decimal("30"), Decimal("70"), Decimal("0")]
+    assert [summary.items[0].is_over_budget for summary in summaries] == [False, True, False]

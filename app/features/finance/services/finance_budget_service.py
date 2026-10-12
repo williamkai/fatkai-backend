@@ -4,7 +4,9 @@
 期間邊界見 utils.budget_period.get_current_period。
 """
 
-from datetime import datetime, time, timedelta
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from sqlalchemy.exc import IntegrityError
@@ -34,6 +36,23 @@ from app.shared.base_schema import PageData
 from app.shared.constants import FinanceBudgetPeriodType, FinanceCategoryType, FinanceTransactionType
 from app.shared.numeric import decimal_round
 from app.utils.date_utils import TPE_TZ, now_utc
+
+
+@dataclass
+class _SummaryBatch:
+    """多筆預算摘要共用的批次查詢結果：子分類只查一次，支出加總依「期間」各查一次。"""
+
+    child_ids_by_parent: dict[int, list[int]]
+    spent_by_period: dict[tuple[date, date], dict[int, Decimal]] = field(default_factory=dict)
+    total_expense_by_period: dict[tuple[date, date], Decimal] = field(default_factory=dict)
+
+
+def _period_window(budget: FinanceBudget) -> tuple[tuple[date, date], datetime, datetime]:
+    """本期起訖（台北曆日）與對應的半開 datetime 區間 [start_dt, end_dt)。"""
+    period_start, period_end = get_current_period(FinanceBudgetPeriodType(budget.period_type), budget.billing_start_day)
+    start_dt = datetime.combine(period_start, time.min, tzinfo=TPE_TZ)
+    end_dt = datetime.combine(period_end + timedelta(days=1), time.min, tzinfo=TPE_TZ)
+    return (period_start, period_end), start_dt, end_dt
 
 
 class FinanceBudgetService:
@@ -149,11 +168,8 @@ class FinanceBudgetService:
     async def list_active_summaries(self, user_id: int) -> list[BudgetSummaryRead]:
         """Dashboard 用：取得所有啟用中預算的本期摘要。"""
         budgets = await self.budget_repo.list_by_user(user_id=user_id, is_active=True)
-        summaries = []
-        for budget in budgets:
-            summary = await self._build_summary(user_id, budget)
-            summaries.append(summary)
-        return summaries
+        batch = await self._load_summary_batch(user_id, budgets)
+        return [await self._build_summary(user_id, budget, batch=batch) for budget in budgets]
 
     # ── 內部輔助 ──────────────────────────────────────────────────────────────
 
@@ -200,32 +216,49 @@ class FinanceBudgetService:
             raise NotFoundError(message="找不到該預算")
         return budget
 
-    async def _build_summary(self, user_id: int, budget: FinanceBudget) -> BudgetSummaryRead:
-        """計算本期已用 / 剩餘摘要（一次 GROUP BY 批次查詢取代 N 次單筆）。"""
-        period_type = FinanceBudgetPeriodType(budget.period_type)
-        period_start, period_end = get_current_period(period_type, budget.billing_start_day)
+    async def _load_summary_batch(self, user_id: int, budgets: Sequence[FinanceBudget]) -> _SummaryBatch:
+        """Dashboard 批次：全部預算的子分類一次查完；同一期間的預算合併成一次 GROUP BY（S5）。"""
+        all_category_ids = list({item.category_id for budget in budgets for item in budget.items})
+        batch = _SummaryBatch(
+            child_ids_by_parent=await self.category_repo.list_direct_child_ids_by_parent_ids(user_id, all_category_ids)
+        )
+        ids_by_period: dict[tuple[date, date], set[int]] = {}
+        windows: dict[tuple[date, date], tuple[datetime, datetime]] = {}
+        for budget in budgets:
+            period, start_dt, end_dt = _period_window(budget)
+            windows[period] = (start_dt, end_dt)
+            ids = ids_by_period.setdefault(period, set())
+            for item in budget.items:
+                ids.update(build_budget_category_rollup_ids(item.category_id, batch.child_ids_by_parent))
+        for period, ids in ids_by_period.items():
+            batch.spent_by_period[period] = await self.transaction_repo.sum_by_categories_grouped(
+                user_id=user_id,
+                category_ids=list(ids),
+                transaction_type=FinanceTransactionType.EXPENSE.value,
+                start_dt=windows[period][0],
+                end_dt=windows[period][1],
+            )
+        return batch
 
+    async def _build_summary(
+        self, user_id: int, budget: FinanceBudget, *, batch: _SummaryBatch | None = None
+    ) -> BudgetSummaryRead:
+        """計算本期已用 / 剩餘摘要（一次 GROUP BY 批次查詢取代 N 次單筆）。
+
+        `batch` 由 Dashboard 預先載入；單筆摘要（None）則自行查詢。"""
         # 以台北時區的半開曆日區間查詢，避免漏掉 period_end 的最後一個 microsecond
-        start_dt = datetime.combine(period_start, time.min, tzinfo=TPE_TZ)
-        end_dt = datetime.combine(period_end + timedelta(days=1), time.min, tzinfo=TPE_TZ)
+        (period_start, period_end), start_dt, end_dt = _period_window(budget)
 
         budget_read = BudgetRead.model_validate(budget)
-        category_ids = [item.category_id for item in budget_read.items]
 
-        child_ids_by_parent = await self.category_repo.list_direct_child_ids_by_parent_ids(user_id, category_ids)
+        if batch is None:
+            batch = await self._load_summary_batch(user_id, [budget])
+        child_ids_by_parent = batch.child_ids_by_parent
         rollup_by_item = {
             item.category_id: build_budget_category_rollup_ids(item.category_id, child_ids_by_parent)
             for item in budget_read.items
         }
-        query_ids = list({cid for ids in rollup_by_item.values() for cid in ids})
-
-        spent_map = await self.transaction_repo.sum_by_categories_grouped(
-            user_id=user_id,
-            category_ids=query_ids,
-            transaction_type=FinanceTransactionType.EXPENSE.value,
-            start_dt=start_dt,
-            end_dt=end_dt,
-        )
+        spent_map = batch.spent_by_period.get((period_start, period_end), {})
 
         item_summaries = [
             self._build_item_summary(item, rollup_by_item[item.category_id], spent_map) for item in budget_read.items
@@ -233,12 +266,15 @@ class FinanceBudgetService:
         total_spent = sum((summary.spent_amount for summary in item_summaries), start=Decimal("0"))
         if not item_summaries and budget.total_limit_amount is not None:
             # 沒有分類明細的 Budget：總上限涵蓋該期全部支出（Q-001），不能回報 0
-            total_spent = await self.transaction_repo.sum_by_type_and_period(
-                user_id=user_id,
-                transaction_type=FinanceTransactionType.EXPENSE.value,
-                start_dt=start_dt,
-                end_dt=end_dt,
-            )
+            period = (period_start, period_end)
+            if period not in batch.total_expense_by_period:
+                batch.total_expense_by_period[period] = await self.transaction_repo.sum_by_type_and_period(
+                    user_id=user_id,
+                    transaction_type=FinanceTransactionType.EXPENSE.value,
+                    start_dt=start_dt,
+                    end_dt=end_dt,
+                )
+            total_spent = batch.total_expense_by_period[period]
 
         total_limit = budget.total_limit_amount
         total_remaining = decimal_round(total_limit - total_spent, 2) if total_limit is not None else None
