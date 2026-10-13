@@ -3,6 +3,7 @@
 from enum import StrEnum
 
 CHAT_ROOM_NAME_MAX_LENGTH = 100
+CHAT_ROOM_PASSWORD_MIN_LENGTH = 8
 CHAT_DISPLAY_NAME_MAX_LENGTH = 50
 CHAT_MESSAGE_CONTENT_MAX_LENGTH = 1000
 
@@ -53,6 +54,15 @@ CHAT_WS_CLOSE_BANNED = 4001
 CHAT_WS_CLOSE_PASSWORD_INCORRECT = 4002
 """自訂 WS close code：非公開聊天室密碼未帶或錯誤。"""
 
+CHAT_WS_CLOSE_PASSWORD_LOCKED = 4003
+"""自訂 WS close code：同一使用者對同一非公開聊天室密碼錯誤次數過多，暫時鎖定；前端需與一般密碼錯誤區分顯示。"""
+
+CHAT_PASSWORD_MAX_FAILURES = 5
+"""同一 (房間, 使用者) 在鎖定視窗內允許的密碼錯誤次數；達到後直接拒絕，不再執行 bcrypt 驗證（S17）。"""
+
+CHAT_PASSWORD_LOCK_SECONDS = 15 * 60
+"""失敗計數 key 的 TTL，也是達門檻後的鎖定時間：每次錯誤都重設，最後一次錯誤起算 15 分鐘後自動解除。"""
+
 
 def chat_room_channel(room_id: int) -> str:
     """單一聊天室即時推播的 Redis 頻道名稱；WS room key 與實際 publish 的頻道皆比照此格式。"""
@@ -65,3 +75,8 @@ def chat_room_online_members_key(room_id: int) -> str:
     遞減到 <=0 時刻意不刪除 field（避免刪除與並行重新連線之間的競態），因此不可用 HLEN／HKEYS
     判斷在線；一律要用 HGETALL 取回後過濾 value > 0 才是目前真正在線的使用者。"""
     return f"chat_room_online:{room_id}"
+
+
+def chat_room_password_failures_key(room_id: int, user_id: int) -> str:
+    """(房間, 使用者) 的密碼錯誤計數 key（字串計數，帶 TTL；密碼驗證成功時刪除）。"""
+    return f"chat_room_pw_fail:{room_id}:{user_id}"

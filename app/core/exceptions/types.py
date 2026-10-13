@@ -32,6 +32,12 @@ class ChatRoomPasswordError(AccessDeniedError):
     code, message = "CHAT_ROOM_PASSWORD_INCORRECT", "密碼錯誤"
 
 
+class ChatRoomPasswordLockedError(AccessDeniedError):
+    """同一使用者對同一非公開聊天室密碼錯誤次數過多，暫時鎖定（鎖定期間不驗證密碼）。"""
+
+    code, message = "CHAT_ROOM_PASSWORD_LOCKED", "密碼錯誤次數過多，請稍後再試"
+
+
 # ==========================================
 # 2. 資源操作相關 (404, 409)
 # ==========================================

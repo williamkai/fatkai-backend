@@ -85,9 +85,9 @@ def build_user_module_access(
     )
 
 
-def build_chat_room(*, owner_id: int, name: str, is_public: bool = True) -> ChatRoom:
-    """建立尚未加入 Session 的聊天室，供獨立連線並行測試使用。"""
-    return ChatRoom(owner_id=owner_id, name=name, is_public=is_public)
+def build_chat_room(*, owner_id: int, name: str, is_public: bool = True, password_hash: str | None = None) -> ChatRoom:
+    """建立尚未加入 Session 的聊天室，供獨立連線並行測試使用；非公開房間可帶密碼雜湊。"""
+    return ChatRoom(owner_id=owner_id, name=name, is_public=is_public, password_hash=password_hash)
 
 
 def build_chat_room_member(*, room_id: int, user_id: int, banned_at: datetime | None = None) -> ChatRoomMember:

@@ -23,6 +23,7 @@ from app.core.exceptions import (
     BusinessError,
     ChatRoomBannedError,
     ChatRoomPasswordError,
+    ChatRoomPasswordLockedError,
     NotFoundError,
     RedisUnavailableError,
 )
@@ -34,6 +35,7 @@ from app.features.chat.constants import (
     CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS,
     CHAT_WS_CLOSE_BANNED,
     CHAT_WS_CLOSE_PASSWORD_INCORRECT,
+    CHAT_WS_CLOSE_PASSWORD_LOCKED,
     ChatEventType,
 )
 from app.features.chat.schemas.chat_message_schema import ChatMessageRead
@@ -194,6 +196,19 @@ async def test_chat_room_ws_given_wrong_password_will_close_with_password_incorr
     await _call(ws, deps)
 
     ws.close.assert_awaited_once_with(code=CHAT_WS_CLOSE_PASSWORD_INCORRECT)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_password_locked_will_close_with_password_locked_code() -> None:
+    ws = _ws()
+    deps = _deps()
+    deps.auth_service.get_current_user = AsyncMock(return_value=_token())
+    deps.room_service.authorize_and_join = AsyncMock(side_effect=ChatRoomPasswordLockedError())
+
+    await _call(ws, deps)
+
+    ws.close.assert_awaited_once_with(code=CHAT_WS_CLOSE_PASSWORD_LOCKED)
 
 
 @pytest.mark.unit

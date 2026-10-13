@@ -2,7 +2,7 @@ from datetime import datetime
 
 from pydantic import Field, model_validator
 
-from app.features.chat.constants import CHAT_ROOM_NAME_MAX_LENGTH
+from app.features.chat.constants import CHAT_ROOM_NAME_MAX_LENGTH, CHAT_ROOM_PASSWORD_MIN_LENGTH
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.types import BcryptPassword
 
@@ -14,7 +14,7 @@ class ChatRoomCreate(AutoSchema):
     is_public: bool = Field(default=False, description="是否公開（免密碼即可加入）")
     password: BcryptPassword | None = Field(
         default=None,
-        min_length=4,
+        min_length=CHAT_ROOM_PASSWORD_MIN_LENGTH,
         description="加入密碼；公開房間可留空，非公開房間必填",
     )
 
@@ -74,7 +74,7 @@ class ChatRoomUpdate(AutoSchema):
     )
     password: BcryptPassword | None = Field(
         default=None,
-        min_length=4,
+        min_length=CHAT_ROOM_PASSWORD_MIN_LENGTH,
         description="新的加入密碼；不修改則留空，僅非公開房間可設定",
         json_schema_extra=omit_null_in_json_schema,
     )

@@ -23,6 +23,7 @@ from app.core.exceptions import (
     BusinessError,
     ChatRoomBannedError,
     ChatRoomPasswordError,
+    ChatRoomPasswordLockedError,
     NotFoundError,
     RedisUnavailableError,
     TokenExpiredError,
@@ -35,6 +36,7 @@ from app.features.chat.constants import (
     CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS,
     CHAT_WS_CLOSE_BANNED,
     CHAT_WS_CLOSE_PASSWORD_INCORRECT,
+    CHAT_WS_CLOSE_PASSWORD_LOCKED,
     CHAT_WS_SESSION_RECHECK_SECONDS,
     ChatEventType,
     chat_room_channel,
@@ -115,6 +117,8 @@ async def _admit_connection(  # noqa: PLR0913
         close_code = status.WS_1008_POLICY_VIOLATION
     except ChatRoomBannedError:
         close_code = CHAT_WS_CLOSE_BANNED
+    except ChatRoomPasswordLockedError:
+        close_code = CHAT_WS_CLOSE_PASSWORD_LOCKED
     except ChatRoomPasswordError:
         close_code = CHAT_WS_CLOSE_PASSWORD_INCORRECT
     await websocket.close(code=close_code)

@@ -135,7 +135,10 @@ sequenceDiagram
         WS-->>C: close 1008
     else 非 privileged 且已封鎖
         WS-->>C: close 4001
+    else 非公開房間且密碼錯誤次數已達門檻
+        WS-->>C: close 4003
     else 非公開房間且密碼缺少或錯誤
+        RS->>R: 該 (房間, 使用者) 失敗計數 +1 並重設 TTL
         WS-->>C: close 4002
     else 通過
         opt 尚無成員列
@@ -149,12 +152,12 @@ sequenceDiagram
 ```
 
 - commit 由 `ChatRoomService.authorize_and_join` 負責，只在「第一次加入」時寫入並 commit；既有成員的握手為唯讀，之後由 `release_transaction()` 丟棄唯讀 transaction，避免 WS 長連線佔住 DB connection（程式註解標為 M-012）。
-- 授權順序：`_get_room_or_raise` → privileged 判斷（admin 或 owner）→ 非 privileged 才檢查封鎖與密碼；privileged 略過封鎖與密碼。密碼比對 `_password_matches`：密碼為空、雜湊為空、或 `verify_password` 拋 `AuthenticationError`（超過 bcrypt 上限）皆視為不符。
+- 授權順序：`_get_room_or_raise` → privileged 判斷（admin 或 owner）→ 非 privileged 才檢查封鎖與密碼；privileged 略過封鎖與密碼。密碼驗證由 `_verify_room_password` 負責失敗節流（S17）：先讀 Redis `chat_room_pw_fail:{room_id}:{user_id}`，已達 5 次就直接拋 `ChatRoomPasswordLockedError`（不跑 bcrypt）；錯誤則計數 +1 並以 pipeline 重設 15 分鐘 TTL；成功則清除計數；Redis 不可用時 fail-closed（`RedisUnavailableError`，WS 以 1013 關閉）。密碼比對 `_password_matches`：密碼為空、雜湊為空、或 `verify_password` 拋 `AuthenticationError`（超過 bcrypt 上限）皆視為不符。
 - 併發首次加入：兩條連線同時搶建立，`uq_chat_room_members_room_user` 擋下落敗方的 INSERT（`begin_nested` 內 `DatabaseError` 的 cause 為 `IntegrityError`）；落敗方重讀成員，若已被封鎖仍拋 `ChatRoomBannedError`（程式註解 Q-012）。
-- 先 `accept()` 再驗證，是為了讓拒絕時能送自訂 close code（4001、4002），這是 `chat_room_ws.py` 內的註解說法。
-- close code 一覽：`1013` rate limit 或連線數上限、`1008` 認證失敗或房間不存在、`4001`（`CHAT_WS_CLOSE_BANNED`）被封鎖、`4002`（`CHAT_WS_CLOSE_PASSWORD_INCORRECT`）密碼錯誤。
+- 先 `accept()` 再驗證，是為了讓拒絕時能送自訂 close code（4001、4002、4003），這是 `chat_room_ws.py` 內的註解說法。
+- close code 一覽：`1013` rate limit 或連線數上限、`1008` 認證失敗或房間不存在、`4001`（`CHAT_WS_CLOSE_BANNED`）被封鎖、`4002`（`CHAT_WS_CLOSE_PASSWORD_INCORRECT`）密碼錯誤、`4003`（`CHAT_WS_CLOSE_PASSWORD_LOCKED`）密碼錯誤次數過多暫時鎖定。
 - 密碼放在 URL query 的風險與 nginx `no_query` log 處理，已記錄於 `known-design-decisions.md` §43，屬刻意接受。
-- `ChatRoomBannedError`、`ChatRoomPasswordError` 皆繼承 `AccessDeniedError`；錯誤碼 `CHAT_ROOM_BANNED`、`CHAT_ROOM_PASSWORD_INCORRECT`。
+- `ChatRoomBannedError`、`ChatRoomPasswordError`、`ChatRoomPasswordLockedError` 皆繼承 `AccessDeniedError`；錯誤碼 `CHAT_ROOM_BANNED`、`CHAT_ROOM_PASSWORD_INCORRECT`、`CHAT_ROOM_PASSWORD_LOCKED`。
 
 ## 4. WebSocket 連線迴圈與發送訊息
 握手通過後進入 `_run_room_connection`；每個 text frame 由 `_handle_incoming_message` 處理，訊息建立唯一入口就是這裡（沒有 REST POST）。
@@ -423,7 +426,7 @@ stateDiagram-v2
     [*] --> Accepted : websocket.accept
     Accepted --> Closed : rate limit 1013 或認證失敗 1008
     Accepted --> Authorized : authorize_and_join 通過
-    Accepted --> Closed : 房間不存在 1008 或封鎖 4001 或密碼錯 4002
+    Accepted --> Closed : 房間不存在 1008 或封鎖 4001 或密碼錯 4002 或錯誤過多鎖定 4003
     Authorized --> Closed : hub.can_connect 失敗 1013
     Authorized --> Connected : mark_online 與 hub.connect 並送出 joined
     Connected --> Connected : 收到 frame 並處理
