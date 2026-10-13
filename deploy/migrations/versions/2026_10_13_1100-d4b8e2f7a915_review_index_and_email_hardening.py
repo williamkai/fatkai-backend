@@ -34,7 +34,7 @@ _REDUNDANT_INDEXES: tuple[tuple[str, str, str], ...] = (
 
 def upgrade() -> None:
     """Upgrade schema."""
-    # 前置條件（見 docs/operations/review-fix-prerelease-checks.md）：file_resources.url 無重複。
+    # 前置條件：file_resources.url 無重複（上線前已對正式備份與正式區查核）。
     # 有重複時這裡會以 unique violation 失敗並整支回滾，須先人工清理。
     op.create_index("uq_file_resources_url", "file_resources", ["url"], unique=True)
 
