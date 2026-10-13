@@ -16,6 +16,8 @@ RESULT_STREAM = "jobs:image_toon:results"
 # 無法解析的訊息移到這裡保留原文，避免卡在 pending 反覆失敗
 DEAD_LETTER_STREAM = "jobs:image_toon:dead"
 PAYLOAD_FIELD = "payload"
+# Result／Dead-letter Stream 長度上限（近似裁切）：XACK 不會刪除 entry，worker 寫入時一併修剪以免無限成長
+STREAM_MAXLEN = 10_000
 # worker 回報模型清單的 Redis key（JSON，帶 TTL）；API 後台據此列出可用模型並驗證參數
 MODEL_INVENTORY_KEY = "image_toon:models"
 

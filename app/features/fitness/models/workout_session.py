@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, SoftDeleteMixin, SyncUUIDMixin, TimestampMixin
@@ -15,7 +15,11 @@ if TYPE_CHECKING:
 
 class WorkoutSession(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "workout_sessions"
-    __table_args__ = ({"comment": "訓練場次 (Workout Header)"},)
+    __table_args__ = (
+        # 列表以 user_id 過濾後依 start_time DESC 排序；複合索引可直接依序讀取，免額外排序
+        Index("ix_workout_session_user_start", "user_id", "start_time"),
+        {"comment": "訓練場次 (Workout Header)"},
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, nullable=False, comment="主鍵ID")
     user_id: Mapped[int] = mapped_column(

@@ -16,6 +16,7 @@ from workers.image_toon.contract import (
     JOB_STREAM,
     PAYLOAD_FIELD,
     RESULT_STREAM,
+    STREAM_MAXLEN,
     JobMessageV2,
     ResultMessageV1,
 )
@@ -85,7 +86,12 @@ async def _handle_entry(
         job = JobMessageV2.model_validate_json(fields[PAYLOAD_FIELD])
     except (KeyError, ValidationError) as error:
         logger.warning("無法解析 job 訊息，已移至 dead letter：entry_id=%s error=%s", entry_id, type(error).__name__)
-        await redis.xadd(DEAD_LETTER_STREAM, {"source_entry_id": entry_id, "error": type(error).__name__, **fields})
+        await redis.xadd(
+            DEAD_LETTER_STREAM,
+            {"source_entry_id": entry_id, "error": type(error).__name__, **fields},
+            maxlen=STREAM_MAXLEN,
+            approximate=True,
+        )
         await redis.xack(JOB_STREAM, settings.consumer_group, entry_id)
         return
 
@@ -109,7 +115,9 @@ async def _publish_result(redis: Redis, settings: WorkerSettings, result: Result
     """
     for attempt in range(1, _RESULT_PUBLISH_ATTEMPTS + 1):
         try:
-            await redis.xadd(RESULT_STREAM, {PAYLOAD_FIELD: result.model_dump_json()})
+            await redis.xadd(
+                RESULT_STREAM, {PAYLOAD_FIELD: result.model_dump_json()}, maxlen=STREAM_MAXLEN, approximate=True
+            )
             return
         except RedisError as error:
             logger.warning("回報結果失敗（第 %s 次）：job_id=%s error=%s", attempt, result.job_id, type(error).__name__)
@@ -132,7 +140,10 @@ async def _report_started(redis: Redis, job_id: int) -> None:
     """回報開始處理；失敗只記錄並照常轉換，Job 此時仍受排隊逾時保護，不必因此中斷。"""
     try:
         await redis.xadd(
-            RESULT_STREAM, {PAYLOAD_FIELD: ResultMessageV1(job_id=job_id, status="started").model_dump_json()}
+            RESULT_STREAM,
+            {PAYLOAD_FIELD: ResultMessageV1(job_id=job_id, status="started").model_dump_json()},
+            maxlen=STREAM_MAXLEN,
+            approximate=True,
         )
     except RedisError as error:
         logger.warning("回報開始處理失敗：job_id=%s error=%s", job_id, type(error).__name__)
@@ -166,7 +177,9 @@ async def _fail_hung_job_and_terminate(redis: Redis, settings: WorkerSettings, j
     )
     result = ResultMessageV1(job_id=job_id, status="failed", error="轉換逾時，Worker 已重啟，請稍後再試")
     try:
-        await redis.xadd(RESULT_STREAM, {PAYLOAD_FIELD: result.model_dump_json()})
+        await redis.xadd(
+            RESULT_STREAM, {PAYLOAD_FIELD: result.model_dump_json()}, maxlen=STREAM_MAXLEN, approximate=True
+        )
         await redis.xack(JOB_STREAM, settings.consumer_group, entry_id)
     except RedisError as error:
         logger.warning("回報逾時結果失敗：job_id=%s error=%s", job_id, type(error).__name__)
