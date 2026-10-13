@@ -182,7 +182,7 @@ async def test_google_callback_given_upstream_failure_will_return_stable_redacte
     "token",
     ["A" * 42, "A" * 44, "A" * 42 + "=", "A" * 42 + "/"],
 )
-async def test_verify_email_given_invalid_token_shape_will_reject_before_token_lookup(
+async def test_complete_registration_given_invalid_token_shape_will_reject_before_token_lookup(
     auth_client: AsyncClient,
     token: str,
 ) -> None:
@@ -192,11 +192,13 @@ async def test_verify_email_given_invalid_token_shape_will_reject_before_token_l
     assert response.json()["code"] == "VALIDATION_ERROR"
 
 
-async def test_verify_email_openapi_given_public_bounds_will_document_413_and_429(auth_client: AsyncClient) -> None:
+async def test_complete_registration_openapi_given_public_bounds_will_document_413_and_429(
+    auth_client: AsyncClient,
+) -> None:
     response = await auth_client.get("/openapi.json")
 
     assert response.status_code == 200
-    responses = response.json()["paths"][f"{_BASE}/auth/verify-email"]["post"]["responses"]
+    responses = response.json()["paths"][f"{_BASE}/auth/complete-registration"]["post"]["responses"]
     assert {"413", "429", "422"}.issubset(responses)
 
 
@@ -264,13 +266,8 @@ async def test_password_endpoints_given_73_utf8_bytes_will_reject_without_500(au
     password = "Aa1" + "密" * 22 + "xxxx"
     requests = [
         (
-            f"{_BASE}/users/register",
-            {
-                "username": "too_long_password",
-                "email": "too-long-password@example.com",
-                "password": password,
-                "turnstile_token": "dummy",
-            },
+            f"{_BASE}/auth/complete-registration",
+            {"token": "A" * 43, "password": password},
         ),
         (
             f"{_BASE}/auth/login",
@@ -493,7 +490,6 @@ async def _register(
         json={
             "username": username,
             "email": email,
-            "password": _PASSWORD,
             "turnstile_token": "dummy",
         },
     )
@@ -506,8 +502,9 @@ async def _resend_verification(client: AsyncClient, email: str) -> Response:
     )
 
 
-async def _verify(client: AsyncClient, token: str) -> Response:
-    return await client.post(f"{_BASE}/auth/verify-email", json={"token": token})
+async def _verify(client: AsyncClient, token: str, password: str = _PASSWORD) -> Response:
+    """S3：信箱驗證後在同一頁由本人設定密碼，完成註冊。"""
+    return await client.post(f"{_BASE}/auth/complete-registration", json={"token": token, "password": password})
 
 
 def _assert_registration_contract(
@@ -540,7 +537,7 @@ def _assert_resend_contract(
 
 def _assert_verification_succeeds(response: Response) -> None:
     data = _success_data(response)
-    assert "驗證成功" in _required_str(data, "message")
+    assert "註冊完成" in _required_str(data, "message")
 
 
 def _assert_verification_fails(response: Response) -> None:
@@ -615,3 +612,45 @@ def _required_str(data: Mapping[str, object], key: str) -> str:
     assert isinstance(value, str)
     assert value
     return value
+
+
+async def test_complete_registration_given_registrant_preset_password_will_only_accept_verifiers_password(
+    auth_client: AsyncClient,
+    captured_email_sender: CapturedEmailSender,
+) -> None:
+    """S3：他人用你的 Email 發起註冊時送的密碼會被忽略；只有點擊驗證信的人設定的密碼能登入。"""
+    email = "api_s3_victim@example.com"
+    attacker_password = "Attacker123"
+    victim_password = "Victim12345"
+    register = await auth_client.post(
+        f"{_BASE}/users/register",
+        json={"username": "api_s3_user", "email": email, "password": attacker_password, "turnstile_token": "dummy"},
+    )
+    token = _assert_registration_contract(register, captured_email_sender, email=email)
+
+    _assert_verification_succeeds(await _verify(auth_client, token, victim_password))
+
+    async def _login(password: str) -> Response:
+        return await auth_client.post(
+            f"{_BASE}/auth/login",
+            json={"username": "api_s3_user", "password": password, "turnstile_token": "dummy"},
+        )
+
+    assert (await _login(attacker_password)).status_code == 401
+    assert (await _login(victim_password)).status_code == 200
+
+
+@pytest.mark.parametrize("password", ["Short1", "alllowercase1", "ALLUPPERCASE1", "NoDigitsHere"])
+async def test_complete_registration_given_weak_password_will_reject_and_keep_pending_token_usable(
+    auth_client: AsyncClient,
+    captured_email_sender: CapturedEmailSender,
+    password: str,
+) -> None:
+    register = await _register(auth_client, username="api_weak_pw", email="api_weak_pw@example.com")
+    token = _assert_registration_contract(register, captured_email_sender, email="api_weak_pw@example.com")
+
+    rejected = await _verify(auth_client, token, password)
+
+    assert rejected.status_code == 422
+    assert rejected.json()["code"] == "VALIDATION_ERROR"
+    _assert_verification_succeeds(await _verify(auth_client, token))

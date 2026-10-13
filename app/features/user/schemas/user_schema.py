@@ -1,4 +1,3 @@
-import re
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -9,7 +8,7 @@ from app.features.user.schemas.user_preferences_schema import UserPreferencesFie
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import BodyGoalType, Gender, ModuleAccessStatus, RoleName
 from app.shared.numeric import ApiDecimal, normalize_decimal_places
-from app.shared.types import BcryptPassword, NormalizedEmail, PublicUserUuid, TurnstileToken
+from app.shared.types import NormalizedEmail, PublicUserUuid, TurnstileToken
 from app.utils.date_utils import today_tpe
 
 # 三個營養素比例的跨欄位規則由 model validator 檢查；寫進欄位說明讓 OpenAPI 呼叫端事先得知（L-013）
@@ -38,33 +37,18 @@ TargetWeightApiDecimal = Annotated[
 
 
 class UserCreate(AutoSchema):
+    """[註冊請求] 只收帳號與信箱；密碼在信箱驗證成功後由使用者本人於同一頁設定（見 CompleteRegistrationRequest）。"""
+
     username: str = Field(
         ..., min_length=3, max_length=50, description="使用者帳號 (必須唯一，建議使用英數組合)", examples=["fatkai"]
     )
     email: NormalizedEmail = Field(..., max_length=100, description="電子信箱", examples=["kai@example.com"])
-    password: BcryptPassword = Field(
-        ...,
-        min_length=8,
-        description="登入密碼（至少8碼，需含大小寫字母與數字，UTF-8編碼最多72 bytes）",
-        examples=["Secret123"],
-    )
     turnstile_token: TurnstileToken = Field(
         ...,
         min_length=1,
         description="Cloudflare Turnstile 一次性 token",
         examples=["0.xxx"],
     )
-
-    @field_validator("password")
-    @classmethod
-    def validate_password_strength(cls, v: str) -> str:
-        if not re.search(r"[A-Z]", v):
-            raise ValueError("密碼必須包含至少一個大寫字母")
-        if not re.search(r"[a-z]", v):
-            raise ValueError("密碼必須包含至少一個小寫字母")
-        if not re.search(r"\d", v):
-            raise ValueError("密碼必須包含至少一個數字")
-        return v
 
 
 class UserProfileUpdate(AutoSchema):

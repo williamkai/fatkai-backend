@@ -2,7 +2,11 @@ from datetime import datetime
 
 from pydantic import Field
 
-from app.features.chat.constants import CHAT_MESSAGE_CONTENT_MAX_LENGTH
+from app.features.chat.constants import (
+    CHAT_CLIENT_ID_MAX_LENGTH,
+    CHAT_CLIENT_ID_PATTERN,
+    CHAT_MESSAGE_CONTENT_MAX_LENGTH,
+)
 from app.shared.base_schema import AutoSchema
 
 
@@ -10,6 +14,13 @@ class ChatMessageCreate(AutoSchema):
     """[WS 輸入] 使用者透過 WebSocket 送出的訊息內容"""
 
     content: str = Field(..., min_length=1, max_length=CHAT_MESSAGE_CONTENT_MAX_LENGTH, description="訊息內容")
+    client_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=CHAT_CLIENT_ID_MAX_LENGTH,
+        pattern=CHAT_CLIENT_ID_PATTERN,
+        description="用戶端產生的送出識別碼（選填，建議 UUID）；帶了才會收到 message_ack，失敗事件也會帶回同值",
+    )
 
 
 class ChatMessageUpdate(AutoSchema):

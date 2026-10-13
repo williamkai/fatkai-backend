@@ -195,6 +195,9 @@ sequenceDiagram
         MS->>DB: 驗證有效成員與 display_name 已設定
         MS->>DB: message_repo.create 並 session.commit
         MS->>R: publish_event message_created 至 chat room_id events
+        opt frame 帶有 client_id
+            WS-->>C: message_ack 帶 client_id 只回送出者
+        end
         WS->>WS: _notify_offline_members 見第 8 節
         WS->>WS: release_transaction
     end
@@ -203,8 +206,9 @@ sequenceDiagram
 - commit 由 `ChatMessageService.send_message` 負責一次；publish 在 commit 之後，且推播對象包含發送者自己（走同一條 Pub/Sub 回到本連線）。
 - rate limit 有兩個位置：連線建立前 `chat_ws_connect`（預設 10 次／60 秒，以 IP 計）、每個 frame 的 `chat_message_send`（預設 20 次／60 秒）；後者在 WS 內部直接呼叫 `check_rate_limit`，超限只回 `error` 事件不斷線。`check_rate_limit` 為 Redis 不可用時 fail-closed（`rate_limit.py` 檔頭說明）。
 - `_send_message_or_close` 的錯誤對應：`AuthenticationError`／`TokenExpiredError` → close 1008；`AccessDeniedError`（例如已被封鎖、不是成員）→ close 4001；`NotFoundError`（房間已刪除或不存在）→ close 1001；`RedisUnavailableError` → `error` 事件；`BusinessError`（例如未設定暱稱「請先設定暱稱才能發言」）→ `error` 事件帶 `error.message`。
-- 事件信封 `{event, data}`：`joined`、`error` 只送給單一連線（不經 Redis）；`message_created`、`message_updated`、`message_deleted`、`member_list_changed`、`online_count_changed` 走 Redis Pub/Sub 廣播。
+- 事件信封 `{event, data}`：`joined`、`error`、`message_ack` 只送給單一連線（不經 Redis）；`message_created`、`message_updated`、`message_deleted`、`member_list_changed`、`online_count_changed` 走 Redis Pub/Sub 廣播。
 - 訊息內容 `ChatMessageCreate.content`：`min_length=1`、`max_length=1000`。
+- 送出確認（S36）：`ChatMessageCreate.client_id` 為選填（1～36 字元，`[A-Za-z0-9_-]`，建議 UUID）。帶了就在訊息寫入成功後收到 `message_ack {client_id}`；`error` 事件（限流、格式錯誤、業務錯誤、Redis 不可用）也會帶回同一個 `client_id`，前端據此還原對應草稿。限流與格式錯誤發生在完整驗證之前，由 `_peek_client_id` 盡力取出，格式不符一律視為沒有。
 - 閒置連線重驗：`_watch_session` 每 `CHAT_WS_SESSION_RECHECK_SECONDS`（60 秒）呼叫 `assert_session_not_revoked`，只用 Redis；失敗（`AuthenticationError`／`TokenExpiredError`）則 close 1008，Redis 暫時不可用（`RedisUnavailableError`）只記警告下輪重試。連線結束時 `finally` 取消該 task。
 
 ## 5. 訊息編輯與刪除（REST）

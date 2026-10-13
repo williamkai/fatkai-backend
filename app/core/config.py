@@ -112,8 +112,8 @@ class RateLimitConfig(BaseModel):
     register_seconds: int = 60
     resend_verification_times: int = 3
     resend_verification_seconds: int = 60
-    verify_email_times: int = 10
-    verify_email_seconds: int = 60
+    complete_registration_times: int = 10
+    complete_registration_seconds: int = 60
     google_oauth_login_times: int = 10
     google_oauth_login_seconds: int = 60
     google_oauth_callback_times: int = 10
@@ -197,8 +197,8 @@ def _testing_rate_limit_config() -> RateLimitConfig:
         register_seconds=60,
         resend_verification_times=10000,
         resend_verification_seconds=60,
-        verify_email_times=10000,
-        verify_email_seconds=60,
+        complete_registration_times=10000,
+        complete_registration_seconds=60,
         google_oauth_login_times=10000,
         google_oauth_login_seconds=60,
         google_oauth_callback_times=10000,

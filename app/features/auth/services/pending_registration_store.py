@@ -184,7 +184,7 @@ class PendingRegistrationStore:
             await pipe.execute()
             return None
 
-        data = self._parse_registration_data(cast("str", current_raw))
+        data = self.parse_registration_data(cast("str", current_raw))
         if data is None or data["email"] != email:
             await pipe.unwatch()
             return None
@@ -196,9 +196,11 @@ class PendingRegistrationStore:
             return None
 
         new_token = self.generate_token()
+        # 以解析後的資料重新序列化，換發時順便丟棄升級前舊資料可能帶有的 password_hash
+        payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         pipe.multi()
         pipe.delete(old_token_key)
-        pipe.set(self.token_key(new_token), current_raw, ex=_TTL)
+        pipe.set(self.token_key(new_token), payload, ex=_TTL)
         pipe.set(email_key, new_token, ex=_TTL)
         pipe.set(username_key, new_token, ex=_TTL)
         await pipe.execute()
@@ -213,7 +215,7 @@ class PendingRegistrationStore:
         return cast("str | None", await redis.get(key))
 
     @staticmethod
-    def _parse_registration_data(raw: str) -> PendingRegistrationData | None:
+    def parse_registration_data(raw: str) -> PendingRegistrationData | None:
         """解析並驗證 Redis 中的待驗證註冊資料。"""
         try:
             decoded: Any = json.loads(raw)
@@ -225,17 +227,11 @@ class PendingRegistrationStore:
 
         email = decoded.get("email")
         username = decoded.get("username")
-        password_hash = decoded.get("password_hash")
 
         if not isinstance(email, str) or not email:
             return None
         if not isinstance(username, str) or not username:
             return None
-        if not isinstance(password_hash, str) or not password_hash:
-            return None
 
-        return {
-            "email": email,
-            "username": username,
-            "password_hash": password_hash,
-        }
+        # 刻意只取 email／username：升級前寫入的舊資料可能還帶 password_hash，一律忽略，不沿用發起人預先決定的密碼
+        return {"email": email, "username": username}

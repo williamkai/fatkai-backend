@@ -12,12 +12,14 @@ REGISTER_DESC = """
 ## 功能說明
 開放給外部使用者的註冊接口。
 
-註冊成功後：
-1. 註冊資料會暫存在 Redis，尚不會建立 `User` 資料列。
+此 API **只收 username 與 email，不收密碼**。送出後：
+1. 註冊資料（email、username）會暫存在 Redis，尚不會建立 `User` 資料列。
 2. 系統會寄送 email 驗證信。
-3. 使用者完成驗證後，系統才會建立已啟用的帳號（`is_active=true`）。
+3. 信箱主人點擊連結後，在連結頁自行設定密碼並呼叫 `POST /v1/auth/complete-registration`，
+   系統才會建立已啟用的帳號（`is_active=true`）。
 
 建帳完成後，系統會賦予 `user`（一般會員）權限，並清除 pending registration。
+密碼不在註冊時由發起人決定，是為了避免他人以你的 Email 預先建立「密碼由他設定」的帳號。
 
 ## 限制條件
 1. **Username**: 必須唯一。

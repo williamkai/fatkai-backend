@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import Depends
 
 from app.features.auth.services.pending_registration_store import PendingRegistrationStore
-from app.features.auth.use_cases import SocialLoginUseCase, VerifyEmailUseCase
+from app.features.auth.use_cases import CompleteRegistrationUseCase, SocialLoginUseCase
 from app.features.date_invite.use_cases import FinalizeDateInviteUseCase
 from app.features.finance.use_cases import (
     CloseFinanceAccountUseCase,
@@ -225,13 +225,13 @@ def get_social_login_use_case(  # noqa: PLR0913
 SocialLoginUseCaseDep = Annotated[SocialLoginUseCase, Depends(get_social_login_use_case)]
 
 
-def get_verify_email_use_case(
+def get_complete_registration_use_case(
     session: DBSessionDep,
     user_repo: UserRepoDep,
     user_provisioning: UserProvisioningServiceDep,
     redis: RedisDep,
-) -> VerifyEmailUseCase:
-    return VerifyEmailUseCase(
+) -> CompleteRegistrationUseCase:
+    return CompleteRegistrationUseCase(
         session=session,
         user_repo=user_repo,
         user_provisioning=user_provisioning,
@@ -239,7 +239,7 @@ def get_verify_email_use_case(
     )
 
 
-VerifyEmailUseCaseDep = Annotated[VerifyEmailUseCase, Depends(get_verify_email_use_case)]
+CompleteRegistrationUseCaseDep = Annotated[CompleteRegistrationUseCase, Depends(get_complete_registration_use_case)]
 
 
 # ==========================================

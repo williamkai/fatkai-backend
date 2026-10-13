@@ -1,4 +1,4 @@
-"""註冊暫存與重發驗證信（僅 Redis／寄信；建帳編排見 VerifyEmailUseCase）。"""
+"""註冊暫存與重發驗證信（僅 Redis／寄信；建帳編排見 CompleteRegistrationUseCase）。"""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from app.features.auth.types import (
 )
 from app.features.user.repositories import UserRepository
 from app.features.user.schemas.user_schema import UserCreate
-from app.shared.security import hash_password_async
 
 RESEND_VERIFICATION_MESSAGE = "若該信箱有待驗證的註冊資料，系統已寄出驗證信"
 
@@ -41,7 +40,7 @@ class EmailVerificationService:
     async def register_user_with_email_verification(self, user_in: UserCreate) -> dict[str, str]:
         """
         1. 檢查 email/username 是否已存在於 user 表
-        2. 原子保留 Redis 中的待驗證 email/username
+        2. 原子保留 Redis 中的待驗證 email/username（不收密碼；密碼於信箱驗證成功後由本人設定）
         3. 寄送驗證信
         """
         conflicts = await self.user_repo.get_registration_conflicts(
@@ -58,7 +57,6 @@ class EmailVerificationService:
         data: PendingRegistrationData = {
             "email": user_in.email,
             "username": user_in.username,
-            "password_hash": await hash_password_async(user_in.password),
         }
 
         conflict = await self.pending_store.reserve_registration(
@@ -81,7 +79,7 @@ class EmailVerificationService:
             await self.pending_store.delete(token, user_in.email, user_in.username)
             raise
 
-        return {"message": "驗證信已寄出，請至信箱完成驗證以建立帳號"}
+        return {"message": "驗證信已寄出，請至信箱點擊連結並設定密碼以建立帳號"}
 
     async def prepare_resend_verification(self, email: str) -> str | None:
         """

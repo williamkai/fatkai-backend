@@ -44,13 +44,13 @@ ResendVerificationRateLimitDep = Annotated[
     ),
 ]
 
-VerifyEmailRateLimitDep = Annotated[
+CompleteRegistrationRateLimitDep = Annotated[
     None,
     Depends(
         _make_rate_limiter(
-            times=_RATE_LIMIT.verify_email_times,
-            seconds=_RATE_LIMIT.verify_email_seconds,
-            bucket="verify_email",
+            times=_RATE_LIMIT.complete_registration_times,
+            seconds=_RATE_LIMIT.complete_registration_seconds,
+            bucket="complete_registration",
         )
     ),
 ]

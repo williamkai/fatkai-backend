@@ -55,7 +55,7 @@ def test_note_given_length_boundary_will_accept_only_bounded_text(schema: type[B
         (LoginRequest, {"password": "Secret123", "turnstile_token": "dummy"}, "username", 50),
         (LoginRequest, {"username": "user", "password": "Secret123"}, "turnstile_token", 2048),
         (ResendVerificationRequest, {"email": "a@example.com"}, "turnstile_token", 2048),
-        (UserCreate, {"username": "user", "email": "a@example.com", "password": "Secret123"}, "turnstile_token", 2048),
+        (UserCreate, {"username": "user", "email": "a@example.com"}, "turnstile_token", 2048),
         (GoogleCallbackRequest, {"state": "state"}, "code", 512),
         (GoogleCallbackRequest, {"code": "code"}, "state", 512),
         (SystemModuleUpdate, {}, "description", 1000),

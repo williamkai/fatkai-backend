@@ -139,7 +139,7 @@ sequenceDiagram
 | `LoginRateLimitDep` | 10 / 60 | |
 | `RegisterRateLimitDep` | 5 / 60 | |
 | `ResendVerificationRateLimitDep` | 3 / 60 | |
-| `VerifyEmailRateLimitDep` | 10 / 60 | bucket `verify_email` |
+| `CompleteRegistrationRateLimitDep` | 10 / 60 | bucket `complete_registration` |
 | `GoogleOAuthLoginRateLimitDep`、`GoogleOAuthCallbackRateLimitDep` | 各 10 / 60 | |
 | `DietLogBatchRateLimitDep` | 30 / 60 | |
 | `WorkoutWriteRateLimitDep` | 30 / 60 | bucket `workout_write` |

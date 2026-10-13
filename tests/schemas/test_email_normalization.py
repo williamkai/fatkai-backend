@@ -12,7 +12,7 @@ from app.features.user.schemas.user_schema import UserCreate
 
 @pytest.mark.unit
 def test_user_create_given_mixed_case_email_will_store_lowercase() -> None:
-    user = UserCreate(username="fatkai", email="Bob@Example.COM", password="Secret123", turnstile_token="t")
+    user = UserCreate(username="fatkai", email="Bob@Example.COM", turnstile_token="t")
 
     assert user.email == "bob@example.com"
 

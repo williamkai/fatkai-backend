@@ -4,6 +4,8 @@ from fastapi import APIRouter, BackgroundTasks, Request, Response
 
 from app.api.dependencies import (
     AuthServiceDep,
+    CompleteRegistrationRateLimitDep,
+    CompleteRegistrationUseCaseDep,
     EmailVerificationServiceDep,
     GoogleOAuthCallbackRateLimitDep,
     GoogleOAuthLoginRateLimitDep,
@@ -13,8 +15,6 @@ from app.api.dependencies import (
     ResendVerificationRateLimitDep,
     SocialLoginUseCaseDep,
     TurnstileServiceDep,
-    VerifyEmailRateLimitDep,
-    VerifyEmailUseCaseDep,
 )
 from app.api.v1.docs import auth_doc
 from app.core.config import settings
@@ -22,11 +22,11 @@ from app.core.exceptions.types import AuthenticationError, ExternalServiceError
 from app.core.request_ip import get_client_ip
 from app.features.auth.schemas.auth_schema import (
     AuthSessionRead,
+    CompleteRegistrationRequest,
     GoogleCallbackRequest,
     GoogleLoginUrlResponse,
     LoginRequest,
     ResendVerificationRequest,
-    VerifyEmailRequest,
 )
 from app.features.auth.services.email_verification_service import RESEND_VERIFICATION_MESSAGE
 from app.features.auth.types import AuthTokens
@@ -141,18 +141,18 @@ async def logout(
 
 
 @router.post(
-    "/verify-email",
+    "/complete-registration",
     response_model=ResponseSchema[dict[str, str]],
-    summary=auth_doc.VERIFY_EMAIL_SUMMARY,
-    description=auth_doc.VERIFY_EMAIL_DESC,
-    responses=auth_doc.VERIFY_EMAIL_RESPONSES,
+    summary=auth_doc.COMPLETE_REGISTRATION_SUMMARY,
+    description=auth_doc.COMPLETE_REGISTRATION_DESC,
+    responses=auth_doc.COMPLETE_REGISTRATION_RESPONSES,
 )
-async def verify_email(
-    data: VerifyEmailRequest,
-    use_case: VerifyEmailUseCaseDep,
-    _: VerifyEmailRateLimitDep,
+async def complete_registration(
+    data: CompleteRegistrationRequest,
+    use_case: CompleteRegistrationUseCaseDep,
+    _: CompleteRegistrationRateLimitDep,
 ) -> ResponseSchema[dict[str, str]]:
-    result = await use_case.execute(data.token)
+    result = await use_case.execute(data.token, data.password)
     return ResponseSchema[dict[str, str]](data=result)
 
 

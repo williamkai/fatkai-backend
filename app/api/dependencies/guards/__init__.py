@@ -15,6 +15,7 @@ from .rate_limit import (
     ChatRoomCreateRateLimitDep,
     CoachingInvitationTokenRateLimitDep,
     CommentWriteRateLimitDep,
+    CompleteRegistrationRateLimitDep,
     DateInviteGuestRateLimitDep,
     DietLogBatchRateLimitDep,
     FileUploadRateLimitDep,
@@ -27,7 +28,6 @@ from .rate_limit import (
     PushSubscriptionWriteRateLimitDep,
     RegisterRateLimitDep,
     ResendVerificationRateLimitDep,
-    VerifyEmailRateLimitDep,
     WorkoutWriteRateLimitDep,
 )
 
@@ -44,7 +44,7 @@ __all__ = [
     "LoginRateLimitDep",
     "RegisterRateLimitDep",
     "ResendVerificationRateLimitDep",
-    "VerifyEmailRateLimitDep",
+    "CompleteRegistrationRateLimitDep",
     "GoogleOAuthLoginRateLimitDep",
     "GoogleOAuthCallbackRateLimitDep",
     "DietLogBatchRateLimitDep",

@@ -16,7 +16,6 @@ from app.features.auth.services.email_verification_service import EmailVerificat
 from app.features.auth.services.pending_registration_store import PendingRegistrationStore
 from app.features.user.repositories import UserRepository
 from app.features.user.schemas.user_schema import UserCreate
-from app.shared.security import verify_password
 
 
 class _InMemoryRedis:
@@ -128,7 +127,6 @@ def _user_create() -> UserCreate:
     return UserCreate(
         username="newuser",
         email="new@example.com",
-        password="Password123",
         turnstile_token="0.x",
     )
 
@@ -232,7 +230,7 @@ async def test_register_user_given_ok_will_store_redis_and_send_email(
 
     result = await svc.register_user_with_email_verification(_user_create())
 
-    assert result == {"message": "驗證信已寄出，請至信箱完成驗證以建立帳號"}
+    assert result == {"message": "驗證信已寄出，請至信箱點擊連結並設定密碼以建立帳號"}
     assert redis._data.get("pending_reg_email:new@example.com") == "tok_fixed"
     assert redis._data.get("pending_reg_username:newuser") == "tok_fixed"
     raw = redis._data.get("pending_reg:tok_fixed")
@@ -240,7 +238,8 @@ async def test_register_user_given_ok_will_store_redis_and_send_email(
     stored = json.loads(raw)
     assert stored["email"] == "new@example.com"
     assert stored["username"] == "newuser"
-    assert verify_password("Password123", stored["password_hash"]) is True
+    # S3：暫存資料只含 email／username，不含任何密碼資訊（密碼於驗證後由本人設定）
+    assert set(stored) == {"email", "username"}
 
     email_sender.send_verification_email.assert_awaited_once_with(
         to_email="new@example.com",
@@ -299,7 +298,7 @@ async def test_prepare_resend_given_ok_will_rotate_token_and_return_link_without
     assert link == "https://fe.example/verify?token=new_tok"
     assert "pending_reg:old_tok" not in redis._data
     assert redis._data.get("pending_reg_email:re@example.com") == "new_tok"
-    assert json.loads(redis._data["pending_reg:new_tok"])["username"] == "reuser"
+    assert json.loads(redis._data["pending_reg:new_tok"]) == {"email": "re@example.com", "username": "reuser"}
     email_sender.send_verification_email.assert_not_awaited()
 
 
@@ -348,5 +347,5 @@ async def test_register_user_given_email_send_failure_will_release_reservation_a
     assert redis._data == {}
     sender.send_verification_email.side_effect = None
     result = await service.register_user_with_email_verification(_user_create())
-    assert result["message"] == "驗證信已寄出，請至信箱完成驗證以建立帳號"
+    assert result["message"] == "驗證信已寄出，請至信箱點擊連結並設定密碼以建立帳號"
     assert await redis.get("pending_reg_email:new@example.com") is not None

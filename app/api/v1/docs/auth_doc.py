@@ -72,13 +72,19 @@ LOGOUT_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     ),
 )
 
-VERIFY_EMAIL_SUMMARY = "[一般] 驗證信箱"
-VERIFY_EMAIL_DESC = """
+COMPLETE_REGISTRATION_SUMMARY = "[一般] 完成註冊（驗證信箱並設定密碼）"
+COMPLETE_REGISTRATION_DESC = """
 ## 功能說明
-使用者點擊驗證信後，前端會把系統產生的43字元base64url token傳到此API；系統會將對應帳號標記為啟用。
+使用者點擊驗證信後，前端會顯示設定密碼的表單，
+並把系統產生的43字元base64url token與使用者**本人**設定的密碼一起傳到此API；
+系統驗證 token 後建立已啟用的帳號（`is_active=true`），密碼雜湊後寫入。
+
+驗證信只證明信箱所有權，所以密碼一律在這一步由持有連結的本人設定，註冊 API 不接收密碼。
+
+密碼規則：至少8碼、需含大小寫字母與數字、UTF-8編碼最多72 bytes。
 Production proxy對一般request body設1 MB上限；超過時會在FastAPI解析JSON前回413。
 """
-VERIFY_EMAIL_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+COMPLETE_REGISTRATION_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     VALIDATION_ERROR_422
     | doc_from_exc(
@@ -88,8 +94,9 @@ VERIFY_EMAIL_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     )
     | doc_from_exc(
         ConflictError,
-        description="帳號建立時使用者名稱或 Email 與其他請求競態衝突",
+        description="帳號建立時使用者名稱或 Email 已被使用（含期間改以其他方式完成註冊、或與其他請求競態）",
         examples={
+            "Email 已註冊": "此 Email 已完成註冊，請直接登入",
             "使用者名稱衝突": "此使用者名稱已被使用，請重新以其他名稱註冊",
             "名稱或 Email 衝突": "此使用者名稱或 Email 已被使用，請重新以其他資訊註冊",
         },

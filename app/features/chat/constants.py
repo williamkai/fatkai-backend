@@ -6,6 +6,8 @@ CHAT_ROOM_NAME_MAX_LENGTH = 100
 CHAT_ROOM_PASSWORD_MIN_LENGTH = 8
 CHAT_DISPLAY_NAME_MAX_LENGTH = 50
 CHAT_MESSAGE_CONTENT_MAX_LENGTH = 1000
+CHAT_CLIENT_ID_MAX_LENGTH = 36
+CHAT_CLIENT_ID_PATTERN = r"^[A-Za-z0-9_-]+$"
 
 CHAT_WS_SESSION_RECHECK_SECONDS = 60.0
 """WS 連線閒置時重驗 Token 撤銷（登出／權限變更）的間隔；不必等到下次發言才生效（Q-014）。"""
@@ -42,6 +44,10 @@ class ChatEventType(StrEnum):
     ONLINE_COUNT_CHANGED = "online_count_changed"
     """即時在線人數變動（有連線建立／中斷）；data 直接帶最新人數，前端不需額外呼叫 API。"""
     ERROR = "error"
+    """只回給觸發的單一連線；data.message 為說明，若該次送出帶有 client_id 則一併帶回，前端據此還原對應的草稿。"""
+    MESSAGE_ACK = "message_ack"
+    """訊息已成功寫入後只回給送出者的確認；data.client_id 為該次送出帶來的識別碼（未帶 client_id 則不送）。
+    與 message_created 廣播互不依賴，前端以 client_id 配對「已送出、尚未確認」的暫存內容。"""
 
 
 CHAT_ROOM_CHANNEL_PATTERN = "chat:*:events"

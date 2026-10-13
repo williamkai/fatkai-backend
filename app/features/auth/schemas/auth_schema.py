@@ -1,4 +1,6 @@
-from pydantic import Field
+import re
+
+from pydantic import Field, field_validator
 
 from app.features.auth.constants import EMAIL_VERIFICATION_TOKEN_LENGTH, EMAIL_VERIFICATION_TOKEN_PATTERN
 from app.shared.base_schema import AutoSchema
@@ -42,8 +44,10 @@ class AuthSessionRead(AutoSchema):
     user: UserInfo
 
 
-class VerifyEmailRequest(AutoSchema):
-    """[Email 驗證] 用戶點擊驗證信後，前端把 token 送到此 API。"""
+class CompleteRegistrationRequest(AutoSchema):
+    """[完成註冊] 使用者點擊驗證信後，在同一頁設定密碼；前端把 token 與密碼一起送到此 API。
+
+    驗證信只證明「信箱主人點了連結」，因此密碼必須在這一步由本人設定，不可在註冊時由發起人預先決定。"""
 
     token: str = Field(
         ...,
@@ -52,6 +56,23 @@ class VerifyEmailRequest(AutoSchema):
         max_length=EMAIL_VERIFICATION_TOKEN_LENGTH,
         pattern=EMAIL_VERIFICATION_TOKEN_PATTERN,
     )
+    password: BcryptPassword = Field(
+        ...,
+        min_length=8,
+        description="登入密碼（至少8碼，需含大小寫字母與數字，UTF-8編碼最多72 bytes）",
+        examples=["Secret123"],
+    )
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, v: str) -> str:
+        if not re.search(r"[A-Z]", v):
+            raise ValueError("密碼必須包含至少一個大寫字母")
+        if not re.search(r"[a-z]", v):
+            raise ValueError("密碼必須包含至少一個小寫字母")
+        if not re.search(r"\d", v):
+            raise ValueError("密碼必須包含至少一個數字")
+        return v
 
 
 class ResendVerificationRequest(AutoSchema):

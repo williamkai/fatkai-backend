@@ -230,7 +230,7 @@ async def test_schema_comparison_given_partial_unique_style_code_will_keep_soft_
     assert "deleted_at IS NULL" in predicate
 
 
-def test_normalize_predicate_given_equivalent_spellings_will_compare_equal() -> None:
+async def test_normalize_predicate_given_equivalent_spellings_will_compare_equal() -> None:
     """S25：model 端 `deleted_at IS NULL` 與 PostgreSQL 反射出的 `(deleted_at IS NULL)`、含型別轉型的寫法視為相同。"""
     assert _normalize_predicate("deleted_at IS NULL") == _normalize_predicate("(deleted_at IS NULL)")
     assert _normalize_predicate("status = 'open'") == _normalize_predicate("((status)::text = 'open'::text)")

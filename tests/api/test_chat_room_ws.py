@@ -689,3 +689,113 @@ async def test_chat_room_ws_given_each_frame_branch_will_release_transaction_bef
     await _call(ws, deps)
 
     assert events == ["release", "receive", "release", "receive"]
+
+
+# ── S36：client_id 與 message_ack ──────────────────────────────────────────────────────────
+
+_CLIENT_ID = "3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_client_id_and_success_will_ack_sender_before_notifying_offline_members() -> None:
+    """S36：帶 client_id 的訊息寫入成功後只回 message_ack 給送出者，且早於離線通知。"""
+    events: list[str] = []
+    ws = _ws()
+    ws.receive_text = _frames(json.dumps({"content": "大家好", "client_id": _CLIENT_ID}))
+    deps = _connected_deps()
+
+    async def notify(*_args: object) -> None:
+        events.append("notify")
+
+    async def record_send_text(text: str) -> None:
+        if json.loads(text)["event"] == "message_ack":
+            events.append("ack")
+
+    ws.send_text = AsyncMock(side_effect=record_send_text)
+    deps.notify_offline_members_use_case.execute = AsyncMock(side_effect=notify)
+    deps.message_service.send_message = AsyncMock(return_value=_message(content="大家好"))
+
+    await _call(ws, deps)
+
+    assert events == ["ack", "notify"]
+    sent_call = deps.message_service.send_message.await_args
+    assert sent_call is not None
+    assert sent_call.args[2].client_id == _CLIENT_ID
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_no_client_id_will_not_send_ack() -> None:
+    ws = _ws()
+    ws.receive_text = _frames('{"content": "舊版前端"}')
+    deps = _connected_deps()
+    deps.message_service.send_message = AsyncMock(return_value=_message(content="舊版前端"))
+
+    await _call(ws, deps)
+
+    assert all(event["event"] != "message_ack" for event in _sent_events(ws))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_client_id_and_send_rejected_will_echo_client_id_in_error_without_ack() -> None:
+    ws = _ws()
+    ws.receive_text = _frames(json.dumps({"content": "hi", "client_id": _CLIENT_ID}))
+    deps = _connected_deps()
+    deps.message_service.send_message = AsyncMock(side_effect=BusinessError(message="請先設定暱稱才能發言"))
+
+    await _call(ws, deps)
+
+    events = _sent_events(ws)
+    assert {"event": "error", "data": {"message": "請先設定暱稱才能發言", "client_id": _CLIENT_ID}} in events
+    assert all(event["event"] != "message_ack" for event in events)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_chat_room_ws_given_client_id_and_rate_limited_will_echo_client_id_in_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def limited(*_args: object, bucket: str, **_kwargs: object) -> None:
+        if bucket == "chat_message_send":
+            raise RateLimitError()
+
+    monkeypatch.setattr("app.api.v1.endpoints.chat.chat_room_ws.check_rate_limit", limited)
+    ws = _ws()
+    ws.receive_text = _frames(json.dumps({"content": "太快了", "client_id": _CLIENT_ID}))
+    deps = _connected_deps()
+
+    await _call(ws, deps)
+
+    assert {"event": "error", "data": {"message": "發言太快，請稍後再試", "client_id": _CLIENT_ID}} in _sent_events(ws)
+    deps.message_service.send_message.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("raw", "expected_client_id"),
+    [
+        (json.dumps({"content": "", "client_id": _CLIENT_ID}), _CLIENT_ID),
+        (json.dumps({"content": "", "client_id": "x" * 37}), None),
+        (json.dumps({"content": "", "client_id": "含有空白 與中文"}), None),
+        (json.dumps({"content": "", "client_id": 123}), None),
+        ("not-json", None),
+    ],
+    ids=["valid-id", "too-long", "bad-chars", "not-string", "not-json"],
+)
+async def test_chat_room_ws_given_invalid_frame_will_echo_only_well_formed_client_id(
+    raw: str, expected_client_id: str | None
+) -> None:
+    ws = _ws()
+    ws.receive_text = _frames(raw)
+    deps = _connected_deps()
+
+    await _call(ws, deps)
+
+    expected: dict[str, str] = {"message": "訊息格式錯誤"}
+    if expected_client_id is not None:
+        expected["client_id"] = expected_client_id
+    assert {"event": "error", "data": expected} in _sent_events(ws)
+    deps.message_service.send_message.assert_not_awaited()
