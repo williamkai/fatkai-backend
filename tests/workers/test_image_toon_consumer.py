@@ -11,7 +11,14 @@ from redis.exceptions import RedisError
 
 from workers.image_toon import consumer
 from workers.image_toon.config import WorkerSettings
-from workers.image_toon.contract import JOB_STREAM, PAYLOAD_FIELD, RESULT_STREAM, ResultMessageV1
+from workers.image_toon.contract import (
+    DEAD_LETTER_STREAM,
+    JOB_STREAM,
+    PAYLOAD_FIELD,
+    RESULT_STREAM,
+    STREAM_MAXLEN,
+    ResultMessageV1,
+)
 
 _JOB_JSON = (
     '{"version":2,"job_id":7,"source_filename":"' + "a" * 32 + '.png","params":'
@@ -138,3 +145,27 @@ async def test_handle_entry_given_result_xadd_keeps_failing_will_remove_output_a
 
     assert not (tmp_path / output).exists()
     redis.xack.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_handle_entry_given_unparseable_job_will_trim_dead_letter_stream(tmp_path: Path) -> None:
+    """N14：dead-letter 寫入需帶近似 maxlen，避免 Stream 無限成長。"""
+    redis = _redis()
+
+    await consumer._handle_entry(redis, _settings(tmp_path), MagicMock(), "1-0", {PAYLOAD_FIELD: "not-json"})
+
+    assert redis.xadd.await_args.args[0] == DEAD_LETTER_STREAM
+    assert redis.xadd.await_args.kwargs == {"maxlen": STREAM_MAXLEN, "approximate": True}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_report_started_given_job_will_trim_result_stream(tmp_path: Path) -> None:
+    """N14：結果 Stream 寫入需帶近似 maxlen。"""
+    redis = _redis()
+
+    await consumer._report_started(redis, 7)
+
+    assert redis.xadd.await_args.args[0] == RESULT_STREAM
+    assert redis.xadd.await_args.kwargs == {"maxlen": STREAM_MAXLEN, "approximate": True}

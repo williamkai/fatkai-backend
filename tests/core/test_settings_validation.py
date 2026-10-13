@@ -10,7 +10,15 @@ from app.core.config import Settings, settings
 
 def _settings_with(**overrides: Any) -> Settings:
     base = settings.model_dump()
-    base.update(TURNSTILE_ENABLED=False, **overrides)
+    base.update({"TURNSTILE_ENABLED": False, **overrides})
+    if overrides.get("MODE") == "production":
+        safe_defaults: dict[str, Any] = {
+            "FRONTEND_URL": "https://app.example.com",
+            "BACKEND_CORS_ORIGINS": ["https://app.example.com"],
+            "TURNSTILE_ENABLED": True,
+            "TURNSTILE_SECRET_KEY": "secret",
+        }
+        base.update({key: value for key, value in safe_defaults.items() if key not in overrides})
     return Settings.model_validate(base)
 
 
@@ -43,3 +51,22 @@ def test_settings_given_development_without_resend_config_will_pass_validation()
     result = _settings_with(MODE="development", RESEND={"api_key": None, "from_email": None})
 
     assert result.RESEND.api_key is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("overrides", "match"),
+    [
+        ({"BACKEND_CORS_ORIGINS": ["https://app.example.com", "*"]}, "BACKEND_CORS_ORIGINS"),
+        ({"TURNSTILE_ENABLED": False}, "Turnstile"),
+        ({"FRONTEND_URL": "http://localhost:3000"}, "FRONTEND_URL"),
+        ({"FRONTEND_URL": "http://app.example.com"}, "FRONTEND_URL"),
+    ],
+)
+def test_settings_given_production_with_unsafe_security_config_will_fail_validation(
+    overrides: dict[str, Any], match: str
+) -> None:
+    """production 的 CORS 萬用字元、關閉 Turnstile、非 https／localhost 前端網址都必須啟動失敗（S2）。"""
+    resend = {"api_key": "re_xxx", "from_email": "noreply@example.com"}
+    with pytest.raises(ValidationError, match=match):
+        _settings_with(MODE="production", RESEND=resend, **overrides)

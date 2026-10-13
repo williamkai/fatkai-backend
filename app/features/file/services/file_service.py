@@ -170,43 +170,6 @@ class FileService:
         """補償未commit檔案；清理失敗不得遮蔽原交易錯誤。"""
         await self._cleanup_urls_best_effort(urls, operation="uncommitted_file")
 
-    async def _upload_file_uncommitted(
-        self,
-        user_id: int,
-        file: UploadFile,
-        *,
-        purpose: FilePurpose = FilePurpose.ATTACHMENT,
-        policy: _UploadPolicy = _IMAGE_ONLY_POLICY,
-    ) -> FileResource:
-        """驗證並寫入檔案與 FileResource，只 flush 不 commit。"""
-        stored = await self._store_upload(file, policy)
-        file_data = {
-            "user_id": user_id,
-            "url": stored.url,
-            "filename": stored.filename,
-            "file_type": stored.file_type,
-            "purpose": purpose,
-        }
-        try:
-            return await self.file_resource_repo.create(file_data)
-        except BaseException:
-            await self._cleanup_urls_best_effort([stored.url], operation="upload_create")
-            raise
-
-    async def _replace_file_uncommitted(self, record: FileResource, file: UploadFile) -> str:
-        """保留 FileResource ID 並替換實體圖片，只 flush 不 commit；回傳舊 URL。"""
-        stored = await self._store_upload(file, _IMAGE_ONLY_POLICY)
-        previous_url = record.url
-        try:
-            await self.file_resource_repo.update_instance(
-                record,
-                {"url": stored.url, "filename": stored.filename, "file_type": stored.file_type},
-            )
-        except BaseException:
-            await self._cleanup_urls_best_effort([stored.url], operation="file_replace")
-            raise
-        return previous_url
-
     async def register_generated_image_uncommitted(self, user_id: int, filename: str) -> FileResource:
         """把背景 worker 已寫入 uploads 的圖片登記為 FileResource，只 flush 不 commit。
 
@@ -337,6 +300,43 @@ class FileService:
             raise NotFoundError(message="找不到該圖片檔案")
 
         return candidate_path
+
+    async def _upload_file_uncommitted(
+        self,
+        user_id: int,
+        file: UploadFile,
+        *,
+        purpose: FilePurpose = FilePurpose.ATTACHMENT,
+        policy: _UploadPolicy = _IMAGE_ONLY_POLICY,
+    ) -> FileResource:
+        """驗證並寫入檔案與 FileResource，只 flush 不 commit。"""
+        stored = await self._store_upload(file, policy)
+        file_data = {
+            "user_id": user_id,
+            "url": stored.url,
+            "filename": stored.filename,
+            "file_type": stored.file_type,
+            "purpose": purpose,
+        }
+        try:
+            return await self.file_resource_repo.create(file_data)
+        except BaseException:
+            await self._cleanup_urls_best_effort([stored.url], operation="upload_create")
+            raise
+
+    async def _replace_file_uncommitted(self, record: FileResource, file: UploadFile) -> str:
+        """保留 FileResource ID 並替換實體圖片，只 flush 不 commit；回傳舊 URL。"""
+        stored = await self._store_upload(file, _IMAGE_ONLY_POLICY)
+        previous_url = record.url
+        try:
+            await self.file_resource_repo.update_instance(
+                record,
+                {"url": stored.url, "filename": stored.filename, "file_type": stored.file_type},
+            )
+        except BaseException:
+            await self._cleanup_urls_best_effort([stored.url], operation="file_replace")
+            raise
+        return previous_url
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     @staticmethod

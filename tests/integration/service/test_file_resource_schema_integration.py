@@ -6,9 +6,13 @@ from typing import Any
 
 import pytest
 from sqlalchemy import Connection, inspect
+from sqlalchemy.exc import IntegrityError
 
 from app.features.file.constants import ORIGINAL_FILENAME_MAX_LENGTH, PURPOSE_MAX_LENGTH
+from app.features.file.models.file_resource import FileResource
+from app.shared.constants import FilePurpose
 from tests.support.integration_database import AsyncSessionFactory
+from tests.utility.factory import ApiUserFactory
 
 pytestmark = [
     pytest.mark.transactional,
@@ -53,3 +57,20 @@ async def test_file_resources_given_migrated_schema_will_match_model_contract(
     assert (user_fk["referred_table"], user_fk["referred_columns"]) == ("users", ["id"])
     assert user_fk["options"].get("ondelete") == "CASCADE"
     assert {("user_id",), ("purpose",), ("created_at",)}.issubset(schema["indexed"])
+
+
+async def test_file_resources_given_duplicate_url_will_be_rejected_by_unique_index(
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """S22：磁碟檔案以 url（檔名）對應，同一 url 只能登記一列，避免刪除一列連帶刪掉另一列仍引用的檔案。"""
+    credentials = await api_user_factory.create()
+    url = "a" * 32 + ".webp"
+
+    async with transactional_session_factory() as session:
+        session.add(FileResource(user_id=credentials.user_id, url=url, purpose=FilePurpose.ATTACHMENT.value))
+        await session.flush()
+        session.add(FileResource(user_id=credentials.user_id, url=url, purpose=FilePurpose.ATTACHMENT.value))
+
+        with pytest.raises(IntegrityError, match="uq_file_resources_url"):
+            await session.flush()

@@ -32,7 +32,6 @@ class DateInviteLocation(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, comment="主鍵ID")
     invite_id: Mapped[int] = mapped_column(
         ForeignKey("date_invites.id", ondelete="CASCADE"),
-        index=True,
         nullable=False,
         comment="約會任務ID",
     )

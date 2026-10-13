@@ -233,19 +233,19 @@ async def test_check_rate_limit_given_logical_bucket_will_ignore_dynamic_path() 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_verify_email_rate_dependency_given_request_will_use_shared_bucket() -> None:
-    from app.api.dependencies.guards.rate_limit import VerifyEmailRateLimitDep
+async def test_complete_registration_rate_dependency_given_request_will_use_shared_bucket() -> None:
+    from app.api.dependencies.guards.rate_limit import CompleteRegistrationRateLimitDep
 
-    dependency = next(item for item in get_args(VerifyEmailRateLimitDep) if isinstance(item, DependsParam))
+    dependency = next(item for item in get_args(CompleteRegistrationRateLimitDep) if isinstance(item, DependsParam))
     limiter = dependency.dependency
     assert limiter is not None
     pipeline = _FakePipeline(1)
     redis = MagicMock()
     redis.pipeline = MagicMock(return_value=pipeline)
 
-    await limiter(_http_request("/v1/auth/verify-email"), redis)
+    await limiter(_http_request("/v1/auth/complete-registration"), redis)
 
-    assert pipeline.key == "rate_limit:verify_email:127.0.0.1"
+    assert pipeline.key == "rate_limit:complete_registration:127.0.0.1"
 
 
 @pytest.mark.unit

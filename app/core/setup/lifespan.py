@@ -1,5 +1,5 @@
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 from loguru import logger
@@ -33,22 +33,19 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
         # subscriber 清單逐一建立並啟動 RealtimeSubscriber，收到訊息後
         # 呼叫 connection_manager（全 app 共用的同一個 singleton）把訊息 send_text() 給
         # 本 worker 手上對應的 WebSocket 連線。新增訂閱者只需要改 registry.py，這裡不用動。
-        realtime_subscribers = start_realtime_subscribers(redis_manager.get_client(), connection_manager)
-        logger.info("✅ Realtime pub/sub subscribers started!")
+        async with AsyncExitStack() as cleanup:
+            realtime_subscribers = start_realtime_subscribers(redis_manager.get_client(), connection_manager)
+            cleanup.push_async_callback(stop_realtime_subscribers, realtime_subscribers)
+            logger.info("✅ Realtime pub/sub subscribers started!")
 
-        # 圖片轉換：接收背景 worker 回報的結果並回寫 Job；測試模式關閉（見 ImageTransformConfig）
-        image_transform_consumer: ImageTransformResultConsumer | None = None
-        if settings.IMAGE_TRANSFORM.result_consumer_enabled:
-            image_transform_consumer = ImageTransformResultConsumer()
-            image_transform_consumer.start()
-            logger.info("✅ Image transform result consumer started!")
+            # 清理先登記再啟動；啟動或停止失敗仍會執行其他清理，且例外照常傳播。
+            if settings.IMAGE_TRANSFORM.result_consumer_enabled:
+                image_transform_consumer = ImageTransformResultConsumer()
+                cleanup.push_async_callback(image_transform_consumer.stop)
+                image_transform_consumer.start()
+                logger.info("✅ Image transform result consumer started!")
 
-        yield
-
-        # app 關閉時對稱地停止所有背景監聽任務，避免 process 退出時留下還在跑的 asyncio.Task。
-        await stop_realtime_subscribers(realtime_subscribers)
-        if image_transform_consumer is not None:
-            await image_transform_consumer.stop()
+            yield
 
     finally:
         logger.info("🛑 System shutting down...")

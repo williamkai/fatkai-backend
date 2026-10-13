@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-from sqlalchemy import asc, select
+from sqlalchemy import asc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.note.models import Comment
@@ -36,6 +36,11 @@ class CommentRepository(BaseRepository[Comment]):
         stmt = select(Comment).where(Comment.parent_comment_id.in_(parent_ids)).order_by(asc(Comment.created_at))
         result = await self.db.execute(stmt)
         return result.scalars().all()
+
+    async def count_replies(self, parent_comment_id: int) -> int:
+        """某頂層留言底下的回覆數；含已刪除，與公開列表實際載入的筆數一致。"""
+        stmt = select(func.count(Comment.id)).where(Comment.parent_comment_id == parent_comment_id)
+        return int(await self.db.scalar(stmt) or 0)
 
     async def list_owned_comment_ids(self, note_id: int, user_id: int) -> list[int]:
         """查詢某筆記下屬於指定使用者的留言 id（不分頂層／回覆、不分是否匿名），已刪除排除；

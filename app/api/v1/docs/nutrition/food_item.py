@@ -79,6 +79,14 @@ CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     BASE_RESPONSES
     | VALIDATION_ERROR_422
     | doc_from_exc(
+        BusinessError,
+        description="廠商或分類不存在或已停用",
+        examples={
+            "廠商無法使用": "找不到指定的廠商，或該廠商已停用",
+            "分類無法使用": "找不到指定的分類，或該分類已停用",
+        },
+    )
+    | doc_from_exc(
         ConflictError,
         description="建立失敗 (資料衝突)",
         examples={"食物已存在": "相同名稱與品牌的食物已存在，請勿重複建立。"},
@@ -133,14 +141,24 @@ UPDATE_DESC = """
 ## 欄位省略與 null
 - 省略的欄位不變更。
 - `name`、`serving_amount`、`serving_unit`、`total_servings`、`calories`、`protein`、`fat`、`carbohydrates`
-  送 `null` 回 `422`。
+  與 `vendor_ids` 送 `null` 回 `422`。
 - `brand`、`description`、`sodium`、`sugar`、`fiber`、`saturated_fat`、`trans_fat` 送 `null` 會清除該值。
+- `vendor_ids` 省略不變、陣列整組取代、`[]` 清空；`category_id=null` 清除分類。
+- `allergens=null` 表示未知，`[]` 表示已確認無過敏原；`caffeine=null` 表示未知。
 """
 
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     AUTH_ERROR_401
     | VALIDATION_ERROR_422
+    | doc_from_exc(
+        BusinessError,
+        description="廠商或分類不存在或已停用",
+        examples={
+            "廠商無法使用": "找不到指定的廠商，或該廠商已停用",
+            "分類無法使用": "找不到指定的分類，或該分類已停用",
+        },
+    )
     | doc_from_exc(
         AccessDeniedError,
         description="權限不足 (模組權限或 Private FoodItem 非 owner)",

@@ -11,6 +11,7 @@ from unittest.mock import ANY, AsyncMock, MagicMock
 import pytest
 from pydantic import ValidationError
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,9 +20,16 @@ from app.core.exceptions import (
     BusinessError,
     ChatRoomBannedError,
     ChatRoomPasswordError,
+    ChatRoomPasswordLockedError,
     ConflictError,
     DatabaseError,
     NotFoundError,
+    RedisUnavailableError,
+)
+from app.features.chat.constants import (
+    CHAT_PASSWORD_LOCK_SECONDS,
+    CHAT_PASSWORD_MAX_FAILURES,
+    chat_room_password_failures_key,
 )
 from app.features.chat.repositories import ChatRoomMemberRepository, ChatRoomRepository
 from app.features.chat.schemas.chat_room_schema import ChatRoomCreate, ChatRoomUpdate
@@ -103,10 +111,10 @@ async def test_get_room_detail_given_active_member_will_show_online_user_ids() -
 @pytest.mark.unit
 def test_chat_room_create_given_public_room_with_password_will_raise_validation_error() -> None:
     """ChatRoomCreate：公開房間不可帶密碼——CONTEXT.md「Public room must not carry a password」
-    不變量；修正前 `{"is_public": true, "password": "1234"}` 會成功建立帶 password_hash 的
+    不變量；修正前 `{"is_public": true, "password": "pass1234"}` 會成功建立帶 password_hash 的
     Public 房間（見 CHAT-M1）。"""
     with pytest.raises(ValidationError, match="公開房間不需要設定密碼"):
-        ChatRoomCreate.model_validate({"name": "測試房間", "is_public": True, "password": "1234"})
+        ChatRoomCreate.model_validate({"name": "測試房間", "is_public": True, "password": "pass1234"})
 
 
 @pytest.mark.unit
@@ -119,8 +127,8 @@ def test_chat_room_create_given_private_room_without_password_will_raise_validat
 @pytest.mark.unit
 def test_chat_room_create_given_private_room_with_password_will_not_raise() -> None:
     """ChatRoomCreate：非公開房間帶密碼是合法組合。"""
-    obj_in = ChatRoomCreate.model_validate({"name": "測試房間", "is_public": False, "password": "1234"})
-    assert obj_in.password == "1234"
+    obj_in = ChatRoomCreate.model_validate({"name": "測試房間", "is_public": False, "password": "pass1234"})
+    assert obj_in.password == "pass1234"
 
 
 @pytest.mark.unit
@@ -184,7 +192,7 @@ async def test_update_room_given_public_room_with_password_will_raise_business_e
     svc = _svc(mock_db, mock_redis, room_repo=room_repo)
 
     with pytest.raises(BusinessError, match="公開房間不需要設定密碼"):
-        await svc.update_room(_token(1), 1, ChatRoomUpdate(password="secret"))
+        await svc.update_room(_token(1), 1, ChatRoomUpdate(password="secret123"))
 
     room_repo.update_instance.assert_not_called()
     mock_db.commit.assert_not_awaited()
@@ -309,10 +317,13 @@ async def test_authorize_and_join_given_over_72_bytes_password_will_raise_passwo
 ) -> None:
     """L-061：WS join 帶超長密碼時視為密碼錯誤（對應專用 close code），而不是漏出 AuthenticationError。"""
     room_repo = AsyncMock(spec=ChatRoomRepository)
-    private_room = SimpleNamespace(id=1, owner_id=1, is_public=False, name="房", password_hash=hash_password("1234"))
+    private_room = SimpleNamespace(
+        id=1, owner_id=1, is_public=False, name="房", password_hash=hash_password("pass1234")
+    )
     room_repo.get_by_id = AsyncMock(return_value=private_room)
     member_repo = AsyncMock(spec=ChatRoomMemberRepository)
     member_repo.get_by_room_and_user = AsyncMock(return_value=None)
+    _stub_password_throttle(mock_redis)
     svc = _svc(mock_db, mock_redis, room_repo=room_repo, member_repo=member_repo)
 
     with pytest.raises(ChatRoomPasswordError):
@@ -321,9 +332,23 @@ async def test_authorize_and_join_given_over_72_bytes_password_will_raise_passwo
     member_repo.create.assert_not_awaited()
 
 
+def _stub_password_throttle(mock_redis: AsyncMock, *, failures: int = 0) -> MagicMock:
+    """模擬密碼失敗節流用到的 Redis 呼叫（GET 計數、DEL 清除、pipeline INCR＋EXPIRE）；回傳 pipeline 供斷言。
+    redis-py 的 pipeline()／pipe.incr()／pipe.expire() 皆為同步呼叫（只有 execute() 是 async），故用 MagicMock。"""
+    mock_redis.get = AsyncMock(return_value=str(failures) if failures else None)
+    mock_redis.delete = AsyncMock(return_value=1)
+    pipe = MagicMock()
+    pipe.execute = AsyncMock(return_value=[1, True])
+    pipe.__aenter__ = AsyncMock(return_value=pipe)
+    pipe.__aexit__ = AsyncMock(return_value=False)
+    mock_redis.pipeline = MagicMock(return_value=pipe)
+    return pipe
+
+
 def _join_svc(
     mock_db: AsyncMock, mock_redis: AsyncMock, *, room: SimpleNamespace, member: SimpleNamespace | None
 ) -> tuple[ChatRoomService, AsyncMock]:
+    _stub_password_throttle(mock_redis)
     room_repo = AsyncMock(spec=ChatRoomRepository)
     room_repo.get_by_id = AsyncMock(return_value=room)
     member_repo = AsyncMock(spec=ChatRoomMemberRepository)
@@ -403,7 +428,7 @@ async def test_authorize_and_join_given_banned_privileged_admin_will_bypass_ban_
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
     """Q-011：Admin 略過 Private 密碼與 banned 檢查（管理需要），見 CONTEXT.md。"""
-    room = SimpleNamespace(id=1, owner_id=9, is_public=False, name="房", password_hash=hash_password("1234"))
+    room = SimpleNamespace(id=1, owner_id=9, is_public=False, name="房", password_hash=hash_password("pass1234"))
     svc, _ = _join_svc(mock_db, mock_redis, room=room, member=SimpleNamespace(banned_at=now_utc()))
 
     assert await svc.authorize_and_join(_token(2, admin=True), 1, None) is room
@@ -414,11 +439,11 @@ async def test_authorize_and_join_given_banned_privileged_admin_will_bypass_ban_
 async def test_authorize_and_join_given_private_room_wrong_password_will_raise_before_creating_member(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    room = SimpleNamespace(id=1, owner_id=9, is_public=False, name="房", password_hash=hash_password("1234"))
+    room = SimpleNamespace(id=1, owner_id=9, is_public=False, name="房", password_hash=hash_password("pass1234"))
     svc, member_repo = _join_svc(mock_db, mock_redis, room=room, member=None)
 
     with pytest.raises(ChatRoomPasswordError):
-        await svc.authorize_and_join(_token(2), 1, "0000")
+        await svc.authorize_and_join(_token(2), 1, "wrong1234")
 
     member_repo.create.assert_not_awaited()
 
@@ -485,3 +510,80 @@ async def test_release_transaction_given_open_read_transaction_will_rollback_to_
     await svc.release_transaction()
 
     mock_db.rollback.assert_awaited_once()
+
+
+# ── 私人房間密碼失敗節流（S17）────────────────────────────────────────────────────────────
+
+
+def _private_room() -> SimpleNamespace:
+    return SimpleNamespace(id=1, owner_id=9, is_public=False, name="房", password_hash=hash_password("pass1234"))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_authorize_and_join_given_wrong_password_will_count_failure_with_ttl(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    svc, _ = _join_svc(mock_db, mock_redis, room=_private_room(), member=None)
+    pipe = _stub_password_throttle(mock_redis)
+
+    with pytest.raises(ChatRoomPasswordError):
+        await svc.authorize_and_join(_token(2), 1, "wrong1234")
+
+    key = chat_room_password_failures_key(1, 2)
+    pipe.incr.assert_called_once_with(key)
+    pipe.expire.assert_called_once_with(key, CHAT_PASSWORD_LOCK_SECONDS)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_authorize_and_join_given_failures_reached_limit_will_lock_even_with_correct_password(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    svc, member_repo = _join_svc(mock_db, mock_redis, room=_private_room(), member=None)
+    pipe = _stub_password_throttle(mock_redis, failures=CHAT_PASSWORD_MAX_FAILURES)
+
+    with pytest.raises(ChatRoomPasswordLockedError):
+        await svc.authorize_and_join(_token(2), 1, "pass1234")
+
+    pipe.incr.assert_not_called()
+    member_repo.create.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_authorize_and_join_given_correct_password_after_failures_will_clear_counter(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    svc, _ = _join_svc(mock_db, mock_redis, room=_private_room(), member=None)
+    _stub_password_throttle(mock_redis, failures=CHAT_PASSWORD_MAX_FAILURES - 1)
+
+    await svc.authorize_and_join(_token(2), 1, "pass1234")
+
+    mock_redis.delete.assert_awaited_once_with(chat_room_password_failures_key(1, 2))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_authorize_and_join_given_owner_will_skip_password_throttle(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    room = SimpleNamespace(id=1, owner_id=2, is_public=False, name="房", password_hash=hash_password("pass1234"))
+    svc, _ = _join_svc(mock_db, mock_redis, room=room, member=SimpleNamespace(banned_at=None))
+    _stub_password_throttle(mock_redis, failures=CHAT_PASSWORD_MAX_FAILURES)
+
+    assert await svc.authorize_and_join(_token(2), 1, None) is room
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_authorize_and_join_given_redis_unavailable_will_fail_closed(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    svc, member_repo = _join_svc(mock_db, mock_redis, room=_private_room(), member=None)
+    mock_redis.get = AsyncMock(side_effect=RedisError("down"))
+
+    with pytest.raises(RedisUnavailableError):
+        await svc.authorize_and_join(_token(2), 1, "pass1234")
+
+    member_repo.create.assert_not_awaited()

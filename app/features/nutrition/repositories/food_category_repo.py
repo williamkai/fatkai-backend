@@ -23,16 +23,6 @@ class FoodCategoryRepository(BaseRepository[FoodCategory]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
-    async def get_active_by_code(self, code: str) -> FoodCategory | None:
-        """依穩定代碼取得啟用中的分類，供匯入指定分類。"""
-        stmt = select(self.model).where(
-            self.model.code == code,
-            self.model.is_active.is_(True),
-            self.model.deleted_at.is_(None),
-        )
-        result = await self.db.execute(stmt)
-        return result.scalars().first()
-
     async def list_all(self, *, include_inactive: bool) -> Sequence[FoodCategory]:
         """列出分類（受限靜態集合，不分頁），依 sort_order、id 排序。"""
         conditions = [self.model.deleted_at.is_(None)]

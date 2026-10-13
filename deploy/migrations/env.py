@@ -58,6 +58,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        compare_server_default=True,
     )
 
     with context.begin_transaction():
@@ -69,7 +70,7 @@ def do_run_migrations(connection: Connection) -> None:
     [同步執行器]
     這是真正執行 Migration 的地方，由 run_async_migrations 呼叫。
     """
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(connection=connection, target_metadata=target_metadata, compare_server_default=True)
 
     with context.begin_transaction():
         context.run_migrations()

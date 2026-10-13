@@ -62,7 +62,7 @@ run:
 
 run-workers:
 	@echo "🚀 啟動 4 個 Workers 進行併發測試..."
-	$(UV_RUN) uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4
+	$(UV_RUN) uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4 --ws-max-size 16384
 
 # 圖片轉換 worker：由 $(ENV_FILE) 的 Redis 設定組出連線字串，與 make run 共用同一個 Redis 與 uploads 目錄
 worker-image-toon:

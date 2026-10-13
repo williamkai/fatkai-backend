@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from typing import cast
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
@@ -23,6 +24,7 @@ from app.core.exceptions import (
     BusinessError,
     ChatRoomBannedError,
     ChatRoomPasswordError,
+    ChatRoomPasswordLockedError,
     NotFoundError,
     RedisUnavailableError,
     TokenExpiredError,
@@ -32,9 +34,12 @@ from app.core.rate_limit import check_rate_limit
 from app.core.realtime import publish_event
 from app.core.request_ip import get_client_ip
 from app.features.chat.constants import (
+    CHAT_CLIENT_ID_MAX_LENGTH,
+    CHAT_CLIENT_ID_PATTERN,
     CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS,
     CHAT_WS_CLOSE_BANNED,
     CHAT_WS_CLOSE_PASSWORD_INCORRECT,
+    CHAT_WS_CLOSE_PASSWORD_LOCKED,
     CHAT_WS_SESSION_RECHECK_SECONDS,
     ChatEventType,
     chat_room_channel,
@@ -67,38 +72,8 @@ async def chat_room_ws(  # noqa: PLR0913
     # 先完成握手，後續拒絕連線才能傳遞自訂 close code。
     await websocket.accept()
 
-    try:
-        await check_rate_limit(
-            websocket,
-            redis,
-            times=_RATE_LIMIT.chat_ws_connect_times,
-            seconds=_RATE_LIMIT.chat_ws_connect_seconds,
-            bucket="chat_ws_connect",
-        )
-    except RateLimitError:
-        await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
-        return
-
-    try:
-        current_user = await get_ws_current_user(websocket, auth_service)
-    except AuthenticationError, TokenExpiredError:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        return
-    except RedisUnavailableError:
-        # 握手已 accept，全域 handler 只處理 HTTP，需在此明確關閉（M-024）
-        await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
-        return
-
-    try:
-        await room_service.authorize_and_join(current_user, room_id, password)
-    except NotFoundError:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        return
-    except ChatRoomBannedError:
-        await websocket.close(code=CHAT_WS_CLOSE_BANNED)
-        return
-    except ChatRoomPasswordError:
-        await websocket.close(code=CHAT_WS_CLOSE_PASSWORD_INCORRECT)
+    current_user = await _admit_connection(websocket, redis, room_service, auth_service, room_id, password)
+    if current_user is None:
         return
 
     # 既有成員的握手只做唯讀查詢；進入長連線前先結束 transaction，別讓 connection 被 WS 佔住（M-012）
@@ -114,6 +89,43 @@ async def chat_room_ws(  # noqa: PLR0913
         redis,
         notify_offline_members_use_case,
     )
+
+
+async def _admit_connection(  # noqa: PLR0913
+    websocket: WebSocket,
+    redis: RedisDep,
+    room_service: ChatRoomServiceDep,
+    auth_service: AuthServiceDep,
+    room_id: int,
+    password: str | None,
+) -> TokenUser | None:
+    """握手後的准入檢查（限流 → 驗證身分 → 房間授權與加入）；任一步失敗就以對應 close code 關閉並回傳 None。"""
+    current_user: TokenUser | None = None
+    close_code: int
+    try:
+        await check_rate_limit(
+            websocket,
+            redis,
+            times=_RATE_LIMIT.chat_ws_connect_times,
+            seconds=_RATE_LIMIT.chat_ws_connect_seconds,
+            bucket="chat_ws_connect",
+        )
+        current_user = await get_ws_current_user(websocket, auth_service)
+        await room_service.authorize_and_join(current_user, room_id, password)
+        return current_user
+    except RateLimitError, RedisUnavailableError:
+        # 握手已 accept，全域 handler 只處理 HTTP，Redis 不可用也需在此明確關閉（M-024）
+        close_code = status.WS_1013_TRY_AGAIN_LATER
+    except AuthenticationError, TokenExpiredError, NotFoundError:
+        close_code = status.WS_1008_POLICY_VIOLATION
+    except ChatRoomBannedError:
+        close_code = CHAT_WS_CLOSE_BANNED
+    except ChatRoomPasswordLockedError:
+        close_code = CHAT_WS_CLOSE_PASSWORD_LOCKED
+    except ChatRoomPasswordError:
+        close_code = CHAT_WS_CLOSE_PASSWORD_INCORRECT
+    await websocket.close(code=close_code)
+    return None
 
 
 async def _run_room_connection(  # noqa: PLR0913
@@ -292,18 +304,21 @@ async def _handle_incoming_message(  # noqa: PLR0913
             bucket="chat_message_send",
         )
     except RateLimitError:
-        await _send_error(websocket, "發言太快，請稍後再試")
+        # 限流發生在解析之前，用寬鬆方式取出 client_id，讓前端知道是哪一次送出被拒絕（S36）
+        await _send_error(websocket, "發言太快，請稍後再試", client_id=_peek_client_id(raw))
         return True
 
     try:
         payload = ChatMessageCreate.model_validate_json(raw)
     except ValidationError:
-        await _send_error(websocket, "訊息格式錯誤")
+        await _send_error(websocket, "訊息格式錯誤", client_id=_peek_client_id(raw))
         return True
 
     message = await _send_message_or_close(websocket, message_service, auth_service, current_user, room_id, payload)
     if message is None:
         return websocket.client_state != WebSocketState.DISCONNECTED
+    if payload.client_id is not None:
+        await _send_ack(websocket, payload.client_id)
     await _notify_offline_members(notify_offline_members_use_case, room_id, current_user.user_id, message)
     return True
 
@@ -329,9 +344,9 @@ async def _send_message_or_close(  # noqa: PLR0913
     except NotFoundError:
         await websocket.close(code=status.WS_1001_GOING_AWAY)
     except RedisUnavailableError:
-        await _send_error(websocket, "暫時無法發送訊息，請稍後再試")
+        await _send_error(websocket, "暫時無法發送訊息，請稍後再試", client_id=payload.client_id)
     except BusinessError as error:
-        await _send_error(websocket, error.message)
+        await _send_error(websocket, error.message, client_id=payload.client_id)
     return None
 
 
@@ -346,12 +361,39 @@ async def _notify_offline_members(
         logger.bind(room_id=room_id, exception=type(error).__name__).warning("聊天室離線推播發送失敗")
 
 
-async def _send_error(websocket: WebSocket, message: str) -> None:
+async def _send_error(websocket: WebSocket, message: str, *, client_id: str | None = None) -> None:
     """直接對這一條 websocket send_text()，不經過 Redis／hub，因為錯誤只跟這條連線有關，
     不需要也不該廣播給房間內其他人。訊息信封格式跟 publish_event() 產生的一致（{event, data}），
-    方便前端用同一套 parse 邏輯處理。"""
-    payload = {"event": ChatEventType.ERROR.value, "data": {"message": message}}
+    方便前端用同一套 parse 邏輯處理。該次送出若帶有 client_id 則一併帶回，前端據此還原對應的草稿（S36）。"""
+    data: dict[str, str] = {"message": message}
+    if client_id is not None:
+        data["client_id"] = client_id
+    payload = {"event": ChatEventType.ERROR.value, "data": data}
     await websocket.send_text(json.dumps(payload))
+
+
+async def _send_ack(websocket: WebSocket, client_id: str) -> None:
+    """訊息已寫入後只回給送出者；與房間廣播的 message_created 互不依賴（S36）。"""
+    payload = {"event": ChatEventType.MESSAGE_ACK.value, "data": {"client_id": client_id}}
+    await websocket.send_text(json.dumps(payload))
+
+
+def _peek_client_id(raw: str) -> str | None:
+    """在完整驗證之前（限流、格式錯誤）盡力取出 client_id；格式不符一律視為沒有，不為此再拋錯。"""
+    try:
+        decoded = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(decoded, dict):
+        return None
+    client_id = decoded.get("client_id")
+    if (
+        isinstance(client_id, str)
+        and 0 < len(client_id) <= CHAT_CLIENT_ID_MAX_LENGTH
+        and re.fullmatch(CHAT_CLIENT_ID_PATTERN, client_id)
+    ):
+        return client_id
+    return None
 
 
 async def _send_joined(websocket: WebSocket) -> None:

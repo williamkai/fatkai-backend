@@ -173,23 +173,6 @@ class AuthService:
         await self._ensure_not_logged_out_during_refresh(refresh_jti)
         return self.build_token_for_user(user)
 
-    async def _ensure_not_logged_out_during_refresh(self, refresh_jti: str) -> None:
-        """登出優先（Q-036）：佔用後若同一個 refresh JTI 已被 logout 覆寫，拒絕簽發新 token pair。
-
-        只能縮小而無法消除交錯窗口（logout 若發生在這次檢查之後，新 token 已簽發）。
-        Redis 讀取失敗時不拒絕：此時舊 JTI 已被佔用，拒絕會讓使用者無法重試（M-001），
-        且 logout 的撤銷仍會在其本身的路徑上 fail-closed。
-        """
-        try:
-            current = await self.redis.get(f"{TOKEN_BLACKLIST_PREFIX}{refresh_jti}")
-        except RedisError as exc:
-            logger.bind(operation="refresh_logout_check", redis_exception=type(exc).__name__).warning(
-                "Redis 操作失敗，略過 refresh 與 logout 交錯檢查"
-            )
-            return
-        if current != _REFRESH_CLAIM_VALUE:
-            raise AuthenticationError(message="已登出，請重新登入")
-
     def build_token_for_user(self, user: User) -> AuthTokens:
         """
         統一的 token 簽發邏輯，login 跟 refresh_token 都用這個
@@ -221,6 +204,23 @@ class AuthService:
             refresh_token=refresh_token,
             user=user_info,
         )
+
+    async def _ensure_not_logged_out_during_refresh(self, refresh_jti: str) -> None:
+        """登出優先（Q-036）：佔用後若同一個 refresh JTI 已被 logout 覆寫，拒絕簽發新 token pair。
+
+        只能縮小而無法消除交錯窗口（logout 若發生在這次檢查之後，新 token 已簽發）。
+        Redis 讀取失敗時不拒絕：此時舊 JTI 已被佔用，拒絕會讓使用者無法重試（M-001），
+        且 logout 的撤銷仍會在其本身的路徑上 fail-closed。
+        """
+        try:
+            current = await self.redis.get(f"{TOKEN_BLACKLIST_PREFIX}{refresh_jti}")
+        except RedisError as exc:
+            logger.bind(operation="refresh_logout_check", redis_exception=type(exc).__name__).warning(
+                "Redis 操作失敗，略過 refresh 與 logout 交錯檢查"
+            )
+            return
+        if current != _REFRESH_CLAIM_VALUE:
+            raise AuthenticationError(message="已登出，請重新登入")
 
     async def _blacklist_jti_with_retry(self, jti: str, ttl: int) -> None:
         """將 JTI 寫入 Redis 黑名單；短暫 Redis 故障時重試，仍失敗則拋 LogoutRevocationError。"""

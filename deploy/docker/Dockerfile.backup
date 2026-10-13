@@ -1,16 +1,28 @@
 # digest 對應 debian:bookworm-slim；升級方式：docker buildx imagetools inspect debian:bookworm-slim
 FROM debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818
 
-# 加入 PostgreSQL 官方套件庫（才能安裝 pg18）
-RUN apt-get update && apt-get install -y curl gnupg && \
-    curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
-    | gpg --dearmor -o /usr/share/keyrings/postgresql.gpg && \
+# PostgreSQL 官方套件庫簽章金鑰的指紋（ACCC4CF8）。升級時須對照 https://www.postgresql.org/download/linux/debian/
+# 官網公布的指紋人工核對後才能修改；下載到的金鑰指紋不符就讓 build 失敗，避免信任被竄改的金鑰。
+ARG PGDG_KEY_FINGERPRINT=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+
+# 加入 PostgreSQL 官方套件庫（才能安裝 pg18）。curl／gnupg 只用於取得並驗證金鑰，同一層用完即移除；
+# ca-certificates 明確安裝（標為手動安裝），之後 apt 連 https 套件庫仍需要它。
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg && \
+    curl -fsSL -o /tmp/pgdg.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc && \
+    actual="$(gpg --show-keys --with-colons /tmp/pgdg.asc | awk -F: '$1=="fpr"{print $10; exit}')" && \
+    if [ "$actual" != "$PGDG_KEY_FINGERPRINT" ]; then \
+        echo "PostgreSQL 套件庫金鑰指紋不符：預期 $PGDG_KEY_FINGERPRINT，實際 $actual" >&2; exit 1; \
+    fi && \
+    gpg --dearmor -o /usr/share/keyrings/postgresql.gpg /tmp/pgdg.asc && \
     echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] \
     https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" \
-    > /etc/apt/sources.list.d/pgdg.list
+    > /etc/apt/sources.list.d/pgdg.list && \
+    rm -f /tmp/pgdg.asc && \
+    apt-get purge -y --auto-remove curl gnupg && \
+    rm -rf /var/lib/apt/lists/*
 
 # 安裝 pg18 client、rclone、cron 與程序鎖工具
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     postgresql-client-18 \
     rclone \
     cron \

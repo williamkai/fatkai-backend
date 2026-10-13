@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 
 from app.api.dependencies import CurrentUser, LifeCalculatorPersonServiceDep
 from app.api.v1.docs.life_calculator import people as people_doc
+from app.features.life_calculator.schemas._types import LifeCalculatorRecordId
 from app.features.life_calculator.schemas.life_calculator_person_schema import (
     LifeCalculatorPersonCreate,
     LifeCalculatorPersonRead,
@@ -69,7 +70,7 @@ async def create_person(
     responses=people_doc.ITEM_RESPONSES,
 )
 async def update_person(
-    person_id: int,
+    person_id: LifeCalculatorRecordId,
     data: LifeCalculatorPersonUpdate,
     service: LifeCalculatorPersonServiceDep,
     current_user: CurrentUser,
@@ -86,7 +87,7 @@ async def update_person(
     responses=people_doc.ITEM_RESPONSES,
 )
 async def delete_person(
-    person_id: int,
+    person_id: LifeCalculatorRecordId,
     service: LifeCalculatorPersonServiceDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[bool]:

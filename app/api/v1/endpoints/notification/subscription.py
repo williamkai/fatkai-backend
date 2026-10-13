@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.dependencies import CurrentUser, NotificationServiceDep
+from app.api.dependencies import CurrentUser, NotificationServiceDep, PushSubscriptionWriteRateLimitDep
 from app.api.v1.docs.notification import subscription as subscription_doc
 from app.features.notification.schemas.push_subscription_schema import (
     PushSubscriptionCreate,
@@ -23,6 +23,7 @@ async def subscribe(
     data: PushSubscriptionCreate,
     service: NotificationServiceDep,
     current_user: CurrentUser,
+    _: PushSubscriptionWriteRateLimitDep,
 ) -> ResponseSchema[PushSubscriptionRead]:
     result = await service.subscribe(current_user, data)
     return ResponseSchema[PushSubscriptionRead](data=result)

@@ -50,8 +50,7 @@ services:
     image: postgres:18-alpine
     container_name: fatkai_api_db
     restart: always
-    env_file:
-      - ../../.env
+    # 只給 postgres 映像需要的變數，不帶整份 .env（映像是第三方的，不該拿到 JWT secret 等金鑰）
     environment:
       - POSTGRES_USER=${DATABASE__POSTGRES__USER}
       - POSTGRES_PASSWORD=${DATABASE__POSTGRES__PASSWORD}
@@ -76,8 +75,10 @@ services:
     image: redis:7-alpine
     container_name: fatkai_api_redis
     restart: always
-    env_file:
-      - ../../.env
+    # 只給啟動指令與 healthcheck 用到的兩組密碼，不帶整份 .env；缺任一個由下方 command 的 :? 檢查擋下
+    environment:
+      - DATABASE__REDIS__PASSWORD=${DATABASE__REDIS__PASSWORD:-}
+      - IMAGE_TOON_REDIS_PASSWORD=${IMAGE_TOON_REDIS_PASSWORD:-}
     # ACL（M-014）：default 使用者給 API（密碼不變）；image_toon 使用者只能碰 Worker 的 Stream 與模型清單 key。
     # 密碼來自 env_file；缺任一個就拒絕啟動，避免以空密碼或無 Worker 使用者的狀態上線。
     # 變更 Worker 的 Redis 指令或 key 時，同步更新 docs/operations/image-toon-redis-acl.md
@@ -150,14 +151,19 @@ services:
       dockerfile: deploy/docker/Dockerfile.backup
     container_name: fatkai_api_backup
     restart: always
-    env_file:
-      - ../../.env
+    # 只給 backup.sh 用到的變數，不帶整份 .env；Dockerfile.backup 的 CMD 依 DATABASE__／BACKUP_ 前綴
+    # 把它們寫進 /etc/environment 給 cron 使用，新增變數時前綴需對上
     environment:
       - RCLONE_CONFIG=/home/backupuser/.config/rclone/rclone.conf
+      - DATABASE__POSTGRES__USER=${DATABASE__POSTGRES__USER}
+      - DATABASE__POSTGRES__PASSWORD=${DATABASE__POSTGRES__PASSWORD}
+      - DATABASE__POSTGRES__DB_NAME=${DATABASE__POSTGRES__DB_NAME}
+      - BACKUP_RCLONE_DEST=${BACKUP_RCLONE_DEST:-gdrive:FastAPI_Backups}
+      - BACKUP_RETAIN_DAYS=${BACKUP_RETAIN_DAYS:-7}
     volumes:
       - ../../backup:/backup
       - ../../uploads:/uploads:ro
-      - /home/william/secrets:/secrets:ro
+      # 只掛 rclone 設定；backup.sh 不使用 secrets 目錄的其他內容
       - /home/william/secrets/rclone:/home/backupuser/.config/rclone
     depends_on:
       db:

@@ -54,7 +54,7 @@ _ERROR_CONTRACTS = (
     ("/v1/finance/goals/{goal_id}", "get", _ITEM_ERRORS),
     ("/v1/finance/goals/{goal_id}", "patch", _CONFLICT_WRITE_ERRORS),
     ("/v1/finance/goals/{goal_id}", "delete", _ITEM_ERRORS),
-    ("/v1/food-items/{food_id}", "patch", frozenset({"401", "403", "404", "409", "422"})),
+    ("/v1/food-items/{food_id}", "patch", frozenset({"400", "401", "403", "404", "409", "422"})),
     ("/v1/diet-logs/batch", "post", frozenset({"401", "403", "404", "422", "429"})),
     ("/v1/workout-logs/", "post", frozenset({"401", "403", "404", "409", "422", "429"})),
     ("/v1/workout-logs/{session_id}", "patch", frozenset({"400", "401", "403", "404", "422", "429"})),
@@ -85,7 +85,7 @@ _ERROR_CONTRACTS = (
     ("/v1/chat/rooms/{room_id}/members/{user_id}/unban", "post", _ITEM_CONFLICT_ERRORS),
     ("/v1/chat/rooms/{room_id}/messages", "get", _ITEM_ERRORS),
     # Notification（R-093）
-    ("/v1/notifications/subscriptions", "post", _AUTH_QUERY_ERRORS),
+    ("/v1/notifications/subscriptions", "post", _AUTH_QUERY_ERRORS | {"429"}),
     ("/v1/notifications/subscriptions", "delete", _AUTH_QUERY_ERRORS),
     # Image Transform（R-100）
     ("/v1/image-transforms/options", "get", frozenset({"401", "403"})),

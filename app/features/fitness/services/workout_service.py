@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
@@ -5,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.features.fitness.models import Exercise
 from app.features.fitness.repositories import ExerciseRepository, WorkoutSessionRepository, WorkoutSetRepository
 from app.features.fitness.schemas.workout_schema import (
     WorkoutSearchParams,
@@ -12,6 +14,7 @@ from app.features.fitness.schemas.workout_schema import (
     WorkoutSessionRead,
     WorkoutSessionSyncRead,
     WorkoutSessionUpdate,
+    WorkoutSetCreate,
     WorkoutSyncParams,
 )
 from app.features.fitness.utils import fork_exercise
@@ -40,12 +43,7 @@ class WorkoutService:
         # 逐筆 set 沒有獨立的冪等身分（update_session 更新時整包刪除重建，set 的 server id 本來就不穩定）。
         existing = await self.workout_session_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
         if existing:
-            existing_with_details = await self.workout_session_repo.get_session_with_details(
-                existing.id, user_id, include_deleted=True
-            )
-            if not existing_with_details:
-                raise NotFoundError(message="找不到該健身紀錄")
-            return WorkoutSessionRead.model_validate(existing_with_details)
+            return await self._read_idempotent_replay(existing.id, user_id)
 
         session_data = obj_in.model_dump(exclude={"sets"})
         session_data["user_id"] = user_id
@@ -58,18 +56,14 @@ class WorkoutService:
                 # workout_sessions 除了 client_uuid 沒有其他唯一約束，IntegrityError 只可能是 race。
                 raced = await self.workout_session_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
                 if raced:
-                    raced_with_details = await self.workout_session_repo.get_session_with_details(
-                        raced.id, user_id, include_deleted=True
-                    )
-                    if not raced_with_details:
-                        raise NotFoundError(message="找不到該健身紀錄") from db_err
-                    return WorkoutSessionRead.model_validate(raced_with_details)
+                    return await self._read_idempotent_replay(raced.id, user_id)
                 # 同 owner 查無：這個 client_uuid 屬於其他 User（全表唯一），回 typed 409 而非 500（L-034）
                 raise ConflictError(message="用戶端識別碼衝突，請重新產生後再試一次。") from db_err
             raise
 
+        forked_by_id = await self._fork_exercises_in_lock_order(user_id, obj_in.sets)
         for index, set_in in enumerate(obj_in.sets, 1):
-            forked_exercise = await fork_exercise(self.session, self.exercise_repo, set_in.exercise_id, user_id)
+            forked_exercise = forked_by_id[set_in.exercise_id]
 
             set_data = set_in.model_dump()
             set_data["session_id"] = new_session.id
@@ -142,10 +136,8 @@ class WorkoutService:
 
         if obj_in.sets is not None:
             # fork_exercise 只做 flush，與後續的 delete + create 共同原子提交
-            forked_exercises = []
-            for set_in in obj_in.sets:
-                forked_exercise = await fork_exercise(self.session, self.exercise_repo, set_in.exercise_id, user_id)
-                forked_exercises.append((set_in, forked_exercise))
+            forked_by_id = await self._fork_exercises_in_lock_order(user_id, obj_in.sets)
+            forked_exercises = [(set_in, forked_by_id[set_in.exercise_id]) for set_in in obj_in.sets]
 
             await self.workout_set_repo.delete_by_session_id(session_id)
 
@@ -173,6 +165,22 @@ class WorkoutService:
         await self.workout_set_repo.soft_delete_by_session_id(session_id)
         await self.session.commit()
         return True
+
+    async def _read_idempotent_replay(self, session_id: int, user_id: int) -> WorkoutSessionRead:
+        """client_uuid 重送或競態時回傳既有場次（含已刪除的 tombstone）。"""
+        details = await self.workout_session_repo.get_session_with_details(session_id, user_id, include_deleted=True)
+        if not details:
+            raise NotFoundError(message="找不到該健身紀錄")
+        return WorkoutSessionRead.model_validate(details)
+
+    async def _fork_exercises_in_lock_order(
+        self, user_id: int, sets: Sequence[WorkoutSetCreate]
+    ) -> dict[int, Exercise]:
+        """依遞增 id 對不重複的動作逐一 fork；fork 會鎖 Public Exercise 列，固定順序避免並行交易互相死結。"""
+        return {
+            exercise_id: await fork_exercise(self.session, self.exercise_repo, exercise_id, user_id)
+            for exercise_id in sorted({set_in.exercise_id for set_in in sets})
+        }
 
     def _normalize_set_data(self, set_data: dict[str, Any]) -> None:
         """寫入前正規化重量與 RPE 小數位（對齊 workout_sets Numeric）。"""

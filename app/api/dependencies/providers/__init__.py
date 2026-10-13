@@ -90,6 +90,7 @@ from .use_cases import (
     CloseFinanceAccountUseCaseDep,
     CoachingRelationshipQueryUseCaseDep,
     CommentUseCaseDep,
+    CompleteRegistrationUseCaseDep,
     DeleteImageTransformUseCaseDep,
     FinalizeDateInviteUseCaseDep,
     GetAppOptionsUseCaseDep,
@@ -120,7 +121,6 @@ from .use_cases import (
     TrainingProgramWriteUseCaseDep,
     TrainingTemplateWriteUseCaseDep,
     UpdateSystemModuleUseCaseDep,
-    VerifyEmailUseCaseDep,
 )
 
 __all__ = [
@@ -218,7 +218,7 @@ __all__ = [
     "GetWorkoutDashboardUseCaseDep",
     "BodyMetricUseCaseDep",
     "SocialLoginUseCaseDep",
-    "VerifyEmailUseCaseDep",
+    "CompleteRegistrationUseCaseDep",
     "GetFinanceDashboardUseCaseDep",
     "GetFinanceReportUseCaseDep",
     "CloseFinanceAccountUseCaseDep",

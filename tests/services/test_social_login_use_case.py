@@ -20,12 +20,12 @@ def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
     raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
 
 
-def _oauth_user_info() -> OAuthUserInfo:
+def _oauth_user_info(name: str = "Test User") -> OAuthUserInfo:
     return OAuthUserInfo(
         provider="google",
         provider_id="google-sub-123",
         email="user@example.com",
-        name="Test User",
+        name=name,
         picture=None,
         email_verified=True,
     )
@@ -180,3 +180,30 @@ async def test_find_or_create_user_given_existing_email_link_non_unique_db_error
     with pytest.raises(DatabaseError):
         await use_case._find_or_create_user(_oauth_user_info())
     mock_db.rollback.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    (
+        ("Test User", "Test User"),
+        ("  Test User  ", "Test User"),
+        ("王" * 51, "王" * 50),
+        ("   ", None),
+    ),
+)
+async def test_create_new_oauth_user_given_google_name_will_pass_normalized_nickname(
+    mock_db: AsyncMock,
+    name: str,
+    expected: str | None,
+) -> None:
+    """S1：Google 顯示名稱超過 UserProfile.nickname 的 50 字時，建立 Profile 前先截斷，避免 commit 時 500。"""
+    use_case, _social_repo, _user_repo = _build_use_case(mock_db)
+    provision = AsyncMock(return_value=SimpleNamespace(id=1))
+    use_case.user_provisioning.provision_new_user_uncommitted = provision
+
+    await use_case._create_new_oauth_user(_oauth_user_info(name))
+
+    call = provision.await_args
+    assert call is not None
+    assert call.kwargs["nickname"] == expected

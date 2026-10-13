@@ -78,18 +78,23 @@ IMPORT_DESC = """
 - 單一請求只針對一個廠商（`vendor_code`），最多 500 筆；廠商與每個 `category_code` 必須已存在且啟用。
 - **全有或全無**：預檢全部項目，任何一筆有問題就一筆都不寫入，並在錯誤的 `data` 回報所有問題項目（含 `index` 與原因）。
 - `dry_run=true` 回傳同樣的逐筆報告但不寫入；即使有問題也回 200，方便預覽。
-- 商品身分為 `(廠商, vendor_product_code, manufacturer)`，重送同一份資料不會重複建立。
+- 商品身分為 `(廠商, vendor_product_code)`；名稱與製造商不參與身分，改名後重送仍對應同一商品。
 
 ## 兩種寫入模式
 - **新建**（預設）：建立 Public FoodItem 並新增此廠商的關聯。
 - **連結既有食物**：項目帶 `link_to_food_item_id`（經人工比對確認為同一商品）時，**不建立食物**，
-  只為該食物新增此廠商的關聯；
-  食物的名稱與營養素完全不動。該食物必須是 Public root，且尚未有此廠商的關聯。
+  只新增廠商關聯，或替遷移留下的無商品代碼關聯補上代碼（認領）。目標必須是未刪除的 Public root。
+  單純連結保留名稱與營養；搭配 `on_existing=update` 可依下列規則更新來源欄位。
+  同廠商同代碼依 `on_existing` 處理；目標已有其他代碼、或代碼屬於另一食物時回報失敗。
 
 ## 重新匯入
 - 身分已存在時由 `on_existing` 決定：`skip`（預設）略過；`update` 只更新來源擁有的欄位
-  （營養素、份量、分類、咖啡因、過敏原、圖片網址、廠商原始分類），**絕不改名稱、品牌與描述**。
+  （營養素、份量、分類、咖啡因、過敏原、圖片網址、廠商原始分類）。預設保留名稱與品牌。
 - `update` 預設略過已被人工編輯（`last_editor_id` 非空）的項目；`include_edited=true` 才一併更新。
+- `update_brand=true` 且項目品牌非空時，也更新 `name` 與 `brand`；改名衝突則該筆失敗。
+  人工編輯過的項目仍需 `include_edited=true`；新連結可建立，但來源欄位仍受人工編輯保護。
+- `description` 不覆蓋；`manufacturer` 只在新建時寫入。
+- `include_edited`、`update_brand`、`update_forks` 預設皆為 `false`，啟用時須搭配 `on_existing=update`。
 - 匯入不會寫入 `last_editor_id`。
 - 預設不會變動任何 Private Fork。`update_forks=true`（需搭配 `update`）才會把同樣的變更套用到 Fork：
   只改「欄位值仍與更新前的公開值相同」的欄位，使用者自己調整過的欄位不動；

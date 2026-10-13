@@ -42,6 +42,7 @@ class FoodSearchParams(AutoSchema):
 
     keyword: str | None = Field(
         default=None,
+        max_length=100,
         description="搜尋食物名稱與品牌；排序為最近更新（預設）時，名稱完全符合 > 開頭符合 > 包含 > 僅品牌符合 優先",
     )
     scope: SearchScope = Field(

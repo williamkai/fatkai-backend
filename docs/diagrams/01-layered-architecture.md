@@ -220,7 +220,7 @@ Use Case 不可以呼叫多個各自 commit 的公開 Service 寫入方法；要
 | 概念 | 實例 |
 |---|---|
 | 單一 feature 的 Service | `NoteService`（`app/features/note/services/`），由 `app/api/v1/endpoints/note/note.py` 透過 `NoteServiceDep` 使用 |
-| Feature 內的 Use Case | `SocialLoginUseCase`、`VerifyEmailUseCase`（`app/features/auth/use_cases/`） |
+| Feature 內的 Use Case | `SocialLoginUseCase`、`CompleteRegistrationUseCase`（`app/features/auth/use_cases/`） |
 | 跨 feature 的 Use Case | `GetDailyDashboardUseCase`、`CommentUseCase`（`app/use_cases/`） |
 | Infrastructure Feature | `file`（`FileService`） |
 | Shared Kernel | `user` |

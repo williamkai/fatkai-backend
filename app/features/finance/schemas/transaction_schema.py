@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Self
 from uuid import uuid4
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, model_validator
 
 from app.features.finance.schemas._decimal_types import FinanceAmount
 from app.features.finance.schemas._validators import reject_explicit_null_fields
@@ -35,7 +35,7 @@ class TransactionCreate(AutoSchema):
         examples=["expense"],
     )
     amount: FinanceAmount = Field(..., gt=0, description="交易金額（必須大於 0）", examples=[350.00])
-    transaction_at: datetime = Field(..., description="交易時間")
+    transaction_at: AwareDatetime = Field(..., description="交易時間，須含時區")
     merchant: str | None = Field(None, max_length=300, description="商家或交易對象", examples=["全家便利商店"])
     description: str | None = Field(None, max_length=1000, description="交易描述")
     note: str | None = Field(None, max_length=1000, description="備註")
@@ -80,7 +80,9 @@ class TransactionUpdate(AutoSchema):
     )
 
     amount: FinanceAmount | None = Field(None, gt=0, description="交易金額", json_schema_extra=omit_null_in_json_schema)
-    transaction_at: datetime | None = Field(None, description="交易時間", json_schema_extra=omit_null_in_json_schema)
+    transaction_at: AwareDatetime | None = Field(
+        None, description="交易時間，須含時區", json_schema_extra=omit_null_in_json_schema
+    )
     merchant: str | None = Field(None, max_length=300, description="商家或交易對象")
     description: str | None = Field(None, max_length=1000, description="交易描述")
     note: str | None = Field(None, max_length=1000, description="備註")

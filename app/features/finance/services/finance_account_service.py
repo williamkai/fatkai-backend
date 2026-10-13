@@ -176,6 +176,24 @@ class FinanceAccountService:
                 container_parent_ids.add(account.parent_id)
         return [self._build_read(account, children_map, frozenset(container_parent_ids)) for account in accounts]
 
+    async def get_owned_account(self, user_id: int, account_id: int) -> FinanceAccount:
+        """取得帳戶 ORM 並驗證所有權；供 Use Case 讀取關聯帳戶（找不到或非本人皆 404）。"""
+        return await self._get_authorized_account(user_id, account_id)
+
+    async def prepare_close_uncommitted(
+        self, user_id: int, account_id: int, transfer_to_account_id: int | None
+    ) -> FinanceAccount:
+        """封存前置：驗證所有權後，依父帳與轉入帳戶鎖定完整 close graph 並確認可封存；不 commit。
+
+        鎖定順序與重驗屬於 Service 的不變量，Use Case 只透過此入口取得已鎖定的帳戶。"""
+        candidate = await self._get_authorized_account(user_id, account_id)
+        related_account_ids = [value for value in (candidate.parent_id, transfer_to_account_id) if value is not None]
+        return await self._assert_account_closeable(user_id, account_id, related_account_ids=related_account_ids)
+
+    async def prepare_child_create_uncommitted(self, user_id: int, parent_id: int) -> FinanceAccount:
+        """建立子帳前置：鎖定並驗證父帳資格；不 commit。"""
+        return await self._validate_parent_for_child_create(user_id, parent_id)
+
     async def _create_account_uncommitted(self, user_id: int, obj_in: AccountCreate) -> FinanceAccount:
         """建立帳戶（含信用卡設定）；僅 flush，不 commit。供多步驟 Use Case 組合。"""
         # 離線同步冪等鍵：重送同一個 client_uuid（例如網路不確定是否已送達）直接回傳既有資源。

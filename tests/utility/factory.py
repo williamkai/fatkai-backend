@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.models  # noqa: F401  確保所有 ORM mapper 已註冊，單獨執行測試時 relationship 才找得到對應類別
@@ -83,6 +83,16 @@ def build_user_module_access(
         module_id=module_id,
         status=status,
     )
+
+
+def build_chat_room(*, owner_id: int, name: str, is_public: bool = True, password_hash: str | None = None) -> ChatRoom:
+    """建立尚未加入 Session 的聊天室，供獨立連線並行測試使用；非公開房間可帶密碼雜湊。"""
+    return ChatRoom(owner_id=owner_id, name=name, is_public=is_public, password_hash=password_hash)
+
+
+def build_chat_room_member(*, room_id: int, user_id: int, banned_at: datetime | None = None) -> ChatRoomMember:
+    """建立尚未加入 Session 的聊天室成員。"""
+    return ChatRoomMember(room_id=room_id, user_id=user_id, banned_at=banned_at)
 
 
 def build_coaching_relationship(
@@ -332,6 +342,12 @@ class ApiUserFactory:
             session.add_all(related)
             await session.commit()
             return ApiUserCredentials(user.id, username, email, _DEFAULT_PASSWORD)
+
+    async def set_active(self, user_id: int, *, is_active: bool) -> None:
+        """修改測試 User 狀態並提交 savepoint，讓下一個 request 可讀到 arrange。"""
+        async with self._session_factory() as session:
+            await session.execute(update(User).where(User.id == user_id).values(is_active=is_active))
+            await session.commit()
 
     @staticmethod
     async def _get_user_role_id(session: AsyncSession) -> int:

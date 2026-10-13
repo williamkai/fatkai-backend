@@ -112,8 +112,8 @@ class RateLimitConfig(BaseModel):
     register_seconds: int = 60
     resend_verification_times: int = 3
     resend_verification_seconds: int = 60
-    verify_email_times: int = 10
-    verify_email_seconds: int = 60
+    complete_registration_times: int = 10
+    complete_registration_seconds: int = 60
     google_oauth_login_times: int = 10
     google_oauth_login_seconds: int = 60
     google_oauth_callback_times: int = 10
@@ -126,6 +126,8 @@ class RateLimitConfig(BaseModel):
     public_note_read_seconds: int = 60
     finance_budget_write_times: int = 30
     finance_budget_write_seconds: int = 60
+    push_subscription_write_times: int = 10
+    push_subscription_write_seconds: int = 60
     comment_write_times: int = 10
     comment_write_seconds: int = 60
     note_comments_ws_connect_times: int = 10
@@ -186,6 +188,52 @@ class OAuthConfig(BaseModel):
     google: GoogleOAuthConfig
 
 
+def _testing_rate_limit_config() -> RateLimitConfig:
+    """測試模式的限流設定：次數放寬到不會被整合測試觸發。"""
+    return RateLimitConfig(
+        login_times=10000,
+        login_seconds=60,
+        register_times=10000,
+        register_seconds=60,
+        resend_verification_times=10000,
+        resend_verification_seconds=60,
+        complete_registration_times=10000,
+        complete_registration_seconds=60,
+        google_oauth_login_times=10000,
+        google_oauth_login_seconds=60,
+        google_oauth_callback_times=10000,
+        google_oauth_callback_seconds=60,
+        diet_log_batch_times=10000,
+        diet_log_batch_seconds=60,
+        workout_write_times=10000,
+        workout_write_seconds=60,
+        public_note_read_times=10000,
+        public_note_read_seconds=60,
+        finance_budget_write_times=10000,
+        finance_budget_write_seconds=60,
+        push_subscription_write_times=10000,
+        push_subscription_write_seconds=60,
+        comment_write_times=10000,
+        comment_write_seconds=60,
+        note_comments_ws_connect_times=10000,
+        note_comments_ws_connect_seconds=60,
+        chat_room_create_times=10000,
+        chat_room_create_seconds=60,
+        chat_ws_connect_times=10000,
+        chat_ws_connect_seconds=60,
+        chat_message_send_times=10000,
+        chat_message_send_seconds=60,
+        chat_message_write_times=10000,
+        chat_message_write_seconds=60,
+        date_invite_guest_times=10000,
+        date_invite_guest_seconds=60,
+        coaching_invitation_token_times=10000,
+        coaching_invitation_token_seconds=60,
+        image_transform_create_times=10000,
+        image_transform_create_seconds=60,
+    )
+
+
 class Settings(BaseSettings):
     # --- 基本設定 ---
     PROJECT_NAME: str = "Fatkai FastAPI"
@@ -239,50 +287,7 @@ class Settings(BaseSettings):
         """測試模式關閉 Turnstile、放寬限流；啟用 Turnstile 時必須有 Secret。"""
         if self.MODE == "testing":
             object.__setattr__(self, "TURNSTILE_ENABLED", False)
-            object.__setattr__(
-                self,
-                "RATE_LIMIT",
-                RateLimitConfig(
-                    login_times=10000,
-                    login_seconds=60,
-                    register_times=10000,
-                    register_seconds=60,
-                    resend_verification_times=10000,
-                    resend_verification_seconds=60,
-                    verify_email_times=10000,
-                    verify_email_seconds=60,
-                    google_oauth_login_times=10000,
-                    google_oauth_login_seconds=60,
-                    google_oauth_callback_times=10000,
-                    google_oauth_callback_seconds=60,
-                    diet_log_batch_times=10000,
-                    diet_log_batch_seconds=60,
-                    workout_write_times=10000,
-                    workout_write_seconds=60,
-                    public_note_read_times=10000,
-                    public_note_read_seconds=60,
-                    finance_budget_write_times=10000,
-                    finance_budget_write_seconds=60,
-                    comment_write_times=10000,
-                    comment_write_seconds=60,
-                    note_comments_ws_connect_times=10000,
-                    note_comments_ws_connect_seconds=60,
-                    chat_room_create_times=10000,
-                    chat_room_create_seconds=60,
-                    chat_ws_connect_times=10000,
-                    chat_ws_connect_seconds=60,
-                    chat_message_send_times=10000,
-                    chat_message_send_seconds=60,
-                    chat_message_write_times=10000,
-                    chat_message_write_seconds=60,
-                    date_invite_guest_times=10000,
-                    date_invite_guest_seconds=60,
-                    coaching_invitation_token_times=10000,
-                    coaching_invitation_token_seconds=60,
-                    image_transform_create_times=10000,
-                    image_transform_create_seconds=60,
-                ),
-            )
+            object.__setattr__(self, "RATE_LIMIT", _testing_rate_limit_config())
             object.__setattr__(self, "IMAGE_TRANSFORM", ImageTransformConfig(result_consumer_enabled=False))
             return self
         if self.TURNSTILE_ENABLED and (not self.TURNSTILE_SECRET_KEY or not self.TURNSTILE_SECRET_KEY.strip()):
@@ -298,6 +303,22 @@ class Settings(BaseSettings):
         api_key = self.RESEND.api_key
         if not api_key or not api_key.strip() or not self.RESEND.from_email:
             msg = "production 模式必須設定 RESEND__API_KEY 與 RESEND__FROM_EMAIL，否則無法寄出註冊驗證信"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _validate_production_security_settings(self) -> Self:
+        """production 啟動時擋下高風險設定：CORS 萬用字元、關閉 Turnstile、非 https 或 localhost 的前端網址。"""
+        if self.MODE != "production":
+            return self
+        if any(origin.strip() == "*" for origin in self.BACKEND_CORS_ORIGINS):
+            msg = 'production 模式的 BACKEND_CORS_ORIGINS 不可包含 "*"（CORS 會帶 Cookie 憑證）'
+            raise ValueError(msg)
+        if not self.TURNSTILE_ENABLED:
+            msg = "production 模式必須啟用 Turnstile（TURNSTILE_ENABLED=true）"
+            raise ValueError(msg)
+        if self.FRONTEND_URL.scheme != "https" or self.FRONTEND_URL.host in {"localhost", "127.0.0.1", "::1"}:
+            msg = "production 模式的 FRONTEND_URL 必須是 https 且不可指向 localhost"
             raise ValueError(msg)
         return self
 

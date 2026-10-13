@@ -27,6 +27,9 @@ from app.features.user.models import User
 from app.features.user.repositories import UserRepository, UserSocialAccountRepository
 from app.shared.types import OAuthUserInfo
 
+# 對應 UserProfile.nickname 的 String(50)
+_NICKNAME_MAX_LENGTH = 50
+
 
 class SocialLoginUseCase:
     def __init__(  # noqa: PLR0913
@@ -109,7 +112,7 @@ class SocialLoginUseCase:
                     "password_hash": None,
                     "is_active": user_info.email_verified,
                 },
-                nickname=user_info.name,
+                nickname=self._normalize_nickname(user_info.name),
                 social_provider=user_info.provider,
                 social_provider_id=user_info.provider_id,
                 social_email=user_info.email,
@@ -142,3 +145,8 @@ class SocialLoginUseCase:
             return existing_user
 
         raise ConflictError(message="登入時發生暫時性衝突，請重新登入") from cause
+
+    @staticmethod
+    def _normalize_nickname(name: str) -> str | None:
+        """Google 顯示名稱可能超過 UserProfile.nickname 上限；去除空白後截斷，空字串視為未設定。"""
+        return name.strip()[:_NICKNAME_MAX_LENGTH] or None

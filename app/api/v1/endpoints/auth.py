@@ -1,7 +1,11 @@
+from typing import Literal, TypedDict
+
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 
 from app.api.dependencies import (
     AuthServiceDep,
+    CompleteRegistrationRateLimitDep,
+    CompleteRegistrationUseCaseDep,
     EmailVerificationServiceDep,
     GoogleOAuthCallbackRateLimitDep,
     GoogleOAuthLoginRateLimitDep,
@@ -11,8 +15,6 @@ from app.api.dependencies import (
     ResendVerificationRateLimitDep,
     SocialLoginUseCaseDep,
     TurnstileServiceDep,
-    VerifyEmailRateLimitDep,
-    VerifyEmailUseCaseDep,
 )
 from app.api.v1.docs import auth_doc
 from app.core.config import settings
@@ -20,11 +22,11 @@ from app.core.exceptions.types import AuthenticationError, ExternalServiceError
 from app.core.request_ip import get_client_ip
 from app.features.auth.schemas.auth_schema import (
     AuthSessionRead,
+    CompleteRegistrationRequest,
     GoogleCallbackRequest,
     GoogleLoginUrlResponse,
     LoginRequest,
     ResendVerificationRequest,
-    VerifyEmailRequest,
 )
 from app.features.auth.services.email_verification_service import RESEND_VERIFICATION_MESSAGE
 from app.features.auth.types import AuthTokens
@@ -107,10 +109,10 @@ async def refresh_token(
     service: AuthServiceDep,
     _refresh_cookie_doc: RefreshCookieDep,  # 僅供 OpenAPI 宣告 Cookie scheme；實際讀取走下一行 request.cookies
 ) -> ResponseSchema[AuthSessionRead]:
-    refresh_token = request.cookies.get("refresh_token")
-    if not refresh_token:
+    token_value = request.cookies.get("refresh_token")
+    if not token_value:
         raise AuthenticationError(message="缺少 refresh_token Cookie")
-    token_data = await service.refresh_token(refresh_token)
+    token_data = await service.refresh_token(token_value)
     _set_auth_cookies(response, token_data.access_token, token_data.refresh_token)
     return _session_response(token_data)
 
@@ -139,18 +141,18 @@ async def logout(
 
 
 @router.post(
-    "/verify-email",
+    "/complete-registration",
     response_model=ResponseSchema[dict[str, str]],
-    summary=auth_doc.VERIFY_EMAIL_SUMMARY,
-    description=auth_doc.VERIFY_EMAIL_DESC,
-    responses=auth_doc.VERIFY_EMAIL_RESPONSES,
+    summary=auth_doc.COMPLETE_REGISTRATION_SUMMARY,
+    description=auth_doc.COMPLETE_REGISTRATION_DESC,
+    responses=auth_doc.COMPLETE_REGISTRATION_RESPONSES,
 )
-async def verify_email(
-    data: VerifyEmailRequest,
-    use_case: VerifyEmailUseCaseDep,
-    _: VerifyEmailRateLimitDep,
+async def complete_registration(
+    data: CompleteRegistrationRequest,
+    use_case: CompleteRegistrationUseCaseDep,
+    _: CompleteRegistrationRateLimitDep,
 ) -> ResponseSchema[dict[str, str]]:
-    result = await use_case.execute(data.token)
+    result = await use_case.execute(data.token, data.password)
     return ResponseSchema[dict[str, str]](data=result)
 
 
@@ -189,27 +191,34 @@ def _session_response(token_data: AuthTokens) -> ResponseSchema[AuthSessionRead]
 
 def _set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:
     """設定 HttpOnly Cookie。"""
-    is_prod = settings.MODE == "production"
+    options = _auth_cookie_options()
     response.set_cookie(
         key="access_token",
         value=access_token,
-        httponly=True,
-        secure=is_prod,
-        samesite="lax",
+        **options,
         max_age=settings.JWT.access_token_expire_minutes * 60,
     )
     response.set_cookie(
         key="refresh_token",
         value=refresh_token,
-        httponly=True,
-        secure=is_prod,
-        samesite="lax",
+        **options,
         max_age=settings.JWT.refresh_token_expire_days * 24 * 60 * 60,
     )
 
 
 def _clear_auth_cookies(response: Response) -> None:
     """以相同 Cookie 屬性清除完整 Web Session。"""
-    is_prod = settings.MODE == "production"
-    response.delete_cookie("access_token", httponly=True, secure=is_prod, samesite="lax")
-    response.delete_cookie("refresh_token", httponly=True, secure=is_prod, samesite="lax")
+    options = _auth_cookie_options()
+    response.delete_cookie("access_token", **options)
+    response.delete_cookie("refresh_token", **options)
+
+
+class _AuthCookieOptions(TypedDict):
+    httponly: bool
+    secure: bool
+    samesite: Literal["lax"]
+
+
+def _auth_cookie_options() -> _AuthCookieOptions:
+    """設定與清除 Cookie 共用相同屬性，並在呼叫時讀取環境設定。"""
+    return {"httponly": True, "secure": settings.MODE == "production", "samesite": "lax"}

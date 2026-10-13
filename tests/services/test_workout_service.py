@@ -639,3 +639,25 @@ async def test_delete_session_given_repo_returns_false_will_raise_not_found(mock
         await svc.delete_session(13, 1)
 
     mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_fork_exercises_in_lock_order_given_unordered_duplicate_sets_will_fork_each_id_once_ascending(
+    mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S13：不同請求以相反順序引用 [A, B] 與 [B, A] 時，fork（鎖 Public 動作列）一律依遞增 id，避免死結。"""
+    forked_order: list[int] = []
+
+    async def _fake_fork(_session: object, _repo: object, exercise_id: int, _user_id: int) -> SimpleNamespace:
+        forked_order.append(exercise_id)
+        return SimpleNamespace(id=exercise_id + 100)
+
+    monkeypatch.setattr("app.features.fitness.services.workout_service.fork_exercise", _fake_fork)
+    svc = _svc(mock_db)
+    sets = [SimpleNamespace(exercise_id=exercise_id) for exercise_id in (7, 3, 7, 5)]
+
+    result = await svc._fork_exercises_in_lock_order(1, sets)  # type: ignore[arg-type]
+
+    assert forked_order == [3, 5, 7]
+    assert {key: value.id for key, value in result.items()} == {3: 103, 5: 105, 7: 107}

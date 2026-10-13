@@ -50,7 +50,7 @@ CREATE_DESC = """
 ## 參數限制
 - `style_id`：`GET /image-transforms/options` 回傳的啟用中風格；不存在或已停用回 404。
 - 可調整參數的範圍見 `GET /image-transforms/options` 的 `limits`，超出範圍回 422。
-- 原圖格式與大小限制同 `/files/upload`（JPG／PNG／GIF／WebP，最大 10 MB）。
+- 原圖支援 JPG／PNG／GIF／WebP，最大 50 MB；一般 `/files/upload` 上限仍為 10 MB。
 - 每位使用者同時最多 3 筆 `pending` 的 Job。
 
 ## 模組權限
@@ -64,9 +64,10 @@ CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | VALIDATION_ERROR_422
     | doc_from_exc(
         BusinessError,
-        description="圖片格式不符或同時處理中的 Job 已達上限",
+        description="圖片格式不符、原圖過大或同時處理中的 Job 已達上限",
         examples={
             "格式不符": "檔案內容不是有效的圖片格式",
+            "原圖過大": "檔案大小超過限制（最大 50 MB）",
             "超過上限": "同時處理中的圖片最多 3 張，請等待完成後再上傳",
         },
     )

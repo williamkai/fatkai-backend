@@ -148,29 +148,6 @@ class FoodItemService:
         await self.session.commit()
         return result
 
-    async def _serialize_forked(self, forked_id: int) -> FoodRead:
-        """Fork 完成、commit 前重新查詢：`create()`/`update_instance()` 的 `db.refresh()` 不會
-        補載入從未載入過的 `image_file` relationship，直接序列化剛建立的 Fork 在代表圖片非
-        null 時會因 `lazy="raise"` 500（M-NUT-01）；改用有 joinedload(image_file) 且
-        populate_existing 的 `get_read_by_id_fresh()` 重查後再序列化。"""
-        fresh = await self.food_item_repo.get_read_by_id_fresh(forked_id)
-        if not fresh:
-            raise NotFoundError(message="找不到該食物項目")
-        return FoodRead.model_validate(fresh)
-
-    async def _apply_own_nutrients(self, forked: FoodItem, obj_in: FoodCreate) -> FoodItem:
-        """
-        撞名分支後，把使用者送出的營養素/業務欄位覆寫進私人 fork——分支的意義就是讓使用者的版本可以
-        跟公開版分道揚鑣，不該被既有公開項目的舊數值蓋過。name/brand 不覆寫（本來就是靠這兩者查到撞名）。
-        只覆寫實際送出的欄位（exclude_unset）：沒送的欄位保留 fork 既有內容，
-        使用者先前自訂的營養素不會因為這次 payload 省略而被清成 None（S4）。
-        """
-        own_data = obj_in.model_dump(exclude={"name", "brand", "vendor_ids", "client_uuid"}, exclude_unset=True)
-        normalize_food_nutrients(own_data)
-        if obj_in.vendor_ids is not None:
-            await self.food_item_repo.replace_vendor_ids(forked.id, obj_in.vendor_ids)
-        return await self.food_item_repo.update_instance(forked, own_data)
-
     async def update_food(self, food_id: int, current_user: TokenUser, obj_in: FoodUpdate) -> FoodRead:
         """
         [公開項目編輯策略 - Wiki 協作模式]
@@ -243,6 +220,29 @@ class FoodItemService:
 
         await self.session.commit()
         return True
+
+    async def _serialize_forked(self, forked_id: int) -> FoodRead:
+        """Fork 完成、commit 前重新查詢：`create()`/`update_instance()` 的 `db.refresh()` 不會
+        補載入從未載入過的 `image_file` relationship，直接序列化剛建立的 Fork 在代表圖片非
+        null 時會因 `lazy="raise"` 500（M-NUT-01）；改用有 joinedload(image_file) 且
+        populate_existing 的 `get_read_by_id_fresh()` 重查後再序列化。"""
+        fresh = await self.food_item_repo.get_read_by_id_fresh(forked_id)
+        if not fresh:
+            raise NotFoundError(message="找不到該食物項目")
+        return FoodRead.model_validate(fresh)
+
+    async def _apply_own_nutrients(self, forked: FoodItem, obj_in: FoodCreate) -> FoodItem:
+        """
+        撞名分支後，把使用者送出的營養素/業務欄位覆寫進私人 fork——分支的意義就是讓使用者的版本可以
+        跟公開版分道揚鑣，不該被既有公開項目的舊數值蓋過。name/brand 不覆寫（本來就是靠這兩者查到撞名）。
+        只覆寫實際送出的欄位（exclude_unset）：沒送的欄位保留 fork 既有內容，
+        使用者先前自訂的營養素不會因為這次 payload 省略而被清成 None（S4）。
+        """
+        own_data = obj_in.model_dump(exclude={"name", "brand", "vendor_ids", "client_uuid"}, exclude_unset=True)
+        normalize_food_nutrients(own_data)
+        if obj_in.vendor_ids is not None:
+            await self.food_item_repo.replace_vendor_ids(forked.id, obj_in.vendor_ids)
+        return await self.food_item_repo.update_instance(forked, own_data)
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _ensure_refs_usable(self, vendor_ids: Sequence[int] | None, category_id: int | None) -> None:

@@ -17,10 +17,15 @@ from app.core.exceptions.types import (
 from app.shared.base_schema import ResponseSchema
 
 
+def _error_value(code: str, message: str) -> dict[str, Any]:
+    """所有錯誤回應共用的 envelope 範例內容。"""
+    return {"result": False, "code": code, "message": message, "data": None}
+
+
 def doc_from_exc(
     exc_class: type[AppExceptionError],
     description: str | None = None,
-    examples: dict[str, str] | None = None,  # 🔥 這裡補上 examples 參數
+    examples: dict[str, str] | None = None,
     variants: Sequence[type[AppExceptionError]] | None = None,
 ) -> dict[int, Any]:
     """
@@ -32,56 +37,29 @@ def doc_from_exc(
     code = getattr(exc_class, "code", "UNKNOWN_ERROR")
     default_message = getattr(exc_class, "message", "未知錯誤")
 
+    content: dict[str, Any]
     if variants:
-        return {
-            status_code: {
-                "description": description or default_message,
-                "model": ResponseSchema[Any],
-                "content": {
-                    "application/json": {
-                        "examples": {
-                            v.code: {
-                                "summary": v.code,
-                                "value": {"result": False, "code": v.code, "message": v.message, "data": None},
-                            }
-                            for v in variants
-                        }
-                    }
-                },
+        content = {
+            "examples": {v.code: {"summary": v.code, "value": _error_value(v.code, v.message)} for v in variants}
+        }
+    elif examples:
+        content = {
+            "examples": {
+                name: {"summary": name, "value": _error_value(code, message)} for name, message in examples.items()
             }
         }
+    else:
+        content = {"example": _error_value(code, default_message)}
 
-    # 💡 1. 如果有傳入 examples (多重情境展開)
-    if examples:
-        openapi_examples = {}
-        for summary_name, msg in examples.items():
-            openapi_examples[summary_name] = {
-                "summary": summary_name,
-                "value": {"result": False, "code": code, "message": msg, "data": None},
-            }
-        return {
-            status_code: {
-                "description": description or default_message,
-                "model": ResponseSchema[Any],
-                "content": {"application/json": {"examples": openapi_examples}},
-            }
-        }
-
-    # 💡 2. 如果沒有傳入 examples (維持原本的單一範例)
     return {
         status_code: {
             "description": description or default_message,
             "model": ResponseSchema[Any],
-            "content": {
-                "application/json": {
-                    "example": {"result": False, "code": code, "message": default_message, "data": None}
-                }
-            },
+            "content": {"application/json": content},
         }
     }
 
 
-# 💡 預先生成全域常用的標準錯誤，供其他模組直接引用
 AUTH_ERROR_401 = doc_from_exc(
     AuthenticationError,
     description="憑證已過期或無效 (認證失敗)",

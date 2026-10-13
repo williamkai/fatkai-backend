@@ -31,18 +31,10 @@ async def check_rate_limit(
     seconds: int,
     bucket: str | None = None,
 ) -> None:
-    """
-    Sliding window rate limit 檢查。
+    """Sliding window rate limit 檢查。
 
-    Args:
-        connection: FastAPI Request 或 WebSocket（共同基底 HTTPConnection）
-        redis: Redis client
-        times: 時間窗口內允許的最大請求次數
-        seconds: 時間窗口大小（秒）
-        bucket: 多個route共用的logical bucket；省略時使用request path
-
-    Raises:
-        RateLimitError: 超過限制時拋出
+    connection 可為 Request 或 WebSocket；bucket 供多個 route 共用，省略時用 request path。
+    超過 times／seconds 的限制，或 Redis 異常（fail-closed）時拋出 RateLimitError。
     """
     ip = get_client_ip(connection)
     scope_name = bucket or connection.scope["path"]

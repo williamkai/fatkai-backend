@@ -24,9 +24,7 @@ def _avatar_url_of_length(length: int) -> str:
 
 
 def _validate_user_create(email: str) -> None:
-    UserCreate.model_validate(
-        {"username": "boundary_user", "email": email, "password": "Secret123", "turnstile_token": "dummy"}
-    )
+    UserCreate.model_validate({"username": "boundary_user", "email": email, "turnstile_token": "dummy"})
 
 
 @pytest.mark.unit

@@ -39,7 +39,7 @@ class ResendEmailSender:
             "subject": "請確認你的信箱",
             "html": f"""
                 <p>您好，</p>
-                <p>請點擊以下連結完成信箱驗證：</p>
+                <p>請點擊以下連結完成信箱驗證，並在開啟的頁面設定您的登入密碼：</p>
                 <p><a href="{verify_link}">{verify_link}</a></p>
                 <p>若非本人操作，請忽略此信。</p>
             """,

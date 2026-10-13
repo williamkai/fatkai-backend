@@ -22,6 +22,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         docs_url="/docs" if settings.MODE == "development" else None,
         redoc_url="/redoc" if settings.MODE == "development" else None,
+        openapi_url="/openapi.json" if settings.MODE in {"development", "testing"} else None,
     )
 
     init_middlewares(app)

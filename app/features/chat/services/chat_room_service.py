@@ -1,6 +1,7 @@
 from typing import Any, cast
 
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
@@ -11,12 +12,21 @@ from app.core.exceptions import (
     BusinessError,
     ChatRoomBannedError,
     ChatRoomPasswordError,
+    ChatRoomPasswordLockedError,
     ConflictError,
     DatabaseError,
     NotFoundError,
+    RedisUnavailableError,
 )
 from app.core.realtime import publish_event, publish_force_disconnect
-from app.features.chat.constants import ChatEventType, chat_room_channel, chat_room_online_members_key
+from app.features.chat.constants import (
+    CHAT_PASSWORD_LOCK_SECONDS,
+    CHAT_PASSWORD_MAX_FAILURES,
+    ChatEventType,
+    chat_room_channel,
+    chat_room_online_members_key,
+    chat_room_password_failures_key,
+)
 from app.features.chat.models import ChatRoom, ChatRoomMember
 from app.features.chat.repositories import ChatRoomMemberRepository, ChatRoomRepository
 from app.features.chat.schemas.chat_room_member_schema import (
@@ -136,8 +146,8 @@ class ChatRoomService:
         if not is_privileged:
             if member is not None and member.banned_at is not None:
                 raise ChatRoomBannedError()
-            if not room.is_public and not await self._password_matches(password, room.password_hash):
-                raise ChatRoomPasswordError()
+            if not room.is_public:
+                await self._verify_room_password(room, current_user.user_id, password)
 
         if member is None:
             # 首次加入前以共享列鎖重確認 Room 仍有效，避免與 delete_room 交錯後加入已刪 Room（M-025）
@@ -246,6 +256,29 @@ class ChatRoomService:
         return [int(user_id) for user_id, value in raw.items() if int(value) > 0]
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    async def _verify_room_password(self, room: ChatRoom, user_id: int, password: str | None) -> None:
+        """驗證非公開房間密碼並維護 (房間, 使用者) 的失敗節流（S17）。
+
+        已達失敗門檻就直接拒絕（不跑 bcrypt）；密碼錯誤計數 +1 並重設 TTL；驗證成功清除計數。
+        Redis 不可用時 fail-closed（比照限流），避免節流在 Redis 故障時被繞過。
+        """
+        key = chat_room_password_failures_key(room.id, user_id)
+        try:
+            failures = int(await self.redis.get(key) or 0)
+            if failures >= CHAT_PASSWORD_MAX_FAILURES:
+                raise ChatRoomPasswordLockedError()
+            if await self._password_matches(password, room.password_hash):
+                if failures:
+                    await self.redis.delete(key)
+                return
+            async with self.redis.pipeline(transaction=True) as pipe:
+                pipe.incr(key)
+                pipe.expire(key, CHAT_PASSWORD_LOCK_SECONDS)
+                await pipe.execute()
+        except RedisError as exc:
+            raise RedisUnavailableError() from exc
+        raise ChatRoomPasswordError()
+
     @staticmethod
     async def _password_matches(password: str | None, password_hash: str | None) -> bool:
         """超過 bcrypt 上限的密碼不可能是正確密碼，一律視為不符（L-061），對應專用的密碼錯誤 close code。"""

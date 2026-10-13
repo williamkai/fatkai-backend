@@ -237,7 +237,7 @@ class BodyMetricService:
             multiplier = ACTIVITY_MULTIPLIERS[ActivityLevel.SEDENTARY]
 
         bmr_rounded = decimal_round(bmr, BODY_METRIC_PLACES)
-        tdee_rounded = decimal_round(bmr_rounded * Decimal(str(multiplier)), BODY_METRIC_PLACES)
+        tdee_rounded = decimal_round(bmr_rounded * to_decimal(multiplier), BODY_METRIC_PLACES)
         self._validate_calculated_capacity(bmr_rounded, METABOLIC_MAX)
         self._validate_calculated_capacity(tdee_rounded, METABOLIC_MAX)
         return bmr_rounded, tdee_rounded

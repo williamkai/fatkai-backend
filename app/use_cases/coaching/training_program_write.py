@@ -10,7 +10,7 @@ from app.features.coaching.schemas.training_schema import (
     TrainingContentInput,
 )
 from app.features.coaching.services import TrainingProgramService
-from app.features.coaching.services._training_rows import content_from_rows
+from app.features.coaching.services.training_rows import content_from_rows
 from app.features.fitness.repositories import ExerciseRepository
 from app.use_cases.coaching._training_views import (
     ensure_public_exercises,

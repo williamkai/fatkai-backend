@@ -1,16 +1,32 @@
 from __future__ import annotations
 
+import json
 from datetime import date, datetime
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import AfterValidator, AwareDatetime, Field, model_validator
 
+from app.features.date_invite.constants import INVITE_LOCATIONS_MAX_ITEMS, INVITE_STYLE_EXTRA_MAX_BYTES
 from app.features.date_invite.schemas._validators import reject_explicit_null_fields
 from app.features.date_invite.schemas.guest_schema import GuestRead
 from app.features.date_invite.schemas.location_schema import LocationRead
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import DateInviteStyle, DateInviteTimePeriod
 from app.utils.date_utils import now_utc
+
+
+def _validate_style_extra_size(value: dict[str, Any]) -> dict[str, Any]:
+    """依 UTF-8 JSON 位元組限制訪客端會收到的風格設定。"""
+    try:
+        encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("style_extra 必須是有效的 JSON 物件") from exc
+    if len(encoded) > INVITE_STYLE_EXTRA_MAX_BYTES:
+        raise ValueError(f"style_extra 不可超過 {INVITE_STYLE_EXTRA_MAX_BYTES} bytes")
+    return value
+
+
+InviteStyleExtra = Annotated[dict[str, Any], AfterValidator(_validate_style_extra_size)]
 
 
 class InviteLocationInput(AutoSchema):
@@ -27,12 +43,14 @@ class InviteCreate(AutoSchema):
     available_start_at: AwareDatetime = Field(..., description="可赴約時間區間起，須含時區")
     available_end_at: AwareDatetime = Field(..., description="可赴約時間區間迄，須含時區")
     expires_at: AwareDatetime = Field(..., description="邀請連結有效期限，須含時區")
-    locations: list[InviteLocationInput] = Field(..., min_length=1, description="候選地點清單")
+    locations: list[InviteLocationInput] = Field(
+        ..., min_length=1, max_length=INVITE_LOCATIONS_MAX_ITEMS, description="候選地點清單（最多 20 個）"
+    )
     style: DateInviteStyle = Field(
         DateInviteStyle.NORMAL, description="任務風格，前端依此決定訪客表單頁面的呈現方式與流程"
     )
-    style_extra: dict[str, Any] | None = Field(
-        None, description="風格專屬的額外參數，結構依 style 而定（例如 cute 風格的對話式問題設定）"
+    style_extra: InviteStyleExtra | None = Field(
+        None, description="風格專屬的額外參數，UTF-8 JSON 最多 16384 bytes（例如 cute 風格的對話式問題設定）"
     )
 
     @model_validator(mode="after")
@@ -69,8 +87,8 @@ class InviteUpdate(AutoSchema):
         description="任務風格，前端依此決定訪客表單頁面的呈現方式與流程",
         json_schema_extra=omit_null_in_json_schema,
     )
-    style_extra: dict[str, Any] | None = Field(
-        None, description="風格專屬的額外參數，結構依 style 而定；可傳 null 清空"
+    style_extra: InviteStyleExtra | None = Field(
+        None, description="風格專屬的額外參數，UTF-8 JSON 最多 16384 bytes；可傳 null 清空"
     )
 
     @model_validator(mode="after")
@@ -95,10 +113,12 @@ class InviteLocationsBatchUpdate(AutoSchema):
     """
 
     locations: list[InviteLocationContentUpdate] | None = Field(
-        None, description="要修改文案的候選地點；只需帶有變動的那幾筆"
+        None, max_length=INVITE_LOCATIONS_MAX_ITEMS, description="要修改文案的候選地點；只需帶有變動的那幾筆"
     )
     order: list[int] | None = Field(
-        None, description="候選地點的新顯示順序，須為此任務底下全部候選地點ID的排列（缺一不可、不可重複）"
+        None,
+        max_length=INVITE_LOCATIONS_MAX_ITEMS,
+        description="候選地點的新顯示順序，須為此任務底下全部候選地點ID的排列（缺一不可、不可重複）",
     )
 
     @model_validator(mode="after")

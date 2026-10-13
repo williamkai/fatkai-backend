@@ -3,8 +3,11 @@
 from enum import StrEnum
 
 CHAT_ROOM_NAME_MAX_LENGTH = 100
+CHAT_ROOM_PASSWORD_MIN_LENGTH = 8
 CHAT_DISPLAY_NAME_MAX_LENGTH = 50
 CHAT_MESSAGE_CONTENT_MAX_LENGTH = 1000
+CHAT_CLIENT_ID_MAX_LENGTH = 36
+CHAT_CLIENT_ID_PATTERN = r"^[A-Za-z0-9_-]+$"
 
 CHAT_WS_SESSION_RECHECK_SECONDS = 60.0
 """WS 連線閒置時重驗 Token 撤銷（登出／權限變更）的間隔；不必等到下次發言才生效（Q-014）。"""
@@ -41,6 +44,10 @@ class ChatEventType(StrEnum):
     ONLINE_COUNT_CHANGED = "online_count_changed"
     """即時在線人數變動（有連線建立／中斷）；data 直接帶最新人數，前端不需額外呼叫 API。"""
     ERROR = "error"
+    """只回給觸發的單一連線；data.message 為說明，若該次送出帶有 client_id 則一併帶回，前端據此還原對應的草稿。"""
+    MESSAGE_ACK = "message_ack"
+    """訊息已成功寫入後只回給送出者的確認；data.client_id 為該次送出帶來的識別碼（未帶 client_id 則不送）。
+    與 message_created 廣播互不依賴，前端以 client_id 配對「已送出、尚未確認」的暫存內容。"""
 
 
 CHAT_ROOM_CHANNEL_PATTERN = "chat:*:events"
@@ -52,6 +59,15 @@ CHAT_WS_CLOSE_BANNED = 4001
 
 CHAT_WS_CLOSE_PASSWORD_INCORRECT = 4002
 """自訂 WS close code：非公開聊天室密碼未帶或錯誤。"""
+
+CHAT_WS_CLOSE_PASSWORD_LOCKED = 4003
+"""自訂 WS close code：同一使用者對同一非公開聊天室密碼錯誤次數過多，暫時鎖定；前端需與一般密碼錯誤區分顯示。"""
+
+CHAT_PASSWORD_MAX_FAILURES = 5
+"""同一 (房間, 使用者) 在鎖定視窗內允許的密碼錯誤次數；達到後直接拒絕，不再執行 bcrypt 驗證（S17）。"""
+
+CHAT_PASSWORD_LOCK_SECONDS = 15 * 60
+"""失敗計數 key 的 TTL，也是達門檻後的鎖定時間：每次錯誤都重設，最後一次錯誤起算 15 分鐘後自動解除。"""
 
 
 def chat_room_channel(room_id: int) -> str:
@@ -65,3 +81,8 @@ def chat_room_online_members_key(room_id: int) -> str:
     遞減到 <=0 時刻意不刪除 field（避免刪除與並行重新連線之間的競態），因此不可用 HLEN／HKEYS
     判斷在線；一律要用 HGETALL 取回後過濾 value > 0 才是目前真正在線的使用者。"""
     return f"chat_room_online:{room_id}"
+
+
+def chat_room_password_failures_key(room_id: int, user_id: int) -> str:
+    """(房間, 使用者) 的密碼錯誤計數 key（字串計數，帶 TTL；密碼驗證成功時刪除）。"""
+    return f"chat_room_pw_fail:{room_id}:{user_id}"

@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from app.core.config import settings
 from app.features.file.constants import ORIGINAL_FILENAME_MAX_LENGTH
 from app.features.file.models import FileResource
+from app.features.file.services.file_service import MAX_IMAGE_SIZE
 from app.shared.constants import FilePurpose, ModuleCode
 from tests.support.api_client import async_login, auth_headers
 from tests.support.integration_database import AsyncSessionFactory
@@ -34,6 +35,32 @@ pytestmark = [
     pytest.mark.redis,
     pytest.mark.asyncio(loop_scope="session"),
 ]
+
+
+@pytest.mark.parametrize("case", ("oversized", "mime_mismatch"))
+async def test_upload_given_invalid_http_file_will_return_business_error_without_residue(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    upload_dir: Path,
+    case: str,
+) -> None:
+    user = await api_user_factory.create(module_codes=frozenset({ModuleCode.FILES}))
+    headers = auth_headers(await async_login(async_client, user))
+    content = _MINIMAL_PNG + b"x" * MAX_IMAGE_SIZE if case == "oversized" else _MINIMAL_PNG
+    mime = "image/jpeg" if case == "mime_mismatch" else "image/png"
+    filename = "image.jpg" if case == "mime_mismatch" else "image.png"
+
+    response = await async_client.post(_UPLOAD_URL, headers=headers, files={"file": (filename, content, mime)})
+
+    assert response.status_code == 400, response.text
+    assert response.json()["code"] == "BIZ_RULE_VIOLATION"
+    assert response.json()["result"] is False
+    assert response.json()["data"] is None
+    assert list(upload_dir.iterdir()) == []
+    async with transactional_session_factory() as session:
+        count = await session.scalar(select(func.count(FileResource.id)).where(FileResource.user_id == user.user_id))
+    assert count == 0
 
 
 @pytest.fixture

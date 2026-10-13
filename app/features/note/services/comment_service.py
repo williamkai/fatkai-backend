@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 from app.core.realtime import publish_event
-from app.features.note.constants import CommentEventType, note_comments_channel
+from app.features.note.constants import COMMENT_REPLIES_MAX_PER_THREAD, CommentEventType, note_comments_channel
 from app.features.note.models import Comment
 from app.features.note.repositories import CommentRepository, NoteRepository
 from app.features.note.schemas.comment_schema import CommentCreate, CommentPatch, CommentUpdate
@@ -102,4 +102,6 @@ class CommentService:
             raise BusinessError(message="回覆對象須與留言屬於同一篇筆記")
         if parent.parent_comment_id is not None:
             raise BusinessError(message="不支援巢狀回覆，請回覆至原留言")
+        if await self.comment_repo.count_replies(parent_comment_id) >= COMMENT_REPLIES_MAX_PER_THREAD:
+            raise BusinessError(message=f"此留言的回覆已達上限（{COMMENT_REPLIES_MAX_PER_THREAD} 則）")
         return parent_comment_id

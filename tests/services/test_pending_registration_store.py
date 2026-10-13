@@ -60,7 +60,7 @@ async def test_reserve_registration_given_redis_failure_will_raise_redis_unavail
     with pytest.raises(RedisUnavailableError) as caught:
         await store.reserve_registration(
             token="token-x",
-            data={"email": "user@example.com", "username": "user", "password_hash": "hash"},
+            data={"email": "user@example.com", "username": "user"},
         )
 
     assert caught.value.status_code == 503

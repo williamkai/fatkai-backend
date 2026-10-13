@@ -120,6 +120,11 @@ async def test_get_view_given_open_and_expired_will_return_expired_view(mock_db:
     result = await svc.get_view("tok")
 
     assert result.view == GuestView.EXPIRED
+    # 過期後不得洩漏邀請內容
+    assert result.title is None
+    assert result.locations == []
+    assert result.available_start_at is None
+    assert result.message is None
 
 
 @pytest.mark.unit

@@ -5,8 +5,8 @@ from pydantic import ValidationError
 
 from app.core.config import AdminConfig
 from app.core.exceptions import AuthenticationError, PasswordTooLongError
-from app.features.auth.schemas.auth_schema import LoginRequest
-from app.features.user.schemas.user_schema import UserCreate
+from app.features.auth.schemas.auth_schema import CompleteRegistrationRequest, LoginRequest
+from app.features.auth.services.pending_registration_store import PendingRegistrationStore
 from app.shared.security import hash_password, verify_password
 
 
@@ -26,13 +26,8 @@ _PASSWORD_CASES: list[object] = [
 
 
 def _validate_request_schemas(password: str) -> None:
-    UserCreate.model_validate(
-        {
-            "username": "boundary_user",
-            "email": "boundary@example.com",
-            "password": password,
-            "turnstile_token": "dummy",
-        }
+    CompleteRegistrationRequest.model_validate(
+        {"token": PendingRegistrationStore.generate_token(), "password": password}
     )
     LoginRequest.model_validate({"username": "boundary_user", "password": password, "turnstile_token": "dummy"})
 

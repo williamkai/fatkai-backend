@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessError, DatabaseError, NotFoundError
+from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.life_calculator.constants import LIFE_CALCULATOR_PEOPLE_MAX_PER_USER
 from app.features.life_calculator.models import LifeCalculatorPerson
 from app.features.life_calculator.repositories import LifeCalculatorPersonRepository, LifeGoalRepository
@@ -103,6 +103,7 @@ class LifeCalculatorPersonService:
                 raced = await self._get_by_client_uuid(user_id, obj_in.client_uuid)
                 if raced:
                     return raced
+                raise ConflictError(message="用戶端識別碼衝突，請重新產生後再試一次。") from db_err
             raise
 
     async def _get_by_client_uuid(self, user_id: int, client_uuid: UUID) -> LifeCalculatorPerson | None:

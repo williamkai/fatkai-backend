@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from app.features.date_invite.schemas.guest_public_schema import GuestResponseSubmit
 from app.features.date_invite.schemas.invite_schema import (
@@ -14,6 +14,7 @@ from app.features.date_invite.schemas.invite_schema import (
     InviteLocationsBatchUpdate,
     InviteUpdate,
 )
+from app.features.date_invite.schemas.location_schema import LocationCreate, LocationUpdate
 
 
 def _future(hours: int) -> datetime:
@@ -207,3 +208,36 @@ def test_invite_location_read_given_no_applicable_snapshot_will_show_live_locati
     result = InviteLocationRead.model_validate(_invite_location_ns(is_finalized=is_finalized, snapshot=snapshot))
 
     assert result.location.name == "改過的新名稱"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("schema", (LocationCreate, LocationUpdate))
+@pytest.mark.parametrize("field", ("image_url", "map_url"))
+@pytest.mark.parametrize(
+    "value",
+    (
+        "javascript:alert(1)",
+        "data:text/html;base64,AAAA",
+        "ftp://example.com/a",
+        "//example.com/a",
+        "example.com",
+        "http://",
+        "",
+    ),
+)
+def test_location_url_given_non_http_value_will_reject(schema: type[BaseModel], field: str, value: str) -> None:
+    """C1：image_url／map_url 只接受 http/https，避免訪客端 href 綁定 javascript: 等 scheme。"""
+    payload: dict[str, object] = {"name": "咖啡廳", field: value}
+
+    with pytest.raises(ValidationError, match="網址必須是 http 或 https 開頭"):
+        schema.model_validate(payload)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("schema", (LocationCreate, LocationUpdate))
+@pytest.mark.parametrize("value", ("https://maps.app.goo.gl/abc", "HTTP://example.com/a?b=1", None))
+def test_location_url_given_http_or_null_will_accept(schema: type[BaseModel], value: str | None) -> None:
+    result = schema.model_validate({"name": "咖啡廳", "map_url": value, "image_url": value})
+
+    assert result.model_dump()["map_url"] == value
+    assert result.model_dump()["image_url"] == value

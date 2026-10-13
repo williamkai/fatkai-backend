@@ -97,8 +97,9 @@ async def _hold_room_connection(websocket: WebSocket, note_id: int, hub: Connect
         # Step 6／保持連線存活：這個迴圈不是在等前端傳留言，而是單純卡住這條 coroutine，
         # 讓連線持續開著，直到前端斷線（或網路中斷）觸發 WebSocketDisconnect 為止。
         # 真正的留言推播是從別的路徑主動 push 過來的：comment_service -> Redis pub/sub -> hub。
-        while True:
-            await websocket.receive_text()
+        # 此端點不接受任何客戶端訊息；收到任何 frame 即以 policy violation 關閉，避免免登入來源反覆送資料。
+        await websocket.receive_text()
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
     except WebSocketDisconnect:
         # 前端關閉分頁、切換頁面或網路中斷都會走到這裡，屬於正常結束，不算例外狀況。
         pass

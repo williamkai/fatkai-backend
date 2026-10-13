@@ -28,14 +28,8 @@ class CloseFinanceAccountUseCase:
 
     async def execute(self, user_id: int, account_id: int, obj_in: AccountClose) -> bool:
         transfer_to = obj_in.transfer_to_account_id
-        candidate = await self.account_service._get_authorized_account(user_id, account_id)
-        related_account_ids = [value for value in (candidate.parent_id, transfer_to) if value is not None]
-        account = await self.account_service._assert_account_closeable(
-            user_id,
-            account_id,
-            related_account_ids=related_account_ids,
-        )
-        balance = Decimal(str(account.current_balance))
+        account = await self.account_service.prepare_close_uncommitted(user_id, account_id, transfer_to)
+        balance = account.current_balance
 
         if account.parent_id is not None:
             await self._transfer_child_balance_if_needed(
@@ -99,7 +93,7 @@ class CloseFinanceAccountUseCase:
         amount: Decimal,
     ) -> None:
         """頂層封存前轉帳：資產從待封存流出；負債合併時目標負債為來源、待封存為目的。"""
-        target = await self.account_service._get_authorized_account(user_id, transfer_to_id)
+        target = await self.account_service.get_owned_account(user_id, transfer_to_id)
         if closing_account.account_nature == FinanceAccountNature.LIABILITY.value:
             if target.account_nature != FinanceAccountNature.LIABILITY.value:
                 raise BusinessError(

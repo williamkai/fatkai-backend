@@ -6,7 +6,7 @@ from uuid import UUID
 
 from sqlalchemy import Row, and_, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, noload, selectinload
+from sqlalchemy.orm import InstrumentedAttribute, joinedload, noload, selectinload
 from sqlalchemy.sql import ColumnElement
 
 from app.features.fitness.models import Exercise, WorkoutSession, WorkoutSet
@@ -188,19 +188,7 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         start_day = self._start_tpe_calendar_date()
 
         stmt = (
-            select(
-                start_day.label("record_date"),
-                Exercise.id.label("exercise_id"),
-                Exercise.name.label("exercise_name"),
-                Exercise.part.label("exercise_part"),
-                self.model.id.label("session_id"),
-                self.model.start_time.label("session_start_time"),
-                WorkoutSet.id.label("set_id"),
-                WorkoutSet.set_order,
-                WorkoutSet.weight,
-                WorkoutSet.reps,
-                WorkoutSet.rpe,
-            )
+            select(*self._dashboard_columns(start_day))
             .join(WorkoutSet, self.model.id == WorkoutSet.session_id)
             .join(Exercise, WorkoutSet.exercise_id == Exercise.id)
             .where(
@@ -229,6 +217,24 @@ class WorkoutSessionRepository(BaseRepository[WorkoutSession]):
         return [self._to_dashboard_row(row) for row in result.fetchall()]
 
     # ── 私有 ────────────────────────────────────────────────────────────────
+    def _dashboard_columns(
+        self, start_day: ColumnElement[date]
+    ) -> tuple[ColumnElement[Any] | InstrumentedAttribute[Any], ...]:
+        """儀表板扁平資料列的欄位清單；順序需與 `_to_dashboard_row` 對應。"""
+        return (
+            start_day.label("record_date"),
+            Exercise.id.label("exercise_id"),
+            Exercise.name.label("exercise_name"),
+            Exercise.part.label("exercise_part"),
+            self.model.id.label("session_id"),
+            self.model.start_time.label("session_start_time"),
+            WorkoutSet.id.label("set_id"),
+            WorkoutSet.set_order,
+            WorkoutSet.weight,
+            WorkoutSet.reps,
+            WorkoutSet.rpe,
+        )
+
     @staticmethod
     def _dashboard_filter_conditions(
         session_titles: list[str] | None,

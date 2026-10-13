@@ -1,6 +1,7 @@
 # tests/test_exceptions_handler.py
 from datetime import date
 
+import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from loguru import logger
@@ -9,6 +10,8 @@ from pydantic import BaseModel, Field, model_validator
 from app.core.exceptions.handler import register_exception_handlers
 from app.core.exceptions.types import AccessDeniedError, ConflictError, ExternalServiceError
 from app.shared.base_schema import ResponseSchema
+
+pytestmark = pytest.mark.unit
 
 
 class InputModel(BaseModel):
@@ -62,7 +65,7 @@ def make_test_app() -> FastAPI:
     return app
 
 
-def test_app_exception_handler_returns_contract() -> None:
+def test_app_exception_handler_given_app_error_will_return_contract() -> None:
     app = make_test_app()
     client = TestClient(app)
 
@@ -75,7 +78,7 @@ def test_app_exception_handler_returns_contract() -> None:
     assert body["message"] == "權限不足：需要管理員權限"
 
 
-def test_request_validation_error_returns_contract() -> None:
+def test_request_validation_given_invalid_input_will_return_contract() -> None:
     app = make_test_app()
     client = TestClient(app)
 
@@ -90,7 +93,7 @@ def test_request_validation_error_returns_contract() -> None:
     assert isinstance(body["data"], list)
 
 
-def test_pydantic_validation_error_from_depends_returns_contract() -> None:
+def test_pydantic_validation_given_invalid_dependency_will_return_contract() -> None:
     app = make_test_app()
     client = TestClient(app, raise_server_exceptions=False)
 
@@ -108,7 +111,7 @@ def test_pydantic_validation_error_from_depends_returns_contract() -> None:
     assert isinstance(body["data"], list)
 
 
-def test_global_exception_handler_returns_contract() -> None:
+def test_global_exception_handler_given_unexpected_error_will_return_contract() -> None:
     app = make_test_app()
     # 允許 500 例外由我們註冊的 exception handler 回傳，而不是在 TestClient 端重新拋出
     client = TestClient(app, raise_server_exceptions=False)

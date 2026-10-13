@@ -15,11 +15,12 @@ from app.core.exceptions import AccessDeniedError, DatabaseError, NotFoundError
 from app.features.nutrition.repositories import FoodItemRepository
 from app.features.nutrition.utils import fork_food_item
 from app.models import FoodItem
+from tests.utility.factory import build_food_item
 
 
 def _food_item(**kwargs: object) -> FoodItem:
     """建立僅供屬性讀取的 FoodItem 實例（供 fork_food_item 與 inspect 使用）。"""
-    f = FoodItem()
+    f = build_food_item(name="測試飯")
     defaults: dict[str, object] = {
         "id": 1,
         "parent_id": None,

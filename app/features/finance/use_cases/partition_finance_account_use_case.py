@@ -3,7 +3,7 @@ from typing import cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessError, NotFoundError
+from app.core.exceptions import BusinessError
 from app.features.finance.schemas.account_schema import (
     AccountCreate,
     AccountCurrencyValue,
@@ -30,7 +30,7 @@ class PartitionFinanceAccountUseCase:
         self.transaction_service = transaction_service
 
     async def execute(self, user_id: int, parent_id: int, obj_in: AccountPartition) -> AccountRead:
-        parent = await self.account_service._validate_parent_for_child_create(user_id, parent_id)
+        parent = await self.account_service.prepare_child_create_uncommitted(user_id, parent_id)
 
         allocate = obj_in.allocate_amount
         if allocate is not None and allocate > 0 and allocate > parent.current_balance:
@@ -66,9 +66,6 @@ class PartitionFinanceAccountUseCase:
                 ),
             )
 
-        refreshed = await self.account_service.account_repo.get_by_user_and_id(user_id, child.id)
-        if not refreshed:
-            raise NotFoundError(message="找不到該帳戶")
-        result = await self.account_service._to_read(user_id, refreshed)
+        result = await self.account_service.get_account(user_id, child.id)
         await self.session.commit()
         return result

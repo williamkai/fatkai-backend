@@ -1,7 +1,7 @@
 """把全家爬蟲 JSON 轉成 Catalog Import 用的正規化匯入檔，並產出人工決策用的報告；不連接資料庫。
 
 流程：爬蟲 JSON → 去重 → 套用人工改名 → 同名自動加註 → 與 DB 既有食物比對 → 套用人工連結 → 輸出分批匯入檔。
-人工決策都放在 rules/ 與 out/db/links.csv，不必手改 JSON；一般用 make family-build 執行。
+人工決策放在 rules/（含 rules/links.csv），不必手改 JSON；一般用 make family-build 執行。
 """
 
 import argparse

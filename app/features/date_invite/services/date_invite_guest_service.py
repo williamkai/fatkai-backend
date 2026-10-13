@@ -123,6 +123,9 @@ class DateInviteGuestService:
     def _build_view(self, guest: DateInviteGuest) -> GuestViewRead:
         invite = guest.invite
         view = self._resolve_view(invite, guest)
+        if view == GuestView.EXPIRED:
+            # 過期後連結視同失效：只回 view，不洩漏標題、候選地點與訪客先前的回覆
+            return GuestViewRead(view=view)
 
         response = guest.response
         selected_time_slots = (

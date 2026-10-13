@@ -15,11 +15,10 @@ class AuthTokens:
 
 
 class PendingRegistrationData(TypedDict):
-    """Redis 暫存的待驗證註冊資料。"""
+    """Redis 暫存的待驗證註冊資料；不含密碼（密碼於驗證成功後由使用者本人設定）。"""
 
     email: str
     username: str
-    password_hash: str
 
 
 class PendingRegistrationConflict(Enum):

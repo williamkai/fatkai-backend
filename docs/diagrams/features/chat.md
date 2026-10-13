@@ -135,7 +135,10 @@ sequenceDiagram
         WS-->>C: close 1008
     else 非 privileged 且已封鎖
         WS-->>C: close 4001
+    else 非公開房間且密碼錯誤次數已達門檻
+        WS-->>C: close 4003
     else 非公開房間且密碼缺少或錯誤
+        RS->>R: 該 (房間, 使用者) 失敗計數 +1 並重設 TTL
         WS-->>C: close 4002
     else 通過
         opt 尚無成員列
@@ -149,12 +152,12 @@ sequenceDiagram
 ```
 
 - commit 由 `ChatRoomService.authorize_and_join` 負責，只在「第一次加入」時寫入並 commit；既有成員的握手為唯讀，之後由 `release_transaction()` 丟棄唯讀 transaction，避免 WS 長連線佔住 DB connection（程式註解標為 M-012）。
-- 授權順序：`_get_room_or_raise` → privileged 判斷（admin 或 owner）→ 非 privileged 才檢查封鎖與密碼；privileged 略過封鎖與密碼。密碼比對 `_password_matches`：密碼為空、雜湊為空、或 `verify_password` 拋 `AuthenticationError`（超過 bcrypt 上限）皆視為不符。
+- 授權順序：`_get_room_or_raise` → privileged 判斷（admin 或 owner）→ 非 privileged 才檢查封鎖與密碼；privileged 略過封鎖與密碼。密碼驗證由 `_verify_room_password` 負責失敗節流（S17）：先讀 Redis `chat_room_pw_fail:{room_id}:{user_id}`，已達 5 次就直接拋 `ChatRoomPasswordLockedError`（不跑 bcrypt）；錯誤則計數 +1 並以 pipeline 重設 15 分鐘 TTL；成功則清除計數；Redis 不可用時 fail-closed（`RedisUnavailableError`，WS 以 1013 關閉）。密碼比對 `_password_matches`：密碼為空、雜湊為空、或 `verify_password` 拋 `AuthenticationError`（超過 bcrypt 上限）皆視為不符。
 - 併發首次加入：兩條連線同時搶建立，`uq_chat_room_members_room_user` 擋下落敗方的 INSERT（`begin_nested` 內 `DatabaseError` 的 cause 為 `IntegrityError`）；落敗方重讀成員，若已被封鎖仍拋 `ChatRoomBannedError`（程式註解 Q-012）。
-- 先 `accept()` 再驗證，是為了讓拒絕時能送自訂 close code（4001、4002），這是 `chat_room_ws.py` 內的註解說法。
-- close code 一覽：`1013` rate limit 或連線數上限、`1008` 認證失敗或房間不存在、`4001`（`CHAT_WS_CLOSE_BANNED`）被封鎖、`4002`（`CHAT_WS_CLOSE_PASSWORD_INCORRECT`）密碼錯誤。
+- 先 `accept()` 再驗證，是為了讓拒絕時能送自訂 close code（4001、4002、4003），這是 `chat_room_ws.py` 內的註解說法。
+- close code 一覽：`1013` rate limit 或連線數上限、`1008` 認證失敗或房間不存在、`4001`（`CHAT_WS_CLOSE_BANNED`）被封鎖、`4002`（`CHAT_WS_CLOSE_PASSWORD_INCORRECT`）密碼錯誤、`4003`（`CHAT_WS_CLOSE_PASSWORD_LOCKED`）密碼錯誤次數過多暫時鎖定。
 - 密碼放在 URL query 的風險與 nginx `no_query` log 處理，已記錄於 `known-design-decisions.md` §43，屬刻意接受。
-- `ChatRoomBannedError`、`ChatRoomPasswordError` 皆繼承 `AccessDeniedError`；錯誤碼 `CHAT_ROOM_BANNED`、`CHAT_ROOM_PASSWORD_INCORRECT`。
+- `ChatRoomBannedError`、`ChatRoomPasswordError`、`ChatRoomPasswordLockedError` 皆繼承 `AccessDeniedError`；錯誤碼 `CHAT_ROOM_BANNED`、`CHAT_ROOM_PASSWORD_INCORRECT`、`CHAT_ROOM_PASSWORD_LOCKED`。
 
 ## 4. WebSocket 連線迴圈與發送訊息
 握手通過後進入 `_run_room_connection`；每個 text frame 由 `_handle_incoming_message` 處理，訊息建立唯一入口就是這裡（沒有 REST POST）。
@@ -192,6 +195,9 @@ sequenceDiagram
         MS->>DB: 驗證有效成員與 display_name 已設定
         MS->>DB: message_repo.create 並 session.commit
         MS->>R: publish_event message_created 至 chat room_id events
+        opt frame 帶有 client_id
+            WS-->>C: message_ack 帶 client_id 只回送出者
+        end
         WS->>WS: _notify_offline_members 見第 8 節
         WS->>WS: release_transaction
     end
@@ -200,8 +206,9 @@ sequenceDiagram
 - commit 由 `ChatMessageService.send_message` 負責一次；publish 在 commit 之後，且推播對象包含發送者自己（走同一條 Pub/Sub 回到本連線）。
 - rate limit 有兩個位置：連線建立前 `chat_ws_connect`（預設 10 次／60 秒，以 IP 計）、每個 frame 的 `chat_message_send`（預設 20 次／60 秒）；後者在 WS 內部直接呼叫 `check_rate_limit`，超限只回 `error` 事件不斷線。`check_rate_limit` 為 Redis 不可用時 fail-closed（`rate_limit.py` 檔頭說明）。
 - `_send_message_or_close` 的錯誤對應：`AuthenticationError`／`TokenExpiredError` → close 1008；`AccessDeniedError`（例如已被封鎖、不是成員）→ close 4001；`NotFoundError`（房間已刪除或不存在）→ close 1001；`RedisUnavailableError` → `error` 事件；`BusinessError`（例如未設定暱稱「請先設定暱稱才能發言」）→ `error` 事件帶 `error.message`。
-- 事件信封 `{event, data}`：`joined`、`error` 只送給單一連線（不經 Redis）；`message_created`、`message_updated`、`message_deleted`、`member_list_changed`、`online_count_changed` 走 Redis Pub/Sub 廣播。
+- 事件信封 `{event, data}`：`joined`、`error`、`message_ack` 只送給單一連線（不經 Redis）；`message_created`、`message_updated`、`message_deleted`、`member_list_changed`、`online_count_changed` 走 Redis Pub/Sub 廣播。
 - 訊息內容 `ChatMessageCreate.content`：`min_length=1`、`max_length=1000`。
+- 送出確認（S36）：`ChatMessageCreate.client_id` 為選填（1～36 字元，`[A-Za-z0-9_-]`，建議 UUID）。帶了就在訊息寫入成功後收到 `message_ack {client_id}`；`error` 事件（限流、格式錯誤、業務錯誤、Redis 不可用）也會帶回同一個 `client_id`，前端據此還原對應草稿。限流與格式錯誤發生在完整驗證之前，由 `_peek_client_id` 盡力取出，格式不符一律視為沒有。
 - 閒置連線重驗：`_watch_session` 每 `CHAT_WS_SESSION_RECHECK_SECONDS`（60 秒）呼叫 `assert_session_not_revoked`，只用 Redis；失敗（`AuthenticationError`／`TokenExpiredError`）則 close 1008，Redis 暫時不可用（`RedisUnavailableError`）只記警告下輪重試。連線結束時 `finally` 取消該 task。
 
 ## 5. 訊息編輯與刪除（REST）
@@ -423,7 +430,7 @@ stateDiagram-v2
     [*] --> Accepted : websocket.accept
     Accepted --> Closed : rate limit 1013 或認證失敗 1008
     Accepted --> Authorized : authorize_and_join 通過
-    Accepted --> Closed : 房間不存在 1008 或封鎖 4001 或密碼錯 4002
+    Accepted --> Closed : 房間不存在 1008 或封鎖 4001 或密碼錯 4002 或錯誤過多鎖定 4003
     Authorized --> Closed : hub.can_connect 失敗 1013
     Authorized --> Connected : mark_online 與 hub.connect 並送出 joined
     Connected --> Connected : 收到 frame 並處理

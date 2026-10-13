@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Annotated, Self
 from uuid import uuid4
 
-from pydantic import Field, computed_field, field_validator, model_validator
+from pydantic import AwareDatetime, Field, computed_field, field_validator, model_validator
 
 from app.features.fitness.constants import (
     FITNESS_INTEGER_MAX,
@@ -119,8 +119,8 @@ class WorkoutSessionCreate(AutoSchema):
         max_length=WORKOUT_NOTE_MAX_LENGTH,
         description=f"訓練心得／筆記，最多 {WORKOUT_NOTE_MAX_LENGTH} 字元",
     )
-    start_time: datetime = Field(..., description="開始時間")
-    end_time: datetime | None = Field(None, description="結束時間")
+    start_time: AwareDatetime = Field(..., description="開始時間，須含時區")
+    end_time: AwareDatetime | None = Field(None, description="結束時間，須含時區")
     sets: list[WorkoutSetCreate] = Field(
         default=[],
         max_length=WORKOUT_SETS_MAX_PER_SESSION,
@@ -148,8 +148,10 @@ class WorkoutSessionUpdate(AutoSchema):
         max_length=WORKOUT_NOTE_MAX_LENGTH,
         description=f"訓練心得／筆記，最多 {WORKOUT_NOTE_MAX_LENGTH} 字元",
     )
-    start_time: datetime | None = Field(None, description="開始時間", json_schema_extra=omit_null_in_json_schema)
-    end_time: datetime | None = Field(None, description="結束時間")
+    start_time: AwareDatetime | None = Field(
+        None, description="開始時間，須含時區", json_schema_extra=omit_null_in_json_schema
+    )
+    end_time: AwareDatetime | None = Field(None, description="結束時間，須含時區")
     sets: list[WorkoutSetCreate] | None = Field(
         None,
         max_length=WORKOUT_SETS_MAX_PER_SESSION,

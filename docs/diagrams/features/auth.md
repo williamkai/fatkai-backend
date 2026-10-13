@@ -18,7 +18,7 @@
 - `app/features/auth/services/google_oauth_service.py`
 - `app/features/auth/services/permission_epoch_service.py`
 - `app/features/auth/services/turnstile_service.py`
-- `app/features/auth/use_cases/verify_email_use_case.py`
+- `app/features/auth/use_cases/complete_registration_use_case.py`
 - `app/features/auth/use_cases/social_login_use_case.py`
 - `app/api/dependencies/guards/auth.py`
 - `app/api/dependencies/guards/rate_limit.py`
@@ -32,7 +32,7 @@ Redis key 類型：`pending_reg:{token}`、`pending_reg_email:{email}`、`pendin
 Web Session 只使用 HttpOnly Cookie（`access_token`、`refresh_token`），JSON 回應不帶 JWT（ADR-0004）。
 
 ## 1. 註冊與 Email 驗證
-`POST /v1/users/register`（入口在 `user.py`，邏輯在 auth 的 `EmailVerificationService`）、`POST /v1/auth/verify-email`、`POST /v1/auth/resend-verification`。
+`POST /v1/users/register`（入口在 `user.py`，邏輯在 auth 的 `EmailVerificationService`）、`POST /v1/auth/complete-registration`、`POST /v1/auth/resend-verification`。
 
 ```mermaid
 sequenceDiagram
@@ -63,7 +63,7 @@ sequenceDiagram
     EV-->>FE: 驗證信已寄出
 ```
 
-- 註冊時尚未寫入 `users` 表；密碼已在暫存前 `hash_password`，Redis 內只有 `password_hash`。
+- 註冊時尚未寫入 `users` 表，且**不收密碼**：Redis 只暫存 `email`、`username`。密碼在信箱驗證成功後的連結頁由本人設定（S3），避免他人以你的 Email 預先建立「密碼由他決定」的帳號。
 - 驗證連結格式為 `{FRONTEND_URL}/verify?token=...`，token 為 `secrets.token_urlsafe(32)`。
 - `reserve_registration` 以 WATCH／MULTI 樂觀鎖保證 email 與 username 兩個索引同時保留，競爭重試上限 20 次，超過拋 `RedisUnavailableError`。
 
@@ -71,37 +71,40 @@ sequenceDiagram
 sequenceDiagram
     participant FE as Frontend
     participant EP as Endpoint
-    participant UC as VerifyEmailUseCase
+    participant UC as CompleteRegistrationUseCase
     participant PS as PendingRegistrationStore
     participant UP as UserProvisioningService
     participant DB as PostgreSQL
 
-    FE->>EP: POST verify-email 帶 token
-    EP->>EP: VerifyEmailRateLimitDep
-    EP->>UC: execute token
+    FE->>EP: POST complete-registration 帶 token 與本人設定的密碼
+    EP->>EP: CompleteRegistrationRateLimitDep
+    EP->>UC: execute token password
     UC->>PS: get_raw_by_token
     alt token 不存在或已過期
         UC-->>FE: AuthenticationError
     end
     UC->>DB: get_by_email
-    alt email 已有帳號 冪等
+    alt email 已有帳號
         UC->>PS: delete
-        UC-->>FE: 驗證成功
+        Note over UC: 既有密碼與這次輸入相同 冪等成功 否則 ConflictError
+        UC-->>FE: 註冊完成 或 ConflictError
     end
     UC->>DB: get_by_username
     alt username 已被使用
         UC-->>FE: ConflictError
     end
+    UC->>UC: hash_password_async 衝突檢查通過後才雜湊
     UC->>UP: provision_new_user_uncommitted
     Note over UP,DB: Role 預設模組 Profile 只 flush
     UC->>DB: commit 一次
     UC->>PS: delete 三把 key
-    UC-->>FE: 驗證成功 請至登入頁登入
+    UC-->>FE: 註冊完成 請至登入頁登入
 ```
 
-- `VerifyEmailUseCase` 擁有唯一 `commit()`；`UserProvisioningService` 只 flush（與 Email／OAuth 共用）。
-- 若建帳撞 DB unique（`IntegrityError`），走 `_resolve_verify_unique_conflict`：rollback 後依 email／username 判定冪等成功或 `ConflictError`。
-- 驗證成功後不自動登入，前端需導向登入頁。
+- `CompleteRegistrationUseCase` 擁有唯一 `commit()`；`UserProvisioningService` 只 flush（與 Email／OAuth 共用）。
+- 若建帳撞 DB unique（`IntegrityError`），走 `_resolve_unique_conflict`：rollback 後依 email／username 判定冪等成功（既有帳號密碼與這次輸入相同）或 `ConflictError`。
+- 註冊完成後不自動登入，前端需導向登入頁。
+- pending 資料若是升級前寫入而帶有 `password_hash`，`parse_registration_data` 只取 `email`／`username`，舊密碼雜湊一律忽略；`rotate_registration_token`（重寄驗證信）會順便以乾淨格式重寫。
 
 ```mermaid
 sequenceDiagram
@@ -134,7 +137,7 @@ sequenceDiagram
 stateDiagram-v2
     [*] --> Pending: reserve_registration 成功
     Pending --> Pending: resend 換發 token 並重置 TTL
-    Pending --> Verified: verify-email 建帳並 commit 後 delete
+    Pending --> Verified: complete-registration 建帳並 commit 後 delete
     Pending --> Verified: 驗證時 email 已存在 冪等 delete
     Pending --> Expired: TTL 到期 Redis 自動移除
     Pending --> Pending: verify 遇 username 衝突 ConflictError 資料保留
@@ -143,7 +146,7 @@ stateDiagram-v2
 ```
 
 - `Pending` 對應三把 key 同時存在；`delete` 僅在索引仍指向該 token 時才刪除。
-- `Pending --> Pending`（username 衝突）依程式碼推導：`VerifyEmailUseCase.execute` 在該分支只拋錯，未呼叫 `delete`。
+- `Pending --> Pending`（username 衝突）依程式碼推導：`CompleteRegistrationUseCase.execute` 在該分支只拋錯，未呼叫 `delete`。
 
 ## 2. 登入、刷新 token、登出
 `POST /v1/auth/login`、`POST /v1/auth/refresh`、`POST /v1/auth/logout`；受保護 endpoint 由 `AccessTokenCookie` + `get_current_user` 驗證。
