@@ -15,6 +15,7 @@ from sqlalchemy import Table, UniqueConstraint, inspect
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Connection
 
+import app.models  # noqa: F401  # 先載入全部 ORM model，Base.metadata 才含所有資料表
 from app.database.base import Base
 from app.database.postgres import engine
 
@@ -26,25 +27,9 @@ pytestmark = [
     pytest.mark.asyncio(loop_scope="session"),
 ]
 
-# 已由各功能審查逐一靜態比對過的資料表；新增功能表時把名稱加進來
-_TABLES = (
-    "life_calculator_people",
-    "life_goals",
-    "chat_rooms",
-    "chat_room_members",
-    "chat_messages",
-    "push_subscriptions",
-    "image_transform_styles",
-    "image_transform_jobs",
-    "date_locations",
-    "date_invites",
-    "date_invite_locations",
-    "date_invite_guests",
-    "date_invite_responses",
-    "user_module_access",
-    "system_modules",
-    "user_profiles",
-)
+# S25：比對全部 ORM 資料表（含日後新增者），不再手動維護清單；確實無法比對的表放進 _SKIPPED_TABLES 並寫明原因
+_SKIPPED_TABLES: dict[str, str] = {}
+_TABLES = tuple(sorted(name for name in Base.metadata.tables if name not in _SKIPPED_TABLES))
 _DIALECT = postgresql.dialect()
 
 
@@ -61,6 +46,29 @@ def _normalize_default(raw: str | None) -> str | None:
     if len(text) >= 2 and text[0] == text[-1] == "'":
         text = text[1:-1]
     return "now()" if text == "current_timestamp" else text
+
+
+_PREDICATE_CAST_PATTERN = re.compile(
+    r"::(?:character varying|timestamp with(?:out)? time zone|double precision|\w+)(?:\[\])?"
+)
+
+
+def _normalize_predicate(raw: str | None) -> str | None:
+    """partial index 條件正規化：去型別轉型、括號、空白與大小寫，讓 model 與 pg_get_expr 反射結果可比較。"""
+    if raw is None:
+        return None
+    text = _PREDICATE_CAST_PATTERN.sub("", str(raw)).lower()
+    text = re.sub(r"[\s()]", "", text)
+    # PostgreSQL 把 `col IN ('a', 'b')` 反射成 `col = ANY (ARRAY['a', 'b'])`，兩者語意相同
+    return re.sub(r"(\w+)=anyarray\[(.*?)\]", r"\1in\2", text)
+
+
+def _model_predicate(index: Any) -> str | None:
+    where = index.dialect_options["postgresql"].get("where")
+    if where is None:
+        return None
+    compiled = where.compile(dialect=_DIALECT, compile_kwargs={"literal_binds": True})
+    return _normalize_predicate(str(compiled))
 
 
 def _model_default(column: Any) -> str | None:
@@ -95,7 +103,7 @@ def _model_shape(table: Table) -> dict[str, Any]:
         | {tuple(sorted(column.name for column in index.columns)) for index in table.indexes if index.unique},
         "index_names": {index.name for index in table.indexes},
         "index_shapes": {
-            index.name: (tuple(column.name for column in index.columns), bool(index.unique))
+            index.name: (tuple(column.name for column in index.columns), bool(index.unique), _model_predicate(index))
             for index in table.indexes
             if not index.expressions or all(hasattr(expr, "name") for expr in index.expressions)
         },
@@ -132,7 +140,11 @@ def _database_shape(connection: Connection, table_name: str) -> dict[str, Any]:
         "unique_columns": unique,
         "index_names": {ix["name"] for ix in indexes},
         "index_shapes": {
-            ix["name"]: (tuple(name for name in ix["column_names"] if name is not None), bool(ix.get("unique")))
+            ix["name"]: (
+                tuple(name for name in ix["column_names"] if name is not None),
+                bool(ix.get("unique")),
+                _normalize_predicate((ix.get("dialect_options") or {}).get("postgresql_where")),
+            )
             for ix in indexes
         },
     }
@@ -160,7 +172,7 @@ async def test_migrated_schema_given_table_will_match_orm_columns_constraints_an
     assert database["foreign_keys"] == model["foreign_keys"]
     assert database["unique_columns"] == model["unique_columns"]
     assert database["index_names"] >= model["index_names"]
-    # R-129：索引的欄位順序與 unique 旗標也要一致
+    # R-129：索引的欄位順序與 unique 旗標也要一致；S25：partial index 的 WHERE 條件也要一致
     assert {name: database["index_shapes"][name] for name in model["index_shapes"]} == model["index_shapes"]
 
 
@@ -216,3 +228,27 @@ async def test_schema_comparison_given_partial_unique_style_code_will_keep_soft_
     assert len(indexes) == 1
     predicate = str(indexes[0]["dialect_options"]["postgresql_where"])
     assert "deleted_at IS NULL" in predicate
+
+
+def test_normalize_predicate_given_equivalent_spellings_will_compare_equal() -> None:
+    """S25：model 端 `deleted_at IS NULL` 與 PostgreSQL 反射出的 `(deleted_at IS NULL)`、含型別轉型的寫法視為相同。"""
+    assert _normalize_predicate("deleted_at IS NULL") == _normalize_predicate("(deleted_at IS NULL)")
+    assert _normalize_predicate("status = 'open'") == _normalize_predicate("((status)::text = 'open'::text)")
+    assert _normalize_predicate("status IN ('active', 'completed')") == _normalize_predicate(
+        "(status)::text = ANY (ARRAY['active'::character varying, 'completed'::character varying]::text[])"
+    )
+    assert _normalize_predicate("deleted_at IS NULL") != _normalize_predicate("deleted_at IS NOT NULL")
+    assert _normalize_predicate(None) is None
+
+
+async def test_schema_comparison_given_soft_delete_partial_unique_will_compare_predicate(
+    transactional_app: FastAPI,
+) -> None:
+    """S25：軟刪除的 partial unique 必須真的被讀到 WHERE 條件，避免比對函式兩邊都是 None 而永遠通過。"""
+    async with engine.connect() as connection:
+        model, database = await connection.run_sync(_compare, "finance_accounts")
+
+    partial = {name: shape for name, shape in model["index_shapes"].items() if shape[2] is not None}
+    assert partial, "finance_accounts 應至少有一個 partial index"
+    assert all("deleted_atisnull" in shape[2] for shape in partial.values())
+    assert {name: database["index_shapes"][name] for name in partial} == partial

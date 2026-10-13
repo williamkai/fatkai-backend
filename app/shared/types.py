@@ -33,7 +33,7 @@ ClientUuid = Annotated[
     Field(description="客戶端唯一識別碼（PWA 離線同步用；Web 端自動產生）"),
 ]
 PublicUserUuid = Annotated[UUID, Field(description="使用者公開 UUID")]
-# Email 入口一律轉小寫：同一信箱不因大小寫被視為兩個帳號（S6）；既有大小寫混用的資料列由 Repository 以 lower() 比對相容
+# Email 入口一律轉小寫：同一信箱不因大小寫被視為兩個帳號（S6）；資料庫另以 ck_users_email_lowercase 保證儲存值皆為小寫
 NormalizedEmail = Annotated[EmailStr, AfterValidator(lambda value: value.lower())]
 BcryptPassword = Annotated[
     str,

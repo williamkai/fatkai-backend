@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Integer, String
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -16,7 +16,11 @@ if TYPE_CHECKING:
 
 class User(Base, TimestampMixin):
     __tablename__ = "users"
-    __table_args__ = ({"comment": "使用者帳號主表 (核心登入與權限)"},)
+    __table_args__ = (
+        # email 一律以小寫儲存：資料庫層保證，繞過應用層入口（手動 SQL、未來新路徑）也不會產生大小寫重複帳號
+        CheckConstraint("email = lower(email)", name="ck_users_email_lowercase"),
+        {"comment": "使用者帳號主表 (核心登入與權限)"},
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, comment="主鍵ID")
     user_uuid: Mapped[uuid.UUID] = mapped_column(

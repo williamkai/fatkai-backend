@@ -24,13 +24,11 @@ class NoteFileAttachment(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True, comment="主鍵ID")
     note_id: Mapped[int] = mapped_column(
         ForeignKey("notes.id", ondelete="CASCADE"),
-        index=True,
         nullable=False,
         comment="筆記ID",
     )
     file_resource_id: Mapped[int] = mapped_column(
         ForeignKey("file_resources.id"),
-        index=True,
         nullable=False,
         comment="檔案資源ID",
     )

@@ -11,7 +11,7 @@ from typing import Literal
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -42,6 +42,12 @@ def _load_migration() -> ModuleType:
     return module
 
 
+async def _drop_email_lowercase_check(session: AsyncSession) -> None:
+    """此檔測的是早於 ck_users_email_lowercase 的歷史資料 migration，需要能寫入大小寫混用的列。
+    DDL 在測試的外層交易內執行，測試結束會隨交易一起回滾，不影響其他測試。"""
+    await session.execute(text("ALTER TABLE users DROP CONSTRAINT ck_users_email_lowercase"))
+
+
 async def _run_upgrade(session: AsyncSession) -> None:
     await _run_migration(session, "upgrade")
 
@@ -67,6 +73,7 @@ async def test_downgrade_given_normalized_email_will_preserve_compatible_data_wi
     """R-129：此資料 migration 的 downgrade 為 no-op，原始大小寫不可逆且不應捏造還原。"""
     credentials = await api_user_factory.create()
     async with transactional_session_factory() as session:
+        await _drop_email_lowercase_check(session)
         await session.execute(update(User).where(User.id == credentials.user_id).values(email=email))
         before_username = await session.scalar(select(User.username).where(User.id == credentials.user_id))
         await _run_migration(session, "upgrade")
@@ -85,6 +92,7 @@ async def test_upgrade_given_mixed_case_email_will_lowercase_it(
     credentials = await api_user_factory.create()
 
     async with transactional_session_factory() as session:
+        await _drop_email_lowercase_check(session)
         await session.execute(
             update(User).where(User.id == credentials.user_id).values(email="Legacy.Mixed@Example.com")
         )
@@ -103,6 +111,7 @@ async def test_upgrade_given_case_insensitive_duplicates_will_abort_and_list_the
     second = await api_user_factory.create()
 
     async with transactional_session_factory() as session:
+        await _drop_email_lowercase_check(session)
         await session.execute(update(User).where(User.id == first.user_id).values(email="dup@example.com"))
         await session.execute(update(User).where(User.id == second.user_id).values(email="DUP@Example.com"))
 
