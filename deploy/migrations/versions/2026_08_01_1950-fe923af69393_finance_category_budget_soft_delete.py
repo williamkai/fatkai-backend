@@ -64,6 +64,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Downgrade schema."""
+    # 注意：upgrade 之後使用者可建立與已軟刪除列同名的新列；還原不含 deleted_at 條件的唯一索引時，
+    # 遇到這類資料會因唯一性衝突而失敗。需降版時請改用備份還原（見 docs/operations/backup-and-restore.md）。
     # 手動補上（見 upgrade() 的說明）：先還原成加欄位前的 3 個 partial unique index 定義。
     op.drop_index("uq_finance_category_system_root", table_name="finance_categories")
     op.drop_index("uq_finance_category_user_root", table_name="finance_categories")

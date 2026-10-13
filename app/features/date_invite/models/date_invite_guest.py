@@ -14,8 +14,8 @@ if TYPE_CHECKING:
 
 
 class DateInviteGuest(Base, TimestampMixin):
-    """約會邀請的受邀者，各自持有獨立 token 連結；open 邀請的 token 效期沿用所屬 DateInvite.expires_at；
-    已定案後的 RSVP 不受其限制，僅以定案日期判斷。
+    """約會邀請的受邀者，各自持有獨立 token 連結；open 邀請的 token 效期沿用所屬 DateInvite.expires_at，
+    過期後訪客端只回 view=expired、不含任何邀請內容；已定案後的 RSVP 不受其限制，僅以定案日期判斷。
 
     團體活動邀約：同一任務可以同時有多位 CONFIRMED（一起參加同一場定案結果），
     不是淘汰式只留一位，因此刻意不對 status 加唯一性限制。
