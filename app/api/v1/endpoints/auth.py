@@ -107,7 +107,7 @@ async def refresh_token(
     request: Request,
     response: Response,
     service: AuthServiceDep,
-    _refresh_cookie_doc: RefreshCookieDep,  # 僅供 OpenAPI 宣告 Cookie scheme；實際讀取走下一行 request.cookies
+    _: RefreshCookieDep,  # 僅供 OpenAPI 宣告 Cookie scheme；實際讀取走下一行 request.cookies
 ) -> ResponseSchema[AuthSessionRead]:
     token_value = request.cookies.get("refresh_token")
     if not token_value:

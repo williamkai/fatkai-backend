@@ -17,7 +17,7 @@ router = APIRouter()
 )
 async def list_category_defaults(
     service: FinanceCategoryServiceDep,
-    current_user: CurrentUser,
+    _: CurrentUser,
 ) -> ResponseSchema[list[CategoryRead]]:
     result = await service.list_system_categories()
     return ResponseSchema[list[CategoryRead]](data=result)
