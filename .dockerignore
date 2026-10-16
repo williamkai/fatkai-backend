@@ -19,6 +19,8 @@ htmlcov/
 # --- 開發與測試 ---
 tests/
 docs/code-review/
+# 全家商品資料由管理員從本機上傳，API 執行期不使用
+scripts/family_mart/
 
 # --- 獨立 worker：各自有 Dockerfile 與 Dockerfile.dockerignore，不進 API image ---
 workers/

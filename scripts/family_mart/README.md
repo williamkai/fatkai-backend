@@ -29,9 +29,9 @@ scripts/family_mart/
 { "dry_run": true, "on_existing": "update", "include_edited": true, "update_forks": true, "update_brand": true }
 ```
 
-依序處理 001 → 005。試跑預期：5 檔合計 `failed = 0`，`created` 2069、`linked` 20；`forks_updated` 以資料庫為準。
+依序處理 001 → 005。首次匯入預期：5 檔合計 `failed = 0`，`created` 約 2068、`linked` 21；重複匯入的 `updated`／`skipped` 與 `forks_updated` 以資料庫現況為準。
 
-> `rules/links.csv` 裡的食物 id 是「既有人工建立食物」在**正式區備份**的 id（Dev 是該備份還原的）。若正式區之後有刪除或新增那 20 筆食物，要先更新 `links.csv` 再 `make family-build`。
+> `rules/links.csv` 的 21 個食物 id 沿用正式區備份及既有修正（包含 `2820198` → `665` 的瑞穗麥芽牛奶）；本機規則與匯入檔一致不代表正式區仍一致。匯入前須核對這 21 筆仍是相同、未刪除的公開根項目。需要修正時先改 `links.csv`，再 `make family-build`，不要只手改產出的 JSON。
 
 ## 什麼時候才需要跑指令
 

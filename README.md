@@ -45,12 +45,14 @@ app/
 │   ├── nutrition/          # FoodItem 與 DietLog
 │   ├── health/             # BodyMetric 與 TDEE
 │   ├── fitness/            # Exercise 與 Workout Log
+│   ├── coaching/           # Coaching Relationship 與訓練安排
 │   ├── note/                # 筆記與附件（含留言）
 │   ├── chat/               # 多人聊天室與即時訊息
 │   ├── notification/       # Web Push 訂閱與跨裝置推播
 │   ├── life_calculator/    # 人生剩餘時間視覺化與人生目標
 │   ├── date_invite/        # 約會邀請任務、訪客回覆與定案
 │   ├── finance/            # 帳戶、分類、預算、目標、交易
+│   ├── image_transform/    # Style、Image Transform Job 與 Worker 協作
 │   └── file/               # 檔案管理的基礎設施 feature
 ├── use_cases/              # 跨 feature 的協調
 ├── shared/                 # 純工具函式、常數、schema、型別
@@ -79,6 +81,7 @@ app/
 | 飲食 | 公開／私人 FoodItem、建立即分支與 Fork-on-Log 兩種 Fork 時機、DietLog Snapshot |
 | 健康 | BodyMetric、BMR、TDEE、熱量目標 |
 | 健身 | 公開／私人 Exercise、Workout Session 與 Set |
+| 教練工具 | Coaching Invitation、Coaching Relationship、Training Template／Program／Override |
 | 筆記 | 私人、個人檔案、公開三種可見度，含附件與留言 |
 | 聊天室 | 多人房間、Owner／成員／封鎖、WebSocket 即時訊息，跨 Worker 用 Redis Pub/Sub 廣播 |
 | 推播通知 | Web Push 訂閱、多裝置併發推播、逾時與失效訂閱清理 |

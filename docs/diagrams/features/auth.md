@@ -52,7 +52,7 @@ sequenceDiagram
     alt email 或 username 已存在
         EV-->>FE: ConflictError
     end
-    EV->>EV: generate_token 與 hash_password
+    EV->>PS: generate_token
     EV->>PS: reserve_registration
     Note over PS: WATCH 與 MULTI 原子寫入三把 key，TTL 為 EMAIL_VERIFICATION_EXPIRE_HOURS
     alt Redis 已有相同 email 或 username 待驗證
@@ -114,24 +114,31 @@ sequenceDiagram
     participant EV as EmailVerificationService
     participant PS as PendingRegistrationStore
     participant RS as Resend
+    participant BG as BackgroundTasks
 
     FE->>EP: POST resend-verification 帶 email
     EP->>EP: ResendVerificationRateLimitDep
     EP->>TS: verify turnstile_token
-    EP->>EV: resend_verification
+    EP->>EV: prepare_resend_verification
     EV->>PS: get_token_by_email
     opt 存在待驗證 token
         EV->>PS: rotate_registration_token
         Note over PS: 原子刪舊 token 建新 token 並更新兩個索引
-        opt 換發成功
-            EV->>RS: send_verification_email 新連結
-        end
     end
-    EV-->>FE: 一律回傳相同訊息
+    EV-->>EP: 新驗證連結 或 None
+    opt 有新驗證連結
+        EP->>BG: add_task send_verification_link
+    end
+    EP-->>FE: 一律回傳相同訊息
+    opt 有新驗證連結 回應送出後
+        BG->>EV: send_verification_link
+        EV->>RS: send_verification_email 新連結
+    end
 ```
 
 - 防枚舉：無論 email 是否有待驗證資料，回應皆為「若該信箱有待驗證的註冊資料，系統已寄出驗證信」。
 - 重發會換發新 token，舊連結隨即失效。
+- 重寄的寄信操作交給 `BackgroundTasks`，上游寄信失敗仍記錄例外，不改變已送出的統一 200 回應；首次註冊寄信則同步等待，失敗時釋放該次保留。
 
 ```mermaid
 stateDiagram-v2
@@ -164,7 +171,7 @@ sequenceDiagram
     EP->>TS: verify turnstile_token
     EP->>AS: login
     AS->>DB: get_by_username
-    AS->>AS: verify_password
+    AS->>AS: verify_password_async
     Note over AS: 帳號不存在仍比對 _DUMMY_PASSWORD_HASH
     alt 帳號不存在或密碼錯誤
         AS-->>FE: AuthenticationError 帳號或密碼錯誤
@@ -364,7 +371,6 @@ stateDiagram-v2
 - 發 token 沿用 `AuthService.build_token_for_user`，因此 `perm_epoch` 與 login 相同來源（DB）。
 
 ## 待確認
-- `docs/adr/0001` 寫 epoch cache miss 以 `SETEX` 回填，程式碼 `PermissionEpochService.get_current_for_validation` 實際為 `SET ... NX`（含 H-B01-01 註解）；圖依程式碼繪製，ADR 文字可能未同步。
 - 註冊 endpoint 位於 `app/api/v1/endpoints/user.py`，其他 `user.py` 內容未讀；掛載前綴已由 `app/api/v1/api.py:37`（`prefix="/users"`）確認為 `/v1/users`，前端 `authAPI.register` 呼叫的也是 `/v1/users/register`。
 - `EMAIL_VERIFICATION_EXPIRE_HOURS`、`JWT` 有效期、各 rate limit 次數皆來自 `settings`，未讀設定檔，圖中未標數值。
 - permission epoch 的 bump 與 `prepublish_epoch`／`repair_epoch` 呼叫端（`app/use_cases/admin/`）未讀，僅依 ADR 與 `PermissionEpochService` 描述。
