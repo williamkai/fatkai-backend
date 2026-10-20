@@ -150,6 +150,9 @@ class RateLimitConfig(BaseModel):
     # 圖片轉換佔用 worker CPU，以每小時計；同時 pending 上限另由 service 檢查
     image_transform_create_times: int = 20
     image_transform_create_seconds: int = 3600
+    # 食物推薦為 CPU 密集運算；以 IP 為 key（沿用 check_rate_limit），每個 IP 每分鐘 10 次
+    food_recommendation_times: int = 10
+    food_recommendation_seconds: int = 60
     # 一般使用者圖片上傳（單檔最大 10 MB）；限制連續灌檔的速度，不限制總容量（known-design §75）
     file_upload_times: int = 20
     file_upload_seconds: int = 60
