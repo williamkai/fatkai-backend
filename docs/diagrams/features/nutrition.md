@@ -12,7 +12,7 @@
 - `app/api/v1/endpoints/nutrition/__init__.py`、`app/api/v1/endpoints/nutrition/food_item.py`、`app/api/v1/endpoints/nutrition/diet_log.py`
 - `app/api/v1/endpoints/admin/food_item.py`、`app/api/v1/endpoints/admin/__init__.py`（僅讀路由掛載與 router-level 依賴）
 - `app/api/v1/endpoints/insights.py`
-- `app/features/nutrition/constants.py`、`app/features/nutrition/utils.py`
+- `app/features/nutrition/constants.py`、`app/features/nutrition/utils/`
 - `app/features/nutrition/models/food_item.py`、`app/features/nutrition/models/diet_log.py`
 - `app/features/nutrition/repositories/food_item_repo.py`、`app/features/nutrition/repositories/diet_log_repo.py`
 - `app/features/nutrition/services/food_item_service.py`、`app/features/nutrition/services/diet_log_service.py`
@@ -81,7 +81,7 @@ sequenceDiagram
 - Redis：未使用；此端點無額外 rate limit。
 
 ## 2. Fork 判斷與去重（fork_food_item）
-`app/features/nutrition/utils.py::fork_food_item` 由 `FoodItemService`（建立食物）與 `DietLogService`（建立飲食紀錄）共用，確保「實際使用的一定是自己的私人 Fork」。
+`app/features/nutrition/utils/food_item_utils.py::fork_food_item` 由 `FoodItemService`（建立食物）與 `DietLogService`（建立飲食紀錄）共用，確保「實際使用的一定是自己的私人 Fork」。
 
 ```mermaid
 flowchart TD
