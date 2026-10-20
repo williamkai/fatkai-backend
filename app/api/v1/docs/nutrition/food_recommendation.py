@@ -10,8 +10,7 @@ RECOMMEND_DESC = """
 回傳推薦搭配（Recommendation Bundle）。
 
 **目前支援範圍（其餘形狀回 422，說明該能力後續版本才支援，不會被默默忽略）**
-- 只支援 1 個 `templates`、1 個 `slots`；Slot 的 `category_ids` 必須為空陣列。
-- `filters` 的所有清單（含 `exclude_allergens`）必須為空陣列。
+- 只支援 1 個 `templates`、1 個 `slots`。
 - `pools` 目前固定回空陣列，候選池於後續版本提供。
 
 **請求**
@@ -21,6 +20,12 @@ RECOMMEND_DESC = """
 - `bundle_count`（預設 5、最大 10）；`pool_size`（預設 20、最大 50，目前尚未使用）。
 - `seed`：可省略；省略時後端產生並隨回應回傳。相同候選資料、相同請求與相同 `seed` 必得相同搭配；
   換新 `seed` 允許得到不同搭配（不保證一定不同）。
+
+**篩選**
+- `filters` 與 Slot 的 `category_ids` 皆生效；Category、Vendor、Vendor Channel 可包含或排除。
+  Slot 與 `filters.category_ids` 同時指定時取交集；指定 Vendor／Channel 時，只推薦該廠商／通路（啟用中）販售的食物。
+- `exclude_allergens`：宣告含該過敏原的食物排除；過敏原為 null（未知）的食物一律排除，
+  被排除的數量寫在 `warnings`。沒有排除過敏原的請求不受此規則影響。
 
 **候選與排序**
 - 候選只含 Public 食物，且至少有一個啟用中、未刪除的 Vendor 關聯；Fork、私人與軟刪除食物不納入。
@@ -77,7 +82,9 @@ _RECOMMEND_EXAMPLE = {
 RECOMMEND_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
-    | doc_from_exc(UnsupportedRequestError, description="請求格式合法，但包含目前尚不支援的形狀或篩選")
+    | doc_from_exc(
+        UnsupportedRequestError, description="請求格式合法，但包含目前尚不支援的形狀（多 Template 或多 Slot）"
+    )
     | doc_from_exc(RateLimitError, description="呼叫次數超過限制")
     | {
         200: {

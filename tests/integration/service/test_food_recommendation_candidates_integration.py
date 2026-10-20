@@ -10,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.nutrition.models import FoodItem, FoodVendor
 from app.features.nutrition.repositories import FoodItemRepository
+from app.features.nutrition.repositories.food_item_repo import RecommendationCandidateFilter
+from app.shared.constants import VendorChannel
 from app.utils.date_utils import now_utc
 from tests.support.integration_database import AsyncSessionFactory
 from tests.utility.factory import (
@@ -29,9 +31,15 @@ pytestmark = [
 ]
 
 
-async def _vendor(session: AsyncSession, *, is_active: bool = True, deleted: bool = False) -> FoodVendor:
+async def _vendor(
+    session: AsyncSession,
+    *,
+    is_active: bool = True,
+    deleted: bool = False,
+    channel: VendorChannel = VendorChannel.CONVENIENCE_STORE,
+) -> FoodVendor:
     suffix = uuid4().hex[:8]
-    vendor = build_food_vendor(code=f"v_{suffix}", name=f"廠商{suffix}", is_active=is_active)
+    vendor = build_food_vendor(code=f"v_{suffix}", name=f"廠商{suffix}", channel=channel, is_active=is_active)
     if deleted:
         vendor.deleted_at = now_utc()
     session.add(vendor)
@@ -138,3 +146,163 @@ async def test_list_candidates_given_more_foods_will_not_increase_query_count(
 
     assert 1 <= small == large
     assert large <= 2
+
+
+async def _filtered_ids(session: AsyncSession, **kwargs: object) -> set[int]:
+    foods = await FoodItemRepository(session).list_recommendation_candidates(RecommendationCandidateFilter(**kwargs))  # type: ignore[arg-type]
+    return {food.id for food in foods}
+
+
+async def _category(session: AsyncSession) -> int:
+    category = build_food_category(code=f"c_{uuid4().hex[:8]}", name=f"分類{uuid4().hex[:8]}")
+    session.add(category)
+    await session.flush()
+    return category.id
+
+
+async def test_list_candidates_given_include_and_exclude_category_will_filter_by_category(
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    async with transactional_session_factory() as session:
+        vendor = await _vendor(session)
+        cat_a, cat_b = await _category(session), await _category(session)
+        in_a = await _food(session, "甲類", [vendor], category_id=cat_a)
+        in_b = await _food(session, "乙類", [vendor], category_id=cat_b)
+        no_cat = await _food(session, "無分類", [vendor])
+
+        included = await _filtered_ids(session, include_category_ids=frozenset({cat_a}))
+        excluded = await _filtered_ids(session, exclude_category_ids=frozenset({cat_a}))
+
+        assert in_a.id in included and {in_b.id, no_cat.id}.isdisjoint(included)
+        assert in_a.id not in excluded and {in_b.id, no_cat.id} <= excluded  # NULL 分類不屬於被排除分類
+
+
+async def test_list_candidates_given_vendor_filter_will_only_return_foods_sold_by_that_vendor(
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    async with transactional_session_factory() as session:
+        target, other = await _vendor(session), await _vendor(session)
+        only_target = await _food(session, "只在目標", [target])
+        both = await _food(session, "兩家都有", [target, other])
+        only_other = await _food(session, "只在他家", [other])
+
+        included = await _filtered_ids(session, vendor_ids=frozenset({target.id}))
+        excluded = await _filtered_ids(session, exclude_vendor_ids=frozenset({target.id}))
+
+        assert {only_target.id, both.id} <= included and only_other.id not in included
+        assert only_other.id in excluded and {only_target.id, both.id}.isdisjoint(excluded)
+
+
+async def test_list_candidates_given_channel_filter_will_include_and_exclude_by_vendor_channel(
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    async with transactional_session_factory() as session:
+        store = await _vendor(session, channel=VendorChannel.CONVENIENCE_STORE)
+        market = await _vendor(session, channel=VendorChannel.SUPERMARKET)
+        in_store = await _food(session, "超商", [store])
+        in_market = await _food(session, "超市", [market])
+        in_both = await _food(session, "兩通路", [store, market])
+
+        included = await _filtered_ids(session, channels=frozenset({VendorChannel.CONVENIENCE_STORE.value}))
+        excluded = await _filtered_ids(session, exclude_channels=frozenset({VendorChannel.CONVENIENCE_STORE.value}))
+
+        assert {in_store.id, in_both.id} <= included and in_market.id not in included
+        assert in_market.id in excluded and {in_store.id, in_both.id}.isdisjoint(excluded)
+
+
+async def test_list_candidates_given_vendor_filter_will_require_same_link_to_be_active(
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """指定 Vendor 的那條關聯本身必須啟用：目標廠商停用、另有他家啟用時不得通過（不可用兩個獨立 EXISTS）。"""
+    async with transactional_session_factory() as session:
+        stale_target = await _vendor(session, is_active=False)
+        active_other = await _vendor(session)
+        stale_market = await _vendor(session, channel=VendorChannel.SUPERMARKET, is_active=False)
+        food = await _food(session, "目標已停用", [stale_target, active_other])
+        market_food = await _food(session, "超市已停用", [stale_market, active_other])
+
+        by_vendor = await _filtered_ids(session, vendor_ids=frozenset({stale_target.id}))
+        by_channel = await _filtered_ids(session, channels=frozenset({VendorChannel.SUPERMARKET.value}))
+
+        assert food.id not in by_vendor
+        assert market_food.id not in by_channel
+
+
+async def test_list_candidates_given_exclude_allergens_will_drop_declared_and_unknown_but_keep_declared_free(
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    async with transactional_session_factory() as session:
+        vendor = await _vendor(session)
+        has_peanut = await _food(session, "含花生", [vendor], allergens=["peanut", "milk"])
+        has_other = await _food(session, "含牛奶", [vendor], allergens=["milk"])
+        free = await _food(session, "宣告不含", [vendor], allergens=[])
+        unknown = await _food(session, "未知", [vendor], allergens=None)
+
+        safe = await _filtered_ids(session, exclude_allergens=frozenset({"peanut"}))
+        no_exclusion = await _filtered_ids(session)
+
+        assert {has_other.id, free.id} <= safe
+        assert {has_peanut.id, unknown.id}.isdisjoint(safe)
+        assert {has_peanut.id, has_other.id, free.id, unknown.id} <= no_exclusion  # 沒排除過敏原不受 NULL 規則影響
+
+
+async def test_count_allergen_unknown_excluded_given_filters_will_count_only_null_foods_passing_other_filters(
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    async with transactional_session_factory() as session:
+        target, other = await _vendor(session), await _vendor(session)
+        await _food(session, "未知甲", [target], allergens=None)
+        await _food(session, "未知乙", [target], allergens=None)
+        await _food(session, "未知但他家", [other], allergens=None)
+        await _food(session, "含花生", [target], allergens=["peanut"])
+        await _food(session, "宣告不含", [target], allergens=[])
+        repo = FoodItemRepository(session)
+
+        counted = await repo.count_allergen_unknown_excluded(
+            RecommendationCandidateFilter(vendor_ids=frozenset({target.id}), exclude_allergens=frozenset({"peanut"}))
+        )
+        no_allergen_filter = await repo.count_allergen_unknown_excluded(
+            RecommendationCandidateFilter(vendor_ids=frozenset({target.id}))
+        )
+
+        assert counted == 2
+        assert no_allergen_filter == 0
+
+
+async def test_list_candidates_given_all_filters_will_not_increase_query_count(
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    async def count(session: AsyncSession, food_count: int) -> int:
+        vendor = await _vendor(session)
+        vendor_id = vendor.id  # expire_all 之後不可再讀 ORM 屬性
+        for index in range(food_count):
+            await _food(session, f"篩選批量{index}", [vendor], allergens=None if index % 2 else [])
+        session.expire_all()
+        statements: list[str] = []
+        connection = session.sync_session.connection()
+
+        def _record(*args: object) -> None:
+            statements.append(str(args[2]))
+
+        event.listen(connection, "before_cursor_execute", _record)
+        try:
+            repo = FoodItemRepository(session)
+            criteria = RecommendationCandidateFilter(
+                vendor_ids=frozenset({vendor_id}),
+                exclude_channels=frozenset({VendorChannel.SUPERMARKET.value}),
+                exclude_allergens=frozenset({"peanut"}),
+            )
+            for food in await repo.list_recommendation_candidates(criteria):
+                _ = (food.category_name, food.image_url, [v.name for v in food.vendors])
+            await repo.count_allergen_unknown_excluded(criteria)
+        finally:
+            event.remove(connection, "before_cursor_execute", _record)
+        return len(statements)
+
+    async with transactional_session_factory() as small_session:
+        small = await count(small_session, 2)
+    async with transactional_session_factory() as large_session:
+        large = await count(large_session, 12)
+
+    assert small == large
+    assert large <= 3
