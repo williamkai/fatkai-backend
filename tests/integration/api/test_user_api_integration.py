@@ -445,3 +445,58 @@ def _required_str(data: Mapping[str, object], key: str) -> str:
     assert isinstance(value, str)
     assert value
     return value
+
+
+async def test_food_recommendation_preferences_given_patches_will_merge_replace_and_reject_invalid(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    token = await async_login(async_client, credentials)
+    headers = auth_headers(token)
+    first = {
+        "calories": {"mode": "target", "lower_tolerance_pct": 20, "upper_tolerance_pct": 20},
+        "vendor_ids": [1, 2],
+        "exclude_allergens": ["milk"],
+    }
+
+    created = await async_client.patch(_ME, headers=headers, json={"preferences": {"food_recommendation": first}})
+    assert created.status_code == 200
+    assert _food_recommendation(created)["vendor_ids"] == [1, 2]
+
+    replaced = await async_client.patch(
+        _ME,
+        headers=headers,
+        json={
+            "preferences": {
+                "food_recommendation": {"vendor_ids": [3], "protein": {"mode": "max_only", "upper_tolerance_g": 5}}
+            }
+        },
+    )
+    merged = _food_recommendation(replaced)
+    assert merged["vendor_ids"] == [3]
+    assert merged["exclude_allergens"] == ["milk"]
+    assert _required_object(merged, "calories")["mode"] == "target"
+    assert _required_object(merged, "protein")["mode"] == "max_only"
+
+    await async_client.patch(_ME, headers=headers, json={"preferences": {"diet_log": {"search_keywords": ["全家"]}}})
+    me = await async_client.get(_ME, headers=headers)
+    assert _food_recommendation(me)["vendor_ids"] == [3]
+    assert _search_keywords(me) == ["全家"]
+
+    for invalid in (
+        {"food_recommendation": None},
+        {"food_recommendation": {"vendor_ids": None}},
+        {"food_recommendation": {"unknown": 1}},
+        {"food_recommendation": {"vendor_ids": list(range(1, 12))}},
+        {"food_recommendation": {"exclude_allergens": ["milk"] * 14}},
+        {"food_recommendation": {"calories": {"mode": "target", "lower_tolerance_pct": 20}}},
+    ):
+        _assert_validation_error(await async_client.patch(_ME, headers=headers, json={"preferences": invalid}))
+    after = await async_client.get(_ME, headers=headers)
+    assert _food_recommendation(after)["vendor_ids"] == [3]
+
+
+def _food_recommendation(response: Response) -> dict[str, object]:
+    preferences = _required_object(_profile(response), "preferences")
+    return _required_object(preferences, "food_recommendation")
