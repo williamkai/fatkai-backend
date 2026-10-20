@@ -120,24 +120,80 @@ async def test_recommend_given_omitted_seed_will_reproduce_same_bundles_with_ret
     assert replay["bundles"] == first["bundles"]
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        {"templates": [{"slots": [{}]}, {"slots": [{}]}]},
-        {"templates": [{"slots": [{}, {}]}]},
-    ],
-)
-async def test_recommend_given_unsupported_shape_will_return_422_not_ignore(
-    async_client: AsyncClient,
-    api_user_factory: ApiUserFactory,
-    body: dict[str, object],
+async def test_recommend_given_multi_slot_templates_will_fill_each_slot_from_its_category_and_label_templates(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory, food_catalog_factory: FoodCatalogFactory
 ) -> None:
     headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    staple_cat, drink_cat = await food_catalog_factory.create_category(), await food_catalog_factory.create_category()
+    staples = {}
+    for name, calories in (("飯糰小", "100.0"), ("飯糰中", "200.0"), ("飯糰大", "300.0")):
+        staples[name] = await food_catalog_factory.create_food(
+            name=name, vendor_ids=[vendor], category_id=staple_cat, calories=calories
+        )
+    drinks = {}
+    for name, calories in (("茶", "10.0"), ("豆漿", "20.0"), ("牛奶", "30.0")):
+        drinks[name] = await food_catalog_factory.create_food(
+            name=name, vendor_ids=[vendor], category_id=drink_cat, calories=calories
+        )
+    body = {
+        "templates": [
+            {"slots": [{"category_ids": [staple_cat]}, {"category_ids": [drink_cat]}]},  # 唯一最佳：飯糰大 + 豆漿 = 320
+            {"slots": [{"category_ids": [drink_cat]}]},  # 飲料單品都不到 310，無合格
+            {"slots": [{"category_ids": [staple_cat]}]},  # 飯糰單品最大 300，也不到 310，無合格
+        ],
+        "nutrient_ranges": {"calories": {"min": 310, "max": 330}},
+        "bundle_count": 5,
+        "seed": 1,
+    }
 
     response = await async_client.post(_URL, headers=headers, json=body)
 
-    assert response.status_code == 422
-    assert response.json()["code"] == "REQUEST_NOT_SUPPORTED"
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert [b["template_index"] for b in data["bundles"]] == [0]
+    bundle = data["bundles"][0]
+    assert [card["food_id"] for card in bundle["items"]] == [staples["飯糰大"], drinks["豆漿"]]
+    assert [card["category_id"] for card in bundle["items"]] == [staple_cat, drink_cat]
+    assert bundle["totals"]["calories"] == 320.0
+    # Template 0 候選帶只有 1 組（要求 5 組）、Template 1／2 沒有任何合格搭配，各自帶前綴
+    assert sorted(w.split("：")[0] for w in data["warnings"]) == ["Template 0", "Template 1", "Template 2"]
+
+
+async def test_recommend_given_multiple_templates_will_generate_bundle_count_for_each_and_cap_food_reuse(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory, food_catalog_factory: FoodCatalogFactory
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    for index in range(12):
+        await food_catalog_factory.create_food(name=f"食物{index}", vendor_ids=[vendor], calories=f"{50 + index}.0")
+    body = {"templates": [{"slots": [{}]}, {"slots": [{}, {}, {}]}], "bundle_count": 3, "seed": 5}
+
+    first = (await async_client.post(_URL, headers=headers, json=body)).json()["data"]
+    replay = (await async_client.post(_URL, headers=headers, json=body)).json()["data"]
+
+    assert replay["bundles"] == first["bundles"]
+    per_template = {i: [b for b in first["bundles"] if b["template_index"] == i] for i in (0, 1)}
+    assert [len(per_template[0]), len(per_template[1])] == [3, 3]
+    triple_foods = [card["food_id"] for b in per_template[1] for card in b["items"]]
+    assert all(triple_foods.count(food_id) <= 2 for food_id in set(triple_foods))
+    assert all(len({card["food_id"] for card in b["items"]}) == 3 for b in per_template[1])
+
+
+async def test_recommend_given_same_category_in_both_slots_will_not_repeat_food_within_a_bundle(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory, food_catalog_factory: FoodCatalogFactory
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    category = await food_catalog_factory.create_category()
+    only = await food_catalog_factory.create_food(name="獨一份", vendor_ids=[vendor], category_id=category)
+    body = {"templates": [{"slots": [{"category_ids": [category]}, {"category_ids": [category]}]}], "seed": 1}
+
+    data = (await async_client.post(_URL, headers=headers, json=body)).json()["data"]
+
+    assert only > 0
+    assert data["bundles"] == []  # 同組不可重複放同一食物，唯一的食物湊不出兩個 Slot
+    assert data["warnings"]
 
 
 async def _recommend(

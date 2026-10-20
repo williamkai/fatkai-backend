@@ -1,25 +1,32 @@
-"""食物推薦引擎（單一 Template、單一 Slot）：純函式，無 DB、無 async。
+"""食物推薦引擎：純函式，無 DB、無 async。
 
-流程：整包營養素 → 範圍過濾 → 評分 → 候選帶 → 以 seed 在帶內抽樣。
+單 Slot 流程：整包營養素 → 範圍過濾 → 評分 → 候選帶 → 以 seed 在帶內抽樣。
+多 Slot 流程：Slot 候選正規排序與上限抽樣 → 求解器（BundleSolver）窮舉可行組合
+→ 評分 → 候選帶 → 抽樣（食物重複使用有上限）。
 所有營養素數值走 Decimal 路徑；亂數只來自本次呼叫專屬的 `random.Random(seed)`。
 """
 
 import random
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Protocol
 
 from app.features.nutrition.constants import (
     PLACES_CALORIES,
     PLACES_MACROS,
     RECOMMEND_BAND_PERCENT,
+    RECOMMEND_MAX_FOOD_USES,
     RECOMMEND_PROTEIN_WEIGHT,
+    RECOMMEND_SLOT_CANDIDATE_MAX,
 )
 from app.shared.numeric import decimal_round, to_decimal
 
 _ZERO = Decimal("0")
 _TWO = Decimal("2")
 _EMPTY_WARNING = "沒有任何食物的整包營養素同時落在所有營養素範圍內，請放寬範圍"
+_EMPTY_COMBO_WARNING = "沒有任何搭配的整包營養素加總同時落在所有營養素範圍內，請放寬範圍或調整 Slot 篩選"
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,10 +69,28 @@ class Candidate:
 
 @dataclass(frozen=True, slots=True)
 class EngineResult:
-    """引擎結果：bundles 每個元素是依 Slot 順序的 food_id。"""
+    """引擎結果：bundles 每個元素是依 Slot 順序的 food_id。
+
+    nodes_expanded 為多 Slot 求解的展開節點數（單 Slot 為 0）。
+    """
 
     bundles: tuple[tuple[int, ...], ...]
     warnings: tuple[str, ...]
+    nodes_expanded: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class SolverOutcome:
+    """求解器輸出：全部可行組合（依 Slot 順序）與展開節點數。"""
+
+    combos: tuple[tuple[Candidate, ...], ...]
+    nodes_expanded: int
+
+
+class BundleSolver(Protocol):
+    """求解介面：給定各 Slot 的候選與範圍，列出所有落在範圍內、組內食物不重複的組合。"""
+
+    def enumerate_feasible(self, slots: Sequence[Sequence[Candidate]], ranges: RangeValues) -> SolverOutcome: ...
 
 
 def build_candidate(food_id: int, serving: NutrientValues, total_servings: Decimal) -> Candidate:
@@ -106,6 +131,56 @@ def recommend_single_slot(
     if len(picked) < bundle_count:
         warnings = (f"符合條件的候選帶只有 {len(band)} 個食物，僅回傳 {len(picked)} 組搭配（要求 {bundle_count} 組）",)
     return EngineResult(bundles=tuple((c.food_id,) for c in picked), warnings=warnings)
+
+
+class PruningBundleSolver:
+    """窮舉加剪枝：逐 Slot 展開，累計值超過任一 max 或剩餘 Slot 已湊不到 min 就不再展開該分支。
+
+    節點 = 在某一層放入一個候選（含隨即被剪掉者）；nodes_expanded 是確定性的，供測試斷言剪枝有生效。
+    """
+
+    def enumerate_feasible(self, slots: Sequence[Sequence[Candidate]], ranges: RangeValues) -> SolverOutcome:
+        search = _Search(slots, ranges)
+        search.walk(0, (), _ZERO_VECTOR)
+        return SolverOutcome(combos=tuple(search.combos), nodes_expanded=search.nodes)
+
+
+def recommend_template(
+    slots: Sequence[Sequence[Candidate]],
+    ranges: RangeValues,
+    bundle_count: int,
+    seed: int,
+    solver: BundleSolver | None = None,
+) -> EngineResult:
+    """單一 Template 的推薦：slots 為各 Slot 已篩選的候選。單 Slot 沿用既有路徑，不套用 Slot 候選上限。"""
+    if len(slots) == 1:
+        return recommend_single_slot(slots[0], ranges, bundle_count, seed)
+    rng = random.Random(seed)  # noqa: S311 推薦抽樣非密碼學用途
+    prepared: list[list[Candidate]] = []
+    warnings: list[str] = []
+    for index, candidates in enumerate(slots):
+        kept, sampled_from = _prepare_slot(candidates, ranges, rng)
+        prepared.append(kept)
+        if sampled_from:
+            warnings.append(
+                f"第 {index + 1} 個 Slot 有 {sampled_from} 個候選，"
+                f"超過上限 {RECOMMEND_SLOT_CANDIDATE_MAX}，已以 seed 抽樣縮小"
+            )
+    outcome = (solver or PruningBundleSolver()).enumerate_feasible(prepared, ranges)
+    if not outcome.combos:
+        return EngineResult((), (*warnings, _EMPTY_COMBO_WARNING), outcome.nodes_expanded)
+    band = sorted(
+        outcome.combos,
+        key=lambda combo: (_score(sum_package(combo), ranges), tuple(c.food_id for c in combo)),
+    )[: _band_width(len(outcome.combos))]
+    picked = _pick_within_use_cap(band, bundle_count, rng)
+    if len(picked) < bundle_count:
+        warnings.append(
+            f"候選帶只有 {len(band)} 組搭配（同一食物最多出現 {RECOMMEND_MAX_FOOD_USES} 次），"
+            f"僅回傳 {len(picked)} 組搭配（要求 {bundle_count} 組）"
+        )
+    bundles = tuple(tuple(c.food_id for c in combo) for combo in picked)
+    return EngineResult(bundles, tuple(warnings), outcome.nodes_expanded)
 
 
 def _band_width(qualified_count: int) -> int:
@@ -151,3 +226,104 @@ def _deviation(value: Decimal, bounds: RangeBounds) -> Decimal:
     if anchor is None or anchor == _ZERO:
         return _ZERO
     return abs(value - anchor) / anchor
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 多 Slot 私有實作
+# ─────────────────────────────────────────────────────────────────────────────
+
+_Vector = tuple[Decimal, Decimal, Decimal, Decimal]
+_ZERO_VECTOR: _Vector = (_ZERO, _ZERO, _ZERO, _ZERO)
+
+
+def _vector(values: NutrientValues) -> _Vector:
+    return (values.calories, values.protein, values.fat, values.carbohydrates)
+
+
+def _bound_list(ranges: RangeValues) -> tuple[RangeBounds, ...]:
+    return (ranges.calories, ranges.protein, ranges.fat, ranges.carbohydrates)
+
+
+def _add(left: _Vector, right: _Vector) -> _Vector:
+    return (left[0] + right[0], left[1] + right[1], left[2] + right[2], left[3] + right[3])
+
+
+def _extreme(vectors: Sequence[_Vector], pick: Callable[[Iterable[Decimal]], Decimal]) -> _Vector:
+    """逐營養素取各候選的最小或最大值。"""
+    return (
+        pick(v[0] for v in vectors),
+        pick(v[1] for v in vectors),
+        pick(v[2] for v in vectors),
+        pick(v[3] for v in vectors),
+    )
+
+
+class _Search:
+    """單次窮舉的狀態：各 Slot 剩餘可加入的最小／最大值（後綴）只算一次，供下限與上限剪枝。"""
+
+    def __init__(self, slots: Sequence[Sequence[Candidate]], ranges: RangeValues) -> None:
+        self.slots = slots
+        self.bounds = _bound_list(ranges)
+        self.combos: list[tuple[Candidate, ...]] = []
+        self.nodes = 0
+        self.rest_min: list[_Vector] = [_ZERO_VECTOR] * (len(slots) + 1)
+        self.rest_max: list[_Vector] = [_ZERO_VECTOR] * (len(slots) + 1)
+        for depth in range(len(slots) - 1, -1, -1):
+            vectors = [_vector(c.package) for c in slots[depth]] or [_ZERO_VECTOR]
+            self.rest_min[depth] = _add(self.rest_min[depth + 1], _extreme(vectors, min))
+            self.rest_max[depth] = _add(self.rest_max[depth + 1], _extreme(vectors, max))
+
+    def walk(self, depth: int, chosen: tuple[Candidate, ...], total: _Vector) -> None:
+        used = {c.food_id for c in chosen}
+        for candidate in self.slots[depth]:
+            if candidate.food_id in used:
+                continue
+            self.nodes += 1
+            running = _add(total, _vector(candidate.package))
+            if not self._viable(depth + 1, running):
+                continue
+            if depth + 1 == len(self.slots):
+                self.combos.append((*chosen, candidate))
+            else:
+                self.walk(depth + 1, (*chosen, candidate), running)
+
+    def _viable(self, next_depth: int, running: _Vector) -> bool:
+        """累計值加上剩餘 Slot 的最小值仍超過 max，或加上最大值仍不到 min，這個分支就不可能合格。"""
+        for index, bounds in enumerate(self.bounds):
+            if bounds.maximum is not None and running[index] + self.rest_min[next_depth][index] > bounds.maximum:
+                return False
+            if bounds.minimum is not None and running[index] + self.rest_max[next_depth][index] < bounds.minimum:
+                return False
+        return True
+
+
+def _prepare_slot(
+    candidates: Sequence[Candidate], ranges: RangeValues, rng: random.Random
+) -> tuple[list[Candidate], int]:
+    """剔除單品就超過任一 max 者、依 food_id 正規排序；超過上限時以 rng 抽樣縮小。回傳（候選, 抽樣前數量或 0）。"""
+    fits = sorted((c for c in candidates if _within_maximums(c.package, ranges)), key=lambda c: c.food_id)
+    if len(fits) <= RECOMMEND_SLOT_CANDIDATE_MAX:
+        return fits, 0
+    sampled = rng.sample(fits, RECOMMEND_SLOT_CANDIDATE_MAX)
+    return sorted(sampled, key=lambda c: c.food_id), len(fits)
+
+
+def _within_maximums(values: NutrientValues, ranges: RangeValues) -> bool:
+    """營養素皆為非負，單品已超過 max 就不可能出現在任何合格搭配。"""
+    return all(bounds.maximum is None or value <= bounds.maximum for _, value, bounds in _pairs(values, ranges))
+
+
+def _pick_within_use_cap(
+    band: Sequence[tuple[Candidate, ...]], bundle_count: int, rng: random.Random
+) -> list[tuple[Candidate, ...]]:
+    """候選帶隨機洗牌後依序挑選，略過會讓任一食物超過使用上限的組合。"""
+    uses: Counter[int] = Counter()
+    picked: list[tuple[Candidate, ...]] = []
+    for combo in rng.sample(list(band), len(band)):
+        if len(picked) == bundle_count:
+            break
+        if any(uses[c.food_id] >= RECOMMEND_MAX_FOOD_USES for c in combo):
+            continue
+        uses.update(c.food_id for c in combo)
+        picked.append(combo)
+    return picked

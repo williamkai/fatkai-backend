@@ -1,6 +1,6 @@
 import secrets
+from collections.abc import Sequence
 
-from app.core.exceptions import UnsupportedRequestError
 from app.features.nutrition.constants import RECOMMEND_SEED_MAX
 from app.features.nutrition.labels import build_source_label
 from app.features.nutrition.models import FoodItem
@@ -22,16 +22,18 @@ from app.features.nutrition.utils.recommendation_engine import (
     RangeBounds,
     RangeValues,
     build_candidate,
-    recommend_single_slot,
+    recommend_template,
     sum_package,
 )
 from app.shared.constants import Allergen
+
+_SlotCategories = frozenset[int] | None  # None 代表此 Slot 不限分類
 
 
 class RecommendFoodUseCase:
     """食物推薦：無狀態、唯讀，不寫入資料庫、不 commit。
 
-    目前只支援 1 個 Template、1 個 Slot；其餘形狀在查詢前回 422。
+    支援最多 3 個 Template、每個最多 3 個 Slot；`bundle_count` 對每個 Template 各自生效。
     Pool 屬後續切片，目前回空陣列。
     """
 
@@ -39,27 +41,24 @@ class RecommendFoodUseCase:
         self.food_item_repo = food_item_repo
 
     async def execute(self, request: FoodRecommendationRequest) -> FoodRecommendationResult:
-        self._ensure_supported(request)
         seed = request.seed if request.seed is not None else secrets.randbelow(RECOMMEND_SEED_MAX + 1)
-        criteria = self._to_filter(request)
+        slot_categories = self._slot_categories(request)
+        criteria = self._to_filter(request, slot_categories)
         foods = await self.food_item_repo.list_recommendation_candidates(criteria)
         unknown_excluded = (
             await self.food_item_repo.count_allergen_unknown_excluded(criteria) if criteria.exclude_allergens else 0
         )
         candidates = [self._to_candidate(food) for food in foods]
-        outcome = recommend_single_slot(
-            candidates, self._to_range_values(request.nutrient_ranges), request.bundle_count, seed
-        )
         by_id = {c.food_id: (food, c) for food, c in zip(foods, candidates, strict=True)}
-        bundles = [
-            RecommendationBundle(
-                template_index=0,
-                items=[self._to_card(*by_id[food_id]) for food_id in food_ids],
-                totals=self._to_amounts(sum_package([by_id[food_id][1] for food_id in food_ids])),
-            )
-            for food_ids in outcome.bundles
-        ]
-        warnings = [*self._allergen_warnings(unknown_excluded), *outcome.warnings]
+        ranges = self._to_range_values(request.nutrient_ranges)
+        bundles: list[RecommendationBundle] = []
+        warnings = self._allergen_warnings(unknown_excluded)
+        for index, categories in enumerate(slot_categories):
+            slots = [self._slot_candidates(foods, candidates, include) for include in categories]
+            outcome = recommend_template(slots, ranges, request.bundle_count, self._template_seed(seed, index))
+            prefix = f"Template {index}：" if len(slot_categories) > 1 else ""
+            warnings.extend(f"{prefix}{message}" for message in outcome.warnings)
+            bundles.extend(self._to_bundle(index, food_ids, by_id) for food_ids in outcome.bundles)
         return FoodRecommendationResult(seed=seed, bundles=bundles, pools=[], warnings=warnings)
 
     # ─────────────────────────────────────────────────────────────────────────────
@@ -67,24 +66,56 @@ class RecommendFoodUseCase:
     # ─────────────────────────────────────────────────────────────────────────────
 
     @staticmethod
-    def _ensure_supported(request: FoodRecommendationRequest) -> None:
-        """尚未支援的形狀必須明確拒絕，不可默默忽略。"""
-        if len(request.templates) != 1 or len(request.templates[0].slots) != 1:
-            raise UnsupportedRequestError("目前僅支援 1 個 Template、1 個 Slot；多 Template 與多 Slot 於後續版本支援")
+    def _template_seed(seed: int, template_index: int) -> int:
+        """每個 Template 用各自的亂數序列，結果不受其他 Template 影響；第 0 個維持原 seed。"""
+        return seed + template_index * (RECOMMEND_SEED_MAX + 1)
 
     @staticmethod
-    def _to_filter(request: FoodRecommendationRequest) -> RecommendationCandidateFilter:
-        """請求篩選轉為 Repository 條件；Slot 與 filters 的分類包含條件需同時成立，故取交集。"""
+    def _slot_categories(request: FoodRecommendationRequest) -> list[list[_SlotCategories]]:
+        """每個 Template 的每個 Slot 的分類包含條件；Slot 與 filters 的分類需同時成立，故取交集。"""
+        global_ids = set(request.filters.category_ids)
+        result: list[list[_SlotCategories]] = []
+        for template in request.templates:
+            slots: list[_SlotCategories] = []
+            for slot in template.slots:
+                include_sets = [ids for ids in (global_ids, set(slot.category_ids)) if ids]
+                slots.append(frozenset(set.intersection(*include_sets)) if include_sets else None)
+            result.append(slots)
+        return result
+
+    @staticmethod
+    def _to_filter(
+        request: FoodRecommendationRequest, slot_categories: list[list[_SlotCategories]]
+    ) -> RecommendationCandidateFilter:
+        """全部 Slot 只查一次：分類包含條件取各 Slot 的聯集（任一 Slot 不限分類就不限），再於記憶體依 Slot 分配。"""
         filters = request.filters
-        include_sets = [set(ids) for ids in (filters.category_ids, request.templates[0].slots[0].category_ids) if ids]
+        every_slot = [include for slots in slot_categories for include in slots]
+        restricted = [include for include in every_slot if include is not None]
         return RecommendationCandidateFilter(
-            include_category_ids=frozenset(set.intersection(*include_sets)) if include_sets else None,
+            include_category_ids=None if len(restricted) < len(every_slot) else frozenset().union(*restricted),
             exclude_category_ids=frozenset(filters.exclude_category_ids),
             vendor_ids=frozenset(filters.vendor_ids),
             exclude_vendor_ids=frozenset(filters.exclude_vendor_ids),
             channels=frozenset(c.value for c in filters.channels),
             exclude_channels=frozenset(c.value for c in filters.exclude_channels),
             exclude_allergens=frozenset(a.value for a in filters.exclude_allergens),
+        )
+
+    @staticmethod
+    def _slot_candidates(
+        foods: Sequence[FoodItem], candidates: list[Candidate], include: _SlotCategories
+    ) -> list[Candidate]:
+        """依 Slot 的分類條件從共用候選中分配；食物沒有分類（NULL）時，只有不限分類的 Slot 能取用。"""
+        return [c for food, c in zip(foods, candidates, strict=True) if include is None or food.category_id in include]
+
+    @staticmethod
+    def _to_bundle(
+        template_index: int, food_ids: tuple[int, ...], by_id: dict[int, tuple[FoodItem, Candidate]]
+    ) -> RecommendationBundle:
+        return RecommendationBundle(
+            template_index=template_index,
+            items=[RecommendFoodUseCase._to_card(*by_id[food_id]) for food_id in food_ids],
+            totals=RecommendFoodUseCase._to_amounts(sum_package([by_id[food_id][1] for food_id in food_ids])),
         )
 
     @staticmethod

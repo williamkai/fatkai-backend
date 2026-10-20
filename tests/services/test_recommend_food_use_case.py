@@ -4,7 +4,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.core.exceptions import UnsupportedRequestError
 from app.features.nutrition.models import FoodItem, FoodVendorItem
 from app.features.nutrition.repositories import FoodItemRepository
 from app.features.nutrition.repositories.food_item_repo import RecommendationCandidateFilter
@@ -36,23 +35,6 @@ def _use_case(foods: list[FoodItem]) -> tuple[RecommendFoodUseCase, AsyncMock]:
     repo.list_recommendation_candidates.return_value = foods
     repo.count_allergen_unknown_excluded.return_value = 0
     return RecommendFoodUseCase(food_item_repo=repo), repo
-
-
-@pytest.mark.parametrize(
-    "overrides",
-    [
-        {"templates": [{"slots": [{}]}, {"slots": [{}]}]},
-        {"templates": [{"slots": [{}, {}]}]},
-    ],
-)
-async def test_execute_given_unsupported_shape_will_raise_422_before_querying(overrides: dict[str, Any]) -> None:
-    use_case, repo = _use_case([_food(1)])
-
-    with pytest.raises(UnsupportedRequestError) as raised:
-        await use_case.execute(_request(**overrides))
-
-    assert raised.value.status_code == 422
-    repo.list_recommendation_candidates.assert_not_awaited()
 
 
 async def test_execute_given_fractional_servings_will_share_one_package_value_across_card_and_totals() -> None:
@@ -184,3 +166,87 @@ async def test_execute_given_zero_unknown_excluded_will_not_warn() -> None:
     result = await use_case.execute(_request(filters={"exclude_allergens": ["peanut"]}))
 
     assert all("過敏原" not in warning for warning in result.warnings)
+
+
+def _categorized(food_id: int, category_id: int | None, calories: str = "100") -> FoodItem:
+    return _food(food_id, category_id=category_id, calories=Decimal(calories))
+
+
+async def test_execute_given_slots_with_different_categories_will_query_union_once_and_fill_each_by_own() -> None:
+    # 違反某 Slot 分類的食物 id 刻意較小：漏套任一 Slot 的篩選，正規排序下它們必定進入候選帶
+    foods = [
+        _categorized(1, 20),
+        _categorized(2, 20),
+        _categorized(3, 10),
+        _categorized(4, 10),
+        _categorized(5, None),
+        _categorized(11, 10),
+        _categorized(12, 10),
+        _categorized(21, 20),
+        _categorized(22, 20),
+    ]
+    use_case, repo = _use_case(foods)
+    request = _request(templates=[{"slots": [{"category_ids": [10]}, {"category_ids": [20]}]}], bundle_count=10)
+
+    result = await use_case.execute(request)
+
+    repo.list_recommendation_candidates.assert_awaited_once()
+    assert repo.list_recommendation_candidates.await_args.args[0].include_category_ids == frozenset({10, 20})
+    assert result.bundles
+    for bundle in result.bundles:
+        assert [card.category_id for card in bundle.items] == [10, 20]
+    assert {bundle.items[0].food_id for bundle in result.bundles} <= {3, 4, 11, 12}
+    assert {bundle.items[1].food_id for bundle in result.bundles} <= {1, 2, 21, 22}
+
+
+async def test_execute_given_any_unrestricted_slot_will_not_restrict_the_query_but_still_fill_by_category() -> None:
+    foods = [_categorized(1, 20), _categorized(2, 20), _categorized(3, 10), _categorized(4, 10), _categorized(5, None)]
+    use_case, repo = _use_case(foods)
+    request = _request(templates=[{"slots": [{"category_ids": [10]}, {}]}], bundle_count=10)
+
+    result = await use_case.execute(request)
+
+    assert repo.list_recommendation_candidates.await_args.args[0].include_category_ids is None
+    assert result.bundles
+    assert {bundle.items[0].food_id for bundle in result.bundles} <= {
+        3,
+        4,
+    }  # 較小 id 的 1、2 屬其他分類，不得進第一個 Slot
+    assert all(bundle.items[1].food_id != bundle.items[0].food_id for bundle in result.bundles)
+
+
+async def test_execute_given_multiple_templates_will_label_template_index_and_generate_bundle_count_each() -> None:
+    foods = [_categorized(food_id, 10) for food_id in range(1, 41)]
+    use_case, _ = _use_case(foods)
+    request = _request(templates=[{"slots": [{}]}, {"slots": [{}, {}]}, {"slots": [{}]}], bundle_count=3, seed=9)
+
+    result = await use_case.execute(request)
+
+    by_template = {index: [b for b in result.bundles if b.template_index == index] for index in range(3)}
+    assert [len(by_template[index]) for index in range(3)] == [3, 3, 3]
+    assert [len(b.items) for b in by_template[1]] == [2, 2, 2]
+    assert [b.template_index for b in result.bundles] == [0, 0, 0, 1, 1, 1, 2, 2, 2]
+
+
+async def test_execute_given_multiple_templates_will_prefix_template_warnings_only_when_more_than_one() -> None:
+    use_case, _ = _use_case([])
+
+    single = await use_case.execute(_request())
+    multi = await use_case.execute(_request(templates=[{"slots": [{}]}, {"slots": [{}]}]))
+
+    assert not single.warnings[0].startswith("Template")
+    assert [w.split("：")[0] for w in multi.warnings] == ["Template 0", "Template 1"]
+
+
+async def test_execute_given_multi_slot_totals_will_sum_package_nutrition_of_all_items() -> None:
+    foods = [_categorized(1, 10, "100"), _categorized(2, 20, "250.5")]
+    use_case, _ = _use_case(foods)
+    request = _request(
+        templates=[{"slots": [{"category_ids": [10]}, {"category_ids": [20]}]}],
+        nutrient_ranges={"calories": {"min": "350.5", "max": "350.5"}},
+    )
+
+    result = await use_case.execute(request)
+
+    assert len(result.bundles) == 1
+    assert result.bundles[0].totals.calories == Decimal("350.5")
