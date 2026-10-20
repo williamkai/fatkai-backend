@@ -1,6 +1,9 @@
+import asyncio
+import threading
+from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -8,7 +11,15 @@ from app.features.nutrition.models import FoodItem, FoodVendorItem
 from app.features.nutrition.repositories import FoodItemRepository
 from app.features.nutrition.repositories.food_item_repo import RecommendationCandidateFilter
 from app.features.nutrition.schemas.food_recommendation_schema import FoodRecommendationRequest
+from app.features.nutrition.use_cases import recommend_food as recommend_food_module
 from app.features.nutrition.use_cases.recommend_food import RecommendFoodUseCase
+from app.features.nutrition.utils.recommendation_engine import (
+    BundleSolver,
+    Candidate,
+    EngineResult,
+    RangeValues,
+    SearchLimits,
+)
 from tests.utility.factory import build_food_item, build_food_vendor
 
 pytestmark = pytest.mark.unit
@@ -250,3 +261,89 @@ async def test_execute_given_multi_slot_totals_will_sum_package_nutrition_of_all
 
     assert len(result.bundles) == 1
     assert result.bundles[0].totals.calories == Decimal("350.5")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 運算保險：thread 執行、節點數上限、逾時
+# ─────────────────────────────────────────────────────────────────────────────
+
+_THREE_SLOTS: dict[str, Any] = {"templates": [{"slots": [{}, {}, {}]}]}
+
+
+async def test_execute_given_engine_blocked_in_worker_will_let_event_loop_advance_meanwhile() -> None:
+    use_case, _ = _use_case([_food(1)])
+    engine_started = threading.Event()
+    release_engine = threading.Event()
+    engine_threads: list[int] = []
+    real = recommend_food_module.recommend_template
+
+    def blocking_engine(
+        slots: Sequence[Sequence[Candidate]],
+        ranges: RangeValues,
+        bundle_count: int,
+        seed: int,
+        solver: BundleSolver | None = None,
+        limits: SearchLimits | None = None,
+    ) -> EngineResult:
+        engine_threads.append(threading.get_ident())
+        engine_started.set()
+        assert release_engine.wait(timeout=5)  # 等事件迴圈確認已前進才放行；逾時視為事件迴圈被占住
+        return real(slots, ranges, bundle_count, seed, solver, limits)
+
+    with patch.object(recommend_food_module, "recommend_template", blocking_engine):
+        execution = asyncio.create_task(use_case.execute(_request()))
+        while not engine_started.is_set():
+            await asyncio.sleep(0)  # 讓出事件迴圈，直到 worker 開始執行
+        await asyncio.sleep(0)  # worker 阻塞中，事件迴圈仍能排程其他協程
+        assert not execution.done()  # worker 尚未完成，事件迴圈卻已前進到這裡
+        release_engine.set()
+        result = await asyncio.wait_for(execution, timeout=5)
+
+    assert result.bundles
+    assert engine_threads[0] != threading.get_ident()  # 退化成同步呼叫會在主 thread 執行
+
+
+async def test_execute_given_node_cap_will_return_found_bundles_with_truncation_warning() -> None:
+    foods = [_food(i, calories=Decimal(100 + i)) for i in range(1, 9)]
+    use_case, _ = _use_case(foods)
+    use_case.max_nodes = 12
+
+    result = await use_case.execute(_request(**_THREE_SLOTS, seed=1, bundle_count=3))
+
+    assert result.bundles
+    assert any("截斷" in w for w in result.warnings)
+    assert all(len(b.items) == 3 for b in result.bundles)
+
+
+async def test_execute_given_same_seed_and_node_cap_will_truncate_identically() -> None:
+    foods = [_food(i, calories=Decimal(100 + i)) for i in range(1, 9)]
+    first_case, _ = _use_case(foods)
+    second_case, _ = _use_case(foods)
+    first_case.max_nodes = second_case.max_nodes = 40
+
+    first = await first_case.execute(_request(**_THREE_SLOTS, seed=5))
+    second = await second_case.execute(_request(**_THREE_SLOTS, seed=5))
+
+    assert first.model_dump() == second.model_dump()
+    assert any("截斷" in w for w in first.warnings)
+
+
+async def test_execute_given_injected_clock_past_deadline_will_return_timeout_warning() -> None:
+    foods = [_food(i) for i in range(1, 9)]
+    use_case, _ = _use_case(foods)
+    readings = iter([0.0])  # 第一次讀取建立 deadline，之後一律視為已超過
+    use_case.clock = lambda: next(readings, 1_000.0)
+
+    result = await use_case.execute(_request(**_THREE_SLOTS, seed=1))
+
+    assert result.bundles == []
+    assert any("逾時" in w for w in result.warnings)
+
+
+async def test_execute_given_no_truncation_will_not_add_truncation_warning() -> None:
+    use_case, _ = _use_case([_food(i) for i in range(1, 5)])
+
+    result = await use_case.execute(_request(**_THREE_SLOTS, seed=1))
+
+    assert result.bundles
+    assert not any("截斷" in w or "逾時" in w for w in result.warnings)

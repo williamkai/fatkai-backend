@@ -7,10 +7,12 @@
 """
 
 import random
+import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from enum import StrEnum
 from typing import Protocol
 
 from app.features.nutrition.constants import (
@@ -27,6 +29,31 @@ _ZERO = Decimal("0")
 _TWO = Decimal("2")
 _EMPTY_WARNING = "沒有任何食物的整包營養素同時落在所有營養素範圍內，請放寬範圍"
 _EMPTY_COMBO_WARNING = "沒有任何搭配的整包營養素加總同時落在所有營養素範圍內，請放寬範圍或調整 Slot 篩選"
+
+
+class Truncation(StrEnum):
+    """搜尋被截斷的原因。"""
+
+    NODE_LIMIT = "node_limit"
+    TIMEOUT = "timeout"
+
+
+_TRUNCATION_REASON: dict[Truncation, str] = {
+    Truncation.NODE_LIMIT: "已達展開節點數上限",
+    Truncation.TIMEOUT: "運算逾時",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class SearchLimits:
+    """求解保險：節點數上限（確定性）與協作式 deadline（clock() 讀數，預設 time.monotonic）。
+
+    deadline 為 None 代表不設逾時；時鐘可注入，測試不必比真實時間。
+    """
+
+    max_nodes: int
+    deadline: float | None = None
+    clock: Callable[[], float] = time.monotonic
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,26 +98,31 @@ class Candidate:
 class EngineResult:
     """引擎結果：bundles 每個元素是依 Slot 順序的 food_id。
 
-    nodes_expanded 為多 Slot 求解的展開節點數（單 Slot 為 0）。
+    nodes_expanded 為多 Slot 求解的展開節點數（單 Slot 為 0）；truncation 非 None 代表搜尋被截斷，
+    bundles 只來自截斷前已找到的可行組合（仍滿足全部硬性範圍，但可能不夠多）。
     """
 
     bundles: tuple[tuple[int, ...], ...]
     warnings: tuple[str, ...]
     nodes_expanded: int = 0
+    truncation: Truncation | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class SolverOutcome:
-    """求解器輸出：全部可行組合（依 Slot 順序）與展開節點數。"""
+    """求解器輸出：可行組合（依 Slot 順序，被截斷時只含已找到者）、展開節點數與截斷原因。"""
 
     combos: tuple[tuple[Candidate, ...], ...]
     nodes_expanded: int
+    truncation: Truncation | None = None
 
 
 class BundleSolver(Protocol):
     """求解介面：給定各 Slot 的候選與範圍，列出所有落在範圍內、組內食物不重複的組合。"""
 
-    def enumerate_feasible(self, slots: Sequence[Sequence[Candidate]], ranges: RangeValues) -> SolverOutcome: ...
+    def enumerate_feasible(
+        self, slots: Sequence[Sequence[Candidate]], ranges: RangeValues, limits: SearchLimits | None = None
+    ) -> SolverOutcome: ...
 
 
 def build_candidate(food_id: int, serving: NutrientValues, total_servings: Decimal) -> Candidate:
@@ -139,26 +171,38 @@ class PruningBundleSolver:
     節點 = 在某一層放入一個候選（含隨即被剪掉者）；nodes_expanded 是確定性的，供測試斷言剪枝有生效。
     """
 
-    def enumerate_feasible(self, slots: Sequence[Sequence[Candidate]], ranges: RangeValues) -> SolverOutcome:
-        search = _Search(slots, ranges)
+    def enumerate_feasible(
+        self, slots: Sequence[Sequence[Candidate]], ranges: RangeValues, limits: SearchLimits | None = None
+    ) -> SolverOutcome:
+        search = _Search(slots, ranges, limits)
         search.walk(0, (), _ZERO_VECTOR)
-        return SolverOutcome(combos=tuple(search.combos), nodes_expanded=search.nodes)
+        return SolverOutcome(combos=tuple(search.combos), nodes_expanded=search.nodes, truncation=search.truncation)
 
 
-def recommend_template(
+def recommend_template(  # noqa: PLR0913 solver 與 limits 皆為可注入的選用參數
     slots: Sequence[Sequence[Candidate]],
     ranges: RangeValues,
     bundle_count: int,
     seed: int,
     solver: BundleSolver | None = None,
+    limits: SearchLimits | None = None,
 ) -> EngineResult:
-    """單一 Template 的推薦：slots 為各 Slot 已篩選的候選。單 Slot 沿用既有路徑，不套用 Slot 候選上限。"""
+    """單一 Template 的推薦：slots 為各 Slot 已篩選的候選。單 Slot 沿用既有路徑，不套用 Slot 候選上限。
+
+    牆鐘 deadline 涵蓋整段引擎：進入時、每個 Slot 準備前、窮舉中（逐節點）、窮舉結束後都會檢查。
+    逾時一律標記 Truncation.TIMEOUT 並只回傳「已完成且嚴格滿足範圍」的結果。
+    被截斷時只就已找到的可行組合建帶（組合必然滿足全部範圍），評分與候選帶規則不變。
+    """
+    if _expired(limits):
+        return timeout_result()
     if len(slots) == 1:
         return recommend_single_slot(slots[0], ranges, bundle_count, seed)
     rng = random.Random(seed)  # noqa: S311 推薦抽樣非密碼學用途
     prepared: list[list[Candidate]] = []
     warnings: list[str] = []
     for index, candidates in enumerate(slots):
+        if index > 0 and _expired(limits):
+            return timeout_result(tuple(warnings))
         kept, sampled_from = _prepare_slot(candidates, ranges, rng)
         prepared.append(kept)
         if sampled_from:
@@ -166,21 +210,55 @@ def recommend_template(
                 f"第 {index + 1} 個 Slot 有 {sampled_from} 個候選，"
                 f"超過上限 {RECOMMEND_SLOT_CANDIDATE_MAX}，已以 seed 抽樣縮小"
             )
-    outcome = (solver or PruningBundleSolver()).enumerate_feasible(prepared, ranges)
+    outcome = (solver or PruningBundleSolver()).enumerate_feasible(prepared, ranges, limits)
+    # 窮舉結束後若 deadline 已過，仍標記逾時。評分／排序的工作量受節點數上限約束（組合數 <= max_nodes）
+    # 且是把「已找到的組合」收尾所必需，故不中途中止，只在階段邊界檢查。
+    truncation = outcome.truncation or (Truncation.TIMEOUT if _expired(limits) else None)
+    if truncation is not None:
+        warnings.append(_truncation_warning(truncation, len(outcome.combos)))
     if not outcome.combos:
-        return EngineResult((), (*warnings, _EMPTY_COMBO_WARNING), outcome.nodes_expanded)
+        if truncation is None:
+            warnings.append(_EMPTY_COMBO_WARNING)
+        return EngineResult((), tuple(warnings), outcome.nodes_expanded, truncation)
+    bundles = _rank_and_pick(outcome.combos, ranges, bundle_count, rng, warnings)
+    return EngineResult(bundles, tuple(warnings), outcome.nodes_expanded, truncation)
+
+
+def timeout_result(warnings: tuple[str, ...] = ()) -> EngineResult:
+    """deadline 已過、尚未產出任何搭配時的結果：空 bundles 加逾時截斷提示。"""
+    return EngineResult((), (*warnings, _truncation_warning(Truncation.TIMEOUT, 0)), 0, Truncation.TIMEOUT)
+
+
+def _expired(limits: SearchLimits | None) -> bool:
+    return limits is not None and limits.deadline is not None and limits.clock() >= limits.deadline
+
+
+def _rank_and_pick(
+    combos: Sequence[tuple[Candidate, ...]],
+    ranges: RangeValues,
+    bundle_count: int,
+    rng: random.Random,
+    warnings: list[str],
+) -> tuple[tuple[int, ...], ...]:
+    """整組加總評分 → 候選帶 → 帶內抽樣（食物重複使用有上限）。"""
     band = sorted(
-        outcome.combos,
+        combos,
         key=lambda combo: (_score(sum_package(combo), ranges), tuple(c.food_id for c in combo)),
-    )[: _band_width(len(outcome.combos))]
+    )[: _band_width(len(combos))]
     picked = _pick_within_use_cap(band, bundle_count, rng)
     if len(picked) < bundle_count:
         warnings.append(
             f"候選帶只有 {len(band)} 組搭配（同一食物最多出現 {RECOMMEND_MAX_FOOD_USES} 次），"
             f"僅回傳 {len(picked)} 組搭配（要求 {bundle_count} 組）"
         )
-    bundles = tuple(tuple(c.food_id for c in combo) for combo in picked)
-    return EngineResult(bundles, tuple(warnings), outcome.nodes_expanded)
+    return tuple(tuple(c.food_id for c in combo) for combo in picked)
+
+
+def _truncation_warning(truncation: Truncation, found: int) -> str:
+    return (
+        f"搜尋被截斷（{_TRUNCATION_REASON[truncation]}），僅就已找到的 {found} 組可行搭配推薦，結果可能不完整；"
+        "可縮小篩選或放寬範圍後重試"
+    )
 
 
 def _band_width(qualified_count: int) -> int:
@@ -261,8 +339,12 @@ def _extreme(vectors: Sequence[_Vector], pick: Callable[[Iterable[Decimal]], Dec
 class _Search:
     """單次窮舉的狀態：各 Slot 剩餘可加入的最小／最大值（後綴）只算一次，供下限與上限剪枝。"""
 
-    def __init__(self, slots: Sequence[Sequence[Candidate]], ranges: RangeValues) -> None:
+    def __init__(
+        self, slots: Sequence[Sequence[Candidate]], ranges: RangeValues, limits: SearchLimits | None = None
+    ) -> None:
         self.slots = slots
+        self.limits = limits
+        self.truncation: Truncation | None = None
         self.bounds = _bound_list(ranges)
         self.combos: list[tuple[Candidate, ...]] = []
         self.nodes = 0
@@ -278,6 +360,8 @@ class _Search:
         for candidate in self.slots[depth]:
             if candidate.food_id in used:
                 continue
+            if self._should_stop():
+                return
             self.nodes += 1
             running = _add(total, _vector(candidate.package))
             if not self._viable(depth + 1, running):
@@ -286,6 +370,19 @@ class _Search:
                 self.combos.append((*chosen, candidate))
             else:
                 self.walk(depth + 1, (*chosen, candidate), running)
+
+    def _should_stop(self) -> bool:
+        """展開下一個節點前檢查保險；一旦截斷就保持截斷，讓遞迴各層直接返回（協作式中止）。"""
+        if self.truncation is not None:
+            return True
+        limits = self.limits
+        if limits is None:
+            return False
+        if self.nodes >= limits.max_nodes:
+            self.truncation = Truncation.NODE_LIMIT
+        elif limits.deadline is not None and limits.clock() >= limits.deadline:
+            self.truncation = Truncation.TIMEOUT
+        return self.truncation is not None
 
     def _viable(self, next_depth: int, running: _Vector) -> bool:
         """累計值加上剩餘 Slot 的最小值仍超過 max，或加上最大值仍不到 min，這個分支就不可能合格。"""
