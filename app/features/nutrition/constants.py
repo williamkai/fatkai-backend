@@ -43,3 +43,7 @@ RECOMMEND_BAND_PERCENT = 30
 RECOMMEND_PROTEIN_WEIGHT = 2
 RECOMMEND_MAX_FOOD_USES = 2  # 同一 Template 各組搭配間，同一食物最多出現次數（單 Slot 的 Bundle 互不相同，故至多一次）
 RECOMMEND_SLOT_CANDIDATE_MAX = 40  # 多 Slot 窮舉時，每個 Slot 進入展開的候選上限；超過以 seed 抽樣縮小
+
+# 食物推薦運算保險（暫定，待基準腳本實測後調整）
+RECOMMEND_MAX_NODES = 50_000  # 每個 Template 的展開節點數上限（確定性、主要保險）；3 個 Slot × 40 候選不剪枝約 65,640
+RECOMMEND_TIMEOUT_SECONDS = 5  # 整個請求引擎運算的牆鐘上限（最後防線）

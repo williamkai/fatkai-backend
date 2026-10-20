@@ -1,7 +1,9 @@
+import asyncio
 import secrets
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 
-from app.features.nutrition.constants import RECOMMEND_SEED_MAX
+from app.features.nutrition.constants import RECOMMEND_MAX_NODES, RECOMMEND_SEED_MAX, RECOMMEND_TIMEOUT_SECONDS
 from app.features.nutrition.labels import build_source_label
 from app.features.nutrition.models import FoodItem
 from app.features.nutrition.repositories import FoodItemRepository
@@ -18,9 +20,11 @@ from app.features.nutrition.schemas.food_recommendation_schema import (
 )
 from app.features.nutrition.utils.recommendation_engine import (
     Candidate,
+    EngineResult,
     NutrientValues,
     RangeBounds,
     RangeValues,
+    SearchLimits,
     build_candidate,
     recommend_template,
     sum_package,
@@ -35,10 +39,20 @@ class RecommendFoodUseCase:
 
     支援最多 3 個 Template、每個最多 3 個 Slot；`bundle_count` 對每個 Template 各自生效。
     Pool 屬後續切片，目前回空陣列。
+    引擎是純同步運算，在 worker thread 執行以免占住事件迴圈；thread 內不碰 AsyncSession，
+    資料庫查詢與 Pydantic 轉換都留在 thread 外。運算保險（節點數上限、牆鐘逾時）數字見 constants，
+    時鐘可注入（預設 time.monotonic）。
     """
 
-    def __init__(self, food_item_repo: FoodItemRepository) -> None:
+    def __init__(
+        self,
+        food_item_repo: FoodItemRepository,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self.food_item_repo = food_item_repo
+        self.clock = clock
+        self.max_nodes = RECOMMEND_MAX_NODES
+        self.timeout_seconds = RECOMMEND_TIMEOUT_SECONDS
 
     async def execute(self, request: FoodRecommendationRequest) -> FoodRecommendationResult:
         seed = request.seed if request.seed is not None else secrets.randbelow(RECOMMEND_SEED_MAX + 1)
@@ -53,9 +67,12 @@ class RecommendFoodUseCase:
         ranges = self._to_range_values(request.nutrient_ranges)
         bundles: list[RecommendationBundle] = []
         warnings = self._allergen_warnings(unknown_excluded)
-        for index, categories in enumerate(slot_categories):
-            slots = [self._slot_candidates(foods, candidates, include) for include in categories]
-            outcome = recommend_template(slots, ranges, request.bundle_count, self._template_seed(seed, index))
+        templates = [
+            [self._slot_candidates(foods, candidates, include) for include in categories]
+            for categories in slot_categories
+        ]
+        outcomes = await asyncio.to_thread(self._solve_templates, templates, ranges, request.bundle_count, seed)
+        for index, outcome in enumerate(outcomes):
             prefix = f"Template {index}：" if len(slot_categories) > 1 else ""
             warnings.extend(f"{prefix}{message}" for message in outcome.warnings)
             bundles.extend(self._to_bundle(index, food_ids, by_id) for food_ids in outcome.bundles)
@@ -64,6 +81,18 @@ class RecommendFoodUseCase:
     # ─────────────────────────────────────────────────────────────────────────────
     # 私有方法
     # ─────────────────────────────────────────────────────────────────────────────
+
+    def _solve_templates(
+        self, templates: list[list[list[Candidate]]], ranges: RangeValues, bundle_count: int, seed: int
+    ) -> list[EngineResult]:
+        """在 worker thread 執行（純運算，無 DB）。逾時 deadline 於 thread 開始時設定，所有 Template 共用；
+        節點數上限則每個 Template 各自計算（確定性）。"""
+        deadline = self.clock() + self.timeout_seconds
+        limits = SearchLimits(max_nodes=self.max_nodes, deadline=deadline, clock=self.clock)
+        return [
+            recommend_template(slots, ranges, bundle_count, self._template_seed(seed, index), limits=limits)
+            for index, slots in enumerate(templates)
+        ]
 
     @staticmethod
     def _template_seed(seed: int, template_index: int) -> int:

@@ -1,6 +1,9 @@
+import asyncio
+import threading
+import time
 from decimal import Decimal
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -8,7 +11,9 @@ from app.features.nutrition.models import FoodItem, FoodVendorItem
 from app.features.nutrition.repositories import FoodItemRepository
 from app.features.nutrition.repositories.food_item_repo import RecommendationCandidateFilter
 from app.features.nutrition.schemas.food_recommendation_schema import FoodRecommendationRequest
+from app.features.nutrition.use_cases import recommend_food as recommend_food_module
 from app.features.nutrition.use_cases.recommend_food import RecommendFoodUseCase
+from app.features.nutrition.utils.recommendation_engine import EngineResult
 from tests.utility.factory import build_food_item, build_food_vendor
 
 pytestmark = pytest.mark.unit
@@ -250,3 +255,86 @@ async def test_execute_given_multi_slot_totals_will_sum_package_nutrition_of_all
 
     assert len(result.bundles) == 1
     assert result.bundles[0].totals.calories == Decimal("350.5")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 運算保險：thread 執行、節點數上限、逾時
+# ─────────────────────────────────────────────────────────────────────────────
+
+_THREE_SLOTS: dict[str, Any] = {"templates": [{"slots": [{}, {}, {}]}]}
+
+
+async def test_execute_given_engine_running_will_run_in_worker_thread_without_blocking_event_loop() -> None:
+    use_case, _ = _use_case([_food(1)])
+    engine_threads: list[int] = []
+    real = recommend_food_module.recommend_template
+
+    def slow_engine(*args: Any, **kwargs: Any) -> EngineResult:
+        engine_threads.append(threading.get_ident())
+        time.sleep(0.3)  # 阻塞式運算；若在事件迴圈執行，下方 ticker 會整段停擺
+        return real(*args, **kwargs)
+
+    ticks = 0
+
+    async def ticker() -> None:
+        nonlocal ticks
+        while True:
+            await asyncio.sleep(0.01)
+            ticks += 1
+
+    with patch.object(recommend_food_module, "recommend_template", slow_engine):
+        task = asyncio.create_task(ticker())
+        try:
+            await use_case.execute(_request())
+        finally:
+            task.cancel()
+
+    assert engine_threads
+    assert engine_threads[0] != threading.get_ident()
+    assert ticks >= 10  # 0.3 秒內事件迴圈持續前進（被占住時為 0）
+
+
+async def test_execute_given_node_cap_will_return_found_bundles_with_truncation_warning() -> None:
+    foods = [_food(i, calories=Decimal(100 + i)) for i in range(1, 9)]
+    use_case, _ = _use_case(foods)
+    use_case.max_nodes = 12
+
+    result = await use_case.execute(_request(**_THREE_SLOTS, seed=1, bundle_count=3))
+
+    assert result.bundles
+    assert any("截斷" in w for w in result.warnings)
+    assert all(len(b.items) == 3 for b in result.bundles)
+
+
+async def test_execute_given_same_seed_and_node_cap_will_truncate_identically() -> None:
+    foods = [_food(i, calories=Decimal(100 + i)) for i in range(1, 9)]
+    first_case, _ = _use_case(foods)
+    second_case, _ = _use_case(foods)
+    first_case.max_nodes = second_case.max_nodes = 40
+
+    first = await first_case.execute(_request(**_THREE_SLOTS, seed=5))
+    second = await second_case.execute(_request(**_THREE_SLOTS, seed=5))
+
+    assert first.model_dump() == second.model_dump()
+    assert any("截斷" in w for w in first.warnings)
+
+
+async def test_execute_given_injected_clock_past_deadline_will_return_timeout_warning() -> None:
+    foods = [_food(i) for i in range(1, 9)]
+    use_case, _ = _use_case(foods)
+    readings = iter([0.0])  # 第一次讀取建立 deadline，之後一律視為已超過
+    use_case.clock = lambda: next(readings, 1_000.0)
+
+    result = await use_case.execute(_request(**_THREE_SLOTS, seed=1))
+
+    assert result.bundles == []
+    assert any("逾時" in w for w in result.warnings)
+
+
+async def test_execute_given_no_truncation_will_not_add_truncation_warning() -> None:
+    use_case, _ = _use_case([_food(i) for i in range(1, 5)])
+
+    result = await use_case.execute(_request(**_THREE_SLOTS, seed=1))
+
+    assert result.bundles
+    assert not any("截斷" in w or "逾時" in w for w in result.warnings)

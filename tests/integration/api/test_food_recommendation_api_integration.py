@@ -4,6 +4,7 @@ import pytest
 from httpx import AsyncClient
 
 from app.core.config import settings
+from app.features.nutrition.use_cases import recommend_food as recommend_food_module
 from app.shared.constants import ModuleCode, VendorChannel
 from tests.support.api_client import async_cookie_login, async_login, auth_headers
 from tests.utility.factory import ApiUserFactory, FoodCatalogFactory
@@ -384,3 +385,49 @@ async def test_recommend_given_multiple_exclude_allergens_will_not_leak_any_decl
         ids, warnings = await _recommend(async_client, headers, {"exclude_allergens": order})
         assert ids == set(), order
         assert warnings
+
+
+async def test_recommend_given_node_cap_hit_will_return_200_with_found_bundles_and_truncation_warning(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    food_catalog_factory: FoodCatalogFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    for index in range(6):
+        await food_catalog_factory.create_food(name=f"食物{index}", vendor_ids=[vendor], calories=f"{100 + index}.0")
+    monkeypatch.setattr(recommend_food_module, "RECOMMEND_MAX_NODES", 12)
+    body = {
+        "templates": [{"slots": [{}, {}, {}]}],
+        "nutrient_ranges": {"calories": {"min": 300, "max": 330}},
+        "bundle_count": 3,
+        "seed": 1,
+    }
+
+    response = await async_client.post(_URL, headers=headers, json=body)
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["bundles"]
+    for bundle in data["bundles"]:
+        assert len(bundle["items"]) == 3
+        assert 300 <= bundle["totals"]["calories"] <= 330
+    assert any("截斷" in w for w in data["warnings"])
+
+
+async def test_recommend_given_node_cap_not_hit_will_not_warn_truncation(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    food_catalog_factory: FoodCatalogFactory,
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    for index in range(4):
+        await food_catalog_factory.create_food(name=f"食物{index}", vendor_ids=[vendor], calories=f"{100 + index}.0")
+    body = {"templates": [{"slots": [{}, {}]}], "nutrient_ranges": {"calories": {"min": 150, "max": 250}}, "seed": 1}
+
+    response = await async_client.post(_URL, headers=headers, json=body)
+
+    assert response.status_code == 200
+    assert not any("截斷" in w for w in response.json()["data"]["warnings"])
