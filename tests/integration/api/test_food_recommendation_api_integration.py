@@ -312,3 +312,19 @@ async def test_recommend_given_invalid_request_will_return_422(
     response = await async_client.post(_URL, headers=headers, json=body)
 
     assert response.status_code == 422
+
+
+async def test_recommend_given_multiple_exclude_allergens_will_not_leak_any_declared_food(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory, food_catalog_factory: FoodCatalogFactory
+) -> None:
+    """候選只有含各自過敏原者：任一過敏原被漏掉，漏網者會是唯一候選而必定被推薦。"""
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    await food_catalog_factory.create_food(name="含花生", vendor_ids=[vendor], allergens=["peanut"])
+    await food_catalog_factory.create_food(name="含牛奶", vendor_ids=[vendor], allergens=["milk"])
+    await food_catalog_factory.create_food(name="含蛋", vendor_ids=[vendor], allergens=["egg", "peanut"])
+
+    for order in (["peanut", "milk", "egg"], ["egg", "milk", "peanut"], ["milk", "peanut"]):
+        ids, warnings = await _recommend(async_client, headers, {"exclude_allergens": order})
+        assert ids == set(), order
+        assert warnings

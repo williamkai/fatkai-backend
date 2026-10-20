@@ -306,3 +306,49 @@ async def test_list_candidates_given_all_filters_will_not_increase_query_count(
 
     assert small == large
     assert large <= 3
+
+
+async def test_list_candidates_given_multiple_exclude_allergens_will_drop_every_food_declaring_any_of_them(
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    async with transactional_session_factory() as session:
+        vendor = await _vendor(session)
+        peanut = await _food(session, "含花生", [vendor], allergens=["peanut"])
+        milk = await _food(session, "含牛奶", [vendor], allergens=["milk"])
+        egg_only = await _food(session, "含蛋", [vendor], allergens=["egg"])
+        both = await _food(session, "花生加牛奶", [vendor], allergens=["peanut", "milk"])
+        free = await _food(session, "宣告不含", [vendor], allergens=[])
+        await _food(session, "未知", [vendor], allergens=None)
+
+        safe = await _filtered_ids(session, exclude_allergens=frozenset({"peanut", "milk"}))
+        reversed_filter = await _filtered_ids(session, exclude_allergens=frozenset({"milk", "peanut"}))
+        three = await _filtered_ids(session, exclude_allergens=frozenset({"peanut", "milk", "egg"}))
+
+        mine = {peanut.id, milk.id, egg_only.id, both.id, free.id}
+        assert safe & mine == {egg_only.id, free.id}
+        assert reversed_filter & mine == safe & mine
+        assert three & mine == {free.id}
+
+
+async def test_count_allergen_unknown_excluded_given_food_with_many_matching_vendors_will_count_it_once(
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    async with transactional_session_factory() as session:
+        first, second = await _vendor(session), await _vendor(session)
+        await _food(session, "未知多廠商", [first, second], allergens=None)
+        await _food(session, "未知單廠商", [first], allergens=None)
+        repo = FoodItemRepository(session)
+
+        by_vendors = await repo.count_allergen_unknown_excluded(
+            RecommendationCandidateFilter(
+                vendor_ids=frozenset({first.id, second.id}), exclude_allergens=frozenset({"peanut"})
+            )
+        )
+        by_channel = await repo.count_allergen_unknown_excluded(
+            RecommendationCandidateFilter(
+                channels=frozenset({VendorChannel.CONVENIENCE_STORE.value}), exclude_allergens=frozenset({"peanut"})
+            )
+        )
+
+        assert by_vendors == 2
+        assert by_channel == 2
