@@ -1,4 +1,4 @@
-.PHONY: help run run-workers worker-image-toon tune-image-toon dk-up dk-down dk-clean db-mig db-up db-down db-status diagrams-er diagrams-deps openapi-export weight-trend-golden family-build family-crawl family-clean lint format typecheck typecheck-workers test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
+.PHONY: help bench-food-recommendation run run-workers worker-image-toon tune-image-toon dk-up dk-down dk-clean db-mig db-up db-down db-status diagrams-er diagrams-deps openapi-export weight-trend-golden family-build family-crawl family-clean lint format typecheck typecheck-workers test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
 
 # ===== 0. 全域變數設定 =====
 ENV_FILE := .env
@@ -28,6 +28,7 @@ help:
 	@echo "📐 [文件圖表]       make diagrams-er    (由 Model 產生 Mermaid ER 圖到 docs/diagrams/er/)"
 	@echo "                   make diagrams-deps  (分析 import 產生依賴圖並檢查分層規則)"
 	@echo "                   make openapi-export out=PATH (離線匯出 OpenAPI 規格，供前端產生型別)"
+	@echo "                   make bench-food-recommendation [args=\"--foods 400 --repeats 20 --json\"] (食物推薦引擎手動基準，非測試)"
 	@echo "                   make weight-trend-golden out=PATH (匯出體重趨勢黃金資料，供前端本機運算比對)"
 	@echo "-------------------------------------------------------------------"
 	@echo "🍙 [全家匯入]       詳見 scripts/family_mart/README.md"
@@ -125,6 +126,9 @@ diagrams-deps:
 
 openapi-export:
 	$(UV_RUN) python -m scripts.export_openapi $(out)
+
+bench-food-recommendation:
+	$(UV_RUN) python -m scripts.bench_food_recommendation $(args)
 
 weight-trend-golden:
 	$(UV_RUN) python -m scripts.export_weight_trend_golden $(out)
