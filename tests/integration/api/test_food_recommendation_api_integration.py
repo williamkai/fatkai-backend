@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from httpx import AsyncClient
 
@@ -69,7 +71,10 @@ async def test_recommend_given_real_catalog_will_return_in_range_bundle_with_pac
     assert response.status_code == 200
     data = response.json()["data"]
     assert set(data) == {"seed", "bundles", "pools", "warnings"}
-    assert data["pools"] == []
+    # Pool：合格食物 + 次佳 + 較差 都在；單品超 max 的「超標」、無啟用廠商、私人食物都不在
+    assert [(p["template_index"], p["slot_index"]) for p in data["pools"]] == [(0, 0)]
+    assert {c["food_id"] for c in data["pools"][0]["items"]} == {best, best + 1, best + 2}
+    assert set(data["pools"][0]["items"][0]) == set(data["bundles"][0]["items"][0])
     assert len(data["bundles"]) == 1  # 3 個合格 → 帶寬 1
     bundle = data["bundles"][0]
     assert set(bundle) == {"template_index", "items", "totals"}
@@ -431,3 +436,156 @@ async def test_recommend_given_node_cap_not_hit_will_not_warn_truncation(
 
     assert response.status_code == 200
     assert not any("截斷" in w for w in response.json()["data"]["warnings"])
+
+
+async def test_recommend_given_pool_will_group_by_slot_drop_over_max_and_honor_filters_and_pool_size(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory, food_catalog_factory: FoodCatalogFactory
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    staple_cat, drink_cat = await food_catalog_factory.create_category(), await food_catalog_factory.create_category()
+    staples = [
+        await food_catalog_factory.create_food(
+            name=f"主食{c}", vendor_ids=[vendor], category_id=staple_cat, calories=c, allergens=[]
+        )
+        for c in ("100.0", "200.0", "300.0", "301.0", "900.0")
+    ]
+    drinks = [
+        await food_catalog_factory.create_food(
+            name=f"飲{c}", vendor_ids=[vendor], category_id=drink_cat, calories=c, allergens=[]
+        )
+        for c in ("10.0", "20.0", "400.0")
+    ]
+    peanut = await food_catalog_factory.create_food(
+        name="花生", vendor_ids=[vendor], category_id=drink_cat, calories="30.0", allergens=["peanut"]
+    )
+    unknown = await food_catalog_factory.create_food(
+        name="未知過敏原", vendor_ids=[vendor], category_id=drink_cat, calories="40.0"
+    )
+    body = {
+        "templates": [{"slots": [{"category_ids": [staple_cat]}, {"category_ids": [drink_cat]}]}],
+        "nutrient_ranges": {"calories": {"max": 300}},
+        "filters": {"exclude_allergens": ["peanut"]},
+        "seed": 4,
+    }
+
+    response = await async_client.post(_URL, headers=headers, json=body)
+
+    assert response.status_code == 200
+    pools = {(p["template_index"], p["slot_index"]): p for p in response.json()["data"]["pools"]}
+    assert set(pools) == {(0, 0), (0, 1)}
+    assert {c["food_id"] for c in pools[(0, 0)]["items"]} == set(staples[:3])  # 301、900 單品超 300
+    assert {c["food_id"] for c in pools[(0, 1)]["items"]} == set(drinks[:2])  # 400 超標；花生與未知過敏原排除
+    assert {peanut, unknown}.isdisjoint({c["food_id"] for c in pools[(0, 1)]["items"]})
+    assert all(c["category_id"] == staple_cat for c in pools[(0, 0)]["items"])
+    limited = (await async_client.post(_URL, headers=headers, json={**body, "pool_size": 2})).json()["data"]["pools"]
+    assert [len(p["items"]) for p in limited] == [2, 2]
+
+
+async def test_recommend_given_pool_size_default_and_max_will_return_20_and_50_per_slot(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory, food_catalog_factory: FoodCatalogFactory
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    for index in range(60):
+        await food_catalog_factory.create_food(name=f"量{index}", vendor_ids=[vendor], calories="100.0")
+    body: dict[str, object] = {"templates": [{"slots": [{}]}], "seed": 1}
+
+    default = (await async_client.post(_URL, headers=headers, json=body)).json()["data"]
+    maximum = (await async_client.post(_URL, headers=headers, json={**body, "pool_size": 50})).json()["data"]
+    too_large = await async_client.post(_URL, headers=headers, json={**body, "pool_size": 51})
+
+    assert len(default["pools"][0]["items"]) == 20
+    assert len(maximum["pools"][0]["items"]) == 50
+    assert too_large.status_code == 422
+
+
+async def test_recommend_given_same_seed_will_return_identical_pools_and_pool_size_will_not_change_bundles(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory, food_catalog_factory: FoodCatalogFactory
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    for index in range(60):
+        await food_catalog_factory.create_food(name=f"同{index}", vendor_ids=[vendor], calories=f"{100 + index}.0")
+    body: dict[str, object] = {"templates": [{"slots": [{}, {}]}], "bundle_count": 3, "seed": 8}
+
+    first = (await async_client.post(_URL, headers=headers, json=body)).json()["data"]
+    again = (await async_client.post(_URL, headers=headers, json=body)).json()["data"]
+    small = (await async_client.post(_URL, headers=headers, json={**body, "pool_size": 1})).json()["data"]
+
+    assert first == again
+    assert first["bundles"]
+    assert small["bundles"] == first["bundles"]
+    assert small["warnings"] == first["warnings"]
+    assert [len(p["items"]) for p in small["pools"]] == [1, 1]
+
+
+async def test_recommend_given_no_combo_will_return_200_with_empty_bundles_template_warning_and_full_pool(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory, food_catalog_factory: FoodCatalogFactory
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    ids = [
+        await food_catalog_factory.create_food(name=f"低{c}", vendor_ids=[vendor], calories=c)
+        for c in ("100.0", "110.0", "120.0")
+    ]
+    body = {"templates": [{"slots": [{}]}], "nutrient_ranges": {"calories": {"min": 5000}}, "seed": 1}
+
+    response = await async_client.post(_URL, headers=headers, json=body)
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["bundles"] == []
+    assert any(w.startswith("Template 0：") for w in data["warnings"])
+    assert {c["food_id"] for c in data["pools"][0]["items"]} == set(ids)
+
+
+async def test_recommend_given_package_over_max_but_serving_under_will_drop_from_pool(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory, food_catalog_factory: FoodCatalogFactory
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    ids: dict[str, int] = {}
+    for name, calories, servings in (
+        ("兩份超標", "300.0", "2.00"),  # 每份 300 未超，整包 600 > 500
+        ("單份合格", "300.0", "1.00"),
+        ("邊界", "250.0", "2.00"),  # 整包 500
+        ("差一點超標", "251.0", "2.00"),  # 整包 502
+        ("半份合格", "900.0", "0.50"),  # 每份超標，整包 450
+    ):
+        ids[name] = await food_catalog_factory.create_food(
+            name=name, vendor_ids=[vendor], calories=calories, total_servings=servings
+        )
+    body = {"templates": [{"slots": [{}]}], "nutrient_ranges": {"calories": {"max": 500}}, "seed": 1}
+
+    data = (await async_client.post(_URL, headers=headers, json=body)).json()["data"]
+
+    assert {c["food_id"] for c in data["pools"][0]["items"]} == {ids["單份合格"], ids["邊界"], ids["半份合格"]}
+
+
+@pytest.mark.parametrize("nutrient", ["protein", "fat", "carbohydrates"])
+async def test_recommend_given_only_one_macro_over_max_will_drop_exactly_that_food_from_pool(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    food_catalog_factory: FoodCatalogFactory,
+    nutrient: str,
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    ids: dict[str, int] = {}
+    for name, servings, value in (
+        ("邊界", "2.00", "5.00"),  # 整包 10
+        ("兩份超標", "2.00", "6.00"),  # 每份 6 未超，整包 12
+        ("單份超標", "1.00", "11.00"),
+        ("恰好", "1.00", "10.00"),
+    ):
+        macro: dict[str, Any] = {nutrient: value}
+        ids[name] = await food_catalog_factory.create_food(
+            name=name, vendor_ids=[vendor], total_servings=servings, **macro
+        )
+    ids["高熱量"] = await food_catalog_factory.create_food(name="高熱量", vendor_ids=[vendor], calories="9999.0")
+    body = {"templates": [{"slots": [{}]}], "nutrient_ranges": {nutrient: {"max": 10}}, "seed": 1}
+
+    data = (await async_client.post(_URL, headers=headers, json=body)).json()["data"]
+
+    assert {c["food_id"] for c in data["pools"][0]["items"]} == {ids["邊界"], ids["恰好"], ids["高熱量"]}

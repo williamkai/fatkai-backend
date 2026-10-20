@@ -117,6 +117,18 @@ class SolverOutcome:
     truncation: Truncation | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class PoolOutcome:
+    """Pool 結果：(template_index, slot_index) → food_id（依 food_id 排序）。
+
+    逾時時只含已完成的 Slot 群組，truncation 標記 TIMEOUT 並附提示。
+    """
+
+    pools: dict[tuple[int, int], tuple[int, ...]]
+    warnings: tuple[str, ...] = ()
+    truncation: Truncation | None = None
+
+
 class BundleSolver(Protocol):
     """求解介面：給定各 Slot 的候選與範圍，列出所有落在範圍內、組內食物不重複的組合。"""
 
@@ -222,6 +234,33 @@ def recommend_template(  # noqa: PLR0913 solver 與 limits 皆為可注入的選
         return EngineResult((), tuple(warnings), outcome.nodes_expanded, truncation)
     bundles = _rank_and_pick(outcome.combos, ranges, bundle_count, rng, warnings)
     return EngineResult(bundles, tuple(warnings), outcome.nodes_expanded, truncation)
+
+
+def build_pools(
+    templates: Sequence[Sequence[Sequence[Candidate]]],
+    ranges: RangeValues,
+    pool_size: int,
+    seed: int,
+    limits: SearchLimits | None = None,
+) -> PoolOutcome:
+    """每個 (Template, Slot) 各抽一個 Pool：剔除單品就超過任一 max 者、依 food_id 正規排序，再以 seed 抽樣。
+
+    每組用自己的 `random.Random`（種子含 Template 與 Slot 序號），與 Bundle 的亂數序列互不干擾，
+    因此有無 Pool、pool_size 多大都不會改變 Bundle。不套用 Slot 候選上限（那是窮舉專用）。
+    deadline 與 Bundle 共用：每組抽取前檢查，逾時即停並只回傳已完成的群組。
+    """
+    pools: dict[tuple[int, int], tuple[int, ...]] = {}
+    total = sum(len(slots) for slots in templates)
+    for template_index, slots in enumerate(templates):
+        for slot_index, candidates in enumerate(slots):
+            if _expired(limits):
+                warning = f"候選池抽取逾時，僅回傳前 {len(pools)} 個 Slot 的候選池（共 {total} 個），可縮小篩選後重試"
+                return PoolOutcome(pools, (warning,), Truncation.TIMEOUT)
+            fits = sorted((c for c in candidates if _within_maximums(c.package, ranges)), key=lambda c: c.food_id)
+            rng = random.Random(f"pool:{seed}:{template_index}:{slot_index}")  # noqa: S311 推薦抽樣非密碼學用途
+            picked = rng.sample(fits, min(pool_size, len(fits)))
+            pools[(template_index, slot_index)] = tuple(sorted(c.food_id for c in picked))
+    return PoolOutcome(pools)
 
 
 def timeout_result(warnings: tuple[str, ...] = ()) -> EngineResult:
