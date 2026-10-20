@@ -6,13 +6,13 @@ from httpx import AsyncClient
 from app.core.config import settings
 from app.shared.constants import ModuleCode
 from tests.support.api_client import async_cookie_login, async_login, auth_headers
-from tests.utility.factory import ApiUserFactory
+from tests.utility.factory import ApiUserFactory, FoodCatalogFactory
 
 _URL = f"{settings.API_V1_STR}/food-recommendations"
 _MODULES = f"{settings.API_V1_STR}/admin/modules/"
 _BODY: dict[str, object] = {
     "nutrient_ranges": {"calories": {"min": 400, "max": 700}, "protein": {"min": 30}},
-    "templates": [{"slots": [{}, {"category_ids": [1]}]}],
+    "templates": [{"slots": [{}]}],
 }
 
 pytestmark = [
@@ -38,41 +38,108 @@ async def test_recommend_given_user_without_module_will_return_403(
     assert response.json()["message"] == "您沒有 FOOD_RECOMMENDATION 模組的權限"
 
 
-async def test_recommend_given_only_recommendation_module_will_return_fake_result_with_full_structure(
+async def _headers(async_client: AsyncClient, api_user_factory: ApiUserFactory) -> dict[str, str]:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_RECOMMENDATION}))
+    return auth_headers(await async_login(async_client, credentials))
+
+
+async def test_recommend_given_real_catalog_will_return_in_range_bundle_with_package_values(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
+    food_catalog_factory: FoodCatalogFactory,
 ) -> None:
-    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_RECOMMENDATION}))
-    headers = auth_headers(await async_login(async_client, credentials))
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    stale_vendor = await food_catalog_factory.create_vendor(is_active=False)
+    best = await food_catalog_factory.create_food(
+        name="最佳", vendor_ids=[vendor], calories="100.0", protein="10.00", total_servings="1.50"
+    )  # 整包 150.0 kcal、15.00 g
+    await food_catalog_factory.create_food(name="次佳", vendor_ids=[vendor], calories="180.0", protein="10.00")
+    await food_catalog_factory.create_food(name="較差", vendor_ids=[vendor], calories="199.0", protein="10.00")
+    over = await food_catalog_factory.create_food(name="超標", vendor_ids=[vendor], calories="300.0", protein="10.00")
+    no_vendor = await food_catalog_factory.create_food(name="停用廠商", vendor_ids=[stale_vendor], calories="150.0")
+    private = await food_catalog_factory.create_food(
+        name="私人", vendor_ids=[vendor], calories="150.0", is_public=False
+    )
+    body = {"templates": [{"slots": [{}]}], "nutrient_ranges": {"calories": {"min": 100, "max": 200}}, "seed": 1}
 
-    response = await async_client.post(_URL, headers=headers, json=_BODY)
+    response = await async_client.post(_URL, headers=headers, json=body)
 
     assert response.status_code == 200
     data = response.json()["data"]
     assert set(data) == {"seed", "bundles", "pools", "warnings"}
-    assert isinstance(data["seed"], int)
+    assert data["pools"] == []
+    assert len(data["bundles"]) == 1  # 3 個合格 → 帶寬 1
     bundle = data["bundles"][0]
     assert set(bundle) == {"template_index", "items", "totals"}
-    assert set(bundle["totals"]) == {"calories", "protein", "fat", "carbohydrates"}
     card = bundle["items"][0]
-    assert set(card) == {
-        "food_id",
-        "name",
-        "source_label",
-        "image_url",
-        "category_id",
-        "category_name",
-        "allergens",
-        "serving_amount",
-        "serving_unit",
-        "total_servings",
-        "package_nutrition",
-        "serving_nutrition",
-    }
-    pool = data["pools"][0]
-    assert set(pool) == {"template_index", "slot_index", "items"}
-    assert pool["items"][0].keys() == card.keys()
-    assert data["warnings"]
+    assert card["food_id"] == best
+    assert {over, no_vendor, private}.isdisjoint({card["food_id"]})
+    assert card["package_nutrition"]["calories"] == 150.0
+    assert card["package_nutrition"]["protein"] == 15.0
+    assert card["serving_nutrition"]["calories"] == 100.0
+    assert card["total_servings"] == 1.5
+    assert bundle["totals"] == card["package_nutrition"]
+    assert 100 <= bundle["totals"]["calories"] <= 200
+    assert data["warnings"] and "1 組" in data["warnings"][0]
+
+
+async def test_recommend_given_no_food_in_range_will_return_empty_bundles_with_warning(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    food_catalog_factory: FoodCatalogFactory,
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    await food_catalog_factory.create_food(name="太低", vendor_ids=[vendor], calories="10.0")
+    body = {"templates": [{"slots": [{}]}], "nutrient_ranges": {"calories": {"min": 500}}}
+
+    response = await async_client.post(_URL, headers=headers, json=body)
+
+    assert response.status_code == 200
+    assert response.json()["data"]["bundles"] == []
+    assert response.json()["data"]["warnings"]
+
+
+async def test_recommend_given_omitted_seed_will_reproduce_same_bundles_with_returned_seed(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    food_catalog_factory: FoodCatalogFactory,
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    for index in range(20):
+        await food_catalog_factory.create_food(name=f"批量{index}", vendor_ids=[vendor], calories=f"{100 + index}.0")
+    body: dict[str, object] = {"templates": [{"slots": [{}]}], "bundle_count": 2}
+
+    first = (await async_client.post(_URL, headers=headers, json=body)).json()["data"]
+    replay = (await async_client.post(_URL, headers=headers, json={**body, "seed": first["seed"]})).json()["data"]
+
+    assert len(first["bundles"]) == 2
+    assert replay["seed"] == first["seed"]
+    assert replay["bundles"] == first["bundles"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"templates": [{"slots": [{}]}, {"slots": [{}]}]},
+        {"templates": [{"slots": [{}, {}]}]},
+        {"templates": [{"slots": [{"category_ids": [1]}]}]},
+        {"templates": [{"slots": [{}]}], "filters": {"exclude_allergens": ["peanut"]}},
+    ],
+)
+async def test_recommend_given_unsupported_shape_will_return_422_not_ignore(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    body: dict[str, object],
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+
+    response = await async_client.post(_URL, headers=headers, json=body)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "REQUEST_NOT_SUPPORTED"
 
 
 async def test_recommend_given_too_many_requests_will_return_429(

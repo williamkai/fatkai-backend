@@ -273,6 +273,26 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         result = await self.db.execute(stmt)
         return result.scalars().all()
 
+    async def list_recommendation_candidates(self) -> Sequence[FoodItem]:
+        """食物推薦候選：active Public root 且至少一個啟用中、未刪除的 Vendor 關聯（唯讀，依 id 排序）。
+
+        以 EXISTS 判斷 Vendor，避免一個食物因多個 Vendor 重複成多列；內部運算用，不分頁。
+        """
+        active_vendor = (
+            select(FoodVendorItem.id)
+            .join(FoodVendor, FoodVendor.id == FoodVendorItem.vendor_id)
+            .where(
+                FoodVendorItem.food_item_id == self.model.id,
+                FoodVendor.is_active.is_(True),
+                FoodVendor.deleted_at.is_(None),
+            )
+            .exists()
+        )
+        conditions = [*self._active_public_root_conditions(), active_vendor]
+        stmt = select(self.model).where(*conditions).options(*self._recommendation_opts()).order_by(self.model.id.asc())
+        result = await self.db.execute(stmt)
+        return result.scalars().all()
+
     async def list_public_roots_by_lower_names(self, lower_names: set[str]) -> Sequence[FoodItem]:
         """名稱（不分大小寫）落在集合內的 active Public root，供 Catalog Import 一次檢查名稱衝突。"""
         stmt = (
@@ -627,4 +647,17 @@ class FoodItemRepository(BaseRepository[FoodItem]):
             joinedload(FoodItem.image_file),
             selectinload(FoodItem.vendor_items).joinedload(FoodVendorItem.vendor),
             joinedload(FoodItem.category),
+        )
+
+    @staticmethod
+    def _recommendation_opts() -> LoaderOptions:
+        """食物推薦卡片：分類與代表圖片（to-one）、Vendor 關聯與其 Vendor（to-many），其餘不載入。"""
+        return (
+            noload(FoodItem.creator),
+            noload(FoodItem.last_editor),
+            noload(FoodItem.parent),
+            noload(FoodItem.derived_items),
+            joinedload(FoodItem.image_file),
+            joinedload(FoodItem.category),
+            selectinload(FoodItem.vendor_items).joinedload(FoodVendorItem.vendor),
         )

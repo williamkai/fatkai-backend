@@ -1,83 +1,114 @@
 import secrets
-from decimal import Decimal
 
-from app.features.nutrition.constants import PLACES_CALORIES, PLACES_MACROS, RECOMMEND_SEED_MAX
+from app.core.exceptions import UnsupportedRequestError
+from app.features.nutrition.constants import RECOMMEND_SEED_MAX
+from app.features.nutrition.labels import build_source_label
+from app.features.nutrition.models import FoodItem
+from app.features.nutrition.repositories import FoodItemRepository
 from app.features.nutrition.schemas.food_recommendation_schema import (
+    CaloriesRange,
     FoodRecommendationRequest,
     FoodRecommendationResult,
+    MacroRange,
     NutrientAmounts,
+    NutrientRanges,
     RecommendationBundle,
     RecommendationFoodCard,
-    RecommendationPool,
 )
-from app.shared.numeric import decimal_round, to_decimal
-
-_FAKE_WARNING = "目前為固定範例資料，尚未依請求條件運算"
+from app.features.nutrition.utils.recommendation_engine import (
+    Candidate,
+    NutrientValues,
+    RangeBounds,
+    RangeValues,
+    build_candidate,
+    recommend_single_slot,
+    sum_package,
+)
+from app.shared.constants import Allergen
 
 
 class RecommendFoodUseCase:
-    """食物推薦：無狀態、唯讀，不寫入資料庫、不 commit。"""
+    """食物推薦：無狀態、唯讀，不寫入資料庫、不 commit。
+
+    目前只支援 1 個 Template、1 個 Slot（無 category_ids）、filters 全空；其餘形狀在查詢前回 422。
+    Pool 屬後續切片，目前回空陣列。
+    """
+
+    def __init__(self, food_item_repo: FoodItemRepository) -> None:
+        self.food_item_repo = food_item_repo
 
     async def execute(self, request: FoodRecommendationRequest) -> FoodRecommendationResult:
+        self._ensure_supported(request)
         seed = request.seed if request.seed is not None else secrets.randbelow(RECOMMEND_SEED_MAX + 1)
-        cards = [
-            self._fake_card(1, "鮪魚飯糰", "120.00", "1.00", self._amounts("180", "6.5", "3.2", "32")),
-            self._fake_card(2, "無糖豆漿", "300.00", "2.00", self._amounts("70", "6", "3.5", "2")),
+        foods = await self.food_item_repo.list_recommendation_candidates()
+        candidates = [self._to_candidate(food) for food in foods]
+        outcome = recommend_single_slot(
+            candidates, self._to_range_values(request.nutrient_ranges), request.bundle_count, seed
+        )
+        by_id = {c.food_id: (food, c) for food, c in zip(foods, candidates, strict=True)}
+        bundles = [
+            RecommendationBundle(
+                template_index=0,
+                items=[self._to_card(*by_id[food_id]) for food_id in food_ids],
+                totals=self._to_amounts(sum_package([by_id[food_id][1] for food_id in food_ids])),
+            )
+            for food_ids in outcome.bundles
         ]
-        bundle = RecommendationBundle(template_index=0, items=cards, totals=self._sum_package(cards))
-        pools = [
-            RecommendationPool(template_index=0, slot_index=index, items=[card]) for index, card in enumerate(cards)
-        ]
-        return FoodRecommendationResult(seed=seed, bundles=[bundle], pools=pools, warnings=[_FAKE_WARNING])
+        return FoodRecommendationResult(seed=seed, bundles=bundles, pools=[], warnings=list(outcome.warnings))
 
     # ─────────────────────────────────────────────────────────────────────────────
     # 私有方法
     # ─────────────────────────────────────────────────────────────────────────────
 
     @staticmethod
-    def _amounts(calories: str, protein: str, fat: str, carbohydrates: str) -> NutrientAmounts:
-        """依各欄位 DB 精度建立營養素數值（Decimal 路徑）。"""
-        return NutrientAmounts(
-            calories=decimal_round(to_decimal(calories), PLACES_CALORIES),
-            protein=decimal_round(to_decimal(protein), PLACES_MACROS),
-            fat=decimal_round(to_decimal(fat), PLACES_MACROS),
-            carbohydrates=decimal_round(to_decimal(carbohydrates), PLACES_MACROS),
+    def _ensure_supported(request: FoodRecommendationRequest) -> None:
+        """尚未支援的形狀必須明確拒絕，不可默默忽略。"""
+        if len(request.templates) != 1 or len(request.templates[0].slots) != 1:
+            raise UnsupportedRequestError("目前僅支援 1 個 Template、1 個 Slot；多 Template 與多 Slot 於後續版本支援")
+        if request.templates[0].slots[0].category_ids:
+            raise UnsupportedRequestError("目前尚不支援 Slot 的 category_ids 篩選，請傳空陣列；後續版本支援")
+        if any(request.filters.model_dump().values()):
+            raise UnsupportedRequestError("目前尚不支援 filters 篩選條件，請全部傳空陣列；後續版本支援")
+
+    @staticmethod
+    def _to_candidate(food: FoodItem) -> Candidate:
+        """ORM 轉為不含 Session 的值物件；整包營養素只在此建立一次。"""
+        serving = NutrientValues(food.calories, food.protein, food.fat, food.carbohydrates)
+        return build_candidate(food.id, serving, food.total_servings)
+
+    @staticmethod
+    def _to_range_values(ranges: NutrientRanges) -> RangeValues:
+        def bounds(item: CaloriesRange | MacroRange | None) -> RangeBounds:
+            return RangeBounds() if item is None else RangeBounds(item.min, item.max)
+
+        return RangeValues(
+            calories=bounds(ranges.calories),
+            protein=bounds(ranges.protein),
+            fat=bounds(ranges.fat),
+            carbohydrates=bounds(ranges.carbohydrates),
         )
 
     @staticmethod
-    def _fake_card(
-        food_id: int, name: str, serving_amount: str, total_servings: str, per_serving: NutrientAmounts
-    ) -> RecommendationFoodCard:
-        """以每份營養素與總份數組出食物卡，整包 = 每份 × 總份數（Decimal 路徑）。"""
-        servings = to_decimal(total_servings)
-        package = NutrientAmounts(
-            calories=decimal_round(per_serving.calories * servings, PLACES_CALORIES),
-            protein=decimal_round(per_serving.protein * servings, PLACES_MACROS),
-            fat=decimal_round(per_serving.fat * servings, PLACES_MACROS),
-            carbohydrates=decimal_round(per_serving.carbohydrates * servings, PLACES_MACROS),
+    def _to_amounts(values: NutrientValues) -> NutrientAmounts:
+        return NutrientAmounts(
+            calories=values.calories, protein=values.protein, fat=values.fat, carbohydrates=values.carbohydrates
         )
+
+    @staticmethod
+    def _to_card(food: FoodItem, candidate: Candidate) -> RecommendationFoodCard:
+        """食物卡的整包與每份營養素直接取自候選（與過濾、評分、totals 同一份數值）。"""
+        vendor_names = [v.name for v in food.vendors if v.is_active and v.deleted_at is None]
         return RecommendationFoodCard(
-            food_id=food_id,
-            name=name,
-            source_label="全家｜全家",
-            image_url=None,
-            category_id=None,
-            category_name=None,
-            allergens=None,
-            serving_amount=to_decimal(serving_amount),
-            serving_unit="g",
-            total_servings=servings,
-            package_nutrition=package,
-            serving_nutrition=per_serving,
-        )
-
-    @staticmethod
-    def _sum_package(cards: list[RecommendationFoodCard]) -> NutrientAmounts:
-        """加總各食物卡的整包營養素。"""
-        zero = Decimal("0")
-        return NutrientAmounts(
-            calories=decimal_round(sum((c.package_nutrition.calories for c in cards), zero), PLACES_CALORIES),
-            protein=decimal_round(sum((c.package_nutrition.protein for c in cards), zero), PLACES_MACROS),
-            fat=decimal_round(sum((c.package_nutrition.fat for c in cards), zero), PLACES_MACROS),
-            carbohydrates=decimal_round(sum((c.package_nutrition.carbohydrates for c in cards), zero), PLACES_MACROS),
+            food_id=food.id,
+            name=food.name,
+            source_label=build_source_label(vendor_names, food.brand),
+            image_url=food.image_url,
+            category_id=food.category_id,
+            category_name=food.category_name,
+            allergens=[Allergen(a) for a in food.allergens] if food.allergens is not None else None,
+            serving_amount=food.serving_amount,
+            serving_unit=food.serving_unit,
+            total_servings=candidate.total_servings,
+            package_nutrition=RecommendFoodUseCase._to_amounts(candidate.package),
+            serving_nutrition=RecommendFoodUseCase._to_amounts(candidate.serving),
         )

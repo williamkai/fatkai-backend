@@ -35,6 +35,7 @@ from tests.utility.factory import (
     BodyMetricFactory,
     ChatFactory,
     DateInviteFactory,
+    FoodCatalogFactory,
     LegacyRoleFactory,
     NoteFactory,
 )
@@ -121,6 +122,11 @@ async def api_user_factory(transactional_session_factory: AsyncSessionFactory) -
 @pytest_asyncio.fixture
 async def note_factory(transactional_session_factory: AsyncSessionFactory) -> NoteFactory:
     return NoteFactory(transactional_session_factory)
+
+
+@pytest_asyncio.fixture
+async def food_catalog_factory(transactional_session_factory: AsyncSessionFactory) -> FoodCatalogFactory:
+    return FoodCatalogFactory(transactional_session_factory)
 
 
 @pytest_asyncio.fixture
