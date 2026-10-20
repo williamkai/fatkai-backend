@@ -1,6 +1,6 @@
 import asyncio
 import threading
-import time
+from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -13,7 +13,13 @@ from app.features.nutrition.repositories.food_item_repo import RecommendationCan
 from app.features.nutrition.schemas.food_recommendation_schema import FoodRecommendationRequest
 from app.features.nutrition.use_cases import recommend_food as recommend_food_module
 from app.features.nutrition.use_cases.recommend_food import RecommendFoodUseCase
-from app.features.nutrition.utils.recommendation_engine import EngineResult
+from app.features.nutrition.utils.recommendation_engine import (
+    BundleSolver,
+    Candidate,
+    EngineResult,
+    RangeValues,
+    SearchLimits,
+)
 from tests.utility.factory import build_food_item, build_food_vendor
 
 pytestmark = pytest.mark.unit
@@ -264,34 +270,37 @@ async def test_execute_given_multi_slot_totals_will_sum_package_nutrition_of_all
 _THREE_SLOTS: dict[str, Any] = {"templates": [{"slots": [{}, {}, {}]}]}
 
 
-async def test_execute_given_engine_running_will_run_in_worker_thread_without_blocking_event_loop() -> None:
+async def test_execute_given_engine_blocked_in_worker_will_let_event_loop_advance_meanwhile() -> None:
     use_case, _ = _use_case([_food(1)])
+    engine_started = threading.Event()
+    release_engine = threading.Event()
     engine_threads: list[int] = []
     real = recommend_food_module.recommend_template
 
-    def slow_engine(*args: Any, **kwargs: Any) -> EngineResult:
+    def blocking_engine(
+        slots: Sequence[Sequence[Candidate]],
+        ranges: RangeValues,
+        bundle_count: int,
+        seed: int,
+        solver: BundleSolver | None = None,
+        limits: SearchLimits | None = None,
+    ) -> EngineResult:
         engine_threads.append(threading.get_ident())
-        time.sleep(0.3)  # 阻塞式運算；若在事件迴圈執行，下方 ticker 會整段停擺
-        return real(*args, **kwargs)
+        engine_started.set()
+        assert release_engine.wait(timeout=5)  # 等事件迴圈確認已前進才放行；逾時視為事件迴圈被占住
+        return real(slots, ranges, bundle_count, seed, solver, limits)
 
-    ticks = 0
+    with patch.object(recommend_food_module, "recommend_template", blocking_engine):
+        execution = asyncio.create_task(use_case.execute(_request()))
+        while not engine_started.is_set():
+            await asyncio.sleep(0)  # 讓出事件迴圈，直到 worker 開始執行
+        await asyncio.sleep(0)  # worker 阻塞中，事件迴圈仍能排程其他協程
+        assert not execution.done()  # worker 尚未完成，事件迴圈卻已前進到這裡
+        release_engine.set()
+        result = await asyncio.wait_for(execution, timeout=5)
 
-    async def ticker() -> None:
-        nonlocal ticks
-        while True:
-            await asyncio.sleep(0.01)
-            ticks += 1
-
-    with patch.object(recommend_food_module, "recommend_template", slow_engine):
-        task = asyncio.create_task(ticker())
-        try:
-            await use_case.execute(_request())
-        finally:
-            task.cancel()
-
-    assert engine_threads
-    assert engine_threads[0] != threading.get_ident()
-    assert ticks >= 10  # 0.3 秒內事件迴圈持續前進（被占住時為 0）
+    assert result.bundles
+    assert engine_threads[0] != threading.get_ident()  # 退化成同步呼叫會在主 thread 執行
 
 
 async def test_execute_given_node_cap_will_return_found_bundles_with_truncation_warning() -> None:

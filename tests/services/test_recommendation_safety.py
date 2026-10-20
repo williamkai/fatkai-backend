@@ -17,6 +17,7 @@ from app.features.nutrition.utils.recommendation_engine import (
     build_candidate,
     recommend_template,
     sum_package,
+    timeout_result,
 )
 
 pytestmark = pytest.mark.unit
@@ -165,6 +166,72 @@ def test_template_given_no_truncation_will_have_no_truncation_warning() -> None:
 
     assert result.truncation is None
     assert not any("截斷" in w for w in result.warnings)
+
+
+class _StubSolver:
+    """窮舉本身不逾時，但結束時把時鐘撥到 deadline 之後，模擬逾時發生在評分階段之前。"""
+
+    def __init__(self, clock: _StepClock, combos: tuple[tuple[Candidate, ...], ...]) -> None:
+        self.clock = clock
+        self.combos = combos
+        self.calls = 0
+
+    def enumerate_feasible(
+        self, slots: object, ranges: RangeValues, limits: SearchLimits | None = None
+    ) -> SolverOutcome:
+        self.calls += 1
+        self.clock.now = 1_000.0
+        return SolverOutcome(combos=self.combos, nodes_expanded=7)
+
+
+def test_template_given_deadline_passed_after_search_will_still_mark_timeout_and_keep_valid_bundles() -> None:
+    clock = _StepClock()
+    slots = _slots()
+    combos = tuple((a, b, c) for a in slots[0][:2] for b in slots[1][:2] for c in slots[2][:2])
+    solver = _StubSolver(clock, combos)
+    limits = SearchLimits(max_nodes=_UNLIMITED, deadline=50.0, clock=clock)
+
+    result = recommend_template(slots, _NO_RANGES, 3, 1, solver=solver, limits=limits)
+
+    assert solver.calls == 1
+    assert result.truncation is Truncation.TIMEOUT
+    assert any("逾時" in w for w in result.warnings)
+    assert result.bundles
+    allowed = {tuple(c.food_id for c in combo) for combo in combos}
+    assert set(result.bundles) <= allowed
+
+
+def test_template_given_deadline_passed_between_slot_preparation_will_stop_before_search() -> None:
+    clock = _StepClock()
+    solver = _StubSolver(clock, ())
+    limits = SearchLimits(max_nodes=_UNLIMITED, deadline=2.5, clock=clock)  # 進入(1)、Slot 2(2)通過，Slot 3(3)逾時
+
+    result = recommend_template(_slots(), _NO_RANGES, 3, 1, solver=solver, limits=limits)
+
+    assert solver.calls == 0
+    assert result.bundles == ()
+    assert result.truncation is Truncation.TIMEOUT
+    assert any("逾時" in w for w in result.warnings)
+
+
+def test_template_given_deadline_already_passed_at_entry_will_return_timeout_without_work() -> None:
+    clock = _StepClock()
+    solver = _StubSolver(clock, ())
+    limits = SearchLimits(max_nodes=_UNLIMITED, deadline=0.5, clock=clock)
+
+    result = recommend_template(_slots(), _NO_RANGES, 3, 1, solver=solver, limits=limits)
+
+    assert solver.calls == 0
+    assert result == timeout_result()
+
+
+def test_template_given_single_slot_and_deadline_passed_will_return_timeout() -> None:
+    limits = SearchLimits(max_nodes=_UNLIMITED, deadline=0.5, clock=_StepClock())
+
+    result = recommend_template(_slots()[:1], _NO_RANGES, 3, 1, limits=limits)
+
+    assert result.bundles == ()
+    assert result.truncation is Truncation.TIMEOUT
 
 
 def test_safety_constants_will_be_positive_tentative_values() -> None:

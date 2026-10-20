@@ -187,16 +187,22 @@ def recommend_template(  # noqa: PLR0913 solver 與 limits 皆為可注入的選
     solver: BundleSolver | None = None,
     limits: SearchLimits | None = None,
 ) -> EngineResult:
-    """單一 Template 的推薦：slots 為各 Slot 已篩選的候選。單 Slot 沿用既有路徑，不套用 Slot 候選上限與保險。
+    """單一 Template 的推薦：slots 為各 Slot 已篩選的候選。單 Slot 沿用既有路徑，不套用 Slot 候選上限。
 
+    牆鐘 deadline 涵蓋整段引擎：進入時、每個 Slot 準備前、窮舉中（逐節點）、窮舉結束後都會檢查。
+    逾時一律標記 Truncation.TIMEOUT 並只回傳「已完成且嚴格滿足範圍」的結果。
     被截斷時只就已找到的可行組合建帶（組合必然滿足全部範圍），評分與候選帶規則不變。
     """
+    if _expired(limits):
+        return timeout_result()
     if len(slots) == 1:
         return recommend_single_slot(slots[0], ranges, bundle_count, seed)
     rng = random.Random(seed)  # noqa: S311 推薦抽樣非密碼學用途
     prepared: list[list[Candidate]] = []
     warnings: list[str] = []
     for index, candidates in enumerate(slots):
+        if index > 0 and _expired(limits):
+            return timeout_result(tuple(warnings))
         kept, sampled_from = _prepare_slot(candidates, ranges, rng)
         prepared.append(kept)
         if sampled_from:
@@ -205,24 +211,47 @@ def recommend_template(  # noqa: PLR0913 solver 與 limits 皆為可注入的選
                 f"超過上限 {RECOMMEND_SLOT_CANDIDATE_MAX}，已以 seed 抽樣縮小"
             )
     outcome = (solver or PruningBundleSolver()).enumerate_feasible(prepared, ranges, limits)
-    if outcome.truncation is not None:
-        warnings.append(_truncation_warning(outcome.truncation, len(outcome.combos)))
+    # 窮舉結束後若 deadline 已過，仍標記逾時。評分／排序的工作量受節點數上限約束（組合數 <= max_nodes）
+    # 且是把「已找到的組合」收尾所必需，故不中途中止，只在階段邊界檢查。
+    truncation = outcome.truncation or (Truncation.TIMEOUT if _expired(limits) else None)
+    if truncation is not None:
+        warnings.append(_truncation_warning(truncation, len(outcome.combos)))
     if not outcome.combos:
-        if outcome.truncation is None:
+        if truncation is None:
             warnings.append(_EMPTY_COMBO_WARNING)
-        return EngineResult((), tuple(warnings), outcome.nodes_expanded, outcome.truncation)
+        return EngineResult((), tuple(warnings), outcome.nodes_expanded, truncation)
+    bundles = _rank_and_pick(outcome.combos, ranges, bundle_count, rng, warnings)
+    return EngineResult(bundles, tuple(warnings), outcome.nodes_expanded, truncation)
+
+
+def timeout_result(warnings: tuple[str, ...] = ()) -> EngineResult:
+    """deadline 已過、尚未產出任何搭配時的結果：空 bundles 加逾時截斷提示。"""
+    return EngineResult((), (*warnings, _truncation_warning(Truncation.TIMEOUT, 0)), 0, Truncation.TIMEOUT)
+
+
+def _expired(limits: SearchLimits | None) -> bool:
+    return limits is not None and limits.deadline is not None and limits.clock() >= limits.deadline
+
+
+def _rank_and_pick(
+    combos: Sequence[tuple[Candidate, ...]],
+    ranges: RangeValues,
+    bundle_count: int,
+    rng: random.Random,
+    warnings: list[str],
+) -> tuple[tuple[int, ...], ...]:
+    """整組加總評分 → 候選帶 → 帶內抽樣（食物重複使用有上限）。"""
     band = sorted(
-        outcome.combos,
+        combos,
         key=lambda combo: (_score(sum_package(combo), ranges), tuple(c.food_id for c in combo)),
-    )[: _band_width(len(outcome.combos))]
+    )[: _band_width(len(combos))]
     picked = _pick_within_use_cap(band, bundle_count, rng)
     if len(picked) < bundle_count:
         warnings.append(
             f"候選帶只有 {len(band)} 組搭配（同一食物最多出現 {RECOMMEND_MAX_FOOD_USES} 次），"
             f"僅回傳 {len(picked)} 組搭配（要求 {bundle_count} 組）"
         )
-    bundles = tuple(tuple(c.food_id for c in combo) for combo in picked)
-    return EngineResult(bundles, tuple(warnings), outcome.nodes_expanded, outcome.truncation)
+    return tuple(tuple(c.food_id for c in combo) for combo in picked)
 
 
 def _truncation_warning(truncation: Truncation, found: int) -> str:

@@ -89,6 +89,7 @@ class RecommendFoodUseCase:
         節點數上限則每個 Template 各自計算（確定性）。"""
         deadline = self.clock() + self.timeout_seconds
         limits = SearchLimits(max_nodes=self.max_nodes, deadline=deadline, clock=self.clock)
+        # recommend_template 進入時會檢查 deadline：逾時後的 Template 直接得到空結果加逾時提示，不再展開
         return [
             recommend_template(slots, ranges, bundle_count, self._template_seed(seed, index), limits=limits)
             for index, slots in enumerate(templates)
