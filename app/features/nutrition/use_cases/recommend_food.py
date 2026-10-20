@@ -17,15 +17,18 @@ from app.features.nutrition.schemas.food_recommendation_schema import (
     NutrientRanges,
     RecommendationBundle,
     RecommendationFoodCard,
+    RecommendationPool,
 )
 from app.features.nutrition.utils.recommendation_engine import (
     Candidate,
     EngineResult,
     NutrientValues,
+    PoolOutcome,
     RangeBounds,
     RangeValues,
     SearchLimits,
     build_candidate,
+    build_pools,
     recommend_template,
     sum_package,
 )
@@ -38,7 +41,7 @@ class RecommendFoodUseCase:
     """食物推薦：無狀態、唯讀，不寫入資料庫、不 commit。
 
     支援最多 3 個 Template、每個最多 3 個 Slot；`bundle_count` 對每個 Template 各自生效。
-    Pool 屬後續切片，目前回空陣列。
+    Pool 依 (Template, Slot) 分組、以 seed 另用獨立亂數抽取，不影響 Bundle；與 Bundle 共用同一個 deadline。
     引擎是純同步運算，在 worker thread 執行以免占住事件迴圈；thread 內不碰 AsyncSession，
     資料庫查詢與 Pydantic 轉換都留在 thread 外。運算保險（節點數上限、牆鐘逾時）數字見 constants，
     時鐘可注入（預設 time.monotonic）。
@@ -71,29 +74,47 @@ class RecommendFoodUseCase:
             [self._slot_candidates(foods, candidates, include) for include in categories]
             for categories in slot_categories
         ]
-        outcomes = await asyncio.to_thread(self._solve_templates, templates, ranges, request.bundle_count, seed)
+        outcomes, pool_outcome = await asyncio.to_thread(
+            self._solve_templates, templates, ranges, request.bundle_count, request.pool_size, seed
+        )
         for index, outcome in enumerate(outcomes):
-            prefix = f"Template {index}：" if len(slot_categories) > 1 else ""
+            # 單一 Template 平常不加前綴；但找不到任何搭配時要指認是哪個 Template
+            prefix = f"Template {index}：" if len(slot_categories) > 1 or not outcome.bundles else ""
             warnings.extend(f"{prefix}{message}" for message in outcome.warnings)
             bundles.extend(self._to_bundle(index, food_ids, by_id) for food_ids in outcome.bundles)
-        return FoodRecommendationResult(seed=seed, bundles=bundles, pools=[], warnings=warnings)
+        warnings.extend(pool_outcome.warnings)
+        pools = [
+            RecommendationPool(
+                template_index=template_index,
+                slot_index=slot_index,
+                items=[self._to_card(*by_id[food_id]) for food_id in food_ids],
+            )
+            for (template_index, slot_index), food_ids in pool_outcome.pools.items()
+        ]
+        return FoodRecommendationResult(seed=seed, bundles=bundles, pools=pools, warnings=warnings)
 
     # ─────────────────────────────────────────────────────────────────────────────
     # 私有方法
     # ─────────────────────────────────────────────────────────────────────────────
 
-    def _solve_templates(
-        self, templates: list[list[list[Candidate]]], ranges: RangeValues, bundle_count: int, seed: int
-    ) -> list[EngineResult]:
-        """在 worker thread 執行（純運算，無 DB）。逾時 deadline 於 thread 開始時設定，所有 Template 共用；
-        節點數上限則每個 Template 各自計算（確定性）。"""
+    def _solve_templates(  # noqa: PLR0913 皆為 thread 內運算所需的請求參數
+        self,
+        templates: list[list[list[Candidate]]],
+        ranges: RangeValues,
+        bundle_count: int,
+        pool_size: int,
+        seed: int,
+    ) -> tuple[list[EngineResult], PoolOutcome]:
+        """在 worker thread 執行（純運算，無 DB）。逾時 deadline 於 thread 開始時設定，所有 Template 與 Pool 共用；
+        節點數上限則每個 Template 各自計算（確定性）。Pool 在全部 Bundle 之後抽取，剩餘預算不足時只回已完成部分。"""
         deadline = self.clock() + self.timeout_seconds
         limits = SearchLimits(max_nodes=self.max_nodes, deadline=deadline, clock=self.clock)
         # recommend_template 進入時會檢查 deadline：逾時後的 Template 直接得到空結果加逾時提示，不再展開
-        return [
+        outcomes = [
             recommend_template(slots, ranges, bundle_count, self._template_seed(seed, index), limits=limits)
             for index, slots in enumerate(templates)
         ]
+        return outcomes, build_pools(templates, ranges, pool_size, seed, limits)
 
     @staticmethod
     def _template_seed(seed: int, template_index: int) -> int:

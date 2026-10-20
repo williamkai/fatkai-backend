@@ -11,14 +11,13 @@ RECOMMEND_DESC = """
 
 **目前支援範圍**
 - 最多 3 個 `templates`，每個 Template 最多 3 個 `slots`；超過回 422。
-- `pools` 目前固定回空陣列，候選池於後續版本提供。
 
 **請求**
 - `nutrient_ranges`：`calories`／`protein`／`fat`／`carbohydrates` 各有 `min`／`max`，皆可省略；未設定即不限制。
   範圍針對**整包**營養素（每份 × 包裝總份數；熱量取 1 位、三大營養素取 2 位小數，四捨五入），邊界含等於，
   `min` 大於 `max` 回 422。
 - `bundle_count`（預設 5、最大 10）：**每個 Template 各自**最多回傳這麼多組，總組數最多為 Template 數 × `bundle_count`；
-  每組以 `template_index` 標示所屬 Template。`pool_size（預設 20、最大 50，目前尚未使用）。
+  每組以 `template_index` 標示所屬 Template。`pool_size`（預設 20、最大 50）：每個 Slot 的候選池大小。
 - `seed`：可省略；省略時後端產生並隨回應回傳。相同候選資料、相同請求與相同 `seed` 必得相同搭配；
   換新 `seed` 允許得到不同搭配（不保證一定不同）。
 
@@ -44,8 +43,15 @@ RECOMMEND_DESC = """
 **回應**
 - 食物卡同時帶整包（`package_nutrition`）與每份（`serving_nutrition`）營養素及 `total_servings`。
 - `bundles[].totals` 由後端以 Decimal 加總整組各食物的整包營養素；`items` 依 Slot 順序排列。
-- 多個 Template 時，各 Template 的 `warnings` 會加上「Template N：」前綴。
-- 沒有任何食物落在所有範圍內時仍回 200，`bundles` 為空並以 `warnings` 說明。前端文案請勿承諾「現在一定買得到」。
+- `pools`（Recommendation Pool）依 `(template_index, slot_index)` 分組（序號從 0 起算），每組最多 `pool_size` 個食物卡，
+  供前端自行搭配：只剔除「單品整包就超過任一 `max`」的食物，**不要求單品達標 `min`**；
+  仍須符合該 Slot 的 `category_ids` 與全域 `filters`
+  （含過敏原排除）。Pool 以 `seed` 另用獨立亂數抽樣，相同候選資料、請求與 `seed` 得到相同 Pool，且不影響 `bundles`。
+  多 Slot 的 40 候選上限只限制窮舉，Pool 從全部合格食物中抽取。
+- 多個 Template 時，各 Template 的 `warnings` 會加上「Template N：」前綴（N 從 0 起算，對應 `template_index`）；
+  單一 Template 平常不加前綴，但找不到任何搭配時一定會指出 Template。
+- 沒有任何搭配落在所有範圍內時仍回 200，`bundles` 為空並以 `warnings` 指出是哪個 Template；此時 `pools` 照常回傳。
+  Pool 與 `bundles` 共用同一個運算逾時，逾時只回已完成的 Slot 群組並加截斷提示。前端文案請勿承諾「現在一定買得到」。
 
 須持有 **FOOD_RECOMMENDATION** 模組（管理員免檢），不需要 FOOD_LIB 或 DIET_LOG。
 每個 IP 每分鐘最多 10 次，超過回 429；模組被全域停用時回 503。
@@ -80,7 +86,7 @@ _RECOMMEND_EXAMPLE = {
                 "totals": _EXAMPLE_NUTRIENTS_ONIGIRI,
             }
         ],
-        "pools": [],
+        "pools": [{"template_index": 0, "slot_index": 0, "items": [_EXAMPLE_ONIGIRI]}],
         "warnings": [],
     },
 }

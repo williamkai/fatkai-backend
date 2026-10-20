@@ -71,13 +71,15 @@ async def test_execute_given_vendors_will_label_source_with_active_vendors_only(
     assert result.bundles[0].items[0].source_label == "全家｜品牌"
 
 
-async def test_execute_given_no_candidates_will_return_empty_bundles_with_warning_and_empty_pools() -> None:
+async def test_execute_given_no_candidates_will_return_empty_bundles_with_template_warning_and_empty_pool_group() -> (
+    None
+):
     use_case, _ = _use_case([])
 
     result = await use_case.execute(_request())
 
     assert result.bundles == []
-    assert result.pools == []
+    assert [(p.template_index, p.slot_index, p.items) for p in result.pools] == [(0, 0, [])]
     assert result.warnings
 
 
@@ -239,13 +241,16 @@ async def test_execute_given_multiple_templates_will_label_template_index_and_ge
     assert [b.template_index for b in result.bundles] == [0, 0, 0, 1, 1, 1, 2, 2, 2]
 
 
-async def test_execute_given_multiple_templates_will_prefix_template_warnings_only_when_more_than_one() -> None:
+async def test_execute_given_multiple_templates_will_prefix_template_warnings_and_single_only_when_no_bundle() -> None:
     use_case, _ = _use_case([])
+    found_case, _ = _use_case([_food(1)])
 
-    single = await use_case.execute(_request())
+    single_empty = await use_case.execute(_request())
+    single_found = await found_case.execute(_request(bundle_count=2))
     multi = await use_case.execute(_request(templates=[{"slots": [{}]}, {"slots": [{}]}]))
 
-    assert not single.warnings[0].startswith("Template")
+    assert single_empty.warnings[0].startswith("Template 0：")
+    assert single_found.warnings and not single_found.warnings[0].startswith("Template")
     assert [w.split("：")[0] for w in multi.warnings] == ["Template 0", "Template 1"]
 
 
