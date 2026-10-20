@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.features.nutrition.schemas.food_recommendation_schema import FoodRecommendationRequest
+from app.shared.constants import Allergen
 
 _SLOT: dict[str, object] = {}
 _TEMPLATE: dict[str, object] = {"slots": [_SLOT]}
@@ -107,7 +108,6 @@ def test_request_given_slot_category_ids_over_limit_will_raise() -> None:
         ("exclude_vendor_ids", list(range(1, 12))),
         ("channels", ["convenience_store"] * 11),
         ("exclude_channels", ["convenience_store"] * 11),
-        ("exclude_allergens", ["milk"] * 11),
     ],
 )
 def test_request_given_filter_list_over_limit_will_raise(field: str, values: list[object]) -> None:
@@ -160,3 +160,12 @@ def test_request_given_count_at_maximum_will_accept() -> None:
 def test_request_given_negative_seed_will_raise() -> None:
     with pytest.raises(ValidationError):
         FoodRecommendationRequest.model_validate(_with(seed=-1))
+
+
+@pytest.mark.unit
+def test_request_given_all_allergens_will_accept() -> None:
+    request = FoodRecommendationRequest.model_validate(
+        _with(filters={"exclude_allergens": [a.value for a in Allergen]})
+    )
+
+    assert set(request.filters.exclude_allergens) == set(Allergen)

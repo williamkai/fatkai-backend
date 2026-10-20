@@ -15,7 +15,8 @@ RECOMMEND_DESC = """
 - `nutrient_ranges`：`calories`／`protein`／`fat`／`carbohydrates` 各有 `min`／`max`，皆可省略；未設定即不限制。
   範圍針對整組搭配的**整包**營養素加總，`min` 大於 `max` 回 422。
 - `templates`：1～3 個搭配方式；每個含 1～3 個 `slots`，Slot 的 `category_ids` 為可選的食物分類篩選（空＝不限）。
-- `filters`：分類、廠商、通路的包含／排除與過敏原排除，各清單最多 10 個；過敏原未知的食物排除過敏原時一律排除。
+- `filters`：分類、廠商、通路的包含／排除各清單最多 10 個。
+  `exclude_allergens` 不受此限，可一次排除全部過敏原；過敏原未知的食物排除過敏原時一律排除。
 - `bundle_count`（預設 5、最大 10）、`pool_size`（預設 20、最大 50）。
 - `seed`：可省略；省略時後端產生並隨回應回傳。傳入舊值可重現同一批，換新值即「換一批」。
 

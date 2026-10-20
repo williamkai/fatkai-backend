@@ -26,7 +26,7 @@ def _dedupe[T](values: list[T]) -> list[T]:
 
 _FilterIds = Annotated[list[PositiveInt], Field(max_length=RECOMMEND_MAX_FILTER_ITEMS), AfterValidator(_dedupe)]
 _FilterChannels = Annotated[list[VendorChannel], Field(max_length=RECOMMEND_MAX_FILTER_ITEMS), AfterValidator(_dedupe)]
-_FilterAllergens = Annotated[list[Allergen], Field(max_length=RECOMMEND_MAX_FILTER_ITEMS), AfterValidator(_dedupe)]
+_FilterAllergens = Annotated[list[Allergen], Field(max_length=len(Allergen)), AfterValidator(_dedupe)]
 
 
 def _validate_range_order(minimum: Decimal | None, maximum: Decimal | None) -> None:
@@ -99,7 +99,8 @@ class RecommendationFilters(AutoSchema):
     channels: _FilterChannels = Field(default_factory=list, description="只推薦這些通路類型的食物")
     exclude_channels: _FilterChannels = Field(default_factory=list, description="排除這些通路類型的食物")
     exclude_allergens: _FilterAllergens = Field(
-        default_factory=list, description="排除含這些過敏原的食物；過敏原未知（null）的食物一律排除"
+        default_factory=list,
+        description="排除含這些過敏原的食物（可一次排除全部過敏原）；過敏原未知（null）的食物一律排除",
     )
 
 
