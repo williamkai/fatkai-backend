@@ -4,7 +4,7 @@ import pytest
 from httpx import AsyncClient
 
 from app.core.config import settings
-from app.shared.constants import ModuleCode
+from app.shared.constants import ModuleCode, VendorChannel
 from tests.support.api_client import async_cookie_login, async_login, auth_headers
 from tests.utility.factory import ApiUserFactory, FoodCatalogFactory
 
@@ -125,8 +125,6 @@ async def test_recommend_given_omitted_seed_will_reproduce_same_bundles_with_ret
     [
         {"templates": [{"slots": [{}]}, {"slots": [{}]}]},
         {"templates": [{"slots": [{}, {}]}]},
-        {"templates": [{"slots": [{"category_ids": [1]}]}]},
-        {"templates": [{"slots": [{}]}], "filters": {"exclude_allergens": ["peanut"]}},
     ],
 )
 async def test_recommend_given_unsupported_shape_will_return_422_not_ignore(
@@ -140,6 +138,72 @@ async def test_recommend_given_unsupported_shape_will_return_422_not_ignore(
 
     assert response.status_code == 422
     assert response.json()["code"] == "REQUEST_NOT_SUPPORTED"
+
+
+async def _recommend(
+    async_client: AsyncClient, headers: dict[str, str], filters: dict[str, object], **extra: object
+) -> tuple[set[int], list[str]]:
+    """回傳推薦到的食物 ID 與 warnings；候選帶只取前 30%，所以篩選斷言都安排成單一存活者。"""
+    body = {"templates": [{"slots": [{}]}], "filters": filters, "bundle_count": 10, "seed": 1, **extra}
+    response = await async_client.post(_URL, headers=headers, json=body)
+    assert response.status_code == 200
+    data = response.json()["data"]
+    return {bundle["items"][0]["food_id"] for bundle in data["bundles"]}, data["warnings"]
+
+
+async def test_recommend_given_vendor_and_channel_filters_will_only_return_matching_foods(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory, food_catalog_factory: FoodCatalogFactory
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    store = await food_catalog_factory.create_vendor(channel=VendorChannel.CONVENIENCE_STORE)
+    market = await food_catalog_factory.create_vendor(channel=VendorChannel.SUPERMARKET)
+    in_store = await food_catalog_factory.create_food(name="超商品", vendor_ids=[store])
+    in_market = await food_catalog_factory.create_food(name="超市品", vendor_ids=[market])
+
+    assert (await _recommend(async_client, headers, {"vendor_ids": [store]}))[0] == {in_store}
+    assert (await _recommend(async_client, headers, {"channels": ["supermarket"]}))[0] == {in_market}
+    assert (await _recommend(async_client, headers, {"exclude_vendor_ids": [store]}))[0] == {in_market}
+    assert (await _recommend(async_client, headers, {"exclude_channels": ["convenience_store"]}))[0] == {in_market}
+
+
+async def test_recommend_given_category_filters_and_slot_categories_will_filter_foods(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory, food_catalog_factory: FoodCatalogFactory
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    cat_a, cat_b = await food_catalog_factory.create_category(), await food_catalog_factory.create_category()
+    in_a = await food_catalog_factory.create_food(name="甲", vendor_ids=[vendor], category_id=cat_a)
+    in_b = await food_catalog_factory.create_food(name="乙", vendor_ids=[vendor], category_id=cat_b)
+    slot_templates = [{"slots": [{"category_ids": [cat_b]}]}]
+
+    assert (await _recommend(async_client, headers, {"category_ids": [cat_a]}))[0] == {in_a}
+    assert (await _recommend(async_client, headers, {"exclude_category_ids": [cat_a]}))[0] == {in_b}
+    assert (await _recommend(async_client, headers, {}, templates=slot_templates))[0] == {in_b}
+    assert (await _recommend(async_client, headers, {"category_ids": [cat_a]}, templates=slot_templates))[0] == set()
+
+
+async def test_recommend_given_exclude_allergens_will_drop_declared_and_unknown_and_warn_with_count(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory, food_catalog_factory: FoodCatalogFactory
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    peanut = await food_catalog_factory.create_food(name="含花生", vendor_ids=[vendor], allergens=["peanut"])
+    free = await food_catalog_factory.create_food(name="不含", vendor_ids=[vendor], allergens=[])
+    milk = await food_catalog_factory.create_food(name="含牛奶", vendor_ids=[vendor], allergens=["milk"])
+    unknown = [
+        await food_catalog_factory.create_food(name=f"未知{index}", vendor_ids=[vendor], allergens=None)
+        for index in range(2)
+    ]
+
+    only_free, warnings = await _recommend(async_client, headers, {"exclude_allergens": ["peanut", "milk"]})
+    no_peanut, _ = await _recommend(async_client, headers, {"exclude_allergens": ["peanut"]})
+    everything, plain_warnings = await _recommend(async_client, headers, {})
+
+    assert only_free == {free}
+    assert any("2" in w and "過敏原" in w for w in warnings)
+    assert no_peanut and no_peanut <= {free, milk}
+    assert everything <= {peanut, free, milk, *unknown}
+    assert all("過敏原" not in w for w in plain_warnings)  # 沒排除過敏原不受 NULL 規則影響
 
 
 async def test_recommend_given_too_many_requests_will_return_429(
@@ -248,3 +312,19 @@ async def test_recommend_given_invalid_request_will_return_422(
     response = await async_client.post(_URL, headers=headers, json=body)
 
     assert response.status_code == 422
+
+
+async def test_recommend_given_multiple_exclude_allergens_will_not_leak_any_declared_food(
+    async_client: AsyncClient, api_user_factory: ApiUserFactory, food_catalog_factory: FoodCatalogFactory
+) -> None:
+    """候選只有含各自過敏原者：任一過敏原被漏掉，漏網者會是唯一候選而必定被推薦。"""
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    await food_catalog_factory.create_food(name="含花生", vendor_ids=[vendor], allergens=["peanut"])
+    await food_catalog_factory.create_food(name="含牛奶", vendor_ids=[vendor], allergens=["milk"])
+    await food_catalog_factory.create_food(name="含蛋", vendor_ids=[vendor], allergens=["egg", "peanut"])
+
+    for order in (["peanut", "milk", "egg"], ["egg", "milk", "peanut"], ["milk", "peanut"]):
+        ids, warnings = await _recommend(async_client, headers, {"exclude_allergens": order})
+        assert ids == set(), order
+        assert warnings

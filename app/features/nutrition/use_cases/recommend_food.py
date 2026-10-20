@@ -5,6 +5,7 @@ from app.features.nutrition.constants import RECOMMEND_SEED_MAX
 from app.features.nutrition.labels import build_source_label
 from app.features.nutrition.models import FoodItem
 from app.features.nutrition.repositories import FoodItemRepository
+from app.features.nutrition.repositories.food_item_repo import RecommendationCandidateFilter
 from app.features.nutrition.schemas.food_recommendation_schema import (
     CaloriesRange,
     FoodRecommendationRequest,
@@ -30,7 +31,7 @@ from app.shared.constants import Allergen
 class RecommendFoodUseCase:
     """食物推薦：無狀態、唯讀，不寫入資料庫、不 commit。
 
-    目前只支援 1 個 Template、1 個 Slot（無 category_ids）、filters 全空；其餘形狀在查詢前回 422。
+    目前只支援 1 個 Template、1 個 Slot；其餘形狀在查詢前回 422。
     Pool 屬後續切片，目前回空陣列。
     """
 
@@ -40,7 +41,11 @@ class RecommendFoodUseCase:
     async def execute(self, request: FoodRecommendationRequest) -> FoodRecommendationResult:
         self._ensure_supported(request)
         seed = request.seed if request.seed is not None else secrets.randbelow(RECOMMEND_SEED_MAX + 1)
-        foods = await self.food_item_repo.list_recommendation_candidates()
+        criteria = self._to_filter(request)
+        foods = await self.food_item_repo.list_recommendation_candidates(criteria)
+        unknown_excluded = (
+            await self.food_item_repo.count_allergen_unknown_excluded(criteria) if criteria.exclude_allergens else 0
+        )
         candidates = [self._to_candidate(food) for food in foods]
         outcome = recommend_single_slot(
             candidates, self._to_range_values(request.nutrient_ranges), request.bundle_count, seed
@@ -54,7 +59,8 @@ class RecommendFoodUseCase:
             )
             for food_ids in outcome.bundles
         ]
-        return FoodRecommendationResult(seed=seed, bundles=bundles, pools=[], warnings=list(outcome.warnings))
+        warnings = [*self._allergen_warnings(unknown_excluded), *outcome.warnings]
+        return FoodRecommendationResult(seed=seed, bundles=bundles, pools=[], warnings=warnings)
 
     # ─────────────────────────────────────────────────────────────────────────────
     # 私有方法
@@ -65,10 +71,27 @@ class RecommendFoodUseCase:
         """尚未支援的形狀必須明確拒絕，不可默默忽略。"""
         if len(request.templates) != 1 or len(request.templates[0].slots) != 1:
             raise UnsupportedRequestError("目前僅支援 1 個 Template、1 個 Slot；多 Template 與多 Slot 於後續版本支援")
-        if request.templates[0].slots[0].category_ids:
-            raise UnsupportedRequestError("目前尚不支援 Slot 的 category_ids 篩選，請傳空陣列；後續版本支援")
-        if any(request.filters.model_dump().values()):
-            raise UnsupportedRequestError("目前尚不支援 filters 篩選條件，請全部傳空陣列；後續版本支援")
+
+    @staticmethod
+    def _to_filter(request: FoodRecommendationRequest) -> RecommendationCandidateFilter:
+        """請求篩選轉為 Repository 條件；Slot 與 filters 的分類包含條件需同時成立，故取交集。"""
+        filters = request.filters
+        include_sets = [set(ids) for ids in (filters.category_ids, request.templates[0].slots[0].category_ids) if ids]
+        return RecommendationCandidateFilter(
+            include_category_ids=frozenset(set.intersection(*include_sets)) if include_sets else None,
+            exclude_category_ids=frozenset(filters.exclude_category_ids),
+            vendor_ids=frozenset(filters.vendor_ids),
+            exclude_vendor_ids=frozenset(filters.exclude_vendor_ids),
+            channels=frozenset(c.value for c in filters.channels),
+            exclude_channels=frozenset(c.value for c in filters.exclude_channels),
+            exclude_allergens=frozenset(a.value for a in filters.exclude_allergens),
+        )
+
+    @staticmethod
+    def _allergen_warnings(unknown_excluded: int) -> list[str]:
+        if unknown_excluded <= 0:
+            return []
+        return [f"有 {unknown_excluded} 個食物因過敏原資料未知，已依排除過敏原的條件一併排除"]
 
     @staticmethod
     def _to_candidate(food: FoodItem) -> Candidate:
