@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from httpx import AsyncClient
 
@@ -577,8 +579,9 @@ async def test_recommend_given_only_one_macro_over_max_will_drop_exactly_that_fo
         ("單份超標", "1.00", "11.00"),
         ("恰好", "1.00", "10.00"),
     ):
+        macro: dict[str, Any] = {nutrient: value}
         ids[name] = await food_catalog_factory.create_food(
-            name=name, vendor_ids=[vendor], total_servings=servings, **{nutrient: value}
+            name=name, vendor_ids=[vendor], total_servings=servings, **macro
         )
     ids["高熱量"] = await food_catalog_factory.create_food(name="高熱量", vendor_ids=[vendor], calories="9999.0")
     body = {"templates": [{"slots": [{}]}], "nutrient_ranges": {nutrient: {"max": 10}}, "seed": 1}

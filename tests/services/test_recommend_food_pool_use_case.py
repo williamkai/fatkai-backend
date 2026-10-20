@@ -199,7 +199,8 @@ async def test_execute_given_serving_under_max_but_package_over_will_judge_by_pa
 @pytest.mark.parametrize("nutrient", ["protein", "fat", "carbohydrates"])
 async def test_execute_given_only_one_macro_over_max_will_drop_exactly_that_item(nutrient: str) -> None:
     def food(food_id: int, servings: str, value: str) -> FoodItem:
-        return _food(food_id, total_servings=Decimal(servings), **{nutrient: Decimal(value)})
+        macro: dict[str, Any] = {nutrient: Decimal(value)}
+        return _food(food_id, total_servings=Decimal(servings), **macro)
 
     foods = [
         food(1, "2", "5"),  # 整包 10，含邊界
