@@ -41,6 +41,5 @@ RECOMMEND_SEED_MAX = 2**31 - 1
 # 食物推薦評分與候選帶
 RECOMMEND_BAND_PERCENT = 30
 RECOMMEND_PROTEIN_WEIGHT = 2
-RECOMMEND_MAX_FOOD_USES = (
-    2  # 同一食物跨 Bundle 的最多出現次數；多 Slot 切片才生效（單 Slot 的 Bundle 互不相同，每食物至多一次）
-)
+RECOMMEND_MAX_FOOD_USES = 2  # 同一 Template 各組搭配間，同一食物最多出現次數（單 Slot 的 Bundle 互不相同，故至多一次）
+RECOMMEND_SLOT_CANDIDATE_MAX = 40  # 多 Slot 窮舉時，每個 Slot 進入展開的候選上限；超過以 seed 抽樣縮小
