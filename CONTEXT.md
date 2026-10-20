@@ -103,6 +103,28 @@ The FoodItem／Exercise search mode: `ALL` (all Public items plus the User's Pri
 
 With `mine_first=true`, `SMART` puts only the User's Private items first; Public items follow the requested sort regardless of creator. `ALL` and `MINE` retain creator-based priority. `mine_first=false` mixes both sets under the requested sort, and `PUBLIC`／`UNUSED_PUBLIC` never apply this priority.
 
+**Food Recommendation**:
+A stateless, read-only answer to "which Vendor FoodItems should I buy to land inside these nutrient ranges". The caller supplies the Nutrient Ranges, Bundle Templates and filters; the system never reads the User's DietLogs or MealType and records nothing about the request. It returns Recommendation Bundles and a Recommendation Pool.
+_Avoid_: Meal plan, Suggestion
+
+**Nutrient Range**:
+An optional lower and/or upper bound on one nutrient of a whole Bundle, in absolute units. A missing bound means unconstrained on that side; a nutrient with no range is not constrained at all. The caller converts "target ± tolerance" into a range.
+_Avoid_: Target, Tolerance
+
+**Bundle Template**:
+An ordered list of Slots describing the shape of one Recommendation Bundle, such as one item, or a staple plus a beverage. Each **Slot** holds an optional Food Category filter; a Slot with no filter accepts any Category. The caller may send several Templates in one request. The system defines no built-in staple/side roles; roles exist only as the Category filters the caller chooses.
+_Avoid_: Meal structure, Role
+
+**Recommendation Bundle**:
+One combination of FoodItems, one per Slot of a Bundle Template, whose summed Package Nutrition satisfies every Nutrient Range of the request.
+
+**Recommendation Pool**:
+The candidate FoodItems returned beside the Bundles for the caller to combine freely. A Pool item is not required to satisfy any Nutrient Range by itself; the caller sums the chosen items itself.
+
+**Package Nutrition**:
+A FoodItem's nutrition for the whole purchasable package: per-serving nutrition multiplied by `total_servings`. A Food Recommendation always computes and returns Package Nutrition, because a User buys the package, not a serving.
+_Avoid_: Per-serving nutrition (when speaking of a recommendation)
+
 ---
 
 ### Restaurant Ordering
