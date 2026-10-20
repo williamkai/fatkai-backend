@@ -180,3 +180,34 @@ async def test_execute_given_deadline_passed_will_return_pools_done_so_far_with_
     assert result.pools == []
     assert sum("逾時" in w for w in result.warnings) >= 2  # Bundle 與 Pool 各一則
     assert any("候選池" in w for w in result.warnings)
+
+
+async def test_execute_given_serving_under_max_but_package_over_will_judge_by_package() -> None:
+    foods = [
+        _food(1, "300", total_servings=Decimal("2")),  # 整包 600 > 500 → 剔除
+        _food(2, "300", total_servings=Decimal("1")),
+        _food(3, "250", total_servings=Decimal("2")),  # 整包 500，含邊界
+        _food(4, "251", total_servings=Decimal("2")),  # 整包 502 → 剔除
+        _food(5, "900", total_servings=Decimal("0.5")),  # 每份超標但整包 450 合格
+    ]
+
+    result = await _use_case(foods).execute(_request(nutrient_ranges={"calories": {"max": "500"}}, seed=1))
+
+    assert _pool_ids(result) == {(0, 0): [2, 3, 5]}
+
+
+@pytest.mark.parametrize("nutrient", ["protein", "fat", "carbohydrates"])
+async def test_execute_given_only_one_macro_over_max_will_drop_exactly_that_item(nutrient: str) -> None:
+    def food(food_id: int, servings: str, value: str) -> FoodItem:
+        return _food(food_id, total_servings=Decimal(servings), **{nutrient: Decimal(value)})
+
+    foods = [
+        food(1, "2", "5"),  # 整包 10，含邊界
+        food(2, "2", "6"),  # 每份 6 未超，整包 12 > 10 → 剔除
+        food(3, "1", "11"),  # 單份即超標 → 剔除
+        _food(4, "9999", total_servings=Decimal("1")),  # 熱量很大但未設熱量 max → 保留
+        food(5, "1", "10"),
+    ]
+    result = await _use_case(foods).execute(_request(nutrient_ranges={nutrient: {"max": "10"}}, seed=1))
+
+    assert _pool_ids(result) == {(0, 0): [1, 4, 5]}

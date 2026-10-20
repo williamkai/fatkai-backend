@@ -157,3 +157,44 @@ def test_build_pools_given_no_limits_will_never_truncate() -> None:
     outcome = build_pools([[[_cand(1, "10")]]], RangeValues(), pool_size=50, seed=1, limits=None)
 
     assert outcome.truncation is None
+
+
+def _pack(food_id: int, servings: str, **per_serving: str) -> Candidate:
+    """每份營養素 × 份數；未給的營養素每份 1。"""
+    values = NutrientValues(
+        Decimal(per_serving.get("calories", "1")),
+        Decimal(per_serving.get("protein", "1")),
+        Decimal(per_serving.get("fat", "1")),
+        Decimal(per_serving.get("carbohydrates", "1")),
+    )
+    return build_candidate(food_id, values, Decimal(servings))
+
+
+def test_build_pools_given_serving_under_max_but_package_over_will_judge_by_package() -> None:
+    slot = [
+        _pack(1, "2", calories="300"),  # 每份 300 未超，整包 600 > 500 → 剔除
+        _pack(2, "1", calories="300"),  # 整包 300
+        _pack(3, "2", calories="250"),  # 整包 500，含邊界
+        _pack(4, "2", calories="251"),  # 整包 502 → 剔除
+        _pack(5, "0.5", calories="900"),  # 每份 900 超標，但整包 450 合格
+    ]
+
+    outcome = build_pools([[slot]], _cal_max("500"), pool_size=50, seed=1)
+
+    assert outcome.pools == {(0, 0): (2, 3, 5)}
+
+
+@pytest.mark.parametrize("nutrient", ["protein", "fat", "carbohydrates"])
+def test_build_pools_given_only_one_macro_over_max_will_drop_exactly_that_item(nutrient: str) -> None:
+    ranges = RangeValues(**{nutrient: RangeBounds(None, Decimal("10"))})
+    slot = [
+        _pack(1, "2", **{nutrient: "5"}),  # 整包 10，含邊界 → 保留
+        _pack(2, "2", **{nutrient: "6"}),  # 每份 6 未超，整包 12 > 10 → 剔除
+        _pack(3, "1", **{nutrient: "11"}),  # 單份即超標 → 剔除
+        _pack(4, "1", calories="9999"),  # 只有未設 max 的熱量很大 → 保留
+        _pack(5, "1", **{nutrient: "10"}),  # 整包 10 → 保留
+    ]
+
+    outcome = build_pools([[slot]], ranges, pool_size=50, seed=1)
+
+    assert outcome.pools == {(0, 0): (1, 4, 5)}
