@@ -425,8 +425,8 @@ def get_import_food_catalog_use_case(
 ImportFoodCatalogUseCaseDep = Annotated[ImportFoodCatalogUseCase, Depends(get_import_food_catalog_use_case)]
 
 
-def get_recommend_food_use_case() -> RecommendFoodUseCase:
-    return RecommendFoodUseCase()
+def get_recommend_food_use_case(food_item_repo: FoodItemRepoDep) -> RecommendFoodUseCase:
+    return RecommendFoodUseCase(food_item_repo=food_item_repo)
 
 
 RecommendFoodUseCaseDep = Annotated[RecommendFoodUseCase, Depends(get_recommend_food_use_case)]

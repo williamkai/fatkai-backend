@@ -26,6 +26,7 @@ from .types import (
     TokenInvalidError,
     TurnstileUnavailableError,
     TurnstileVerificationError,
+    UnsupportedRequestError,
     UserConflictError,
     ValidationDocError,
 )
@@ -49,6 +50,7 @@ __all__ = [
     "TokenInvalidError",
     "TurnstileVerificationError",
     "TurnstileUnavailableError",
+    "UnsupportedRequestError",
     "UserConflictError",
     "ValidationDocError",
     "ExternalServiceError",

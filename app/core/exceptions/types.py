@@ -86,6 +86,12 @@ class ValidationDocError(AppExceptionError):
     status_code, code, message = 422, "VALIDATION_ERROR", "參數驗證失敗"
 
 
+class UnsupportedRequestError(AppExceptionError):
+    """請求格式合法，但目前版本尚未支援該能力（不得默默忽略）。"""
+
+    status_code, code, message = 422, "REQUEST_NOT_SUPPORTED", "目前尚不支援此請求內容"
+
+
 # ==========================================
 # 4. 限流 (429)
 # ==========================================
