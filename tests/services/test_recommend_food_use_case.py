@@ -173,7 +173,18 @@ def _categorized(food_id: int, category_id: int | None, calories: str = "100") -
 
 
 async def test_execute_given_slots_with_different_categories_will_query_union_once_and_fill_each_by_own() -> None:
-    foods = [_categorized(1, 10), _categorized(2, 10), _categorized(3, 20), _categorized(4, 20), _categorized(5, None)]
+    # 違反某 Slot 分類的食物 id 刻意較小：漏套任一 Slot 的篩選，正規排序下它們必定進入候選帶
+    foods = [
+        _categorized(1, 20),
+        _categorized(2, 20),
+        _categorized(3, 10),
+        _categorized(4, 10),
+        _categorized(5, None),
+        _categorized(11, 10),
+        _categorized(12, 10),
+        _categorized(21, 20),
+        _categorized(22, 20),
+    ]
     use_case, repo = _use_case(foods)
     request = _request(templates=[{"slots": [{"category_ids": [10]}, {"category_ids": [20]}]}], bundle_count=10)
 
@@ -184,18 +195,24 @@ async def test_execute_given_slots_with_different_categories_will_query_union_on
     assert result.bundles
     for bundle in result.bundles:
         assert [card.category_id for card in bundle.items] == [10, 20]
+    assert {bundle.items[0].food_id for bundle in result.bundles} <= {3, 4, 11, 12}
+    assert {bundle.items[1].food_id for bundle in result.bundles} <= {1, 2, 21, 22}
 
 
 async def test_execute_given_any_unrestricted_slot_will_not_restrict_the_query_but_still_fill_by_category() -> None:
-    foods = [_categorized(1, 10), _categorized(2, 20), _categorized(3, None)]
+    foods = [_categorized(1, 20), _categorized(2, 20), _categorized(3, 10), _categorized(4, 10), _categorized(5, None)]
     use_case, repo = _use_case(foods)
     request = _request(templates=[{"slots": [{"category_ids": [10]}, {}]}], bundle_count=10)
 
     result = await use_case.execute(request)
 
     assert repo.list_recommendation_candidates.await_args.args[0].include_category_ids is None
-    assert {bundle.items[0].food_id for bundle in result.bundles} == {1}
-    assert all(bundle.items[1].food_id != 1 for bundle in result.bundles)
+    assert result.bundles
+    assert {bundle.items[0].food_id for bundle in result.bundles} <= {
+        3,
+        4,
+    }  # 較小 id 的 1、2 屬其他分類，不得進第一個 Slot
+    assert all(bundle.items[1].food_id != bundle.items[0].food_id for bundle in result.bundles)
 
 
 async def test_execute_given_multiple_templates_will_label_template_index_and_generate_bundle_count_each() -> None:
