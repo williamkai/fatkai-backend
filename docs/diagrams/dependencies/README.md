@@ -19,38 +19,39 @@ flowchart TB
     n_guards["guards"]
     n_providers["providers"]
     n_root_use_cases["app/use_cases"]
-    n_endpoints -->|3| n_features_other
-    n_endpoints -->|48| n_features_schemas
-    n_endpoints -->|8| n_root_use_cases
-    n_features_models -->|3| n_features_other
+    n_endpoints -->|5| n_features_other
+    n_endpoints -->|61| n_features_schemas
+    n_endpoints -->|1| n_features_services
+    n_endpoints -->|16| n_root_use_cases
+    n_features_models -->|8| n_features_other
     n_features_other -->|3| n_features_models
     n_features_other -->|5| n_features_repositories
-    n_features_other -->|6| n_features_schemas
+    n_features_other -->|7| n_features_schemas
     n_features_other -->|2| n_features_services
-    n_features_repositories -->|37| n_features_models
-    n_features_repositories -->|2| n_features_other
+    n_features_repositories -->|44| n_features_models
+    n_features_repositories -->|5| n_features_other
     n_features_schemas -->|1| n_features_models
-    n_features_schemas -->|21| n_features_other
-    n_features_services -->|25| n_features_models
-    n_features_services -->|32| n_features_other
-    n_features_services -->|30| n_features_repositories
-    n_features_services -->|37| n_features_schemas
-    n_features_use_cases -->|8| n_features_models
-    n_features_use_cases -->|1| n_features_other
-    n_features_use_cases -->|9| n_features_repositories
-    n_features_use_cases -->|19| n_features_schemas
+    n_features_schemas -->|30| n_features_other
+    n_features_services -->|34| n_features_models
+    n_features_services -->|35| n_features_other
+    n_features_services -->|37| n_features_repositories
+    n_features_services -->|45| n_features_schemas
+    n_features_use_cases -->|11| n_features_models
+    n_features_use_cases -->|2| n_features_other
+    n_features_use_cases -->|10| n_features_repositories
+    n_features_use_cases -->|21| n_features_schemas
     n_features_use_cases -->|12| n_features_services
-    n_guards -->|1| n_features_services
+    n_guards -->|2| n_features_services
     n_guards -->|3| n_providers
-    n_providers -->|12| n_features_repositories
-    n_providers -->|16| n_features_services
+    n_providers -->|13| n_features_repositories
+    n_providers -->|17| n_features_services
     n_providers -->|6| n_features_use_cases
-    n_providers -->|6| n_root_use_cases
-    n_root_use_cases -->|6| n_features_models
-    n_root_use_cases -->|9| n_features_other
-    n_root_use_cases -->|24| n_features_repositories
-    n_root_use_cases -->|11| n_features_schemas
-    n_root_use_cases -->|8| n_features_services
+    n_providers -->|8| n_root_use_cases
+    n_root_use_cases -->|14| n_features_models
+    n_root_use_cases -->|18| n_features_other
+    n_root_use_cases -->|52| n_features_repositories
+    n_root_use_cases -->|19| n_features_schemas
+    n_root_use_cases -->|18| n_features_services
 ```
 
 ## 2. Feature 之間的依賴
@@ -72,7 +73,7 @@ flowchart LR
     notification
     nutrition
     user
-    auth -->|10| user
+    auth -->|11| user
     chat -.->|3| user
     date_invite -->|1| file
     date_invite -.->|2| user
@@ -80,7 +81,7 @@ flowchart LR
     fitness -->|4| file
     fitness -.->|2| user
     health -.->|1| user
-    image_transform -->|3| file
+    image_transform -->|4| file
     image_transform -.->|1| user
     life_calculator -.->|2| user
     note -->|1| file
@@ -92,7 +93,7 @@ flowchart LR
 
 | 來源 feature | 目標 feature | 執行期 import | 僅型別（TYPE_CHECKING） |
 |---|---|---|---|
-| auth | user | 10 | 0 |
+| auth | user | 11 | 0 |
 | chat | user | 0 | 3 |
 | date_invite | file | 1 | 1 |
 | date_invite | user | 0 | 2 |
@@ -100,7 +101,7 @@ flowchart LR
 | fitness | file | 4 | 1 |
 | fitness | user | 0 | 2 |
 | health | user | 0 | 1 |
-| image_transform | file | 3 | 1 |
+| image_transform | file | 4 | 1 |
 | image_transform | user | 0 | 1 |
 | life_calculator | user | 0 | 2 |
 | note | file | 1 | 2 |

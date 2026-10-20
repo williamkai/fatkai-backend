@@ -176,10 +176,11 @@ make dk-clean
 
 | 用途 | 來源 |
 |---|---|
+| 文件總覽與規劃狀態 | [`docs/README.md`](docs/README.md) |
 | AI agent 與工程規範 | [`AGENTS.md`](AGENTS.md) |
 | 正式網域用語 | [`CONTEXT.md`](CONTEXT.md) |
 | 架構決策 | [`docs/adr/`](docs/adr/) |
-| 已知的實作取捨 | [`known-design-decisions.md`](docs/decisions/known-design-decisions.md) |
+| 已知的實作取捨 | [`known-design-decisions.md`](docs/decisions/known-design-decisions.md) 主題索引；正文位於 [`known-design/`](docs/decisions/known-design/) |
 | 正式環境備份與還原 | [`backup-and-restore.md`](docs/operations/backup-and-restore.md) |
 | Worker 的 Redis 權限隔離 | [`image-toon-redis-acl.md`](docs/operations/image-toon-redis-acl.md) |
 | 圖片轉換設計與進度 | [`image-transform-engine.md`](docs/planning/image-transform-engine.md)、[ADR-0008](docs/adr/0008-background-workers-via-redis-streams.md)、[ADR-0009](docs/adr/0009-image-transform-styles-in-database.md) |

@@ -153,7 +153,7 @@ ADR 和 known-design 裡有說明選擇原因、適用規模與重新評估條�
 
 README 的目錄與能力表仍集中在較早的功能，沒有完整呈現 chat、notification、life_calculator、date_invite；`CONTEXT.md` 也還沒有 notification、life_calculator、date_invite 的專節。[README.md:35](../README.md#L35)、[CONTEXT.md](../CONTEXT.md)
 
-更具體的落差是 known-design §50 還把 admin 下架公開 Note 寫成未規劃實作，但目前 Service 已經有這項功能，既有審查紀錄也記載它已發版。這反映文件會隨演進變成過時資訊。[known-design-decisions.md:916](decisions/known-design-decisions.md#L916)、[note_service.py:147](../app/features/note/services/note_service.py#L147)
+更具體的落差是 known-design §50 還把 admin 下架公開 Note 寫成未規劃實作，但目前 Service 已經有這項功能，既有審查紀錄也記載它已發版。這反映文件會隨演進變成過時資訊。[known-design §50](decisions/known-design/notes-and-date-invites.md#50-editing-an-already-approved-public-note-does-not-re-trigger-review-be-q01-accepted)、[note_service.py:147](../app/features/note/services/note_service.py#L147)
 
 建議新增 feature 或改變既有決策時，同時檢查 README 能力表、Domain Language 與相關 known-design 條目。維持少量準確的說明，比持續累積更長的規範有用。
 
@@ -177,7 +177,7 @@ Pyright 有檢查整個 `app` 與 `tests`，這是優點；目前設定是 `basi
 
 ### 6. 發版保障仍依賴你的記憶與紀律
 
-目前 GitHub Actions 走 build → deploy，沒有自動測試 job；known-design §48 已說明由你在本機執行檢查後再打 tag。這是既有接受的個人維運選擇，本次不把它重新列成缺陷。[deploy.yml:14](../.github/workflows/deploy.yml#L14)、[known-design §48](decisions/known-design-decisions.md#L877)
+目前 GitHub Actions 走 build → deploy，沒有自動測試 job；known-design §48 已說明由你在本機執行檢查後再打 tag。這是既有接受的個人維運選擇，本次不把它重新列成缺陷。[deploy.yml:14](../.github/workflows/deploy.yml#L14)、[known-design §48](decisions/known-design/operations.md#48-release-gate-is-manual-the-deploy-workflow-has-no-automated-test-job)
 
 如果你想把下一次練習放在交付流程，可以先自動化 Ruff 的唯讀檢查、Pyright，以及不依賴真實資料庫的單元測試。之後有需要再建立整合測試資源。這個順序能用較小的維護成本降低漏跑檢查的機率。
 
@@ -192,7 +192,7 @@ Pyright 有檢查整個 `app` 與 `tests`，這是優點；目前設定是 `basi
 | Note 的離線冪等寫入尚未實作 | 已明確記錄，可作為功能邊界 | 真正開放 Note 離線重送前必須補齊 |
 | Chat 的 Web Push 仍在 WS 收訊流程內等待 | 是已知延遲限制，需持續記得 | 聊天開始有實際併發與慢推播裝置 |
 
-後兩項分別記於 [ADR-0007](adr/0007-pwa-offline-sync-full-module-rollout.md) 與 [known-design §47](decisions/known-design-decisions.md#L865)。目前的個人規模讓一些取捨成立；若日後對外開放，就要重新檢查這些前提。
+後兩項分別記於 [ADR-0007](adr/0007-pwa-offline-sync-full-module-rollout.md) 與 [known-design §47](decisions/known-design/chat-and-push.md#47-chat-offline-push-is-dispatched-synchronously-inside-the-ws-receive-loop-m-10-deferred)。目前的個人規模讓一些取捨成立；若日後對外開放，就要重新檢查這些前提。
 
 ## 接下來的投入順序
 
