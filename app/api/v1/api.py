@@ -38,7 +38,7 @@ api_router.include_router(auth.router, prefix="/auth", tags=["Auth"])
 api_router.include_router(user.router, prefix="/users", tags=["Users"])
 admin.register_routes(api_router)
 
-# ── 營養 Nutrition ── /food-items、/diet-logs
+# ── 營養 Nutrition ── /food-items、/diet-logs、/food-recommendations
 
 nutrition.register_routes(api_router)
 

@@ -88,6 +88,7 @@ class ModuleCode(StrEnum):
     DATE_INVITE = "DATE_INVITE"
     IMAGE_TOON = "IMAGE_TOON"
     FITNESS_COACHING = "FITNESS_COACHING"
+    FOOD_RECOMMENDATION = "FOOD_RECOMMENDATION"
 
 
 class ModuleMeta(TypedDict):
@@ -121,6 +122,10 @@ MODULE_CATALOG: dict[ModuleCode, ModuleMeta] = {
     ModuleCode.FITNESS_COACHING: {
         "name": "教練工具",
         "description": "擔任教練：邀請學員綁定並提供訓練指導；學員端只需登入，不需此模組",
+    },
+    ModuleCode.FOOD_RECOMMENDATION: {
+        "name": "食物推薦",
+        "description": "依營養素範圍從通路食物推薦搭配；運算成本較高，可單獨授權或全域停用",
     },
 }
 

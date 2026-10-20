@@ -20,6 +20,7 @@ from .rate_limit import (
     DietLogBatchRateLimitDep,
     FileUploadRateLimitDep,
     FinanceBudgetWriteRateLimitDep,
+    FoodRecommendationRateLimitDep,
     GoogleOAuthCallbackRateLimitDep,
     GoogleOAuthLoginRateLimitDep,
     ImageTransformCreateRateLimitDep,
@@ -59,5 +60,6 @@ __all__ = [
     "AdminTestEmailRateLimitDep",
     "CoachingInvitationTokenRateLimitDep",
     "DateInviteGuestRateLimitDep",
+    "FoodRecommendationRateLimitDep",
     "ImageTransformCreateRateLimitDep",
 ]
