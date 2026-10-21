@@ -42,6 +42,9 @@ RECOMMEND_DESC = """
 
 **回應**
 - 食物卡同時帶整包（`package_nutrition`）與每份（`serving_nutrition`）營養素及 `total_servings`。
+- `max_quantity`（預設 1、最大 3）：每個食物最多購買幾包。預設只買 1 包；只有買 1 包湊不滿 `bundle_count` 組時，
+  才會嘗試 2 包以上（例如單包 200 kcal、要求 400 kcal 時推薦買 2 包）。食物卡 `quantity` 為建議購買包數，
+  `package_nutrition` 仍是單包；`totals` 已計入購買包數。
 - `bundles[].totals` 由後端以 Decimal 加總整組各食物的整包營養素；`items` 依 Slot 順序排列。
 - `pools`（Recommendation Pool）依 `(template_index, slot_index)` 分組（序號從 0 起算），每組最多 `pool_size` 個食物卡，
   供前端自行搭配：只剔除「單品整包就超過任一 `max`」的食物，**不要求單品達標 `min`**；
@@ -70,6 +73,7 @@ _EXAMPLE_ONIGIRI = {
     "serving_amount": 120.0,
     "serving_unit": "g",
     "total_servings": 1.0,
+    "quantity": 1,
     "package_nutrition": _EXAMPLE_NUTRIENTS_ONIGIRI,
     "serving_nutrition": _EXAMPLE_NUTRIENTS_ONIGIRI,
 }

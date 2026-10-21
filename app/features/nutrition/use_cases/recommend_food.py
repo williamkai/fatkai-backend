@@ -75,13 +75,22 @@ class RecommendFoodUseCase:
             for categories in slot_categories
         ]
         outcomes, pool_outcome = await asyncio.to_thread(
-            self._solve_templates, templates, ranges, request.bundle_count, request.pool_size, seed
+            self._solve_templates,
+            templates,
+            ranges,
+            request.bundle_count,
+            request.pool_size,
+            seed,
+            request.max_quantity,
         )
         for index, outcome in enumerate(outcomes):
             # 單一 Template 平常不加前綴；但找不到任何搭配時要指認是哪個 Template
             prefix = f"Template {index}：" if len(slot_categories) > 1 or not outcome.bundles else ""
             warnings.extend(f"{prefix}{message}" for message in outcome.warnings)
-            bundles.extend(self._to_bundle(index, food_ids, by_id) for food_ids in outcome.bundles)
+            bundles.extend(
+                self._to_bundle(index, food_ids, quantities, by_id)
+                for food_ids, quantities in zip(outcome.bundles, outcome.quantities, strict=True)
+            )
         warnings.extend(pool_outcome.warnings)
         pools = [
             RecommendationPool(
@@ -104,6 +113,7 @@ class RecommendFoodUseCase:
         bundle_count: int,
         pool_size: int,
         seed: int,
+        max_quantity: int,
     ) -> tuple[list[EngineResult], PoolOutcome]:
         """在 worker thread 執行（純運算，無 DB）。逾時 deadline 於 thread 開始時設定，所有 Template 與 Pool 共用；
         節點數上限則每個 Template 各自計算（確定性）。Pool 在全部 Bundle 之後抽取，剩餘預算不足時只回已完成部分。"""
@@ -111,7 +121,9 @@ class RecommendFoodUseCase:
         limits = SearchLimits(max_nodes=self.max_nodes, deadline=deadline, clock=self.clock)
         # recommend_template 進入時會檢查 deadline：逾時後的 Template 直接得到空結果加逾時提示，不再展開
         outcomes = [
-            recommend_template(slots, ranges, bundle_count, self._template_seed(seed, index), limits=limits)
+            recommend_template(
+                slots, ranges, bundle_count, self._template_seed(seed, index), limits=limits, max_quantity=max_quantity
+            )
             for index, slots in enumerate(templates)
         ]
         return outcomes, build_pools(templates, ranges, pool_size, seed, limits)
@@ -161,13 +173,25 @@ class RecommendFoodUseCase:
 
     @staticmethod
     def _to_bundle(
-        template_index: int, food_ids: tuple[int, ...], by_id: dict[int, tuple[FoodItem, Candidate]]
+        template_index: int,
+        food_ids: tuple[int, ...],
+        quantities: tuple[int, ...],
+        by_id: dict[int, tuple[FoodItem, Candidate]],
     ) -> RecommendationBundle:
+        """依引擎給的購買包數重建候選（與引擎同一個 build_candidate，數值一致），食物卡與 totals 共用。"""
+        purchased = [
+            (by_id[food_id][0], RecommendFoodUseCase._with_quantity(by_id[food_id][1], quantity))
+            for food_id, quantity in zip(food_ids, quantities, strict=True)
+        ]
         return RecommendationBundle(
             template_index=template_index,
-            items=[RecommendFoodUseCase._to_card(*by_id[food_id]) for food_id in food_ids],
-            totals=RecommendFoodUseCase._to_amounts(sum_package([by_id[food_id][1] for food_id in food_ids])),
+            items=[RecommendFoodUseCase._to_card(food, candidate) for food, candidate in purchased],
+            totals=RecommendFoodUseCase._to_amounts(sum_package([candidate for _, candidate in purchased])),
         )
+
+    @staticmethod
+    def _with_quantity(candidate: Candidate, quantity: int) -> Candidate:
+        return build_candidate(candidate.food_id, candidate.serving, candidate.total_servings, quantity)
 
     @staticmethod
     def _allergen_warnings(unknown_excluded: int) -> list[str]:
@@ -201,7 +225,7 @@ class RecommendFoodUseCase:
 
     @staticmethod
     def _to_card(food: FoodItem, candidate: Candidate) -> RecommendationFoodCard:
-        """食物卡的整包與每份營養素直接取自候選（與過濾、評分、totals 同一份數值）。"""
+        """食物卡的單包與每份營養素取自候選；購買包數 quantity > 1 時，totals 以多包加總。"""
         vendor_names = [v.name for v in food.vendors if v.is_active and v.deleted_at is None]
         return RecommendationFoodCard(
             food_id=food.id,
@@ -214,6 +238,9 @@ class RecommendFoodUseCase:
             serving_amount=food.serving_amount,
             serving_unit=food.serving_unit,
             total_servings=candidate.total_servings,
-            package_nutrition=RecommendFoodUseCase._to_amounts(candidate.package),
+            quantity=candidate.quantity,
+            package_nutrition=RecommendFoodUseCase._to_amounts(
+                build_candidate(candidate.food_id, candidate.serving, candidate.total_servings).package
+            ),
             serving_nutrition=RecommendFoodUseCase._to_amounts(candidate.serving),
         )

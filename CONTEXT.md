@@ -125,6 +125,10 @@ The candidate FoodItems returned beside the Bundles for the caller to combine fr
 A FoodItem's nutrition for the whole purchasable package: per-serving nutrition multiplied by `total_servings`. A Food Recommendation always computes and returns Package Nutrition, because a User buys the package, not a serving.
 _Avoid_: Per-serving nutrition (when speaking of a recommendation)
 
+**Purchase Quantity**:
+How many packages of one FoodItem a Recommendation Bundle item asks the User to buy. It defaults to 1; the caller raises the ceiling with `max_quantity`, and the system tries more than one package only when single packages cannot fill `bundle_count` Bundles. A Bundle's summed Package Nutrition counts every purchased package, while a food card keeps showing the nutrition of one package.
+_Avoid_: Servings multiplier, Portion count
+
 ---
 
 ### Restaurant Ordering

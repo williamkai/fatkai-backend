@@ -86,12 +86,16 @@ class RangeValues:
 
 @dataclass(frozen=True, slots=True)
 class Candidate:
-    """推薦候選：整包營養素只在建立時算一次，過濾、評分、食物卡、totals 共用。"""
+    """推薦候選：整包營養素只在建立時算一次，過濾、評分、食物卡、totals 共用。
+
+    quantity 為購買包數（Purchase Quantity）；package 是 quantity 包的加總，total_servings 仍是單包份數。
+    """
 
     food_id: int
     serving: NutrientValues
     total_servings: Decimal
     package: NutrientValues
+    quantity: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,12 +104,14 @@ class EngineResult:
 
     nodes_expanded 為多 Slot 求解的展開節點數（單 Slot 為 0）；truncation 非 None 代表搜尋被截斷，
     bundles 只來自截斷前已找到的可行組合（仍滿足全部硬性範圍，但可能不夠多）。
+    quantities 與 bundles 逐項對應，是各食物的購買包數；bundles 為空時也為空。
     """
 
     bundles: tuple[tuple[int, ...], ...]
     warnings: tuple[str, ...]
     nodes_expanded: int = 0
     truncation: Truncation | None = None
+    quantities: tuple[tuple[int, ...], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,16 +143,28 @@ class BundleSolver(Protocol):
     ) -> SolverOutcome: ...
 
 
-def build_candidate(food_id: int, serving: NutrientValues, total_servings: Decimal) -> Candidate:
-    """每份營養素乘以包裝總份數，熱量取 1 位、三大營養素取 2 位（ROUND_HALF_UP）。"""
+def build_candidate(food_id: int, serving: NutrientValues, total_servings: Decimal, quantity: int = 1) -> Candidate:
+    """每份營養素乘以（包裝總份數 × 購買包數），熱量取 1 位、三大營養素取 2 位（ROUND_HALF_UP）。"""
     servings = to_decimal(total_servings)
+    purchased = servings * quantity
     package = NutrientValues(
-        calories=decimal_round(to_decimal(serving.calories) * servings, PLACES_CALORIES),
-        protein=decimal_round(to_decimal(serving.protein) * servings, PLACES_MACROS),
-        fat=decimal_round(to_decimal(serving.fat) * servings, PLACES_MACROS),
-        carbohydrates=decimal_round(to_decimal(serving.carbohydrates) * servings, PLACES_MACROS),
+        calories=decimal_round(to_decimal(serving.calories) * purchased, PLACES_CALORIES),
+        protein=decimal_round(to_decimal(serving.protein) * purchased, PLACES_MACROS),
+        fat=decimal_round(to_decimal(serving.fat) * purchased, PLACES_MACROS),
+        carbohydrates=decimal_round(to_decimal(serving.carbohydrates) * purchased, PLACES_MACROS),
     )
-    return Candidate(food_id=food_id, serving=serving, total_servings=servings, package=package)
+    return Candidate(food_id=food_id, serving=serving, total_servings=servings, package=package, quantity=quantity)
+
+
+def expand_quantities(candidates: Sequence[Candidate], max_quantity: int) -> list[Candidate]:
+    """每個候選展開成購買 1～max_quantity 包的變體，依 (food_id, quantity) 排序；max_quantity 為 1 時原樣回傳。"""
+    base = [c for c in candidates if c.quantity == 1]
+    expanded = [
+        build_candidate(c.food_id, c.serving, c.total_servings, quantity)
+        for c in base
+        for quantity in range(1, max_quantity + 1)
+    ]
+    return sorted(expanded, key=lambda c: (c.food_id, c.quantity))
 
 
 def sum_package(candidates: Sequence[Candidate]) -> NutrientValues:
@@ -162,10 +180,18 @@ def sum_package(candidates: Sequence[Candidate]) -> NutrientValues:
 def recommend_single_slot(
     candidates: Sequence[Candidate], ranges: RangeValues, bundle_count: int, seed: int
 ) -> EngineResult:
-    """單 Slot 推薦：每個 Bundle 一個食物，且 Bundle 互不相同（每個食物至多出現一次）。"""
-    qualified = sorted(
-        (c for c in candidates if _within_ranges(c.package, ranges)),
-        key=lambda c: c.food_id,
+    """單 Slot 推薦：每個 Bundle 一個食物，且 Bundle 互不相同（每個食物至多出現一次）。
+
+    候選含多包變體時，同一食物只留第一個（最少包數）達標者。
+    """
+    qualified = list(
+        {
+            c.food_id: c  # 包數由大到小排序，同食物後寫入者（最少包數）覆蓋前者
+            for c in sorted(
+                (c for c in candidates if _within_ranges(c.package, ranges)),
+                key=lambda c: (c.food_id, -c.quantity),
+            )
+        }.values()
     )
     if not qualified:
         return EngineResult(bundles=(), warnings=(_EMPTY_WARNING,))
@@ -174,7 +200,11 @@ def recommend_single_slot(
     warnings: tuple[str, ...] = ()
     if len(picked) < bundle_count:
         warnings = (f"符合條件的候選帶只有 {len(band)} 個食物，僅回傳 {len(picked)} 組搭配（要求 {bundle_count} 組）",)
-    return EngineResult(bundles=tuple((c.food_id,) for c in picked), warnings=warnings)
+    return EngineResult(
+        bundles=tuple((c.food_id,) for c in picked),
+        warnings=warnings,
+        quantities=tuple((c.quantity,) for c in picked),
+    )
 
 
 class PruningBundleSolver:
@@ -191,7 +221,28 @@ class PruningBundleSolver:
         return SolverOutcome(combos=tuple(search.combos), nodes_expanded=search.nodes, truncation=search.truncation)
 
 
-def recommend_template(  # noqa: PLR0913 solver 與 limits 皆為可注入的選用參數
+def recommend_template(  # noqa: PLR0913 solver、limits 與 max_quantity 皆為可注入的選用參數
+    slots: Sequence[Sequence[Candidate]],
+    ranges: RangeValues,
+    bundle_count: int,
+    seed: int,
+    solver: BundleSolver | None = None,
+    limits: SearchLimits | None = None,
+    max_quantity: int = 1,
+) -> EngineResult:
+    """備援式購買包數：先只用 1 包跑；結果不足 bundle_count 且未被截斷時，
+    才把每個候選展開成 1～max_quantity 包的變體重跑（超集，原本的 1 包組合仍在內），並以第二次的結果為準。
+    """
+    result = _recommend_once(slots, ranges, bundle_count, seed, solver, limits)
+    if max_quantity <= 1 or result.truncation is not None or len(result.bundles) >= bundle_count:
+        return result
+    expanded = [expand_quantities(candidates, max_quantity) for candidates in slots]
+    retried = _recommend_once(expanded, ranges, bundle_count, seed, solver, limits)
+    # 重跑逾時而什麼都沒產出時，保留第一次已找到的結果
+    return retried if retried.bundles or not result.bundles else result
+
+
+def _recommend_once(  # noqa: PLR0913 solver 與 limits 皆為可注入的選用參數
     slots: Sequence[Sequence[Candidate]],
     ranges: RangeValues,
     bundle_count: int,
@@ -232,8 +283,14 @@ def recommend_template(  # noqa: PLR0913 solver 與 limits 皆為可注入的選
         if truncation is None:
             warnings.append(_EMPTY_COMBO_WARNING)
         return EngineResult((), tuple(warnings), outcome.nodes_expanded, truncation)
-    bundles = _rank_and_pick(outcome.combos, ranges, bundle_count, rng, warnings)
-    return EngineResult(bundles, tuple(warnings), outcome.nodes_expanded, truncation)
+    picked = _rank_and_pick(outcome.combos, ranges, bundle_count, rng, warnings)
+    return EngineResult(
+        bundles=tuple(tuple(c.food_id for c in combo) for combo in picked),
+        warnings=tuple(warnings),
+        nodes_expanded=outcome.nodes_expanded,
+        truncation=truncation,
+        quantities=tuple(tuple(c.quantity for c in combo) for combo in picked),
+    )
 
 
 def build_pools(
@@ -278,7 +335,7 @@ def _rank_and_pick(
     bundle_count: int,
     rng: random.Random,
     warnings: list[str],
-) -> tuple[tuple[int, ...], ...]:
+) -> list[tuple[Candidate, ...]]:
     """整組加總評分 → 候選帶 → 帶內抽樣（食物重複使用有上限）。"""
     band = sorted(
         combos,
@@ -290,7 +347,7 @@ def _rank_and_pick(
             f"候選帶只有 {len(band)} 組搭配（同一食物最多出現 {RECOMMEND_MAX_FOOD_USES} 次），"
             f"僅回傳 {len(picked)} 組搭配（要求 {bundle_count} 組）"
         )
-    return tuple(tuple(c.food_id for c in combo) for combo in picked)
+    return picked
 
 
 def _truncation_warning(truncation: Truncation, found: int) -> str:
@@ -437,11 +494,15 @@ def _prepare_slot(
     candidates: Sequence[Candidate], ranges: RangeValues, rng: random.Random
 ) -> tuple[list[Candidate], int]:
     """剔除單品就超過任一 max 者、依 food_id 正規排序；超過上限時以 rng 抽樣縮小。回傳（候選, 抽樣前數量或 0）。"""
-    fits = sorted((c for c in candidates if _within_maximums(c.package, ranges)), key=lambda c: c.food_id)
+    fits = sorted((c for c in candidates if _within_maximums(c.package, ranges)), key=_canonical_key)
     if len(fits) <= RECOMMEND_SLOT_CANDIDATE_MAX:
         return fits, 0
     sampled = rng.sample(fits, RECOMMEND_SLOT_CANDIDATE_MAX)
-    return sorted(sampled, key=lambda c: c.food_id), len(fits)
+    return sorted(sampled, key=_canonical_key), len(fits)
+
+
+def _canonical_key(candidate: Candidate) -> tuple[int, int]:
+    return (candidate.food_id, candidate.quantity)
 
 
 def _within_maximums(values: NutrientValues, ranges: RangeValues) -> bool:

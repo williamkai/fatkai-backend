@@ -11,6 +11,8 @@ from app.features.nutrition.constants import (
     RECOMMEND_MAX_TEMPLATES,
     RECOMMEND_POOL_SIZE_DEFAULT,
     RECOMMEND_POOL_SIZE_MAX,
+    RECOMMEND_QUANTITY_DEFAULT,
+    RECOMMEND_QUANTITY_MAX,
     RECOMMEND_SEED_MAX,
 )
 from app.features.nutrition.schemas._decimal_types import CaloriesApiDecimal, MacroApiDecimal
@@ -121,6 +123,12 @@ class FoodRecommendationRequest(AutoSchema):
     pool_size: int = Field(
         RECOMMEND_POOL_SIZE_DEFAULT, ge=1, le=RECOMMEND_POOL_SIZE_MAX, description="每個 Slot 的候選池大小"
     )
+    max_quantity: int = Field(
+        RECOMMEND_QUANTITY_DEFAULT,
+        ge=1,
+        le=RECOMMEND_QUANTITY_MAX,
+        description="每個食物最多購買幾包；預設 1。僅在只買 1 包湊不滿 bundle_count 組時，才會嘗試買 2 包以上",
+    )
     seed: int | None = Field(
         None,
         ge=0,
@@ -155,8 +163,11 @@ class RecommendationFoodCard(AutoSchema):
     allergens: list[Allergen] | None = Field(default=None, description="過敏原代碼；null=未知，空陣列=來源標示無過敏原")
     serving_amount: ApiDecimal = Field(..., description="每份數量")
     serving_unit: str = Field(..., description="份量單位")
-    total_servings: ApiDecimal = Field(..., description="包裝總份數")
-    package_nutrition: NutrientAmounts = Field(..., description="整包營養素（Package Nutrition = 每份 × 總份數）")
+    total_servings: ApiDecimal = Field(..., description="包裝總份數（單包）")
+    quantity: int = Field(..., ge=1, description="建議購買包數（Purchase Quantity）；Bundle 的 totals 已計入")
+    package_nutrition: NutrientAmounts = Field(
+        ..., description="單包的整包營養素（Package Nutrition = 每份 × 總份數）；購買總量為其 × quantity"
+    )
     serving_nutrition: NutrientAmounts = Field(..., description="每份營養素，供只吃一部分時自行換算")
 
 

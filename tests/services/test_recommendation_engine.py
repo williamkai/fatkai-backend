@@ -11,7 +11,9 @@ from app.features.nutrition.utils.recommendation_engine import (
     RangeBounds,
     RangeValues,
     build_candidate,
+    expand_quantities,
     recommend_single_slot,
+    recommend_template,
     sum_package,
 )
 
@@ -202,3 +204,46 @@ def test_recommend_given_global_random_state_will_not_consume_it() -> None:
     recommend_single_slot(candidates, _NO_RANGES, bundle_count=3, seed=5)
 
     assert random.random() == expected
+
+
+def test_recommend_template_given_one_package_enough_will_not_expand_quantity() -> None:
+    result = recommend_template([[_cand(1, "400")]], RangeValues(calories=_bounds("300", "500")), 1, 1, max_quantity=3)
+
+    assert result.bundles == ((1,),)
+    assert result.quantities == ((1,),)
+
+
+def test_recommend_template_given_one_package_too_small_will_buy_multiple_packages() -> None:
+    ranges = RangeValues(calories=_bounds("380", "420"))
+
+    result = recommend_template([[_cand(1, "200")]], ranges, 1, 1, max_quantity=3)
+
+    assert result.bundles == ((1,),)
+    assert result.quantities == ((2,),)
+
+
+def test_recommend_template_given_max_quantity_one_will_not_expand() -> None:
+    ranges = RangeValues(calories=_bounds("380", "420"))
+
+    result = recommend_template([[_cand(1, "200")]], ranges, 1, 1)
+
+    assert result.bundles == ()
+    assert result.quantities == ()
+
+
+def test_recommend_template_given_quantity_exceeds_max_will_exclude_food() -> None:
+    ranges = RangeValues(calories=_bounds("580", "620"))
+
+    result = recommend_template([[_cand(1, "100")]], ranges, 1, 1, max_quantity=3)
+
+    assert result.bundles == ()
+
+
+def test_recommend_single_slot_given_several_qualifying_quantities_will_keep_fewest_packages() -> None:
+    ranges = RangeValues(calories=_bounds("400", "1000"))
+    candidates = expand_quantities([_cand(1, "200")], 3)
+
+    result = recommend_single_slot(candidates, ranges, 5, 1)
+
+    assert result.bundles == ((1,),)
+    assert result.quantities == ((2,),)

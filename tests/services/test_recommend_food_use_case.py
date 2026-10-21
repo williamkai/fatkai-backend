@@ -289,11 +289,12 @@ async def test_execute_given_engine_blocked_in_worker_will_let_event_loop_advanc
         seed: int,
         solver: BundleSolver | None = None,
         limits: SearchLimits | None = None,
+        max_quantity: int = 1,
     ) -> EngineResult:
         engine_threads.append(threading.get_ident())
         engine_started.set()
         assert release_engine.wait(timeout=5)  # 等事件迴圈確認已前進才放行；逾時視為事件迴圈被占住
-        return real(slots, ranges, bundle_count, seed, solver, limits)
+        return real(slots, ranges, bundle_count, seed, solver, limits, max_quantity)
 
     with patch.object(recommend_food_module, "recommend_template", blocking_engine):
         execution = asyncio.create_task(use_case.execute(_request()))
@@ -352,3 +353,25 @@ async def test_execute_given_no_truncation_will_not_add_truncation_warning() -> 
 
     assert result.bundles
     assert not any("截斷" in w or "逾時" in w for w in result.warnings)
+
+
+async def test_execute_given_max_quantity_will_scale_totals_and_keep_single_package_card() -> None:
+    use_case, _ = _use_case([_food(1, calories=Decimal("200"), total_servings=Decimal("1"))])
+
+    result = await use_case.execute(
+        _request(nutrient_ranges={"calories": {"min": "380", "max": "420"}}, max_quantity=3)
+    )
+
+    bundle = result.bundles[0]
+    card = bundle.items[0]
+    assert card.quantity == 2
+    assert card.package_nutrition.calories == Decimal("200")
+    assert bundle.totals.calories == Decimal("400")
+
+
+async def test_execute_given_default_max_quantity_will_not_buy_multiple_packages() -> None:
+    use_case, _ = _use_case([_food(1, calories=Decimal("200"), total_servings=Decimal("1"))])
+
+    result = await use_case.execute(_request(nutrient_ranges={"calories": {"min": "380", "max": "420"}}))
+
+    assert result.bundles == []
