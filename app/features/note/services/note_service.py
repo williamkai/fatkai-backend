@@ -82,7 +82,8 @@ class NoteService:
         )
 
     async def update_note(self, note_id: int, current_user: TokenUser, obj_in: NoteUpdate) -> NoteRead:
-        old_note = await self.note_repo.get_by_id(note_id)
+        # 鎖列後再判斷 visibility 轉換，與 Admin 下架／核准的條件式 UPDATE 序列化
+        old_note = await self.note_repo.get_by_id_for_update(note_id)
         if not old_note:
             raise NotFoundError(message="找不到該筆記")
         if old_note.user_id != current_user.user_id:

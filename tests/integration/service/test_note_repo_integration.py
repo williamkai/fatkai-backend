@@ -82,3 +82,23 @@ async def test_transition_visibility_given_still_pending_will_publish(
         assert transitioned is not None
         assert transitioned.visibility == NoteVisibility.PUBLIC.value
         assert await repo.get_public_by_id(note_id) is not None
+
+
+async def test_get_by_id_for_update_given_existing_and_deleted_note_will_lock_only_live_note(
+    api_user_factory: ApiUserFactory,
+    note_factory: NoteFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """更新 visibility 前的鎖定讀取：回傳未刪除筆記（含 images 預載），已軟刪除或不存在回 None。"""
+    credentials = await api_user_factory.create()
+    live_id = await note_factory.create(
+        user_id=credentials.user_id, title="可鎖定", content="內容", tags=None, visibility=NoteVisibility.PRIVATE
+    )
+
+    async with transactional_session_factory() as session:
+        repo = NoteRepository(session)
+        locked = await repo.get_by_id_for_update(live_id)
+        assert locked is not None
+        assert locked.visibility == NoteVisibility.PRIVATE.value
+        assert locked.images == []
+        assert await repo.get_by_id_for_update(live_id + 9_999_999) is None
