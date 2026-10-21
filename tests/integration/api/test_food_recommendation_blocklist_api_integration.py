@@ -5,6 +5,7 @@ from httpx import AsyncClient
 
 from app.core.config import settings
 from app.shared.constants import ModuleCode
+from tests.integration.api.nutrition_catalog_test_support import USER_FOODS, admin_headers
 from tests.support.api_client import async_login, auth_headers
 from tests.utility.factory import ApiUserFactory, FoodCatalogFactory
 
@@ -87,6 +88,40 @@ async def test_blocklist_given_duplicate_add_will_succeed_and_list_once_with_foo
     assert data["total"] == 1
     assert data["items"][0]["food_id"] == egg
     assert data["items"][0]["name"] == "冷藏白殼蛋"
+
+
+async def test_blocklist_given_food_soft_deleted_will_drop_it_from_list_and_total(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    food_catalog_factory: FoodCatalogFactory,
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    vendor = await food_catalog_factory.create_vendor()
+    egg = await food_catalog_factory.create_food(name="將被下架的蛋", vendor_ids=[vendor])
+    milk = await food_catalog_factory.create_food(name="仍在架上的奶", vendor_ids=[vendor])
+    await async_client.post(f"{_BLOCKLIST_URL}/batch", headers=headers, json={"food_item_ids": [egg, milk]})
+
+    deleted = await async_client.delete(f"{USER_FOODS}{egg}", headers=await admin_headers(async_client))
+    listed = await async_client.get(_BLOCKLIST_URL, headers=headers)
+
+    assert deleted.status_code == 200
+    data = listed.json()["data"]
+    assert data["total"] == 1
+    assert [item["food_id"] for item in data["items"]] == [milk]
+
+
+async def test_blocklist_given_id_beyond_int32_will_return_422_instead_of_500(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    headers = await _headers(async_client, api_user_factory)
+    too_big = 99_999_999_999
+
+    added = await async_client.post(_BLOCKLIST_URL, headers=headers, json={"food_item_id": too_big})
+    batch = await async_client.post(f"{_BLOCKLIST_URL}/batch", headers=headers, json={"food_item_ids": [too_big]})
+    removed = await async_client.delete(f"{_BLOCKLIST_URL}/{too_big}", headers=headers)
+
+    assert [added.status_code, batch.status_code, removed.status_code] == [422, 422, 422]
 
 
 async def test_blocklist_given_remove_will_allow_food_back_and_missing_remove_will_return_404(
