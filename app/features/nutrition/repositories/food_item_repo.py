@@ -544,6 +544,17 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         await self._save_to_db()
         return result.rowcount
 
+    async def delete_blocklist_entries(self, food_id: int) -> int:
+        """刪除所有使用者對該食物的推薦黑名單項目。
+
+        FoodItem 改為軟刪除後資料庫不會觸發 ON DELETE CASCADE；這裡明確清除，
+        與 ADR-0014「食物下架時一併清除」一致，也讓黑名單 total 不含已下架食物。
+        """
+        stmt = delete(RecommendationBlocklistEntry).where(RecommendationBlocklistEntry.food_item_id == food_id)
+        result = cast(CursorResult, await self.db.execute(stmt))
+        await self._save_to_db()
+        return result.rowcount
+
     async def touch_by_image_file(self, image_file_id: int) -> int:
         """共享 FileResource 被原地替換後，推進所有引用它的未刪除列（Public root 與 Fork）的 updated_at。
 

@@ -39,7 +39,7 @@ class RecommendationBlocklistRepository(BaseRepository[RecommendationBlocklistEn
         """列出該使用者的黑名單（最新加入在前），含食物卡所需的圖片與分類。"""
         stmt = (
             select(self.model)
-            .where(self.model.user_id == user_id)
+            .where(self.model.user_id == user_id, self.model.food_item.has(FoodItem.deleted_at.is_(None)))
             .options(*self._with_food_opts())
             .order_by(self.model.created_at.desc())
         )
