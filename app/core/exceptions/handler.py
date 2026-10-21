@@ -4,13 +4,14 @@ from traceback import extract_tb
 from typing import Any
 
 import sentry_sdk
+from asyncpg.exceptions import DataError as AsyncpgDataError
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from loguru import logger
 from pydantic import ValidationError
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from app.core.config import settings
 from app.core.exceptions.base import AppExceptionError
@@ -22,6 +23,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppExceptionError, _app_exception_handler)
     app.add_exception_handler(RequestValidationError, _validation_exception_handler)
     app.add_exception_handler(ValidationError, _pydantic_validation_exception_handler)
+    app.add_exception_handler(DBAPIError, _db_api_exception_handler)
     app.add_exception_handler(Exception, _global_exception_handler)
 
 
@@ -50,7 +52,40 @@ def _validation_error_response(request: Request, errors: Sequence[Any], log_labe
     )
 
 
+def _is_integer_out_of_range(exc: BaseException) -> bool:
+    """沿 __cause__／__context__ 鏈判斷是否為整數參數超出 PostgreSQL 型別範圍。
+
+    asyncpg 在送出查詢前就拒絕超過 int32 的 ID，以 DataError（原因為 OverflowError）表示；
+    這是使用者輸入問題，不是伺服器錯誤。
+    """
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, AsyncpgDataError) and isinstance(current.__cause__, OverflowError):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
+def _integer_out_of_range_response(request: Request) -> JSONResponse:
+    logger.warning(f"⚠️ [{request.method} {request.url.path}] 整數參數超出資料庫範圍")
+    return _make_res(422, "VALIDATION_ERROR", "參數驗證失敗: 數值超出允許範圍")
+
+
+async def _db_api_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """讀取路徑的原生 DBAPIError：整數溢位轉 422；其餘維持交給 ServerErrorMiddleware 處理（500）。
+
+    以專屬類別註冊而非 Exception，這樣 422 回應不會再被重新拋出而記成伺服器錯誤。
+    """
+    if _is_integer_out_of_range(exc):
+        return _integer_out_of_range_response(request)
+    raise exc
+
+
 async def _global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    if _is_integer_out_of_range(exc):
+        return _integer_out_of_range_response(request)
     sentry_sdk.capture_exception(exc)
     logger.bind(
         exception_type=type(exc).__name__,
@@ -86,6 +121,8 @@ def _log_app_exception(request: Request, exc: AppExceptionError) -> None:
 async def _app_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     # 透過 isinstance 讓 Pylance 100% 辨識出子類別屬性，免用 cast
     if isinstance(exc, AppExceptionError):
+        if _is_integer_out_of_range(exc):
+            return await _global_exception_handler(request, exc)
         _log_app_exception(request, exc)
         return _make_res(exc.status_code, exc.code, exc.message, exc.data)
     return await _global_exception_handler(request, exc)
