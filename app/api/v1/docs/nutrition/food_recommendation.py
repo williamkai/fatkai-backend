@@ -56,6 +56,8 @@ RECOMMEND_DESC = """
 - 沒有任何搭配落在所有範圍內時仍回 200，`bundles` 為空並以 `warnings` 指出是哪個 Template；此時 `pools` 照常回傳。
   Pool 與 `bundles` 共用同一個運算逾時，逾時只回已完成的 Slot 群組並加截斷提示。前端文案請勿承諾「現在一定買得到」。
 
+候選會自動排除目前使用者「推薦黑名單」內的食物（見 `/food-recommendations/blocklist`），`bundles` 與 `pools` 皆適用。
+
 須持有 **FOOD_RECOMMENDATION** 模組（管理員免檢），不需要 FOOD_LIB 或 DIET_LOG。
 每個 IP 每分鐘最多 10 次，超過回 429；模組被全域停用時回 503。
 """

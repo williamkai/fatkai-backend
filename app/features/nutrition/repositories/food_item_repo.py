@@ -27,7 +27,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, joinedload, noload, selectinload
 
 from app.database.postgres import execute_write
-from app.features.nutrition.models import DietLog, FoodItem, FoodVendor, FoodVendorItem
+from app.features.nutrition.models import (
+    DietLog,
+    FoodItem,
+    FoodVendor,
+    FoodVendorItem,
+    RecommendationBlocklistEntry,
+)
 from app.shared.base_repository import BaseRepository
 from app.shared.catalog_search import apply_order, apply_scope, keyword_filter
 from app.shared.constants import SearchScope
@@ -47,6 +53,7 @@ class RecommendationCandidateFilter:
     channels: frozenset[str] = field(default_factory=frozenset)
     exclude_channels: frozenset[str] = field(default_factory=frozenset)
     exclude_allergens: frozenset[str] = field(default_factory=frozenset)
+    blocked_by_user_id: int | None = None  # 排除此使用者推薦黑名單內的食物；None 代表不套用
 
 
 class FoodItemRepository(BaseRepository[FoodItem]):
@@ -687,6 +694,13 @@ class FoodItemRepository(BaseRepository[FoodItem]):
             conditions.append(
                 ~FoodItemRepository._vendor_link_exists(
                     [FoodVendor.is_active.is_(True), FoodVendor.deleted_at.is_(None), or_(*excluded)]
+                )
+            )
+        if criteria.blocked_by_user_id is not None:
+            conditions.append(
+                ~exists().where(
+                    RecommendationBlocklistEntry.user_id == criteria.blocked_by_user_id,
+                    RecommendationBlocklistEntry.food_item_id == FoodItem.id,
                 )
             )
         if criteria.include_category_ids is not None:

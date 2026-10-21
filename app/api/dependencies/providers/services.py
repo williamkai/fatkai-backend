@@ -41,6 +41,7 @@ from app.features.nutrition.services import (
     FoodCategoryService,
     FoodItemService,
     FoodVendorService,
+    RecommendationBlocklistService,
 )
 from app.features.user.services import AdminService, ModuleAvailabilityService, UserService
 
@@ -77,6 +78,7 @@ from .repos import (
     NoteFileAttachmentRepoDep,
     NoteRepoDep,
     PushSubscriptionRepoDep,
+    RecommendationBlocklistRepoDep,
     RoleRepoDep,
     SystemModuleRepoDep,
     TrainingOverrideRepoDep,
@@ -261,6 +263,19 @@ def get_food_vendor_service(session: DBSessionDep, food_vendor_repo: FoodVendorR
 
 
 FoodVendorServiceDep = Annotated[FoodVendorService, Depends(get_food_vendor_service)]
+
+
+def get_recommendation_blocklist_service(
+    session: DBSessionDep,
+    blocklist_repo: RecommendationBlocklistRepoDep,
+    food_item_repo: FoodItemRepoDep,
+) -> RecommendationBlocklistService:
+    return RecommendationBlocklistService(session=session, blocklist_repo=blocklist_repo, food_item_repo=food_item_repo)
+
+
+RecommendationBlocklistServiceDep = Annotated[
+    RecommendationBlocklistService, Depends(get_recommendation_blocklist_service)
+]
 
 
 def get_food_category_service(session: DBSessionDep, food_category_repo: FoodCategoryRepoDep) -> FoodCategoryService:

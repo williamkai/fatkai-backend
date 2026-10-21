@@ -22,8 +22,8 @@ router = APIRouter(dependencies=[Depends(require_module(ModuleCode.FOOD_RECOMMEN
 async def recommend_food(
     data: FoodRecommendationRequest,
     use_case: RecommendFoodUseCaseDep,
-    _: CurrentUser,
+    current_user: CurrentUser,
     _rate_limit: FoodRecommendationRateLimitDep,
 ) -> ResponseSchema[FoodRecommendationResult]:
-    result = await use_case.execute(data)
+    result = await use_case.execute(data, current_user.user_id)
     return ResponseSchema[FoodRecommendationResult](data=result)

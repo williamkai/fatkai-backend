@@ -57,10 +57,11 @@ class RecommendFoodUseCase:
         self.max_nodes = RECOMMEND_MAX_NODES
         self.timeout_seconds = RECOMMEND_TIMEOUT_SECONDS
 
-    async def execute(self, request: FoodRecommendationRequest) -> FoodRecommendationResult:
+    async def execute(self, request: FoodRecommendationRequest, user_id: int | None = None) -> FoodRecommendationResult:
+        """user_id 給定時套用該使用者的 Recommendation Blocklist；None 代表不套用（僅限無使用者情境）。"""
         seed = request.seed if request.seed is not None else secrets.randbelow(RECOMMEND_SEED_MAX + 1)
         slot_categories = self._slot_categories(request)
-        criteria = self._to_filter(request, slot_categories)
+        criteria = self._to_filter(request, slot_categories, user_id)
         foods = await self.food_item_repo.list_recommendation_candidates(criteria)
         unknown_excluded = (
             await self.food_item_repo.count_allergen_unknown_excluded(criteria) if criteria.exclude_allergens else 0
@@ -148,7 +149,7 @@ class RecommendFoodUseCase:
 
     @staticmethod
     def _to_filter(
-        request: FoodRecommendationRequest, slot_categories: list[list[_SlotCategories]]
+        request: FoodRecommendationRequest, slot_categories: list[list[_SlotCategories]], user_id: int | None
     ) -> RecommendationCandidateFilter:
         """全部 Slot 只查一次：分類包含條件取各 Slot 的聯集（任一 Slot 不限分類就不限），再於記憶體依 Slot 分配。"""
         filters = request.filters
@@ -162,6 +163,7 @@ class RecommendFoodUseCase:
             channels=frozenset(c.value for c in filters.channels),
             exclude_channels=frozenset(c.value for c in filters.exclude_channels),
             exclude_allergens=frozenset(a.value for a in filters.exclude_allergens),
+            blocked_by_user_id=user_id,
         )
 
     @staticmethod

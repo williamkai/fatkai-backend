@@ -107,6 +107,10 @@ With `mine_first=true`, `SMART` puts only the User's Private items first; Public
 A stateless, read-only answer to "which Vendor FoodItems should I buy to land inside these nutrient ranges". The caller supplies the Nutrient Ranges, Bundle Templates and filters; the system never reads the User's DietLogs or MealType and records nothing about the request. It returns Recommendation Bundles and a Recommendation Pool.
 _Avoid_: Meal plan, Suggestion
 
+**Recommendation Blocklist**:
+A User's own list of Public FoodItems that Food Recommendation must never return to them, such as a chilled raw egg that nobody treats as a convenience-store meal. Each entry is one (User, FoodItem) pair, unique per pair. The User adds and removes entries themselves, and the list belongs to the Food Recommendation module: it needs `FOOD_RECOMMENDATION` access and does not affect food search, DietLog, or other Users. Food Recommendation reads the User's Blocklist to exclude candidates but still writes nothing; entries change only through the Blocklist's own API.
+_Avoid_: Blacklist, Hidden food, Dislike list
+
 **Nutrient Range**:
 An optional lower and/or upper bound on one nutrient of a whole Bundle, in absolute units. A missing bound means unconstrained on that side; a nutrient with no range is not constrained at all. The caller converts "target ± tolerance" into a range.
 _Avoid_: Target, Tolerance

@@ -45,6 +45,7 @@ from app.features.nutrition.repositories import (
     FoodCategoryRepository,
     FoodItemRepository,
     FoodVendorRepository,
+    RecommendationBlocklistRepository,
 )
 from app.features.user.repositories import (
     SystemModuleRepository,
@@ -77,6 +78,9 @@ DietLogRepoDep = Annotated[DietLogRepository, Depends(get_repo(DietLogRepository
 FoodItemRepoDep = Annotated[FoodItemRepository, Depends(get_repo(FoodItemRepository))]
 FoodVendorRepoDep = Annotated[FoodVendorRepository, Depends(get_repo(FoodVendorRepository))]
 FoodCategoryRepoDep = Annotated[FoodCategoryRepository, Depends(get_repo(FoodCategoryRepository))]
+RecommendationBlocklistRepoDep = Annotated[
+    RecommendationBlocklistRepository, Depends(get_repo(RecommendationBlocklistRepository))
+]
 ExerciseRepoDep = Annotated[ExerciseRepository, Depends(get_repo(ExerciseRepository))]
 WorkoutSessionRepoDep = Annotated[WorkoutSessionRepository, Depends(get_repo(WorkoutSessionRepository))]
 WorkoutSetRepoDep = Annotated[WorkoutSetRepository, Depends(get_repo(WorkoutSetRepository))]
