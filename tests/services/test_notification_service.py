@@ -450,3 +450,26 @@ async def test_send_to_users_given_cleanup_write_fails_will_propagate_after_all_
         await _svc(mock_db, repo).send_to_users([1], PushNotificationPayload(title="t", body="b", url=None))
 
     assert calls == [expired.endpoint, alive.endpoint]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_to_users_will_release_transaction_before_network_calls(
+    mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """推播最長等 10 秒：必須先結束唯讀 transaction，網路等待期間不占用 DB connection。"""
+    monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.public_key", "pub")
+    monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.private_key", "priv")
+    repo = AsyncMock(spec=PushSubscriptionRepository)
+    repo.list_by_user_ids = AsyncMock(return_value=[_subscription(id=1)])
+    order: list[str] = []
+    mock_db.rollback.side_effect = lambda: order.append("rollback")
+
+    async def fake_webpush_async(**_kwargs: object) -> None:
+        order.append("webpush")
+
+    monkeypatch.setattr("app.features.notification.services.notification_service.webpush_async", fake_webpush_async)
+
+    await _svc(mock_db, repo).send_to_users([1], PushNotificationPayload(title="t", body="b", url=None))
+
+    assert order == ["rollback", "webpush"]

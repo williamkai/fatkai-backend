@@ -1,9 +1,13 @@
+import asyncio
 import contextlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from loguru import logger
 from starlette.websockets import WebSocket
+
+_SEND_TIMEOUT_SECONDS = 5
+"""單一連線 send_text 的上限：慢速或半開的 client 不得拖住整批廣播（Subscriber 每個 worker 序列分派）。"""
 
 RecipientGuard = Callable[[str, set[int]], Awaitable[set[int]]]
 """投遞前重驗：傳入 (room, 這個 room 內本 worker 連線的 user_id 集合)，回傳目前仍有權收訊的 user_id 子集。"""
@@ -97,8 +101,9 @@ class ConnectionManager:
                 await self._close_revoked(websocket, revoked_close_code)
                 continue
             try:
-                await websocket.send_text(message)
-            except Exception:  # noqa: BLE001 — 單一斷線的連線不該中斷整批推播
+                async with asyncio.timeout(_SEND_TIMEOUT_SECONDS):
+                    await websocket.send_text(message)
+            except Exception:  # noqa: BLE001 — 單一斷線或逾時的連線不該中斷整批推播
                 self.disconnect(websocket)
 
     async def _find_revoked(
