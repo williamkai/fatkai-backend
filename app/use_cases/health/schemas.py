@@ -6,6 +6,7 @@ from typing import Self
 from pydantic import Field, model_validator
 
 from app.features.health.constants import BODY_METRIC_MAX, GoalEtaReason, WeightDayFlag, WeightRateClass
+from app.features.health.schemas._decimal_types import BodyMetricApiDecimal
 from app.shared.base_schema import AutoSchema
 from app.shared.date_range import SupportedDate, validate_date_range_order
 from app.shared.numeric import ApiDecimal
@@ -20,7 +21,7 @@ class WeightTrendParams(AutoSchema):
     end_date: SupportedDate = Field(
         ..., title="結束日期", description="YYYY-MM-DD（含）；current 與目標預估以此日為基準"
     )
-    target_weight_kg: ApiDecimal | None = Field(
+    target_weight_kg: BodyMetricApiDecimal | None = Field(
         None,
         gt=0,
         le=BODY_METRIC_MAX,
