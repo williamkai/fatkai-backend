@@ -533,19 +533,20 @@ async def test_logout_will_set_redis_blacklist_with_correct_ttl(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_logout_given_missing_refresh_token_will_fail_closed(
+async def test_logout_given_missing_refresh_token_will_still_revoke_access_jti(
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
 ) -> None:
-    """logout：缺少 refresh token 時不得宣告完整登出。"""
+    """logout：缺少 refresh token 時仍撤銷 access JTI，且不拋錯（回歸：不讓使用者卡在登出不了）。"""
     user_repo = AsyncMock(spec=UserRepository)
     mock_redis.setex = AsyncMock(return_value=True)
-    service = _auth_service(mock_db, user_repo, TokenService(), mock_redis)
+    token_service = TokenService()
+    service = _auth_service(mock_db, user_repo, token_service, mock_redis)
+    access = token_service.create_access_token(subject=_USER_UUID, role="user", modules=[], uid=1, perm_epoch=0)
 
-    with pytest.raises(AuthenticationError, match="缺少 refresh_token Cookie"):
-        await service.logout(refresh_token="", access_token="access-token")
+    await service.logout(refresh_token=None, access_token=access)
 
-    mock_redis.setex.assert_not_awaited()
+    mock_redis.setex.assert_awaited_once()
 
 
 @pytest.mark.unit

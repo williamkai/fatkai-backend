@@ -227,3 +227,14 @@ FileUploadRateLimitDep = Annotated[
         )
     ),
 ]
+
+AuthRefreshRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.auth_refresh_times,
+            seconds=_RATE_LIMIT.auth_refresh_seconds,
+            bucket="auth_refresh",
+        )
+    ),
+]

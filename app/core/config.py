@@ -156,6 +156,9 @@ class RateLimitConfig(BaseModel):
     # 一般使用者圖片上傳（單檔最大 10 MB）；限制連續灌檔的速度，不限制總容量（known-design §75）
     file_upload_times: int = 20
     file_upload_seconds: int = 60
+    # 換發憑證：每個 IP 每分鐘 30 次；refresh token 一次性且前端有跨分頁鎖，正常流量遠低於此
+    auth_refresh_times: int = 30
+    auth_refresh_seconds: int = 60
 
 
 class ImageTransformConfig(BaseModel):
@@ -234,6 +237,8 @@ def _testing_rate_limit_config() -> RateLimitConfig:
         coaching_invitation_token_seconds=60,
         image_transform_create_times=10000,
         image_transform_create_seconds=60,
+        auth_refresh_times=10000,
+        auth_refresh_seconds=60,
     )
 
 

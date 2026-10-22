@@ -14,6 +14,7 @@ FastAPI 依賴注入統一入口。
 from .guards import (
     AccessTokenCookie,
     AdminTestEmailRateLimitDep,
+    AuthRefreshRateLimitDep,
     ChatMessageWriteRateLimitDep,
     ChatRoomCreateRateLimitDep,
     CoachingInvitationTokenRateLimitDep,
@@ -40,6 +41,7 @@ from .guards import (
     get_current_superuser,
     get_ws_current_user,
     require_module,
+    require_ws_origin,
 )
 from .providers import (
     AcceptInvitationUseCaseDep,
@@ -135,6 +137,7 @@ __all__ = [
     "CurrentSuperUser",
     "CurrentUser",
     "TokenDep",
+    "require_ws_origin",
     "AccessTokenCookie",
     "RefreshCookieDep",
     "get_current_superuser",
@@ -160,6 +163,7 @@ __all__ = [
     "ChatRoomCreateRateLimitDep",
     "ChatMessageWriteRateLimitDep",
     "AdminTestEmailRateLimitDep",
+    "AuthRefreshRateLimitDep",
     "CoachingInvitationTokenRateLimitDep",
     "DateInviteGuestRateLimitDep",
     "FoodRecommendationRateLimitDep",

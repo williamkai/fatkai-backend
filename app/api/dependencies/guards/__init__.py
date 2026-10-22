@@ -11,6 +11,7 @@ from .auth import (
 from .permissions import require_module
 from .rate_limit import (
     AdminTestEmailRateLimitDep,
+    AuthRefreshRateLimitDep,
     ChatMessageWriteRateLimitDep,
     ChatRoomCreateRateLimitDep,
     CoachingInvitationTokenRateLimitDep,
@@ -31,6 +32,7 @@ from .rate_limit import (
     ResendVerificationRateLimitDep,
     WorkoutWriteRateLimitDep,
 )
+from .ws_origin import require_ws_origin
 
 __all__ = [
     "AccessTokenCookie",
@@ -39,6 +41,7 @@ __all__ = [
     "get_current_user",
     "get_current_superuser",
     "get_ws_current_user",
+    "require_ws_origin",
     "CurrentUser",
     "CurrentSuperUser",
     "require_module",
@@ -58,6 +61,7 @@ __all__ = [
     "ChatRoomCreateRateLimitDep",
     "ChatMessageWriteRateLimitDep",
     "AdminTestEmailRateLimitDep",
+    "AuthRefreshRateLimitDep",
     "CoachingInvitationTokenRateLimitDep",
     "DateInviteGuestRateLimitDep",
     "FoodRecommendationRateLimitDep",

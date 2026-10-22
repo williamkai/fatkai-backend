@@ -3,6 +3,7 @@ from typing import Literal, TypedDict
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 
 from app.api.dependencies import (
+    AuthRefreshRateLimitDep,
     AuthServiceDep,
     CompleteRegistrationRateLimitDep,
     CompleteRegistrationUseCaseDep,
@@ -107,6 +108,7 @@ async def refresh_token(
     request: Request,
     response: Response,
     service: AuthServiceDep,
+    _rate_limit: AuthRefreshRateLimitDep,
     _: RefreshCookieDep,  # 僅供 OpenAPI 宣告 Cookie scheme；實際讀取走下一行 request.cookies
 ) -> ResponseSchema[AuthSessionRead]:
     token_value = request.cookies.get("refresh_token")
@@ -132,10 +134,9 @@ async def logout(
 ) -> ResponseSchema[dict[str, str]]:
     access_token = request.cookies.get("access_token")
     refresh_token = request.cookies.get("refresh_token")
-    if refresh_token:
+    # 僅有 access_token（refresh 已遺失或過期）時仍撤銷 access JTI 並清 Cookie，避免使用者卡在登出不了的狀態
+    if refresh_token or access_token:
         await service.logout(refresh_token=refresh_token, access_token=access_token)
-    elif access_token:
-        raise AuthenticationError(message="認證 Cookie 不完整，無法安全登出")
     _clear_auth_cookies(response)
     return ResponseSchema[dict[str, str]](data={"message": "已成功登出"})
 

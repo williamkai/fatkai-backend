@@ -3,7 +3,7 @@ import json
 import re
 from typing import cast
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
 from loguru import logger
 from pydantic import ValidationError
 from starlette.websockets import WebSocketState
@@ -16,6 +16,7 @@ from app.api.dependencies import (
     NotifyOfflineMembersUseCaseDep,
     RedisDep,
     get_ws_current_user,
+    require_ws_origin,
 )
 from app.core.config import settings
 from app.core.exceptions import (
@@ -57,7 +58,8 @@ _RATE_LIMIT = settings.RATE_LIMIT
 _REALTIME = settings.REALTIME
 
 
-@router.websocket("/{room_id}/ws")
+# 握手前先過 Origin 白名單檢查
+@router.websocket("/{room_id}/ws", dependencies=[Depends(require_ws_origin)])
 async def chat_room_ws(  # noqa: PLR0913
     websocket: WebSocket,
     room_id: int,
