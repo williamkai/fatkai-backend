@@ -26,7 +26,7 @@ from app.features.date_invite.schemas.location_schema import LocationRead
 from app.shared.base_schema import PageData
 from app.shared.constants import DateInviteGuestStatus, DateInviteStatus
 from app.shared.security import generate_secure_token
-from app.utils.date_utils import now_utc, to_tpe_calendar_date
+from app.utils.date_utils import now_utc, to_tpe_calendar_date, today_tpe
 
 _REPLIED_GUEST_STATUSES = frozenset({DateInviteGuestStatus.RESPONDED.value, DateInviteGuestStatus.CONFIRMED.value})
 
@@ -230,8 +230,8 @@ class DateInviteService:
         self, host_user_id: int, invite_id: int, payload: FinalizeRequest
     ) -> DateInvite:
         """定案規則（供 FinalizeDateInviteUseCase 組合，只 flush 不 commit）：任務須為 open、地點屬於此任務、
-        日期在可赴約區間內；標記選定地點、任務轉 finalized，並把回覆與定案地點＋時段吻合的訪客自動確認。
-        回傳重新載入完整關聯的任務。"""
+        日期在可赴約區間內且不早於今天（不補登）；標記選定地點、任務轉 finalized，
+        並把回覆與定案地點＋時段吻合的訪客自動確認。回傳重新載入完整關聯的任務。"""
         invite = await self.invite_repo.get_by_host_and_id_for_update(host_user_id, invite_id)
         if not invite:
             raise NotFoundError(message="找不到該約會邀請任務")
@@ -246,6 +246,8 @@ class DateInviteService:
         available_end_date = to_tpe_calendar_date(invite.available_end_at)
         if not (available_start_date <= payload.finalized_date <= available_end_date):
             raise BusinessError(message="定案日期不在可赴約區間內")
+        if payload.finalized_date < today_tpe():
+            raise BusinessError(message="定案日期不可早於今天")
 
         snapshot = LocationRead.model_validate(location_link.location).model_dump(mode="json")
         await self.invite_location_repo.mark_finalized(invite.id, location_link.id, snapshot)

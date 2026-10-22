@@ -1,7 +1,7 @@
 # tests/services/test_finalize_date_invite_use_case.py
 """FinalizeDateInviteUseCase 單元測試：跨 DateInvite／DateInviteLocation／DateInviteGuest 三張表定案協調。"""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime, time, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -19,6 +19,13 @@ from app.features.date_invite.schemas.finalize_schema import FinalizeRequest
 from app.features.date_invite.services import DateInviteService
 from app.features.date_invite.use_cases.finalize_date_invite_use_case import FinalizeDateInviteUseCase
 from app.shared.constants import DateInviteGuestStatus, DateInviteStatus, DateInviteTimePeriod
+from app.utils.date_utils import TPE_TZ, today_tpe
+
+# 定案日不可早於今天，故測試日期一律相對 today_tpe() 計算
+_TODAY = today_tpe()
+_FINAL_DATE = _TODAY + timedelta(days=10)
+_RANGE_START = datetime.combine(_TODAY - timedelta(days=5), time.min, tzinfo=TPE_TZ)
+_RANGE_END = datetime.combine(_TODAY + timedelta(days=20), time.min, tzinfo=TPE_TZ)
 
 
 def _location_ns(**overrides: object) -> SimpleNamespace:
@@ -50,7 +57,10 @@ def _invite_location_ns(**overrides: object) -> SimpleNamespace:
 
 
 def _response_ns(**overrides: object) -> SimpleNamespace:
-    base = {"selected_location_id": 100, "selected_time_slots": [{"date": "2026-01-20", "period": "evening"}]}
+    base = {
+        "selected_location_id": 100,
+        "selected_time_slots": [{"date": _FINAL_DATE.isoformat(), "period": "evening"}],
+    }
     base.update(overrides)
     return SimpleNamespace(**base)
 
@@ -67,8 +77,8 @@ def _invite_ns(**overrides: object) -> SimpleNamespace:
         "host_user_id": 1,
         "title": "週末約會",
         "status": DateInviteStatus.OPEN.value,
-        "available_start_at": datetime(2026, 1, 10, tzinfo=UTC),
-        "available_end_at": datetime(2026, 1, 30, tzinfo=UTC),
+        "available_start_at": _RANGE_START,
+        "available_end_at": _RANGE_END,
         "expires_at": datetime(2026, 2, 1, tzinfo=UTC),
         "finalized_date": None,
         "finalized_period": None,
@@ -101,7 +111,7 @@ def _use_case(
 
 
 def _request(**overrides: object) -> FinalizeRequest:
-    base = {"location_id": 100, "finalized_date": date(2026, 1, 20), "finalized_period": DateInviteTimePeriod.EVENING}
+    base = {"location_id": 100, "finalized_date": _FINAL_DATE, "finalized_period": DateInviteTimePeriod.EVENING}
     base.update(overrides)
     return FinalizeRequest.model_validate(base)
 
@@ -151,7 +161,23 @@ async def test_execute_given_date_out_of_range_will_raise_business_error(mock_db
     use_case = _use_case(mock_db, invite_repo=invite_repo)
 
     with pytest.raises(BusinessError, match="定案日期不在可赴約區間內"):
-        await use_case.execute(host_user_id=1, invite_id=1, payload=_request(finalized_date=date(2026, 2, 15)))
+        await use_case.execute(
+            host_user_id=1, invite_id=1, payload=_request(finalized_date=_TODAY + timedelta(days=40))
+        )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_past_date_within_range_will_raise_business_error(mock_db: AsyncMock) -> None:
+    """定案日早於今天（即使仍在可赴約區間內）不可定案，不補登。"""
+    invite_repo = AsyncMock(spec=DateInviteRepository)
+    invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=_invite_ns())
+    use_case = _use_case(mock_db, invite_repo=invite_repo)
+
+    with pytest.raises(BusinessError, match="定案日期不可早於今天"):
+        await use_case.execute(host_user_id=1, invite_id=1, payload=_request(finalized_date=_TODAY - timedelta(days=1)))
+
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.unit
@@ -179,7 +205,7 @@ async def test_execute_given_matching_guest_will_confirm_and_commit_once(mock_db
         invite,
         {
             "status": DateInviteStatus.FINALIZED.value,
-            "finalized_date": date(2026, 1, 20),
+            "finalized_date": _FINAL_DATE,
             "finalized_period": DateInviteTimePeriod.EVENING.value,
         },
     )
