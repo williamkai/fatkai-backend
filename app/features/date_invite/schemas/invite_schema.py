@@ -140,7 +140,7 @@ class InviteLocationRead(AutoSchema):
     @model_validator(mode="before")
     @classmethod
     def prefer_finalized_snapshot(cls, data: Any) -> Any:
-        """定案地點顯示定案當下的快照，不受之後修改地點庫的影響（Q-003）；沒有快照的舊資料退回即時地點。"""
+        """定案地點顯示定案當下的快照，不受之後修改地點庫的影響；沒有快照的舊資料退回即時地點。"""
         snapshot = getattr(data, "location_snapshot", None)
         if getattr(data, "is_finalized", False) and snapshot:
             return {

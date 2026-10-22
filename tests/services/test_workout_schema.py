@@ -1,4 +1,4 @@
-"""Workout schema 驗證單元測試（M-R3-12 sets 上限）。"""
+"""Workout schema 驗證單元測試（sets 上限）。"""
 
 from datetime import UTC, datetime
 from decimal import Decimal

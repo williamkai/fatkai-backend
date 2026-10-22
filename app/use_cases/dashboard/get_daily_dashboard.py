@@ -36,7 +36,7 @@ class GetDailyDashboardUseCase:
         )
         # latest_metric 與 profile 依序緊鄰讀取（中間不夾任何運算），縮小兩者跨SELECT讀到
         # 不同時間點資料的窗口；兩者分屬Health／User feature，無法合併成單一query又不跨界
-        # 引用對方model，此為架構邊界內可行的最小一致性修復（M-SP2-B04-03）。
+        # 引用對方model，此為架構邊界內可行的最小一致性修復。
         latest_metric = await self.body_metric_repo.get_latest_log(
             user_id=user_id,
             before_date=target_date,

@@ -1,4 +1,4 @@
-"""Workout API 的授權隔離、多組全量替換與寫入原子性（R-066、R-067、R-068）。"""
+"""Workout API 的授權隔離、多組全量替換與寫入原子性。"""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ async def test_workout_routes_given_user_without_workout_log_module_will_return_
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-066：WORKOUT_LOG router guard 套用到寫入、sync、dashboard 與 metadata。"""
+    """WORKOUT_LOG router guard 套用到寫入、sync、dashboard 與 metadata。"""
     headers = await _headers(async_client, api_user_factory, frozenset())
     dates = {"start_date": "2026-06-01", "end_date": "2026-06-30"}
 
@@ -53,7 +53,7 @@ async def test_workout_given_second_user_will_isolate_sessions_and_private_exerc
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-066：他人 Session GET／PATCH／DELETE 回 404 且不變；list／sync 不含他人；引用他人私人動作回 403 且無副作用。"""
+    """他人 Session GET／PATCH／DELETE 回 404 且不變；list／sync 不含他人；引用他人私人動作回 403 且無副作用。"""
     owner = await _headers(async_client, api_user_factory, _MODULES)
     intruder = await _headers(async_client, api_user_factory, _MODULES)
     private_exercise = await _create_exercise(async_client, owner, "隔離私人動作")
@@ -82,7 +82,7 @@ async def test_workout_patch_given_multiple_sets_will_replace_all_with_new_order
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-067：多組全量 PATCH 後逐組讀回 set_order=1..N、動作與數值，舊組完整被取代。"""
+    """多組全量 PATCH 後逐組讀回 set_order=1..N、動作與數值，舊組完整被取代。"""
     headers = await _headers(async_client, api_user_factory, _MODULES)
     first = await _create_exercise(async_client, headers, "替換動作甲")
     second = await _create_exercise(async_client, headers, "替換動作乙")
@@ -109,7 +109,7 @@ async def test_workout_writes_given_later_set_insert_fails_will_persist_nothing_
     api_user_factory: ApiUserFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-068：多組 create／PATCH 在第二組寫入後失敗，create 不留下場次，PATCH 保留原本的組數。"""
+    """多組 create／PATCH 在第二組寫入後失敗，create 不留下場次，PATCH 保留原本的組數。"""
     headers = await _headers(async_client, api_user_factory, _MODULES)
     exercise = await _create_exercise(async_client, headers, "原子性動作")
     existing = await _create_session(async_client, headers, [_set(exercise, reps=7)])

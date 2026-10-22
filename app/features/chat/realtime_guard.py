@@ -15,7 +15,7 @@ _CHANNEL_PREFIX, _CHANNEL_SUFFIX = CHAT_ROOM_CHANNEL_PATTERN.split("*")
 
 
 class ChatRecipientGuard:
-    """聊天室即時投遞前的成員資格重驗（H-002）。
+    """聊天室即時投遞前的成員資格重驗。
 
     Ban／刪房間的 force-disconnect 只走 best-effort 的 Redis Pub/Sub，通知遺失時舊 WebSocket 會
     留在 hub 內繼續收訊；因此每次廣播前以 DB 為準重驗，資格不符者由 ConnectionManager 關閉連線。

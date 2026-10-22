@@ -239,7 +239,7 @@ _ALLERGEN_LABELS: dict[Allergen, str] = {
     Allergen.SULFITE: "亞硫酸鹽類（二氧化硫殘留量每公斤十毫克以上）",
 }
 
-# Aggregate 寫入陣列上限（對齊 list API per_page max=100；M-R3-12）
+# Aggregate 寫入陣列上限（對齊 list API per_page max=100）
 DIET_LOG_BATCH_MAX_ITEMS = 100
 WORKOUT_SETS_MAX_PER_SESSION = 100
 FINANCE_BUDGET_ITEMS_MAX = 100

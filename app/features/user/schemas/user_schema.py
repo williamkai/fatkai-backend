@@ -11,7 +11,7 @@ from app.shared.numeric import ApiDecimal, normalize_decimal_places
 from app.shared.types import NormalizedEmail, PublicUserUuid, TurnstileToken
 from app.utils.date_utils import today_tpe
 
-# 三個營養素比例的跨欄位規則由 model validator 檢查；寫進欄位說明讓 OpenAPI 呼叫端事先得知（L-013）
+# 三個營養素比例的跨欄位規則由 model validator 檢查；寫進欄位說明讓 OpenAPI 呼叫端事先得知
 _MACRO_RATIO_DESC = "{label}；carbs_ratio、protein_ratio、fat_ratio 須三個一起送出且總和為 100，不可只更新其中一個"
 _TARGET_WEIGHT_MAX = Decimal("9999.99")
 _TARGET_WEIGHT_MAX_DIGITS = 6

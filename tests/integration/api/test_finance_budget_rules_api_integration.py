@@ -1,4 +1,4 @@
-"""預算摘要邊界與分類結構規則（R-046、R-047）。"""
+"""預算摘要邊界與分類結構規則。"""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ async def test_budget_summary_given_spent_below_equal_and_above_limits_will_flag
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-047：分類與總額在低於／等於／高於上限時，只有「高於」判為超支，剩餘額度可為負。"""
+    """分類與總額在低於／等於／高於上限時，只有「高於」判為超支，剩餘額度可為負。"""
     api = await create_finance_api(async_client, api_user_factory)
     account = resource_id(await create_account(api, name="帳戶", initial_balance="10000.00"))
     below, equal, above = [
@@ -93,7 +93,7 @@ async def test_budget_summary_given_yearly_period_will_count_from_period_start_o
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-047：年度預算週期約一年；起始日當天的支出計入，前一天的不計入。"""
+    """年度預算週期約一年；起始日當天的支出計入，前一天的不計入。"""
     api = await create_finance_api(async_client, api_user_factory)
     account = resource_id(await create_account(api, name="帳戶", initial_balance="10000.00"))
     category = await expense_category_id(api)
@@ -122,7 +122,7 @@ async def test_budget_given_income_category_will_reject_create_and_full_replace_
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-047：預算只能綁定支出分類；建立與全量替換引用收入分類都回 400，既有明細不變。"""
+    """預算只能綁定支出分類；建立與全量替換引用收入分類都回 400，既有明細不變。"""
     api = await create_finance_api(async_client, api_user_factory)
     expense = await expense_category_id(api)
     income = await income_category_id(api)
@@ -146,7 +146,7 @@ async def test_category_given_invalid_structure_or_system_edit_will_reject_and_d
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-046：子分類類型須與父層相同、只支援兩層、系統分類不可修改；未使用分類刪除後 sync 回 tombstone。"""
+    """子分類類型須與父層相同、只支援兩層、系統分類不可修改；未使用分類刪除後 sync 回 tombstone。"""
     api = await create_finance_api(async_client, api_user_factory)
     parent = resource_id(await create_category(api, name="父層", category_type="expense"))
     child = resource_id(await create_category(api, name="子層", category_type="expense", parent_id=parent))

@@ -188,7 +188,7 @@ async def test_reactivate_account_given_archived_parent_will_raise_conflict(mock
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_reactivate_account_given_parent_bound_to_goal_will_raise_conflict(mock_db: AsyncMock) -> None:
-    """M-B10-01：子帳封存後父帳綁了 Goal，重新啟用子帳會讓 Goal 綁在容器帳戶上，必須拒絕且維持封存。"""
+    """子帳封存後父帳綁了 Goal，重新啟用子帳會讓 Goal 綁在容器帳戶上，必須拒絕且維持封存。"""
     child = _account_ns(id=9, parent_id=3, deleted_at=datetime.now(UTC))
     parent = _account_ns(id=3)
     account_repo = AsyncMock(spec=FinanceAccountRepository)
@@ -211,7 +211,7 @@ async def test_reactivate_account_given_parent_bound_to_goal_will_raise_conflict
 async def test_create_account_given_foreign_default_payment_account_will_raise_not_found(
     mock_db: AsyncMock,
 ) -> None:
-    """M-04：建立信用卡時 default_payment_account_id 須為本人帳戶。"""
+    """建立信用卡時 default_payment_account_id 須為本人帳戶。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     account_repo.name_exists = AsyncMock(return_value=False)
     created = _account_ns(id=10, initial_balance=Decimal("0"), current_balance=Decimal("0"))
@@ -238,7 +238,7 @@ async def test_create_account_given_foreign_default_payment_account_will_raise_n
 async def test_create_account_given_self_default_payment_account_will_raise_business_error(
     mock_db: AsyncMock,
 ) -> None:
-    """M-04：預設繳款帳戶不可指向信用卡本身。"""
+    """預設繳款帳戶不可指向信用卡本身。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     account_repo.name_exists = AsyncMock(return_value=False)
     created = _account_ns(id=10, initial_balance=Decimal("0"), current_balance=Decimal("0"))
@@ -262,7 +262,7 @@ async def test_create_account_given_self_default_payment_account_will_raise_busi
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_account_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
-    """create_account：併發 INSERT UNIQUE 衝突時拋 ConflictError（M-R3-04）。"""
+    """create_account：併發 INSERT UNIQUE 衝突時拋 ConflictError。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     account_repo.name_exists = AsyncMock(return_value=False)
     account_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
@@ -282,7 +282,7 @@ async def test_create_account_given_integrity_error_will_raise_conflict(mock_db:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_account_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
-    """update_account：併發改名 UNIQUE 衝突時拋 ConflictError（M-R3-04）。"""
+    """update_account：併發改名 UNIQUE 衝突時拋 ConflictError。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=_account_ns(id=10, name="A"))
     account_repo.name_exists = AsyncMock(return_value=False)
@@ -297,7 +297,7 @@ async def test_update_account_given_integrity_error_will_raise_conflict(mock_db:
 @pytest.mark.asyncio
 async def test_update_account_given_archived_account_will_raise_not_found(mock_db: AsyncMock) -> None:
     """update_account：帳戶已封存（含並行 Close 勝出的情況）時，locked active-only 查詢應直接找不到 row 並回 404，
-    不可繼續寫入 archive row（M-SP2-B01-03）。"""
+    不可繼續寫入 archive row。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=None)
     svc = _svc(mock_db, account_repo)
@@ -310,7 +310,7 @@ async def test_update_account_given_archived_account_will_raise_not_found(mock_d
 
 @pytest.mark.unit
 def test_account_create_given_non_credit_card_with_settings_will_raise_validation_error() -> None:
-    """M-002：非信用卡附帶 credit_card_settings 時 schema 拒絕。"""
+    """非信用卡附帶 credit_card_settings 時 schema 拒絕。"""
     with pytest.raises(ValidationError, match="僅信用卡帳戶可提供 credit_card_settings"):
         _account_create(
             name="玉山銀行",
@@ -325,7 +325,7 @@ def test_account_create_given_non_credit_card_with_settings_will_raise_validatio
 async def test_create_account_given_non_credit_card_settings_bypass_will_raise_business_error(
     mock_db: AsyncMock,
 ) -> None:
-    """M-002：繞過 schema 時 service 仍拒絕非信用卡 + settings。"""
+    """繞過 schema 時 service 仍拒絕非信用卡 + settings。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     account_repo.name_exists = AsyncMock(return_value=False)
     cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
@@ -355,7 +355,7 @@ async def test_create_account_given_non_credit_card_settings_bypass_will_raise_b
 async def test_create_account_given_credit_card_with_settings_will_upsert(
     mock_db: AsyncMock,
 ) -> None:
-    """M-002：信用卡附帶 settings 時仍可建立並 upsert。"""
+    """信用卡附帶 settings 時仍可建立並 upsert。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     account_repo.name_exists = AsyncMock(return_value=False)
     created = _account_ns(id=10, initial_balance=Decimal("0"), current_balance=Decimal("0"))
@@ -381,7 +381,7 @@ async def test_create_account_given_credit_card_with_settings_will_upsert(
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_account_given_refetch_returns_none_will_not_commit(mock_db: AsyncMock) -> None:
-    """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
+    """write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     account_repo.name_exists = AsyncMock(return_value=False)
     created = _account_ns(id=10, initial_balance=Decimal("0"), current_balance=Decimal("0"))
@@ -405,7 +405,7 @@ async def test_create_account_given_refetch_returns_none_will_not_commit(mock_db
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_account_given_refetch_returns_none_will_not_commit(mock_db: AsyncMock) -> None:
-    """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
+    """write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=_account_ns(id=10, name="A"))
     account_repo.name_exists = AsyncMock(return_value=False)
@@ -423,7 +423,7 @@ async def test_update_account_given_refetch_returns_none_will_not_commit(mock_db
 async def test_update_account_given_non_credit_card_with_settings_will_raise_business_error(
     mock_db: AsyncMock,
 ) -> None:
-    """M-002：非信用卡帳戶更新時不得寫入 credit_card_settings。"""
+    """非信用卡帳戶更新時不得寫入 credit_card_settings。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     bank = _account_ns(
         id=10,
@@ -478,7 +478,7 @@ async def test_update_account_given_credit_card_settings_only_will_touch_updated
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_list_account_reads_will_use_single_query_without_cross_select_skew(mock_db: AsyncMock) -> None:
-    """M-SP2-B03-09：list_account_reads只能對parent／children做單一query，
+    """list_account_reads只能對parent／children做單一query，
     不得再對children另外發查詢，避免並行寫入夾在兩次SELECT之間組出不存在的family_balance。"""
     parent = _account_ns(id=1, name="銀行", initial_balance=Decimal("100"), current_balance=Decimal("100"))
     child = _account_ns(id=2, name="子帳", parent_id=1, initial_balance=Decimal("0"), current_balance=Decimal("40"))

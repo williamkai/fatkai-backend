@@ -174,7 +174,7 @@ async def test_execute_given_profile_ratios_will_use_for_tdee_targets() -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_execute_will_fetch_latest_metric_and_profile_back_to_back() -> None:
-    """M-SP2-B04-03：latest_metric與profile必須緊鄰讀取（中間不夾運算），
+    """latest_metric與profile必須緊鄰讀取（中間不夾運算），
     縮小兩者跨SELECT讀到不同時間點資料而拼出不一致nutrition_target_comparison的窗口。"""
     events: list[str] = []
     diet_repo = AsyncMock(spec=DietLogRepository)

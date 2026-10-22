@@ -37,7 +37,7 @@ async def test_assert_account_bindable_given_leaf_account_will_lock_account_row(
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_assert_account_bindable_given_liability_account_will_reject() -> None:
-    """M-SP2-B03-03：Liability帳戶（信用卡／貸款）餘額代表負債，不可綁定財務目標。"""
+    """Liability帳戶（信用卡／貸款）餘額代表負債，不可綁定財務目標。"""
     session = AsyncMock(spec=AsyncSession)
     goal_repo = AsyncMock(spec=FinanceGoalRepository)
     account_repo = AsyncMock(spec=FinanceAccountRepository)
@@ -108,7 +108,7 @@ async def test_lock_goal_update_context_given_concurrent_move_will_conflict() ->
 
 
 def _archived_goal_on_closed_account() -> tuple[FinanceGoalService, AsyncMock, AsyncMock, FinanceGoal]:
-    """S3：封存目標綁定的帳戶已關閉（鎖不到）。"""
+    """封存目標綁定的帳戶已關閉（鎖不到）。"""
     goal = cast(
         FinanceGoal,
         SimpleNamespace(id=8, user_id=3, linked_account_id=7, status=FinanceGoalStatus.ARCHIVED.value),
@@ -127,7 +127,7 @@ def _archived_goal_on_closed_account() -> tuple[FinanceGoalService, AsyncMock, A
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_goal_given_archived_goal_on_closed_account_will_allow_non_account_fields() -> None:
-    """S3：封存目標的帳戶已關閉時，改名／備註不再被「請重試」永遠擋住。"""
+    """封存目標的帳戶已關閉時，改名／備註不再被「請重試」永遠擋住。"""
     service, session, goal_repo, goal = _archived_goal_on_closed_account()
     read = cast(GoalRead, SimpleNamespace(id=8))
     service._to_read = AsyncMock(return_value=read)  # type: ignore[method-assign]
@@ -142,7 +142,7 @@ async def test_update_goal_given_archived_goal_on_closed_account_will_allow_non_
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_goal_given_closed_account_and_reactivate_will_raise_clear_conflict() -> None:
-    """S3：要恢復為進行中須先改綁，回明確訊息而不是誤導的「請重試」。"""
+    """要恢復為進行中須先改綁，回明確訊息而不是誤導的「請重試」。"""
     service, session, goal_repo, _ = _archived_goal_on_closed_account()
 
     with pytest.raises(ConflictError, match="綁定帳戶已關閉"):
@@ -166,7 +166,7 @@ async def test_lock_goal_update_context_given_non_archived_goal_missing_account_
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_goal_given_refetch_returns_none_will_not_commit() -> None:
-    """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
+    """write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
     session = AsyncMock(spec=AsyncSession)
     goal_repo = AsyncMock(spec=FinanceGoalRepository)
     account_repo = AsyncMock(spec=FinanceAccountRepository)
@@ -202,7 +202,7 @@ async def test_create_goal_given_refetch_returns_none_will_not_commit() -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_goal_given_same_uuid_committed_while_waiting_lock_will_return_existing() -> None:
-    """L-039：同 key 並行重送在等 Account 鎖時由另一請求建立，取得鎖後應回傳既有 Goal 而非 409。"""
+    """同 key 並行重送在等 Account 鎖時由另一請求建立，取得鎖後應回傳既有 Goal 而非 409。"""
     session = AsyncMock(spec=AsyncSession)
     goal_repo = AsyncMock(spec=FinanceGoalRepository)
     account_repo = AsyncMock(spec=FinanceAccountRepository)

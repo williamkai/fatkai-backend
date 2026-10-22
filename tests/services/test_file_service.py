@@ -286,7 +286,7 @@ async def test_upload_file_given_ok_will_write_create_commit(
     assert payload["filename"] == "orig.jpg"
     assert payload["file_type"] == "image/jpeg"
     assert payload["url"].endswith(f"/files/public/{fixed_uuid.hex}.jpg")
-    assert payload["purpose"] == FilePurpose.ATTACHMENT  # R-022：一般上傳必為可被 purge 的附件
+    assert payload["purpose"] == FilePurpose.ATTACHMENT  # 一般上傳必為可被 purge 的附件
 
     mock_db.commit.assert_awaited_once()
     assert result.id == 42
@@ -368,7 +368,7 @@ async def test_upload_file_given_commit_and_verifier_fail_will_keep_file_and_rai
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """commit 失敗後 row 驗證也失敗：狀態未知時保留檔案，並拋出原始 commit 錯誤而非驗證錯誤（L-022）。"""
+    """commit 失敗後 row 驗證也失敗：狀態未知時保留檔案，並拋出原始 commit 錯誤而非驗證錯誤。"""
     monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
     monkeypatch.setattr("app.features.file.services.file_service.uuid.uuid4", lambda: fixed_uuid)
@@ -398,7 +398,7 @@ async def test_upload_file_given_commit_cancelled_will_unlink_disk_and_reraise(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """M-SP2-B01-07：CancelledError 是 BaseException 而非 Exception，commit 取消時仍必須觸發清理判斷。"""
+    """CancelledError 是 BaseException 而非 Exception，commit 取消時仍必須觸發清理判斷。"""
     monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
     monkeypatch.setattr("app.features.file.services.file_service.uuid.uuid4", lambda: fixed_uuid)
@@ -948,7 +948,7 @@ async def test_delete_from_disk_given_one_unlink_fails_will_continue_and_return_
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """DB 已 commit 後刪磁碟：單一檔案失敗不中止其他檔案，回傳失敗 URL 供人工清理；缺檔視為已刪（L-027）。"""
+    """DB 已 commit 後刪磁碟：單一檔案失敗不中止其他檔案，回傳失敗 URL 供人工清理；缺檔視為已刪。"""
     monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     (tmp_path / "locked.png").mkdir()  # 目錄無法 unlink，模擬權限等 OSError
     (tmp_path / "ok.png").write_bytes(b"x")
@@ -969,7 +969,7 @@ def _file_record(**overrides: object) -> SimpleNamespace:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_get_referenceable_file_given_own_file_will_return_locked_record() -> None:
-    """M-009：引用者自己上傳的檔案可被引用，並以鎖定讀取取得。"""
+    """引用者自己上傳的檔案可被引用，並以鎖定讀取取得。"""
     svc = _svc(AsyncMock(spec=AsyncSession))
     record = _file_record(user_id=1)
     svc.file_resource_repo.get_by_id_for_update = AsyncMock(return_value=record)
@@ -983,7 +983,7 @@ async def test_get_referenceable_file_given_own_file_will_return_locked_record()
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_get_referenceable_file_given_library_asset_of_other_user_will_return_record() -> None:
-    """M-009：Admin 上傳的素材庫資產（purpose=library）可被任何 User 引用。"""
+    """Admin 上傳的素材庫資產（purpose=library）可被任何 User 引用。"""
     svc = _svc(AsyncMock(spec=AsyncSession))
     record = _file_record(user_id=99, purpose=FilePurpose.LIBRARY)
     svc.file_resource_repo.get_by_id_for_update = AsyncMock(return_value=record)
@@ -996,7 +996,7 @@ async def test_get_referenceable_file_given_library_asset_of_other_user_will_ret
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_get_referenceable_file_given_foreign_attachment_will_raise_not_found() -> None:
-    """M-009：他人的一般附件回與不存在相同的 404，不洩漏該 id 是否存在。"""
+    """他人的一般附件回與不存在相同的 404，不洩漏該 id 是否存在。"""
     svc = _svc(AsyncMock(spec=AsyncSession))
     svc.file_resource_repo.get_by_id_for_update = AsyncMock(return_value=_file_record(user_id=99))
 
@@ -1007,7 +1007,7 @@ async def test_get_referenceable_file_given_foreign_attachment_will_raise_not_fo
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_get_referenceable_file_given_missing_file_will_raise_not_found() -> None:
-    """M-009：檔案不存在（含已被 purge）同樣回 404。"""
+    """檔案不存在（含已被 purge）同樣回 404。"""
     svc = _svc(AsyncMock(spec=AsyncSession))
     svc.file_resource_repo.get_by_id_for_update = AsyncMock(return_value=None)
 
@@ -1028,7 +1028,7 @@ def _age_file(path: Path, seconds: float) -> None:
 async def test_purge_unregistered_generated_files_given_old_unregistered_webp_will_delete_only_that_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """M-013：超過保留時間、DB 沒有 FileResource 的 worker 產出檔要被清掉；已登記或太新的不動。"""
+    """超過保留時間、DB 沒有 FileResource 的 worker 產出檔要被清掉；已登記或太新的不動。"""
     monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     orphan, registered, fresh = (f"{uuid.uuid4().hex}.webp" for _ in range(3))
     other_ext, unrelated = f"{uuid.uuid4().hex}.pdf", "notes.webp"

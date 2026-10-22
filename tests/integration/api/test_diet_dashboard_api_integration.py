@@ -142,7 +142,7 @@ async def test_get_diet_dashboard_given_populated_logs_will_return_only_owner_ac
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-112：兩位 User、台北午夜界線、active／soft-deleted DietLog；回應只含本人、該台北曆日的有效資料。"""
+    """兩位 User、台北午夜界線、active／soft-deleted DietLog；回應只含本人、該台北曆日的有效資料。"""
     owner = await api_user_factory.create(module_codes=_MODULES)
     other = await api_user_factory.create(module_codes=_MODULES)
     owner_headers = auth_headers(await async_login(async_client, owner))

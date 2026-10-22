@@ -159,7 +159,7 @@ async def test_fork_exercise_given_client_uuid_will_use_it_on_new_fork(mock_db: 
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_fork_exercise_given_integrity_error_will_return_existing_fork(mock_db: AsyncMock) -> None:
-    """併發 UNIQUE 衝突時冪等回傳既有 fork（M-12）。"""
+    """併發 UNIQUE 衝突時冪等回傳既有 fork。"""
     _stub_begin_nested(mock_db)
     public = _exercise_ns(id=5, is_public=True, creator_id=2)
     forked = _exercise_ns(id=50, is_public=False, creator_id=7)

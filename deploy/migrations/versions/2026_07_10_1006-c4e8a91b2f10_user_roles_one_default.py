@@ -19,7 +19,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    """M-R3-10：確保僅 user 為註冊預設，並以 partial unique index 保證最多一筆 default。"""
+    """確保僅 user 為註冊預設，並以 partial unique index 保證最多一筆 default。"""
     op.execute(sa.text("UPDATE user_roles SET is_default = false WHERE name = 'admin'"))
     op.execute(sa.text("UPDATE user_roles SET is_default = false WHERE name <> 'user'"))
     op.execute(sa.text("UPDATE user_roles SET is_default = true WHERE name = 'user'"))

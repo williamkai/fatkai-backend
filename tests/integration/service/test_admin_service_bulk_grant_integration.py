@@ -1,7 +1,7 @@
 # tests/integration/service/test_admin_service_bulk_grant_integration.py
 """AdminService 批量授權併發衝突整合測試（真實 AsyncSession + Repository，不經 HTTP）。
 
-H-01 迴歸：驗證 `_resolve_grant_insert_conflict` 改用 `session.begin_nested()`（SAVEPOINT）後，
+驗證 `_resolve_grant_insert_conflict` 改用 `session.begin_nested()`（SAVEPOINT）後，
 批次迴圈中某使用者的並行 INSERT 衝突只會回滾該使用者自己的 SAVEPOINT，不會波及同一 session、
 同一批次中排在他前面、已 flush 但尚未 commit 的其他使用者資料。
 """
@@ -55,7 +55,7 @@ async def test_grant_module_access_uncommitted_given_conflict_on_later_user_will
     transactional_session_factory: AsyncSessionFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """H-01 迴歸：批次共用同一 session 處理 A 後（僅 flush 未 commit），
+    """批次共用同一 session 處理 A 後（僅 flush 未 commit），
     B 因並行 INSERT 撞到唯一約束觸發衝突解決；解決後對整批唯一一次 commit，
     A 的授權列必須真實落地於 DB，而不是被 B 的衝突回滾波及、靜默消失。"""
     user_a = await api_user_factory.create()

@@ -133,7 +133,7 @@ class FileService:
 
         commit 被取消時結果不確定：用獨立連線 shielded 重新確認該 FileResource 的 url 是否等於
         expected_url。相符代表這次交易其實已落地，不可刪除有效檔；不符（含 row 不存在）才清理磁碟。
-        確認查詢本身失敗時狀態未知，保守保留檔案，並讓原始 commit／取消錯誤繼續傳播（L-022）。
+        確認查詢本身失敗時狀態未知，保守保留檔案，並讓原始 commit／取消錯誤繼續傳播。
         """
         try:
             await self.session.commit()
@@ -159,7 +159,7 @@ class FileService:
     async def get_referenceable_file_for_update(self, user_id: int, file_id: int) -> FileResource:
         """
         鎖定 user_id 可引用的檔案：自己上傳的檔案，或 Admin 的素材庫資產（purpose=library）。
-        他人的一般附件與不存在的 id 一律回相同 404，避免以 id 探測他人檔案（M-009）。
+        他人的一般附件與不存在的 id 一律回相同 404，避免以 id 探測他人檔案。
         """
         record = await self.file_resource_repo.get_by_id_for_update(file_id)
         if not record or (record.user_id != user_id and record.purpose != FilePurpose.LIBRARY):
@@ -223,7 +223,7 @@ class FileService:
 
         API 或 worker 在「檔案已寫出」到「FileResource 已 commit」之間失敗、被取消或被強制終止時，
         磁碟會留下沒有任何記錄指向的檔案，也不在 orphan purge 範圍內（它只看有記錄的檔案）；
-        保留時間需遠大於 Job 處理逾時，避免刪到剛寫出、尚未登記的檔案（M-013）。
+        保留時間需遠大於 Job 處理逾時，避免刪到剛寫出、尚未登記的檔案。
         """
         cutoff = time.time() - min_age_seconds
         candidates, stale_temps = await to_thread.run_sync(self._scan_old_worker_files, cutoff)
@@ -260,7 +260,7 @@ class FileService:
     async def delete_from_disk(self, urls: list[str]) -> list[str]:
         """
         在 commit 後依 URL 盡力刪除磁碟檔案，回傳刪除失敗的 URL。
-        DB 已 commit，單一檔案失敗不中止其他檔案、也不拋錯；殘檔記 warning log 供人工清理（L-027）。
+        DB 已 commit，單一檔案失敗不中止其他檔案、也不拋錯；殘檔記 warning log 供人工清理。
         """
         failed_urls: list[str] = []
         for url in urls:

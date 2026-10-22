@@ -59,7 +59,7 @@ class RealtimeSubscriber:
         if self._task is None:
             return
         # 先標記停止再取消：取消觸發的清理若拋出一般例外，會取代 CancelledError，
-        # supervisor 靠這個旗標判斷不再重連，讓 task 結束、stop() 不會無限等待（M-007）。
+        # supervisor 靠這個旗標判斷不再重連，讓 task 結束、stop() 不會無限等待。
         self._stopping = True
         self._task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -103,7 +103,7 @@ class RealtimeSubscriber:
         pubsub = self._redis.pubsub()
         try:
             await pubsub.psubscribe(self._pattern)
-            # 訂閱成功不代表穩定：反覆「連上就斷」時計數必須累積才會到告警門檻（L-064）
+            # 訂閱成功不代表穩定：反覆「連上就斷」時計數必須累積才會到告警門檻
             self._subscribed_at = time.monotonic()
             async for message in pubsub.listen():
                 if message["type"] != "pmessage":

@@ -93,7 +93,7 @@ def apply_order(  # noqa: PLR0913
 
     - SMART 只優先自己的 Private；Public 不因建立者或 creator_id 為 NULL 而額外分層。
     - ALL／MINE 的建立者優先：creator_id 為 NULL 時比較結果為 NULL，DESC 預設 NULLS FIRST，
-      需明確排最後（S10）。
+      需明確排最後。
     - 相關度只在預設的 updated_at 排序時套用；使用者明確選其他欄位時要的是該欄位順序。
     """
     sort_column = getattr(model, sort_by, model.updated_at)

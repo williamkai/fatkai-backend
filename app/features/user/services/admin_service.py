@@ -130,7 +130,7 @@ class AdminService:
         try:
             user_role = await self.role_repo.update(role_id, update_data)
             if user_role is None:
-                # preflight 後角色被併發刪除：commit 前中止，避免回 500（M-003）
+                # preflight 後角色被併發刪除：commit 前中止，避免回 500
                 raise NotFoundError(message="角色不存在")
             await self.session.commit()
         except DatabaseError as db_err:
@@ -180,7 +180,7 @@ class AdminService:
             raise BusinessError(message="不可停權或降權唯一的管理員")
 
         # 只有值真的改變才 bump epoch：欄位出現在 PATCH body 但值與現況相同（no-op）時，
-        # 不該強迫該使用者現有有效的 access token 被判定為 stale（見 AUTH-L1）。
+        # 不該強迫該使用者現有有效的 access token 被判定為 stale。
         # role 比對用 target.role_name（RoleName StrEnum）對 new_role.name（str），與上面
         # would_demote 判斷同一個 role identity 概念，不用 role_id：new_role 是查詢後的
         # UserRole 物件，None 代表這次 PATCH 沒有要變更角色。
@@ -208,7 +208,7 @@ class AdminService:
         await self._get_existing_user(user_id)
         existing = await self.user_module_access_repo.get_record(user_id, module.id)
         if existing and existing.status == ModuleAccessStatus.ACTIVE:
-            # no-op：模組已是目標狀態，不 bump epoch，呼叫端據此略過 prepublish/repair（見 AUTH-L2）。
+            # no-op：模組已是目標狀態，不 bump epoch，呼叫端據此略過 prepublish/repair。
             return existing, None
         if existing:
             changed = await self.user_module_access_repo.set_status_if_changed(
@@ -220,7 +220,7 @@ class AdminService:
         final_record = await self.user_module_access_repo.get_record(user_id, module.id)
         if final_record is None:
             raise DatabaseError(message="模組授權寫入失敗")
-        # 並行 grant 已由另一請求轉為 ACTIVE：本請求是 no-op，不重複 bump epoch（L-005）
+        # 並行 grant 已由另一請求轉為 ACTIVE：本請求是 no-op，不重複 bump epoch
         new_epoch = await self.user_repo.increment_permission_epoch(user_id) if changed else None
         return final_record, new_epoch
 
@@ -236,13 +236,13 @@ class AdminService:
         if not existing:
             raise NotFoundError(message="該使用者原本就沒有此模組權限")
         if existing.status == ModuleAccessStatus.REVOKED:
-            # no-op：模組已是目標狀態，不 bump epoch，呼叫端據此略過 prepublish/repair（見 AUTH-L2）。
+            # no-op：模組已是目標狀態，不 bump epoch，呼叫端據此略過 prepublish/repair。
             return existing, None
 
         changed = await self.user_module_access_repo.set_status_if_changed(
             user_id, module.id, ModuleAccessStatus.REVOKED, admin_note="管理員手動撤銷"
         )
-        # 並行 revoke 已先完成時為 no-op，不重複 bump epoch（L-005）
+        # 並行 revoke 已先完成時為 no-op，不重複 bump epoch
         new_epoch = await self.user_repo.increment_permission_epoch(user_id) if changed else None
         final_record = await self.user_module_access_repo.get_record(user_id, module.id)
         if final_record is None:

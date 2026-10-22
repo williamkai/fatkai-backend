@@ -7,7 +7,7 @@ from app.features.user.services.module_availability_service import ModuleAvailab
 from app.shared.constants import ModuleCode
 from app.shared.security import TokenUser
 
-# FastAPI 以內層 _check 的實際簽章解析依賴；此型別只讓呼叫端靜態得知參數與 awaitable 結果（S-009）
+# FastAPI 以內層 _check 的實際簽章解析依賴；此型別只讓呼叫端靜態得知參數與 awaitable 結果
 type ModuleGuard = Callable[[TokenUser, ModuleAvailabilityService], Awaitable[TokenUser]]
 
 

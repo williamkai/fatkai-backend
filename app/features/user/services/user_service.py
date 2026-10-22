@@ -72,7 +72,7 @@ class UserService:
         if not profile_data and preferences_patch is None:
             return await self.get_me(user_id)
 
-        # 先鎖定並重讀 Profile 再合併 preferences，避免併發 PATCH 互相覆蓋（M-005）
+        # 先鎖定並重讀 Profile 再合併 preferences，避免併發 PATCH 互相覆蓋
         profile = await self.user_repo.lock_or_create_profile(user_id)
         if preferences_patch is not None:
             merged = _merge_preferences(profile.preferences or {}, preferences_patch)

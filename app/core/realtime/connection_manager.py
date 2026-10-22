@@ -88,7 +88,7 @@ class ConnectionManager:
         → RealtimeSubscriber 在每個 worker 上收到 → 呼叫這裡把 message 真正 send_text() 給前端。
 
         提供 recipient_guard 時，有 user_id 的連線在投遞前會被重新驗證資格：不再有權的連線改以
-        revoked_close_code 關閉、不收到這則訊息，避免撤權通知（Pub/Sub）遺失後舊連線持續收訊（H-002）。
+        revoked_close_code 關閉、不收到這則訊息，避免撤權通知（Pub/Sub）遺失後舊連線持續收訊。
         驗證本身失敗時採 fail-closed：這則訊息不投遞，但不因暫時性錯誤斷開連線。"""
         sockets = list(self._rooms.get(room, ()))
         try:

@@ -239,7 +239,7 @@ class NoteRepository(BaseRepository[Note]):
 
     @staticmethod
     def _list_projection_select() -> Select[Any]:
-        """公開列表與審核佇列共用的欄位投影：只取有界的 content excerpt，不載入完整內容（S-003）。"""
+        """公開列表與審核佇列共用的欄位投影：只取有界的 content excerpt，不載入完整內容。"""
         return select(
             Note.id,
             Note.user_id,

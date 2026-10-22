@@ -126,7 +126,7 @@ def test_invite_locations_batch_update_given_order_only_will_pass() -> None:
 
 @pytest.mark.unit
 def test_invite_create_given_duplicate_location_ids_will_raise_validation_error() -> None:
-    """M-008：候選地點 location_id 重複要在 Schema 階段回 422，而不是撞唯一約束變成 500。"""
+    """候選地點 location_id 重複要在 Schema 階段回 422，而不是撞唯一約束變成 500。"""
     with pytest.raises(ValidationError, match="locations 不可包含重複的 location_id"):
         _invite_create(
             title="週末約會",
@@ -151,7 +151,7 @@ def test_invite_create_given_distinct_location_ids_will_pass() -> None:
 
 @pytest.mark.unit
 def test_invite_create_given_window_entirely_in_past_will_raise_validation_error() -> None:
-    """Q-005：可赴約區間的結束時間不可早於現在（避免建立一個沒有任何可選日期的邀請）。"""
+    """可赴約區間的結束時間不可早於現在（避免建立一個沒有任何可選日期的邀請）。"""
     with pytest.raises(ValidationError, match="available_end_at 不可早於現在"):
         _invite_create(
             title="週末約會",
@@ -189,7 +189,7 @@ _SNAPSHOT = {
 
 @pytest.mark.unit
 def test_invite_location_read_given_finalized_link_with_snapshot_will_show_snapshot() -> None:
-    """Q-003：定案地點顯示定案當下的快照，之後修改地點庫項目不影響已定案的邀請。"""
+    """定案地點顯示定案當下的快照，之後修改地點庫項目不影響已定案的邀請。"""
     result = InviteLocationRead.model_validate(_invite_location_ns(is_finalized=True, snapshot=_SNAPSHOT))
 
     assert result.location.name == "定案時的名稱"
@@ -226,7 +226,7 @@ def test_invite_location_read_given_no_applicable_snapshot_will_show_live_locati
     ),
 )
 def test_location_url_given_non_http_value_will_reject(schema: type[BaseModel], field: str, value: str) -> None:
-    """C1：image_url／map_url 只接受 http/https，避免訪客端 href 綁定 javascript: 等 scheme。"""
+    """image_url／map_url 只接受 http/https，避免訪客端 href 綁定 javascript: 等 scheme。"""
     payload: dict[str, object] = {"name": "咖啡廳", field: value}
 
     with pytest.raises(ValidationError, match="網址必須是 http 或 https 開頭"):

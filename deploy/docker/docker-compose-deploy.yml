@@ -81,7 +81,7 @@ services:
     environment:
       - DATABASE__REDIS__PASSWORD=${DATABASE__REDIS__PASSWORD:-}
       - IMAGE_TOON_REDIS_PASSWORD=${IMAGE_TOON_REDIS_PASSWORD:-}
-    # ACL（M-014）：default 使用者給 API（密碼不變）；image_toon 使用者只能碰 Worker 的 Stream 與模型清單 key。
+    # ACL：default 使用者給 API（密碼不變）；image_toon 使用者只能碰 Worker 的 Stream 與模型清單 key。
     # 密碼來自 env_file；缺任一個就拒絕啟動，避免以空密碼或無 Worker 使用者的狀態上線。
     # 變更 Worker 的 Redis 指令或 key 時，同步更新 docs/operations/image-toon-redis-acl.md
     command:

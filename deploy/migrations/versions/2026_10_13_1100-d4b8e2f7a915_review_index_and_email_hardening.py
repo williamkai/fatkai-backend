@@ -1,6 +1,6 @@
 """review_index_and_email_hardening
 
-Nathan 審查 S22／S23／S26：
+本次調整：
 - file_resources.url 加唯一索引（一檔一列，並讓殘檔掃描走索引）
 - 移除 6 個欄位被另一個索引最左前綴完整覆蓋的重複索引
 - users.email 加 CHECK (email = lower(email))，資料庫層保證小寫

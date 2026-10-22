@@ -49,7 +49,7 @@ def _compiled_lock_clause(statement: Any) -> str:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_reference_lookups_will_use_key_share_while_delete_path_keeps_for_update() -> None:
-    """N2：交易／預算引用分類只加 FOR KEY SHARE（引用者互相相容，系統分類不成為跨使用者序列化點），
+    """交易／預算引用分類只加 FOR KEY SHARE（引用者互相相容，系統分類不成為跨使用者序列化點），
     delete／update／建子分類路徑仍是 FOR UPDATE，兩者互斥。"""
     reference_db = _db_result(first=SimpleNamespace(id=11))
     await FinanceCategoryRepository(reference_db).get_by_user_and_id_for_reference(user_id=7, category_id=11)

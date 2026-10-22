@@ -554,7 +554,7 @@ async def test_guest_access_given_token_in_url_path_or_missing_header_will_rejec
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """M-010：token 不可再放進 URL path；缺少 X-Guest-Token header 回 422，舊路徑不存在。"""
+    """token 不可再放進 URL path；缺少 X-Guest-Token header 回 422，舊路徑不存在。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
     headers = auth_headers(await async_login(async_client, credentials))
     invite = await _create_invite(async_client, headers)
@@ -569,7 +569,7 @@ async def test_finalized_invite_given_location_edited_after_finalize_will_keep_s
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """Q-003：定案後修改地點庫項目，已定案邀請的定案地點（Host 詳情與 Guest 畫面）仍顯示定案當下的資料。"""
+    """定案後修改地點庫項目，已定案邀請的定案地點（Host 詳情與 Guest 畫面）仍顯示定案當下的資料。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
     headers = auth_headers(await async_login(async_client, credentials))
     invite = await _create_invite(async_client, headers)
@@ -605,7 +605,7 @@ async def test_host_endpoints_given_second_host_will_return_404_and_leave_first_
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-078：第二位 Host 經 HTTP 操作第一位 Host 的邀請，全部回 404（與不存在相同）且資料不變。"""
+    """第二位 Host 經 HTTP 操作第一位 Host 的邀請，全部回 404（與不存在相同）且資料不變。"""
     owner = auth_headers(
         await async_login(async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE})))
     )
@@ -648,7 +648,7 @@ async def test_location_library_given_second_host_will_not_list_update_or_delete
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-078：地點庫也有 owner scope——第二位 Host 列不到、改不了、刪不掉第一位 Host 的地點。"""
+    """地點庫也有 owner scope——第二位 Host 列不到、改不了、刪不掉第一位 Host 的地點。"""
     modules = frozenset({ModuleCode.DATE_INVITE})
     owner = auth_headers(await async_login(async_client, await api_user_factory.create(module_codes=modules)))
     intruder = auth_headers(await async_login(async_client, await api_user_factory.create(module_codes=modules)))
@@ -670,7 +670,7 @@ async def test_finalize_given_failure_after_writes_will_roll_back_and_keep_invit
     api_user_factory: ApiUserFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-079：定案寫入（地點標記、任務狀態）都 flush 後才失敗，整筆回滾，任務仍是 open 且沒有定案地點。"""
+    """定案寫入（地點標記、任務狀態）都 flush 後才失敗，整筆回滾，任務仍是 open 且沒有定案地點。"""
     headers = auth_headers(
         await async_login(async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE})))
     )
@@ -704,7 +704,7 @@ async def test_guest_response_given_failure_after_upsert_will_roll_back_response
     api_user_factory: ApiUserFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-079：Guest 回覆的 upsert 已 flush、更新 Guest 狀態時失敗，回覆一併回滾，Guest 仍是 pending。"""
+    """Guest 回覆的 upsert 已 flush、更新 Guest 狀態時失敗，回覆一併回滾，Guest 仍是 pending。"""
     headers = auth_headers(
         await async_login(async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE})))
     )

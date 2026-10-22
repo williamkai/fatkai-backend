@@ -55,7 +55,7 @@ async def test_goal_update_given_manual_completed_below_target_will_stay_active(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-038：completed 由餘額推導，未達標時手動送 completed 仍回 active。"""
+    """completed 由餘額推導，未達標時手動送 completed 仍回 active。"""
     api = await create_finance_api(async_client, api_user_factory)
     account_id = resource_id(await create_account(api, name="未達標帳戶", initial_balance="100.00"))
     goal_id = resource_id(await create_goal(api, account_id=account_id, name="手動完成", target_amount="5000.00"))
@@ -169,7 +169,7 @@ async def test_list_goals_given_invalid_status_will_return_422(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """M-SP2-B03-05：打錯字的Goal status必須回422，而非讓DB默默回空集合。"""
+    """打錯字的Goal status必須回422，而非讓DB默默回空集合。"""
     api = await create_finance_api(async_client, api_user_factory)
 
     response = await api.get("/goals/", params={"status": "activ"})
@@ -181,7 +181,7 @@ async def test_goal_create_given_liability_account_will_reject(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """M-SP2-B03-03：信用卡等Liability帳戶餘額代表負債，不可綁定Savings Goal。"""
+    """信用卡等Liability帳戶餘額代表負債，不可綁定Savings Goal。"""
     api = await create_finance_api(async_client, api_user_factory)
     credit_card_id = resource_id(
         await create_account(api, name="信用卡", account_type="credit_card", initial_balance="0")
@@ -288,7 +288,7 @@ async def test_goal_create_given_same_client_uuid_replayed_will_return_same_goal
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-050：同 client_uuid 重送回同一 Goal；刪除後重送不復活而回 tombstone，/sync 帶出刪除列。"""
+    """同 client_uuid 重送回同一 Goal；刪除後重送不復活而回 tombstone，/sync 帶出刪除列。"""
     api = await create_finance_api(async_client, api_user_factory)
     account_id = resource_id(await create_account(api, name="重送帳戶", initial_balance="100.00"))
     payload = {
@@ -316,7 +316,7 @@ async def test_goal_patch_given_single_field_and_freed_slot_will_keep_omitted_fi
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-050：只改一欄時其他欄位保留；帳戶上的未封存目標封存後，舊目標可解除封存。"""
+    """只改一欄時其他欄位保留；帳戶上的未封存目標封存後，舊目標可解除封存。"""
     api = await create_finance_api(async_client, api_user_factory)
     account_id = resource_id(await create_account(api, name="名額帳戶", initial_balance="100.00"))
     old_goal = response_object(

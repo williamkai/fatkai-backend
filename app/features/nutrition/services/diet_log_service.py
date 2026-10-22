@@ -207,7 +207,7 @@ class DietLogService:
         # 外層 SAVEPOINT 同時包住 Fork 與 DietLog INSERT：create_logs_batch 在同一個 session 內多筆連續 flush，
         # 若其中一筆因 client_uuid race 撞到 IntegrityError，沒有 begin_nested() 會讓整個 session 進入
         # aborted 狀態；且 loser 這次新建的 Fork 必須一起撤銷，否則回傳 winner 後仍會留下一筆沒有
-        # DietLog 對應、使用者卻看得到的自有食物（L-044）。
+        # DietLog 對應、使用者卻看得到的自有食物。
         try:
             async with self.session.begin_nested():
                 target_food = await fork_food_item(self.session, self.food_item_repo, obj_in.food_item_id, user_id)

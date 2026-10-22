@@ -19,7 +19,7 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
         super().__init__(model=UserModuleAccess, db=db)
 
     async def create_many(self, data_list: Sequence[dict[str, object]]) -> None:
-        """批次建立多筆存取紀錄；單次flush，不逐筆refresh（回傳值不會被使用時採用，M-SP2-B06-01）。"""
+        """批次建立多筆存取紀錄；單次flush，不逐筆refresh（回傳值不會被使用時採用）。"""
         if not data_list:
             return
         instances = [self.model(**data) for data in data_list]
@@ -69,7 +69,7 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
     ) -> bool:
         """
         條件式轉態：只在目前狀態不是 status 時更新，回傳是否真的改到 row。
-        Read Committed 下並行 UPDATE 會在等待後重新評估 WHERE，故同一轉態只有一個請求回 True（L-005）。
+        Read Committed 下並行 UPDATE 會在等待後重新評估 WHERE，故同一轉態只有一個請求回 True。
         """
         values: dict[str, object] = {"status": status.value}
         if admin_note is not None:

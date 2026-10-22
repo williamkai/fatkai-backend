@@ -1,8 +1,8 @@
 # tests/services/test_life_goal_service.py
 """LifeGoalService 單元測試（Repository 以 mock 取代）。
 
-聚焦本輪修復：update_goal 改用 update_instance 重用已載入的 ORM 實例，
-避免重複 SELECT（L-08）。
+聚焦 update_goal 改用 update_instance 重用已載入的 ORM 實例，
+避免重複 SELECT。
 """
 
 from types import SimpleNamespace
@@ -143,7 +143,7 @@ async def test_delete_goal_given_not_owner_will_raise_not_found(mock_db: AsyncMo
 async def test_update_goal_given_first_quantify_without_current_and_step_will_fill_defaults(
     mock_db: AsyncMock,
 ) -> None:
-    """L-10：原本不量化的目標只帶 target_quantity 時，補 current_quantity=0／quantity_step=1。"""
+    """原本不量化的目標只帶 target_quantity 時，補 current_quantity=0／quantity_step=1。"""
     goal_repo = AsyncMock(spec=LifeGoalRepository)
     loaded = _goal(id=5, user_id=1)
     goal_repo.get_owned_by_id_for_update = AsyncMock(return_value=loaded)
@@ -210,7 +210,7 @@ def _quantified_goal() -> SimpleNamespace:
 async def test_update_goal_given_partial_quantity_fields_that_break_invariant_will_raise_business_error(
     mock_db: AsyncMock, loaded: SimpleNamespace, payload: dict[str, Any]
 ) -> None:
-    """M-011：合併 DB 現值後，target 為 null 時其餘量化欄位須為 null；非 null 時 current／step 不可清空。"""
+    """合併 DB 現值後，target 為 null 時其餘量化欄位須為 null；非 null 時 current／step 不可清空。"""
     goal_repo = AsyncMock(spec=LifeGoalRepository)
     goal_repo.get_owned_by_id_for_update = AsyncMock(return_value=loaded)
     svc = _svc(mock_db, goal_repo)

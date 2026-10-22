@@ -96,7 +96,7 @@ async def test_patch_food_image_given_shared_image_replaced_will_advance_sync_cu
     api_user_factory: ApiUserFactory,
     upload_dir: Path,
 ) -> None:
-    """L-070：原地替換共享 FileResource 後，引用它的 root 與 Fork 都要出現在舊 cursor 的同步並帶新 image_url。"""
+    """原地替換共享 FileResource 後，引用它的 root 與 Fork 都要出現在舊 cursor 的同步並帶新 image_url。"""
     headers = await _user_headers(async_client, api_user_factory, {ModuleCode.FOOD_LIB, ModuleCode.FILES})
     created = _object_data(
         await async_client.post(_FOOD_ITEMS + "/", headers=headers, json=_food_payload("替換圖片同步雞胸"))
@@ -193,7 +193,7 @@ async def test_patch_food_image_given_others_fork_by_admin_will_return_access_de
     api_user_factory: ApiUserFactory,
     upload_dir: Path,
 ) -> None:
-    """L-040：Fork 圖片只有 creator 能改，Admin 也回 403，不寫入檔案且 Fork 圖片不變（known-design §35）。"""
+    """Fork 圖片只有 creator 能改，Admin 也回 403，不寫入檔案且 Fork 圖片不變（known-design §35）。"""
     owner_headers = await _user_headers(async_client, api_user_factory, {ModuleCode.FOOD_LIB, ModuleCode.FILES})
     created = _object_data(
         await async_client.post(_FOOD_ITEMS + "/", headers=owner_headers, json=_food_payload("待審核分支優格"))
@@ -273,7 +273,7 @@ async def test_food_item_authorization_matrix_given_foreign_fork_admin_root_and_
     api_user_factory: ApiUserFactory,
     upload_dir: Path,
 ) -> None:
-    """R-055：他人 Private Fork 的 GET／DELETE 拒絕且資料不變；一般 User 不能 sync-forks；
+    """他人 Private Fork 的 GET／DELETE 拒絕且資料不變；一般 User 不能 sync-forks；
     有 FILES 缺 FOOD_LIB 的圖片 PATCH 也拒絕；Admin 可刪除他人建立的 Public root。"""
     owner_headers = await _user_headers(async_client, api_user_factory, {ModuleCode.FOOD_LIB, ModuleCode.FILES})
     created = _object_data(

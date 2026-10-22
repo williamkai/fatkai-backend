@@ -63,7 +63,7 @@ class ManageOwnExerciseImageUseCase(ManagePublicExerciseImageUseCase):
         user_id: int,
         file: UploadFile,
     ) -> FileUploadResponse:
-        # Fork 圖片只有 creator 能改，Admin 也不例外（known-design §35；deep-code-review L-040）
+        # Fork 圖片只有 creator 能改，Admin 也不例外（known-design §35）
         if exercise.creator_id != user_id:
             raise AccessDeniedError(message="只能管理自己 Fork 的代表圖片")
 

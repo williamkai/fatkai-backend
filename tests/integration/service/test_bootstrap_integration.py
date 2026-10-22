@@ -82,7 +82,7 @@ async def test_sync_module_availability_given_disabled_module_in_db_will_rebuild
 async def test_bootstrap_given_admin_disabled_and_renamed_module_will_keep_admin_settings_and_resync_redis(
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """R-120：Admin 維護過的 Module 名稱／is_active，經 startup 同順序重跑後不被 bootstrap 覆寫。"""
+    """Admin 維護過的 Module 名稱／is_active，經 startup 同順序重跑後不被 bootstrap 覆寫。"""
     redis = redis_manager.get_client()
     async with transactional_session_factory() as session:
         await session.execute(

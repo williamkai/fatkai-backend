@@ -31,7 +31,7 @@ balance_kcal
 projected_weight_kg（摘要）
     錨定推估：last_measured + 延伸區 Σ(consumed - formula_tdee) / 7700；
     無延伸區（effective_end = last_body）時等同 last_measured_weight_kg。
-    延伸區有任何一天沒有可用攝取（無實記也無法平均補值）時為 null，goal_progress 也不輸出（L-072）。
+    延伸區有任何一天沒有可用攝取（無實記也無法平均補值）時為 null，goal_progress 也不輸出。
 
 projected_weight_kg（daily 圖表）
     last_body 以前：start + 全區間累積 / 7700（能量理論軌，與實測對照）。
@@ -261,7 +261,7 @@ def _iter_calendar_days(start: date, end: date) -> list[date]:
     """
     if end < start:
         return []
-    # 以偏移量產生，避免 end 為 date.max 時計算末日次日而 OverflowError（M-020）
+    # 以偏移量產生，避免 end 為 date.max 時計算末日次日而 OverflowError
     return [start + timedelta(days=offset) for offset in range((end - start).days + 1)]
 
 
@@ -525,7 +525,7 @@ def _accumulate_day_balance(  # noqa: PLR0913
     projected_weight_kg: Decimal | None = None
     if ctx.window.can_compute_energy:
         if last_body_date is not None and day > last_body_date and ctx.last_measured_weight is not None:
-            # 延伸區該日沒有可用攝取（無實記也無法平均補值）：未知攝取不可當成零熱量差，不輸出投影（L-072）
+            # 延伸區該日沒有可用攝取（無實記也無法平均補值）：未知攝取不可當成零熱量差，不輸出投影
             if consumed_kcal is not None:
                 projected_weight_kg = _projected_weight_from_balance(
                     ctx.last_measured_weight, cum_balance_after_last_body
@@ -676,7 +676,7 @@ def _build_tdee_calibration(
     measured_span_days = weight.measured_span_days
     span_days_dec = Decimal(measured_span_days)
     # 與實際代謝比較的基準必須是「公式 TDEE」（不含熱量目標 offset）：目標日均 = 公式 TDEE + offset，
-    # 若直接拿目標日均比，有熱量目標的使用者即使公式完全準確也會被誤判為高於／低於公式（S2、Q-B07-06）。
+    # 若直接拿目標日均比，有熱量目標的使用者即使公式完全準確也會被誤判為高於／低於公式。
     # 缺少公式資訊（offset_per_day 為 None）時無法還原，退回目標日均。
     target_per_day = span_totals.total_target_kcal / span_days_dec
     formula_tdee_per_day = decimal_round(target_per_day - (span_totals.offset_per_day or Decimal("0")), 2)
@@ -841,7 +841,7 @@ def _summarize_weight(
     projected_weight: Decimal | None
     if window.days_after_last_body > 0:
         if _has_unknown_extension_intake(daily, last.record_date):
-            projected_weight = None  # 延伸區有攝取未知的日子：不輸出數值投影（L-072）
+            projected_weight = None  # 延伸區有攝取未知的日子：不輸出數值投影
         else:
             extension_balance = _sum_balance_after_last_body(daily, last.record_date)
             projected_weight = _projected_weight_from_balance(last_measured, extension_balance)
@@ -923,7 +923,7 @@ def _goal_projection_end_date(
 ) -> date | None:
     """延伸推估的曆日上限：ETA 與 180 日 cap 中取最早且晚於 effective_end 者。"""
     if effective_end > date.max - timedelta(days=GOAL_PROJECTION_MAX_CALENDAR_DAYS):
-        return None  # 已逼近 date.max，無可延伸的曆日（M-020）
+        return None  # 已逼近 date.max，無可延伸的曆日
     cap_end = effective_end + timedelta(days=GOAL_PROJECTION_MAX_CALENDAR_DAYS)
     candidates: list[date] = [cap_end]
     if eta_date_from_weight is not None:
@@ -1133,7 +1133,7 @@ def _build_goal_progress(
     """目標體重進度、週變化率、預估達標週數／日期。
 
     前提：profile 有 target_weight_kg 且 weight 摘要可算。影響 API：`goal_progress` 區塊。
-    延伸區攝取未知、體重無投影時回傳 None（L-072）。
+    延伸區攝取未知、體重無投影時回傳 None。
     """
     projected_weight_kg = weight.projected_weight_kg
     projected_change_kg = weight.projected_change_kg
@@ -1277,7 +1277,7 @@ def _eta_date(effective_end: date, eta_duration_weeks: Decimal | None) -> date |
     try:
         return effective_end + timedelta(days=calendar_days)
     except OverflowError:
-        return None  # 推估日期超出 date.max，視為無法推估（M-020）
+        return None  # 推估日期超出 date.max，視為無法推估
 
 
 def _verdict_for_goal(goal_type: BodyGoalType, avg_balance: Decimal) -> InsightsVerdict:

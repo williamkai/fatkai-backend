@@ -21,7 +21,7 @@ def _decimal_to_json_number(value: object) -> object:
 def omit_null_in_json_schema(schema: dict[str, Any]) -> None:
     """
     Field 層級 json_schema_extra：PATCH 欄位「可省略但送 null 會被 validator 拒絕」時，
-    從 JSON Schema 移除 null 分支，讓 OpenAPI 契約與 runtime 一致（L-013、L-015）。
+    從 JSON Schema 移除 null 分支，讓 OpenAPI 契約與 runtime 一致。
     只影響文件；runtime 型別仍為 `X | None`，Field 限制照常只套在非 None 分支。
     """
     variants = schema.get("anyOf")

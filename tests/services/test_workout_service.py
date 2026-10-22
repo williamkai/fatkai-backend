@@ -646,7 +646,7 @@ async def test_delete_session_given_repo_returns_false_will_raise_not_found(mock
 async def test_fork_exercises_in_lock_order_given_unordered_duplicate_sets_will_fork_each_id_once_ascending(
     mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """S13：不同請求以相反順序引用 [A, B] 與 [B, A] 時，fork（鎖 Public 動作列）一律依遞增 id，避免死結。"""
+    """不同請求以相反順序引用 [A, B] 與 [B, A] 時，fork（鎖 Public 動作列）一律依遞增 id，避免死結。"""
     forked_order: list[int] = []
 
     async def _fake_fork(_session: object, _repo: object, exercise_id: int, _user_id: int) -> SimpleNamespace:

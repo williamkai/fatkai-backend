@@ -1,7 +1,7 @@
 # tests/core/test_realtime_subscriber.py
-"""RealtimeSubscriber 單元測試（L-06 迴歸：重連 supervisor 先前零測試覆蓋）。
+"""RealtimeSubscriber 單元測試（重連 supervisor 先前零測試覆蓋）。
 
-同時驗證 M-02 修復：`psubscribe` 移入 `try` 區塊後，即使訂閱本身失敗，
+同時驗證 `psubscribe` 移入 `try` 區塊後，即使訂閱本身失敗，
 既有的 `finally`（`punsubscribe` + `aclose`）仍必須被呼叫，不會洩漏連線。
 """
 
@@ -52,7 +52,7 @@ def _subscriber(pubsub: _FakePubSub) -> tuple[RealtimeSubscriber, AsyncMock]:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_listen_once_given_psubscribe_fails_will_still_cleanup_and_propagate() -> None:
-    """M-02 迴歸：psubscribe 本身拋例外時，finally 的 punsubscribe／aclose 仍要被呼叫，不洩漏連線。"""
+    """psubscribe 本身拋例外時，finally 的 punsubscribe／aclose 仍要被呼叫，不洩漏連線。"""
     pubsub = _FakePubSub(psubscribe_error=ConnectionError("redis 中斷"))
     subscriber, _connection_manager = _subscriber(pubsub)
 
@@ -176,7 +176,7 @@ class _FlappingPubSub(_FakePubSub):
 async def test_listen_given_flapping_connection_will_still_reach_alert_threshold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """L-064：每次 psubscribe 成功後立刻 listen 失敗，不可因「訂閱成功」就把失敗計數歸零而永遠不告警。"""
+    """每次 psubscribe 成功後立刻 listen 失敗，不可因「訂閱成功」就把失敗計數歸零而永遠不告警。"""
     subscriber, _connection_manager = _subscriber(_FlappingPubSub())
     sleeps = 0
 
@@ -202,7 +202,7 @@ async def test_listen_given_flapping_connection_will_still_reach_alert_threshold
 async def test_listen_given_connection_was_stable_before_failure_will_restart_failure_count(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """L-064：連線穩定運作超過門檻後才中斷（例如發版換網路），失敗計數重新從第 1 次算起。"""
+    """連線穩定運作超過門檻後才中斷（例如發版換網路），失敗計數重新從第 1 次算起。"""
     subscriber, _connection_manager = _subscriber(_FlappingPubSub())
     subscriber._consecutive_failures = 2
     subscriber._stable_after_seconds = 0.0
@@ -277,7 +277,7 @@ class _BlockingPubSub(_FakePubSub):
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_stop_given_punsubscribe_fails_during_cancel_will_finish_without_reconnect() -> None:
-    """M-007：關閉時清理失敗的例外取代了取消訊號，stop() 仍須完成、aclose 仍被呼叫，且不重新訂閱。"""
+    """關閉時清理失敗的例外取代了取消訊號，stop() 仍須完成、aclose 仍被呼叫，且不重新訂閱。"""
     pubsub = _BlockingPubSub()
     subscriber, _connection_manager = _subscriber(pubsub)
     subscriber.start()
@@ -293,7 +293,7 @@ async def test_stop_given_punsubscribe_fails_during_cancel_will_finish_without_r
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_dispatch_given_recipient_guard_will_forward_guard_and_close_code_to_broadcast() -> None:
-    """H-002：一般事件投遞時要把 recipient_guard 與撤權 close code 交給 ConnectionManager。"""
+    """一般事件投遞時要把 recipient_guard 與撤權 close code 交給 ConnectionManager。"""
     connection_manager = AsyncMock(spec=ConnectionManager)
     guard = AsyncMock(return_value=set())
     subscriber = RealtimeSubscriber(

@@ -147,7 +147,7 @@ async def test_test_send_given_too_many_requests_will_return_429(
     assert [response.status_code for response in responses[:limit]] == [200] * limit
     assert responses[-1].status_code == 429
     assert responses[-1].json()["code"] == "RATE_LIMIT_EXCEEDED"
-    # R-126：429 的請求不得產生寄信副作用
+    # 429 的請求不得產生寄信副作用
     assert sender.send_count == limit
 
 

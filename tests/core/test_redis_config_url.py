@@ -1,4 +1,4 @@
-"""RedisConfig.url 密碼編碼回歸測試（N4）。"""
+"""RedisConfig.url 密碼編碼回歸測試。"""
 
 import pytest
 from redis.asyncio.connection import parse_url

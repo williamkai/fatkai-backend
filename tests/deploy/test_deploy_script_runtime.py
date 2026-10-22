@@ -1,4 +1,4 @@
-"""R-119：在暫存目錄以 fake Docker 執行部署腳本，驗證既有流程與錯誤界線。"""
+"""在暫存目錄以 fake Docker 執行部署腳本，驗證既有流程與錯誤界線。"""
 
 import json
 import os

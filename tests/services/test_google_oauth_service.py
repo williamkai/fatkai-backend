@@ -275,7 +275,7 @@ async def test_handle_callback_given_reused_state_will_reject_without_second_tok
     mock_redis: AsyncMock,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-002：PKCE verifier 以 GETDEL 單次取出；同一 state 第二次回 401，且不再呼叫 Google token endpoint。"""
+    """PKCE verifier 以 GETDEL 單次取出；同一 state 第二次回 401，且不再呼叫 Google token endpoint。"""
     mock_redis.getdel = AsyncMock(side_effect=["test-code-verifier", None])
     oauth_client = MagicMock()
     oauth_client.fetch_token = AsyncMock(return_value={"access_token": "google-access-token"})

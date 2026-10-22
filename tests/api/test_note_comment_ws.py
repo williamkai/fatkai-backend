@@ -1,5 +1,5 @@
 # tests/api/test_note_comment_ws.py
-"""留言 WebSocket endpoint 的連線生命週期測試（C1：不可在長連線期間佔住 DB connection）。"""
+"""留言 WebSocket endpoint 的連線生命週期測試（不可在長連線期間佔住 DB connection）。"""
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -28,7 +28,7 @@ async def _run(ws: MagicMock, use_case: AsyncMock, hub: MagicMock) -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_note_comments_ws_given_admission_passed_will_release_transaction_before_waiting() -> None:
-    """C1：通過可留言性檢查後，先 release_transaction 再進入等待迴圈，連線期間不佔用 DB connection。"""
+    """通過可留言性檢查後，先 release_transaction 再進入等待迴圈，連線期間不佔用 DB connection。"""
     events: list[str] = []
     ws = _ws()
     ws.receive_text = AsyncMock(side_effect=lambda: (events.append("receive"), _raise_disconnect())[1])
@@ -67,7 +67,7 @@ def _raise_disconnect() -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_note_comments_ws_given_client_sends_frame_will_close_with_policy_violation() -> None:
-    """S15：留言 WS 不接受客戶端訊息，收到任何 frame 即關閉連線。"""
+    """留言 WS 不接受客戶端訊息，收到任何 frame 即關閉連線。"""
     ws = _ws()
     ws.receive_text = AsyncMock(return_value="x" * 100)
     use_case = AsyncMock(spec=CommentUseCase)

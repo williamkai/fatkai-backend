@@ -200,7 +200,7 @@ async def test_bootstrap_given_failure_will_not_log_or_raise_raw_detail() -> Non
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_execute_write_given_integrity_error_will_wrap_as_database_error_with_cause() -> None:
-    """S1：Core UPDATE／DELETE 的唯一鍵衝突要與 flush 一致地包成 DatabaseError，Service 才能轉成 409。"""
+    """Core UPDATE／DELETE 的唯一鍵衝突要與 flush 一致地包成 DatabaseError，Service 才能轉成 409。"""
     session = AsyncMock(spec=AsyncSession)
     error = _integrity_error()
     session.execute = AsyncMock(side_effect=error)
@@ -221,7 +221,7 @@ async def test_execute_write_given_integrity_error_will_wrap_as_database_error_w
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["update", "delete", "soft_delete"])
 async def test_base_repository_given_unique_conflict_on_core_write_will_raise_database_error(operation: str) -> None:
-    """S1：BaseRepository 的 Core 寫入不可漏出原生 IntegrityError。"""
+    """BaseRepository 的 Core 寫入不可漏出原生 IntegrityError。"""
     session = AsyncMock(spec=AsyncSession)
     error = _integrity_error()
     session.execute = AsyncMock(side_effect=error)

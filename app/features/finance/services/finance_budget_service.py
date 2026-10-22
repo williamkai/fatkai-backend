@@ -217,7 +217,7 @@ class FinanceBudgetService:
         return budget
 
     async def _load_summary_batch(self, user_id: int, budgets: Sequence[FinanceBudget]) -> _SummaryBatch:
-        """Dashboard 批次：全部預算的子分類一次查完；同一期間的預算合併成一次 GROUP BY（S5）。"""
+        """Dashboard 批次：全部預算的子分類一次查完；同一期間的預算合併成一次 GROUP BY。"""
         all_category_ids = list({item.category_id for budget in budgets for item in budget.items})
         batch = _SummaryBatch(
             child_ids_by_parent=await self.category_repo.list_direct_child_ids_by_parent_ids(user_id, all_category_ids)
@@ -265,7 +265,7 @@ class FinanceBudgetService:
         ]
         total_spent = sum((summary.spent_amount for summary in item_summaries), start=Decimal("0"))
         if not item_summaries and budget.total_limit_amount is not None:
-            # 沒有分類明細的 Budget：總上限涵蓋該期全部支出（Q-001），不能回報 0
+            # 沒有分類明細的 Budget：總上限涵蓋該期全部支出，不能回報 0
             period = (period_start, period_end)
             if period not in batch.total_expense_by_period:
                 batch.total_expense_by_period[period] = await self.transaction_repo.sum_by_type_and_period(

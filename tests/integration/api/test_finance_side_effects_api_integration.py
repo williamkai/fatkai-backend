@@ -1,4 +1,4 @@
-"""Transaction create／PATCH／DELETE 的持久副作用：餘額方向、Goal 狀態轉換與 sync tombstone（R-038、R-043）。"""
+"""Transaction create／PATCH／DELETE 的持久副作用：餘額方向、Goal 狀態轉換與 sync tombstone。"""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ async def test_transaction_create_given_income_and_transfer_will_move_balances_i
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-038：Income 增加餘額；Transfer 來源減少、目標增加，交易可讀回。"""
+    """Income 增加餘額；Transfer 來源減少、目標增加，交易可讀回。"""
     api = await create_finance_api(async_client, api_user_factory)
     source = resource_id(await create_account(api, name="來源", initial_balance="1000.00"))
     target = resource_id(await create_account(api, name="目標", initial_balance="0.00"))
@@ -70,7 +70,7 @@ async def test_transaction_create_and_patch_given_linked_goal_will_transition_be
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-038、R-043：跨過目標金額時 Goal 變 completed，PATCH 降回目標以下時回到 active。"""
+    """跨過目標金額時 Goal 變 completed，PATCH 降回目標以下時回到 active。"""
     api = await create_finance_api(async_client, api_user_factory)
     account = resource_id(await create_account(api, name="存錢帳戶", initial_balance="0.00"))
     goal = resource_id(await create_goal(api, account_id=account, name="旅費", target_amount="500.00"))
@@ -90,7 +90,7 @@ async def test_transaction_patch_given_transfer_amount_will_adjust_both_accounts
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-043：Transfer 金額 PATCH 後兩端餘額都依差額調整。"""
+    """Transfer 金額 PATCH 後兩端餘額都依差額調整。"""
     api = await create_finance_api(async_client, api_user_factory)
     source = resource_id(await create_account(api, name="來源", initial_balance="1000.00"))
     target = resource_id(await create_account(api, name="目標", initial_balance="0.00"))
@@ -106,7 +106,7 @@ async def test_transaction_patch_given_rejected_update_will_keep_transaction_and
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-043：PATCH 被拒（分類類型不符、或試圖修改不可變欄位）時交易與餘額都不變。"""
+    """PATCH 被拒（分類類型不符、或試圖修改不可變欄位）時交易與餘額都不變。"""
     api = await create_finance_api(async_client, api_user_factory)
     account = resource_id(await create_account(api, name="帳戶", initial_balance="1000.00"))
     expense = await create_transaction(
@@ -133,7 +133,7 @@ async def test_transaction_delete_given_sync_after_delete_will_return_tombstone(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-043：DELETE 後 sync 回傳帶 deleted_at／updated_at 的 tombstone，餘額回沖。"""
+    """DELETE 後 sync 回傳帶 deleted_at／updated_at 的 tombstone，餘額回沖。"""
     api = await create_finance_api(async_client, api_user_factory)
     account = resource_id(await create_account(api, name="帳戶", initial_balance="1000.00"))
     expense = await create_transaction(

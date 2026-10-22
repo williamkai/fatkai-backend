@@ -39,7 +39,7 @@ def test_sniff_video_given_non_mp4_iso_container_will_return_none(brand: bytes) 
 
 @pytest.mark.unit
 def test_sniff_video_given_mp4_brand_only_in_minor_version_will_return_none() -> None:
-    """L-085：offset 12 是 minor version，不是 brand，不可因此判成 mp4。"""
+    """offset 12 是 minor version，不是 brand，不可因此判成 mp4。"""
     content = (32).to_bytes(4, "big") + b"ftyp" + b"XXXX" + b"mp42" + b"\x00" * 16
 
     assert sniff_video_mime(content) is None

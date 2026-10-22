@@ -1,4 +1,4 @@
-"""User／Admin 輸入 schema 與 DB 欄位長度對齊的邊界測試（M-B03-01）。"""
+"""User／Admin 輸入 schema 與 DB 欄位長度對齊的邊界測試。"""
 
 import pytest
 from pydantic import ValidationError

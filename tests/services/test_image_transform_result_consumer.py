@@ -1,5 +1,5 @@
 # tests/services/test_image_transform_result_consumer.py
-"""ImageTransformResultConsumer 單元測試：殘留輸出檔清除（M-013）、取消／PEL 與錯誤處理邊界（R-102）。"""
+"""ImageTransformResultConsumer 單元測試：殘留輸出檔清除、取消／PEL 與錯誤處理邊界。"""
 
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
@@ -65,7 +65,7 @@ def _consumer_with_redis(monkeypatch: pytest.MonkeyPatch) -> tuple[ImageTransfor
 async def test_drain_own_pending_given_unacked_entries_will_process_and_ack_until_empty(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """S7：重啟後先以 id 0 讀回自己未確認的訊息並處理，直到沒有為止。"""
+    """重啟後先以 id 0 讀回自己未確認的訊息並處理，直到沒有為止。"""
     consumer, redis, handled = _consumer_with_redis(monkeypatch)
     redis.xreadgroup = AsyncMock(
         side_effect=[
@@ -84,7 +84,7 @@ async def test_drain_own_pending_given_unacked_entries_will_process_and_ack_unti
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_remove_consumer_given_pending_messages_will_keep_consumer(monkeypatch: pytest.MonkeyPatch) -> None:
-    """S7：停止時仍有 pending 就不能 DELCONSUMER，否則未處理的結果會被丟棄。"""
+    """停止時仍有 pending 就不能 DELCONSUMER，否則未處理的結果會被丟棄。"""
     consumer, redis, _ = _consumer_with_redis(monkeypatch)
     redis.xinfo_consumers = AsyncMock(return_value=[{"name": consumer._consumer_name, "pending": 3}])
 
@@ -109,7 +109,7 @@ async def test_remove_consumer_given_no_pending_will_delete_consumer(monkeypatch
 async def test_reclaim_stale_pending_given_orphaned_entries_will_claim_process_and_ack(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """S7：已停止的舊 process 閒置過久的 pending 由存活的 consumer 認領處理；間隔未到不重複掃。"""
+    """已停止的舊 process 閒置過久的 pending 由存活的 consumer 認領處理；間隔未到不重複掃。"""
     consumer, redis, handled = _consumer_with_redis(monkeypatch)
     redis.xautoclaim = AsyncMock(
         side_effect=[
@@ -132,7 +132,7 @@ async def test_reclaim_stale_pending_given_orphaned_entries_will_claim_process_a
 async def test_process_entries_given_cancelled_during_handle_will_not_ack_and_leave_entry_pending(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-102：處理中被取消（shutdown）時不可 XACK，訊息留在 PEL，由下次啟動 drain 或他人認領。"""
+    """處理中被取消（shutdown）時不可 XACK，訊息留在 PEL，由下次啟動 drain 或他人認領。"""
     consumer, redis, _ = _consumer_with_redis(monkeypatch)
     monkeypatch.setattr(consumer, "_handle_entry", AsyncMock(side_effect=asyncio.CancelledError))
 
@@ -166,7 +166,7 @@ async def test_process_entries_given_second_entry_cancelled_will_only_ack_first(
 async def test_handle_entry_given_malformed_message_will_skip_without_touching_service(
     monkeypatch: pytest.MonkeyPatch, fields: dict[str, str]
 ) -> None:
-    """R-102：格式錯誤的訊息只略過（交由逾時掃描收斂），不呼叫 Service、不拋出而阻塞整個迴圈。"""
+    """格式錯誤的訊息只略過（交由逾時掃描收斂），不呼叫 Service、不拋出而阻塞整個迴圈。"""
     service = AsyncMock()
     _patch_service(monkeypatch, service)
     consumer = ImageTransformResultConsumer()
@@ -181,7 +181,7 @@ async def test_handle_entry_given_malformed_message_will_skip_without_touching_s
 async def test_handle_entry_given_apply_result_fails_will_swallow_and_allow_ack(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-102：回寫失敗只記錄；訊息仍會被 XACK，Job 由逾時掃描標記 failed，避免毒訊息無限重送。"""
+    """回寫失敗只記錄；訊息仍會被 XACK，Job 由逾時掃描標記 failed，避免毒訊息無限重送。"""
     service = AsyncMock()
     service.apply_result = AsyncMock(side_effect=RuntimeError("db down"))
     _patch_service(monkeypatch, service)
@@ -198,7 +198,7 @@ async def test_handle_entry_given_apply_result_fails_will_swallow_and_allow_ack(
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_run_given_redis_error_will_sleep_and_restart_loop(monkeypatch: pytest.MonkeyPatch) -> None:
-    """R-102：Redis 短暫異常時 supervisor 不終止，等待後重新建立 group 並繼續。"""
+    """Redis 短暫異常時 supervisor 不終止，等待後重新建立 group 並繼續。"""
     consumer, redis, _ = _consumer_with_redis(monkeypatch)
     redis.xreadgroup = AsyncMock(side_effect=[RedisError("conn lost"), asyncio.CancelledError])
     sleeps: list[float] = []

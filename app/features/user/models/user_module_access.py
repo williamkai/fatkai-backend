@@ -42,7 +42,7 @@ class UserModuleAccess(Base, TimestampMixin):
     )
     admin_note: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="管理員審核備註")
     # 注意：此欄位目前尚未實作——全 app 沒有任何讀寫路徑，active_modules、token claim、require_module 都不看它，
-    # 在 DB 直接設定到期日也不會讓授權過期（Nathan review S11，決議保留欄位）。要啟用需同時實作到期判斷與 epoch 處理。
+    # 在 DB 直接設定到期日也不會讓授權過期（決議保留欄位）。要啟用需同時實作到期判斷與 epoch 處理。
     expired_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,

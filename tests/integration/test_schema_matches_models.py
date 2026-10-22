@@ -1,4 +1,4 @@
-"""已遷移的真實資料庫結構與 ORM metadata 一致性（R-083／R-088／R-094／R-101）。
+"""已遷移的真實資料庫結構與 ORM metadata 一致性。
 
 通用 harness 只確認資料表存在；這裡逐表比對欄位型別／nullable、FK delete action、unique 約束與索引，
 讓 migration 與 model 任一邊漏改時能在測試階段被抓到，而不是等到部署。
@@ -27,7 +27,7 @@ pytestmark = [
     pytest.mark.asyncio(loop_scope="session"),
 ]
 
-# S25：比對全部 ORM 資料表（含日後新增者），不再手動維護清單；確實無法比對的表放進 _SKIPPED_TABLES 並寫明原因
+# 比對全部 ORM 資料表（含日後新增者），不再手動維護清單；確實無法比對的表放進 _SKIPPED_TABLES 並寫明原因
 _SKIPPED_TABLES: dict[str, str] = {}
 _TABLES = tuple(sorted(name for name in Base.metadata.tables if name not in _SKIPPED_TABLES))
 _DIALECT = postgresql.dialect()
@@ -167,12 +167,12 @@ async def test_migrated_schema_given_table_will_match_orm_columns_constraints_an
         model, database = await connection.run_sync(_compare, table_name)
 
     assert database["columns"] == model["columns"]
-    # R-129：server default（含「model 沒宣告、資料庫卻有」）也要一致；identity／serial 主鍵的 nextval 不計入
+    # server default（含「model 沒宣告、資料庫卻有」）也要一致；identity／serial 主鍵的 nextval 不計入
     assert _without_identity(database["server_defaults"]) == _without_identity(model["server_defaults"])
     assert database["foreign_keys"] == model["foreign_keys"]
     assert database["unique_columns"] == model["unique_columns"]
     assert database["index_names"] >= model["index_names"]
-    # R-129：索引的欄位順序與 unique 旗標也要一致；S25：partial index 的 WHERE 條件也要一致
+    # 索引的欄位順序與 unique 旗標也要一致；partial index 的 WHERE 條件也要一致
     assert {name: database["index_shapes"][name] for name in model["index_shapes"]} == model["index_shapes"]
 
 
@@ -186,7 +186,7 @@ async def test_schema_comparison_given_known_constraints_will_actually_detect_th
     assert (("room_id",), "chat_rooms", ("id",), "CASCADE") in members["foreign_keys"]
     assert snapshots["columns"]["location_snapshot"][1] is True
 
-    # R-129：server default 比對必須真的看到值，而不是兩邊都空
+    # server default 比對必須真的看到值，而不是兩邊都空
     async with engine.connect() as connection:
         model_guests, db_guests = await connection.run_sync(_compare, "date_invite_guests")
     assert db_guests["server_defaults"]["status"] == "pending"
@@ -196,7 +196,7 @@ async def test_schema_comparison_given_known_constraints_will_actually_detect_th
 async def test_schema_comparison_given_module_and_profile_tables_will_detect_unique_and_cascade(
     transactional_app: FastAPI,
 ) -> None:
-    """R-122：新納入的三張表，其 composite unique、code unique、user_id unique 與 User FK CASCADE 必須真的被比對到。"""
+    """新納入的三張表，其 composite unique、code unique、user_id unique 與 User FK CASCADE 必須真的被比對到。"""
     async with engine.connect() as connection:
         _, access = await connection.run_sync(_compare, "user_module_access")
         _, modules = await connection.run_sync(_compare, "system_modules")
@@ -213,7 +213,7 @@ async def test_schema_comparison_given_module_and_profile_tables_will_detect_uni
 async def test_schema_comparison_given_partial_unique_style_code_will_keep_soft_delete_predicate(
     transactional_app: FastAPI,
 ) -> None:
-    """R-129：Style code 的 partial unique 必須保留 `deleted_at IS NULL`，soft-delete 後才能重建同 code。"""
+    """Style code 的 partial unique 必須保留 `deleted_at IS NULL`，soft-delete 後才能重建同 code。"""
 
     def _partial_indexes(connection: Connection) -> list[Any]:
         return [
@@ -231,7 +231,7 @@ async def test_schema_comparison_given_partial_unique_style_code_will_keep_soft_
 
 
 async def test_normalize_predicate_given_equivalent_spellings_will_compare_equal() -> None:
-    """S25：model 端 `deleted_at IS NULL` 與 PostgreSQL 反射出的 `(deleted_at IS NULL)`、含型別轉型的寫法視為相同。"""
+    """model 端 `deleted_at IS NULL` 與 PostgreSQL 反射出的 `(deleted_at IS NULL)`、含型別轉型的寫法視為相同。"""
     assert _normalize_predicate("deleted_at IS NULL") == _normalize_predicate("(deleted_at IS NULL)")
     assert _normalize_predicate("status = 'open'") == _normalize_predicate("((status)::text = 'open'::text)")
     assert _normalize_predicate("status IN ('active', 'completed')") == _normalize_predicate(
@@ -244,7 +244,7 @@ async def test_normalize_predicate_given_equivalent_spellings_will_compare_equal
 async def test_schema_comparison_given_soft_delete_partial_unique_will_compare_predicate(
     transactional_app: FastAPI,
 ) -> None:
-    """S25：軟刪除的 partial unique 必須真的被讀到 WHERE 條件，避免比對函式兩邊都是 None 而永遠通過。"""
+    """軟刪除的 partial unique 必須真的被讀到 WHERE 條件，避免比對函式兩邊都是 None 而永遠通過。"""
     async with engine.connect() as connection:
         model, database = await connection.run_sync(_compare, "finance_accounts")
 

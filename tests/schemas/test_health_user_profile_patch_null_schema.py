@@ -15,7 +15,7 @@ from app.features.user.schemas.user_schema import UserProfileUpdate
         (UserProfileUpdate, "fat_ratio"),
         (UserProfileUpdate, "goal_type"),
         (UserProfileUpdate, "calorie_offset"),
-        # R-018：偏好設定改為不接受 null（省略代表不變，清空請送空陣列）
+        # 偏好設定改為不接受 null（省略代表不變，清空請送空陣列）
         (UserProfileUpdate, "preferences"),
     ],
 )

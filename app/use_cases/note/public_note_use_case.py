@@ -66,7 +66,7 @@ class PublicNoteUseCase:
         )
 
     async def get_pending_note_for_review(self, note_id: int) -> NoteAdminReviewDetailRead:
-        """Admin 審核前讀取待審筆記全文與全部附件；只開放 pending，不讓 Admin 讀取他人私人筆記（L-050）。"""
+        """Admin 審核前讀取待審筆記全文與全部附件；只開放 pending，不讓 Admin 讀取他人私人筆記。"""
         note = await self.note_repo.get_pending_by_id(note_id)
         if not note:
             raise NotFoundError(message="找不到該筆記，或該筆記目前非審核中狀態")

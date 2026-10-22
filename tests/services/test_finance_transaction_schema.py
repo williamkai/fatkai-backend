@@ -1,4 +1,4 @@
-"""Finance TransactionCreate schema 單元測試（H-07）。"""
+"""Finance TransactionCreate schema 單元測試。"""
 
 from datetime import UTC, datetime
 
@@ -29,7 +29,7 @@ def test_transaction_create_given_expense_with_transfer_account_id_will_strip_fi
 
 @pytest.mark.unit
 def test_transaction_create_given_note_over_1000_chars_will_raise() -> None:
-    """M-SP2-B03-04：note比照merchant／description補上長度上限，避免list response無上限放大。"""
+    """note比照merchant／description補上長度上限，避免list response無上限放大。"""
     with pytest.raises(ValidationError, match="note"):
         TransactionCreate.model_validate(_base_payload(note="A" * 1001))
 
@@ -43,14 +43,14 @@ def test_transaction_create_given_note_at_1000_chars_will_pass() -> None:
 
 @pytest.mark.unit
 def test_transaction_update_given_note_over_1000_chars_will_raise() -> None:
-    """M-SP2-B03-04：PATCH路徑同樣需要note長度上限。"""
+    """PATCH路徑同樣需要note長度上限。"""
     with pytest.raises(ValidationError, match="note"):
         TransactionUpdate.model_validate({"note": "A" * 1001})
 
 
 @pytest.mark.unit
 def test_transaction_list_params_given_reversed_date_range_will_raise() -> None:
-    """M-SP2-B03-05：反向日期範圍必須在schema層拒絕，而非讓DB回200空集合。"""
+    """反向日期範圍必須在schema層拒絕，而非讓DB回200空集合。"""
     with pytest.raises(ValidationError, match="end_date 不可早於 start_date"):
         TransactionListParams.model_validate({"start_date": "2026-08-01", "end_date": "2026-07-01"})
 
@@ -112,7 +112,7 @@ def test_transaction_create_given_transfer_will_clear_category_id() -> None:
 
 @pytest.mark.unit
 def test_transaction_update_given_explicit_null_category_will_raise() -> None:
-    """M-R3-03：PATCH explicit null category_id 回 422。"""
+    """PATCH explicit null category_id 回 422。"""
     with pytest.raises(ValidationError):
         TransactionUpdate.model_validate({"category_id": None})
 

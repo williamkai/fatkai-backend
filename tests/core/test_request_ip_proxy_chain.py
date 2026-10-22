@@ -1,7 +1,7 @@
-"""代理鏈到客戶端 IP 的端到端來源路徑（R-118）：Uvicorn ProxyHeadersMiddleware → get_client_ip。
+"""代理鏈到客戶端 IP 的端到端來源路徑：Uvicorn ProxyHeadersMiddleware → get_client_ip。
 
 限流 key、Turnstile `remote_ip` 與 WebSocket 限流都只經 `get_client_ip`，所以固定這一條路徑即可。
-政策（known-design Q-034）：正式站 `TRUST_CLOUDFLARE_IP=true`，只經 Cloudflare Tunnel 進入，
+政策（known-design）：正式站 `TRUST_CLOUDFLARE_IP=true`，只經 Cloudflare Tunnel 進入，
 取用 Cloudflare 覆寫的 `CF-Connecting-IP`；`X-Forwarded-For` 可被客戶端附帶，不可作為正式站判斷依據。
 """
 

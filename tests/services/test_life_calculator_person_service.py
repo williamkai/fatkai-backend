@@ -1,8 +1,8 @@
 # tests/services/test_life_calculator_person_service.py
 """LifeCalculatorPersonService 單元測試（Repository 以 mock 取代）。
 
-聚焦本輪修復：delete_person 需一併解除已綁定目標的 person_id（M-07），
-update_person 改用 update_instance 避免重複 SELECT（L-08）。
+聚焦 delete_person 需一併解除已綁定目標的 person_id，
+update_person 改用 update_instance 避免重複 SELECT。
 """
 
 from datetime import date
@@ -133,7 +133,7 @@ async def test_update_person_given_owned_person_will_reuse_loaded_instance(mock_
 async def test_create_person_given_limit_reached_will_raise_business_error_and_not_write(
     mock_db: AsyncMock,
 ) -> None:
-    """L-12：清單 API 不分頁，建立端以每人上限保證回應有界。"""
+    """清單 API 不分頁，建立端以每人上限保證回應有界。"""
     person_repo = AsyncMock(spec=LifeCalculatorPersonRepository)
     person_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     person_repo.count_by_user = AsyncMock(return_value=LIFE_CALCULATOR_PEOPLE_MAX_PER_USER)

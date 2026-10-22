@@ -59,7 +59,7 @@ def test_complete_registration_request_given_weak_password_will_reject(password:
 
 @pytest.mark.unit
 def test_user_create_given_password_field_will_ignore_it_so_registrant_cannot_preset_password() -> None:
-    """S3：註冊請求不再有 password 欄位；多送的欄位不會被存進任何地方。"""
+    """註冊請求不再有 password 欄位；多送的欄位不會被存進任何地方。"""
     user = UserCreate.model_validate(
         {"username": "fatkai", "email": "bob@example.com", "turnstile_token": "t", "password": "Secret123"}
     )

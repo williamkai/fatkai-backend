@@ -539,7 +539,7 @@ async def test_update_food_given_duplicate_root_key_will_raise_conflict(mock_db:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_food_given_concurrently_hard_deleted_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """M-SP2-B01-05：並行 hard DELETE 勝出時，locked active-only 查詢應直接找不到 row 並回 404，
+    """並行 hard DELETE 勝出時，locked active-only 查詢應直接找不到 row 並回 404，
     不可繼續對 stale ORM instance 做 update_instance（避免 StaleDataError 被翻成未翻譯 500）。"""
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_read_by_id_for_update = AsyncMock(return_value=None)
@@ -597,7 +597,7 @@ async def test_delete_food_given_not_creator_nor_admin_will_raise_access_denied(
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_delete_food_given_creator_will_soft_delete_clear_diet_refs_and_commit(mock_db: AsyncMock) -> None:
-    """delete_food：建立者刪除一律軟刪除（L-069），釋放圖片引用並清空飲食紀錄引用（L-071），最後 commit。"""
+    """delete_food：建立者刪除一律軟刪除，釋放圖片引用並清空飲食紀錄引用，最後 commit。"""
     mock_db.commit = AsyncMock()
     food = _food_row(id=11, creator_id=1)
     food.image_file_id = 7
@@ -716,7 +716,7 @@ async def test_delete_food_given_public_with_fork_will_soft_delete_and_preserve_
 async def test_create_food_given_same_uuid_committed_while_waiting_root_lock_will_return_existing_without_overwrite(
     mock_db: AsyncMock,
 ) -> None:
-    """L-042：撞名分支鎖定 Public root 後命中同 key 的 Fork，直接回傳且不以本次 payload 覆寫。"""
+    """撞名分支鎖定 Public root 後命中同 key 的 Fork，直接回傳且不以本次 payload 覆寫。"""
     _stub_begin_nested(mock_db)
     public_root = _food_row(id=40, name="優格", brand=None, is_public=True)
     winner = _food_row(id=41, name="優格", brand=None, is_public=False, creator_id=1, parent_id=40)
@@ -751,7 +751,7 @@ async def test_create_food_given_same_uuid_committed_while_waiting_root_lock_wil
 async def test_create_food_given_existing_fork_and_omitted_fields_will_not_overwrite_them_with_none(
     mock_db: AsyncMock,
 ) -> None:
-    """S4：撞名且已有 Fork 時只覆寫實際送出的欄位；沒送的 sodium／sugar 等不會被清成 None。"""
+    """撞名且已有 Fork 時只覆寫實際送出的欄位；沒送的 sodium／sugar 等不會被清成 None。"""
     _stub_begin_nested(mock_db)
     mock_db.commit = AsyncMock()
     existing_public = _food_row(id=10, name="蛋", brand="品牌", is_public=True)

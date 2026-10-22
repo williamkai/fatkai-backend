@@ -173,7 +173,7 @@ async def resend_verification(  # noqa: PLR0913
     _: ResendVerificationRateLimitDep,
 ) -> ResponseSchema[dict[str, str]]:
     await turnstile.verify(token=data.turnstile_token, remote_ip=get_client_ip(request))
-    # 寄信放背景：有無待驗證註冊都回相同 200，寄信故障也不會讓回應洩漏帳號狀態（L-083）
+    # 寄信放背景：有無待驗證註冊都回相同 200，寄信故障也不會讓回應洩漏帳號狀態
     verify_link = await service.prepare_resend_verification(data.email)
     if verify_link is not None:
         background_tasks.add_task(service.send_verification_link, data.email, verify_link)

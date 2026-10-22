@@ -79,7 +79,7 @@ async def test_sync_food_items_given_since_cursor_will_return_only_newer_changes
     api_user_factory: ApiUserFactory,
 ) -> None:
     """
-    刪除一律軟刪除並保留 tombstone（L-069），刪除路徑見 test_sync_food_items_given_*_deleted_*。
+    刪除一律軟刪除並保留 tombstone，刪除路徑見 test_sync_food_items_given_*_deleted_*。
     """
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
     headers = auth_headers(await async_login(async_client, credentials))
@@ -109,7 +109,7 @@ async def test_sync_food_items_given_patch_after_cursor_will_return_updated_fork
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-109：保存 cursor 後 PATCH 自己的 Fork，舊 since 增量同步要回傳更新後的內容。
+    """保存 cursor 後 PATCH 自己的 Fork，舊 since 增量同步要回傳更新後的內容。
 
     harness 的 outer transaction 內 `now()` 固定，故 cursor 取較早時間；重點是核對 sync DTO 內容。
     """
@@ -134,7 +134,7 @@ async def test_sync_food_items_given_unused_public_root_deleted_will_return_tomb
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-069：沒有被 Fork 的 Public root 刪除後也是軟刪除，其他 User 的增量同步要收到 tombstone。"""
+    """沒有被 Fork 的 Public root 刪除後也是軟刪除，其他 User 的增量同步要收到 tombstone。"""
     creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
     other = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
     creator_headers = auth_headers(await async_login(async_client, creator))
@@ -158,7 +158,7 @@ async def test_delete_food_item_given_own_fork_deleted_will_allow_forking_same_p
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-069：Fork 改為軟刪除後，uq_food_fork 必須排除已刪除列，同一位 User 才能再次 Fork 同一個公版食物。"""
+    """Fork 改為軟刪除後，uq_food_fork 必須排除已刪除列，同一位 User 才能再次 Fork 同一個公版食物。"""
     creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB, ModuleCode.DIET_LOG}))
     user = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB, ModuleCode.DIET_LOG}))
     creator_headers = auth_headers(await async_login(async_client, creator))
@@ -188,7 +188,7 @@ async def test_food_pagination_given_shared_updated_at_will_return_disjoint_comp
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-058：同一交易內建立的資料 updated_at 相同，search 翻頁與 sync keyset 翻頁都依 id 決勝，不重複也不遺漏。"""
+    """同一交易內建立的資料 updated_at 相同，search 翻頁與 sync keyset 翻頁都依 id 決勝，不重複也不遺漏。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
     headers = auth_headers(await async_login(async_client, credentials))
     expected: set[int] = set()
@@ -388,7 +388,7 @@ async def test_update_food_given_already_hard_deleted_will_return_not_found(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """M-SP2-B01-05：unused Public root 被 hard DELETE 後 PATCH 應鎖定 active-only 查詢直接回 404，不可 500。"""
+    """unused Public root 被 hard DELETE 後 PATCH 應鎖定 active-only 查詢直接回 404，不可 500。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
     headers = auth_headers(await async_login(async_client, credentials))
     created = await _create_food_item(async_client, headers, creator_id=credentials.user_id)
@@ -478,7 +478,7 @@ async def test_food_search_scope_given_own_unforked_public_root_will_include_it_
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-041：mine 包含自己建立且尚未被自己 Fork 的 Public root；all 為 Public ∪ 自己的 Private。"""
+    """mine 包含自己建立且尚未被自己 Fork 的 Public root；all 為 Public ∪ 自己的 Private。"""
     owner = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
     other = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
     owner_headers = auth_headers(await async_login(async_client, owner))

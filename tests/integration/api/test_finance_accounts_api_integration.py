@@ -116,8 +116,8 @@ async def test_create_account_given_client_uuid_reused_after_close_will_return_c
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-B20-01：帳戶封存後，同一 client_uuid 的離線重送回傳該封存帳戶（tombstone）而非錯誤；
-    客戶端據此標記已同步，下次 pull 取得 deleted_at 後在本機標成已封存。帳戶本身維持封存、不會復活（L-01）。"""
+    """帳戶封存後，同一 client_uuid 的離線重送回傳該封存帳戶（tombstone）而非錯誤；
+    客戶端據此標記已同步，下次 pull 取得 deleted_at 後在本機標成已封存。帳戶本身維持封存、不會復活。"""
     api = await create_finance_api(async_client, api_user_factory)
     retry_client_uuid = str(uuid4())
     original = response_object(
@@ -177,7 +177,7 @@ async def test_update_account_given_already_closed_will_return_not_found_without
     api_user_factory: ApiUserFactory,
 ) -> None:
     """
-    M-SP2-B01-03：Close 後 PATCH 應鎖定 active-only 查詢直接找不到 row 並回 404，不可寫入 archive row 的 metadata。
+    Close 後 PATCH 應鎖定 active-only 查詢直接找不到 row 並回 404，不可寫入 archive row 的 metadata。
     """
     api = await create_finance_api(async_client, api_user_factory)
     account_id = resource_id(await create_account(api, name="待封存後PATCH帳戶", initial_balance="500.00"))
@@ -353,7 +353,7 @@ async def test_close_child_account_given_negative_balance_will_pull_deficit_from
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """M-01 迴歸：子帳戶透支關閉時，父帳戶須反向撥款吸收虧空，family total 不可憑空增加。"""
+    """子帳戶透支關閉時，父帳戶須反向撥款吸收虧空，family total 不可憑空增加。"""
     api = await create_finance_api(async_client, api_user_factory)
     parent_id = resource_id(await create_account(api, name="活儲", initial_balance="5000.00"))
     child_id = resource_id(await create_child_account(api, parent_id=parent_id, name="旅遊子帳"))
@@ -522,7 +522,7 @@ async def test_credit_card_settings_given_partial_patch_will_keep_omitted_fields
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-082：PATCH 只更新有提供的欄位；漏送的 default_payment_account_id 不可被清成 null，明確 null 才清除。"""
+    """PATCH 只更新有提供的欄位；漏送的 default_payment_account_id 不可被清成 null，明確 null 才清除。"""
     api = await create_finance_api(async_client, api_user_factory)
     bank_id = resource_id(await create_account(api, name="預設繳款銀行", initial_balance="1000"))
     card_id = resource_id(
@@ -772,7 +772,7 @@ async def test_sync_accounts_given_row_updated_between_pages_will_not_skip_with_
     api_user_factory: ApiUserFactory,
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """翻頁途中已讀的列被更新而移到最後：keyset 游標（since + after_id）不會跳過下一筆（R-034）。"""
+    """翻頁途中已讀的列被更新而移到最後：keyset 游標（since + after_id）不會跳過下一筆。"""
     api = await create_finance_api(async_client, api_user_factory)
     ids = [resource_id(await create_account(api, name=f"游標帳戶{index}")) for index in range(3)]
 

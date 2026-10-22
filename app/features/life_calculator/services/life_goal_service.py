@@ -108,7 +108,7 @@ class LifeGoalService:
 
     @staticmethod
     def _apply_quantity_invariants(goal: LifeGoal, update_data: dict[str, Any]) -> None:
-        """以 DB 現值合併 PATCH 後維持量化欄位不變量（M-011）：
+        """以 DB 現值合併 PATCH 後維持量化欄位不變量：
         - 合併後 `target_quantity` 為 NULL：`current_quantity`／`quantity_unit`／`quantity_step` 不可被設為非 NULL；
         - 合併後 `target_quantity` 非 NULL：`current_quantity`／`quantity_step` 不可被清成 NULL；
           原本不量化的目標首次量化時，補上與建立時相同的預設值（current=0、step=1）。

@@ -1,4 +1,4 @@
-"""聊天室 REST 端點授權矩陣（deep-code-review 殘餘風險：WS/API 整合層測試缺口）。
+"""聊天室 REST 端點授權矩陣。
 
 聚焦 REST 端點本身（非經 WS `authorize_and_join`）的授權邊界，成員/封鎖狀態透過
 `ChatFactory` 直接以 ORM 建立，模擬「已經加入過聊天室」的既有狀態。
@@ -72,7 +72,7 @@ async def test_create_room_given_password_over_bcrypt_limit_will_return_422_and_
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-087／L-061：私人房間密碼超過 bcrypt 的 72 bytes（中文一字約 3 bytes）回 422，剛好 72 bytes 可建立。"""
+    """私人房間密碼超過 bcrypt 的 72 bytes（中文一字約 3 bytes）回 422，剛好 72 bytes 可建立。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.CHAT}))
     headers = auth_headers(await async_login(async_client, credentials))
 
@@ -88,7 +88,7 @@ async def test_create_room_given_password_over_bcrypt_limit_will_return_422_and_
     assert boundary.status_code == 200
 
 
-# ── 訊息：封鎖成員的 REST 繞過（M-01 迴歸，前一輪 chat 深度審查記錄的殘餘風險）───────
+# ── 訊息：封鎖成員的 REST 繞過 ───────
 
 
 async def test_update_message_given_banned_member_will_return_access_denied(
@@ -98,7 +98,7 @@ async def test_update_message_given_banned_member_will_return_access_denied(
 ) -> None:
     """封鎖成員的 REST PATCH /messages/{id} 應得 403，即使訊息是自己發的舊訊息。
     WS 的 authorize_and_join 會擋住封鎖成員連線，但 REST 端點不經過該檢查，
-    必須靠 update_message 自己的 _get_active_member_or_raise 擋下（chat 前一輪 M-01）。"""
+    必須靠 update_message 自己的 _get_active_member_or_raise 擋下。"""
     owner_headers, owner_id = await _login_headers(async_client, api_user_factory)
     banned_headers, banned_id = await _login_headers(async_client, api_user_factory)
     room_id = await chat_factory.create_room(owner_id=owner_id)
@@ -320,7 +320,7 @@ async def test_list_members_given_many_members_will_paginate_stably_and_hide_ban
     api_user_factory: ApiUserFactory,
     chat_factory: ChatFactory,
 ) -> None:
-    """L-062：成員清單分頁（穩定排序、跨頁不重複）；一般成員的 Banned 過濾在 query 層，total 不含 Banned。"""
+    """成員清單分頁（穩定排序、跨頁不重複）；一般成員的 Banned 過濾在 query 層，total 不含 Banned。"""
     owner_headers, owner_id = await _login_headers(async_client, api_user_factory)
     member_headers, member_id = await _login_headers(async_client, api_user_factory)
     room_id = await chat_factory.create_room(owner_id=owner_id)
@@ -367,7 +367,7 @@ async def test_list_messages_given_member_will_page_newest_first_with_cursor_and
     api_user_factory: ApiUserFactory,
     chat_factory: ChatFactory,
 ) -> None:
-    """R-085：歷史訊息由新到舊、before_id 游標翻頁、房間隔離；已刪除訊息保留位置但 content 為 null。"""
+    """歷史訊息由新到舊、before_id 游標翻頁、房間隔離；已刪除訊息保留位置但 content 為 null。"""
     member_headers, member_id = await _login_headers(async_client, api_user_factory)
     _, other_owner_id = await _login_headers(async_client, api_user_factory)
     room_id = await chat_factory.create_room(owner_id=other_owner_id)
@@ -399,7 +399,7 @@ async def test_list_messages_given_non_member_or_banned_member_will_return_403(
     api_user_factory: ApiUserFactory,
     chat_factory: ChatFactory,
 ) -> None:
-    """R-085：非成員與已被封鎖的成員都不能讀歷史訊息。"""
+    """非成員與已被封鎖的成員都不能讀歷史訊息。"""
     outsider_headers, _ = await _login_headers(async_client, api_user_factory)
     banned_headers, banned_id = await _login_headers(async_client, api_user_factory)
     _, owner_id = await _login_headers(async_client, api_user_factory)
@@ -422,7 +422,7 @@ async def test_kick_member_given_failure_after_ban_write_will_roll_back_and_keep
     chat_factory: ChatFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-079：Ban 寫入 flush 後失敗，整筆回滾，成員不會被留下半套的封鎖狀態。"""
+    """Ban 寫入 flush 後失敗，整筆回滾，成員不會被留下半套的封鎖狀態。"""
     owner_headers, owner_id = await _login_headers(async_client, api_user_factory)
     _, target_id = await _login_headers(async_client, api_user_factory)
     room_id = await chat_factory.create_room(owner_id=owner_id)

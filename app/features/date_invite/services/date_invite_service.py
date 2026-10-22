@@ -276,7 +276,7 @@ class DateInviteService:
 
     @staticmethod
     def _assert_responses_within_window(invite: DateInvite, start: datetime, end: datetime) -> None:
-        """改動可赴約區間時，已有訪客回覆的時段不可落在新區間（TPE 日曆日）之外（Q-002）；
+        """改動可赴約區間時，已有訪客回覆的時段不可落在新區間（TPE 日曆日）之外；
         否則會留下矛盾的回覆，Host 需先與訪客確認或請訪客重新回覆。"""
         start_date, end_date = to_tpe_calendar_date(start), to_tpe_calendar_date(end)
         for guest in invite.guests:
@@ -294,7 +294,7 @@ class DateInviteService:
 
     async def _get_authorized_invite_for_update(self, host_user_id: int, invite_id: int) -> DateInvite:
         """主人端寫入先鎖父邀請，與訪客回覆（get_by_token for_update）及定案共用同一把鎖，
-        讓「檢查→寫入」不會被訪客提交交錯（M-B18-01）。"""
+        讓「檢查→寫入」不會被訪客提交交錯。"""
         invite = await self.invite_repo.get_by_host_and_id_for_update(host_user_id, invite_id)
         if not invite:
             raise NotFoundError(message="找不到該約會邀請任務")

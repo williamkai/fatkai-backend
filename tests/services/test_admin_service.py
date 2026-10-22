@@ -150,7 +150,7 @@ async def test_get_users_given_repo_returns_page_will_map_to_user_read_admin(moc
 @pytest.mark.asyncio
 async def test_update_user_status_uncommitted_given_existing_user_will_return(mock_db: AsyncMock) -> None:
     """update_user_status_uncommitted：更新成功時應回傳驗證後的管理端使用者資料。
-    is_active 由 False 改為 True 是真正的值變動（非 no-op），才會 bump epoch，見 AUTH-L1。"""
+    is_active 由 False 改為 True 是真正的值變動（非 no-op），才會 bump epoch。"""
     target = SimpleNamespace(
         id=1,
         is_active=False,
@@ -378,7 +378,7 @@ async def test_grant_module_access_uncommitted_given_existing_active_will_return
     mock_db: AsyncMock,
 ) -> None:
     """grant_module_access_uncommitted：授權已是 ACTIVE 時應回傳現有狀態且不建立新紀錄；
-    no-op 不 bump epoch，呼叫端據此略過 prepublish/repair 的 Redis 往返（AUTH-L2）。"""
+    no-op 不 bump epoch，呼叫端據此略過 prepublish/repair 的 Redis 往返。"""
     module = _fake_system_module()
     existing = _fake_module_access_row(status=ModuleAccessStatus.ACTIVE)
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
@@ -437,7 +437,7 @@ async def test_grant_module_access_uncommitted_given_pending_will_activate(mock_
 async def test_grant_module_access_uncommitted_given_stale_pending_already_activated_will_not_bump_epoch(
     mock_db: AsyncMock,
 ) -> None:
-    """兩個 Admin 同時 grant 同一 PENDING row：後到者條件式 UPDATE 改不到 row，不重複 bump epoch（L-005）。"""
+    """兩個 Admin 同時 grant 同一 PENDING row：後到者條件式 UPDATE 改不到 row，不重複 bump epoch。"""
     module = _fake_system_module()
     stale_pending = _fake_module_access_row(status=ModuleAccessStatus.PENDING)
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
@@ -503,7 +503,7 @@ def _stub_begin_nested(mock_db: AsyncMock) -> None:
 async def test_grant_module_access_uncommitted_given_concurrent_first_insert_race_will_activate_winner(
     mock_db: AsyncMock,
 ) -> None:
-    """M-SP2-B02-01／H-01 修復後：首次無 row 時並行 INSERT（User apply 先勝出為 PENDING），
+    """首次無 row 時並行 INSERT（User apply 先勝出為 PENDING），
     Admin grant 應僅回滾該筆 SAVEPOINT（不影響共用 session 中其他已 flush 的資料）後
     把 winner row 升為 ACTIVE，維持 Admin ACTIVE 優先，而非未翻譯 500。"""
     _stub_begin_nested(mock_db)
@@ -540,7 +540,7 @@ async def test_grant_module_access_uncommitted_given_concurrent_first_insert_rac
 async def test_grant_module_access_uncommitted_given_concurrent_admin_winner_will_skip_redundant_update(
     mock_db: AsyncMock,
 ) -> None:
-    """另一個 Admin grant 先 INSERT 為 ACTIVE：loser 條件式 UPDATE 改不到 row，維持冪等且不 bump epoch（L-005）。"""
+    """另一個 Admin grant 先 INSERT 為 ACTIVE：loser 條件式 UPDATE 改不到 row，維持冪等且不 bump epoch。"""
     _stub_begin_nested(mock_db)
     module = _fake_system_module()
     active_winner = _fake_module_access_row(status=ModuleAccessStatus.ACTIVE)
@@ -645,7 +645,7 @@ async def test_revoke_module_access_uncommitted_given_already_revoked_will_retur
     mock_db: AsyncMock,
 ) -> None:
     """revoke_module_access_uncommitted：授權已是 REVOKED 時應直接回傳現有狀態；no-op 不 bump
-    epoch，呼叫端據此略過 prepublish/repair 的 Redis 往返（AUTH-L2）。"""
+    epoch，呼叫端據此略過 prepublish/repair 的 Redis 往返。"""
     module = _fake_system_module()
     existing = _fake_module_access_row(status=ModuleAccessStatus.REVOKED)
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
@@ -797,7 +797,7 @@ async def test_update_role_given_non_admin_will_update_commit(mock_db: AsyncMock
 async def test_update_role_given_role_deleted_concurrently_will_raise_not_found_without_commit(
     mock_db: AsyncMock,
 ) -> None:
-    """update_role：preflight 後角色被併發刪除（update 回 None）時應拋 NotFoundError 且不 commit（M-003）。"""
+    """update_role：preflight 後角色被併發刪除（update 回 None）時應拋 NotFoundError 且不 commit。"""
     role_repo = AsyncMock(spec=UserRoleRepository)
     role_repo.get_by_id = AsyncMock(return_value=_fake_user_role(id=5))
     role_repo.update = AsyncMock(return_value=None)
@@ -902,7 +902,7 @@ async def test_update_user_status_uncommitted_given_custom_role_id_will_raise_bu
 @pytest.mark.asyncio
 async def test_update_user_status_uncommitted_given_user_role_id_will_succeed(mock_db: AsyncMock) -> None:
     """update_user_status_uncommitted：指派 user 角色時應成功；target 本來就是 user 角色，
-    這是 no-op 重新指派，不應 bump epoch（見 AUTH-L1）。"""
+    這是 no-op 重新指派，不應 bump epoch。"""
     user_role = SimpleNamespace(id=2, name=RoleName.USER)
     target = SimpleNamespace(id=1, is_active=True, is_admin=False, role_name=RoleName.USER)
     user = _fake_user_read_admin(role_id=2)
@@ -945,7 +945,7 @@ def test_user_role_update_given_explicit_null_display_name_will_raise_validation
 @pytest.mark.unit
 @pytest.mark.parametrize("display_name", ["", "   "])
 def test_user_role_update_given_blank_display_name_will_raise_validation_error(display_name: str) -> None:
-    """UserRoleUpdate：空字串或全空白 display_name 經 strip 後為空，應於 schema 層 422（L-012）。"""
+    """UserRoleUpdate：空字串或全空白 display_name 經 strip 後為空，應於 schema 層 422。"""
     with pytest.raises(ValidationError):
         UserRoleUpdate.model_validate({"display_name": display_name})
 
@@ -1080,7 +1080,7 @@ async def test_update_user_status_uncommitted_given_update_overwrites_target_wil
     mock_db: AsyncMock,
 ) -> None:
     """模擬 ORM identity map：update() 會把同一個 target 覆寫成新值，
-    仍應依更新前狀態判定 is_active 已變更並 bump epoch（H-B03-01）。"""
+    仍應依更新前狀態判定 is_active 已變更並 bump epoch。"""
     target = SimpleNamespace(id=1, is_active=True, is_admin=False, role_name=RoleName.USER)
     user = _fake_user_read_admin()
 
@@ -1109,7 +1109,7 @@ async def test_update_user_status_uncommitted_given_is_active_same_value_will_no
     mock_db: AsyncMock,
 ) -> None:
     """update_user_status_uncommitted：is_active 出現在 PATCH body 但值與現況相同（no-op）時，
-    不應遞增 permission_epoch，避免強迫使用者現有有效的 access token 被判定為 stale（AUTH-L1）。"""
+    不應遞增 permission_epoch，避免強迫使用者現有有效的 access token 被判定為 stale。"""
     target = SimpleNamespace(id=1, is_active=True, is_admin=False, role_name=RoleName.USER)
     user = _fake_user_read_admin()
     user_repo = AsyncMock(spec=UserRepository)
@@ -1219,7 +1219,7 @@ async def test_revoke_module_access_uncommitted_given_active_will_bump_permissio
 def test_admin_search_params_given_keyword_over_100_chars_will_raise_validation_error(
     schema: type[UserSearchParams] | type[ModuleAccessSearchParams],
 ) -> None:
-    """Admin 搜尋 keyword 超過 email 欄位上限 100 字元時 422，避免不可能命中的全表比對（L-008）。"""
+    """Admin 搜尋 keyword 超過 email 欄位上限 100 字元時 422，避免不可能命中的全表比對。"""
     assert schema.model_validate({"keyword": "a" * 100}).keyword == "a" * 100
     with pytest.raises(ValidationError):
         schema.model_validate({"keyword": "a" * 101})
@@ -1230,7 +1230,7 @@ def test_admin_search_params_given_keyword_over_100_chars_will_raise_validation_
 async def test_revoke_module_access_uncommitted_given_concurrent_revoke_won_will_not_bump_epoch(
     mock_db: AsyncMock,
 ) -> None:
-    """兩個 Admin 同時 revoke：後到者條件式 UPDATE 改不到 row，不重複 bump epoch（L-005）。"""
+    """兩個 Admin 同時 revoke：後到者條件式 UPDATE 改不到 row，不重複 bump epoch。"""
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
     system_module_repo.get_by_code = AsyncMock(return_value=_fake_system_module())
     user_repo = AsyncMock(spec=UserRepository)

@@ -1,4 +1,4 @@
-"""PermissionEpochService 真實 Redis 整合測試：commit 後 repair 必須讓 epoch 永不過期（C-B03-01）。"""
+"""PermissionEpochService 真實 Redis 整合測試：commit 後 repair 必須讓 epoch 永不過期。"""
 
 from __future__ import annotations
 

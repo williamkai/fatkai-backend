@@ -40,7 +40,7 @@ async def test_get_pending_note_given_admin_will_return_full_content_and_hide_ot
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-050：Admin 審核前可讀待審全文；一般 User 403；私人筆記對 Admin 仍回 404。"""
+    """Admin 審核前可讀待審全文；一般 User 403；私人筆記對 Admin 仍回 404。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}), nickname="申請人")
     owner_headers = auth_headers(await async_login(async_client, credentials))
     admin_headers = await _admin_headers(async_client)
@@ -74,7 +74,7 @@ async def test_admin_note_actions_given_regular_user_will_return_403_and_keep_pe
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-073：一般 User 不能核准／駁回／下架；待審筆記不出現在公開列表與公開詳情，狀態不變。"""
+    """一般 User 不能核准／駁回／下架；待審筆記不出現在公開列表與公開詳情，狀態不變。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
     headers = auth_headers(await async_login(async_client, credentials))
     pending = _success_data(

@@ -1,5 +1,5 @@
 # tests/workers/test_image_toon_consumer.py
-"""image_toon consumer 單元測試：單筆 Job 執行期限（M-015）。Redis 以 mock 取代，不載入 torch。"""
+"""image_toon consumer 單元測試：單筆 Job 執行期限。Redis 以 mock 取代，不載入 torch。"""
 
 import asyncio
 import threading
@@ -63,7 +63,7 @@ async def test_await_with_heartbeat_given_work_finishes_in_time_will_return_resu
 async def test_handle_entry_given_job_hangs_will_report_failed_ack_and_terminate_worker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """M-015：Job 超過執行期限時，回報 failed、ACK 該筆訊息，再終止整個 Worker 進程讓 Docker 重啟。"""
+    """Job 超過執行期限時，回報 failed、ACK 該筆訊息，再終止整個 Worker 進程讓 Docker 重啟。"""
     redis = _redis()
     terminate = MagicMock()
     monkeypatch.setattr(consumer, "_terminate_process", terminate)
@@ -113,7 +113,7 @@ def _ok_result_job(monkeypatch: pytest.MonkeyPatch, output: str) -> None:
 async def test_handle_entry_given_result_xadd_fails_then_recovers_will_retry_and_ack(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """M-013：結果 XADD 短暫失敗時重送，成功後正常 ACK，輸出檔保留。"""
+    """結果 XADD 短暫失敗時重送，成功後正常 ACK，輸出檔保留。"""
     output = "b" * 32 + ".webp"
     (tmp_path / output).write_bytes(b"x")
     _ok_result_job(monkeypatch, output)
@@ -132,7 +132,7 @@ async def test_handle_entry_given_result_xadd_fails_then_recovers_will_retry_and
 async def test_handle_entry_given_result_xadd_keeps_failing_will_remove_output_and_raise(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """M-013：結果一直送不出去時，不能把已寫出的輸出檔留在 uploads；刪除後把錯誤往外拋讓容器重啟。"""
+    """結果一直送不出去時，不能把已寫出的輸出檔留在 uploads；刪除後把錯誤往外拋讓容器重啟。"""
     output = "b" * 32 + ".webp"
     (tmp_path / output).write_bytes(b"x")
     _ok_result_job(monkeypatch, output)
@@ -150,7 +150,7 @@ async def test_handle_entry_given_result_xadd_keeps_failing_will_remove_output_a
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_handle_entry_given_unparseable_job_will_trim_dead_letter_stream(tmp_path: Path) -> None:
-    """N14：dead-letter 寫入需帶近似 maxlen，避免 Stream 無限成長。"""
+    """dead-letter 寫入需帶近似 maxlen，避免 Stream 無限成長。"""
     redis = _redis()
 
     await consumer._handle_entry(redis, _settings(tmp_path), MagicMock(), "1-0", {PAYLOAD_FIELD: "not-json"})
@@ -162,7 +162,7 @@ async def test_handle_entry_given_unparseable_job_will_trim_dead_letter_stream(t
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_report_started_given_job_will_trim_result_stream(tmp_path: Path) -> None:
-    """N14：結果 Stream 寫入需帶近似 maxlen。"""
+    """結果 Stream 寫入需帶近似 maxlen。"""
     redis = _redis()
 
     await consumer._report_started(redis, 7)
