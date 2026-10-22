@@ -6,6 +6,7 @@
 所有營養素數值走 Decimal 路徑；亂數只來自本次呼叫專屬的 `random.Random(seed)`。
 """
 
+import hashlib
 import random
 import time
 from collections import Counter
@@ -195,7 +196,9 @@ def recommend_single_slot(
     )
     if not qualified:
         return EngineResult(bundles=(), warnings=(_EMPTY_WARNING,))
-    band = sorted(qualified, key=lambda c: (_score(c.package, ranges), c.food_id))[: _band_width(len(qualified))]
+    band = sorted(qualified, key=lambda c: (_score(c.package, ranges), _tiebreak(seed, (c.food_id,)), c.food_id))[
+        : _band_width(len(qualified))
+    ]
     picked = random.Random(seed).sample(band, min(bundle_count, len(band)))  # noqa: S311 推薦抽樣非密碼學用途
     warnings: tuple[str, ...] = ()
     if len(picked) < bundle_count:
@@ -283,7 +286,7 @@ def _recommend_once(  # noqa: PLR0913 solver 與 limits 皆為可注入的選用
         if truncation is None:
             warnings.append(_EMPTY_COMBO_WARNING)
         return EngineResult((), tuple(warnings), outcome.nodes_expanded, truncation)
-    picked = _rank_and_pick(outcome.combos, ranges, bundle_count, rng, warnings)
+    picked = _rank_and_pick(outcome.combos, ranges, bundle_count, (seed, rng), warnings)
     return EngineResult(
         bundles=tuple(tuple(c.food_id for c in combo) for combo in picked),
         warnings=tuple(warnings),
@@ -333,13 +336,21 @@ def _rank_and_pick(
     combos: Sequence[tuple[Candidate, ...]],
     ranges: RangeValues,
     bundle_count: int,
-    rng: random.Random,
+    seeded_rng: tuple[int, random.Random],
     warnings: list[str],
 ) -> list[tuple[Candidate, ...]]:
-    """整組加總評分 → 候選帶 → 帶內抽樣（食物重複使用有上限）。"""
+    """整組加總評分 → 候選帶 → 帶內抽樣（食物重複使用有上限）。
+
+    seeded_rng 為 (seed, 該次呼叫專屬 rng)；同分時以 seed 派生的穩定雜湊決定次序，避免帶永遠鎖在 food_id 最小群。
+    """
+    seed, rng = seeded_rng
     band = sorted(
         combos,
-        key=lambda combo: (_score(sum_package(combo), ranges), tuple(c.food_id for c in combo)),
+        key=lambda combo: (
+            _score(sum_package(combo), ranges),
+            _tiebreak(seed, tuple(c.food_id for c in combo)),
+            tuple(c.food_id for c in combo),
+        ),
     )[: _band_width(len(combos))]
     picked = _pick_within_use_cap(band, bundle_count, rng)
     if len(picked) < bundle_count:
@@ -355,6 +366,15 @@ def _truncation_warning(truncation: Truncation, found: int) -> str:
         f"搜尋被截斷（{_TRUNCATION_REASON[truncation]}），僅就已找到的 {found} 組可行搭配推薦，結果可能不完整；"
         "可縮小篩選或放寬範圍後重試"
     )
+
+
+def _tiebreak(seed: int, food_ids: tuple[int, ...]) -> bytes:
+    """同分時的次序鍵：由 seed 與 food_id（組合則為依 Slot 順序的 id）派生的 sha256 摘要。
+
+    不用內建 hash()（隨進程變動）；相同 seed 完全決定性，不同 seed 的次序彼此近似獨立，
+    使同分群內每個候選都有機會進入候選帶。
+    """
+    return hashlib.sha256(f"{seed}:{','.join(map(str, food_ids))}".encode()).digest()
 
 
 def _band_width(qualified_count: int) -> int:

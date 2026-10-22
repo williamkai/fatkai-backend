@@ -146,11 +146,12 @@ def test_recommend_template_given_scores_will_build_band_once_over_combinations(
     staples = [_cand(1, "0"), _cand(2, "0")]
     sides = [_cand(food_id, str((food_id - 10) * 100)) for food_id in range(11, 16)]  # 100..500
     ranges = _cal_ranges("0", "1000")  # 中心 500
-    expected = {(1, 15), (2, 15), (1, 14)}  # N = 10 → 帶寬 3；(2, 14) 同分但 food_id 排序在後
+    sure = {(1, 15), (2, 15)}  # N = 10 → 帶寬 3；(1, 14)、(2, 14) 同分搶最後一席，由 seed 決定
 
     for seed in range(15):
         result = recommend_template([staples, sides], ranges, bundle_count=3, seed=seed)
-        assert set(result.bundles) == expected
+        assert sure < set(result.bundles) <= sure | {(1, 14), (2, 14)}
+        assert len(result.bundles) == 3
 
 
 def test_recommend_template_given_shared_food_will_cap_uses_across_bundles_and_warn() -> None:
@@ -234,3 +235,28 @@ def test_recommend_template_given_package_servings_will_sum_package_values() -> 
 
     assert over.bundles == ()
     assert exact.bundles == ((1, 2),)
+
+
+def test_recommend_template_given_no_ranges_will_cover_slot0_foods_beyond_smallest_id_band_across_seeds() -> None:
+    first_slot = [_cand(food_id, "100") for food_id in range(1, 61)]
+    second_slot = [_cand(1000, "50")]
+    band_edge = 18  # 60 組 × 30% = 帶寬 18；舊行為第 0 個 Slot 只會取到 food_id <= 18
+
+    seen = {
+        bundle[0]
+        for seed in range(40)
+        for bundle in recommend_template([first_slot, second_slot], _NO_RANGES, bundle_count=3, seed=seed).bundles
+    }
+
+    assert max(seen) > band_edge
+    assert any(food_id > 40 for food_id in seen)
+
+
+def test_recommend_template_given_no_ranges_and_same_seed_will_return_identical_result() -> None:
+    first_slot = [_cand(food_id, "100") for food_id in range(1, 61)]
+    second_slot = [_cand(1000, "50")]
+
+    first = recommend_template([first_slot, second_slot], _NO_RANGES, bundle_count=3, seed=9)
+    second = recommend_template([list(reversed(first_slot)), second_slot], _NO_RANGES, bundle_count=3, seed=9)
+
+    assert first == second

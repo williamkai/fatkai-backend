@@ -112,12 +112,12 @@ def test_recommend_given_min_equals_max_will_score_zero_deviation() -> None:
     assert _ids(result.bundles) == [2]
 
 
-def test_recommend_given_no_ranges_will_tie_all_and_break_by_food_id() -> None:
-    candidates = [_cand(food_id, "100") for food_id in (7, 3, 5)]
+def test_recommend_given_no_ranges_will_tie_all_and_let_seed_decide_who_enters_band() -> None:
+    candidates = [_cand(food_id, "100") for food_id in (7, 3, 5)]  # 帶寬 1，全部同分
 
-    result = recommend_single_slot(candidates, _NO_RANGES, bundle_count=1, seed=1)
+    picked = [_ids(recommend_single_slot(candidates, _NO_RANGES, bundle_count=1, seed=s).bundles)[0] for s in range(30)]
 
-    assert _ids(result.bundles) == [3]
+    assert set(picked) == {3, 5, 7}
 
 
 @pytest.mark.parametrize(("qualified", "band"), [(1, 1), (3, 1), (4, 2), (10, 3), (11, 4), (30, 9)])
@@ -127,7 +127,7 @@ def test_recommend_given_qualified_count_will_use_top_thirty_percent_band(qualif
     result = recommend_single_slot(candidates, _NO_RANGES, bundle_count=10, seed=1)
 
     assert len(result.bundles) == min(10, band)
-    assert set(_ids(result.bundles)) == set(range(1, min(10, band) + 1))
+    assert set(_ids(result.bundles)) <= set(range(1, qualified + 1))
 
 
 def test_recommend_given_enough_band_will_return_requested_count_without_warning() -> None:
@@ -144,7 +144,7 @@ def test_recommend_given_band_smaller_than_bundle_count_will_warn_without_recomp
 
     result = recommend_single_slot(candidates, _NO_RANGES, bundle_count=5, seed=1)
 
-    assert _ids(result.bundles) == [1]
+    assert len(result.bundles) == 1
     assert len(result.warnings) == 1
     assert "1 組" in result.warnings[0]
 
@@ -247,3 +247,26 @@ def test_recommend_single_slot_given_several_qualifying_quantities_will_keep_few
 
     assert result.bundles == ((1,),)
     assert result.quantities == ((2,),)
+
+
+def test_recommend_single_slot_given_no_ranges_will_cover_foods_beyond_smallest_id_band_across_seeds() -> None:
+    candidates = [_cand(food_id, "100") for food_id in range(1, 101)]
+    band_edge = 30  # 100 筆 × 30% = 帶寬 30；舊行為只會抽到 food_id <= 30
+
+    seen = {
+        food_id
+        for seed in range(40)
+        for food_id in _ids(recommend_single_slot(candidates, _NO_RANGES, bundle_count=5, seed=seed).bundles)
+    }
+
+    assert max(seen) > band_edge
+    assert any(food_id > 60 for food_id in seen)
+
+
+def test_recommend_single_slot_given_no_ranges_and_same_seed_will_return_identical_result() -> None:
+    candidates = [_cand(food_id, "100") for food_id in range(1, 101)]
+
+    first = recommend_single_slot(candidates, _NO_RANGES, bundle_count=5, seed=9)
+    second = recommend_single_slot(list(reversed(candidates)), _NO_RANGES, bundle_count=5, seed=9)
+
+    assert first == second
