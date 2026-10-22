@@ -108,3 +108,11 @@ def test_compose_given_image_toon_worker_will_use_dedicated_redis_user_not_defau
     key_patterns = set(re.findall(r"~(\S+)", acl_line))
     assert key_patterns == {"jobs:image_toon", "jobs:image_toon:results", "jobs:image_toon:dead", "image_toon:models"}
     assert not any(key.startswith(("permission_epoch", "*", "system_modules")) for key in key_patterns)
+
+
+@pytest.mark.unit
+def test_compose_given_nginx_ports_will_bind_loopback_only() -> None:
+    nginx_block = _COMPOSE.split("  nginx:\n", 1)[1].split("\n  # ====", 1)[0]
+    ports = re.findall(r'^\s+- "([^"]*:80)"', nginx_block, flags=re.MULTILINE)
+
+    assert ports == ["127.0.0.1:8080:80"], "nginx 只能綁 127.0.0.1，避免繞過 Cloudflare Tunnel 偽造 CF-Connecting-IP"
