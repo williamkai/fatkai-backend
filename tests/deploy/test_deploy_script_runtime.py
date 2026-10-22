@@ -30,6 +30,10 @@ if args[-2:] == ["config", "--services"]:
     print("backend\\nnginx")
     if os.environ["COMPOSE_PROFILES"] == "workers":
         print("image_toon")
+if args[0] == "inspect" and os.environ.get("FAKE_BACKUP_EXISTS") == "0":
+    sys.exit(1)
+if args[:2] == ["inspect", "-f"]:
+    print(os.environ.get("FAKE_BACKUP_RUNNING", "true"))
 failure = os.environ["FAKE_DOCKER_FAILURE"]
 if failure and " ".join(args).endswith(failure):
     print("模擬 Docker 指令失敗", file=sys.stderr)
@@ -51,7 +55,9 @@ class DeployRun:
     rotated_log: str
 
 
-def _run_deploy(tmp_path: Path, *, workers: bool, failure: str = "") -> DeployRun:
+def _run_deploy(
+    tmp_path: Path, *, workers: bool, failure: str = "", extra_env: dict[str, str] | None = None
+) -> DeployRun:
     project = tmp_path / "project"
     logs = project / "logs"
     logs.mkdir(parents=True)
@@ -74,6 +80,7 @@ def _run_deploy(tmp_path: Path, *, workers: bool, failure: str = "") -> DeployRu
         "COMPOSE_PROFILES": "workers" if workers else "",
         "FAKE_DOCKER_CALLS": str(calls_path),
         "FAKE_DOCKER_FAILURE": failure,
+        **(extra_env or {}),
     }
     # 只執行由版本庫複製的腳本與測試產生的假 Docker，沒有外部輸入。
     result = subprocess.run(  # noqa: S603
@@ -104,6 +111,9 @@ def test_deploy_given_success_will_pass_token_by_stdin_rotate_log_and_deploy_ena
     expected = [
         "login ghcr.io -u test-actor --password-stdin",
         "pull backend",
+        "inspect fatkai_api_backup",
+        "inspect -f {{.State.Running}} fatkai_api_backup",
+        "exec -u backupuser fatkai_api_backup /app/backup.sh",
         "up -d --build --wait --wait-timeout 180 --remove-orphans",
         "restart nginx",
         "config --services",
@@ -139,3 +149,34 @@ def test_deploy_given_worker_failure_will_warn_collect_worker_logs_and_keep_api_
     assert "worker 部署失敗，API 不受影響" in run.result.stdout
     assert "部署成功" in run.log
     assert _TOKEN not in run.result.stdout + run.result.stderr + run.log
+
+
+def _compose_up_called(run: DeployRun) -> bool:
+    return any(call["args"][-1] == "--remove-orphans" for call in run.calls)
+
+
+@pytest.mark.unit
+def test_deploy_given_backup_failure_will_abort_before_compose_up(tmp_path: Path) -> None:
+    run = _run_deploy(tmp_path, workers=False, failure="/app/backup.sh")
+    assert run.result.returncode != 0
+    assert not _compose_up_called(run)
+    assert "部署前備份失敗" in run.result.stdout
+    assert not any(call["args"] == ["image", "prune", "-f"] for call in run.calls)
+
+
+@pytest.mark.unit
+def test_deploy_given_backup_container_not_running_will_abort_before_compose_up(tmp_path: Path) -> None:
+    run = _run_deploy(tmp_path, workers=False, extra_env={"FAKE_BACKUP_RUNNING": "false"})
+    assert run.result.returncode != 0
+    assert not _compose_up_called(run)
+    assert not any(call["args"][:1] == ["exec"] for call in run.calls)
+    assert "未執行" in run.result.stdout
+
+
+@pytest.mark.unit
+def test_deploy_given_no_backup_container_will_skip_backup_as_first_deploy(tmp_path: Path) -> None:
+    run = _run_deploy(tmp_path, workers=False, extra_env={"FAKE_BACKUP_EXISTS": "0"})
+    assert run.result.returncode == 0, run.result.stderr
+    assert _compose_up_called(run)
+    assert not any(call["args"][:1] == ["exec"] for call in run.calls)
+    assert "首次部署" in run.result.stdout

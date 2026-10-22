@@ -13,6 +13,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 _WORKFLOW = (_ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
 _COMPOSE = (_ROOT / "deploy/docker/docker-compose-deploy.yml").read_text(encoding="utf-8")
 _DEPLOY_SH = (_ROOT / "deploy/scripts/deploy.sh").read_text(encoding="utf-8")
+_MIGRATION_ENV = (_ROOT / "deploy/migrations/env.py").read_text(encoding="utf-8")
 
 _EXPECTED_PERMISSIONS = {
     "build-and-push": {"contents": "read", "packages": "write"},
@@ -116,3 +117,29 @@ def test_compose_given_nginx_ports_will_bind_loopback_only() -> None:
     ports = re.findall(r'^\s+- "([^"]*:80)"', nginx_block, flags=re.MULTILINE)
 
     assert ports == ["127.0.0.1:8080:80"], "nginx 只能綁 127.0.0.1，避免繞過 Cloudflare Tunnel 偽造 CF-Connecting-IP"
+
+
+@pytest.mark.unit
+def test_deploy_script_given_compose_up_will_run_backup_before_it_and_abort_on_failure() -> None:
+    """部署前備份必須早於會觸發自動 migrate 的 compose up，且失敗要中止部署。"""
+    call_match = re.search(r"^    backup_before_deploy \|\| exit 1$", _DEPLOY_SH, flags=re.MULTILINE)
+    up_match = re.search(r"^    COMPOSE_PROFILES= docker compose .* up -d --build ", _DEPLOY_SH, flags=re.MULTILINE)
+    assert call_match is not None, "主流程必須呼叫 backup_before_deploy 且失敗即 exit"
+    assert up_match is not None
+    assert call_match.start() < up_match.start(), "備份必須在 compose up 之前"
+
+    func_body = _DEPLOY_SH.split("backup_before_deploy() {", 1)[1].split("\n}\n", 1)[0]
+    assert "docker exec -u backupuser" in func_body and "/app/backup.sh" in func_body
+    assert func_body.count("return 1") == 2, "備份容器未執行與備份失敗都必須中止部署"
+    assert "首次部署" in func_body, "容器不存在時必須跳過並說明"
+
+
+@pytest.mark.unit
+def test_migration_env_given_online_engine_will_set_lock_timeout_but_not_statement_timeout() -> None:
+    assert re.search(r'^_MIGRATION_LOCK_TIMEOUT_MS = "\d+"$', _MIGRATION_ENV, flags=re.MULTILINE)
+    assert '"server_settings": {"lock_timeout": _MIGRATION_LOCK_TIMEOUT_MS}' in _MIGRATION_ENV
+    assert "statement_timeout" not in _MIGRATION_ENV.replace("不設 statement_timeout", ""), (
+        "資料型 migration 可能很久，不得設 statement_timeout"
+    )
+    online_part = _MIGRATION_ENV.split("async def run_async_migrations", 1)[1]
+    assert "connect_args" in online_part.split("def run_migrations_online", 1)[0]

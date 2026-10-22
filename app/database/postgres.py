@@ -16,7 +16,7 @@ type DBInstance = DeclarativeBase | list[DeclarativeBase]
 
 # 連線層級逾時（毫秒，asyncpg 以 server_settings 在連線建立時送出）。
 # 配合連線預算（known-design §70，僅 80 條上限）：避免卡住的鎖或慢查詢長期占住連線而耗盡 pool。
-# 僅作用於本 app engine；Alembic（deploy/migrations/env.py）自建 engine，不受影響。
+# 僅作用於本 app engine；Alembic（deploy/migrations/env.py）自建 engine，只另設 lock_timeout（30 秒）。
 _LOCK_TIMEOUT_MS = "10000"
 _STATEMENT_TIMEOUT_MS = "60000"
 
