@@ -197,7 +197,7 @@ class WorkoutSessionRead(AutoSchema):
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def total_volume(self) -> Decimal:
+    def total_volume(self) -> ApiDecimal:
         """總訓練量 (kg × reps)，由已載入的組數即時計算"""
         total = sum((s.weight * s.reps for s in self.sets), Decimal("0"))
         return decimal_round(total, 2)

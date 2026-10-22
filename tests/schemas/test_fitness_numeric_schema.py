@@ -6,6 +6,7 @@ from pydantic import BaseModel, ValidationError
 from app.features.fitness.constants import FITNESS_INTEGER_MAX
 from app.features.fitness.schemas.workout_schema import (
     WorkoutAggregationParams,
+    WorkoutSessionRead,
     WorkoutSetCreate,
 )
 
@@ -72,3 +73,11 @@ def test_workout_dashboard_threshold_given_non_finite_value_will_reject(value: s
                 "min_weight_thresholds": {"1": value},
             }
         )
+
+
+@pytest.mark.unit
+def test_workout_session_read_given_json_schema_will_declare_total_volume_as_number() -> None:
+    # computed_field 回傳型別必須是 ApiDecimal，否則 OpenAPI 寫 string、實際序列化卻是數字
+    schema = WorkoutSessionRead.model_json_schema(mode="serialization")
+
+    assert schema["properties"]["total_volume"]["type"] == "number"
