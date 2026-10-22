@@ -218,8 +218,11 @@ async def _watch_session(websocket: WebSocket, auth_service: AuthServiceDep, cur
             return
         except RedisUnavailableError:
             logger.bind(user_id=current_user.user_id).warning("chat WS 撤銷重驗暫時失敗，下輪重試")
-        except Exception:  # noqa: BLE001 - CancelledError 為 BaseException，不會被攔；其餘非預期例外下輪重試
-            logger.bind(user_id=current_user.user_id).warning("chat WS 撤銷重驗發生非預期錯誤，下輪重試")
+        except Exception as error:  # noqa: BLE001 - CancelledError 為 BaseException，不會被攔；其餘非預期例外下輪重試
+            # 只記例外類型：永久性錯誤（程式 bug）才能與暫時性錯誤區分，又不把 SQL 參數等內容寫進 log
+            logger.bind(user_id=current_user.user_id, exception_type=type(error).__name__).error(
+                "chat WS 撤銷重驗發生非預期錯誤，下輪重試"
+            )
 
 
 async def _try_mark_online(redis: RedisDep, channel: str, room_id: int, user_id: int) -> bool:
@@ -356,10 +359,13 @@ async def _send_message_or_close(  # noqa: PLR0913
         await _send_error(websocket, "暫時無法發送訊息，請稍後再試", client_id=payload.client_id)
     except BusinessError as error:
         await _send_error(websocket, error.message, client_id=payload.client_id)
-    except DatabaseError, DBAPIError:
+    except (DatabaseError, DBAPIError) as error:
         # 含 lock_timeout／statement_timeout 逾時；只回錯誤給這條連線、不斷線。
         # 失敗的 transaction 由呼叫端每個 frame 後的 release_transaction()（rollback）收尾。
-        logger.bind(user_id=current_user.user_id).warning("chat WS 寫入訊息遇資料庫錯誤")
+        # 只記例外類型（逾時與其他資料庫錯誤可區分）；不記完整例外，避免 SQL 參數帶出訊息內容。
+        logger.bind(user_id=current_user.user_id, exception_type=type(error).__name__).warning(
+            "chat WS 寫入訊息遇資料庫錯誤"
+        )
         await _send_error(websocket, "暫時無法發送訊息，請稍後再試", client_id=payload.client_id)
     return None
 
