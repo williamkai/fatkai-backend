@@ -730,7 +730,10 @@ def _build_meta(
     """
     coverage: float | None = None
     if window.effective_calendar_days > 0:
-        coverage = round(consumed_maps.diet_recorded_days / window.effective_calendar_days, 4)
+        # Decimal 四捨五入（ROUND_HALF_UP）；內建 round 為銀行家進位，與前端 roundHalfUp 在 .xxxx5 平手時會差 0.0001
+        coverage = float(
+            decimal_round(Decimal(consumed_maps.diet_recorded_days) / Decimal(window.effective_calendar_days), 4)
+        )
 
     return InsightsMeta(
         query_start_date=params.start_date,
