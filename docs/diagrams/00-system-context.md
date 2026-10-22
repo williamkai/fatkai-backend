@@ -45,7 +45,7 @@ flowchart TB
     cf["Cloudflare<br/>（Tunnel，終止 TLS）"]
 
     subgraph host["家用伺服器（Docker Compose）"]
-        nginx["nginx<br/>埠 8080→80<br/>路由、限制上傳大小、直接提供靜態檔"]
+        nginx["nginx<br/>埠 127.0.0.1:8080→80<br/>路由、限制上傳大小、直接提供靜態檔"]
         backend["backend<br/>FastAPI／uvicorn 4 workers<br/>埠 8000"]
         db[("PostgreSQL 18")]
         redis[("Redis 7<br/>需密碼")]

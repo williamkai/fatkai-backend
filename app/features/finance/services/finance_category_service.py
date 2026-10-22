@@ -116,7 +116,8 @@ class FinanceCategoryService:
 
     async def update_category(self, user_id: int, category_id: int, obj_in: CategoryUpdate) -> CategoryRead:
         """修改自訂分類（系統分類不可修改）。"""
-        category = await self._get_accessible_category(user_id, category_id)
+        # 先鎖定列：與並行的 delete_category（FOR UPDATE）序列化，避免改到剛被軟刪除的分類
+        category = await self._get_accessible_category_for_update(user_id, category_id)
         self._ensure_not_system(category)
 
         update_data = obj_in.model_dump(exclude_unset=True)

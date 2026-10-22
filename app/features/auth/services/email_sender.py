@@ -11,6 +11,9 @@ from app.core.exceptions import EmailSendError
 from app.features.auth.schemas.admin_schema import AdminTestEmailResult
 from app.utils.date_utils import now_utc
 
+_RESEND_TIMEOUT_SECONDS = 10
+"""Resend 呼叫的整體上限；SDK 預設 30 秒會讓同步等待寄信的請求（註冊）掛太久。"""
+
 
 class ResendEmailSender:
     """
@@ -47,7 +50,7 @@ class ResendEmailSender:
 
         try:
             # 因為 resend 是同步函式，我們用 to_thread 跑在背景，避免卡住 FastAPI
-            await asyncio.to_thread(resend.Emails.send, cast(Any, params))
+            await self._send_with_timeout(params)
             logger.info("Resend send_email success")
         except Exception as e:
             logger.warning("Resend send_email failed: {err}", err=str(e))
@@ -81,7 +84,7 @@ class ResendEmailSender:
         }
 
         try:
-            result = await asyncio.to_thread(resend.Emails.send, cast(Any, params))
+            result = await self._send_with_timeout(params)
             # 收到 Resend 成功回應後才取時間：代表 Resend 受理時間（SDK 不回傳 provider 時間戳）
             accepted_at = now_utc()
             logger.info("Resend send_test_email success")
@@ -97,3 +100,9 @@ class ResendEmailSender:
             provider_message_id=message_id,
             sent_at=accepted_at,
         )
+
+    @staticmethod
+    async def _send_with_timeout(params: dict[str, Any]) -> Any:
+        """resend 是同步 SDK，以 to_thread 執行並設整體逾時；逾時的 TimeoutError 由呼叫端轉成 EmailSendError。"""
+        async with asyncio.timeout(_RESEND_TIMEOUT_SECONDS):
+            return await asyncio.to_thread(resend.Emails.send, cast(Any, params))

@@ -3,9 +3,10 @@ import json
 import re
 from typing import cast
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
 from loguru import logger
 from pydantic import ValidationError
+from sqlalchemy.exc import DBAPIError
 from starlette.websockets import WebSocketState
 
 from app.api.dependencies import (
@@ -16,6 +17,7 @@ from app.api.dependencies import (
     NotifyOfflineMembersUseCaseDep,
     RedisDep,
     get_ws_current_user,
+    require_ws_origin,
 )
 from app.core.config import settings
 from app.core.exceptions import (
@@ -25,6 +27,7 @@ from app.core.exceptions import (
     ChatRoomBannedError,
     ChatRoomPasswordError,
     ChatRoomPasswordLockedError,
+    DatabaseError,
     NotFoundError,
     RedisUnavailableError,
     TokenExpiredError,
@@ -57,7 +60,8 @@ _RATE_LIMIT = settings.RATE_LIMIT
 _REALTIME = settings.REALTIME
 
 
-@router.websocket("/{room_id}/ws")
+# 握手前先過 Origin 白名單檢查
+@router.websocket("/{room_id}/ws", dependencies=[Depends(require_ws_origin)])
 async def chat_room_ws(  # noqa: PLR0913
     websocket: WebSocket,
     room_id: int,
@@ -201,17 +205,24 @@ async def _mark_offline(redis: RedisDep, channel: str, room_id: int, user_id: in
 
 async def _watch_session(websocket: WebSocket, auth_service: AuthServiceDep, current_user: TokenUser) -> None:
     """閒置連線的撤銷重驗：登出（JTI 黑名單）或權限變更（epoch）後，最慢在下一個檢查週期關閉連線，
-    不必等到使用者下次發言才發現（Q-014）。只用 Redis，不碰請求的 DB Session；Redis 暫時不可用時
-    只記警告並下輪重試，不誤斷合法連線。連線結束時由呼叫端取消本任務。"""
+    不必等到使用者下次發言才發現（Q-014）。主要查 Redis；epoch 快取 miss 時改用短命獨立 DB Session
+    （assert_session_not_revoked_detached），不碰請求共用的 Session，避免與收訊息並行使用同一個
+    Session 或占住連線。憑證已撤銷以 1008 關閉；Redis 暫時不可用或其他非預期例外只記錄並下輪重試，
+    不誤斷合法連線也不讓本任務靜默結束。連線結束時由呼叫端取消本任務。"""
     while True:
         await asyncio.sleep(CHAT_WS_SESSION_RECHECK_SECONDS)
         try:
-            await auth_service.assert_session_not_revoked(current_user)
+            await auth_service.assert_session_not_revoked_detached(current_user)
         except AuthenticationError, TokenExpiredError:
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
         except RedisUnavailableError:
             logger.bind(user_id=current_user.user_id).warning("chat WS 撤銷重驗暫時失敗，下輪重試")
+        except Exception as error:  # noqa: BLE001 - CancelledError 為 BaseException，不會被攔；其餘非預期例外下輪重試
+            # 只記例外類型：永久性錯誤（程式 bug）才能與暫時性錯誤區分，又不把 SQL 參數等內容寫進 log
+            logger.bind(user_id=current_user.user_id, exception_type=type(error).__name__).error(
+                "chat WS 撤銷重驗發生非預期錯誤，下輪重試"
+            )
 
 
 async def _try_mark_online(redis: RedisDep, channel: str, room_id: int, user_id: int) -> bool:
@@ -333,7 +344,8 @@ async def _send_message_or_close(  # noqa: PLR0913
 ) -> ChatMessageRead | None:
     """寫入前重驗 Token 撤銷（握手後登出或權限變更須立即生效，M-B17-01），再寫入訊息。
     send_message() 內部會寫資料庫並呼叫 publish_event()（見 chat_message_service.py）。
-    回傳 None 代表未寫入；連線是否已關閉由呼叫端依 client_state 判斷。"""
+    回傳 None 代表未寫入；連線是否已關閉由呼叫端依 client_state 判斷。
+    資料庫錯誤（含逾時）只回 error 事件、連線不斷。"""
     try:
         await auth_service.assert_session_not_revoked(current_user)
         return await message_service.send_message(current_user, room_id, payload)
@@ -347,6 +359,14 @@ async def _send_message_or_close(  # noqa: PLR0913
         await _send_error(websocket, "暫時無法發送訊息，請稍後再試", client_id=payload.client_id)
     except BusinessError as error:
         await _send_error(websocket, error.message, client_id=payload.client_id)
+    except (DatabaseError, DBAPIError) as error:
+        # 含 lock_timeout／statement_timeout 逾時；只回錯誤給這條連線、不斷線。
+        # 失敗的 transaction 由呼叫端每個 frame 後的 release_transaction()（rollback）收尾。
+        # 只記例外類型（逾時與其他資料庫錯誤可區分）；不記完整例外，避免 SQL 參數帶出訊息內容。
+        logger.bind(user_id=current_user.user_id, exception_type=type(error).__name__).warning(
+            "chat WS 寫入訊息遇資料庫錯誤"
+        )
+        await _send_error(websocket, "暫時無法發送訊息，請稍後再試", client_id=payload.client_id)
     return None
 
 

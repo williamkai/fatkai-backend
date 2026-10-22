@@ -23,6 +23,31 @@ trap 'handle_error' ERR
 
 WORKER_WARNING=""
 
+BACKUP_CONTAINER="fatkai_api_backup"
+
+# 部署前備份：新版 backend 啟動時 entrypoint 會自動 alembic upgrade，必須先有可還原的備份點。
+# - 備份容器「不存在」：視為首次部署（尚無資料可備份），印出說明後跳過
+# - 備份容器存在但未執行，或備份失敗（含與排程備份同時執行而取不到 flock）：中止部署，不啟動新版 backend
+# 以 backupuser 執行（與 cron 相同身分），避免 root 建立的 .backup.lock／備份檔讓之後排程備份無權限覆寫。
+backup_before_deploy() {
+    if ! docker inspect "$BACKUP_CONTAINER" >/dev/null 2>&1; then
+        echo "ℹ️ 找不到備份容器 ${BACKUP_CONTAINER}，視為首次部署，略過部署前備份"
+        return 0
+    fi
+
+    if [ "$(docker inspect -f '{{.State.Running}}' "$BACKUP_CONTAINER")" != "true" ]; then
+        echo "❌ 備份容器 ${BACKUP_CONTAINER} 存在但未執行，無法備份；中止部署（尚未啟動新版服務）"
+        return 1
+    fi
+
+    echo "💾 部署前備份（${BACKUP_CONTAINER}）..."
+    if ! docker exec -u backupuser "$BACKUP_CONTAINER" /app/backup.sh; then
+        echo "❌ 部署前備份失敗（若訊息為已有另一個備份程序執行中，代表排程備份進行中，請稍後重新發版）；中止部署（尚未啟動新版服務）"
+        return 1
+    fi
+    echo "✅ 部署前備份完成"
+}
+
 # worker 屬於非核心服務：失敗只記錄警告，不中止部署、不影響 API（job 會留在 Redis Stream 等 worker 恢復後處理）。
 # 放在 if 條件內的指令失敗不會觸發 set -e 與 ERR trap。
 deploy_workers() {
@@ -52,6 +77,8 @@ deploy_workers() {
 
     echo "⬇️ 拉取最新 API 映像..."
     docker compose --env-file .env -f "$COMPOSE_FILE" pull backend
+
+    backup_before_deploy || exit 1
 
     # COMPOSE_PROFILES 覆寫為空：只啟動與等待核心服務，worker 另外處理；
     # 已在執行的 worker 不會被 --remove-orphans 視為孤兒移除

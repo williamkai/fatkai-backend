@@ -45,31 +45,30 @@ REFRESH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         AuthenticationError,
         description="換發失敗（缺少、過期或無效的 refresh Cookie，或帳號異常）",
         examples={"缺少 Cookie": "缺少 refresh_token Cookie", "帳號停用": "帳號已被停用"},
-    ),
+    )
+    | doc_from_exc(RateLimitError, description="換發請求過於頻繁（每 IP 每分鐘 30 次）"),
 )
 
 LOGOUT_SUMMARY = "[公開] 使用者登出"
 LOGOUT_DESC = """
 ## 功能說明
 從 HttpOnly Cookie 取得 token，將 access／refresh JTI 加入 Redis 黑名單後才清除 Cookie。
-refresh Cookie 存在時一定一併撤銷；不接受 body 或 `Authorization` header 傳入 token。
+refresh Cookie 存在時一定一併撤銷。
+只剩 access Cookie（refresh 已遺失或過期）時仍撤銷 access JTI 並清除 Cookie，回 200，避免使用者卡在無法登出的狀態。
+不接受 body 或 `Authorization` header 傳入 token。
 
 Redis 撤銷失敗時回 503，Cookie 不會被清除，前端應提示使用者重試。
 """
-# 可不帶 Cookie（匿名）；帶 Cookie 時須含 refresh_token，單獨 access_token 會回 401
+# 可不帶 Cookie（匿名）；單獨 access_token 亦可登出
 LOGOUT_SECURITY: list[dict[str, list[str]]] = [
     {},
     {"RefreshTokenCookie": []},
+    {"AccessTokenCookie": []},
     {"AccessTokenCookie": [], "RefreshTokenCookie": []},
 ]
 LOGOUT_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
-    doc_from_exc(LogoutRevocationError, description="撤銷失敗，Cookie 不會被清除")
-    | doc_from_exc(
-        AuthenticationError,
-        description="只帶 access_token、缺少 refresh_token 時無法安全登出",
-        examples={"Cookie 不完整": "認證 Cookie 不完整，無法安全登出"},
-    ),
+    doc_from_exc(LogoutRevocationError, description="撤銷失敗，Cookie 不會被清除"),
 )
 
 COMPLETE_REGISTRATION_SUMMARY = "[一般] 完成註冊（驗證信箱並設定密碼）"

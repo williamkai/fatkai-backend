@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import dataclass
 
 from loguru import logger
 from pywebpush import WebPushException, webpush_async
@@ -25,6 +26,16 @@ _EXPIRED_SUBSCRIPTION_STATUS_CODES = {404, 410}
 _PUSH_TIMEOUT_SECONDS = 10
 """單次推播請求逾時秒數；逾時視同單一裝置推播失敗，記錄後直接跳過，不重試——這條呼叫鏈與
 呼叫方（WebSocket 收訊迴圈）共用同一個 AsyncSession，重試只會放大連線被卡住的最壞時間。"""
+
+
+@dataclass(frozen=True, slots=True)
+class _PushTarget:
+    """推播所需的訂閱欄位快照：結束 transaction 後 ORM 物件會過期，不可再讀取。"""
+
+    id: int
+    endpoint: str
+    p256dh: str
+    auth: str
 
 
 class NotificationService:
@@ -65,8 +76,12 @@ class NotificationService:
         # 避免序列疊加逾時卡住呼叫方（見 _PUSH_TIMEOUT_SECONDS 說明）；但失效訂閱的刪除／commit
         # 共用同一個 AsyncSession，不可併發，因此 _send_one 只回傳失敗例外，DB 清理另外序列處理。
         # 先保存 id：BaseRepository.delete() 會 expire_all()，之後讀 ORM 屬性會 MissingGreenlet（M-018）
-        subscription_ids = [subscription.id for subscription in subscriptions]
-        errors = await asyncio.gather(*(self._send_one(subscription, payload) for subscription in subscriptions))
+        targets = [_PushTarget(s.id, s.endpoint, s.p256dh, s.auth) for s in subscriptions]
+        subscription_ids = [target.id for target in targets]
+        # 推播最長等 _PUSH_TIMEOUT_SECONDS：先結束唯讀 transaction，網路等待期間不占用 DB connection。
+        # 呼叫端不得帶著未提交的寫入進來（目前唯一呼叫者是 Chat 離線推播，只讀取）。
+        await self.session.rollback()
+        errors = await asyncio.gather(*(self._send_one(target, payload) for target in targets))
         has_expired = False
         for subscription_id, error in zip(subscription_ids, errors, strict=True):
             if error is not None:
@@ -89,9 +104,7 @@ class NotificationService:
                     return await self.subscription_repo.update_instance(raced, values)
             raise
 
-    async def _send_one(
-        self, subscription: PushSubscription, payload: PushNotificationPayload
-    ) -> WebPushException | None:
+    async def _send_one(self, subscription: _PushTarget, payload: PushNotificationPayload) -> WebPushException | None:
         """純網路 I/O，不觸碰 DB；失敗時回傳例外供 `send_to_users` 序列處理 DB 善後
         （多個 `_send_one` 會被 `asyncio.gather()` 併發呼叫，DB 寫入不可在這裡發生，見 known-design §1）。"""
         # 派發前再驗一次：白名單上線前已存入的 endpoint 不能繞過 schema 驗證（M-B18-02）

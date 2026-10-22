@@ -147,6 +147,22 @@ async def test_trend_given_out_of_range_target_or_dates_will_return_validation_e
     assert response.status_code == 422
 
 
+async def test_trend_given_target_with_extra_decimals_will_normalize_to_two_places(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    body_metric_factory: BodyMetricFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    await _seed_losing_series(body_metric_factory, credentials.user_id)
+
+    response = await async_client.get(_URL, params=_params(target_weight_kg="70.125"), headers=headers)
+
+    assert response.status_code == 200
+    # ROUND_HALF_UP：70.125 -> 70.13，goal.target 不再原樣回傳
+    assert Decimal(str(response.json()["data"]["goal"]["target"])) == Decimal("70.13")
+
+
 @pytest.mark.parametrize(
     ("profile_extra", "expected_reason"),
     [

@@ -20,6 +20,7 @@ from app.use_cases.insights.get_energy_balance_insights import (
     _build_goal_progress,
     _build_goal_projection_extension,
     _build_locf_series,
+    _build_meta,
     _build_tdee_calibration,
     _calibration_confidence,
     _ConsumedMaps,
@@ -1115,3 +1116,29 @@ async def test_execute_given_single_body_will_skip_tdee_calibration() -> None:
     )
 
     assert result.tdee_calibration is None
+
+
+@pytest.mark.unit
+def test_build_meta_given_half_up_tie_coverage_will_round_half_up() -> None:
+    # 21/32 = 0.65625：內建 round（銀行家進位）得 0.6562，ROUND_HALF_UP 得 0.6563，需與前端 roundHalfUp 一致
+    window = SimpleNamespace(
+        effective_start=date(2026, 1, 1),
+        effective_end=date(2026, 2, 1),
+        effective_calendar_days=32,
+        body_logs_in_query=[],
+        last_body_date=None,
+        days_after_last_body=0,
+        can_compute_energy=False,
+        can_compare_weight=False,
+    )
+    consumed = SimpleNamespace(diet_recorded_days=21, diet_imputed_days=0, avg_consumed_kcal=None)
+    params = SimpleNamespace(start_date=date(2026, 1, 1), end_date=date(2026, 2, 1))
+
+    meta = _build_meta(
+        cast(EnergyBalanceInsightsParams, params),
+        cast(_EffectiveWindow, window),
+        cast(_ConsumedMaps, consumed),
+        BodyGoalType.MAINTAIN,
+    )
+
+    assert meta.diet_coverage_ratio == 0.6563

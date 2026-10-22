@@ -17,6 +17,7 @@ from app.core.exceptions import (
     RedisUnavailableError,
     TokenExpiredError,
 )
+from app.database.postgres import AsyncSessionLocal
 from app.features.auth.schemas.auth_schema import LoginRequest, UserInfo
 from app.features.auth.services.permission_epoch_service import PermissionEpochService
 from app.features.auth.services.token_service import TokenClaims, TokenService
@@ -95,17 +96,27 @@ class AuthService:
         （epoch）須立即生效（ADR-0001）。刻意不檢查 exp，自然到期不中斷進行中的連線。"""
         await self._assert_not_revoked(token_user.user_id, token_user.jti, token_user.perm_epoch)
 
-    async def logout(self, refresh_token: str, access_token: str | None = None) -> None:
+    async def assert_session_not_revoked_detached(self, token_user: TokenUser) -> None:
+        """背景任務（如 WS 閒置重驗 watcher）專用：語意同 assert_session_not_revoked，但 epoch 快取 miss
+        時改用短命獨立 Session 查 DB 並立即釋放，不碰請求共用的 AsyncSession，避免與同請求的
+        其他處理並行使用同一個 Session，也不讓 autobegin transaction 長期占住連線。
+        Session 為 lazy 取得連線，Redis 命中時不會佔用任何 DB 連線。"""
+        async with AsyncSessionLocal() as detached_session:
+            epoch_service = PermissionEpochService(user_repo=UserRepository(detached_session), redis=self.redis)
+            await self._assert_not_revoked(
+                token_user.user_id, token_user.jti, token_user.perm_epoch, epoch_service=epoch_service
+            )
+
+    async def logout(self, refresh_token: str | None, access_token: str | None = None) -> None:
         """解碼 token 取 JTI，各自加入 Redis 黑名單；撤銷失敗則拋 LogoutRevocationError。
 
         TTL 與 token 本身的有效期一致：
         - access_token  → access_token_expire_minutes * 60 秒
         - refresh_token → refresh_token_expire_days * 86400 秒
 
+        兩個 token 皆可缺省（缺少者略過，例如只剩 access_token 時仍撤銷其 JTI）；
         解碼失敗（過期/無效 token）略過；有 JTI 者須全部成功寫入黑名單後才算登出完成。
         """
-        if not refresh_token:
-            raise AuthenticationError(message="缺少 refresh_token Cookie")
         tasks: list[tuple[str | None, Callable[[str], TokenClaims], int]] = [
             (access_token, self.token_service.decode_access_token, settings.JWT.access_token_expire_minutes * 60),
             (refresh_token, self.token_service.decode_refresh_token, settings.JWT.refresh_token_expire_days * 86400),
@@ -240,13 +251,22 @@ class AuthService:
         ).warning("Redis 撤銷寫入失敗")
         raise LogoutRevocationError() from last_error
 
-    async def _assert_not_revoked(self, user_id: int, jti: str, token_epoch: int) -> None:
-        """兩層撤銷檢查：JTI 黑名單與 permission epoch；Redis 失敗時 fail-closed。"""
+    async def _assert_not_revoked(
+        self,
+        user_id: int,
+        jti: str,
+        token_epoch: int,
+        *,
+        epoch_service: PermissionEpochService | None = None,
+    ) -> None:
+        """兩層撤銷檢查：JTI 黑名單與 permission epoch；Redis 失敗時 fail-closed。
+        epoch_service 預設用注入的（請求 Session）；背景任務傳入獨立 Session 版本。"""
+        epoch_service = epoch_service or self.permission_epoch_service
         try:
             is_blacklisted = await self.redis.exists(f"{TOKEN_BLACKLIST_PREFIX}{jti}")
             if is_blacklisted:
                 raise TokenExpiredError(message="憑證已失效，請重新登入")
-            current_epoch = await self.permission_epoch_service.get_current_for_validation(user_id)
+            current_epoch = await epoch_service.get_current_for_validation(user_id)
         except RedisError as exc:
             self._raise_redis_unavailable("access_validation", exc)
         if token_epoch < current_epoch:

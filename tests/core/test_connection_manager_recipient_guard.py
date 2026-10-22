@@ -1,6 +1,8 @@
 # tests/core/test_connection_manager_recipient_guard.py
 """ConnectionManager.broadcast_local 投遞前重驗（H-002：Ban 通知遺失時，舊連線仍不得收到後續訊息）。"""
 
+import asyncio
+import importlib
 from unittest.mock import AsyncMock
 
 import pytest
@@ -75,3 +77,29 @@ async def test_broadcast_local_given_no_guard_will_send_to_everyone() -> None:
     await manager.broadcast_local(_ROOM, "hello")
 
     ws.send_text.assert_awaited_once_with("hello")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_broadcast_local_given_socket_send_hangs_will_drop_it_and_still_deliver_to_others(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """半開或慢速的 client 不得拖住整批廣播：逾時後移除該連線，其餘連線照常收到。"""
+    # 套件同名匯出了 connection_manager 單例，故以 import_module 取得模組本身
+    module = importlib.import_module("app.core.realtime.connection_manager")
+    monkeypatch.setattr(module, "_SEND_TIMEOUT_SECONDS", 0.05)
+
+    async def _hang(_message: str) -> None:
+        await asyncio.sleep(10)
+
+    manager = ConnectionManager()
+    stuck_ws, healthy_ws = _ws(), _ws()
+    stuck_ws.send_text.side_effect = _hang
+    manager.connect(_ROOM, "1.1.1.1", stuck_ws, user_id=1)
+    manager.connect(_ROOM, "2.2.2.2", healthy_ws, user_id=2)
+
+    await manager.broadcast_local(_ROOM, "hello")
+
+    healthy_ws.send_text.assert_awaited_once_with("hello")
+    assert stuck_ws not in manager._meta
+    assert healthy_ws in manager._meta

@@ -61,6 +61,22 @@ class NoteRepository(BaseRepository[Note]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def get_by_id_for_update(self, record_id: int) -> Note | None:
+        """鎖定並讀取未刪除的筆記（只鎖 Note 本身，images 以另一道 SELECT 載入）。
+
+        更新 visibility 前必須鎖列，才能與 Admin 的條件式狀態轉移序列化，
+        避免作者以過期的 visibility 判斷繞過重新審核。
+        """
+        stmt = (
+            select(self.model)
+            .where(self.model.id == record_id)
+            .options(*self._private_read_opts())
+            .with_for_update(of=self.model)
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(self._filter_not_deleted(stmt))
+        return result.scalars().first()
+
     async def search_notes(  # noqa: PLR0913
         self,
         user_id: int,

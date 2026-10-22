@@ -12,10 +12,6 @@ class TokenExpiredError(AuthenticationError):
     code, message = "AUTH_TOKEN_EXPIRED", "憑證已過期"
 
 
-class TokenInvalidError(AuthenticationError):
-    code, message = "AUTH_TOKEN_INVALID", "無效的憑證"
-
-
 class AccessDeniedError(AppExceptionError):
     status_code, code, message = 403, "AUTH_ACCESS_DENIED", "權限不足"
 
@@ -84,6 +80,12 @@ class ValidationDocError(AppExceptionError):
     """僅用於 Swagger 文件展示"""
 
     status_code, code, message = 422, "VALIDATION_ERROR", "參數驗證失敗"
+
+
+class UnsupportedRequestError(AppExceptionError):
+    """請求格式合法，但目前版本尚未支援該能力（不得默默忽略）。"""
+
+    status_code, code, message = 422, "REQUEST_NOT_SUPPORTED", "目前尚不支援此請求內容"
 
 
 # ==========================================

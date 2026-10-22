@@ -21,6 +21,7 @@ from app.features.nutrition.use_cases import (
     ImportFoodCatalogUseCase,
     ManageOwnFoodItemImageUseCase,
     ManagePublicFoodItemImageUseCase,
+    RecommendFoodUseCase,
 )
 from app.features.user.use_cases import UpdateSystemModuleUseCase
 from app.use_cases import (
@@ -422,6 +423,13 @@ def get_import_food_catalog_use_case(
 
 
 ImportFoodCatalogUseCaseDep = Annotated[ImportFoodCatalogUseCase, Depends(get_import_food_catalog_use_case)]
+
+
+def get_recommend_food_use_case(food_item_repo: FoodItemRepoDep) -> RecommendFoodUseCase:
+    return RecommendFoodUseCase(food_item_repo=food_item_repo)
+
+
+RecommendFoodUseCaseDep = Annotated[RecommendFoodUseCase, Depends(get_recommend_food_use_case)]
 
 
 def get_manage_own_food_item_image_use_case(

@@ -62,7 +62,7 @@ app/
 └── models/__init__.py     匯聚所有 ORM model 供 Alembic 掃描
 ```
 
-目前 `app/features/` 下有 13 個 feature 目錄：auth、chat、date_invite、file、finance、fitness、health、image_transform、life_calculator、note、notification、nutrition、user。
+目前 `app/features/` 下有 14 個 feature 目錄：auth、chat、coaching、date_invite、file、finance、fitness、health、image_transform、life_calculator、note、notification、nutrition、user。
 
 ## 3. Feature 之間的依賴規則
 

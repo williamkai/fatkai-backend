@@ -551,3 +551,36 @@ async def test_apply_module_given_inactive_module_will_raise_not_found(mock_db: 
 
     with pytest.raises(NotFoundError, match="該模組不存在或未開放申請"):
         await svc.apply_module(1, ModuleCode.DIET_LOG)
+
+
+@pytest.mark.unit
+def test_merge_preferences_given_food_recommendation_will_replace_leaf_and_keep_other_modules() -> None:
+    """_merge_preferences：food_recommendation 清單與營養素設定整包替換，未送的 key 與其他模組不變。"""
+    current = {
+        "version": 1,
+        "diet_log": {"search_keywords": ["雞胸肉"]},
+        "note": {"tag_shortcuts": ["讀書"]},
+        "food_recommendation": {
+            "calories": {"mode": "target", "lower_tolerance_pct": 20, "upper_tolerance_pct": 20},
+            "vendor_ids": [1, 2],
+            "exclude_allergens": ["milk"],
+        },
+    }
+    patch = {
+        "food_recommendation": {
+            "calories": {"mode": "unlimited"},
+            "vendor_ids": [3],
+        }
+    }
+    validated = UserPreferences.model_validate(_merge_preferences(current, patch))
+
+    assert validated.diet_log is not None
+    assert validated.diet_log.search_keywords == ["雞胸肉"]
+    assert validated.note is not None
+    assert validated.note.tag_shortcuts == ["讀書"]
+    assert validated.food_recommendation is not None
+    assert validated.food_recommendation.vendor_ids == [3]
+    assert validated.food_recommendation.exclude_allergens == ["milk"]
+    assert validated.food_recommendation.calories is not None
+    assert validated.food_recommendation.calories.mode == "unlimited"
+    assert validated.food_recommendation.calories.lower_tolerance_pct is None

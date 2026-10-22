@@ -206,6 +206,17 @@ ImageTransformCreateRateLimitDep = Annotated[
     ),
 ]
 
+FoodRecommendationRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.food_recommendation_times,
+            seconds=_RATE_LIMIT.food_recommendation_seconds,
+            bucket="food_recommendation",
+        )
+    ),
+]
+
 FileUploadRateLimitDep = Annotated[
     None,
     Depends(
@@ -213,6 +224,17 @@ FileUploadRateLimitDep = Annotated[
             times=_RATE_LIMIT.file_upload_times,
             seconds=_RATE_LIMIT.file_upload_seconds,
             bucket="file_upload",
+        )
+    ),
+]
+
+AuthRefreshRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.auth_refresh_times,
+            seconds=_RATE_LIMIT.auth_refresh_seconds,
+            bucket="auth_refresh",
         )
     ),
 ]

@@ -9,6 +9,7 @@ import json
 from unittest.mock import AsyncMock
 
 import pytest
+from redis.asyncio import Redis
 from starlette.websockets import WebSocket
 
 from app.core.realtime import publish_event, publish_force_disconnect
@@ -42,7 +43,7 @@ async def test_published_event_given_subscriber_dispatch_will_reach_only_that_ro
     manager.connect(_ROOM, "1.1.1.1", in_room, user_id=1)
     manager.connect("chat:2:events", "2.2.2.2", other_room, user_id=2)
     redis = _CapturingRedis()
-    subscriber = RealtimeSubscriber(AsyncMock(), manager, "chat:*:events")
+    subscriber = RealtimeSubscriber(AsyncMock(spec=Redis), manager, "chat:*:events")
 
     await publish_event(
         redis,  # type: ignore[arg-type]
@@ -72,7 +73,7 @@ async def test_published_force_disconnect_given_subscriber_dispatch_will_close_u
     manager.connect(_ROOM, "1.1.1.1", kicked, user_id=7)
     manager.connect(_ROOM, "2.2.2.2", bystander, user_id=8)
     redis = _CapturingRedis()
-    subscriber = RealtimeSubscriber(AsyncMock(), manager, "chat:*:events")
+    subscriber = RealtimeSubscriber(AsyncMock(spec=Redis), manager, "chat:*:events")
 
     await publish_force_disconnect(redis, _ROOM, user_id=7, code=4001)  # type: ignore[arg-type]
     await subscriber._dispatch(*redis.published[0])

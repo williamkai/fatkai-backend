@@ -214,77 +214,6 @@ def test_build_month_given_third_average_will_use_decimal_half_up(mock_db: Async
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_authorized_food_given_missing_will_raise_not_found(mock_db: AsyncMock) -> None:
-    """_get_authorized_food：食物不存在時拋 NotFoundError。"""
-    food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=None)
-    svc = _svc(mock_db, food_item_repo=food_repo)
-    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
-
-    with pytest.raises(NotFoundError, match="找不到該食物"):
-        await svc._get_authorized_food(99, user)
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_get_authorized_food_given_public_food_will_return(mock_db: AsyncMock) -> None:
-    """_get_authorized_food：公開食物任何登入使用者皆可讀取。"""
-    food = _food_item(is_public=True, creator_id=999)
-    food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
-    svc = _svc(mock_db, food_item_repo=food_repo)
-    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
-
-    got = await svc._get_authorized_food(1, user)
-    assert got.id == 1
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_get_authorized_food_given_private_owner_will_return(mock_db: AsyncMock) -> None:
-    """_get_authorized_food：私人食物且為建立者可讀取。"""
-    food = _food_item(is_public=False, creator_id=1)
-    food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
-    svc = _svc(mock_db, food_item_repo=food_repo)
-    user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
-
-    got = await svc._get_authorized_food(1, user)
-    assert got.creator_id == 1
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_get_authorized_food_given_private_other_user_admin_will_raise_access_denied(
-    mock_db: AsyncMock,
-) -> None:
-    """普通 Diet API 不因 Admin 身分放寬私人食物 owner scope。"""
-    food = _food_item(is_public=False, creator_id=2)
-    food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
-    svc = _svc(mock_db, food_item_repo=food_repo)
-    user = TokenUser(user_id=9, user_uuid="u", jti="test-jti", role_name=RoleName.ADMIN, active_modules=[])
-
-    with pytest.raises(AccessDeniedError, match="無權查看"):
-        await svc._get_authorized_food(1, user)
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_get_authorized_food_given_private_other_user_will_raise_access_denied(mock_db: AsyncMock) -> None:
-    """_get_authorized_food：私人食物且非建立者、非管理員時拋 AccessDeniedError。"""
-    food = _food_item(is_public=False, creator_id=2)
-    food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
-    svc = _svc(mock_db, food_item_repo=food_repo)
-    user = TokenUser(user_id=3, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
-
-    with pytest.raises(AccessDeniedError, match="無權查看"):
-        await svc._get_authorized_food(1, user)
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
 async def test_prepare_log_data_uses_rounded_serving_count_for_nutrients(mock_db: AsyncMock) -> None:
     """_prepare_log_data：儲存與營養計算共用 round 至 2 位小數的 serving_count（M-17）。"""
     forked = _food_item(
@@ -574,24 +503,36 @@ async def test_update_log_given_other_user_non_admin_will_raise_access_denied(mo
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_log_given_serving_change_with_food_id_will_recalculate(mock_db: AsyncMock) -> None:
-    """update_log：變更份數且仍有 food_item_id 時，依食物重算營養素。"""
-    log = _diet_log_row(serving_count=1.0, food_item_id=5, logged_calories=100.0)
-    food = _food_item(id=5, calories=100.0, protein=10.0, fat=5.0, carbohydrates=20.0, sodium=0.0)
-    updated = _diet_log_row(serving_count=2.0, logged_calories=200.0, logged_protein=20.0)
+async def test_update_log_given_food_changed_after_log_will_scale_by_old_snapshot(mock_db: AsyncMock) -> None:
+    """update_log：食物目前值已改動時，改份數仍依舊紀錄比例縮放，且不查詢食物。"""
+    log = _diet_log_row(
+        serving_count=Decimal("1"),
+        food_item_id=5,
+        logged_calories=Decimal("100"),
+        logged_protein=Decimal("10"),
+        logged_fat=Decimal("5"),
+        logged_carbs=Decimal("20"),
+        logged_sodium=Decimal("30"),
+    )
+    updated = _diet_log_row(serving_count=Decimal("2"), food_item_id=5, logged_calories=Decimal("200"))
     diet_repo = AsyncMock(spec=DietLogRepository)
     diet_repo.get_by_id = AsyncMock(return_value=log)
     diet_repo.update = AsyncMock(return_value=updated)
+    # 食物目前值已被改成 999，若仍重算會得到 1998
     food_repo = AsyncMock(spec=FoodItemRepository)
-    food_repo.get_by_id = AsyncMock(return_value=food)
+    food_repo.get_by_id = AsyncMock(return_value=_food_item(id=5, calories=999.0))
 
     svc = _svc(mock_db, diet_log_repo=diet_repo, food_item_repo=food_repo)
     user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
 
-    out = await svc.update_log(1, user, DietLogUpdate.model_validate({"serving_count": 2.0}))
+    await svc.update_log(1, user, DietLogUpdate.model_validate({"serving_count": 2.0}))
 
+    payload = diet_repo.update.await_args[0][1]
+    assert payload["logged_calories"] == Decimal("200")
+    assert payload["logged_protein"] == Decimal("20")
+    assert payload["logged_sodium"] == Decimal("60")
+    food_repo.get_by_id.assert_not_awaited()
     mock_db.commit.assert_awaited_once()
-    assert out.serving_count == 2.0
 
 
 @pytest.mark.unit

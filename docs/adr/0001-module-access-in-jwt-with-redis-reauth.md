@@ -7,7 +7,7 @@ The User's enabled Module list (`active_modules`) and Role are embedded in the J
 - **JTI blacklist** (`token_blacklist:{jti}`): invalidates one token after logout or refresh rotation without changing `permission_epoch`.
 - **Permission epoch**: invalidates every token for that User carrying an old `perm_epoch` after an administrator changes permissions.
 
-Validation uses cache-aside. A Redis hit reads only the cache. On a miss, the system performs a scalar primary-key lookup by `user_id` and fills the cache with `SETEX` using a two-hour TTL. A permission change first publishes a short 60-second fail-closed epoch before commit, then repairs the committed epoch with a monotonic Redis `SET` without TTL after commit. For a single-User permission change, post-commit repair failure makes the request fail visibly so the epoch sync incident can be retried and monitored.
+驗證採用 Cache-Aside：Redis 命中時只讀快取；未命中時，以 `user_id` 做 scalar primary-key lookup，再用 `SET ... NX EX` 回填兩小時 TTL。`NX` 避免較舊的 DB 讀取覆寫另一個請求剛發布的新 epoch；若未寫入成功，重讀 Redis 並取 DB／快取兩者較大值（快取已消失時回傳剛讀取的 DB 值）。權限變更在 commit 前先發布短效 60 秒的 fail-closed epoch，commit 後再以單調遞增、無 TTL 的 Redis 寫入修復，若值相同則以 `PERSIST` 移除短 TTL。單一 User 的 commit 後修復失敗會明確回報錯誤，讓維運者重試與監控；實作見 `PermissionEpochService.get_current_for_validation` 與 `_LUA_MAX_SET`。
 
 批次 Module 授權是例外：整批提交後，單一 User 的 `repair_epoch` 失敗只記錄警告，仍繼續修復其餘 User 並回傳已提交的結果。失敗者的短效預發布 epoch 最多保留 60 秒；到期後驗證流程會透過 Cache-Aside 讀回資料庫的實際 epoch。這避免已成功提交的批次對管理員顯示為整批失敗；見 `app/use_cases/admin/admin_permission_change_use_case.py::_commit_bulk_with_epochs`。
 

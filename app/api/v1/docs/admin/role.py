@@ -66,6 +66,7 @@ v1 系統內建角色（`admin`、`user`）**不可刪除**。歷史自訂角色
 ROLE_DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
+    | VALIDATION_ERROR_422
     | doc_from_exc(NotFoundError, description="角色不存在", examples={"找不到": "角色不存在"})
     | doc_from_exc(
         BusinessError,

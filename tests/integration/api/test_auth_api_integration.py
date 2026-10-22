@@ -227,13 +227,14 @@ async def test_auth_openapi_given_reachable_dependencies_will_document_full_resp
     assert {"429", "503", "401", "422"}.issubset(google_callback_responses)
 
     logout_responses = paths[f"{_BASE}/auth/logout"]["post"]["responses"]
-    assert {"401", "503"}.issubset(logout_responses)
+    assert "503" in logout_responses
+    assert "429" in paths[f"{_BASE}/auth/refresh"]["post"]["responses"]
 
 
-async def test_logout_openapi_given_optional_cookies_will_declare_anonymous_or_refresh_security(
+async def test_logout_openapi_given_optional_cookies_will_declare_anonymous_or_cookie_security(
     auth_client: AsyncClient,
 ) -> None:
-    """logout：可不帶 Cookie 呼叫；帶 Cookie 時必須含 refresh，單獨 access 不符合契約（L-003）。"""
+    """logout：可不帶 Cookie 呼叫；可只帶 access、只帶 refresh 或兩者皆帶。"""
     openapi = (await auth_client.get("/openapi.json")).json()
 
     logout_operation = openapi["paths"][f"{_BASE}/auth/logout"]["post"]
@@ -241,6 +242,7 @@ async def test_logout_openapi_given_optional_cookies_will_declare_anonymous_or_r
     assert logout_operation["security"] == [
         {},
         {"RefreshTokenCookie": []},
+        {"AccessTokenCookie": []},
         {"AccessTokenCookie": [], "RefreshTokenCookie": []},
     ]
 
@@ -377,13 +379,15 @@ async def test_logout_given_revocation_failure_will_return_503_and_keep_cookies(
 
 
 async def test_logout_given_no_cookie_or_access_only_will_follow_public_contract(auth_client: AsyncClient) -> None:
-    """R-006：無 Cookie 冪等 200；只帶 access Cookie 無法安全登出回 401。"""
+    """R-006：無 Cookie 冪等 200；只帶 access Cookie 也回 200 並清除 Cookie，不讓使用者卡住。"""
     anonymous = await auth_client.post(f"{_BASE}/auth/logout")
     access_only = await auth_client.post(f"{_BASE}/auth/logout", headers={"Cookie": "access_token=a"})
 
     assert _success_data(anonymous) == {"message": "已成功登出"}
-    assert access_only.status_code == 401
-    assert access_only.json()["message"] == "認證 Cookie 不完整，無法安全登出"
+    assert _success_data(access_only) == {"message": "已成功登出"}
+    cleared = access_only.headers.get_list("set-cookie")
+    assert any(c.startswith("access_token=") for c in cleared)
+    assert any(c.startswith("refresh_token=") for c in cleared)
 
 
 async def test_register_given_send_failure_will_release_reservation_and_recover_by_retry(

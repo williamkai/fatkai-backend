@@ -7,7 +7,9 @@ services:
     container_name: fatkai_api_nginx
     restart: always
     ports:
-      - "8080:80"
+      # 只綁 loopback：cloudflared 與本服務同機、以 localhost:8080 連入；
+      # 若對外開放，攻擊者可繞過 Cloudflare Tunnel 直連並偽造 CF-Connecting-IP
+      - "127.0.0.1:8080:80"
     volumes:
       - ../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ../../uploads:/var/www/uploads:ro

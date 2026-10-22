@@ -35,7 +35,7 @@ async def list_people(
     response_model=PageResponseSchema[LifeCalculatorPersonSyncRead],
     summary=people_doc.SYNC_PEOPLE_SUMMARY,
     description=people_doc.SYNC_PEOPLE_DESC,
-    responses=people_doc.AUTH_RESPONSES,
+    responses=people_doc.SYNC_RESPONSES,
 )
 async def sync_people(
     service: LifeCalculatorPersonServiceDep,

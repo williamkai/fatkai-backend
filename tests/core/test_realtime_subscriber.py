@@ -10,6 +10,7 @@ from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from redis.asyncio import Redis
 
 from app.core.realtime import subscriber as subscriber_module
 from app.core.realtime._constants import FORCE_DISCONNECT_EVENT
@@ -41,7 +42,7 @@ class _FakePubSub:
 
 
 def _subscriber(pubsub: _FakePubSub) -> tuple[RealtimeSubscriber, AsyncMock]:
-    redis = AsyncMock()
+    redis = AsyncMock(spec=Redis)
     connection_manager = AsyncMock(spec=ConnectionManager)
     subscriber = RealtimeSubscriber(redis, connection_manager, "chat:*")
     subscriber._redis.pubsub = lambda: pubsub  # type: ignore[method-assign]
@@ -86,7 +87,7 @@ async def test_listen_given_cancelled_error_will_propagate_not_swallow(monkeypat
     """重連 supervisor：CancelledError 是正常關閉流程的訊號，不可被 `except Exception` 吞掉。"""
     subscriber, _connection_manager = _subscriber(_FakePubSub())
     subscriber._listen_once = AsyncMock(side_effect=asyncio.CancelledError())  # type: ignore[method-assign]
-    sleep_mock = AsyncMock()
+    sleep_mock = AsyncMock(spec=asyncio.sleep)
     monkeypatch.setattr(asyncio, "sleep", sleep_mock)
 
     with pytest.raises(asyncio.CancelledError):
@@ -102,7 +103,7 @@ async def test_listen_given_unexpected_exception_will_backoff_then_retry(monkeyp
     subscriber, _connection_manager = _subscriber(_FakePubSub())
     listen_once_mock = AsyncMock(side_effect=[ConnectionError("redis 中斷"), asyncio.CancelledError()])
     subscriber._listen_once = listen_once_mock  # type: ignore[method-assign]
-    sleep_mock = AsyncMock()
+    sleep_mock = AsyncMock(spec=asyncio.sleep)
     monkeypatch.setattr(asyncio, "sleep", sleep_mock)
 
     with pytest.raises(asyncio.CancelledError):
@@ -121,7 +122,7 @@ async def test_listen_given_failures_below_alert_threshold_will_only_warn(monkey
         side_effect=[ConnectionError("redis 中斷"), ConnectionError("redis 中斷"), asyncio.CancelledError()]
     )
     subscriber._listen_once = listen_once_mock  # type: ignore[method-assign]
-    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock(spec=asyncio.sleep))
     warning_mock = Mock()
     exception_mock = Mock()
     monkeypatch.setattr(subscriber_module.logger, "warning", warning_mock)
@@ -150,7 +151,7 @@ async def test_listen_given_failures_reach_alert_threshold_will_escalate_to_exce
         ]
     )
     subscriber._listen_once = listen_once_mock  # type: ignore[method-assign]
-    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock(spec=asyncio.sleep))
     warning_mock = Mock()
     exception_mock = Mock()
     monkeypatch.setattr(subscriber_module.logger, "warning", warning_mock)
@@ -296,7 +297,7 @@ async def test_dispatch_given_recipient_guard_will_forward_guard_and_close_code_
     connection_manager = AsyncMock(spec=ConnectionManager)
     guard = AsyncMock(return_value=set())
     subscriber = RealtimeSubscriber(
-        AsyncMock(), connection_manager, "chat:*:events", recipient_guard=guard, revoked_close_code=4001
+        AsyncMock(spec=Redis), connection_manager, "chat:*:events", recipient_guard=guard, revoked_close_code=4001
     )
 
     await subscriber._dispatch("chat:1:events", '{"event":"message.created","data":{}}')

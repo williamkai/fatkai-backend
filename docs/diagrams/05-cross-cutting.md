@@ -164,7 +164,6 @@ flowchart LR
 
     base --> auth["AuthenticationError 401 AUTH_FAILED"]
     auth --> te["TokenExpiredError"]
-    auth --> ti["TokenInvalidError"]
 
     base --> ad["AccessDeniedError 403 AUTH_ACCESS_DENIED"]
     ad --> crb["ChatRoomBannedError"]

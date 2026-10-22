@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, cast
 from uuid import UUID
@@ -26,13 +27,33 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, joinedload, noload, selectinload
 
 from app.database.postgres import execute_write
-from app.features.nutrition.models import DietLog, FoodItem, FoodVendor, FoodVendorItem
+from app.features.nutrition.models import (
+    DietLog,
+    FoodItem,
+    FoodVendor,
+    FoodVendorItem,
+    RecommendationBlocklistEntry,
+)
 from app.shared.base_repository import BaseRepository
 from app.shared.catalog_search import apply_order, apply_scope, keyword_filter
 from app.shared.constants import SearchScope
 from app.shared.sql_like import LIKE_ESCAPE_CHAR, escape_like
 from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.date_utils import now_utc
+
+
+@dataclass(frozen=True, slots=True)
+class RecommendationCandidateFilter:
+    """食物推薦候選的篩選條件；空集合代表不篩選（include_category_ids 以 None 代表不篩選，空集合代表什麼都不通過）。"""
+
+    include_category_ids: frozenset[int] | None = None
+    exclude_category_ids: frozenset[int] = field(default_factory=frozenset)
+    vendor_ids: frozenset[int] = field(default_factory=frozenset)
+    exclude_vendor_ids: frozenset[int] = field(default_factory=frozenset)
+    channels: frozenset[str] = field(default_factory=frozenset)
+    exclude_channels: frozenset[str] = field(default_factory=frozenset)
+    exclude_allergens: frozenset[str] = field(default_factory=frozenset)
+    blocked_by_user_id: int | None = None  # 排除此使用者推薦黑名單內的食物；None 代表不套用
 
 
 class FoodItemRepository(BaseRepository[FoodItem]):
@@ -273,6 +294,27 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         result = await self.db.execute(stmt)
         return result.scalars().all()
 
+    async def list_recommendation_candidates(
+        self, criteria: RecommendationCandidateFilter | None = None
+    ) -> Sequence[FoodItem]:
+        """食物推薦候選：active Public root 且至少一個啟用中、未刪除的 Vendor 關聯，再套用篩選（唯讀，依 id 排序）。
+
+        以 EXISTS 判斷 Vendor，避免一個食物因多個 Vendor 重複成多列；內部運算用，不分頁。
+        """
+        criteria = criteria or RecommendationCandidateFilter()
+        conditions = [*self._recommendation_conditions(criteria), *self._allergen_conditions(criteria)]
+        stmt = select(self.model).where(*conditions).options(*self._recommendation_opts()).order_by(self.model.id.asc())
+        result = await self.db.execute(stmt)
+        return result.scalars().all()
+
+    async def count_allergen_unknown_excluded(self, criteria: RecommendationCandidateFilter) -> int:
+        """通過其他篩選、卻只因過敏原為 NULL（未知）而被排除的食物數；未排除任何過敏原時為 0。"""
+        if not criteria.exclude_allergens:
+            return 0
+        conditions = [*self._recommendation_conditions(criteria), self.model.allergens.is_(None)]
+        result = await self.db.execute(select(func.count()).select_from(self.model).where(*conditions))
+        return result.scalar_one()
+
     async def list_public_roots_by_lower_names(self, lower_names: set[str]) -> Sequence[FoodItem]:
         """名稱（不分大小寫）落在集合內的 active Public root，供 Catalog Import 一次檢查名稱衝突。"""
         stmt = (
@@ -502,6 +544,17 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         await self._save_to_db()
         return result.rowcount
 
+    async def delete_blocklist_entries(self, food_id: int) -> int:
+        """刪除所有使用者對該食物的推薦黑名單項目。
+
+        FoodItem 改為軟刪除後資料庫不會觸發 ON DELETE CASCADE；這裡明確清除，
+        與 ADR-0014「食物下架時一併清除」一致，也讓黑名單 total 不含已下架食物。
+        """
+        stmt = delete(RecommendationBlocklistEntry).where(RecommendationBlocklistEntry.food_item_id == food_id)
+        result = cast(CursorResult, await self.db.execute(stmt))
+        await self._save_to_db()
+        return result.rowcount
+
     async def touch_by_image_file(self, image_file_id: int) -> int:
         """共享 FileResource 被原地替換後，推進所有引用它的未刪除列（Public root 與 Fork）的 updated_at。
 
@@ -627,4 +680,78 @@ class FoodItemRepository(BaseRepository[FoodItem]):
             joinedload(FoodItem.image_file),
             selectinload(FoodItem.vendor_items).joinedload(FoodVendorItem.vendor),
             joinedload(FoodItem.category),
+        )
+
+    @staticmethod
+    def _recommendation_conditions(criteria: RecommendationCandidateFilter) -> list[ColumnElement[bool]]:
+        """推薦候選的來源、分類與 Vendor 條件（不含過敏原）。
+
+        Vendor 的啟用條件與 vendor_id／channel 篩選放在同一個 EXISTS，確保是同一條關聯同時滿足。
+        """
+        sold_by = [FoodVendor.is_active.is_(True), FoodVendor.deleted_at.is_(None)]
+        if criteria.vendor_ids:
+            sold_by.append(FoodVendor.id.in_(criteria.vendor_ids))
+        if criteria.channels:
+            sold_by.append(FoodVendor.channel.in_(criteria.channels))
+        conditions: list[ColumnElement[bool]] = [
+            *FoodItemRepository._active_public_root_conditions(),
+            FoodItemRepository._vendor_link_exists(sold_by),
+        ]
+        excluded = [
+            *([FoodVendor.id.in_(criteria.exclude_vendor_ids)] if criteria.exclude_vendor_ids else []),
+            *([FoodVendor.channel.in_(criteria.exclude_channels)] if criteria.exclude_channels else []),
+        ]
+        if excluded:
+            conditions.append(
+                ~FoodItemRepository._vendor_link_exists(
+                    [FoodVendor.is_active.is_(True), FoodVendor.deleted_at.is_(None), or_(*excluded)]
+                )
+            )
+        if criteria.blocked_by_user_id is not None:
+            conditions.append(
+                ~exists().where(
+                    RecommendationBlocklistEntry.user_id == criteria.blocked_by_user_id,
+                    RecommendationBlocklistEntry.food_item_id == FoodItem.id,
+                )
+            )
+        if criteria.include_category_ids is not None:
+            conditions.append(FoodItem.category_id.in_(criteria.include_category_ids))
+        if criteria.exclude_category_ids:
+            # NULL 分類不屬於任何被排除的分類，必須保留
+            conditions.append(
+                or_(FoodItem.category_id.is_(None), FoodItem.category_id.not_in(criteria.exclude_category_ids))
+            )
+        return conditions
+
+    @staticmethod
+    def _allergen_conditions(criteria: RecommendationCandidateFilter) -> list[ColumnElement[bool]]:
+        """排除過敏原：宣告含者排除，NULL（未知）一律排除，宣告不含（空陣列）者保留。"""
+        if not criteria.exclude_allergens:
+            return []
+        return [
+            FoodItem.allergens.is_not(None),
+            ~FoodItem.allergens.op("&&", is_comparison=True)(sorted(criteria.exclude_allergens)),
+        ]
+
+    @staticmethod
+    def _vendor_link_exists(vendor_conditions: Sequence[ColumnElement[bool]]) -> ColumnElement[bool]:
+        """該食物存在一條 Vendor 關聯，其 Vendor 同時滿足所有條件。"""
+        return (
+            select(FoodVendorItem.id)
+            .join(FoodVendor, FoodVendor.id == FoodVendorItem.vendor_id)
+            .where(FoodVendorItem.food_item_id == FoodItem.id, *vendor_conditions)
+            .exists()
+        )
+
+    @staticmethod
+    def _recommendation_opts() -> LoaderOptions:
+        """食物推薦卡片：分類與代表圖片（to-one）、Vendor 關聯與其 Vendor（to-many），其餘不載入。"""
+        return (
+            noload(FoodItem.creator),
+            noload(FoodItem.last_editor),
+            noload(FoodItem.parent),
+            noload(FoodItem.derived_items),
+            joinedload(FoodItem.image_file),
+            joinedload(FoodItem.category),
+            selectinload(FoodItem.vendor_items).joinedload(FoodVendorItem.vendor),
         )

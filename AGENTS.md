@@ -45,9 +45,9 @@ This is a single-context repository with root `CONTEXT.md` and `docs/adr/`. See 
 | Integration test architecture | `docs/testing/integration-test-architecture.md` |
 | Intentional implementation tradeoffs | `docs/decisions/known-design-decisions.md` |
 | Production backup and restore | `docs/operations/backup-and-restore.md` |
+| Migration failure recovery | `docs/operations/migration-failure-recovery.md` |
 | Home server hardware | `docs/operations/server-hardware.md` |
 | Release checklist: food vendor catalog (one-off) | `docs/operations/release-food-vendor-catalog.md` |
-| Review-fix pre-release DB checks (one-off) | `docs/operations/review-fix-prerelease-checks.md` |
 | Image Toon worker Redis ACL checklist | `docs/operations/image-toon-redis-acl.md` |
 | Image transform engine roadmap | `docs/planning/image-transform-engine.md` |
 | Unresolved review work | `docs/code-review/current.md` |

@@ -242,3 +242,12 @@ def test_estimate_goal_eta_given_overshoot_without_direction_will_keep_wrong_dir
 def test_estimate_goal_eta_given_cut_and_still_above_target_will_return_range() -> None:
     eta = estimate_goal_eta(Decimal("70"), Decimal("65"), Decimal("0.5"), date(2026, 10, 1), BodyGoalType.CUT)
     assert eta.reason is None
+
+
+@pytest.mark.unit
+def test_estimate_goal_eta_given_near_zero_slope_will_report_insufficient_data_instead_of_overflow() -> None:
+    eta = estimate_goal_eta(Decimal("80"), Decimal("70"), Decimal("0.000001"), date(2100, 12, 31))
+
+    assert eta.reason is GoalEtaReason.INSUFFICIENT_DATA
+    assert eta.eta_earliest is None
+    assert eta.eta_latest is None

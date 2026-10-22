@@ -100,7 +100,7 @@ class DietLogService:
         return PageData.from_pagination(raw_page_data, summary_items)
 
     async def update_log(self, log_id: int, current_user: TokenUser, obj_in: DietLogUpdate) -> DietLogRead:
-        """更新飲食紀錄 (支援自動重算營養素)"""
+        """更新飲食紀錄（改份數時依舊紀錄比例縮放營養素）"""
         log = await self.diet_log_repo.get_by_id(log_id)
         if not log:
             raise NotFoundError(message="找不到該飲食紀錄")
@@ -113,24 +113,8 @@ class DietLogService:
         if "serving_count" in update_data and update_data["serving_count"] != log.serving_count:
             new_count = decimal_round(to_decimal(update_data["serving_count"]), PLACES_SERVING)
             update_data["serving_count"] = new_count
-            # 避免存取 log.food_item 觸發 async lazy-load（可能造成 MissingGreenlet）。
-            # 這裡改用 food_item_id 顯式查詢，缺失時回退到按 ratio 缩放既有快照數值。
-            if log.food_item_id is not None:
-                food_item = await self._get_authorized_food(log.food_item_id, current_user)
-                nutrients = self._calculate_nutrients(new_count, food_item)
-                update_data.update(nutrients)
-            else:
-                ratio = new_count / to_decimal(log.serving_count)
-                scaled = self._round_and_validate_logged_nutrients(
-                    {
-                        "logged_calories": to_decimal(log.logged_calories) * ratio,
-                        "logged_protein": to_decimal(log.logged_protein) * ratio,
-                        "logged_fat": to_decimal(log.logged_fat) * ratio,
-                        "logged_carbs": to_decimal(log.logged_carbs) * ratio,
-                        "logged_sodium": to_decimal(log.logged_sodium) * ratio,
-                    }
-                )
-                update_data.update(scaled)
+            # 一律依舊份數比例縮放既有快照營養素，不以食物目前值重算（避免歷史紀錄隨食物異動漂移）。
+            update_data.update(self._scale_logged_nutrients(log, new_count))
         updated = await self.diet_log_repo.update(log_id, update_data)
         if updated is None:
             raise NotFoundError(message="找不到該飲食紀錄")
@@ -177,16 +161,19 @@ class DietLogService:
         return DietLogAnalyticsResponse(meta=meta, daily=daily, stats=stats, by_month=by_month)
 
     # ── 私有 ────────────────────────────────────────────────────────────────
-    async def _get_authorized_food(self, food_id: int, current_user: TokenUser) -> FoodItem:
-        """[內部共用] 取得食物 ORM 實例並驗證權限"""
-        food = await self.food_item_repo.get_by_id(record_id=food_id)
-        if not food:
-            raise NotFoundError(message="找不到該食物項目")
-
-        if not food.is_public and food.creator_id != current_user.user_id:
-            raise AccessDeniedError(message="您無權查看或修改此私人食物")
-
-        return food
+    def _scale_logged_nutrients(self, log: DietLog, new_count: Decimal) -> dict[str, Decimal]:
+        """[內部工具] 依新舊份數比例縮放紀錄快照營養素，並驗證欄位範圍。"""
+        # schema 保證 serving_count > 0，且資料庫份數必為正，此處不會除以 0。
+        ratio = new_count / to_decimal(log.serving_count)
+        return self._round_and_validate_logged_nutrients(
+            {
+                "logged_calories": to_decimal(log.logged_calories) * ratio,
+                "logged_protein": to_decimal(log.logged_protein) * ratio,
+                "logged_fat": to_decimal(log.logged_fat) * ratio,
+                "logged_carbs": to_decimal(log.logged_carbs) * ratio,
+                "logged_sodium": to_decimal(log.logged_sodium) * ratio,
+            }
+        )
 
     def _calculate_nutrients(self, serving_count: Decimal, food: FoodItem) -> dict[str, Decimal]:
         """[內部工具] 根據份數計算總營養素（寫入前依欄位語意 round）"""

@@ -1,6 +1,7 @@
 # tests/services/test_email_sender.py
 """ResendEmailSender 單元測試。"""
 
+import time
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
@@ -248,3 +249,17 @@ async def test_send_test_email_given_clock_reads_will_sample_accepted_time_after
     await ResendEmailSender().send_test_email("admin@example.com")
 
     assert events == ["clock", "send", "clock"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_verification_email_given_resend_hangs_will_raise_email_send_error_after_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Resend 卡住時不得讓同步等待寄信的請求掛到 SDK 預設逾時：整體逾時後轉成 EmailSendError。"""
+    _patch_resend_ok(monkeypatch)
+    monkeypatch.setattr("app.features.auth.services.email_sender._RESEND_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr("app.features.auth.services.email_sender.resend.Emails.send", lambda _params: time.sleep(0.3))
+
+    with pytest.raises(EmailSendError):
+        await ResendEmailSender().send_verification_email("a@example.com", "http://localhost/verify")

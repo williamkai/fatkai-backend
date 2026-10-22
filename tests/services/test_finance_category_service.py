@@ -154,7 +154,7 @@ async def test_create_child_category_given_parent_deleted_before_lock_will_raise
 async def test_update_category_given_rename_duplicate_will_raise_conflict(mock_db: AsyncMock) -> None:
     """update_category：改名撞同層既有名稱時拋 ConflictError。"""
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_user_and_id = AsyncMock(return_value=_category_row(id=10, name="A"))
+    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=_category_row(id=10, name="A"))
     category_repo.name_exists = AsyncMock(return_value=True)
     svc = _svc(mock_db, category_repo)
 
@@ -167,6 +167,7 @@ async def test_update_category_given_rename_duplicate_will_raise_conflict(mock_d
 async def test_update_category_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
     """update_category：併發改名 UNIQUE 衝突時拋 ConflictError（M-13）。"""
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=_category_row(id=10, name="A"))
     category_repo.get_by_user_and_id = AsyncMock(return_value=_category_row(id=10, name="A"))
     category_repo.name_exists = AsyncMock(return_value=False)
     category_repo.update = AsyncMock(side_effect=_raise_db_unique_violation)
@@ -200,7 +201,8 @@ async def test_create_category_given_refetch_returns_none_will_not_commit(mock_d
 async def test_update_category_given_refetch_returns_none_will_not_commit(mock_db: AsyncMock) -> None:
     """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
-    category_repo.get_by_user_and_id = AsyncMock(side_effect=[_category_row(id=10, name="A"), None])
+    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=_category_row(id=10, name="A"))
+    category_repo.get_by_user_and_id = AsyncMock(return_value=None)
     category_repo.name_exists = AsyncMock(return_value=False)
     svc = _svc(mock_db, category_repo)
 

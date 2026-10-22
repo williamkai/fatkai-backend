@@ -211,10 +211,15 @@ def build_food_item(  # noqa: PLR0913
     category_id: int | None = None,
     manufacturer: str | None = None,
     calories: Decimal = Decimal("100.0"),
+    protein: Decimal = Decimal("1.00"),
+    fat: Decimal = Decimal("1.00"),
+    carbohydrates: Decimal = Decimal("1.00"),
+    total_servings: Decimal = Decimal("1.00"),
     is_public: bool = True,
     parent_id: int | None = None,
+    allergens: list[str] | None = None,
 ) -> FoodItem:
-    """建立尚未加入 Session 的食物（預設 Public root；營養素用最小合法值，可覆寫熱量）。"""
+    """建立尚未加入 Session 的食物（預設 Public root；營養素用最小合法值，可覆寫；過敏原預設 NULL=未知）。"""
     return FoodItem(
         id=id,
         name=name,
@@ -222,16 +227,17 @@ def build_food_item(  # noqa: PLR0913
         category_id=category_id,
         manufacturer=manufacturer,
         calories=calories,
-        protein=Decimal("1.00"),
-        fat=Decimal("1.00"),
-        carbohydrates=Decimal("1.00"),
+        protein=protein,
+        fat=fat,
+        carbohydrates=carbohydrates,
         serving_amount=Decimal("100.00"),
         serving_unit="公克",
-        total_servings=Decimal("1.00"),
+        total_servings=total_servings,
         is_public=is_public,
         creator_id=creator_id,
         last_editor_id=last_editor_id,
         parent_id=parent_id,
+        allergens=allergens,
         client_uuid=uuid4(),
     )
 
@@ -415,6 +421,70 @@ class LegacyRoleFactory:
             session.add(user)
             await session.commit()
             return role.id
+
+
+class FoodCatalogFactory:
+    """以 ORM 建立已提交（相對於測試外層交易）的 Vendor 與 Public 食物，供食物推薦 API E2E 的 arrange 使用。"""
+
+    def __init__(self, session_factory: AsyncSessionFactory) -> None:
+        self._session_factory = session_factory
+
+    async def create_vendor(
+        self, *, is_active: bool = True, channel: VendorChannel = VendorChannel.CONVENIENCE_STORE
+    ) -> int:
+        suffix = uuid4().hex[:8]
+        async with self._session_factory() as session:
+            vendor = build_food_vendor(code=f"v_{suffix}", name=f"廠商{suffix}", channel=channel, is_active=is_active)
+            session.add(vendor)
+            await session.flush()
+            vendor_id = vendor.id
+            await session.commit()
+            return vendor_id
+
+    async def create_category(self) -> int:
+        suffix = uuid4().hex[:8]
+        async with self._session_factory() as session:
+            category = build_food_category(code=f"c_{suffix}", name=f"分類{suffix}")
+            session.add(category)
+            await session.flush()
+            category_id = category.id
+            await session.commit()
+            return category_id
+
+    async def create_food(  # noqa: PLR0913
+        self,
+        *,
+        name: str,
+        vendor_ids: list[int],
+        calories: str = "100.0",
+        protein: str = "1.00",
+        fat: str = "1.00",
+        carbohydrates: str = "1.00",
+        total_servings: str = "1.00",
+        is_public: bool = True,
+        creator_id: int | None = None,
+        category_id: int | None = None,
+        allergens: list[str] | None = None,
+    ) -> int:
+        async with self._session_factory() as session:
+            food = build_food_item(
+                name=name,
+                creator_id=creator_id,
+                category_id=category_id,
+                allergens=allergens,
+                calories=Decimal(calories),
+                protein=Decimal(protein),
+                fat=Decimal(fat),
+                carbohydrates=Decimal(carbohydrates),
+                total_servings=Decimal(total_servings),
+                is_public=is_public,
+            )
+            session.add(food)
+            await session.flush()
+            session.add_all([build_food_vendor_item(vendor_id=v, food_item_id=food.id) for v in vendor_ids])
+            food_id = food.id
+            await session.commit()
+            return food_id
 
 
 class ChatFactory:

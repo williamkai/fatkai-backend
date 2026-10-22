@@ -398,6 +398,7 @@ async def test_search_notes_given_repo_page_will_map_to_page_data(mock_db: Async
 async def test_update_note_given_missing_will_raise_not_found(mock_db: AsyncMock) -> None:
     """update_note：筆記不存在時拋 NotFoundError。"""
     note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id_for_update = AsyncMock(return_value=None)
     note_repo.get_by_id = AsyncMock(return_value=None)
     svc = _svc(mock_db, note_repo)
 
@@ -412,6 +413,7 @@ async def test_update_note_given_forbidden_will_raise_access_denied(mock_db: Asy
     """update_note：非擁有者且非 admin 時拋 AccessDeniedError。"""
     old = _note_row(id=6, user_id=2)
     note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id_for_update = AsyncMock(return_value=old)
     note_repo.get_by_id = AsyncMock(return_value=old)
     svc = _svc(mock_db, note_repo)
 
@@ -425,6 +427,7 @@ async def test_update_note_given_repo_returns_none_will_raise_not_found(mock_db:
     """update_note：update 回傳 None 時拋 NotFoundError（更新失敗）。"""
     old = _note_row(id=7, user_id=1)
     note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id_for_update = AsyncMock(return_value=old)
     note_repo.get_by_id = AsyncMock(return_value=old)
     note_repo.update = AsyncMock(return_value=None)
     svc = _svc(mock_db, note_repo)
@@ -441,7 +444,8 @@ async def test_update_note_given_precommit_refetch_none_will_not_commit(mock_db:
     old = _note_row(id=17, user_id=1, title="舊標")
     updated = _note_row(id=17, user_id=1, title="新標")
     note_repo = AsyncMock(spec=NoteRepository)
-    note_repo.get_by_id = AsyncMock(side_effect=[old, None])
+    note_repo.get_by_id_for_update = AsyncMock(return_value=old)
+    note_repo.get_by_id = AsyncMock(return_value=None)
     note_repo.update = AsyncMock(return_value=updated)
     svc = _svc(mock_db, note_repo)
 
@@ -461,6 +465,7 @@ async def test_update_note_given_title_only_will_not_sync_attachments(mock_db: A
     old = _note_row(id=8, user_id=1, content=f"![]({img})")
     updated = _note_row(id=8, user_id=1, title="新標", content=f"![]({img})")
     note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id_for_update = AsyncMock(return_value=old)
     note_repo.get_by_id = AsyncMock(return_value=old)
     note_repo.update = AsyncMock(return_value=updated)
     svc = _svc(mock_db, note_repo)
@@ -480,7 +485,8 @@ async def test_update_note_given_non_admin_requests_public_will_become_pending(m
     old = _note_row(id=12, user_id=1, visibility=NoteVisibility.PRIVATE.value)
     updated = _note_row(id=12, user_id=1, visibility=NoteVisibility.PENDING.value)
     note_repo = AsyncMock(spec=NoteRepository)
-    note_repo.get_by_id = AsyncMock(side_effect=[old, updated])
+    note_repo.get_by_id_for_update = AsyncMock(return_value=old)
+    note_repo.get_by_id = AsyncMock(return_value=updated)
     note_repo.update = AsyncMock(return_value=updated)
     svc = _svc(mock_db, note_repo)
 
@@ -499,7 +505,8 @@ async def test_update_note_given_admin_requests_public_will_persist_immediately(
     old = _note_row(id=18, user_id=9, visibility=NoteVisibility.PRIVATE.value)
     updated = _note_row(id=18, user_id=9, visibility=NoteVisibility.PUBLIC.value)
     note_repo = AsyncMock(spec=NoteRepository)
-    note_repo.get_by_id = AsyncMock(side_effect=[old, updated])
+    note_repo.get_by_id_for_update = AsyncMock(return_value=old)
+    note_repo.get_by_id = AsyncMock(return_value=updated)
     note_repo.update = AsyncMock(return_value=updated)
     svc = _svc(mock_db, note_repo)
 
@@ -518,7 +525,8 @@ async def test_update_note_given_already_public_edit_will_not_retrigger_review(m
     old = _note_row(id=19, user_id=1, visibility=NoteVisibility.PUBLIC.value)
     updated = _note_row(id=19, user_id=1, visibility=NoteVisibility.PUBLIC.value)
     note_repo = AsyncMock(spec=NoteRepository)
-    note_repo.get_by_id = AsyncMock(side_effect=[old, updated])
+    note_repo.get_by_id_for_update = AsyncMock(return_value=old)
+    note_repo.get_by_id = AsyncMock(return_value=updated)
     note_repo.update = AsyncMock(return_value=updated)
     svc = _svc(mock_db, note_repo)
 
@@ -537,7 +545,8 @@ async def test_update_note_given_rejected_resubmit_will_become_pending_again(moc
     old = _note_row(id=20, user_id=1, visibility=NoteVisibility.REJECTED.value)
     updated = _note_row(id=20, user_id=1, visibility=NoteVisibility.PENDING.value)
     note_repo = AsyncMock(spec=NoteRepository)
-    note_repo.get_by_id = AsyncMock(side_effect=[old, updated])
+    note_repo.get_by_id_for_update = AsyncMock(return_value=old)
+    note_repo.get_by_id = AsyncMock(return_value=updated)
     note_repo.update = AsyncMock(return_value=updated)
     svc = _svc(mock_db, note_repo)
 
@@ -709,6 +718,7 @@ async def test_update_note_given_content_removes_image_will_sync_empty_attachmen
     old = _note_row(id=9, user_id=1, content=f"x ![]({old_url})")
     updated = _note_row(id=9, user_id=1, content="無圖")
     note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id_for_update = AsyncMock(return_value=old)
     note_repo.get_by_id = AsyncMock(return_value=old)
     note_repo.update = AsyncMock(return_value=updated)
     svc = _svc(mock_db, note_repo)
@@ -730,6 +740,7 @@ async def test_update_note_given_content_adds_image_will_sync_owned_attachments(
     old = _note_row(id=10, user_id=1, content="純文字")
     updated = _note_row(id=10, user_id=1, content=f"![]({new_url})")
     note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id_for_update = AsyncMock(return_value=old)
     note_repo.get_by_id = AsyncMock(return_value=old)
     note_repo.update = AsyncMock(return_value=updated)
     svc = _svc(mock_db, note_repo)
@@ -751,6 +762,7 @@ async def test_update_note_given_other_user_admin_will_raise_access_denied(mock_
     old = _note_row(id=16, user_id=2, content="純文字")
     updated = _note_row(id=16, user_id=2, content=f"![]({new_url})")
     note_repo = AsyncMock(spec=NoteRepository)
+    note_repo.get_by_id_for_update = AsyncMock(return_value=old)
     note_repo.get_by_id = AsyncMock(return_value=old)
     note_repo.update = AsyncMock(return_value=updated)
     svc = _svc(mock_db, note_repo)
@@ -899,7 +911,8 @@ async def test_update_note_given_visibility_change_will_close_comment_room_only_
     old = _note_row(id=70, visibility=old_visibility)
     updated = _note_row(id=70, visibility=new_visibility)
     note_repo = AsyncMock(spec=NoteRepository)
-    note_repo.get_by_id = AsyncMock(side_effect=[old, updated])
+    note_repo.get_by_id_for_update = AsyncMock(return_value=old)
+    note_repo.get_by_id = AsyncMock(return_value=updated)
     note_repo.update = AsyncMock(return_value=updated)
     svc = _svc(mock_db, note_repo)
 

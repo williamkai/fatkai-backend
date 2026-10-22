@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import WebSocketDisconnect, status
+from sqlalchemy.exc import OperationalError
 
 from app.api.v1.endpoints.chat.chat_room_ws import _notify_offline_members, _watch_session, chat_room_ws
 from app.core.exceptions import (
@@ -24,8 +25,10 @@ from app.core.exceptions import (
     ChatRoomBannedError,
     ChatRoomPasswordError,
     ChatRoomPasswordLockedError,
+    DatabaseError,
     NotFoundError,
     RedisUnavailableError,
+    TokenExpiredError,
 )
 from app.core.exceptions.types import RateLimitError
 from app.core.realtime.connection_manager import ConnectionManager
@@ -470,7 +473,7 @@ async def test_watch_session_given_revoked_token_will_close_connection_with_poli
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
     ws = _ws()
     auth_service = AsyncMock(spec=AuthService)
-    auth_service.assert_session_not_revoked = AsyncMock(side_effect=AuthenticationError())
+    auth_service.assert_session_not_revoked_detached = AsyncMock(side_effect=AuthenticationError())
 
     await _watch_session(ws, auth_service, _token(5))
 
@@ -494,13 +497,49 @@ async def test_watch_session_given_redis_unavailable_will_keep_connection_and_re
     monkeypatch.setattr(asyncio, "sleep", fake_sleep)
     ws = _ws()
     auth_service = AsyncMock(spec=AuthService)
-    auth_service.assert_session_not_revoked = AsyncMock(side_effect=[RedisUnavailableError(), None])
+    auth_service.assert_session_not_revoked_detached = AsyncMock(side_effect=[RedisUnavailableError(), None])
 
     with pytest.raises(asyncio.CancelledError):
         await _watch_session(ws, auth_service, _token(5))
 
-    assert auth_service.assert_session_not_revoked.await_count == 2
+    assert auth_service.assert_session_not_revoked_detached.await_count == 2
     ws.close.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_watch_session_given_database_error_will_keep_running_and_recheck_next_round(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-C09：非預期例外（如 DatabaseError）不得讓 watcher 靜默結束；下一輪仍重驗，之後撤銷仍會關閉連線。"""
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    ws = _ws()
+    auth_service = AsyncMock(spec=AuthService)
+    auth_service.assert_session_not_revoked_detached = AsyncMock(
+        side_effect=[DatabaseError(), None, TokenExpiredError()]
+    )
+
+    await _watch_session(ws, auth_service, _token(5))
+
+    assert auth_service.assert_session_not_revoked_detached.await_count == 3
+    ws.close.assert_awaited_once_with(code=status.WS_1008_POLICY_VIOLATION)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_watch_session_given_revoked_token_will_not_use_request_scoped_revocation_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-C09：watcher 只能走獨立 Session 的重驗入口，不得呼叫使用請求共用 Session 的版本。"""
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    ws = _ws()
+    auth_service = AsyncMock(spec=AuthService)
+    auth_service.assert_session_not_revoked_detached = AsyncMock(side_effect=TokenExpiredError())
+
+    await _watch_session(ws, auth_service, _token(5))
+
+    auth_service.assert_session_not_revoked.assert_not_awaited()
+    ws.close.assert_awaited_once_with(code=status.WS_1008_POLICY_VIOLATION)
 
 
 @pytest.mark.unit
@@ -581,6 +620,31 @@ async def test_chat_room_ws_given_invalid_frame_will_reply_error_only_to_sender_
     assert {"event": "error", "data": {"message": "訊息格式錯誤"}} in _sent_events(ws)
     deps.message_service.send_message.assert_not_awaited()
     deps.notify_offline_members_use_case.execute.assert_not_awaited()
+    ws.close.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [DatabaseError(), OperationalError("UPDATE", {}, Exception("lock timeout"))],
+    ids=["app-database-error", "sqlalchemy-operational-error"],
+)
+async def test_chat_room_ws_given_send_database_error_will_reply_error_and_keep_connection(
+    error: Exception,
+) -> None:
+    """C1：寫入遇 DB 錯誤（含 lock_timeout／statement_timeout）只回 error 事件，不斷線，下一個 frame 仍可處理。"""
+    ws = _ws()
+    ws.receive_text = _frames('{"content": "hi", "client_id": "c1"}', '{"content": "again"}')
+    deps = _connected_deps()
+    deps.message_service.send_message = AsyncMock(side_effect=[error, _message(content="again")])
+
+    await _call(ws, deps)
+
+    expected = {"event": "error", "data": {"message": "暫時無法發送訊息，請稍後再試", "client_id": "c1"}}
+    assert expected in _sent_events(ws)
+    assert deps.message_service.send_message.await_count == 2
+    deps.notify_offline_members_use_case.execute.assert_awaited_once()
     ws.close.assert_not_awaited()
 
 

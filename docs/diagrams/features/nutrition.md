@@ -1,12 +1,18 @@
 # nutrition 功能流程
+
+2026-10-20 補充食物目錄與 Catalog Import（第 10 節）；其餘流程保留原查讀範圍，文末觀察不代表目前待修清單。
+
 來源檔案：
 - `CONTEXT.md`、`AGENTS.md`
 - `docs/adr/0002-fork-on-log-diet-food-snapshot.md`、`docs/adr/0003-public-food-wiki-edit-no-version-history.md`、`docs/adr/0007-pwa-offline-sync-full-module-rollout.md`（僅讀 Nutrition 對應列）
+- `docs/adr/0012-food-vendor-category-and-catalog-import.md`、`app/features/nutrition/models/__init__.py`。
+- `app/api/v1/endpoints/admin/food_vendor.py`、`food_category.py`；`app/features/nutrition/services/food_vendor_service.py`、`food_category_service.py`。
+- `app/features/nutrition/use_cases/import_food_catalog.py`、`app/features/nutrition/schemas/food_import_schema.py`。
 - `docs/decisions/known-design-decisions.md`（§5、§7、§9、§10、§13、§17、§24、§25）
 - `app/api/v1/endpoints/nutrition/__init__.py`、`app/api/v1/endpoints/nutrition/food_item.py`、`app/api/v1/endpoints/nutrition/diet_log.py`
 - `app/api/v1/endpoints/admin/food_item.py`、`app/api/v1/endpoints/admin/__init__.py`（僅讀路由掛載與 router-level 依賴）
 - `app/api/v1/endpoints/insights.py`
-- `app/features/nutrition/constants.py`、`app/features/nutrition/utils.py`
+- `app/features/nutrition/constants.py`、`app/features/nutrition/utils/`
 - `app/features/nutrition/models/food_item.py`、`app/features/nutrition/models/diet_log.py`
 - `app/features/nutrition/repositories/food_item_repo.py`、`app/features/nutrition/repositories/diet_log_repo.py`
 - `app/features/nutrition/services/food_item_service.py`、`app/features/nutrition/services/diet_log_service.py`
@@ -22,10 +28,10 @@
 - `app/shared/constants.py`（`MealType`、`SearchScope`、`DIET_LOG_BATCH_MAX_ITEMS`、`ModuleCode`）
 
 ## 概觀
-- nutrition feature 包含兩個 ORM 模型：`FoodItem`（食物庫，Public 根項目與 Private Fork 共用同一張 `food_items` 表，以 `is_public` 與 `parent_id` 區分）與 `DietLog`（飲食紀錄，帶 Snapshot 欄位與 `logged_*` 營養總量）。
-- 兩者都帶 `SyncUUIDMixin` 的 `client_uuid`（離線同步冪等鍵）與 `SoftDeleteMixin`；PWA 以 `GET /sync` 依 `updated_at` 游標拉取異動（含已刪除）。
-- 路由分兩組：`/food-items` 掛 `require_module(ModuleCode.FOOD_LIB)`，`/diet-logs` 掛 `require_module(ModuleCode.DIET_LOG)`；圖片端點另加 `FILES`，儀表板端點另加 `BODY_METRIC`。Admin 端點掛 `/admin/food-items`，由 `admin_router` 的 `get_current_superuser` 守衛。
-- 圖片管理由兩個 Use Case 負責（`ManagePublicFoodItemImageUseCase`、繼承它的 `ManageOwnFoodItemImageUseCase`），與 `FileService` 互動；其餘 CRUD 為 `FoodItemService`、`DietLogService` 自行 commit 一次，Repository 只 flush。
+- nutrition feature 包含五個 ORM 模型：`FoodItem`、`DietLog`、`FoodVendor`、`FoodCategory`、`FoodVendorItem`。Public 根項目與 Private Fork 共用 `food_items`，以 `is_public` 與 `parent_id` 區分；`DietLog` 保存 Snapshot 與 `logged_*` 營養總量；Food Vendor 經由 `FoodVendorItem` 與 FoodItem 多對多關聯，Food Category 獨立分類。
+- `FoodItem` 與 `DietLog` 都帶 `SyncUUIDMixin` 的 `client_uuid`（離線同步冪等鍵）與 `SoftDeleteMixin`；PWA 以 `GET /sync` 依 `updated_at` 游標拉取異動（含已刪除）。
+- 一般路由分兩組：`/food-items` 掛 `require_module(ModuleCode.FOOD_LIB)`，`/diet-logs` 掛 `require_module(ModuleCode.DIET_LOG)`；圖片端點另加 `FILES`，儀表板端點另加 `BODY_METRIC`。Admin 的 `/admin/food-items`、`/admin/food-vendors`、`/admin/food-categories` 由 `admin_router` 的 `get_current_superuser` 守衛。
+- 圖片管理由兩個 Use Case 負責（`ManagePublicFoodItemImageUseCase`、繼承它的 `ManageOwnFoodItemImageUseCase`），與 `FileService` 互動；Catalog Import 由 `ImportFoodCatalogUseCase` commit 一次；一般 CRUD 的寫入由對應 Service commit，Repository 只 flush。
 - Redis 在本 feature 僅用於 `DietLogBatchRateLimitDep`（sliding window）與 `require_module` 內的模組全域開關檢查；未讀到 nutrition 自己直接使用 Redis。
 - 跨 feature 聚合（每日 dashboard、能量平衡、sync status、Admin 檔案綁定）在 `app/use_cases/` 內以唯讀方式呼叫 `DietLogRepository`／`FoodItemRepository`。
 
@@ -75,7 +81,7 @@ sequenceDiagram
 - Redis：未使用；此端點無額外 rate limit。
 
 ## 2. Fork 判斷與去重（fork_food_item）
-`app/features/nutrition/utils.py::fork_food_item` 由 `FoodItemService`（建立食物）與 `DietLogService`（建立飲食紀錄）共用，確保「實際使用的一定是自己的私人 Fork」。
+`app/features/nutrition/utils/food_item_utils.py::fork_food_item` 由 `FoodItemService`（建立食物）與 `DietLogService`（建立飲食紀錄）共用，確保「實際使用的一定是自己的私人 Fork」。
 
 ```mermaid
 flowchart TD
@@ -447,6 +453,46 @@ sequenceDiagram
 - 純計算、不寫入資料庫，沒有 commit，也沒有使用 Redis。
 - `GetSyncStatusUseCase` 對啟用的 `ModuleCode.FOOD_LIB`、`ModuleCode.DIET_LOG` 各呼叫 `FoodItemRepository.get_latest_updated_at`／`DietLogRepository.get_latest_updated_at`，供前端判斷是否需要拉取。
 - `AdminFileUseCase` 使用 `FoodItemRepository.list_referenced_file_ids` 與 `file_bound_exists` 判斷圖片綁定（孤兒判定）。
+
+## 10. Food Vendor／Food Category 與 Catalog Import
+
+Admin 維護 Food Vendor 與 Food Category；新增、修改與刪除的實際寫入由各自 Service commit。仍有食物引用時不能刪除，可改為停用；名稱異動會更新關聯食物的時間戳，讓增量同步取得新的顯示資料。
+
+`POST /v1/admin/food-items/import` 接受單一廠商、最多 500 筆的正規化 JSON，由 `ImportFoodCatalogUseCase` 預檢全部項目後才寫入。廠商原始格式先在離線腳本轉換，API 不解析原始爬蟲資料。
+
+```mermaid
+sequenceDiagram
+    participant A as Admin
+    participant EP as Admin FoodItem Endpoint
+    participant UC as ImportFoodCatalogUseCase
+    participant RP as Nutrition Repositories
+    participant DB as PostgreSQL
+
+    A->>EP: POST food-items/import
+    EP->>EP: CurrentSuperUser 與 FoodImportRequest 驗證
+    EP->>UC: execute admin_user_id request
+    UC->>RP: 取得啟用廠商與分類，批次載入商品及連結候選
+    UC->>UC: plan_import，先規劃每筆結果
+    opt 選用 update_forks 且有公開欄位變更
+        UC->>RP: 批次載入既有 Fork
+        UC->>UC: 規劃仍等於更新前公開值的欄位
+    end
+    alt dry_run=true
+        UC-->>EP: 回報 created linked updated skipped failed，不寫入
+    else 正式匯入且有預檢失敗
+        UC-->>EP: BusinessError，附逐筆報告，整批不寫入
+    else 正式匯入且預檢通過
+        UC->>RP: 批次建立公開食物、廠商關聯與欄位更新
+        RP->>DB: flush
+        UC->>DB: session.commit，唯一一次
+        UC-->>EP: FoodImportResult
+    end
+```
+
+- 商品身分由 Food Vendor 與 Vendor Product Code 決定；人工確認相同商品後，可用 `link_to_food_item_id` 連到既有公開根項目。匯入直接管理公開根項目，不走使用者手打食物的自動 Fork 流程。
+- 預檢與正式寫入之間仍可能有並行變更；唯一性衝突回 409，該批回滾，試跑成功不保證稍後的正式匯入必定成功。
+- `update_forks` 是明確選用的欄位更新例外，不新增或替換 Fork 的廠商關聯，也不改 DietLog Snapshot；選項與欄位規則見 [ADR-0012](../../adr/0012-food-vendor-category-and-catalog-import.md)。
+- 首次匯入及正式區商品連結核對見 [食物目錄操作清單](../../operations/release-food-vendor-catalog.md)；本輪沒有實際匯入或驗收正式資料。
 
 ## 觀察（非圖）
 - `app/features/nutrition/services/food_item_service.py:140`、`:150`：私有方法 `_serialize_forked`、`_apply_own_nutrients` 位於公開方法 `update_food`（`:159`）之前，未在類別底部；AGENTS.md 規定 private 方法放在最後。

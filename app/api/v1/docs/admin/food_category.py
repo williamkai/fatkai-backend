@@ -40,6 +40,7 @@ DELETE_DESC = """
 DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
+    | VALIDATION_ERROR_422
     | doc_from_exc(NotFoundError, description="找不到分類", examples={"不存在": "找不到該分類"})
     | doc_from_exc(
         ConflictError, description="仍被食物使用", examples={"使用中": "仍有食物使用此分類，無法刪除；請改為停用"}

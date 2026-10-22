@@ -44,7 +44,7 @@ sequenceDiagram
     RL->>R: sliding window bucket chat_room_create
     EP->>EP: require_module CHAT
     EP->>RS: create_room
-    RS->>RS: 非空密碼則 hash_password
+    RS->>RS: 非空密碼則 await hash_password_async
     RS->>DB: room_repo.create owner_id name is_public password_hash
     RS->>DB: session.commit
     RS-->>EP: ChatRoomListItemRead member_count 0 online_count 0
@@ -64,7 +64,7 @@ sequenceDiagram
 ```
 
 - commit 由 `ChatRoomService` 負責（每個公開寫入方法一次），Repository 只 flush；此路徑沒有 Use Case。
-- `ChatRoomCreate` 的 `model_validator` 規定：非公開房間必須有密碼，公開房間不可有密碼；密碼 `min_length=4`。`update_room` 對公開房間帶 `password` 會拋 `BusinessError`。
+- `ChatRoomCreate` 的 `model_validator` 規定：非公開房間必須有密碼，公開房間不可有密碼；建立或更新密碼的下限為 `CHAT_ROOM_PASSWORD_MIN_LENGTH`（8 字），既有較短密碼不回寫變更。`update_room` 對公開房間帶 `password` 會拋 `BusinessError`。
 - 權限：`update_room`、`delete_room`、`unban_member` 皆為 `current_user.is_admin` 或 `user_id == room.owner_id`，否則 `AccessDeniedError`。
 - Redis 用途：建立房間的 rate limit（`_RATE_LIMIT.chat_room_create_times`／`chat_room_create_seconds`，預設 10 次／60 秒，bucket `chat_room_create`）；刪除後的強制斷線發布。
 - `set_display_name`：需為未封鎖成員；先 `is_display_name_taken` 檢查，併發時由 `uq_chat_room_members_room_display_name` 唯一索引擋下，`IntegrityError` 轉成 `ConflictError`；commit 後發布 `member_list_changed`。
@@ -152,7 +152,7 @@ sequenceDiagram
 ```
 
 - commit 由 `ChatRoomService.authorize_and_join` 負責，只在「第一次加入」時寫入並 commit；既有成員的握手為唯讀，之後由 `release_transaction()` 丟棄唯讀 transaction，避免 WS 長連線佔住 DB connection（程式註解標為 M-012）。
-- 授權順序：`_get_room_or_raise` → privileged 判斷（admin 或 owner）→ 非 privileged 才檢查封鎖與密碼；privileged 略過封鎖與密碼。密碼驗證由 `_verify_room_password` 負責失敗節流（S17）：先讀 Redis `chat_room_pw_fail:{room_id}:{user_id}`，已達 5 次就直接拋 `ChatRoomPasswordLockedError`（不跑 bcrypt）；錯誤則計數 +1 並以 pipeline 重設 15 分鐘 TTL；成功則清除計數；Redis 不可用時 fail-closed（`RedisUnavailableError`，WS 以 1013 關閉）。密碼比對 `_password_matches`：密碼為空、雜湊為空、或 `verify_password` 拋 `AuthenticationError`（超過 bcrypt 上限）皆視為不符。
+- 授權順序：`_get_room_or_raise` → privileged 判斷（admin 或 owner）→ 非 privileged 才檢查封鎖與密碼；privileged 略過封鎖與密碼。密碼驗證由 `_verify_room_password` 負責失敗節流（S17）：先讀 Redis `chat_room_pw_fail:{room_id}:{user_id}`，已達 5 次就直接拋 `ChatRoomPasswordLockedError`（不跑 bcrypt）；錯誤則計數 +1 並以 pipeline 重設 15 分鐘 TTL；成功則清除計數；Redis 不可用時 fail-closed（`RedisUnavailableError`，WS 以 1013 關閉）。密碼比對 `_password_matches`：密碼為空、雜湊為空、或 `verify_password_async` 拋 `AuthenticationError`（超過 bcrypt 上限）皆視為不符。
 - 併發首次加入：兩條連線同時搶建立，`uq_chat_room_members_room_user` 擋下落敗方的 INSERT（`begin_nested` 內 `DatabaseError` 的 cause 為 `IntegrityError`）；落敗方重讀成員，若已被封鎖仍拋 `ChatRoomBannedError`（程式註解 Q-012）。
 - 先 `accept()` 再驗證，是為了讓拒絕時能送自訂 close code（4001、4002、4003），這是 `chat_room_ws.py` 內的註解說法。
 - close code 一覽：`1013` rate limit 或連線數上限、`1008` 認證失敗或房間不存在、`4001`（`CHAT_WS_CLOSE_BANNED`）被封鎖、`4002`（`CHAT_WS_CLOSE_PASSWORD_INCORRECT`）密碼錯誤、`4003`（`CHAT_WS_CLOSE_PASSWORD_LOCKED`）密碼錯誤次數過多暫時鎖定。

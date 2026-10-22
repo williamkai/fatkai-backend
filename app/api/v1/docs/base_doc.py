@@ -11,7 +11,6 @@ from app.core.exceptions.types import (
     RedisUnavailableError,
     ServiceUnavailableError,
     TokenExpiredError,
-    TokenInvalidError,
     ValidationDocError,
 )
 from app.shared.base_schema import ResponseSchema
@@ -63,7 +62,7 @@ def doc_from_exc(
 AUTH_ERROR_401 = doc_from_exc(
     AuthenticationError,
     description="憑證已過期或無效 (認證失敗)",
-    variants=[AuthenticationError, TokenExpiredError, TokenInvalidError],
+    variants=[AuthenticationError, TokenExpiredError],
 )
 PERMISSION_ERROR_403 = doc_from_exc(AccessDeniedError, description="權限不足 (禁止存取)")
 NOT_FOUND_ERROR_404 = doc_from_exc(NotFoundError, description="找不到指定的資源")

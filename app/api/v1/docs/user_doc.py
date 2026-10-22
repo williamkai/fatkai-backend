@@ -70,6 +70,21 @@ UPDATE_ME_DESC = """
 可選欄位 `preferences` 用於 UI 偏好（如飲食紀錄搜尋捷徑）：
 - 未送 `preferences` 時，既有偏好不變。
 - `preferences.diet_log.search_keywords` 為**整包替換**（前端送完整有序列表）。
+- `preferences.food_recommendation` 為食物推薦的「我的預設」，由使用者明確儲存，不含每日絕對值 `min`／`max`：
+  - 省略的欄位代表不變；明確 `null` 與未知欄位回 422。
+  - 清單 `exclude_allergens`、`exclude_category_ids`、`vendor_ids`、`channels` 為**整包替換**，清空請送空陣列。
+  - `calories`、`protein`、`fat`、`carbohydrates` 各為**整組替換**，不與既有設定逐欄合併。
+  - 營養素容許值是相對於前端算出的剩餘量的偏移量，`mode` 為
+    `target`（達標）、`max_only`（只設上限）、`unlimited`（不限制）：
+    - 熱量 `calories`：單位為**百分比（%，0～100，1 位小數）**，
+      欄位 `lower_tolerance_pct`、`upper_tolerance_pct`；
+      `min = 剩餘量 × (1 − lower/100)`、`max = 剩餘量 × (1 + upper/100)`。
+    - 蛋白質 `protein`、脂肪 `fat`、碳水 `carbohydrates`：單位為**公克（g，0～500，1 位小數）**，
+      欄位 `lower_tolerance_g`、`upper_tolerance_g`；
+      `min = 剩餘量 − lower`、`max = 剩餘量 + upper`。
+    - `target` 必須同時提供下限與上限；`max_only` 只可提供上限；`unlimited` 不可提供容許值。
+  - 清單上限：`exclude_category_ids`、`vendor_ids`、`channels` 最多 10 項；
+    `exclude_allergens` 上限為 `Allergen` 成員數（與推薦端點一致）。重複項目去重並保留首次順序。
 """
 
 # Update Me 接收 UserProfileUpdate，會有 422 驗證錯誤

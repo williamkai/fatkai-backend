@@ -46,6 +46,12 @@ target_metadata = Base.metadata
 config.set_main_option("sqlalchemy.url", settings.DATABASE.postgres.url.replace("%", "%%"))
 
 
+# migration 連線的 lock_timeout（毫秒，asyncpg 以 server_settings 在連線建立時送出）。
+# 避免被長交易或備份占住的鎖讓部署無限期等待；刻意不設 statement_timeout，資料型 migration 可能執行很久。
+# 僅用於線上模式的 engine，離線模式（--sql）不連線，不受影響。
+_MIGRATION_LOCK_TIMEOUT_MS = "30000"
+
+
 def run_migrations_offline() -> None:
     """
     [離線模式 Offline Mode]
@@ -86,6 +92,7 @@ async def run_async_migrations() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args={"server_settings": {"lock_timeout": _MIGRATION_LOCK_TIMEOUT_MS}},
     )
 
     async with connectable.connect() as connection:

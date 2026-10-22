@@ -1,6 +1,6 @@
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
 
-from app.api.dependencies import CommentUseCaseDep, ConnectionManagerDep, RedisDep
+from app.api.dependencies import CommentUseCaseDep, ConnectionManagerDep, RedisDep, require_ws_origin
 from app.core.config import settings
 from app.core.exceptions import NotFoundError
 from app.core.exceptions.types import RateLimitError
@@ -16,7 +16,8 @@ _RATE_LIMIT = settings.RATE_LIMIT
 _REALTIME = settings.REALTIME
 
 
-@router.websocket("/{note_id}/ws")
+# 握手前先過 Origin 白名單檢查
+@router.websocket("/{note_id}/ws", dependencies=[Depends(require_ws_origin)])
 async def note_comments_ws(
     websocket: WebSocket,
     note_id: int,

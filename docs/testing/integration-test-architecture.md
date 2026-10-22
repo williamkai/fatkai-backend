@@ -48,6 +48,14 @@ Redis 不支援相同的 SQL transaction 模型，因此每個 integration case 
 
 目前所有 integration cases 共用同一個 app/bootstrap baseline，所以即使 Service test 的 assertion 只針對 PostgreSQL，也會啟動 lifespan 並清理專用 Redis；這些檔案仍需標記 `redis`，讓執行需求保持透明。若未來 Redis lifecycle 成為速度或故障定位瓶頸，應先把 DB bootstrap 從 app lifespan 抽成獨立 fixture，再把 Redis cleanup 下移到 API／Redis portfolio，而不是以條件分支跳過清理。
 
+### 真實並行測試的例外
+
+共用 `transactional_session_factory` 無法製造雙連線鎖等待。需要驗證真實競爭時，案例沿用相同的資源安全檢查、advisory lock、Alembic、session 級 app lifespan 與每例 Redis 清理，但另以 `AsyncSessionLocal` 建立已提交前置資料，讓每個並行任務各用獨立 Session。這些寫入不在 per-test outer transaction 內，fixture／案例必須在 `finally` 明確清理，不能依賴共用 rollback。
+
+已存在的範例是 `tests/integration/test_finance_concurrency_integration.py`、`test_chat_join_race_integration.py` 與 `test_notification_subscribe_race_integration.py`。Chat／Notification 以 `pg_blocking_pids` 確認鎖等待；Finance 使用獨立 Session 的並行任務驗證冪等、鎖順序與總額守恆，未強制每輪都發生阻塞。覆蓋界線見 known-design §59。
+
+這是獨立連線案例的明確例外；一般使用共用 savepoint 的測試仍不得在 test body 直接 `session.commit()`。同一 `AsyncSession` 仍只能依序查詢，資料庫 portfolio 也仍不可用 pytest-xdist 共用同一測試庫。
+
 ## 外部副作用邊界
 
 API integration 應保留真實 endpoint、Service、Repository、PostgreSQL 與 Redis；只在系統邊界替換不可控或會離開測試環境的副作用。
