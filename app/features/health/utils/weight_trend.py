@@ -166,7 +166,11 @@ def estimate_goal_eta(
         return GoalEta(remaining, None, None, GoalEtaReason.WRONG_DIRECTION)
     fast = remaining / (loss_rate_kg_per_week * (_ONE + WEIGHT_TREND_ETA_SPEED_BAND))
     slow = remaining / (loss_rate_kg_per_week * (_ONE - WEIGHT_TREND_ETA_SPEED_BAND))
-    return GoalEta(remaining, _date_after_weeks(today, fast), _date_after_weeks(today, slow), None)
+    try:
+        return GoalEta(remaining, _date_after_weeks(today, fast), _date_after_weeks(today, slow), None)
+    except OverflowError:
+        # 回歸斜率趨近 0 時預估週數大到超出 date 上限；視為無法預估，而非讓請求變成 500
+        return GoalEta(remaining, None, None, GoalEtaReason.INSUFFICIENT_DATA)
 
 
 def _is_overshot(remaining: Decimal, goal_type: BodyGoalType | None) -> bool:
