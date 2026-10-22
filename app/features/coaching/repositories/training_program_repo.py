@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -27,6 +27,15 @@ class TrainingProgramRepository(BaseRepository[TrainingProgram]):
         if for_update:
             stmt = stmt.with_for_update().execution_options(populate_existing=True)
         return (await self.db.execute(stmt)).scalars().first()
+
+    async def get_max_version_by_relationship(self, relationship_id: int) -> int:
+        """該關係歷來（含已軟刪）計畫的最大版本號，沒有任何計畫時為 0。
+
+        須在已鎖定關係列的交易內呼叫，才能與同關係的其他寫入串行。
+        """
+        conditions = [self.model.relationship_id == relationship_id]
+        stmt = select(func.max(self.model.version)).where(*conditions)
+        return (await self.db.execute(stmt)).scalar_one_or_none() or 0
 
     async def list_active_by_relationship_ids(self, relationship_ids: list[int]) -> list[TrainingProgram]:
         """批次載入多段關係的啟用中計畫，供學員 my-training 使用。"""

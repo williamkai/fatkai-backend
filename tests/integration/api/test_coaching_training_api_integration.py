@@ -204,6 +204,30 @@ async def test_program_given_replace_and_patch_will_keep_single_active_program_a
     assert cleared.json()["data"]["version"] == 4
 
 
+async def test_program_given_delete_then_recreate_will_keep_version_increasing_and_reject_stale_patch(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    _, coach_token = await login_user(async_client, api_user_factory, modules=_COACH_FULL)
+    _, trainee_token = await login_user(async_client, api_user_factory, modules=_TRAINEE)
+    relationship_id = await bind_relationship(async_client, coach_token, trainee_token)
+    exercise_id, _ = await create_public_exercise(async_client, coach_token, "ABA 深蹲", "腿")
+    url = f"{COACHING_URL}/relationships/{relationship_id}/program"
+    day = [{"weekday": 1, "content": _content(exercise_id)}]
+
+    first = await _put_program(async_client, coach_token, relationship_id, day)
+    deleted = await async_client.delete(url, headers=auth_headers(coach_token))
+    second = await _put_program(async_client, coach_token, relationship_id, day)
+    stale = await async_client.patch(url, headers=auth_headers(coach_token), json={"expected_version": 1, "days": []})
+    fresh = await async_client.patch(url, headers=auth_headers(coach_token), json={"expected_version": 2, "days": []})
+
+    assert first.json()["data"]["version"] == 1
+    assert deleted.status_code == 200
+    assert second.json()["data"]["version"] == 2
+    assert stale.status_code == 409
+    assert fresh.status_code == 200 and fresh.json()["data"]["version"] == 3
+
+
 async def test_program_given_duplicate_weekdays_or_both_sources_will_return_validation_error(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
