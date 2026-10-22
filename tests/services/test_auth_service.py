@@ -808,6 +808,42 @@ async def test_assert_session_not_revoked_given_logged_out_jti_will_raise_token_
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_assert_session_not_revoked_detached_given_epoch_cache_miss_will_not_touch_request_session(
+    mock_db: AsyncMock,
+    mock_redis: AsyncMock,
+) -> None:
+    """F-C09：watcher 的重驗在 epoch 快取 miss 時只能用短命獨立 Session，不碰請求共用的 Session／Repository。"""
+    mock_redis.exists = AsyncMock(return_value=0)
+    mock_redis.get = AsyncMock(return_value=None)
+    mock_redis.set = AsyncMock(return_value=True)
+    request_repo = AsyncMock(spec=UserRepository)
+    request_epoch_svc = _mock_epoch_service()
+    svc = _auth_service(mock_db, request_repo, TokenService(), mock_redis, request_epoch_svc)
+
+    detached_session = AsyncMock()
+    session_factory = MagicMock()
+    session_factory.return_value.__aenter__ = AsyncMock(return_value=detached_session)
+    session_factory.return_value.__aexit__ = AsyncMock(return_value=None)
+    detached_repo = AsyncMock(spec=UserRepository)
+    detached_repo.get_permission_epoch_by_id = AsyncMock(return_value=2)
+    repo_cls = MagicMock(return_value=detached_repo)
+
+    with (
+        patch("app.features.auth.services.auth_service.AsyncSessionLocal", session_factory),
+        patch("app.features.auth.services.auth_service.UserRepository", repo_cls),
+    ):
+        await svc.assert_session_not_revoked_detached(_ws_token_user(perm_epoch=2))
+
+    session_factory.assert_called_once_with()
+    repo_cls.assert_called_once_with(detached_session)
+    detached_repo.get_permission_epoch_by_id.assert_awaited_once_with(1)
+    request_epoch_svc.get_current_for_validation.assert_not_awaited()
+    request_repo.get_permission_epoch_by_id.assert_not_awaited()
+    assert mock_db.mock_calls == []
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_assert_session_not_revoked_given_current_session_will_pass(
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
