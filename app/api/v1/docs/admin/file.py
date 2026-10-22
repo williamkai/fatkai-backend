@@ -1,7 +1,7 @@
 from typing import Any, cast
 
 from app.api.v1.docs.admin._shared import BASE_RESPONSES
-from app.api.v1.docs.base_doc import doc_from_exc
+from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 
 # =========================================
@@ -29,7 +29,7 @@ Admin 分頁列出系統內上傳的圖片檔案，含綁定狀態。
 """
 LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
-    BASE_RESPONSES,
+    BASE_RESPONSES | VALIDATION_ERROR_422,
 )
 
 # =========================================
@@ -55,6 +55,7 @@ Admin 刪除系統內指定 ID 的圖片檔案（磁碟 + 資料庫），不限�
 DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
+    | VALIDATION_ERROR_422
     | doc_from_exc(NotFoundError, description="找不到檔案", examples={"找不到": "找不到該檔案，或無權限刪除"})
     | doc_from_exc(
         AccessDeniedError,
@@ -126,6 +127,7 @@ Admin 上傳可重複取用的靜態素材（`purpose = library`），不綁定�
 UPLOAD_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
+    | VALIDATION_ERROR_422
     | doc_from_exc(
         BusinessError,
         description="檔案不合法",
@@ -157,5 +159,7 @@ UPDATE_PURPOSE_DESC = """
 """
 UPDATE_PURPOSE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
-    BASE_RESPONSES | doc_from_exc(NotFoundError, description="找不到檔案", examples={"找不到": "找不到該檔案"}),
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="找不到檔案", examples={"找不到": "找不到該檔案"}),
 )

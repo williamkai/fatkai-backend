@@ -12,10 +12,6 @@ class TokenExpiredError(AuthenticationError):
     code, message = "AUTH_TOKEN_EXPIRED", "憑證已過期"
 
 
-class TokenInvalidError(AuthenticationError):
-    code, message = "AUTH_TOKEN_INVALID", "無效的憑證"
-
-
 class AccessDeniedError(AppExceptionError):
     status_code, code, message = 403, "AUTH_ACCESS_DENIED", "權限不足"
 

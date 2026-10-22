@@ -177,7 +177,7 @@ async def test_openapi_shared_errors_given_status_will_declare_envelope_schema(
 @pytest.mark.parametrize(
     ("status", "expected_codes"),
     [
-        ("401", {"AUTH_FAILED", "AUTH_TOKEN_EXPIRED", "AUTH_TOKEN_INVALID"}),
+        ("401", {"AUTH_FAILED", "AUTH_TOKEN_EXPIRED"}),
         ("503", {"SYS_UNAVAILABLE", "SYS_REDIS_UNAVAILABLE"}),
         ("500", {"資料庫操作失敗", "未預期錯誤", "未預期錯誤（development）"}),
     ],

@@ -1,7 +1,7 @@
 from typing import Any, cast
 
 from app.api.v1.docs.admin._shared import BASE_RESPONSES
-from app.api.v1.docs.base_doc import doc_from_exc
+from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.core.exceptions import EmailSendError
 from app.core.exceptions.types import RateLimitError
 
@@ -27,6 +27,7 @@ Admin 指定任一收件信箱，用目前的 Resend 設定（`RESEND_API_KEY`�
 TEST_SEND_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
+    | VALIDATION_ERROR_422
     | doc_from_exc(
         EmailSendError,
         description="Resend 未設定或寄送失敗",

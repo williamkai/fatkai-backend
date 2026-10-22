@@ -1,6 +1,6 @@
 from typing import Any, cast
 
-from app.api.v1.docs.base_doc import AUTH_ERROR_401, doc_from_exc
+from app.api.v1.docs.base_doc import AUTH_ERROR_401, VALIDATION_ERROR_422, doc_from_exc
 from app.core.exceptions.types import BusinessError, NotFoundError
 
 # =========================================
@@ -47,10 +47,13 @@ DELETE_GOAL_DESC = "軟刪除指定人生目標。"
 
 # 全路由需登入（CurrentUser）；Life Calculator 沒有 Module guard，因此沒有 403。
 # 外人的 ID 與不存在的 ID 一律回 404，不洩漏資源是否存在（L-058）。
-AUTH_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], AUTH_ERROR_401)
+AUTH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], AUTH_ERROR_401 | VALIDATION_ERROR_422
+)
 CREATE_GOAL_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     AUTH_ERROR_401
+    | VALIDATION_ERROR_422
     | doc_from_exc(
         BusinessError, description="違反業務規則", examples={"對象無效": "指定的追蹤對象不存在或不屬於此使用者"}
     ),
@@ -58,6 +61,7 @@ CREATE_GOAL_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 UPDATE_GOAL_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     AUTH_ERROR_401
+    | VALIDATION_ERROR_422
     | doc_from_exc(
         BusinessError,
         description="違反業務規則",
@@ -71,5 +75,6 @@ UPDATE_GOAL_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 ITEM_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     AUTH_ERROR_401
+    | VALIDATION_ERROR_422
     | doc_from_exc(NotFoundError, description="資源不存在或不屬於本人", examples={"找不到": "找不到該目標"}),
 )

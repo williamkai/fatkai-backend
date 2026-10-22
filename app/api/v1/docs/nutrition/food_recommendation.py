@@ -1,6 +1,6 @@
 from typing import Any, cast
 
-from app.api.v1.docs.base_doc import doc_from_exc
+from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.api.v1.docs.nutrition._shared import BASE_RESPONSES
 from app.core.exceptions.types import RateLimitError
 
@@ -99,6 +99,7 @@ _RECOMMEND_EXAMPLE = {
 RECOMMEND_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
+    | VALIDATION_ERROR_422
     | doc_from_exc(RateLimitError, description="呼叫次數超過限制")
     | {
         200: {

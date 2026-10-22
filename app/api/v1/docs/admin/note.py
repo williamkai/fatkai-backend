@@ -50,6 +50,7 @@ APPROVE_DESC = """
 APPROVE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
+    | VALIDATION_ERROR_422
     | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到筆記": "找不到該筆記"})
     | doc_from_exc(BusinessError, description="業務規則拒絕", examples={"非審核中": "此筆記目前非審核中狀態"}),
 )
@@ -99,6 +100,7 @@ TAKEDOWN_DESC = """
 TAKEDOWN_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
+    | VALIDATION_ERROR_422
     | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到筆記": "找不到該筆記"})
     | doc_from_exc(BusinessError, description="業務規則拒絕", examples={"非公開狀態": "此筆記目前非公開狀態"}),
 )
