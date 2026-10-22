@@ -9,12 +9,17 @@ cd /home/william/fatkai-api
 DC="docker compose --env-file .env -f deploy/docker/docker-compose-deploy.yml"
 ```
 
-## 部署前預防（建議）
+## 部署前預防
 
-含 schema 異動（新 revision）的部署，先手動執行一次備份並確認成功標記（細節見 [backup-and-restore.md](backup-and-restore.md)）：
+`deploy.sh` 在 `up -d --build`（會觸發新版 backend 自動 migrate）之前，已自動執行 `docker exec -u backupuser fatkai_api_backup /app/backup.sh`，部署 log 會出現「部署前備份」字樣。行為：
+
+- 備份成功：繼續部署。
+- 備份失敗（含備份容器存在但未執行、排程備份進行中取不到鎖）：**中止部署**，不啟動新版服務；修正原因（或等排程備份結束）後重新發版。
+- 備份容器不存在（首次部署）：印出說明並略過，不影響部署。
+
+部署後仍可手動確認成功標記（細節見 [backup-and-restore.md](backup-and-restore.md)）：
 
 ```bash
-docker exec fatkai_api_backup /app/backup.sh
 docker exec fatkai_api_backup cat /backup/last_success
 ```
 
@@ -93,4 +98,10 @@ curl -fsS http://127.0.0.1:8080/health
 ## 注意
 
 - 不要在 crash loop 期間反覆 `docker restart`；每次重啟都會再跑一次 migration。
-- 應用程式連線有 `lock_timeout`（10 秒）與 `statement_timeout`（60 秒），但 Alembic 使用自建 engine，不受此限制；長時間 migration 若被其他連線鎖住會一直等待，排查時用 `pg_stat_activity` 找阻塞者。
+- 應用程式連線有 `lock_timeout`（10 秒）與 `statement_timeout`（60 秒）；Alembic 使用自建 engine，只設 `lock_timeout`（30 秒，`deploy/migrations/env.py` 的 `_MIGRATION_LOCK_TIMEOUT_MS`），刻意不設 `statement_timeout`，資料型 migration 可能執行很久。
+
+## lock_timeout 失敗
+
+現象：deploy log／backend 日誌在 `Running Alembic migrations` 後出現 `lock timeout`（`canceling statement due to lock timeout`，`LockNotAvailableError`），migration 約 30 秒內失敗、容器 crash loop，`deploy.sh` 逾時失敗。代表 DDL 要取的鎖被其他連線占住（長交易、尚未結束的備份 `pg_dump`、卡住的連線）。
+
+處理：交易式 DDL 已整段 rollback，通常不需 downgrade。先 `$DC stop backend` 停止 crash loop，用 `pg_stat_activity` 找出阻塞者並等其結束（備份約在台北時間 02:00 前後，避開該時段），確認 `current` 仍為舊 revision 後重新發版。

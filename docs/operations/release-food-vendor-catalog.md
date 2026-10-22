@@ -18,7 +18,7 @@
 
 1. **確認品質門檻**：後端 `make lint`、`make typecheck`、`make test` 全綠；前端 `npm run type-check`、`npx eslint src`、`npx vitest run`、`npm run build-only` 全綠。
 2. **遷移演練（ADR-0012 要求）**：
-   1. 手動做一次正式區備份（`docker exec fatkai_api_backup /app/backup.sh`），依 `backup-and-restore.md` 把最新備份還原到**本機 Dev 資料庫**（不要動正式區）。
+   1. 手動做一次正式區備份（`docker exec -u backupuser fatkai_api_backup /app/backup.sh`），依 `backup-and-restore.md` 把最新備份還原到**本機 Dev 資料庫**（不要動正式區）。
    2. 記下還原後、遷移前的數字（見下方「核對 SQL」的「遷移前」）。
    3. `make db-up` 套用遷移。若失敗，多半是兩個公開食物只差「全家／7-11」這類通路品牌，清空品牌後撞到名稱唯一索引；先在 Dev 手動處理再重跑，並把處理方式記下來，正式區要照做。
    4. 執行「核對 SQL」的「遷移後」，數字應符合預期。
@@ -32,7 +32,7 @@
 ### 1. 備份
 
 ```bash
-docker exec fatkai_api_backup /app/backup.sh
+docker exec -u backupuser fatkai_api_backup /app/backup.sh
 docker exec fatkai_api_backup cat /backup/last_success
 ```
 
