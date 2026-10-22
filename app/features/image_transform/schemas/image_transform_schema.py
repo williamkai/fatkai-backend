@@ -72,7 +72,10 @@ class ImageTransformRead(AutoSchema):
     id: int = Field(..., description="Job ID")
     style: StyleRef | None = Field(default=None, description="轉換風格；試跑為 null")
     is_trial: bool = Field(..., description="是否為管理員試跑")
-    params: UserParams | None = Field(default=None, description="實際使用的參數；舊資料為 null")
+    params: UserParams | None = Field(
+        default=None,
+        description="使用者可調整的實際參數（轉換強度、步數、提示詞貼合度、seed）；舊資料為 null",
+    )
     status: ImageTransformStatus = Field(..., description="Job 狀態")
     error_message: str | None = Field(default=None, description="失敗原因；僅 failed 時有值")
     source_url: str | None = Field(default=None, description="原圖 URL；原圖檔案被刪除時為 null")
