@@ -1,0 +1,121 @@
+name: CI
+
+# PR 與 dev／main 的 push 自動跑品質閘門；deploy.yml 也以 workflow_call 重用，測試未過不部署。
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+# 同一個 PR 有新 push 時取消舊的執行；push 到 dev／main 與 tag 部署則一律跑完
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # 與 pyproject.toml 的 uv 版本無關，僅固定 CI 使用的 uv，避免未釘版本的安裝腳本
+  UV_VERSION: "0.11.32"
+
+jobs:
+  quality-gate:
+    name: lint / typecheck / test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      # 版本對齊 deploy/docker/docker-compose-deploy.yml；官方映像預設 UTF8 編碼（含中文 JSONB 必須）
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: testpw
+          POSTGRES_DB: fatkai_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d fatkai_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      # 測試框架拒絕連預設的 6379，對外改映射 6390
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6390:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # 不依賴第三方 action：以 venv 安裝固定版本的 uv（Ubuntu 的系統 pip 受 PEP 668 限制）
+      - name: Install uv
+        run: |
+          python3 -m venv "$RUNNER_TEMP/uv-venv"
+          "$RUNNER_TEMP/uv-venv/bin/pip" install --quiet "uv==${UV_VERSION}"
+          echo "$RUNNER_TEMP/uv-venv/bin" >> "$GITHUB_PATH"
+
+      # requires-python >= 3.14：uv 會自動下載對應的 Python
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      # make lint 帶 --fix 會改檔，CI 只檢查不修改
+      - name: Ruff check
+        run: uv run ruff check .
+
+      - name: Ruff format check
+        run: uv run ruff format --check .
+
+      - name: Typecheck
+        run: make typecheck
+
+      # .env.test 被 gitignore，CI 現場產生；全部是無害的測試用值，不含任何 secret。
+      # Makefile 的 test target 會 source 這個檔案；測試框架要求 MODE=testing、loopback 主機、
+      # 資料庫名稱含 test、Redis 非 6379。BACKEND_CORS_ORIGINS 必須為 "*"，WS 握手測試才不會被 Origin 檢查擋下。
+      - name: Create .env.test
+        run: |
+          cat > .env.test <<'EOF'
+          SECRET_KEY="ci-only-secret-key-not-used-anywhere-else-0123456789abcdef"
+          PROJECT_NAME="Fatkai FastAPI"
+          MODE="testing"
+          TURNSTILE_ENABLED=false
+          JWT__ALGORITHM="HS256"
+          JWT__ACCESS_TOKEN_EXPIRE_MINUTES=60
+          JWT__REFRESH_TOKEN_EXPIRE_DAYS=7
+          SERVER__HOST="127.0.0.1"
+          SERVER__PORT=8000
+          SERVER__BASE_URL=http://localhost:8000
+          BACKEND_CORS_ORIGINS='["*"]'
+          DATABASE__POSTGRES__HOST="127.0.0.1"
+          DATABASE__POSTGRES__PORT=5432
+          DATABASE__POSTGRES__USER="postgres"
+          DATABASE__POSTGRES__PASSWORD="testpw"
+          DATABASE__POSTGRES__DB_NAME="fatkai_test"
+          DATABASE__REDIS__HOST=127.0.0.1
+          DATABASE__REDIS__PORT=6390
+          DATABASE__REDIS__PASSWORD=""
+          DATABASE__REDIS__DB=0
+          IMAGE_TOON_REDIS_PASSWORD=""
+          PROJECT__INIT_ADMIN__USERNAME="admin"
+          PROJECT__INIT_ADMIN__PASSWORD="ci-admin-pass-123"
+          PROJECT__INIT_ADMIN__EMAIL="admin@example.com"
+          FRONTEND_URL="http://localhost:3000"
+          EMAIL_VERIFICATION_EXPIRE_HOURS=24
+          RESEND__API_KEY=""
+          RESEND__FROM_EMAIL="onboarding@resend.dev"
+          SENTRY__DSN=""
+          OAUTH__GOOGLE__CLIENT_ID=""
+          VAPID__PUBLIC_KEY=""
+          VAPID__PRIVATE_KEY=""
+          VAPID__SUBJECT="mailto:admin@example.com"
+          DEBUG_SQL=false
+          EOF
+
+      - name: Test
+        run: make test
