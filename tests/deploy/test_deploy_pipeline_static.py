@@ -16,6 +16,7 @@ _DEPLOY_SH = (_ROOT / "deploy/scripts/deploy.sh").read_text(encoding="utf-8")
 _MIGRATION_ENV = (_ROOT / "deploy/migrations/env.py").read_text(encoding="utf-8")
 
 _EXPECTED_PERMISSIONS = {
+    "test": {"contents": "read"},
     "build-and-push": {"contents": "read", "packages": "write"},
     "deploy": {"contents": "read", "packages": "read"},
     "back-merge-to-dev": {"contents": "write"},
