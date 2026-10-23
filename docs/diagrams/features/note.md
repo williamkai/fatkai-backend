@@ -38,7 +38,7 @@ sequenceDiagram
 
     C->>EP: POST notes 或 PATCH notes/id
     EP->>NS: create_note 或 update_note
-    Note over NS: PATCH 先 get_by_id 並比對 user_id<br/>不符拋 AccessDeniedError
+    Note over NS: PATCH 先 get_by_id_for_update 鎖列並比對 user_id<br/>不符拋 AccessDeniedError
     NS->>NS: _resolve_note_visibility 決定最終 visibility
     NS->>NR: create 或 update 寫入 title content tags visibility
     NR->>DB: INSERT 或 UPDATE 並 flush
@@ -97,7 +97,7 @@ stateDiagram-v2
     rejected --> [*] : 軟刪除
 ```
 
-- Admin 轉移端點（均掛在 `admin_router`，router-level 依賴 `get_current_superuser`）：`PATCH /v1/admin/notes/{note_id}/approve`、`/reject`、`/takedown`；路徑前綴依 `admin_router` 掛載推得，未逐層確認完整前綴（見待確認）。
+- Admin 轉移端點（均掛在 `admin_router`，router-level 依賴 `get_current_superuser`）：`PATCH /v1/admin/notes/{note_id}/approve`、`/reject`、`/takedown`；預設 `/v1` 前綴來自 `settings.API_V1_STR`，由 `app/core/factory.py` 掛載。
 - `_transition_visibility` 先讀取區分 404 與狀態不符，再用 `NoteRepository.transition_visibility` 以條件式 UPDATE（WHERE 含 `visibility == expected` 與 `deleted_at IS NULL`）原子轉移，避免覆寫較新的狀態；不符拋 `BusinessError`。commit 由 `NoteService` 負責。
 - `take_down_note` 在 commit 後呼叫 `_close_comment_room`，關閉該筆記的留言 WS room。
 - 作者從 `public` 改回 `private` 時，`update_note` 於 commit 後同樣呼叫 `_close_comment_room`。
@@ -196,13 +196,15 @@ sequenceDiagram
     participant SUB as RealtimeSubscriber
 
     W->>EP: WebSocket handshake
+    EP->>EP: require_ws_origin 握手前檢查 Origin
     EP->>W: accept
     EP->>R: check_rate_limit bucket note_comments_ws_connect
     EP->>UC: ensure_commentable_note
+    EP->>UC: release_transaction 結束准入檢查的讀交易
     Note over EP: 限流失敗 close 1013<br/>非 public close 1008
     EP->>CM: can_connect 檢查 room 與 IP 上限
     EP->>CM: connect room note:id:comments
-    Note over EP,CM: 之後只 receive_text 保持連線<br/>斷線時 finally 呼叫 disconnect
+    Note over EP,CM: 連線只供 server 推送<br/>收到 client 訊息即 close 1008<br/>斷線時 finally 呼叫 disconnect
     R-->>SUB: pmessage 來自 psubscribe note:*:comments
     SUB->>SUB: _dispatch 解析 envelope
     alt event 為 force disconnect 保留事件
@@ -226,7 +228,6 @@ sequenceDiagram
 - note 的 subscriber 未設定 `recipient_guard`（只有 chat 那份有），且 note 連線登記時未帶 `user_id`。
 
 ## 待確認
-- `admin_router` 掛載到 API 的完整前綴（例如是否為 `/v1/admin/notes/...`）：只讀了 `admin/__init__.py` 的 `include_router(..., prefix="/notes")` 與 router-level `get_current_superuser`，未追到上層 prefix。
 - `settings.REALTIME.max_connections_per_room`、`max_connections_per_ip` 的預設值：未讀 `app/core/config.py` 該段。
 - `require_module` 呼叫的 `ModuleAvailabilityService.ensure_available` 實作與 ADR-0010（全域模組開關）細節：只讀了 `permissions.py`，未讀該 service 與 ADR 內文。
 - `docs/adr/` 內沒有找到專門談 note 可見性、公開瀏覽或即時推播的 ADR（檔名與 grep 都沒有命中）；可見性規則的依據是 `CONTEXT.md` 與程式碼。

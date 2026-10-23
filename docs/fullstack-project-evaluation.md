@@ -1,306 +1,225 @@
 # Fatkai 全端個人專案技術與架構評價
 
-> **歷史評價，非待辦清單（2026-10-02 對齊）**：本文件保留 2026-09-22 的評價與分數，現況見 [current.md](code-review/current.md)。已確認缺陷均已修復或決議；備份已記錄還原，RTO 已決議不設目標、不排程計時演練，見 [Recovery Contract](operations/backup-and-restore.md#recovery-contract)。下方舊建議不自動成為新的續審或實作任務。
+評價日期：2026-10-23。對象：同一位維護者開發的 `fatkai-api` 與 `williamkai-vue-frontend`，合併視為一套產品。
 
-評價日期：2026-09-22。對象：同一位維護者開發的後端與前端，合併視為一套產品。
+本次取代 2026-09-22 的評價；舊結論與修復歷程由 Git 查閱。後端細節另見 [後端評價](project-evaluation.md)。
 
-**我的整體判斷：這是一個完成度高、具有實際工程深度的個人全端作品。最值得肯定的是資料與權限的設計、兩端的責任分層，以及已有實測支持的測試投入。下一階段最有價值的工作，是把跨端一致性、真實裝置行為與故障恢復驗證補完整。**
+**本次作品評價已完成；已評範圍的全端綜合分數為 80／100，信心中。** 此為粗略的工程評價摘要；計分方式與未評範圍見文末。
 
-本次也確認了一項需要先修正的同步問題：特定分頁中斷情境會讓 Local Mirror 漏資料。它影響可靠性評價，但不抹去整個專案已經具備的優點。
+評價前提為單一維護者、自有家用伺服器、少量本人與家人使用。需求適配、資料可信、操作方便與可承受的維護負擔是主要目標；不要求大團隊協作、商用 SLA、多機高可用或完整自動化交付，也不因這些機制不存在而扣分。
 
-> **後續更新（2026-09-22，同日稍晚）：M-FS-01 已依方案 A（整輪成功才保存游標＋執行互斥鎖＋舊裝置一次性補漏）修復並驗證，Medium 閘門限制已解除。**本節保留評價當時的原始敘述與重現方式作為紀錄；修復範圍、測試證據與仍存在的限制見 [目前待處理的審查紀錄](code-review/current.md)「M-FS-01 修復內容」。
+## 整體判斷
 
-> **後續更新（2026-10-01）**：本評價是 2026-09-22 的快照，原意見不改寫。其後的進展：Pull sync 另補了「第一頁回看 60 秒、游標取 max 不倒退」（後端 known-design §64 的晚提交寫入問題，前端 `pullSyncCursor.ts`）；全專案審查（2026-10-01，來源報告由後端 Git 歷史查閱）與前端 code review 的可直接處理項目都已修復；備份還原已做本機隔離演練（RTO 已決議不設目標，不排程計時演練）；前端跨分頁 owner barrier（H-001 殘餘）依 known-design §34 刻意暫不做。
+**這已是一個有工程深度、持續補強可靠性的個人全端作品。相較上次，最明顯的成長是：後端的新領域規則、前端的互動狀態、離線同步與跨端契約，開始有更多共同證據，而不只是兩端各自測試通過。**
 
-## 1. 先看需要處理的問題
+後端以相同的 Feature 邊界承接 Coaching、Catalog Import、Food Recommendation 與 Image Transform；前端也有對應的同意、撤權、條件變更、過期回應與重試行為。OpenAPI 型別生成、Weight Trend golden data，以及共用 keyset pull sync，是此次最值得重新給予肯定的進展。
 
-### M-FS-01：Pull sync 在分頁中斷後，可能漏掉相同更新時間的資料
+目前的主要挑戰是**單人維護整套狀態系統的成本**：線上與離線、不同帳號與分頁、前後端雙份計算、背景 Job 與檔案，都要維持一致語意。這個階段繼續沿用現有模組化單體合理；優先守住契約、常用工作流與適用邊界，比再增加技術種類更有價值。
 
-**嚴重度：Medium；狀態：已依方案 A 修復並驗證（見上方後續更新）。**
+本輪未新增確認的程式缺陷；前端既有 Vditor renderer 產品決策仍未結。本次未完成真實瀏覽器、手機、輔助科技或正式負載驗收，這些項目不從原始碼推測評分。
 
-後端用 `updated_at > since` 選出增量資料；前端每完成一頁，就保存該頁的最大 `updated_at`。這兩個做法合在一起，沒有完整表示「同一個時間點抓到哪一筆」。
+## 基準、分工與證據範圍
 
-可重現的順序：
+| 專案 | 版本 | 本次 commit | 起始工作樹 |
+|---|---|---|---|
+| 後端，本文簡稱 `BE` | v0.35.0 | `21bdd281b36bddd57a54498077e20e0ec3159c03` | 乾淨 |
+| 前端，本文簡稱 `FE` | v0.45.0 | `e9a67db536fdcde404d04e2c6db4cbb438b173c6` | 乾淨 |
 
-1. 伺服器有 101 筆更新時間同為 T 的資料，每頁 100 筆。
-2. 前端完成第一頁，Local Mirror 有 100 筆，並保存游標 T。
-3. 第二頁因網路中斷而失敗。
-4. 再次同步從 `since=T` 開始；第 101 筆不滿足 `updated_at > T`，因此不會被回傳。
+`BE:`／`FE:` 後方為各 repository 的相對路徑與本次實讀行號，固定對應上述 commit；不依賴舊電腦的目錄。後端連結則使用本 repository 的相對路徑。
 
-**影響是本機資料不完整，伺服器原始資料仍然存在。** 漏掉的資料若沒有再次更新，單靠相同增量流程不會補回；依賴 Local Mirror 的列表與統計也會受到影響。相同游標設計亦需要驗證 tombstone 的漏取情境。
+由主 agent 統整，三個 agent 分別查後端領域／架構、前端／跨端實作、測試／維運。主 agent 再核對代表性來源、assertions 與重新生成產物。這是作品重新評價，沒有逐行安全稽核全部程式，也沒有修改應用程式或替使用者執行新的產品決策。
 
-| 證據 | 說明 |
-|---|---|
-| `BE:app/shared/base_repository.py:134`、`:149` | 增量條件只保存時間；`id` 雖參與排序，沒有參與續傳條件。 |
-| `BE:app/database/base.py:48` | `updated_at` 沒有唯一性限制，資料模型允許多筆相同時間。 |
-| `BE:app/features/health/repositories/body_metric_log_repo.py:137` | Body Metric 確實使用這個共用查詢。 |
-| `FE:src/features/body-metric/offline/pullSync.ts:63`、`:73` | 每次從 page 1 開始，每頁完成就保存時間游標。 |
-| `FE:src/features/finance/offline/pullSync.ts:98` | Finance Account 有相同分頁／游標模式，修正時需一起盤點。 |
-| `FE:src/core/offline/syncOrchestrator.ts:55` | 後端最新時間等於本機游標時，協調器會判定不需再 pull。 |
-
-**本次驗證方式：** 直接讀取並轉譯現有的 `syncFromServer()`，使用記憶體儲存替身，以及按照後端條件實作的 API 替身，注入第二頁斷線。實際函式在重試後仍只有 100 筆，第 101 筆缺席。這是前端原函式的隔離重現，尚未以真實 HTTP、PostgreSQL 與瀏覽器共同重現，也沒有證據顯示正式資料已遇到此情境。
-
-建議先補這個明確案例的回歸測試，再決定修正協定。整輪完成才提交游標可以處理這個特定中斷案例；完整設計還要處理穩定的 `(updated_at, id)` 續傳、同步期間的資料變動與晚提交交易。**單純把 `>` 改成 `>=`，或只加入排序鍵，都不足以直接宣稱整套同步已正確。**
-
-目前問題追蹤以 [current.md](code-review/current.md) 為準。本文件是本次評價快照，不作為第二份持續更新的待辦清單。
-
-## 2. 評價範圍與可信程度
-
-這次是整體作品評價，加上代表性流程的程式碼追蹤與實測；不是每一行程式都完成安全稽核。
-
-重現本次評價的基準：
-
-| 專案 | 版本與基準 | 本次位置 |
+| 面向 | 本次實際覆蓋 | 信心與限制 |
 |---|---|---|
-| 後端，本文簡稱 `BE` | v0.25.1，`6558e212c5cc6203a8a952942030e5c44e2f82f9` | 本 repository，起始工作樹乾淨。 |
-| 前端，本文簡稱 `FE` | v0.36.1，`0eee7d9b24a41ff38656cdea2382fee0cc316f6b` | 使用者提供的 `/home/tung/Desktop/learning/williamkai-vue-frontend`，起始工作樹乾淨。 |
+| 領域與生命週期 `BE-01` | Finance、Coaching、Catalog Import、Recommendation／Blocklist、Image Transform、DateInvite 代表性流程 | 中；未逐功能重審全部入口 |
+| 安全與資料歸屬 `BE-02` | Cookie／Module、relationship、owner 查詢、路由矩陣、Local Mirror 換帳號 | 中；沒有完整攻擊面／依賴漏洞掃描 |
+| 一致性 `BE-03` | Finance／DateInvite 真實競爭、批次原子性、keyset pull、Job 終態與重送 | 中；未窮盡多裝置與故障交錯 |
+| 契約 `BE-04` | 本次 OpenAPI→TypeScript 比對、Weight Trend 測資比對、代表性呼叫與 DTO | 中；生成仍部分採用，非全 API 瀏覽器驗收 |
+| 持久化與效能 `BE-05`／`BE-07` | schema drift 測試、查詢／運算邊界、正式 build 與 precache | 全域評分證據不足；未全審舊資料遷移或量測負載 |
+| 故障與架構 `BE-06`／`BE-08` | timeout／重試／補償、Feature／Use Case、composable／API／offline 層、型別與 lint | 中；未對真實外部服務注入故障 |
+| 測試 `BE-09` | 兩端全套既有測試與關鍵 assertion 抽查 | 中；前端為 jsdom，Worker 有依賴跳過邊界 |
+| 維運 `BE-10` | 部署前備份、手動 gate、Recovery Contract 與既有還原紀錄 | 中；本輪未操作 production 或重跑還原 |
+| UI、裝置與產品價值 | template／狀態流程／Guide 測試 | 視覺、手機手感、可及性與長期使用成效未評 |
 
-下文 `BE:`／`FE:` 後方都是各自 repository 的相對路徑及實際讀取的行號；行號固定對應上述基準。
+規模只用於交代維護負擔：後端 14 個 feature、574 個 `app/` Python 檔；前端 21 個 feature、760 個應用檔。前端應用檔計 `.ts/.vue/.css/.scss`，排除 `.spec.ts/.d.ts`；不能把生成型別、行數或測試數直接當作完成度。
 
-| 檢查面向 | 本次覆蓋 | 信心與限制 |
+## 相較 9 月，評價需要怎麼更新
+
+| 主題 | 本次確認 | 評價改變 |
 |---|---|---|
-| `BE-01` 業務規則 | auth、Body Metric、Finance、DateInvite 代表性流程；參照 Fork／Snapshot ADR。 | 中；未逐項重新稽核所有 Feature。 |
-| `BE-02` 安全與權限 | Cookie、refresh、permission epoch、Module guard、owner scope、訪客撤銷。 | 中；部分路徑有測試證據，未做完整滲透測試。 |
-| `BE-03` 交易與同步 | Finance 寫入、Body Metric 冪等、File 補償、同步分頁。 | 中；M-FS-01 有隔離重現，未全面測試分散式併發。 |
-| `BE-04` API 契約 | auth、Body Metric sync、DateInvite 無效連結；兩端呼叫與處理路徑。 | 中；沒有全 API 自動差異比對。 |
-| `BE-05` 持久化 | owner-scoped 查詢、明確 loader、測試用 migration／savepoint harness。 | 中；未逐份稽核 43 份 migration 的舊資料轉換。 |
-| `BE-06` 故障處理 | Redis 驗證失敗、refresh 失敗、離線重試、File commit 補償。 | 中；外部服務故障多依實作與既有測試判斷。 |
-| `BE-07` 效能 | 前端正式建置與 chunk／precache 大小；後端查詢結構抽查。 | 低；無正式流量、壓測、EXPLAIN 或瀏覽器效能量測。 |
-| `BE-08` 架構與型別 | 兩端目錄盤點、代表性垂直流程、靜態掃描、型別與 lint 檢查。 | 中；沒有逐檔確認所有依賴方向。 |
-| `BE-09` 測試 | 兩端全套既有測試實跑，抽讀關鍵 assertions。 | 高於僅有靜態證據；不等於所有案例都經人工審核。 |
-| `BE-10` 維運 | Dockerfile、部署 workflow、migration 入口、備份腳本與還原手冊。 | 中；未操作正式環境或實際還原。 |
-| 前端 UI／UX | Vue template、狀態提示、錯誤與本機模式文案。 | 只評程式結構；視覺品質、無障礙與手機手感未實測。 |
+| M-FS-01 同 timestamp 分頁漏資料 | 共用邏輯已有整輪提交游標、互斥、補漏標記、keyset；同 timestamp 中斷重試有回歸 | 移除舊缺陷與「先修此問題」建議 |
+| 晚提交與游標 | 第一頁回看 60 秒，保存值取 max，後續頁用 `(updated_at, id)` | 從一次性補丁演進為共用同步協定；仍有時間窗口前提 |
+| 型別各自手寫 | 六個 Feature 的部分型別已採 OpenAPI；本輪重生檔與版控內容完全相同 | 契約已有可執行依據，仍未涵蓋所有 DTO |
+| 雙端計算缺共用案例 | Weight Trend 有後端產生的 11 組案例，前端完整比對；本輪重生 JSON 一致 | 舊建議已有局部完成，剩餘計算規則須分別確認 |
+| DateInvite 只有局部測試 | 完整 API lifecycle、撤銷舊連結、真實鎖競爭已存在 | 不再以它代表新功能跨層保障不足 |
+| 只有個人 owner CRUD | Coaching 有同意版本、分享方向、解除與撤權；Recommendation／Blocklist 有獨立權限與狀態 | 產品規則與跨端狀態的深度增加 |
+| 恢復仍未首次演練 | 已有本機隔離還原紀錄，部署前備份失敗會中止升版 | 移除「尚未首次演練」評語；完整 production 切換仍有未驗證項 |
 
-## 3. 各面向評分
+同步證據：`FE:src/offline/sync/pullSyncCursor.ts:69`、`:128`、`:157`、`:202`；`FE:src/features/body-metric/offline/pullSync.spec.ts:177`、`:228`；[後端 keyset](../app/shared/base_repository.py#L142)。DateInvite 證據見 [刪除後撤銷](../tests/integration/api/test_date_invite_api_integration.py#L46)、[生命週期](../tests/integration/api/test_date_invite_api_integration.py#L157)、[鎖競爭](../tests/integration/api/test_date_invite_api_integration.py#L458)。
 
-採 0～5 分：5 代表強控制且有充分驗證；4 代表結構穩健；3 代表有實質缺口或防線不完整；2 以下代表明顯弱點。`N/R` 表示證據不足。這是作品成熟度評價，不是你的能力百分位或職級認證。
-
-| 面向 | 分數 | 信心 | 評價依據與主要限制 |
-|---|---:|---|---|
-| 技術選型與個人專案適配 | 4/5 | 中 | Vue／FastAPI／PostgreSQL 能支撐目前需求；工具角色清楚，維護面較廣。 |
-| 後端架構 | 4/5 | 中 | Service／Use Case／Repository 責任清楚，交易邊界有落實。 |
-| 前端架構 | 4/5 | 中 | Feature、composable、API、展示元件分層，可單獨測試。 |
-| Domain 建模 | 4/5 | 中 | 權限、Snapshot、資金階層、邀請生命週期有具體規則。 |
-| 安全與資料隔離 | 4/5 | 中 | Cookie／epoch／owner scope／登出撤銷有實作與測試；未全量稽核。 |
-| 資料一致性與併發 | 3/5 | 中 | 後端交易設計較強；跨端 M-FS-01 當時拉低整體保證，已修復並驗證，原分數未逐一重算。 |
-| API 與跨端契約 | 3/5 | 中 | 代表性契約一致，但型別各自維護；同步協定的可重現缺口（M-FS-01）已修復，原分數未逐一重算。 |
-| PWA 與離線能力 | 3/5 | 中 | 已有實際 push／pull、冪等、衝突狀態；續傳缺口（M-FS-01）已修復，仍待補實機驗證。 |
-| 型別與靜態品質 | 4/5 | 中 | 兩端型別、lint 通過；後端 Pyright 仍是 basic，部分邊界使用 `Any`。 |
-| 測試工程 | 4/5 | 高，限本次已跑範圍 | 4,291 個測試通過，包含真實後端資源與前端狀態測試；跨端實機證據不足。 |
-| 故障處理 | 3/5 | 中 | 有補償與重試邊界，但多資源同步仍需更完整故障注入。 |
-| 部署與可重建性 | 4/5 | 中 | lockfile、固定 image digest、非 root、migration 啟動流程具體。 |
-| 備份恢復與營運驗證 | 3/5 | 中 | 有 recovery set 與 runbook；RTO 尚未量測，備份成功仍需人工確認。 |
-| 文件與維護成本 | 3/5 | 中 | ADR／Domain／規範完整；部分文件互相矛盾，大型雙端計算模組增加同步成本。 |
-| UI 狀態與互動結構 | 4/5 | 中 | loading、失效連結、提交互斥、本機模式有對應介面。 |
-| 實際視覺／無障礙／手機體驗 | N/R | 低 | 未開瀏覽器逐頁操作，不能從 template 推論完成品質。 |
-| 實際效能與容量 | N/R | 低 | 建置成功與檔案大小不能代替真實延遲及負載量測。 |
-| 產品吸引力與長期使用價值 | N/R | 低 | 功能完整度可見，留存、使用頻率與使用者回饋沒有本次證據。 |
-
-**本次不提供一個混合所有項目的百分制總分。** 關鍵效能與實機證據不足，整體稽核等級為「未完成」；M-FS-01 已於評價當日稍晚修復並驗證，原本會把整體等級限制在 C／79 以下的 Medium 閘門已解除。這是可靠性閘門，不代表個人作品的學習成果只值 C。
-
-## 4. 技術選型：有目的地組合工具
-
-後端是 Python／FastAPI、Pydantic、SQLAlchemy async、PostgreSQL、Redis；前端是 Vue 3、TypeScript、Vite、Pinia、Element Plus、Tailwind、Dexie 與 PWA。外部能力包含 Google OAuth、Turnstile、Resend、Sentry 與 Web Push。
-
-這套選型的價值在於工具有對應需求：PostgreSQL 管持久化與交易，Redis 管短期狀態及撤權，Dexie 管 Local Mirror，PWA 管安裝與離線入口。不是所有需求都塞進同一個 store 或同一個 Service。
-
-對單人維護而言，**模組化單體是適合目前規模的方向**。後端可以集中部署、統一交易，程式內又保有 Feature 邊界。現在更值得投資的是可靠性與減少重複維護，拆成更多服務會增加部署和資料一致性工作。
-
-需要留意的是工具總量：圖表、Markdown runtime、PWA、即時聊天與多種第三方登入／通知，都有自己的升級與故障模式。維護優先序應隨實際使用頻率決定。
-
-依據：`BE:pyproject.toml:1`、`BE:Dockerfile:4`、`FE:package.json:1`、`FE:vite.config.ts:95`。
-
-## 5. 後端架構：這是強項
+## 兩端責任邊界與技術選型
 
 ```mermaid
-flowchart TD
-    V[Vue 頁面與元件] --> C[Feature composable]
-    C --> A[Feature API 與 HTTP client]
-    A --> E[FastAPI Endpoint 與權限守衛]
-    E --> S[Service 或 Use Case]
+flowchart LR
+    U[Vue 頁面] --> C[Feature composable]
+    C --> A[Feature API／HTTP client]
+    C <--> D[(Dexie Local Mirror)]
+    D <-->|啟用同步時| Y[Feature push／pull sync]
+    Y --> A
+    A --> E[FastAPI Endpoint／guard]
+    E --> S[Service／Use Case]
     S --> R[Repository]
     R --> P[(PostgreSQL)]
-    E --> X[(Redis 驗證狀態)]
-    C --> L[(Dexie Local Mirror)]
-    L <--> Y[同步協調器與各 Feature push／pull]
-    Y <--> A
+    S --> Q[(Redis Streams)]
+    Q --> W[Image Transform Worker]
+    W --> Q
+    Q --> K[API result consumer]
+    K --> S
 ```
 
-分層有實際行為支持。以 Finance 為例，`create_transaction()` 先呼叫未提交路徑、建立回應，再完成一次 commit；PATCH 同時處理舊餘額反轉、新餘額套用及 Goal 狀態。Account Repository 的鎖定查詢也帶 `user_id`，沒有把授權完全交給 UI。
+Cloud-Synced 資料以伺服器為權威，Local-Only 資料由裝置保存；Worker 執行轉換並寫出檔案，結果須經 API 驗證後登記為 FileResource、更新 Job。Worker 不直接存取資料庫，這是清楚的責任邊界。[ADR-0008](adr/0008-background-workers-via-redis-streams.md)
 
-File 上傳更加分：`commit_or_cleanup()` 考慮 commit 被取消時結果不確定，會重新確認資料是否已落地，避免清掉其實已成功提交的檔案。這顯示實作有處理「部分完成」的意識。
+Vue／TypeScript／Pinia 管頁面與應用狀態，Dexie／PWA 管本機與離線，FastAPI／Pydantic 管 API 邊界，PostgreSQL 管交易，Redis 管短期狀態與背景訊息。這些工具各有具體用途；代價是每種儲存、升版與故障模式都需有人理解。以目前個人維護範圍，選型合理，工具數本身不應加分。
 
-本次靜態搜尋沒有找到 Repository commit、Endpoint 直接匯入 provider 內部、業務層直接呼叫 `datetime.now()` 的命中。這支持規範已有落實，但搜尋結果本身不是全程式正確性的證明。
+## 現在最值得肯定的全端能力
 
-值得漸進改善的是計算與協調的界線。Insights 後端檔案有 1,326 行，雖然已有內部資料結構及小函式，仍適合沿「取資料、日期序列、計算、輸出組裝」分開閱讀與修改。拆分應跟著責任與修改原因走，不必為了行數把流程切碎。
+### 1. API 契約已經有可重新產生的依據
 
-依據：`BE:app/features/finance/services/finance_transaction_service.py:62`、`:109`，`BE:app/features/finance/repositories/finance_account_repo.py:89`，`BE:app/features/file/services/file_service.py:102`，`BE:app/use_cases/insights/get_energy_balance_insights.py:1`。
+本輪執行 `make openapi-export`，再以 FE 現有 openapi-typescript 7.13.0 輸出至暫存檔；44,115 行產物與 `src/core/types/generated/openapi.d.ts` 逐行一致。這是**本次兩個 commit 對生成型別的相容證據**，比只確認兩端 typecheck 通過更直接。
 
-## 6. 前端架構：狀態與畫面大致有界線
+實際採用包括 Body Metric、Weight Trend、Coaching、Food Recommendation，以及 User preferences 與 Workout draft 的部分型別。Coaching 的 Template／Program／Override 請求也使用生成 alias。其餘仍有手寫介面；生成檔更新也仍要有人執行，未更新的檔案不會自己知道後端改了。
 
-Body Metric View 主要組裝 composable 的狀態與事件；DateInvite 的 API 呼叫與提交互斥放在 composable；HTTP client 集中處理 Cookie、refresh queue 與錯誤。這讓相同類型的問題有固定位置可查。
+依據：[匯出程式](../scripts/export_openapi.py#L16)；`FE:package.json:13`；`FE:src/features/coaching/types/index.ts:65`；`FE:src/features/food-recommendation/types/index.ts:6`；`FE:src/features/analytics/types/index.ts:322`。
 
-同步架構也有不錯的方向：Feature 自己註冊 push／pull，協調器保留 registry 與調度，不需要把每個 Feature 的執行程式硬編進核心檔案。Finance 又依 Account／Category／Budget／Goal／Transaction 的依賴順序同步。
+### 2. 共同計算案例已實際進入測試
 
-較大的維護成本集中在同一個 composable 同時處理線上與離線兩條路徑：例如 `useWorkoutLog.ts` 608 行、`useFinanceTransactions.ts` 575 行。未來修改若持續需要同時理解表單、鏡像、API、衝突與提示，可考慮在 Feature 內先整理資料操作介面，讓頁面狀態只面對穩定操作。這是漸進整理方向，尚未證明需要整體重構。
+`make weight-trend-golden` 會呼叫真實 `GetWeightTrendUseCase.execute`，用固定輸入產生預期輸出；本輪 11 組 JSON 與 FE fixture 解析後一致。FE 的測試則完整比較 `computeWeightTrend` 的 JSON 結果，涵蓋缺日、方向、達標、精度等案例。
 
-Auto-import 能降低樣板，但會增加閱讀時的隱性依賴。核心流程與跨 Feature 邊界保留明確 import，會比一律追求省略 import 更好查。
+這是一個適合個人雙端專案的做法：後端保持規則權威，前端保有離線運算能力，再用共同案例防止漂移。**保障目前只涵蓋這批 Weight Trend 案例**；Energy Balance／BMR 等仍不能一併宣稱已對齊。
 
-依據：`FE:src/features/body-metric/views/BodyMetricView.vue:1`，`FE:src/features/date-invite/composables/useDateInviteGuestView.ts:18`，`FE:src/core/http/request.ts:78`，`FE:src/core/offline/syncOrchestrator.ts:45`，`FE:src/features/finance/offline/registerSync.ts:26`，`FE:vite.config.ts:55`。
+依據：[後端 exporter](../scripts/export_weight_trend_golden.py#L61)、[known-design §77](decisions/known-design/health.md#77-weight-trend-is-computed-twice-backend-is-authoritative-the-pwa-re-implements-it)；`FE:src/features/analytics/offline/weightTrendCompute.spec.ts:56`。
 
-## 7. Domain 與資料設計：能看見業務思考
+### 3. 離線同步已處理多種不同的失敗語意
 
-我最肯定下列設計：
+共用 pull 現在用 keyset 避免 offset 位移漏列，整輪完成才提交游標；有 pending 或依賴未解決的資料會阻擋游標，需使用者處理的 conflict 則不讓整輪永久重拉。第一頁回看與 max 保存值，也處理正常短交易晚提交的窗口。
 
-| 設計 | 解決的問題 | 本次證據 |
-|---|---|---|
-| Module 與 Role 分開 | 一般能力授權與管理員身份有不同語意。 | `BE:app/api/dependencies/guards/permissions.py:8`；ADR-0001。 |
-| Fork 與 Snapshot | Public FoodItem 後續編輯不應悄悄改掉歷史 DietLog。 | ADR-0002；本次以設計文件理解，未重新逐路徑驗證 nutrition 實作。 |
-| Finance Account 家族餘額 | 父 Account 自有餘額與子 Account 加總分開，避免淨資產重複計算。 | ADR-0005；`BE:tests/integration/api/test_finance_reporting_api_integration.py:95`。 |
-| DateInvite／Guest／Response 狀態 | Finalize、RSVP、撤回與刪除有生命週期。 | `BE:app/features/date_invite/services/date_invite_guest_service.py:43`；API lifecycle 測試。 |
-| owner-scoped `client_uuid` 冪等 | 網路結果不確定時，重送建立請求可回到同一資源。 | `BE:app/features/health/services/body_metric_service.py:115`。 |
+這些規則有共用測試，並有 101 筆同 timestamp、第二頁失敗後重試的回歸。後端仍支援舊 offset 客戶端，並保留 tombstone；不能把新 FE 的保障套用到所有舊裝置或任意長交易。
 
-這些設計比 Feature 數量更能證明實作深度。真正的難處在於：既要允許資料變動，又要保住歷史與授權不變量。
+換帳號也已有產品語意：不同 owner 或 owner 未知時重置鏡像，有未同步資料則可先確認並取消；同帳號重登保留資料。跨分頁完整 owner barrier 仍是明確接受不做的範圍，不能把目前 storage reload 當成所有在途同步的隔離屏障。
 
-Numeric 與日期也有明確方向。後端 Body Metric 使用 Decimal 正規化，Finance 查詢把使用者選的日期轉成台北日界線。對這種跨日紀錄與金額運算的產品，統一語意比零散修補個別畫面更重要。
+依據：[同步已接受邊界 §60／§64／§72](decisions/known-design/offline-sync.md)；`FE:src/offline/sync/pullSyncCursor.spec.ts:119`、`:192`、`:206`；`FE:src/offline/storage/localMirrorOwnership.ts:58`；`FE:src/offline/storage/localMirrorOwnership.spec.ts:93`、`:109`；`FE:docs/decisions/known-design-decisions.md:379`。
 
-依據：`BE:app/features/health/services/body_metric_service.py:207`、`:236`，`BE:app/features/finance/services/finance_transaction_service.py:70`。
+### 4. 新功能有從後端規則走到前端狀態
 
-## 8. 安全：核心控制有落地，結論仍有邊界
+Coaching 後端以 active relationship 與 owner scope 取資料，撤權和解除各有不同效果；前端有同意版本 409 時重載內容、短暫故障不冒充失效連結，以及切換學員時丟棄舊回應的測試。這是完整工作流的證據，而不只是多了幾個頁面。
 
-已確認的優點：
+依據：[後端分享授權](../app/use_cases/coaching/trainee_workout_logs.py#L58)、[撤權測試](../tests/integration/api/test_coaching_workout_logs_api_integration.py#L137)；`FE:src/features/coaching/composables/useCoachingJoin.spec.ts:112`、`:155`；`FE:src/features/coaching/views/CoachingStudentView.spec.ts:116`。
 
-- 後端只接受 Cookie 驗證；前端主請求與 refresh transport 都使用 `withCredentials`。
-- JTI blacklist 與 permission epoch 分別處理單張 token 撤銷和舊權限失效。
-- Module 由後端 guard 檢查，前端路由控制主要提供使用體驗。
-- Finance／Body Metric 代表性資源查詢帶 owner scope。
-- DateInvite 刪除後，Guest token 查詢會排除已刪除的父邀請；前端有對應失效連結畫面。
-- 資料庫錯誤有穩定回應與 log／Sentry 去識別處理。
+Food Recommendation 也需要精確區分兩件事：**推薦查詢唯讀，使用者明確確認 Selection 後可另行建立 DietLog。** FE 改變範圍或篩選時會作廢舊結果；寫入失敗保留 Selection，重試沿用 `client_uuid`。BE 則把推薦運算與 Blocklist 寫入分開，後者只影響自己的結果。
 
-對這些判斷，我有抽讀實際 assertion：登入／換證／登出測試確認 Cookie 輪替與舊 token 遭拒；前端測試確認同一波過期請求只 refresh 一次；DateInvite 測試確認刪除後各訪客端點 404 且歷史資料未變。
+依據：[後端推薦協調](../app/features/nutrition/use_cases/recommend_food.py#L60)、[個人排除隔離](../tests/integration/api/test_food_recommendation_blocklist_api_integration.py#L55)；`FE:src/features/food-recommendation/composables/useFoodRecommendation.ts:408`、`:471`；對應測試 `useFoodRecommendation.spec.ts:413`、`:430`。
 
-目前尚不能據此宣稱整站沒有 XSS、CSRF、IDOR 或第三方套件漏洞。未檢查所有公開入口、部署中的 header／CSP，也沒有做依賴漏洞資料庫掃描。ADR-0004 的 same-site Cookie 前提，若改成 cross-site 部署，必須一起重新評估。
+Guide 的文章優先／失敗退回內建指南，也已有八頁內容與訪客入口測試。這有助於產品可理解性，但 section／alt assertions 不等於視覺、鍵盤或讀屏驗收。依據：`FE:src/features/home/composables/useGuideNavigation.spec.ts:59`、`:69`；`FE:src/features/home/views/guide/guideViews.spec.ts:80`、`:158`。
 
-依據：`BE:app/api/dependencies/guards/auth.py:12`，`BE:app/features/auth/services/auth_service.py:65`，`BE:app/core/setup/monitoring.py:105`，`BE:tests/integration/api/test_auth_api_integration.py:83`，`BE:tests/integration/api/test_date_invite_api_integration.py:44`，`FE:src/core/http/request.spec.ts:199`。
+## 本輪重新執行的檢查
 
-## 9. 跨端契約與離線：最值得持續投入的地方
-
-兩端已對齊的代表性契約包括 Cookie／refresh、Body Metric 的 `client_uuid` 寫入，以及 DateInvite 的無效連結處理。前端遇到 403、409、404 也會依同步狀態採不同處置，不是所有失敗都無限重試。
-
-PWA 因而是這個作品的亮點，也提高了維護難度。同一份資料現在有伺服器與裝置兩種生命週期；測試兩邊各自通過，仍可能遺漏 M-FS-01 這種協定組合問題。
-
-另外，Insights 的計算在 Python 與 TypeScript 各有一份：後端 1,326 行，前端 1,094 行。前端也有 BMR 計算與 round helper。**兩端公式、缺值、日期與捨入規則需要共同的可執行範例。** 本次抽讀的測試各自建立輸入與預期值，沒有取得同一批資料實際跨兩個 runtime 比對的證據。
-
-建議優先建立一組版本化的 JSON 案例：輸入相同日期、Body Metric、DietLog 與目標條件，兩端各自運算後比對約定欄位與精度。API DTO 則可以先針對高變動 Feature 建立 OpenAPI 衍生型別或契約比對流程；型別生成仍不能取代同步與生命週期測試。
-
-Local-Only 模式要當成產品資料保存承諾來驗證。現在 Finance 已明確提示「資料只存在這台裝置」，換帳號也會清除 Local Mirror。這有助於隔離資料；相應的換機、清除瀏覽器資料、換帳號及匯出／復原體驗，值得安排一次完整驗收。
-
-依據：`FE:src/features/body-metric/offline/pushQueue.ts:69`，`FE:src/features/analytics/offline/insightsCompute.ts:1`，`FE:src/features/body-metric/offline/bmrCalculator.ts:32`，`FE:src/features/analytics/offline/insightsCompute.spec.ts:47`，`FE:src/features/finance/views/FinanceView.vue:19`，`FE:src/core/offline/localMirrorOwnership.ts:23`。
-
-## 10. 測試：已有厚度，下一步補跨邊界驗證
-
-本次實際執行結果：
-
-| 檢查 | 結果 |
+| 專案／命令 | 本次結果 |
 |---|---|
-| 後端 `uv run ruff check .` | 通過。 |
-| 後端 `make typecheck` | 0 errors、0 warnings；另有工具新版提示。 |
-| 後端 `make test` | **1,559 passed**，125.95 秒，3 個相依套件棄用 warnings。 |
-| 前端 `npm run type-check` | 通過。 |
-| 前端 `npm exec -- eslint .` | 通過，沒有使用 `--fix`。 |
-| 前端 `npm run test:run -- --maxWorkers=4` | **419 檔、2,732 passed**，51.16 秒。 |
-| 前端 `npm run build-only` | 通過，產生 PWA；有 chunk 大小與 Browserslist 資料過期提示。 |
-| 同步邊界最小重現 | M-FS-01 成立（評價當時）：重試後 101 筆伺服器資料只落入 100 筆 Local Mirror；已於同日修復並以相同案例驗證通過，見 current.md。 |
+| BE `uv run ruff check .` | 通過，未自動修正 |
+| BE `make typecheck` | 0 errors、0 warnings |
+| BE `make test` | **3,071 passed、1 skipped、3 warnings，324.35 秒** |
+| FE `npm run type-check` | 通過 |
+| FE `npm exec -- eslint .` | 通過，未自動修正 |
+| FE `npm run lint:cycles` | 通過，未發現 Feature import cycle |
+| FE `npm run test:run -- --maxWorkers=4` | **543 檔、4,292 passed，68.94 秒** |
+| FE `npm run build-only` | 通過，8.20 秒；build 前後工作樹乾淨 |
+| OpenAPI／Weight Trend 產物比對 | 本次重新產生；分別與前端版控檔逐行／JSON 比對一致 |
 
-後端測試不是全部以 mock 代替資料庫。Harness 使用正式 Alembic 升級路徑，並用 outer transaction／savepoint 隔離案例；資源安全門會檢查 dedicated test PostgreSQL／Redis，這對會清理資料的整合測試很有價值。
+前端 Vitest 的 4 次「navigation to another Document 未實作」提示來自 jsdom，並非測試失敗。設定明確使用 jsdom，未找到 Playwright／Cypress E2E 配置；本輪沒有執行瀏覽器流程。既有 10 月 13 日人工驗證紀錄可供參照，不能當成今天重新操作的結果。依據：`FE:vitest.config.ts:47`、`FE:docs/code-review/current.md:5`、`FE:docs/testing.md:109`。
 
-前端測試也涵蓋 refresh queue、路由、Dexie 與換帳號清理等狀態行為。這些比單純檢查元件能否 mount 更有保障。
+後端唯一 skip 是缺真實 Pillow 的 Worker pipeline module（該檔兩個測試函式未執行）；3 個 warnings 是 Starlette／HTTPX 與 Redis `setex` 棄用提示。兩端本輪均未量測 coverage；設定門檻不作為實際覆蓋率。後端未執行需 image-toon 重依賴的 `make typecheck-workers`，預設測試也不等於真實 Stable Diffusion 推論與完整 ML→DB E2E。
 
-目前前端執行環境是 jsdom，本次有三次「跨文件 navigation 未實作」提示，測試仍通過。它提醒我們：真實跳頁、Service Worker 升級、PWA 安裝、瀏覽器儲存與手機行為，不能由這份測試結果全部代替。本次未找到已配置的 Playwright／Cypress 流程，也未執行瀏覽器 E2E。
+## 效能與維運的證據上限
 
-前端 coverage 設有 statements 88、branches 81、functions 79、lines 90 的門檻；**這是設定，不是本次量測結果**。這次未跑 coverage，因此不宣稱兩端實際覆蓋率。
+| 本次 FE build 觀察 | 結果 |
+|---|---:|
+| 主 `index` JS | 647.58 kB；gzip 225.66 kB |
+| ApexCharts 相關 chunk | 517.74／527.75 kB |
+| PWA precache | 258 項、4,227.34 KiB |
 
-下一批測試應優先驗證：同步中斷後續傳、兩台裝置修改／刪除、PWA 升級、換帳號、登入過期後重新操作。它們比繼續增加容易通過的單一路徑案例更直接補上目前的證據缺口。
+build 有大於 500 kB chunk 與 caniuse-lite 過期提示。大型 chunk 已有接受決議，Vditor 進階 runtime 也排除於 precache；這些數字描述產物大小，不能直接推論首頁載入量、低階手機速度或 p95。依據：`FE:vite.config.ts:123`、`FE:docs/decisions/known-design-decisions.md` §16。
 
-依據：`BE:tests/support/integration_database.py:37`、`:53`，`BE:tests/support/integration_resources.py:45`，`FE:src/core/http/request.spec.ts:199`，`FE:src/core/offline/localMirrorOwnership.spec.ts:71`，`FE:vitest.config.ts:33`。
+後端已有純推薦引擎的合成 benchmark 紀錄，但它不含 API、DB、真實併發與裝置，因此也不能代替正式容量量測；本輪沒有重跑該 benchmark。維護者已確認 benchmark 的 Ryzen 5 3600 是另一台測試機，正式機仍為 i3-2120，紀錄已對齊，不能直接套用測試機數字。見 [Food Recommendation 規劃的基準紀錄](planning/food-recommendation.md) 與 [正式機硬體紀錄](operations/server-hardware.md)。
 
-## 11. 效能與規模：先量測，再優化
+維運比舊評價完整：部署前備份失敗會停止升版，Worker 失敗另行警告；Recovery set 有 DB、uploads、checksum 與既有隔離還原紀錄。仍需人工確認備份，DB／檔案為 best effort 時點，完整 production 的檔案權限、Nginx、token 輪替與啟動順序未一起驗證。手動品質 gate 與不設 RTO 都是既有契約，不列成本輪新增缺陷。[部署順序](../deploy/scripts/deploy.sh#L81)、[Recovery Contract](operations/backup-and-restore.md#recovery-contract)、[Restore Drill](operations/backup-and-restore.md#restore-drill)
 
-這次建置觀察到主 `index` JS 約 615.73 kB、gzip 213.51 kB；兩個 ApexCharts 相關 chunk 約 518／527 kB；PWA precache 205 個項目，合計 3,837.49 KiB。這些數字值得追蹤，但**不等於首頁實際傳輸總量，也不直接代表載入慢**。
+伺服器恢復能力不包含尚未上傳的 Local-Only 資料；評價裝置資料保存時，要另外看使用者面對換機、清除瀏覽器資料與換帳號的體驗。
 
-前端已把 Vditor 進階 runtime 排除於 precache，顯示有考慮安裝成本。下一步適合量測冷啟動、首次開圖表與低階手機操作，再決定哪些依賴應延後載入。既有 known-design 已接受部分大型 chunk，這次不重列為新 bug。
+## 在目前需求下，何時值得再投入
 
-後端採 async、loader 與分頁，提供了調整效能的基礎；但設定四個 worker 或每個 worker 的 connection pool，不能直接推算服務容量。個人低流量可接受的完整歷史查詢，也不等於資料長大後仍有同樣延遲。
+本輪沒有確認需要重做的架構缺陷。下表是有條件的改進選項；沒有實際困擾時，可以繼續沿用既有設計。雙端計算支援離線用途、大型檔案仍可能有良好內聚性，兩者都不直接構成缺點。
 
-建議從三個你最常用的操作記錄 p50／p95、查詢次數與資料量；例如開啟飲食頁、Finance 報表、首次同步。先找出真實慢點，再考慮索引、查詢縮減或 bundle 調整。
+| 優先方向 | 原因與可交付的證據 |
+|---|---|
+| 實際需要編輯器圖表行為時，處理 Vditor renderer 決策 | FE `current.md` 的既有產品問題仍保留；本次未確認其阻擋家人常用流程，不把它列為架構改善的先決條件 |
+| 維持已建立的契約流程，沿修改熱點擴大 | API 變動時重生型別；雙端計算變動時更新共同案例。不要再把「首次引入 OpenAPI／golden data」當作尚未開始 |
+| 常用操作出問題、或登入／儲存／SW 機制改變時，驗收受影響的真實流程 | 可先用自己和家人的裝置手動確認登入、離線重連或換帳號，再視重複成本決定是否自動化；不要求先導入 Playwright／Cypress 才算品質良好 |
+| 真正發生修改困難時整理相關模組 | 大型 Insights／composable 是觀察位置；若改一項規則要同時理解很多無關內容，再整理該責任。目前沒有維護耗時或反覆漏改的證據，不以行數要求重構 |
+| 維持文件與決議同步 | 本次已修正 FE README／CONTEXT、BE pending 上限及硬體說明，並確認過敏原繼續 Wiki 編輯；後續變更時同步核對權威文件 |
+| 有可感知延遲或重複操作負擔時，再量測或簡化 | 以自己和家人的等待時間、失敗與操作步驟決定投入；沒有瓶頸時維持現況，不要求流量分析、留存或企業級效能目標 |
 
-依據：本次 Vite 建置結果，`FE:vite.config.ts:119`，`BE:app/database/postgres.py:15`，`BE:deploy/scripts/entrypoint.sh:10`；known-design §32。
+以上是評價建議，不另建立待辦清單，也不表示本輪已授權實作。Vditor 目前限制見 `FE:docs/code-review/current.md:11`、`FE:src/features/note/components/VditorEditor.vue:201`、`:217`。文件維護已依程式與測試修正可確定的落差；過敏原政策與硬體歧義經維護者確認後，分別寫回 [§80](decisions/known-design/nutrition.md#80-public-food-allergens-stay-wiki-editable-by-any-catalog-user-accepted) 與 [硬體紀錄](operations/server-hardware.md)，不再列為未結問題。
 
-## 12. 部署、備份與維運：有基礎，但需要演練證據
+先前已接受的跨分頁 owner barrier、可及性延後、手動 gate、Worker maintainer-only 與不用 outbox，仍須按其適用前提解讀；本次不把它們重新包成必修架構清單。參照兩端 known-design、[Worker 決議](decisions/known-design/image-transform.md) 與 [同步決議](decisions/known-design/offline-sync.md)。
 
-後端 Dockerfile 有固定 image digest、`uv sync --frozen`、非 root 使用者與 healthcheck；啟動入口先跑 Alembic，再啟動服務。這些讓執行環境與部署行為較容易重建。
+## 各面向重新評分
 
-部署 workflow 會 build／push／deploy，但沒有自動測試 job。兩端文件都把品質檢查視為維護者的手動 gate。對單人專案這是已知取捨；隨著測試規模增加，自動執行 lint／型別／不需外部資源的測試，會有降低漏跑成本的價值。這不是本次新增的缺陷。
+0～5 分描述已評範圍對目前需求的工程品質：5 代表控制與測試充分、未見實質缺口；4 代表穩健；3 必須有具體的實質弱點。信心與範圍另外列示；未實跑影響信心與結論範圍，不直接當作實作品質差，符合現有需求的接受取捨不扣分。`N/R` 表示證據不足。
 
-備份設計比只做 SQL dump 更完整：DB、uploads、checksum 構成同批 recovery set，而且有還原手冊。限制也寫得清楚：跨 DB／檔案為 best effort，RPO 24 小時有排程成功前提，RTO 尚未量測。
+| 面向 | 分數 | 信心 | 主要依據與限制 |
+|---|---:|---|---|
+| 技術選型與個人規模適配 | 4／5 | 中 | 工具有具體責任，單人需維護的面向也多 |
+| 後端架構與 Domain | 4／5 | 中 | 相同邊界已承接多種規則與工作型態 |
+| 前端架構 | 4／5 | 中 | composable／API／offline 有邊界，循環檢查通過；大 composable 有整理成本 |
+| 安全與資料歸屬 | 4／5 | 中 | relationship、Module、owner 與鏡像換帳號有 assertions；未全面攻擊驗證 |
+| 資料一致性與併發 | 4／5 | 中 | DB 真實競爭、匯入原子性、keyset 與回歸；仍有已接受的跨分頁窗口 |
+| API 與跨端契約 | 4／5 | 中 | 本輪生成型別一致、Weight Trend 共同測資；仍部分手寫 |
+| PWA 與離線工程 | 4／5 | 中 | push／pull／衝突／owner 有具體規則；實機未重驗 |
+| 型別與靜態品質 | 4／5 | 中 | 兩端檢查通過；BE Pyright basic，生成型別不取代 runtime validation |
+| 測試工程 | 4／5 | 中 | 真資源、負向、競爭與前端狀態測試；未驗所有 assertions／瀏覽器 |
+| 外部整合與故障恢復 | 4／5 | 中 | 有補償、reclaim、timeout，非核心 Job 的失敗語意有契約；未實跑的外部故障與模型推論是證據限制 |
+| 部署與可重建性 | 4／5 | 中 | 既有部署基礎加上升版前備份；本輪未真實 deploy |
+| 備份與恢復工程 | 4／5 | 中 | 有契約與隔離還原紀錄；完整 production 切換仍有證據缺口 |
+| 文件與維護成本 | 4／5 | 中 | 權威文件、取捨與生成／共用測資流程已建立，已確認落差已修正；未證明手動更新或大型模組造成不可承受成本，保留為條件式觀察 |
+| UI 狀態與互動結構 | 4／5 | 中 | 新功能有 stale response、重試、錯誤與回退 assertions |
+| 視覺／手機／無障礙 | `N/R` | 低 | 本輪沒有實際裝置與輔助科技驗收 |
+| 全域持久化／效能與容量 | `N/R` | 低 | 未全審歷史遷移、query plan 或正式負載；build／純引擎 benchmark 不足替代 |
+| 產品吸引力與長期使用成效 | `N/R` | 低 | 沒有本輪使用頻率、留存或使用者回饋證據 |
 
-我會把「隔離環境完整還原一次，記錄花多久、檢查帳號／交易／圖片是否可用」排在更多架構重構之前。再加上備份過期提醒，才能把手冊轉成可觀察的恢復能力。伺服器備份也不能替代尚未上傳的 Local-Only 資料備份。
+### 綜合分數如何計算
 
-依據：`BE:Dockerfile:4`、`:33`，`BE:deploy/scripts/entrypoint.sh:4`，`BE:.github/workflows/deploy.yml:14`，`BE:docs/operations/backup-and-restore.md:7`，`BE:docs/decisions/known-design-decisions.md:877`，`FE:docs/decisions/known-design-decisions.md:230`。
+**全端作品綜合評分：80／100，信心中；本次評價已完成。** 上表 14 個已評面向等權，各占已評總分的 1／14；分項合計 56／70，以 `56 ÷ 70 × 100 = 80` 換算。三個 `N/R` 項目排除於分母；14／17 只是計分項目數，並非程式碼審查覆蓋率。
 
-## 13. 文件、規模與個人維護成本
+這是後端、前端、契約、互動、測試與維護成本混合的作品分數；與後端文件使用的加權模型不同，兩者不再合併平均。五級量尺很粗，4／5 的穩健直接換算成 80；它不能解讀為還有 20% 程式不好，也沒有把大團隊的成熟度設成滿分前提。外部整合的未驗證範圍、尚未證明的維護負擔，不再作為 3／5 的降評理由。
 
-本次盤點的大小如下；這些數量只描述範圍，不作為品質加分：
+它不代表所有功能、實際容量或正式發版安全已獲認證，不套用全面稽核的 A～F 發版等級。本輪沒有新增確認的 High／Medium finding；前端既有產品決策仍依其 `current.md` 追蹤。
 
-| 指標 | 後端 | 前端 |
-|---|---:|---:|
-| Feature 目錄 | 12 | 18 |
-| 應用目錄計算檔數 | 441 | 551 |
-| 對應實體行數，含註解與空行 | 34,271 | 64,903 |
-| 測試檔 | 151 個 `test_*.py` | 419 個 `*.spec.ts` |
-| 上述測試檔行數 | 34,611 | 66,314 |
-| migration 檔 | 43 | 不適用 |
+### 未評範圍與本輪完成條件
 
-計算方式：後端為 `app/**/*.py`；前端為 `src/` 中 `.ts`／`.vue`／`.css`／`.scss`，排除 `.spec.ts` 與 `.d.ts`，仍包含非 spec 的測試輔助檔。不計 node_modules、dist 或後端虛擬環境。
-
-Domain 文件、ADR、known-design 與統一 agent 規則，是維護優點。它們能保存「為什麼這樣做」，避免後來的人或工具把刻意的取捨反覆改回去。
-
-不過文件也已出現漂移：前端 `docs/offline-sync-status.md:119` 寫 Finance 沒有下載同步，實際 `src/features/finance/offline/registerSync.ts:26` 已註冊五種 pull。這是已確認的文件落差，沒有因此判定程式出錯；它說明同一功能的狀態不宜在太多地方各自敘述。
-
-下一階段的維護原則可以是：新能力增加時，至少補一份跨端契約證據；修改既有行為時，只更新一份權威狀態文件，其餘以連結引用。對個人專案，減少每次修改必須同步思考的地方，比增加更多抽象層更有用。
-
-## 14. 產品與 UI：有完整流程，視覺評價仍待實看
-
-從程式可見你有處理 loading、pending、提交互斥、無效邀請及本機模式提示。DateInvite 的多步互動、Finance 的不同頁籤、Body Metric 的歷史與同步狀態，也說明產品流程已超出單純表單 CRUD。
-
-但功能橫跨健康、Finance、Note、Chat、DateInvite 與 Life Calculator，對單一維護者也是很大的測試面。如果主要目的是自己長期使用，應讓最常用的兩三條路徑得到最完整驗證；如果主要目的是作品展示，可選一條有代表性的完整流程說明設計取捨。
-
-例如展示「離線新增 Body Metric → 恢復連線 → 冪等送出 → 切換裝置讀回」，能同時呈現前端狀態、後端契約、持久化與測試能力。展示 Finance 時，則可以解釋為什麼要鎖 Account、為什麼一次操作只有一次最終 commit。
-
-本次沒有打開頁面觀察，因此不評配色、排版美感、鍵盤操作、色彩對比、圖表易讀性或手機手感，也不推論實際使用者會喜歡哪些功能。
-
-依據：`FE:src/features/body-metric/views/BodyMetricView.vue:39`，`FE:src/features/date-invite/views/DateInviteGuestView.vue:141`，`FE:src/features/date-invite/composables/useDateInviteGuestView.ts:41`，`FE:src/features/finance/views/FinanceView.vue:19`。
-
-## 15. 對你的技術能力，我會怎麼評價
-
-**就這份作品呈現的能力而言，已能看出獨立完成複雜全端功能的實作深度。** 分層、交易、權限撤銷、離線同步與測試基礎，都有具體產物；可以作為中階全端工程實作能力的證據，部分資料一致性與測試設計值得深入展示。
-
-我不會只根據程式量或套件數就判定資深職級。這份 repository 尚未提供多人協作、長期正式營運、重大事故處理或大規模容量規劃的充分證據；那些能力需要不同的觀察。
-
-目前最明顯的成長方向，是把「已經做出來」推進到「能證明哪些情境一定正確，以及故障後如何恢復」。本次測試全過卻仍找到同步邊界，就是值得累積的工程經驗：測試數量是基礎，跨邊界的不變量才決定可靠性的上限。
-
-## 16. 建議投入順序
-
-| 順序 | 工作 | 完成時應拿得出的證據 |
+| 未評項目 | 原因 | 本次如何處理 |
 |---|---|---|
-| 1 | ~~修正 M-FS-01，盤點各 Module 的 pull 游標。~~（已完成） | 同 timestamp 跨頁、斷線重試、tombstone 都不漏資料的回歸測試——已用 101 筆同 timestamp 案例（body-metric）與共用邏輯層級的 tombstone 案例驗證，見 current.md。 |
-| 2 | 建立少量跨端共用案例與 API 契約檢查。 | 同一組 JSON 在 Python／TypeScript 得到約定一致的結果；高變動 DTO 漂移會失敗。 |
-| 3 | 補關鍵瀏覽器／PWA 流程。 | 登入換證、離線新增、重連、換帳號、版本升級在真實瀏覽器可重現通過。 |
-| 4 | 做一次隔離還原演練。 | 完整 DB＋uploads 還原紀錄、實測 RTO、備份過期判斷。 |
-| 5 | 將適合的品質 gate 自動化。 | 每次變更或發版都有可追溯的 lint／型別／測試結果。 |
-| 6 | 收斂文件矛盾，沿修改熱點整理大型模組。 | 新維護者能找到唯一現況說明；局部規則修改不必理解整個千行模組。 |
-| 7 | 量測使用頻率與效能，再決定新功能及優化。 | 常用路徑的延遲、失敗與操作回饋，能支持下一次投入。 |
+| 視覺／手機／無障礙 | 本輪未操作真實瀏覽器、手機或輔助科技；jsdom 無法代替 | 排除計分；有裝置驗收需求時再另訂範圍 |
+| 全域持久化／效能與容量 | 未逐份驗所有歷史資料遷移，未跑代表性負載／query plan | 排除計分；已有 schema 與局部 benchmark 證據仍保留 |
+| 產品吸引力與長期使用成效 | 需要真實使用頻率、留存或回饋，不能只看 repository 判斷 | 排除計分；不要求先蒐集這些資料才能完成工程評價 |
 
-如果近期只投入一輪，我會先完成 **同步正確性 → 跨端驗證 → 還原演練**。既有架構足以承接這些工作，這一輪的收益會直接體現在資料可信度與日後維護成本。第 1 項（M-FS-01）已於評價當日稍晚完成，下一步是第 2～4 項。
+**未評項目可以略過本輪評價，保留限制即可。** 這些大多是「此次沒有執行」或「需要額外裝置／資料／操作範圍」，不是專案無法稽核。本輪完成條件是核對既定範圍、記錄證據、修正已確認文件落差並交付評價；沒有把完整安全、正式壓測或全場景還原設定為完成前提。
 
-本次產出為評價與審查紀錄；沒有修改應用程式或 Pydantic schema。前端 build 產生的追蹤型別檔排版變動已還原，建置產物與工具快取保留在各工具原有位置。M-FS-01 已於同日修復並驗證，詳見 [current.md](code-review/current.md)。
+## 對開發能力與下一階段的看法
+
+以目前個人／家用需求，這是一套架構合理、程式責任清楚且有實際測試厚度的系統；本輪沒有確認一項需要全面改造的架構短板。進步可以是讓自己與家人完成一個操作更方便、讓下次修改少一個容易忘記的規則，或在換主機時仍能保住資料，不必增加部署或抽象層。
+
+這份作品能支持「可獨立完成有狀態、有權限、有失敗處理的複雜全端功能」的判斷。尤其是你已開始用共同契約與真實競爭測試，縮小自己必須靠記憶維持的假設，這比再增加功能清單更有長期價值。
+
+若要展示，我會選三個完整故事：**Coaching 的同意與撤權、Finance 的併發守恆、離線同步從漏列到 keyset 與共同回歸的演進**。再以 Catalog Import／Recommendation 說明資料語意與運算邊界，以 Worker 說明非同步與補償。
+
+repository 尚不足以證明多人協作、正式事故處理或大規模容量規劃，也不適合單憑這些產物判定職級。下一階段最好的進步，是讓常用流程更容易被驗證、讓跨端規則更容易一起修改，並守住個人規模下已明確接受的承諾。

@@ -1,246 +1,205 @@
 # Fatkai API 專案評價
 
-> **歷史評價，非待辦清單（2026-10-02 對齊）**：本文件保留 2026-09-22 的評價與分數，現況見 [current.md](code-review/current.md)。已確認缺陷均已修復或決議；備份已記錄還原，RTO 已決議不設目標、不排程計時演練，見 [Recovery Contract](operations/backup-and-restore.md#recovery-contract)。下方舊建議不自動成為新的續審或實作任務。
+評價日期：2026-10-23
 
-評價日期：2026-09-22  
-評價版本：`dev`／`c0e6c43`，`pyproject.toml` 版本為 `0.25.0`  
-評價背景：個人開發、自學練習、實際自用，架構隨需求逐步演進。
+評價基準：`dev`／`21bdd281b36bddd57a54498077e20e0ec3159c03`，v0.35.0；起始工作樹乾淨。
 
-## 我對這個專案的整體看法
+評價背景：個人開發、自學練習、實際自用。本次取代 2026-09-22 的評價；舊結論與修復歷程由 Git 查閱。全端整合觀察另見 [全端評價](fullstack-project-evaluation.md)。
 
-**這是一個已經有工程深度、值得繼續經營的個人後端專案。從實作看，你的練習已經涵蓋「讓功能成立」之外的資料一致性、權限邊界、失敗處理與長期維護。**
+**本次作品評價已完成；已評範圍的後端綜合分數為 80／100，信心中。** 此為粗略的工程評價摘要；計分方式與未評範圍見文末。
 
-最有價值的地方，是需求來自你自己的生活，而且需求有推動你思考資料的意義。例如公共 FoodItem 修改後，過去的 DietLog 應不應該改變；Account 分成子帳戶後，總資產要怎麼避免重複計算；權限被撤銷後，尚未到期的 token 要怎麼處理。這些問題在程式裡都有對應設計，並且有部分相當具體的測試保護。
+評價以單一維護者、自有家用伺服器、少量本人與家人使用為前提；目標是需求適配、資料正確、操作可理解與維護負擔可承受。手動發版、單機部署、不設 RTO，以及非核心 Job 可失敗重試，依既有契約評價；不因沒有大團隊或商用可用性機制而扣分。
 
-以你的目標來看，這個專案的方向是好的，現有 Feature-Oriented Architecture 也有合理的用途。**我會建議你繼續沿用它，接下來把更多練習放在完整生命週期、實際還原與降低修改成本。**
+## 整體判斷
 
-目前的弱點是各功能的成熟度不完全一致：較成熟的 Finance、auth、Note 有跨層測試，新加入的 date_invite 則主要靠單元測試；程式與文件的更新速度也開始出現落差。這代表專案走到了需要管理「持續演進成本」的階段。
+**這個後端已具備穩定的架構骨架，而且新增的複雜需求有沿著既有邊界落地。最明顯的進步，是從個人紀錄的 CRUD，走到關係授權、批次匯入、組合推薦與背景工作，仍能說清楚資料歸誰、何時提交、失敗後保留什麼。**
 
-這份評價針對目前可見的作品。它可以指出你已展現哪些工程能力，但無法單憑 repository 推算你的年資、職級，或認證正式環境在任何情境下都可靠。
+Finance、Fork／Snapshot 仍是作品的強項；Coaching、Catalog Import 與 Image Transform 則證明這套分層能承接不同工作型態。測試也已補到 DateInvite 完整生命週期、真實多連線競爭與 schema／migration 一致性，舊評價「新功能主要靠 mock」已不適合描述現況。
 
-> **後續更新（2026-10-01）**：本評價是 2026-09-22 的快照，原意見不改寫。其後的進展：已完成一次全專案審查（2026-10-01，來源報告由 Git 歷史查閱）並修復其中的 Critical（留言 WebSocket 佔連線池）與 11 項 Suggestion／8 項 Nit 中可直接處理者，其餘有明確決議（`known-design-decisions.md` §48、§64～§69）；備份還原已做過一次本機隔離演練並記入 `docs/operations/backup-and-restore.md`（RTO 已決議不設目標，不排程計時的 production-equivalent 演練）；發版保障維持「維護者本機手動 gate」，並把 Worker 型別檢查（`make typecheck-workers`）納入該 gate（§48），不加 CI job。
+目前最需要管理的是**持續演進的成本**：同時存在資料庫交易、裝置同步、背景訊息與檔案補償，各自有不同的不變量；文件與跨端計算也要跟上。現有 Feature-Oriented Architecture 適合目前的個人維護規模，沒有足夠證據支持為了架構形式而全面重寫或拆成更多服務。
 
-## 本次最需要先處理的具體問題
+本輪未新增確認的程式缺陷。這個結論只涵蓋下列抽查與檢查，並非全程式碼或正式環境的安全認證。
 
-> **後續更新（2026-09-22，同日稍晚）：M-EVAL-01 已修復並以真實 PostgreSQL API integration 測試驗證，Medium 閘門限制已解除。**本節保留當時的原始評價敘述作為紀錄；現況與修復內容見 [目前待處理的審查紀錄](code-review/current.md)。
+## 本次怎麼評價
 
-**M-EVAL-01／Medium：刪除約會邀請後，既有訪客 token 沒有跟著失效。**
+由主 agent 統整，三個 agent 分別檢查後端領域／架構、前端／跨端行為、測試／維運；主 agent 再核對代表性原始碼、assertions 與產物。這是目前作品的重新評價，沒有另開修復或重構工作。
 
-OpenAPI 明確寫了「刪除後，所有受邀者的邀請連結一律失效」，但目前刪除只設定主表的 `deleted_at`；訪客查詢仍直接依 token 找 guest，沒有排除已刪除的父邀請。訪客 Service 也沒有補上這道檢查，因此原 token 持有者仍能讀取內容，並在原狀態與期限允許時回覆。
+已讀 `CONTEXT.md`、14 份 ADR、相關 known-design 與兩份舊評價。主要後端抽查包括：Module guard、Finance 寫入與競爭、Coaching 分享與課表生命週期、Catalog Import、Food Recommendation／Recommendation Blocklist、Image Transform，以及 DateInvite、共用同步查詢、測試 harness 和部署恢復流程。
 
-證據：[刪除契約：invites.py:158](../app/api/v1/docs/date_invite/invites.py#L158)、[刪除實作：date_invite_service.py:177](../app/features/date_invite/services/date_invite_service.py#L177)、[訪客查詢：date_invite_guest_repo.py:13](../app/features/date_invite/repositories/date_invite_guest_repo.py#L13)、[訪客驗證入口：date_invite_guest_service.py:114](../app/features/date_invite/services/date_invite_guest_service.py#L114)。
-
-這是沿原始碼與文件確認的契約落差，**本次沒有新增 HTTP 重現測試，也沒有修改應用程式**。完整影響、重現步驟及修復驗證計畫已記入 [目前待處理的審查紀錄](code-review/current.md)。這不代表陌生人可以猜到 token；問題在於 host 刪除邀請後，先前已發出去的存取能力沒有被撤銷。
-
-這個例子也說明接下來最值得練習的方向：一個功能的 create、update、delete 都各自能跑，仍然需要驗證「刪除後，其他入口是否真的一起停止運作」。
-
-## 我實際看了什麼、驗證了什麼
-
-本次做了全樹盤點與靜態掃描，閱讀領域文件、7 份 ADR、已知取捨、各 feature 的代表性實作，以及部分測試、部署和備份流程。這是整體作品評價加上風險抽查，沒有逐行審查全部程式。
-
-| 項目 | 本次盤點結果 | 如何解讀 |
+| 盤點項目 | 本次規模 | 解讀 |
 |---|---:|---|
-| 業務與基礎設施 feature | 12 個 | 功能面已相當廣 |
-| `app/` Python 檔案 | 441 個、34,253 行 | 包含空行、註解與 `__init__.py`，不是複雜度分數 |
-| HTTP／WebSocket handler | 181 個 | 依 endpoint AST decorator 計數，不等同操作全數人工驗收 |
-| 測試 Python 檔案 | 168 個、35,178 行 | 已有持續維護測試的規模 |
-| 測試函式 | 1,290 個 | 參數化展開後，本次實際執行 1,550 個案例 |
-| Alembic migration | 43 個 | 有明確的 schema 演進歷程 |
+| `app/features/` 的 feature | 14 個 | 含 Infrastructure Feature，數量本身不代表品質 |
+| `app/` Python | 574 檔、48,619 行 | 含註解、空行與 `__init__.py` |
+| `tests/` Python | 278 檔、2,382 個 `test_` 函式 | AST 函式數，並非參數化展開後案例數 |
+| Integration 測試檔 | 87 個 `test_*.py`，其中 API 59 檔 | 實際保障仍要看 assertion 與執行環境 |
+| Alembic migration | 53 份 | 未逐份驗證所有舊資料的升降版 |
 
-各功能的抽查重點如下；同一列內的成熟度判斷只涵蓋已讀路徑。
+本次驗證：
 
-| 範圍 | 本次閱讀重點 | 評價 |
-|---|---|---|
-| `auth`／`user` | Cookie、token 撤銷與輪替、permission epoch、管理權限協調 | 已考慮權限變更後的行為與 Redis 失敗，不只完成登入 |
-| `nutrition` | DietLog 寫入、Snapshot、份數重算、Decimal | 有清楚的歷史資料觀念 |
-| `fitness` | Workout Session 與 sets 的整體寫入、Fork、冪等重送 | 有把一場 Workout 視為完整操作單位 |
-| `health` | Body Metric 建立、同日衝突、profile context、Use Case | 跨 feature 資料需求有透過協調層處理 |
-| `finance` | Transaction、餘額更新、Account 鎖定、partition、API 測試 | 本次最能展示資料一致性思考的部分 |
-| `note` | 私人存取、公開審核、附件同步、生命週期測試 | 功能、權限與檔案引用已有整合考量 |
-| `file` | 串流落檔、型別判定、commit 失敗與取消補償 | 失敗情境處理有深度 |
-| `chat` | WebSocket 驗證、限流、Redis Pub/Sub 與重連 | 有理解多 worker 的即時通訊問題；仍有已接受的延遲取捨 |
-| `notification` | 多裝置派送、timeout、失效訂閱清理 | 有把外部 HTTP 併發與共用 DB session 分開 |
-| `life_calculator` | LifeGoal 的 owner 驗證、冪等建立、量化欄位預設 | 大致沿用既有模式，新增功能有一致的骨架 |
-| `date_invite` | host／guest 入口、回覆、定案、刪除及 mock 測試 | 狀態設計有內容，但跨入口生命週期驗證不足 |
-| 跨 feature 與維運 | Insights、共用 Repository、測試 harness、部署、備份 | 基礎完整；計算模組大小與恢復實證值得下一步投入 |
-
-本次重新執行的結果：
-
-| 命令 | 結果 |
+| 命令 | 結果與範圍 |
 |---|---|
 | `uv run ruff check .` | 通過，未使用自動修正 |
-| `make typecheck` | 0 errors、0 warnings |
-| `make test` | **1,550 passed，3 warnings，121.24 秒** |
+| `make typecheck` | 0 errors、0 warnings；涵蓋 `app` 與全部 `tests`，目前 Pyright 為 `basic` |
+| `make test` | **3,071 passed、1 skipped、3 warnings，324.35 秒** |
+| `make openapi-export out=…` | 成功匯出到暫存目錄；用前端現有 openapi-typescript 7.13.0 重生後，與版控型別逐行一致 |
+| `make weight-trend-golden out=…` | 11 組本次後端輸出，與前端 fixture 解析後完全一致 |
+| `make typecheck-workers` | 未執行；本機未安裝 image-toon 重依賴群組，本輪沒有安裝套件 |
+| Coverage／正式部署／還原／壓測 | 本輪未執行，不沿用舊數字作為本次量測 |
 
-測試第一次因沙箱無法存取 uv 快取而未啟動，取得執行權限後完成上述測試。3 個 warnings 是 Starlette TestClient／HTTPX 與 Redis `setex` 的棄用提示，不是測試失敗。本次沒有跑 coverage，因此不宣稱覆蓋率百分比。
+uv 初次執行被沙箱的快取寫入限制擋住，依工具權限流程重跑後才取得有效結果；初次失敗不算程式或測試失敗。
 
-## 做得好的地方，以及為什麼有價值
+唯一 skip 是缺真實 Pillow 的 `tests/workers/test_image_toon_pipeline.py`，以 module 計一次，該檔兩個測試函式未執行。3 個 warnings 為 Starlette／HTTPX 棄用提示一次、Redis `setex` 棄用提示兩次；不是測試失敗。
 
-### 1. 有從使用情境推導資料模型
+## 相較舊評價，哪些判斷已經改變
 
-FoodItem 的 Fork 與 DietLog 的 Snapshot，是這個專案很好的設計案例。公共資料會更新，個人歷史又需要穩定，兩者的責任不同。你沒有只靠前端記住當時的值，而是在資料模型與寫入路徑裡處理。DietLog 寫入時保存名稱、品牌、單位及計算值，這讓歷史資料的意義更清楚。
+| 舊評價的重點 | 本次確認的現況 |
+|---|---|
+| DateInvite 缺少完整跨層生命週期 | 已有建立、回覆、定案、RSVP、刪除與拒絕後狀態的 API integration，另有真實鎖競爭測試 |
+| M-EVAL-01：刪除後舊 Guest token 仍可使用 | 已有所有 Guest 入口回 404、歷史回覆不被改動的回歸保障，不再列為現況缺陷 |
+| Finance 的真實併發證據有限 | 現有獨立 Session 測試驗證 UUID 重送只套用一次、反向轉帳不死結、關帳與轉帳總額守恆 |
+| 備份只有手冊、尚待首次隔離還原 | 已有維護者回報的本機隔離還原紀錄；部署腳本也新增升版前備份關卡。完整 production 切換仍未全驗 |
+| 建議補 CI 測試 job、設定／量測 RTO | 已有明確決議採本機手動 gate、不設 RTO；本評價尊重此契約，不重新列成必做項目 |
+| Domain 主要是個人紀錄與帳務 | 已增加 Coaching、Catalog Import、Food Recommendation、Recommendation Blocklist 與 Image Transform |
 
-證據：[ADR-0002](adr/0002-fork-on-log-diet-food-snapshot.md)、[diet_log_service.py:225](../app/features/nutrition/services/diet_log_service.py#L225)。
+DateInvite 證據見 [刪除撤銷測試](../tests/integration/api/test_date_invite_api_integration.py#L46)、[完整生命週期](../tests/integration/api/test_date_invite_api_integration.py#L157)、[真實鎖等待](../tests/integration/api/test_date_invite_api_integration.py#L458)；Finance 見 [多連線測試](../tests/integration/test_finance_concurrency_integration.py#L145)。恢復範圍依 [Restore Drill](operations/backup-and-restore.md#restore-drill)，手動 gate 依 [known-design §48](decisions/known-design/operations.md#48-release-gate-is-manual-the-deploy-workflow-has-no-automated-test-job)。
 
-Finance 也一樣。父 Account 自己的餘額、子 Account 的餘額與 `family_balance` 有明確區別，partition 透過 Transfer 分配資金；建立子帳與撥款由同一個 Use Case 提交。這是需求推動的結構，因為你真的需要避免分帳後算錯總額。
+## 現在最有工程價值的地方
 
-證據：[ADR-0005](adr/0005-finance-account-hierarchy.md)、[partition_finance_account_use_case.py:32](../app/features/finance/use_cases/partition_finance_account_use_case.py#L32)、[對應 API 驗證：test_finance_accounts_api_integration.py:565](../tests/integration/api/test_finance_accounts_api_integration.py#L565)。
+### 1. Domain 模型能承接規則，而不只保存欄位
 
-這些設計能展示的能力是：**你開始在定義「什麼狀態才算正確」，並讓程式維持它。**
+Fork／Snapshot 把公開目錄的後續編輯與歷史紀錄分開；Finance 把父 Account 自有餘額與家族合計分開。這些設計仍有價值，因為它們定義了使用者預期不能被悄悄改變的事實。依據：[ADR-0002](adr/0002-fork-on-log-diet-food-snapshot.md)、[ADR-0005](adr/0005-finance-account-hierarchy.md)。
 
-### 2. 分層有落到真正的責任邊界
+新加入的 Catalog Import 也延續這個方向：Brand、Food Vendor、Food Category 與 Vendor Product Code 各有責任，重新匯入不靠易變的名稱辨識商品。Use Case 先一次載入 context、規劃全部項目，試跑不寫入，正式匯入任一預檢失敗則整批拒絕，最後只 commit 一次。這讓「批次」有明確的成功與失敗語意。依據：[ADR-0012](adr/0012-food-vendor-category-and-catalog-import.md)、[匯入入口](../app/features/nutrition/use_cases/import_food_catalog.py#L36)、[整批不寫入 assertion](../tests/integration/api/test_admin_food_import_api_integration.py#L129)。
 
-抽查的 Endpoint 大多很薄，主要處理輸入、登入者與回應包裝；業務流程在 Service／Use Case；SQL 在 Repository。Finance 的 Transaction endpoint 就是清楚的例子。[transactions.py:41](../app/api/v1/endpoints/finance/transactions.py#L41)
+### 2. 授權已從 owner CRUD 發展到明確的分享關係
 
-Body Metric 需要 User 的 profile，但由跨 feature 的 Use Case 轉成 `BodyMetricProfileContext` 再交給 health。這讓 health 的 Service 可以專注處理自己需要的資料，而不用自己去理解 User 的整個 ORM graph。[body_metric_use_case.py:29](../app/use_cases/health/body_metric_use_case.py#L29)
+Module 的個人授權與全域維護開關已分開：先驗 JWT claim，再檢查 availability；未持有 Module 的人仍回 403，不會因維護狀態多得到資訊。這是能力授權與運行狀態的清楚分工。依據：[guard](../app/api/dependencies/guards/permissions.py#L14)、[ADR-0010](adr/0010-global-module-kill-switch-in-redis.md)。
 
-全樹靜態掃描沒有發現 Repository 直接呼叫 `commit()`、Endpoint 直接匯入 provider 內部，或被掃到的業務 Service 互相跨 feature 注入。這不能證明所有路徑都完全正確，但表示規則已有相當程度的一致性。
+Coaching 更能展示授權思考。Coach 讀取 Workout Log 時，依序驗自己的 Modules、有效且方向正確的 Coaching Relationship、Trainee 是否仍可分享，最後只使用 relationship 裡的 `trainee_user_id` 查詢。Admin 跳過 Module 檢查，也不會因此取得別人的分享關係。依據：[讀取與授權](../app/use_cases/coaching/trainee_workout_logs.py#L33)、[owner-scoped relationship 查詢](../app/features/coaching/repositories/coaching_relationship_repo.py#L22)、[ADR-0011](adr/0011-coaching-relationship-authorization.md)。
 
-對一人開發、涵蓋多種生活功能的專案，目前這種有 feature 邊界的單體結構是合理的。現有資料庫交易與部署流程都能集中處理，功能又有各自的歸屬。
+測試驗證了他人紀錄 404、解除關係後 404、Coach 撤權後關係仍保留但讀取 403、Trainee 撤權後停止分享。這些是產品規則落在 API 的證據。見 [Coaching 授權測試](../tests/integration/api/test_coaching_workout_logs_api_integration.py#L95)。
 
-### 3. 有處理「成功一次」之外的情況
+### 3. 測試開始直接證明「交錯發生時仍然正確」
 
-Finance 建立 Transaction 時會先查 `client_uuid`，重送時回傳既有結果；撞到唯一性競態後也會重新查詢，避免再次套用餘額異動。帳戶則按固定 ID 順序鎖定，避免轉帳方向決定鎖順序。這些細節對保存正確的金額有實際意義。
+Finance 的多連線測試會真正打開獨立 Session，並驗證 Transaction 筆數和最後餘額；DateInvite 甚至用 `pg_blocking_pids` 確認對方確實等待資料庫鎖，再檢查刪除與 Guest 寫入的兩種先後順序。這比只用 mock 確認呼叫了 `with_for_update()` 更有說服力。依據：[Finance 競爭](../tests/integration/test_finance_concurrency_integration.py#L145)、[DateInvite 競爭](../tests/integration/api/test_date_invite_api_integration.py#L474)、[阻塞確認](../tests/integration/api/test_date_invite_api_integration.py#L494)。
 
-證據：[finance_transaction_service.py:160](../app/features/finance/services/finance_transaction_service.py#L160)、[finance_account_repo.py:124](../app/features/finance/repositories/finance_account_repo.py#L124)。本次確認了實作意圖與相關測試，沒有另外做真實多連線壓力驗證。
+保障也延伸到結構：除了從空 schema 跑 Alembic，還比對 ORM 與實際 schema 的欄位、限制、索引，並用故意製造 drift 的案例驗證比對器真的會失敗。路由矩陣則列舉 OpenAPI，檢查匿名請求與一般 User 的 Admin 存取。依據：[schema 比對](../tests/integration/test_schema_matches_models.py#L162)、[drift probe](../tests/integration/test_alembic_compare_metadata_integration.py#L64)、[路由矩陣](../tests/integration/api/test_route_auth_matrix_api_integration.py#L76)。
 
-File 上傳也值得肯定。流程包括型別判定、分塊寫入、暫存檔完成後替換，以及資料庫寫入失敗時補償清理。連 commit 被取消但實際已成功的情況，也有獨立確認資料後決定是否保留檔案的分支。
+這些局部證據支持「關鍵不變量有被保護」，不能擴張成所有競態、所有歷史 migration 或所有安全入口都已證明。
 
-證據：[file_service.py:102](../app/features/file/services/file_service.py#L102)、[file_service.py:280](../app/features/file/services/file_service.py#L280)、[取消但已落地的測試：test_file_service.py:397](../tests/services/test_file_service.py#L397)。這一段測試會 mock 獨立資料庫確認結果，因此不能當作實際斷線演練的證明。
+### 4. 運算、I/O 與持久化有不同的處理方式
 
-### 4. 測試有保護行為，不只確認呼叫成功
+Food Recommendation 不必知道 DietLog 與 MealType；呼叫端送 Nutrient Range 與 Bundle Template。Use Case 先把 ORM 轉成純值，再用 `asyncio.to_thread` 執行 solver，thread 不接觸 `AsyncSession`；Template 與 Pool 共用 deadline，超出預算有 warnings。Recommendation Blocklist 則是獨立寫入路徑，只影響自己的推薦。依據：[Recommendation 協調](../app/features/nutrition/use_cases/recommend_food.py#L60)、[共用 deadline](../app/features/nutrition/use_cases/recommend_food.py#L110)、[Blocklist 隔離測試](../tests/integration/api/test_food_recommendation_blocklist_api_integration.py#L55)。
 
-我特別看了 assertions，而不只看檔案數量。幾個好的例子：
+這是一個有用途的純運算邊界：現在可替換求解方法，也不必把資料庫行為帶進演算法測試。它是有 seed 與剪枝的組合求解；本次評價不把功能名稱等同機器學習能力。
 
-- Account 已封存後修改歷史 Transfer，除了確認回 409，還會確認 Transaction 金額與另一端餘額沒有被改壞。[test_finance_accounts_api_integration.py:197](../tests/integration/api/test_finance_accounts_api_integration.py#L197)
-- partition 超額時，確認沒有留下子 Account，接著重試同名建立，驗證失敗沒有殘留副作用。[test_finance_accounts_api_integration.py:588](../tests/integration/api/test_finance_accounts_api_integration.py#L588)
-- admin 走一般 Note API，仍然不能讀取、公開或刪除別人的私人 Note。[test_note_api_integration.py:76](../tests/integration/api/test_note_api_integration.py#L76)
-- 登入流程涵蓋註冊、驗證、登入、refresh、logout，並確認登出後舊 access token 被拒絕。[test_auth_api_integration.py:83](../tests/integration/api/test_auth_api_integration.py#L83)
+Image Transform 則把重依賴放在獨立 Worker，API 保存資料庫權威。建立時先鎖同一 User 的建立流程、保存 Generation Params Snapshot，提交 Job 與檔案後才 enqueue；結果回寫會鎖 Job 並拒絕終態重套。依據：[建立順序](../app/features/image_transform/services/image_transform_service.py#L154)、[結果回寫](../app/features/image_transform/services/image_transform_service.py#L106)、[ADR-0008](adr/0008-background-workers-via-redis-streams.md)、[ADR-0009](adr/0009-image-transform-styles-in-database.md)。
 
-整合測試也用真正的 Alembic migration 建立 schema，並透過 outer transaction／savepoint 隔離案例；執行破壞性清理前，先驗證資源是專用測試環境。這比「有很多 mock 測試」提供更多跨層保障。
+這兩種能力展示出：你有按工作性質選擇執行邊界，而非把每件事都塞進 request 或一律搬進佇列。
 
-證據：[tests/integration/conftest.py:43](../tests/integration/conftest.py#L43)、[integration_database.py:37](../tests/support/integration_database.py#L37)、[integration_resources.py:45](../tests/support/integration_resources.py#L45)。
+### 5. 部署已有保護資料的具體順序
 
-### 5. 你有留下取捨的理由
+`deploy.sh` 在新版服務啟動、Alembic upgrade 前先備份；既有備份容器停擺或備份失敗會中止部署。Worker 部署失敗則有獨立警告，不拖垮核心 API。依據：[部署前備份](../deploy/scripts/deploy.sh#L32)、[實際順序](../deploy/scripts/deploy.sh#L81)。
 
-ADR 和 known-design 裡有說明選擇原因、適用規模與重新評估條件。例如 Public catalog 的 Wiki 編輯不做完整版本歷史、Finance 暫時只支援 TWD，以及某些低頻維運操作保留較直接的實作。
+Recovery set 包含 DB、uploads 與最後上傳的 checksum manifest。現有還原紀錄值得計入成熟度，但它是既有維護者紀錄，本輪沒有重新還原；完整 production 的 owner／mode、Nginx、token 輪替與啟動順序仍未一起驗證。RPO 24 小時有排程成功前提，`last_success` 仍需人工確認；RTO 不設目標是已接受契約。依據：[Recovery Contract](operations/backup-and-restore.md#recovery-contract)、[還原限制](operations/backup-and-restore.md#restore-drill)。
 
-這對個人專案尤其有幫助：幾個月後回來看，不需要只靠記憶猜「以前為什麼這樣寫」。你也能分辨哪些是刻意簡化，哪些才是尚未解決的問題。
+## 在目前需求下，何時值得再改善
 
-證據：[ADR-0003](adr/0003-public-food-wiki-edit-no-version-history.md)、[known-design §22 與 §32](decisions/known-design-decisions.md)。其中 §32 接受的是容量取捨，並不接受越權、資料遺失或錯誤帳務，這個界線很合理。
+**本輪沒有確認需要重做的架構缺陷，也沒有證據顯示所有大型檔案都已造成修改困難。** 下列方向依實際需求啟動；若日常使用穩定、改功能也順手，可以繼續沿用現有架構。
 
-## 我認為目前最值得改善的地方
+### 1. 把跨端契約流程維持住，再沿實際修改擴大
 
-### 1. 新功能需要跟上既有的跨層保障
+這已不是從零建立契約的階段。本次重新生成的 OpenAPI 型別與前端版控檔一致，Weight Trend 的 11 組後端輸出也與前端 fixture 相同；但生成型別只被部分 DTO 採用，其餘手寫契約與 Energy Balance 等雙端計算仍需同步維護。
 
-`date_invite` 有不少 Service／Use Case／Schema 單元測試，但本次搜尋 `tests/integration/`，沒有找到該 feature 的測試。刪除測試確認的是 mock 的 `soft_delete` 與 `commit` 呼叫；它沒有接著從訪客入口驗證連結真的失效。[test_date_invite_service.py:504](../tests/services/test_date_invite_service.py#L504)
+下一次改 API 或計算規則時，把生成／比對當成同一項修改的交付內容，比先換框架或增加抽象更有用。Weight Trend 的規則、精度與 fixture 更新責任已有 [known-design §77](decisions/known-design/health.md#77-weight-trend-is-computed-twice-backend-is-authoritative-the-pwa-re-implements-it)；不能把這 11 組案例解讀成所有營養公式已驗證。
 
-所以我會把下一個測試練習集中在一條完整流程：host 建立邀請 → guest 回覆 → host 定案或刪除 → guest 再操作。沿途驗證權限、持久化結果與拒絕後狀態。對日期邊界則讓資料真的進出 PostgreSQL，避免只用記憶體物件就認定時區行為正確。
+### 2. 沿修改原因整理熱點，不用行數決定重寫
 
-**1,550 個案例全部通過是好訊號；是否涵蓋關鍵的失敗路徑，仍然需要個別確認。**
+本次盤點的 Insights 1,409 行、FoodItem Repository 757 行、Recommendation engine 546 行，只能指出值得觀察的修改熱點；本輪沒有量測維護耗時或證明其內聚性失當。Insights 已有短的 `execute()` 與中介資料結構，Recommendation 也已有純值邊界，不以行數本身扣分。
 
-### 2. Insights 的修改成本值得開始管理
+若下次改日期展開、體重推估、候選條件或求解策略時，確實需要同時理解大量無關流程，或容易漏改相依規則，再沿該責任整理 Feature／Use Case 內部模組。保留 API 與行為測試，並檢查同類修改是否更容易完成；沒有這類困擾時可維持現況。依據：[Insights 入口](../app/use_cases/insights/get_energy_balance_insights.py#L180)、[Recommendation 邊界](../app/features/nutrition/use_cases/recommend_food.py#L110)。
 
-`app/use_cases/insights/get_energy_balance_insights.py` 已有 1,326 行。裡面同時包含資料讀取、日期區間、LOCF、逐日資料、體重推估、目標進度與 verdict。這些責任的變動原因並不完全相同。
+Pyright `basic` 與共用 Repository 中的 `Any` 也仍是保障邊界；在實際修改的 DTO／query 邊界收斂型別，會比一次提高設定再大量壓制錯誤更實用。依據：[設定](../pyproject.toml#L62)、[共用查詢回傳](../app/shared/base_repository.py#L114)。
 
-不過，這個檔案已經有明確的中介 dataclass、短的 `execute()`，以及許多獨立計算函式，因此不是看到行數就需要推倒。較合適的時機是下一次修改其中一個計算區塊時，順便把該區塊移到 `app/use_cases/insights/` 內有清楚用途的模組，保留原本 API 與測試行為。
+### 3. 用量測回答容量，用故障案例回答可靠性
 
-證據：[協調入口：get_energy_balance_insights.py:178](../app/use_cases/insights/get_energy_balance_insights.py#L178)、[推估函式：同檔案:918](../app/use_cases/insights/get_energy_balance_insights.py#L918)、[verdict：同檔案:1234](../app/use_cases/insights/get_energy_balance_insights.py#L1234)。
+Recommendation 有運算節點與 deadline 上限，不等於候選資料的載入成本也已量測；非同步 I/O、loader 與資料庫 timeout 也不能直接換算成服務容量。本輪沒有 p95、EXPLAIN、實際多使用者負載或模型推論時間，這些面向保持未評。
 
-評估整理有沒有成功，可以看「改一個推估規則，需要同時理解多少無關內容」。檔案變短只是附帶結果。
+既有 [Food Recommendation 純引擎 benchmark](planning/food-recommendation.md) 已有合成資料的局部量測，值得保留為演算法比較依據；本輪未重跑，也不把它當成 API／DB／正式負載證據。
 
-### 3. 文件很多，現在要開始重視同步成本
+只有自己或家人遇到可感知的等待、逾時或失敗時，再量那條路徑的資料量、查詢數與延遲，或補對應故障案例。若只是學習興趣，也可自選一個實驗；兩者都不是本專案必須達成的容量認證。預設測試環境的 Worker 測試不能替代實際模型推論；真 Redis reclaim 測試也不能單獨證明整個 ML→檔案→DB 流程，這些是證據邊界。
 
-README 的目錄與能力表仍集中在較早的功能，沒有完整呈現 chat、notification、life_calculator、date_invite；`CONTEXT.md` 也還沒有 notification、life_calculator、date_invite 的專節。[README.md:35](../README.md#L35)、[CONTEXT.md](../CONTEXT.md)
+### 4. 文件需要跟隨已改變的前提
 
-更具體的落差是 known-design §50 還把 admin 下架公開 Note 寫成未規劃實作，但目前 Service 已經有這項功能，既有審查紀錄也記載它已發版。這反映文件會隨演進變成過時資訊。[known-design §50](decisions/known-design/notes-and-date-invites.md#50-editing-an-already-approved-public-note-does-not-re-trigger-review-be-q01-accepted)、[note_service.py:147](../app/features/note/services/note_service.py#L147)
+本次已核對並修正文件落差：known-design §53 更新為 per-user advisory lock 保護 pending 計數與建立；前端 README 對齊六個 Feature 的部分生成型別，CONTEXT 釐清推薦查詢唯讀、Selection 經確認後可另行建立 DietLog。這些是實作與既有測試已能確定的現況，沒有因此改動程式。依據：[Job 建立流程](../app/features/image_transform/services/image_transform_service.py#L158)、[更新後的 §53](decisions/known-design/image-transform.md#53-image-transform-enqueues-after-commit-and-relies-on-a-timeout-sweep-instead-of-an-outbox)。
 
-建議新增 feature 或改變既有決策時，同時檢查 README 能力表、Domain Language 與相關 known-design 條目。維持少量準確的說明，比持續累積更長的規範有用。
+Public FoodItem 的過敏原政策則已於 2026-10-23 與維護者重評：推薦上線後繼續維持 Wiki 編輯，保留小規模可信 User 的前提；User 範圍改變或實際發現錯誤資料時再重評。排除 `NULL` 不會自動保證來源值正確，此邊界已寫回 [known-design §80](decisions/known-design/nutrition.md#80-public-food-allergens-stay-wiki-editable-by-any-catalog-user-accepted)。另已確認正式機仍為 i3-2120，Ryzen 是另一台 benchmark 測試機，相關紀錄已對齊。
 
-### 4. 型別工具已建立，但保障仍有邊界
+後續文件維護應先對照原始碼、測試與既有決議；能確定的現況直接更新，產品政策或環境現況有歧義時再由維護者裁定。已修正的落差不繼續列為未結問題。
 
-Pyright 有檢查整個 `app` 與 `tests`，這是優點；目前設定是 `basic`，共用 Repository 仍有 `Any` 與未具體化的 SQLAlchemy 型別。因此「型別檢查通過」代表目前設定下沒有檢查出的錯誤，不能理解為每個資料轉換都已被嚴格證明。
+## 目前哪些取捨仍合理
 
-證據：[pyproject.toml:41](../pyproject.toml#L41)、[base_repository.py:27](../app/shared/base_repository.py#L27)、[base_repository.py:114](../app/shared/base_repository.py#L114)。
+| 選擇 | 評價與重新檢查的前提 |
+|---|---|
+| Feature-Oriented Architecture 的模組化單體 | 適合目前交易與單人部署；有獨立部署或團隊分工需求再評估 |
+| 手動發版品質 gate | 已明確接受；本次檢查通過不能替其他發版補背書 |
+| 不設 RTO、人工確認備份 | 適合已接受的個人維運承諾；備份格式、掛載或拓撲改變時應核對可還原性 |
+| Image Transform commit 後 enqueue、逾時掃描而不做 outbox | 接受少量 Job 的丟失派送以 timeout 顯現；代價上升或需要保證投遞時再評估 |
+| Worker 與核心服務共用網路 | 只在 `IMAGE_TOON` 維持 maintainer-only 的前提下接受；開放其他 User 前依決議重評 |
+| Note 尚無離線 create 冪等 | 是現有支援範圍，開放該功能前再補齊；不能把其他同步表的保障套用到 Note |
 
-下一步可以在真正要修改的查詢或 DTO 邊界，把已知形狀的 `dict[str, Any]` 收斂成具體型別。讓工具逐步減少你需要在腦中記住的假設即可，沒有必要為了設定名稱一次大改全部 feature。
+依據：[operations](decisions/known-design/operations.md)、[Image Transform §53／§83](decisions/known-design/image-transform.md)、[離線同步 §17](decisions/known-design/offline-sync.md)。這些前提有記錄，比把每個未採用的機制都當作缺陷更有助於維護。
 
-### 5. 備份流程完整，還原能力仍需要實測
+## 重新評分與信心
 
-你的備份不只做 PostgreSQL dump，也包含 uploads，同批以 checksum manifest 作為完成標記，遠端上傳成功後才更新 `last_success`。部署有健康檢查，Docker runtime 使用非 root 使用者，這些都有實作證據。
+0～5 分描述已評範圍對目前需求的工程品質：5 代表控制與測試充分、未見實質缺口；4 代表穩健；3 必須有具體的實質弱點。信心與範圍另外列示，未實跑不直接視為實作差，已接受且符合使用情境的取捨不當作缺陷。`N/R` 表示證據不足。
 
-證據：[backup.sh:60](../deploy/scripts/backup.sh#L60)、[deploy.sh:35](../deploy/scripts/deploy.sh#L35)、[Dockerfile:33](../Dockerfile#L33)。
-
-目前還原手冊也坦白寫出：RPO 目標依賴排程成功、沒有自動備份告警，完整 production 還原的 RTO 尚未量測。這是值得保留的誠實，但也指出下一個很有價值的練習。[backup-and-restore.md:16](operations/backup-and-restore.md#L16)
-
-用隔離環境做一次完整還原，確認資料、檔案、migration、登入與舊 token 作廢流程，並記錄所花時間。這能直接回答「自己長期累積的資料，出事後能不能救回來」。本次沒有操作正式資料或執行還原。
-
-### 6. 發版保障仍依賴你的記憶與紀律
-
-目前 GitHub Actions 走 build → deploy，沒有自動測試 job；known-design §48 已說明由你在本機執行檢查後再打 tag。這是既有接受的個人維運選擇，本次不把它重新列成缺陷。[deploy.yml:14](../.github/workflows/deploy.yml#L14)、[known-design §48](decisions/known-design/operations.md#48-release-gate-is-manual-the-deploy-workflow-has-no-automated-test-job)
-
-如果你想把下一次練習放在交付流程，可以先自動化 Ruff 的唯讀檢查、Pyright，以及不依賴真實資料庫的單元測試。之後有需要再建立整合測試資源。這個順序能用較小的維護成本降低漏跑檢查的機率。
-
-## 以目前規模來看，哪些取捨合理
-
-| 目前選擇 | 我的看法 | 何時重新評估 |
-|---|---|---|
-| Feature-Oriented Architecture，維持單一後端 | 適合一人維護與目前的跨功能交易 | 出現明確的獨立部署或責任分工需求 |
-| 本機檔案儲存，加上異機備份 | 在現有單機部署下可理解、可維護 | 儲存量、備份時間或多主機需求改變 |
-| 公共 FoodItem／Exercise 暫不保留完整 Wiki 版本史 | 在少量可信 User 的前提下合理 | 開放陌生使用者或開始需要追溯修改 |
-| 低流量下保留部分直接查詢與迴圈 | 以實測瓶頸決定是否優化是合理做法 | 延遲、記憶體或維運時間已影響使用 |
-| Note 的離線冪等寫入尚未實作 | 已明確記錄，可作為功能邊界 | 真正開放 Note 離線重送前必須補齊 |
-| Chat 的 Web Push 仍在 WS 收訊流程內等待 | 是已知延遲限制，需持續記得 | 聊天開始有實際併發與慢推播裝置 |
-
-後兩項分別記於 [ADR-0007](adr/0007-pwa-offline-sync-full-module-rollout.md) 與 [known-design §47](decisions/known-design/chat-and-push.md#47-chat-offline-push-is-dispatched-synchronously-inside-the-ws-receive-loop-m-10-deferred)。目前的個人規模讓一些取捨成立；若日後對外開放，就要重新檢查這些前提。
-
-## 接下來的投入順序
-
-| 優先順序 | 建議工作 | 完成時應能證明什麼 |
-|---|---|---|
-| 1 | ~~修正 M-EVAL-01，補 date_invite 的真實 API 回歸測試~~（已完成） | 刪除後三個 guest 入口都失效，沒有新的資料異動——已用真實 PostgreSQL API integration 測試驗證，見 current.md |
-| 2 | 補一條 date_invite 的完整生命週期測試 | host 與 guest 看到的狀態一致，權限與日期邊界經過 DB 驗證 |
-| 3 | 在隔離環境做一次備份還原演練 | 備份能還原成可用系統，並知道實際耗時（2026-10-01：本機隔離還原已完成並記錄；RTO 已決議不設目標，不再列必做的計時演練） |
-| 4 | 下一次改功能時同步補總覽與領域文件 | 新功能與既有決策的現況能被快速找到 |
-| 5 | 按修改需求逐步整理 Insights | 改一項計算規則時，需要理解的範圍變小 |
-| 6 | 想練交付自動化時，加上最小 CI 品質關卡 | 忘記本機檢查時，流程仍有基本保障 |
-
-前三項對目前專案的價值較直接。後三項可以融入日常開發，不需要先停止全部功能開發，做一輪大規模架構整頓。
-
-## 對你的自學成果，我會怎麼評價
-
-從這份作品可以看到，你已經練習到以下能力：
-
-- 把生活需求轉成有約束的資料模型，例如 Fork／Snapshot 與 Account hierarchy。
-- 規劃程式責任，讓跨 feature 協調有明確位置。
-- 思考重送、部分失敗、權限撤銷與檔案補償。
-- 用測試保護持久化結果與錯誤後的狀態。
-- 維護 migration、部署與備份，並記錄設計取捨。
-
-接下來適合把「思考練習」再往前推一步：每新增一個功能，先寫下它最不能被破壞的三個條件，再驗證新增、修改、刪除、失敗與重試時是否都成立。例如邀請被刪除後不能再透過舊連結寫入，就是很具體的一個條件。
-
-你也可以每次只選一個問題練深：用兩條真實 DB 連線驗證一個競態、量測一個實際慢查詢、完成一次還原，或讓一個複雜流程更容易修改。這些練習都能沿用你已經有的功能，不需要一直新增模組才算進步。
-
-若日後要展示這個專案，我會選三個故事來說明：**FoodItem 的歷史保存、Finance 的交易一致性、檔案與資料庫之間的失敗補償**。把需求、踩過的問題、取捨和測試結果講清楚，會比列出使用了多少技術更能呈現你的思考。
-
-## 評價信心與限制
-
-以下分數只描述本次已檢視的工程證據，滿分 5 分；不是對開發者的評分，也不是正式上線認證。
-
-| 面向 | 抽查評分 | 信心 | 主要依據與限制 |
+| 面向 | 分數 | 信心 | 主要證據與邊界 |
 |---|---:|---|---|
-| 領域正確性 `BE-01` | 3／5 | 中 | Snapshot、Account、狀態流程有設計；M-EVAL-01 當時顯示生命週期缺口，已於同日修復並驗證，原分數未逐一重算 |
-| 權限與隱私 `BE-02` | 3／5 | 中 | Cookie、epoch、owner 邊界有實作及部分整合測試；邀請刪除後的存取撤銷缺口已修復並驗證，原分數未逐一重算 |
-| 資料一致性與併發 `BE-03` | `N/R` | 低（全域） | Finance 有良好局部證據；未逐功能驗證真實併發與故障交錯 |
-| API 契約 `BE-04` | 3／5 | 中 | 有 schema、Decimal、PATCH null 與契約測試；邀請刪除行為與文件不一致 |
-| 持久化與效能 `BE-05`／`BE-07` | `N/R` | 低（全域） | migration 在測試中可從空 schema 升至 head；未驗證所有舊資料遷移、執行計畫或容量 |
-| 外部整合可靠性 `BE-06` | `N/R` | 低（全域） | 已讀 timeout、補償與重連；未對真實外部服務做故障演練 |
-| 架構與型別 `BE-08` | 4／5 | 中 | 邊界一致、工具通過；大型計算檔案與通用型別仍有整理空間 |
-| 測試保障 `BE-09` | 4／5 | 中 | 1,550 案例通過，代表性 assertions 有品質；新 feature 跨層測試不均 |
-| 維運與恢復 `BE-10` | `N/R` | 低（實際復原） | 有可執行的流程與手冊，但未取得本次正式環境還原實證 |
+| 領域正確性 `BE-01` | 4／5 | 中 | Finance、Coaching、Import、DateInvite 的規則與負向 assertions；未逐功能全審 |
+| 權限與隱私 `BE-02` | 4／5 | 中 | Cookie／Module／relationship／owner 邊界與路由矩陣；未完整滲透測試 |
+| 資料一致性與併發 `BE-03` | 4／5 | 中 | Finance／DateInvite 真實多連線、Import 原子性、Job 終態；未驗所有故障交錯 |
+| API 與契約 `BE-04` | 4／5 | 中 | 生成型別本輪一致、同步 keyset、Snapshot／版本；仍有手寫與雙端規則 |
+| 持久化與效能 `BE-05`／`BE-07` | `N/R` | 低（全域） | schema drift 防線有證據；所有歷史遷移、query plan 與容量未審完 |
+| 外部整合可靠性 `BE-06` | 4／5 | 中 | 有 Streams 恢復、檔案補償與 timeout，符合可失敗重試的非核心 Job 契約；未實跑的故障／推論保留為證據限制 |
+| 架構與型別 `BE-08` | 4／5 | 中 | 新能力沿既有責任邊界落地，靜態檢查通過；熱點大小與型別仍有成本 |
+| 測試保障 `BE-09` | 4／5 | 中 | 已讀負向、跨層與真實資源 assertions；執行數量不能代表所有風險已覆蓋 |
+| 維運與恢復 `BE-10` | 4／5 | 中 | 部署前備份、恢復契約、既有隔離還原紀錄；本輪未操作正式環境 |
 
-**正式稽核整體狀態：未完成，不合計總分。** 仍有關鍵面向為 `N/R`；M-EVAL-01 已於評價當日稍晚修復並驗證，原本會把整體等級限制在 C／79 以下的 Medium 閘門已解除。這個發版風險規則與前面的自學成果評價衡量的是不同事情。
+### 綜合分數如何計算
 
-本次沒有檢查前端實際體驗、跨端契約、正式機設定、真實使用量、醫學公式有效性或所有安全攻擊面。全套測試通過，也不等同未測路徑沒有問題。
+**後端作品綜合評分：80／100，信心中；本次評價已完成。** 採上表已評面向的加權平均，再換算百分制。權重依序為領域 15、權限 15、一致性 15、API 10、外部整合 10、架構 10、測試 10、維運 5；已評權重合計 90，未評的持久化／效能權重 10 排除於分母。
 
-本次交付已完成；M-EVAL-01 已於同日修復並驗證（見 [current.md](code-review/current.md)），無待續接項目。
+計算為 `Σ(權重 × 分項分數) ÷ (5 × 已評權重總和) × 100`，即 `360 ÷ 450 × 100 = 80`。權重的 90／100 只表示計分配比，不表示已讀完 90% 程式。此五級量尺很粗，80 表示已評項目為穩健，不能解讀為剩下 20% 程式不好，或還欠一套企業級架構。外部整合沒有已確認的實質弱點，不以未實跑為由降為 3／5。
+
+此分數用於個人作品的工程評價，沒有將未評項目估成已通過，也不作為正式發版／安全／容量認證；不套用全面稽核的 A～F 發版等級。本輪沒有新增確認的 High／Medium finding。
+
+### 未評的是哪些項目，可以略過嗎
+
+| 範圍 | 本輪做到哪裡 | 進一步驗證需要什麼 |
+|---|---|---|
+| 所有歷史 migration／舊資料轉換 | 空 schema 升版、模型與資料庫比對有實測；未逐份重建所有舊資料狀態 | 可另做有界的舊版資料升級／回退檢查，並非無法讀取原始碼 |
+| 正式效能與容量 | 有查詢／資源上限與另一台測試機的純引擎 benchmark | 需要代表性資料量、負載與延遲／查詢計畫；程式碼和 build 大小不能代測 |
+| 真實外部故障與模型推論 | 已驗部分 timeout、補償及 Redis 恢復；Worker pipeline 因缺 Pillow 跳過 | 需要對應環境／依賴與故障情境；本次未安裝重依賴或操作外部服務 |
+| 完整 production 還原 | 有既有本機隔離紀錄，未重跑正式切換 | 需要隔離或正式操作範圍、資料與切換驗證；本輪未執行 |
+
+**這些項目可排除於本次作品評價，保留 `N/R` 與限制即可；不影響本輪完成。** 若要回答容量上限、某次舊資料遷移或正式切換是否安全，再針對該問題另訂驗證範圍，不需要追求「所有可能情境都稽核完」才給作品分數。
+
+## 對個人／家用專案有實際價值的進步
+
+| 實際觸發條件 | 值得做的改善 | 成功的判斷 |
+|---|---|---|
+| 改一條線上／離線計算規則時容易漏改另一端 | 對該規則補共同輸入／輸出案例，沿用 Weight Trend 的方式 | 改其中一端時能直接看出行為差異，不要求全部搬成共享套件 |
+| 改一個功能經常需要理解或修改無關流程 | 只整理造成困擾的責任與介面，保留既有分層 | 同類修改更直接，測試保護結果，不以拆出更多檔案為成果 |
+| 自己或家人真的遇到同步重試、錯誤或難用的操作 | 先重現完整工作流，再修正並保護那個案例 | 該使用情境改善；不要求為少數使用者建立完整自動化平台 |
+| 更換 DB／uploads／主機或變更備份格式 | 沿既有手冊驗證受影響部分的可還原性 | 自己的資料仍救得回來，不新增 RTO 或多機可用性承諾 |
+
+架構本身也可以是已完成的成果。沒有上述需求時，繼續使用與開發真正需要的功能合理；另做壓測、CI 平台或新的部署方式可作學習選題，不能當成目前架構不好的證據。資料正確、權限與避免無聲遺失仍是現有功能必須守住的要求。
+
+## 對這份自學作品的評價
+
+這份作品已能具體展示：從需求推導不變量、把授權與資料歸屬寫進查詢、選擇交易與背景工作的邊界，再用有狀態的測試驗證失敗後結果。這些能力比功能數、程式行數或套件清單更值得展示。
+
+我會選 **Finance 的併發守恆、Coaching 的分享撤銷、Catalog Import 的整批規劃、Image Transform 的跨資源生命週期** 作為目前最有說服力的四個故事。把需求、取捨、失敗案例與測試證據說清楚，就能呈現實作深度；repository 本身仍不足以推定職級、多人協作表現或大規模營運能力。
+
+接下來不必以新增更多功能當成唯一進步指標。維持契約同步、處理一個常改的複雜區塊、量測一條常用路徑，都能讓這套已經有內容的系統更容易長期維護。本文件是評價快照，建議不自動變成實作待辦；未結程式審查仍以 [current.md](code-review/current.md) 為準。

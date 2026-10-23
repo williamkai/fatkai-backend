@@ -93,7 +93,7 @@ app/
 
 正式網域用語定義在 [`CONTEXT.md`](CONTEXT.md)。架構決策在 [`docs/adr/`](docs/adr/)，實作取捨在 [`docs/decisions/known-design-decisions.md`](docs/decisions/known-design-decisions.md)。
 
-**Fork 機制小補充**：食物庫／動作庫是所有使用者共筆維護的公開 wiki。除了既有的 Fork-on-Log（透過飲食/健身紀錄第一次引用公開項目時自動 fork），`POST /v1/food-items/`／`POST /v1/exercises/` 手打全新項目時，現在也會立即自動 fork 一份給建立者自己——確保使用者實際在用的永遠是自己的私人副本，不會被其他人（或自己）後續的 wiki 編輯影響。
+**Fork 機制小補充**：食物庫／動作庫是所有使用者共筆維護的公開 wiki。除了既有的 Fork-on-Log（透過飲食/健身紀錄第一次引用公開項目時自動 fork），`POST /v1/food-items/`／`POST /v1/exercises/` 手打全新項目時也會立即自動 fork 一份給建立者自己。名稱、營養等一般欄位不受後續 Wiki 編輯影響；Catalog Representative Image 是明確的共享例外，仍依 known-design §35 同步，不能視為歷史 Snapshot。
 
 ## 驗證機制
 
