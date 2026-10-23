@@ -16,6 +16,8 @@ env:
 jobs:
   # 品質閘門：lint／typecheck／test 未過就不打包、不部署（與 PR 使用同一份 ci.yml）
   test:
+    permissions:
+      contents: read
     uses: ./.github/workflows/ci.yml
 
   build-and-push:
