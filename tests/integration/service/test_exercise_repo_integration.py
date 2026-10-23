@@ -1,5 +1,5 @@
 # tests/integration/service/test_exercise_repo_integration.py
-"""ExerciseRepository 整合測試：驗證 is_exercise_exists 與 DB partial unique index 語意一致（M-R2-01、R-065）。"""
+"""ExerciseRepository 整合測試：驗證 is_exercise_exists 與 DB partial unique index 語意一致。"""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ async def test_is_exercise_exists_given_named_part_will_not_match_empty_part_slo
     api_user_factory: ApiUserFactory,
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """is_exercise_exists：已有同名有部位時，查詢 part=None 不應視為衝突（M-R2-01）。"""
+    """is_exercise_exists：已有同名有部位時，查詢 part=None 不應視為衝突。"""
     credentials = await api_user_factory.create()
 
     async with transactional_session_factory() as session:
@@ -118,7 +118,7 @@ async def test_public_root_unique_index_given_case_or_blank_part_duplicate_will_
     api_user_factory: ApiUserFactory,
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """R-065：uq_exercise_public_root_active 以 lower(name)／COALESCE(part, '') 比對 active root；軟刪後可重建。"""
+    """uq_exercise_public_root_active 以 lower(name)／COALESCE(part, '') 比對 active root；軟刪後可重建。"""
     credentials = await api_user_factory.create()
 
     async with transactional_session_factory() as session:
@@ -139,7 +139,7 @@ async def test_fork_unique_index_given_second_active_fork_will_reject_until_firs
     api_user_factory: ApiUserFactory,
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """R-065：uq_exercise_fork_active 限制同一 User 對同一來源只有一個 active Fork；軟刪後可再 Fork。"""
+    """uq_exercise_fork_active 限制同一 User 對同一來源只有一個 active Fork；軟刪後可再 Fork。"""
     credentials = await api_user_factory.create()
 
     async with transactional_session_factory() as session:
@@ -162,7 +162,7 @@ async def test_search_exercises_given_null_creator_will_sort_own_items_first(
     api_user_factory: ApiUserFactory,
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """S10：「我的優先」排序遇到 creator_id 為 NULL 的項目（系統內建／建立者已刪）不可排到自己的項目前面。"""
+    """「我的優先」排序遇到 creator_id 為 NULL 的項目（系統內建／建立者已刪）不可排到自己的項目前面。"""
     credentials = await api_user_factory.create()
 
     async with transactional_session_factory() as session:

@@ -49,7 +49,7 @@ async def fork_exercise(
     # 4. 資料複製處理 (Data Clone)
     exercise_data = _clone_exercise_fields(original_exercise, user_id, client_uuid=client_uuid)
 
-    # 5. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-12）
+    # 5. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork）
     try:
         async with session.begin_nested():
             return await exercise_repo.create(exercise_data)

@@ -85,7 +85,7 @@ async def test_create_new_oauth_user_given_concurrent_winner_bound_will_return_w
     mock_db: AsyncMock,
 ) -> None:
     """
-    M-SP2-B01-01：並行 callback 建立同 identity 時，loser 撞 unique 應 rollback 重讀 winner 並視為登入成功，而非 500。
+    並行 callback 建立同 identity 時，loser 撞 unique 應 rollback 重讀 winner 並視為登入成功，而非 500。
     """
     use_case, social_repo, user_repo = _build_use_case(mock_db)
     winner_user = SimpleNamespace(id=99, is_active=True)
@@ -151,7 +151,7 @@ async def test_create_new_oauth_user_given_no_resolvable_winner_will_raise_confl
 async def test_find_or_create_user_given_existing_email_link_unique_conflict_will_return_winner_binding_user(
     mock_db: AsyncMock,
 ) -> None:
-    """M-B02-01：既有 email 帳號首次綁定時並行 callback 撞 unique，應 rollback 重讀 winner 綁定而非 500。"""
+    """既有 email 帳號首次綁定時並行 callback 撞 unique，應 rollback 重讀 winner 綁定而非 500。"""
     use_case, social_repo, user_repo = _build_use_case(mock_db)
     existing_user = SimpleNamespace(id=7, is_active=True)
     winner_binding = SimpleNamespace(user=existing_user)
@@ -197,7 +197,7 @@ async def test_create_new_oauth_user_given_google_name_will_pass_normalized_nick
     name: str,
     expected: str | None,
 ) -> None:
-    """S1：Google 顯示名稱超過 UserProfile.nickname 的 50 字時，建立 Profile 前先截斷，避免 commit 時 500。"""
+    """Google 顯示名稱超過 UserProfile.nickname 的 50 字時，建立 Profile 前先截斷，避免 commit 時 500。"""
     use_case, _social_repo, _user_repo = _build_use_case(mock_db)
     provision = AsyncMock(return_value=SimpleNamespace(id=1))
     use_case.user_provisioning.provision_new_user_uncommitted = provision

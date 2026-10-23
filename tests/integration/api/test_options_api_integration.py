@@ -66,7 +66,7 @@ async def test_get_all_options_given_vapid_public_key_configured_will_return_key
     api_user_factory: ApiUserFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-113：設定 VAPID 公鑰時回字串；未設定時（預設）固定為 null，前端視為推播未啟用。"""
+    """設定 VAPID 公鑰時回字串；未設定時（預設）固定為 null，前端視為推播未啟用。"""
     monkeypatch.setattr(settings.VAPID, "public_key", "test-vapid-public-key")
     credentials = await api_user_factory.create()
     token = await async_login(async_client, credentials)
@@ -86,7 +86,7 @@ async def test_options_openapi_given_routes_will_declare_401_and_envelope_200_sc
     path: str,
     data_ref: str,
 ) -> None:
-    """R-113：options 兩個 operation 只宣告 401（加上共通 500／503），200 response 帶完整 envelope schema。"""
+    """options 兩個 operation 只宣告 401（加上共通 500／503），200 response 帶完整 envelope schema。"""
     schema = (await async_client.get("/openapi.json")).json()
     operation = schema["paths"][path]["get"]
     responses = operation["responses"]

@@ -38,7 +38,7 @@ def _raise_db_client_uuid_violation(*_args: object, **_kwargs: object) -> None:
 
 
 def _raise_core_update_category_fk_violation(*_args: object, **_kwargs: object) -> None:
-    """模擬 update() 走 Core execute() 時，DB 層 FK 違規經 execute_write 包成 DatabaseError（S1）。"""
+    """模擬 update() 走 Core execute() 時，DB 層 FK 違規經 execute_write 包成 DatabaseError。"""
     raise DatabaseError() from IntegrityError("insert or update violates foreign key constraint", {}, Exception())
 
 
@@ -127,7 +127,7 @@ async def test_stored_balance_delta_given_numeric_overflow_will_reject_before_up
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_transaction_given_category_deleted_during_race_will_raise_not_found() -> None:
-    """M-SP2-B01-04：preflight 讀到分類存在後，並行 Category delete 勝出造成 FK 違規；應回 404 而非未翻譯 500。"""
+    """preflight 讀到分類存在後，並行 Category delete 勝出造成 FK 違規；應回 404 而非未翻譯 500。"""
     account = _account(account_id=1, balance=Decimal("1000"))
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={1: account})
@@ -159,7 +159,7 @@ async def test_create_transaction_given_category_deleted_during_race_will_raise_
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_validate_create_given_category_id_will_lock_category_row_for_update() -> None:
-    """FIN-M1 回歸測試：建立交易讀分類必須走 FOR UPDATE 版本，才能跟 delete_category 的
+    """建立交易讀分類必須走 FOR UPDATE 版本，才能跟 delete_category 的
     FOR UPDATE 序列化，避免分類被同時軟刪除卻仍被新交易引用成孤兒資料。"""
     account = _account(account_id=1, balance=Decimal("1000"))
     account_repo = AsyncMock(spec=FinanceAccountRepository)
@@ -193,7 +193,7 @@ async def test_validate_create_given_category_id_will_lock_category_row_for_upda
 async def test_update_transaction_given_category_deleted_during_race_will_raise_not_found(
     mock_db: AsyncMock,
 ) -> None:
-    """M-SP2-B01-04：PATCH preflight 讀到分類存在後，並行 Category delete 勝出造成 FK 違規；應回 404。"""
+    """PATCH preflight 讀到分類存在後，並行 Category delete 勝出造成 FK 違規；應回 404。"""
     tx = cast(
         FinanceTransaction,
         SimpleNamespace(
@@ -264,7 +264,7 @@ async def test_create_transaction_given_existing_client_uuid_will_not_reapply_ba
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_transaction_given_refetch_returns_none_will_not_commit(mock_db: AsyncMock) -> None:
-    """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
+    """write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
     account = _account(account_id=1, balance=Decimal("1000"))
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={1: account})
@@ -493,14 +493,14 @@ async def test_delta_balance_given_liability_overpay_will_raise_business_error()
 
 @pytest.mark.unit
 def test_assert_category_matches_transaction_given_mismatch_will_raise() -> None:
-    """M-03：交易類型與分類類型不符應拒絕。"""
+    """交易類型與分類類型不符應拒絕。"""
     with pytest.raises(BusinessError, match="expense 交易必須使用 expense 分類"):
         FinanceTransactionService._assert_category_matches_transaction("expense", "income")
 
 
 @pytest.mark.unit
 def test_assert_category_matches_transaction_given_match_will_pass() -> None:
-    """M-03：對應 category_type 不拋錯。"""
+    """對應 category_type 不拋錯。"""
     FinanceTransactionService._assert_category_matches_transaction("income", "income")
 
 
@@ -538,7 +538,7 @@ async def test_lock_transaction_accounts_given_transfer_will_use_complete_ordere
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_apply_balance_given_transfer_will_apply_correct_deltas() -> None:
-    """M-R3-06：transfer 鎖定後 from 減、to 加（資產帳戶）。"""
+    """transfer 鎖定後 from 減、to 加（資產帳戶）。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     bank_from = _account(account_id=10, balance=Decimal("5000"))
     bank_to = _account(account_id=20, balance=Decimal("10000"))
@@ -573,7 +573,7 @@ async def test_create_transaction_given_client_uuid_taken_by_other_user_will_rai
     category_id: int | None,
     transfer_account_id: int | None,
 ) -> None:
-    """client_uuid 已被其他使用者占用：不論交易類型一律 409，不誤報找不到分類、也不回 500（L-034）。"""
+    """client_uuid 已被其他使用者占用：不論交易類型一律 409，不誤報找不到分類、也不回 500。"""
     accounts = {1: _account(account_id=1, balance=Decimal("1000")), 2: _account(account_id=2, balance=Decimal("0"))}
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value=accounts)

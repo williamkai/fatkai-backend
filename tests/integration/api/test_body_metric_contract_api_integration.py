@@ -1,4 +1,4 @@
-"""BodyMetric API 的授權隔離、公式黃金值、tombstone 重送與寫入原子性（R-069～R-072、L-034）。"""
+"""BodyMetric API 的授權隔離、公式黃金值、tombstone 重送與寫入原子性。"""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ async def test_body_metric_routes_given_user_without_module_will_return_403(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-069：BODY_METRIC router guard 套用到 latest／sync／POST／PATCH／DELETE。"""
+    """BODY_METRIC router guard 套用到 latest／sync／POST／PATCH／DELETE。"""
     headers = await _headers(async_client, api_user_factory, frozenset())
 
     responses = [
@@ -51,7 +51,7 @@ async def test_body_metric_given_other_user_and_admin_will_isolate_rows_and_reje
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-069：他人看不到 active／tombstone；他人與 Admin 都不能代改、代刪，資料不變。"""
+    """他人看不到 active／tombstone；他人與 Admin 都不能代改、代刪，資料不變。"""
     owner = await _headers(async_client, api_user_factory, _MODULES)
     viewer = await _headers(async_client, api_user_factory, _MODULES)
     kept = await _create(async_client, owner, "2026-06-01", 70)
@@ -79,7 +79,7 @@ async def test_body_metric_given_fixed_profile_and_metrics_will_return_golden_sn
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-070：Mifflin-St Jeor 男性 36 歲、70 kg、175 cm、moderate 的精確 BMR／TDEE／目標熱量。"""
+    """Mifflin-St Jeor 男性 36 歲、70 kg、175 cm、moderate 的精確 BMR／TDEE／目標熱量。"""
     headers = await _headers(async_client, api_user_factory, _MODULES)
     profile = await async_client.patch("/v1/users/me", headers=headers, json={"gender": "M", "birthday": "1990-01-01"})
     assert profile.status_code == 200
@@ -96,7 +96,7 @@ async def test_body_metric_given_same_client_uuid_after_delete_will_return_tombs
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-071：刪除後以相同 client_uuid 重送回傳原 ID、不復活，sync 仍為 tombstone。"""
+    """刪除後以相同 client_uuid 重送回傳原 ID、不復活，sync 仍為 tombstone。"""
     headers = await _headers(async_client, api_user_factory, _MODULES)
     payload = {"record_date": "2026-06-03", "weight": 72, "client_uuid": str(UUID(int=7071))}
     created = _data(await async_client.post(_BASE + "/", headers=headers, json=payload))
@@ -114,7 +114,7 @@ async def test_body_metric_given_client_uuid_owned_by_other_user_will_return_con
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-034：client_uuid 全表唯一；撞到他人紀錄時回 typed 409，不外洩也不新增資料。"""
+    """client_uuid 全表唯一；撞到他人紀錄時回 typed 409，不外洩也不新增資料。"""
     owner = await _headers(async_client, api_user_factory, _MODULES)
     other = await _headers(async_client, api_user_factory, _MODULES)
     payload = {"record_date": "2026-06-04", "weight": 65, "client_uuid": str(UUID(int=7034))}
@@ -132,7 +132,7 @@ async def test_body_metric_writes_given_failure_after_flush_will_keep_previous_s
     api_user_factory: ApiUserFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-072：建立 INSERT 後、修改 UPDATE 後、刪除軟刪後注入失敗，資料都維持寫入前的狀態。"""
+    """建立 INSERT 後、修改 UPDATE 後、刪除軟刪後注入失敗，資料都維持寫入前的狀態。"""
     headers = await _headers(async_client, api_user_factory, _MODULES)
     existing = await _create(async_client, headers, "2026-06-05", 80)
     for name in ("create", "update", "soft_delete"):

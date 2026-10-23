@@ -4,7 +4,7 @@ Revision ID: f82b47fd9dc9
 Revises: 7fcd972027a2
 Create Date: 2026-07-07 15:15:55.588904
 
-H-07：transfer 類型必須有 transfer_account_id；其餘類型必須為 NULL。
+transfer 類型必須有 transfer_account_id；其餘類型必須為 NULL。
 """
 
 from collections.abc import Sequence

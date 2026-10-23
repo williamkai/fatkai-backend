@@ -80,7 +80,7 @@ async def chat_room_ws(  # noqa: PLR0913
     if current_user is None:
         return
 
-    # 既有成員的握手只做唯讀查詢；進入長連線前先結束 transaction，別讓 connection 被 WS 佔住（M-012）
+    # 既有成員的握手只做唯讀查詢；進入長連線前先結束 transaction，別讓 connection 被 WS 佔住
     await room_service.release_transaction()
     await _run_room_connection(
         websocket,
@@ -118,7 +118,7 @@ async def _admit_connection(  # noqa: PLR0913
         await room_service.authorize_and_join(current_user, room_id, password)
         return current_user
     except RateLimitError, RedisUnavailableError:
-        # 握手已 accept，全域 handler 只處理 HTTP，Redis 不可用也需在此明確關閉（M-024）
+        # 握手已 accept，全域 handler 只處理 HTTP，Redis 不可用也需在此明確關閉
         close_code = status.WS_1013_TRY_AGAIN_LATER
     except AuthenticationError, TokenExpiredError, NotFoundError:
         close_code = status.WS_1008_POLICY_VIOLATION
@@ -152,7 +152,7 @@ async def _run_room_connection(  # noqa: PLR0913
     marked_online = await _try_mark_online(redis, channel, room_id, current_user.user_id)
     session_watcher = asyncio.create_task(_watch_session(websocket, auth_service, current_user))
     try:
-        # 上面已 await Redis Presence，其間可能有其他握手登記；登記前同步重檢，避免超過上限（M-021）
+        # 上面已 await Redis Presence，其間可能有其他握手登記；登記前同步重檢，避免超過上限
         if not _hub_has_capacity(hub, channel, ip):
             await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
             return
@@ -205,7 +205,7 @@ async def _mark_offline(redis: RedisDep, channel: str, room_id: int, user_id: in
 
 async def _watch_session(websocket: WebSocket, auth_service: AuthServiceDep, current_user: TokenUser) -> None:
     """閒置連線的撤銷重驗：登出（JTI 黑名單）或權限變更（epoch）後，最慢在下一個檢查週期關閉連線，
-    不必等到使用者下次發言才發現（Q-014）。主要查 Redis；epoch 快取 miss 時改用短命獨立 DB Session
+    不必等到使用者下次發言才發現。主要查 Redis；epoch 快取 miss 時改用短命獨立 DB Session
     （assert_session_not_revoked_detached），不碰請求共用的 Session，避免與收訊息並行使用同一個
     Session 或占住連線。憑證已撤銷以 1008 關閉；Redis 暫時不可用或其他非預期例外只記錄並下輪重試，
     不誤斷合法連線也不讓本任務靜默結束。連線結束時由呼叫端取消本任務。"""
@@ -230,7 +230,7 @@ async def _try_mark_online(redis: RedisDep, channel: str, room_id: int, user_id:
 
     用 hincrby +1 記「這個使用者在這個房間多了一條連線」（同一使用者多分頁／裝置各算一條）。
     +1 成功後的 EXPIRE、推播失敗只記警告、仍視為已標記，否則斷線時不會 -1 而永遠顯示在線；
-    +1 成功後被取消時先補償 -1 再讓取消往外傳（L-063）。TTL 為滑動式：房間有連線異動就續命，
+    +1 成功後被取消時先補償 -1 再讓取消往外傳。TTL 為滑動式：房間有連線異動就續命，
     完全沒有動靜的房間最終自然過期（見 known-design-decisions.md）。"""
     key = chat_room_online_members_key(room_id)
     try:
@@ -315,7 +315,7 @@ async def _handle_incoming_message(  # noqa: PLR0913
             bucket="chat_message_send",
         )
     except RateLimitError:
-        # 限流發生在解析之前，用寬鬆方式取出 client_id，讓前端知道是哪一次送出被拒絕（S36）
+        # 限流發生在解析之前，用寬鬆方式取出 client_id，讓前端知道是哪一次送出被拒絕
         await _send_error(websocket, "發言太快，請稍後再試", client_id=_peek_client_id(raw))
         return True
 
@@ -342,7 +342,7 @@ async def _send_message_or_close(  # noqa: PLR0913
     room_id: int,
     payload: ChatMessageCreate,
 ) -> ChatMessageRead | None:
-    """寫入前重驗 Token 撤銷（握手後登出或權限變更須立即生效，M-B17-01），再寫入訊息。
+    """寫入前重驗 Token 撤銷（握手後登出或權限變更須立即生效），再寫入訊息。
     send_message() 內部會寫資料庫並呼叫 publish_event()（見 chat_message_service.py）。
     回傳 None 代表未寫入；連線是否已關閉由呼叫端依 client_state 判斷。
     資料庫錯誤（含逾時）只回 error 事件、連線不斷。"""
@@ -384,7 +384,7 @@ async def _notify_offline_members(
 async def _send_error(websocket: WebSocket, message: str, *, client_id: str | None = None) -> None:
     """直接對這一條 websocket send_text()，不經過 Redis／hub，因為錯誤只跟這條連線有關，
     不需要也不該廣播給房間內其他人。訊息信封格式跟 publish_event() 產生的一致（{event, data}），
-    方便前端用同一套 parse 邏輯處理。該次送出若帶有 client_id 則一併帶回，前端據此還原對應的草稿（S36）。"""
+    方便前端用同一套 parse 邏輯處理。該次送出若帶有 client_id 則一併帶回，前端據此還原對應的草稿。"""
     data: dict[str, str] = {"message": message}
     if client_id is not None:
         data["client_id"] = client_id
@@ -393,7 +393,7 @@ async def _send_error(websocket: WebSocket, message: str, *, client_id: str | No
 
 
 async def _send_ack(websocket: WebSocket, client_id: str) -> None:
-    """訊息已寫入後只回給送出者；與房間廣播的 message_created 互不依賴（S36）。"""
+    """訊息已寫入後只回給送出者；與房間廣播的 message_created 互不依賴。"""
     payload = {"event": ChatEventType.MESSAGE_ACK.value, "data": {"client_id": client_id}}
     await websocket.send_text(json.dumps(payload))
 

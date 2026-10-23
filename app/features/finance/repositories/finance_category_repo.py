@@ -103,7 +103,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
         """取得使用者可存取的分類並加 FOR KEY SHARE，供交易／預算「引用」分類使用。
 
         與 delete／update 路徑的 FOR UPDATE 互斥（引用期間分類不會被刪除），但多個引用者之間互相相容；
-        系統分類（user_id IS NULL）被所有使用者共用，若用 FOR UPDATE 會讓全站交易排隊（N2）。
+        系統分類（user_id IS NULL）被所有使用者共用，若用 FOR UPDATE 會讓全站交易排隊。
         """
         stmt = (
             select(FinanceCategory)
@@ -125,7 +125,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
     async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> FinanceCategory | None:
         """依 owner 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。
         刻意包含已刪除列：client_uuid 為全表唯一，重送已刪除資源的建立請求時回傳該 tombstone，
-        由客戶端下次 pull 套用刪除（L-B20-01）。
+        由客戶端下次 pull 套用刪除。
         """
         stmt = (
             select(FinanceCategory)
@@ -186,7 +186,7 @@ class FinanceCategoryRepository(BaseRepository[FinanceCategory]):
     ) -> dict[int, FinanceCategory]:
         """批次查詢指定分類（含系統分類）並加 FOR KEY SHARE，與 delete_category 的 FOR UPDATE 互斥，
         避免預算建立引用到同一時間正被刪除的分類；引用者之間互相相容，不讓共用的系統分類成為
-        跨使用者的序列化點（N2）。回傳 {id: FinanceCategory} map。
+        跨使用者的序列化點。回傳 {id: FinanceCategory} map。
         依 id 升冪鎖定（比照 lock_accounts_for_update_ordered），避免多分類批次鎖定時跟其他
         請求的鎖定順序不一致造成死鎖。"""
         if not category_ids:

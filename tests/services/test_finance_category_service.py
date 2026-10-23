@@ -94,7 +94,7 @@ async def test_create_category_given_duplicate_name_will_raise_conflict(mock_db:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_category_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
-    """create_category：併發 INSERT UNIQUE 衝突時拋 ConflictError（M-13）。"""
+    """create_category：併發 INSERT UNIQUE 衝突時拋 ConflictError。"""
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
     category_repo.name_exists = AsyncMock(return_value=False)
     category_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
@@ -112,7 +112,7 @@ async def test_create_category_given_integrity_error_will_raise_conflict(mock_db
 async def test_create_child_category_given_parent_deleted_during_race_will_raise_not_found(
     mock_db: AsyncMock,
 ) -> None:
-    """M-SP2-B03-08：preflight讀到父分類存在後，並行刪除父分類造成FK違規時應回404，而非誤譯成重複命名409。"""
+    """preflight讀到父分類存在後，並行刪除父分類造成FK違規時應回404，而非誤譯成重複命名409。"""
     parent = _category_row(id=1, name="餐飲", category_type="expense")
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
     category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=parent)
@@ -133,7 +133,7 @@ async def test_create_child_category_given_parent_deleted_during_race_will_raise
 async def test_create_child_category_given_parent_deleted_before_lock_will_raise_not_found_without_insert(
     mock_db: AsyncMock,
 ) -> None:
-    """M-006：parent 以 FOR UPDATE 鎖定讀取；並行 delete 先 commit 時鎖定查詢查無，回 404 且不 INSERT child。"""
+    """parent 以 FOR UPDATE 鎖定讀取；並行 delete 先 commit 時鎖定查詢查無，回 404 且不 INSERT child。"""
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
     category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=None)
     svc = _svc(mock_db, category_repo)
@@ -165,7 +165,7 @@ async def test_update_category_given_rename_duplicate_will_raise_conflict(mock_d
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_category_given_integrity_error_will_raise_conflict(mock_db: AsyncMock) -> None:
-    """update_category：併發改名 UNIQUE 衝突時拋 ConflictError（M-13）。"""
+    """update_category：併發改名 UNIQUE 衝突時拋 ConflictError。"""
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
     category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=_category_row(id=10, name="A"))
     category_repo.get_by_user_and_id = AsyncMock(return_value=_category_row(id=10, name="A"))
@@ -180,7 +180,7 @@ async def test_update_category_given_integrity_error_will_raise_conflict(mock_db
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_category_given_refetch_returns_none_will_not_commit(mock_db: AsyncMock) -> None:
-    """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
+    """write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
     category_repo.name_exists = AsyncMock(return_value=False)
     category_repo.create = AsyncMock(return_value=SimpleNamespace(id=10))
@@ -199,7 +199,7 @@ async def test_create_category_given_refetch_returns_none_will_not_commit(mock_d
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_category_given_refetch_returns_none_will_not_commit(mock_db: AsyncMock) -> None:
-    """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
+    """write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
     category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=_category_row(id=10, name="A"))
     category_repo.get_by_user_and_id = AsyncMock(return_value=None)

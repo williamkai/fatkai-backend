@@ -51,7 +51,7 @@ async def test_create_workout_given_client_uuid_owned_by_other_user_will_return_
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-034：client_uuid 全表唯一；撞到他人的場次時回 409，不回傳他人資料也不新增任何場次。"""
+    """client_uuid 全表唯一；撞到他人的場次時回 409，不回傳他人資料也不新增任何場次。"""
     modules = frozenset({ModuleCode.WORKOUT_LOG})
     owner_headers = auth_headers(await async_login(async_client, await api_user_factory.create(module_codes=modules)))
     other_headers = auth_headers(await async_login(async_client, await api_user_factory.create(module_codes=modules)))
@@ -169,7 +169,7 @@ async def test_sync_workout_logs_given_sets_update_will_return_nested_sets_in_or
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-108：sets-only PATCH 後核對 nested Set 欄位與順序；含 Sets 的 Session 刪除後以 root tombstone 通知。"""
+    """sets-only PATCH 後核對 nested Set 欄位與順序；含 Sets 的 Session 刪除後以 root tombstone 通知。"""
     credentials = await api_user_factory.create(
         module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG})
     )
@@ -215,7 +215,7 @@ async def test_sync_workout_logs_given_same_timestamp_sessions_will_page_with_af
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-108：同一 transaction 時間建立的多筆 Session，以 (since, after_id) keyset 跨頁無遺漏、無重複。"""
+    """同一 transaction 時間建立的多筆 Session，以 (since, after_id) keyset 跨頁無遺漏、無重複。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.WORKOUT_LOG}))
     headers = auth_headers(await async_login(async_client, credentials))
     created_ids = [(await _create_workout_log(async_client, headers, credentials.user_id))["id"] for _ in range(3)]
@@ -267,7 +267,7 @@ async def test_create_workout_log_given_client_uuid_resent_after_delete_will_ret
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-B20-01：已刪除訓練場次的建立請求被重送時回傳該 tombstone（含當時的組數），不回 500。"""
+    """已刪除訓練場次的建立請求被重送時回傳該 tombstone（含當時的組數），不回 500。"""
     credentials = await api_user_factory.create(
         module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG})
     )

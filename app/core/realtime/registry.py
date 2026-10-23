@@ -15,7 +15,7 @@ def start_realtime_subscribers(redis: Redis, connection_manager: ConnectionManag
     chat_guard = ChatRecipientGuard()
     subscribers = [
         RealtimeSubscriber(redis=redis, connection_manager=connection_manager, pattern=NOTE_COMMENTS_CHANNEL_PATTERN),
-        # 聊天室投遞前重驗成員資格：Ban／刪房間的斷線通知遺失時仍不會繼續收訊（H-002）
+        # 聊天室投遞前重驗成員資格：Ban／刪房間的斷線通知遺失時仍不會繼續收訊
         RealtimeSubscriber(
             redis=redis,
             connection_manager=connection_manager,

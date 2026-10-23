@@ -1,4 +1,4 @@
-"""Email 大小寫正規化回歸測試（S6，應用層）。"""
+"""Email 大小寫正規化回歸測試（應用層）。"""
 
 from unittest.mock import AsyncMock
 

@@ -48,7 +48,7 @@ class FinanceGoalService:
 
         linked_account = await self._assert_account_bindable_for_goal(user_id, obj_in.linked_account_id)
         # 已持有 Account row lock：同 key 的並行重送可能在等鎖期間由另一請求建立並 commit，
-        # 須在「帳戶已有未封存目標」檢查前再查一次，否則會把重送誤判成 409（L-039）。
+        # 須在「帳戶已有未封存目標」檢查前再查一次，否則會把重送誤判成 409。
         raced_before_insert = await self.goal_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
         if raced_before_insert:
             return await self._to_read(raced_before_insert)
@@ -99,7 +99,7 @@ class FinanceGoalService:
         if target_account is None:
             return await self._update_goal_on_closed_account(goal, obj_in)
         target_account_id = target_account.id
-        # status／linked_account_id 的 explicit null 已被 schema 拒絕，None 即代表未送出（S-002）
+        # status／linked_account_id 的 explicit null 已被 schema 拒絕，None 即代表未送出
         target_status: str = obj_in.status if obj_in.status is not None else goal.status
         changes_account = target_account_id != goal.linked_account_id
         occupies_account_slot = target_status in _NON_ARCHIVED_GOAL_STATUSES
@@ -188,7 +188,7 @@ class FinanceGoalService:
     @staticmethod
     def _assert_account_nature_is_asset(account: FinanceAccount) -> None:
         """Goal代表儲蓄／累積目標；Liability帳戶（信用卡／貸款）餘額代表負債，
-        餘額上升代表負債增加而非進度，故不可綁定（M-SP2-B03-03）。"""
+        餘額上升代表負債增加而非進度，故不可綁定。"""
         if account.account_nature == FinanceAccountNature.LIABILITY.value:
             raise BusinessError(message="信用卡／貸款等負債帳戶不可綁定財務目標")
 
@@ -201,7 +201,7 @@ class FinanceGoalService:
         """依Account→Goal順序取得fresh update context。
 
         已封存目標綁定的帳戶若已關閉（關帳只軟刪 active／completed 目標），回傳的帳戶為 None
-        （僅在未同時改綁到存活帳戶時），由呼叫端只允許不涉及帳戶綁定的欄位（S3）。
+        （僅在未同時改綁到存活帳戶時），由呼叫端只允許不涉及帳戶綁定的欄位。
         """
         candidate = await self._get_authorized_goal(user_id, goal_id)
         requested_id = obj_in.linked_account_id

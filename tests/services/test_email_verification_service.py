@@ -238,7 +238,7 @@ async def test_register_user_given_ok_will_store_redis_and_send_email(
     stored = json.loads(raw)
     assert stored["email"] == "new@example.com"
     assert stored["username"] == "newuser"
-    # S3：暫存資料只含 email／username，不含任何密碼資訊（密碼於驗證後由本人設定）
+    # 暫存資料只含 email／username，不含任何密碼資訊（密碼於驗證後由本人設定）
     assert set(stored) == {"email", "username"}
 
     email_sender.send_verification_email.assert_awaited_once_with(

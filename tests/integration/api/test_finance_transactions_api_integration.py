@@ -135,7 +135,7 @@ async def test_update_credit_card_expense_given_debt_paid_off_will_use_net_balan
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """M-B09-01：信用卡支出繳清後仍可修改；只檢查合併後的最終欠款，最終為負時才拒絕。"""
+    """信用卡支出繳清後仍可修改；只檢查合併後的最終欠款，最終為負時才拒絕。"""
     api = await create_finance_api(async_client, api_user_factory)
     category_id = await expense_category_id(api)
     bank_id = resource_id(await create_account(api, name="活儲", initial_balance="10000.00"))
@@ -317,7 +317,7 @@ async def test_update_transaction_category_will_return_consistent_category_in_re
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """M-SP2-B03-07：PATCH變更category_id後，回應的巢狀category必須反映新分類，不可殘留identity map舊值。"""
+    """PATCH變更category_id後，回應的巢狀category必須反映新分類，不可殘留identity map舊值。"""
     api = await create_finance_api(async_client, api_user_factory)
     old_category = await create_category(api, name="舊分類", category_type="expense")
     new_category = await create_category(api, name="新分類", category_type="expense")
@@ -397,7 +397,7 @@ async def test_update_transfer_given_category_id_will_reject(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """M-SP2-B03-06：Transfer交易create時被清空category，PATCH也不可繞過此不變量。"""
+    """Transfer交易create時被清空category，PATCH也不可繞過此不變量。"""
     api = await create_finance_api(async_client, api_user_factory)
     source_id = resource_id(await create_account(api, name="活儲 A", initial_balance="10000.00"))
     destination_id = resource_id(await create_account(api, name="活儲 B"))
@@ -423,7 +423,7 @@ async def test_list_transactions_given_reversed_date_range_will_return_422(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """M-SP2-B03-05：反向日期範圍必須回422，而非讓DB默默回空集合。"""
+    """反向日期範圍必須回422，而非讓DB默默回空集合。"""
     api = await create_finance_api(async_client, api_user_factory)
 
     response = await api.get("/transactions/", params={"start_date": "2026-08-01", "end_date": "2026-07-01"})
@@ -503,7 +503,7 @@ async def test_create_transaction_given_client_uuid_resent_after_delete_will_ret
     api_user_factory: ApiUserFactory,
     transaction_type: str,
 ) -> None:
-    """L-B20-01：已刪除交易的建立請求被重送時回傳該 tombstone（非 404／500），且不重複套用餘額。"""
+    """已刪除交易的建立請求被重送時回傳該 tombstone（非 404／500），且不重複套用餘額。"""
     api = await create_finance_api(async_client, api_user_factory)
     bank_id = resource_id(await create_account(api, name="活儲", initial_balance="1000.00"))
     wallet_id = resource_id(await create_account(api, name="錢包", initial_balance="0.00"))

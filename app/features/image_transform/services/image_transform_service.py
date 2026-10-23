@@ -117,7 +117,7 @@ class ImageTransformService:
             already_succeeded = job is not None and job.status == ImageTransformStatus.SUCCEEDED
             await self.session.rollback()
             logger.bind(job_id=message.job_id).warning("圖片轉換結果對應的 Job 不存在或已結束，略過")
-            # 已成功的 Job 其結果檔已登記為 FileResource，重送不得刪檔（H-003）；異名殘檔交給 purge 清除
+            # 已成功的 Job 其結果檔已登記為 FileResource，重送不得刪檔；異名殘檔交給 purge 清除
             if not already_succeeded:
                 await self._discard_output(message)
             return
@@ -145,7 +145,7 @@ class ImageTransformService:
         return queued + processing
 
     async def purge_unregistered_outputs(self) -> int:
-        """清除 uploads 內沒有 FileResource 記錄的殘留 worker 產出檔與暫存檔，回傳刪除筆數（M-013）。"""
+        """清除 uploads 內沒有 FileResource 記錄的殘留 worker 產出檔與暫存檔，回傳刪除筆數。"""
         return await self.file_service.purge_unregistered_generated_files(
             min_age_seconds=UNREGISTERED_OUTPUT_MIN_AGE.total_seconds()
         )
@@ -155,7 +155,7 @@ class ImageTransformService:
         self, user_id: int, file: UploadFile, params: ResolvedGenerationParams, *, style_id: int | None
     ) -> ImageTransformRead:
         """上傳原圖並建立 pending Job；commit 後才排入 worker 佇列，確保 worker 讀得到 Job 與原圖。"""
-        # 先序列化同一使用者的建立流程再計數，否則併發請求會同時通過上限檢查（S8）；鎖在 commit／rollback 時釋放
+        # 先序列化同一使用者的建立流程再計數，否則併發請求會同時通過上限檢查；鎖在 commit／rollback 時釋放
         await self.job_repo.lock_user_job_creation(user_id)
         pending_count = await self.job_repo.count_pending_by_user(user_id)
         if pending_count >= MAX_PENDING_JOBS_PER_USER:
@@ -174,7 +174,7 @@ class ImageTransformService:
                     "params": params.model_dump(),
                 }
             )
-            # commit 前先組好回傳內容：組裝失敗走 rollback，不會留下已建立、已排入佇列卻回 500 的 Job（L-068）
+            # commit 前先組好回傳內容：組裝失敗走 rollback，不會留下已建立、已排入佇列卻回 500 的 Job
             response = await self.get_job(job.id, user_id)
         except BaseException:
             await self.file_service.cleanup_uncommitted_files([source.url])
@@ -209,7 +209,7 @@ class ImageTransformService:
         """登記結果圖並把 Job 標記為 succeeded；結果檔驗證失敗改標記 failed 並丟棄檔案。
 
         commit 前的任何失敗（含 DB 錯誤、被取消）都要丟棄 worker 已寫出的結果檔，否則磁碟留下沒有
-        FileResource 指向的檔案（M-013）；commit 階段的補償交給 commit_or_cleanup，這裡不可重複刪除。
+        FileResource 指向的檔案；commit 階段的補償交給 commit_or_cleanup，這裡不可重複刪除。
         """
         try:
             result_file = await self.file_service.register_generated_image_uncommitted(job.user_id, output_filename)

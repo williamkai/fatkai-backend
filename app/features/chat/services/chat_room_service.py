@@ -150,7 +150,7 @@ class ChatRoomService:
                 await self._verify_room_password(room, current_user.user_id, password)
 
         if member is None:
-            # 首次加入前以共享列鎖重確認 Room 仍有效，避免與 delete_room 交錯後加入已刪 Room（M-025）
+            # 首次加入前以共享列鎖重確認 Room 仍有效，避免與 delete_room 交錯後加入已刪 Room
             if await self.room_repo.get_by_id_for_share(room_id) is None:
                 raise NotFoundError(message="找不到該聊天室")
             try:
@@ -160,7 +160,7 @@ class ChatRoomService:
                 if not isinstance(db_err.__cause__, IntegrityError):
                     raise
                 # race：同一使用者兩條連線同時搶第一次加入，唯一索引擋下重複建立；對方已經成功加入。
-                # 但對方加入後可能已被 Ban，落敗方必須重讀成員狀態再判斷，不能直接視為加入成功（Q-012）。
+                # 但對方加入後可能已被 Ban，落敗方必須重讀成員狀態再判斷，不能直接視為加入成功。
                 winner = await self.member_repo.get_by_room_and_user(room_id, current_user.user_id)
                 if not is_privileged and winner is not None and winner.banned_at is not None:
                     raise ChatRoomBannedError() from db_err
@@ -177,7 +177,7 @@ class ChatRoomService:
         """結束目前的唯讀 transaction，把 DB connection 還給 pool。
 
         WS 長連線與 request 共用同一個 Session；握手與每個 frame 處理完、進入等待前必須呼叫，
-        否則 SQLAlchemy autobegin 的 transaction 會佔用 connection 直到連線結束（M-012）。
+        否則 SQLAlchemy autobegin 的 transaction 會佔用 connection 直到連線結束。
         呼叫時所有寫入都已由各 Service commit，這裡只丟棄沒有未提交變更的唯讀 transaction。
         """
         await self.session.rollback()
@@ -257,7 +257,7 @@ class ChatRoomService:
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _verify_room_password(self, room: ChatRoom, user_id: int, password: str | None) -> None:
-        """驗證非公開房間密碼並維護 (房間, 使用者) 的失敗節流（S17）。
+        """驗證非公開房間密碼並維護 (房間, 使用者) 的失敗節流。
 
         已達失敗門檻就直接拒絕（不跑 bcrypt）；密碼錯誤計數 +1 並重設 TTL；驗證成功清除計數。
         Redis 不可用時 fail-closed（比照限流），避免節流在 Redis 故障時被繞過。
@@ -281,7 +281,7 @@ class ChatRoomService:
 
     @staticmethod
     async def _password_matches(password: str | None, password_hash: str | None) -> bool:
-        """超過 bcrypt 上限的密碼不可能是正確密碼，一律視為不符（L-061），對應專用的密碼錯誤 close code。"""
+        """超過 bcrypt 上限的密碼不可能是正確密碼，一律視為不符，對應專用的密碼錯誤 close code。"""
         if not password or not password_hash:
             return False
         try:

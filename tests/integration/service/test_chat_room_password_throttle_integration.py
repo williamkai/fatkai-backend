@@ -1,4 +1,4 @@
-"""私人聊天室密碼失敗節流的真實 Redis 整合測試（S17）：計數、鎖定、成功清除與 TTL。"""
+"""私人聊天室密碼失敗節流的真實 Redis 整合測試：計數、鎖定、成功清除與 TTL。"""
 
 from __future__ import annotations
 

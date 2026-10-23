@@ -279,7 +279,7 @@ async def test_list_categories_given_invalid_category_type_will_return_422(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """M-SP2-B03-05：打錯字的category_type必須回422，而非讓DB默默回空集合。"""
+    """打錯字的category_type必須回422，而非讓DB默默回空集合。"""
     api = await create_finance_api(async_client, api_user_factory)
     await create_category(api, name="我的副業", category_type="income")
 

@@ -1,5 +1,5 @@
 # tests/services/test_food_item_schema.py
-"""M-SP2-B04-02：FoodCreate／FoodUpdate.description 需有長度上限。"""
+"""FoodCreate／FoodUpdate.description 需有長度上限。"""
 
 from decimal import Decimal
 

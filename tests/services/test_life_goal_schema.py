@@ -1,4 +1,4 @@
-"""LifeGoalUpdate schema 驗證單元測試（M-08：清空 target_quantity 時連帶清空其餘量化欄位）。"""
+"""LifeGoalUpdate schema 驗證單元測試（清空 target_quantity 時連帶清空其餘量化欄位）。"""
 
 from datetime import date
 

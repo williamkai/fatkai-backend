@@ -1,6 +1,6 @@
 """lowercase_user_emails
 
-Email 入口已一律轉小寫（Nathan review S6）；把既有大小寫混用的 users.email 一併轉成小寫，
+Email 入口已一律轉小寫；把既有大小寫混用的 users.email 一併轉成小寫，
 讓既有的 users.email UNIQUE 約束對所有資料列都等同「不分大小寫唯一」，不需要另外加 lower(email) index。
 
 若有兩筆以上的 email 在忽略大小寫後重複，轉小寫會違反 UNIQUE 約束，因此先偵測並中止，

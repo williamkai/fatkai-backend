@@ -1,4 +1,4 @@
-"""NoteRepository 整合測試：驗證 Admin 狀態轉移以條件式 UPDATE 防止讀後寫競態（H-B05-01）。"""
+"""NoteRepository 整合測試：驗證 Admin 狀態轉移以條件式 UPDATE 防止讀後寫競態。"""
 
 from __future__ import annotations
 

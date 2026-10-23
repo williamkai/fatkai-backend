@@ -31,7 +31,7 @@ from app.utils.date_utils import today_tpe
 
 _CLIENT_UUID_UNIQUE_INDEX = "ix_body_metric_logs_client_uuid"
 """client_uuid 唯一索引名稱（見 migration f651e719bd1c）；用於跟同日重複的
-`uq_body_metric_user_date`（見 migration 42e43a3a859e）互相區分成因，見 HEALTH-L1。"""
+`uq_body_metric_user_date`（見 migration 42e43a3a859e）互相區分成因。"""
 
 
 class BodyMetricService:
@@ -137,8 +137,8 @@ class BodyMetricService:
                 if raced:
                     return raced
                 # 回查落空：用違反的 constraint／unique index 名稱判斷精確成因，而非直接假設
-                # 同日重複——client_uuid 為全站唯一，跨使用者碰撞時 owner-scope 回查必定落空
-                # （見 HEALTH-L1）；只有明確辨識出是 client_uuid 唯一索引時才改用該訊息，
+                # 同日重複——client_uuid 為全站唯一，跨使用者碰撞時 owner-scope 回查必定落空；
+                # 只有明確辨識出是 client_uuid 唯一索引時才改用該訊息，
                 # 無法辨識 constraint 名稱時維持原本假設（同日重複，最常見成因）。
                 if safe_constraint_name(db_err.__cause__) == _CLIENT_UUID_UNIQUE_INDEX:
                     raise ConflictError(message="用戶端識別碼衝突，請重新產生後再試一次。") from db_err
@@ -178,7 +178,7 @@ class BodyMetricService:
         obj_in: BodyMetricUpdate,
         update_data: dict[str, Any],
     ) -> None:
-        # 直接讀 BodyMetricUpdate 的型別欄位，不再以字串 key 從 dict 取值（S-002）；
+        # 直接讀 BodyMetricUpdate 的型別欄位，不再以字串 key 從 dict 取值；
         # weight 的 explicit null 已被 schema 拒絕，height／activity_level 的 null 代表清除
         sent = obj_in.model_fields_set
         sends_height = "height" in sent

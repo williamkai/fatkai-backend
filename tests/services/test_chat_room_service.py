@@ -2,7 +2,7 @@
 """ChatRoomService 單元測試（Repository／Redis 以 mock，房間/成員以 SimpleNamespace 模擬）。
 
 聚焦 update_room 的房主授權矩陣，以及在線名單讀取端的正值過濾邏輯
-（deep-code-review M-02 迴歸測試：確認 <=0 的殘值不會被算進在線名單）。
+（確認 <=0 的殘值不會被算進在線名單）。
 """
 
 from types import SimpleNamespace
@@ -105,21 +105,21 @@ async def test_get_room_detail_given_active_member_will_show_online_user_ids() -
     assert detail.is_member is True
 
 
-# ── ChatRoomCreate schema（CHAT-M1：is_public 與 password 互斥）────────────────────────────
+# ── ChatRoomCreate schema（is_public 與 password 互斥）────────────────────────────
 
 
 @pytest.mark.unit
 def test_chat_room_create_given_public_room_with_password_will_raise_validation_error() -> None:
     """ChatRoomCreate：公開房間不可帶密碼——CONTEXT.md「Public room must not carry a password」
-    不變量；修正前 `{"is_public": true, "password": "pass1234"}` 會成功建立帶 password_hash 的
-    Public 房間（見 CHAT-M1）。"""
+    不變量；否則 `{"is_public": true, "password": "pass1234"}` 會成功建立帶 password_hash 的
+    Public 房間。"""
     with pytest.raises(ValidationError, match="公開房間不需要設定密碼"):
         ChatRoomCreate.model_validate({"name": "測試房間", "is_public": True, "password": "pass1234"})
 
 
 @pytest.mark.unit
 def test_chat_room_create_given_private_room_without_password_will_raise_validation_error() -> None:
-    """ChatRoomCreate：非公開房間必須設定密碼（既有規則，CHAT-M1 修正時保持不變）。"""
+    """ChatRoomCreate：非公開房間必須設定密碼（既有規則）。"""
     with pytest.raises(ValidationError, match="非公開房間必須設定密碼"):
         ChatRoomCreate.model_validate({"name": "測試房間", "is_public": False})
 
@@ -138,7 +138,7 @@ def test_chat_room_create_given_public_room_without_password_will_not_raise() ->
     assert obj_in.password is None
 
 
-# ── ChatRoomUpdate schema（L-01：explicit null 一律拒絕，比照 UserUpdateAdmin）────────────────
+# ── ChatRoomUpdate schema（explicit null 一律拒絕，比照 UserUpdateAdmin）────────────────
 
 
 @pytest.mark.unit
@@ -249,7 +249,7 @@ async def test_update_room_given_no_fields_will_not_call_repo_or_commit(
     mock_db.commit.assert_not_awaited()
 
 
-# ── set_display_name（S5 迴歸：TOCTOU race 轉為 409 而非未捕捉 500）───────────
+# ── set_display_name（TOCTOU race 轉為 409 而非未捕捉 500）───────────
 
 
 @pytest.mark.unit
@@ -258,7 +258,7 @@ async def test_set_display_name_given_concurrent_integrity_error_will_raise_conf
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
     """set_display_name：is_display_name_taken 檢查通過後，另一併發請求搶先寫入同名，
-    唯一索引擋下並轉為 ConflictError（S5），而非讓 IntegrityError 直接冒出變成 500。"""
+    唯一索引擋下並轉為 ConflictError，而非讓 IntegrityError 直接冒出變成 500。"""
     member = SimpleNamespace(banned_at=None)
     member_repo = AsyncMock(spec=ChatRoomMemberRepository)
     member_repo.get_by_room_and_user = AsyncMock(return_value=member)
@@ -277,7 +277,7 @@ async def test_set_display_name_given_concurrent_integrity_error_will_raise_conf
 async def test_set_display_name_given_deleted_room_will_raise_not_found_without_update(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """L-060：Room 已刪除時，原成員不可再改 Display Name，回 404 且不寫入、不 commit、不發事件。"""
+    """Room 已刪除時，原成員不可再改 Display Name，回 404 且不寫入、不 commit、不發事件。"""
     room_repo = AsyncMock(spec=ChatRoomRepository)
     room_repo.get_by_id = AsyncMock(return_value=None)
     member_repo = AsyncMock(spec=ChatRoomMemberRepository)
@@ -295,7 +295,7 @@ async def test_set_display_name_given_deleted_room_will_raise_not_found_without_
 @pytest.mark.parametrize("password", ["a" * 73, "密" * 25], ids=["ascii-73-bytes", "cjk-75-bytes"])
 @pytest.mark.unit
 def test_chat_room_password_given_over_72_utf8_bytes_will_raise_validation_error(password: str) -> None:
-    """L-061：bcrypt 上限是 72 bytes；建立與更新都在輸入驗證階段回 422，不等 Service 才丟未宣告的 400。"""
+    """bcrypt 上限是 72 bytes；建立與更新都在輸入驗證階段回 422，不等 Service 才丟未宣告的 400。"""
     with pytest.raises(ValidationError, match="72"):
         ChatRoomCreate.model_validate({"name": "房", "is_public": False, "password": password})
     with pytest.raises(ValidationError, match="72"):
@@ -315,7 +315,7 @@ def test_chat_room_password_given_exactly_72_bytes_will_pass() -> None:
 async def test_authorize_and_join_given_over_72_bytes_password_will_raise_password_error(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """L-061：WS join 帶超長密碼時視為密碼錯誤（對應專用 close code），而不是漏出 AuthenticationError。"""
+    """WS join 帶超長密碼時視為密碼錯誤（對應專用 close code），而不是漏出 AuthenticationError。"""
     room_repo = AsyncMock(spec=ChatRoomRepository)
     private_room = SimpleNamespace(
         id=1, owner_id=1, is_public=False, name="房", password_hash=hash_password("pass1234")
@@ -369,7 +369,7 @@ def _public_room() -> SimpleNamespace:
 async def test_authorize_and_join_given_first_join_will_create_member_commit_and_broadcast(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """R-084：第一次連線建立成員紀錄、commit，並廣播成員清單變動。"""
+    """第一次連線建立成員紀錄、commit，並廣播成員清單變動。"""
     svc, member_repo = _join_svc(mock_db, mock_redis, room=_public_room(), member=None)
 
     await svc.authorize_and_join(_token(2), 1, None)
@@ -384,7 +384,7 @@ async def test_authorize_and_join_given_first_join_will_create_member_commit_and
 async def test_authorize_and_join_given_room_deleted_before_first_join_lock_will_raise_not_found(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """M-025：首次加入前的列鎖重讀發現 Room 已軟刪，不得建立成員。"""
+    """首次加入前的列鎖重讀發現 Room 已軟刪，不得建立成員。"""
     svc, member_repo = _join_svc(mock_db, mock_redis, room=_public_room(), member=None)
     svc.room_repo.get_by_id_for_share = AsyncMock(return_value=None)
 
@@ -400,7 +400,7 @@ async def test_authorize_and_join_given_room_deleted_before_first_join_lock_will
 async def test_authorize_and_join_given_existing_member_will_not_create_or_broadcast(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """R-084：重複連線不再建立成員，也不重複廣播。"""
+    """重複連線不再建立成員，也不重複廣播。"""
     svc, member_repo = _join_svc(mock_db, mock_redis, room=_public_room(), member=SimpleNamespace(banned_at=None))
 
     await svc.authorize_and_join(_token(2), 1, None)
@@ -427,7 +427,7 @@ async def test_authorize_and_join_given_banned_member_will_raise_banned_error(
 async def test_authorize_and_join_given_banned_privileged_admin_will_bypass_ban_check(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """Q-011：Admin 略過 Private 密碼與 banned 檢查（管理需要），見 CONTEXT.md。"""
+    """Admin 略過 Private 密碼與 banned 檢查（管理需要），見 CONTEXT.md。"""
     room = SimpleNamespace(id=1, owner_id=9, is_public=False, name="房", password_hash=hash_password("pass1234"))
     svc, _ = _join_svc(mock_db, mock_redis, room=room, member=SimpleNamespace(banned_at=now_utc()))
 
@@ -453,7 +453,7 @@ async def test_authorize_and_join_given_private_room_wrong_password_will_raise_b
 async def test_authorize_and_join_given_race_loser_and_winner_was_banned_will_raise_banned_error(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """Q-012：搶第一次加入的落敗連線，在對方成員列已被 Ban 時，不可視為加入成功。"""
+    """搶第一次加入的落敗連線，在對方成員列已被 Ban 時，不可視為加入成功。"""
     svc, member_repo = _join_svc(mock_db, mock_redis, room=_public_room(), member=None)
     member_repo.get_by_room_and_user = AsyncMock(side_effect=[None, SimpleNamespace(banned_at=now_utc())])
     member_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
@@ -464,7 +464,7 @@ async def test_authorize_and_join_given_race_loser_and_winner_was_banned_will_ra
     mock_db.commit.assert_not_awaited()
 
 
-# ── 在線名單讀取（M-02 迴歸：<=0 的殘值不可被算進在線）─────────────────────────
+# ── 在線名單讀取（<=0 的殘值不可被算進在線）─────────────────────────
 
 
 @pytest.mark.unit
@@ -472,7 +472,7 @@ async def test_authorize_and_join_given_race_loser_and_winner_was_banned_will_ra
 async def test_get_online_user_ids_given_zero_or_negative_value_will_be_filtered_out(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """M-02 迴歸：_mark_offline 刻意不刪除 <=0 的 field，讀取端必須自行過濾，不能再用 HKEYS。"""
+    """_mark_offline 刻意不刪除 <=0 的 field，讀取端必須自行過濾，不能再用 HKEYS。"""
     mock_redis.hgetall = AsyncMock(return_value={"1": "2", "2": "0", "3": "-1"})
     svc = _svc(mock_db, mock_redis)
 
@@ -486,7 +486,7 @@ async def test_get_online_user_ids_given_zero_or_negative_value_will_be_filtered
 async def test_batch_online_counts_given_zero_or_negative_value_will_not_be_counted(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """M-02 迴歸：批次計數同樣要過濾 <=0 的殘值，不能再用 HLEN。"""
+    """批次計數同樣要過濾 <=0 的殘值，不能再用 HLEN。"""
     # redis-py 的 pipeline()／pipe.hgetall() 皆為同步呼叫（只有 execute() 是 async），
     # 故用 MagicMock 而非 AsyncMock，避免產生從未被 await 的 coroutine。
     pipe = MagicMock()
@@ -504,7 +504,7 @@ async def test_batch_online_counts_given_zero_or_negative_value_will_not_be_coun
 async def test_release_transaction_given_open_read_transaction_will_rollback_to_return_connection(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """M-012：既有成員握手只做唯讀查詢，進入長連線等待前必須結束 transaction 才會歸還 pool connection。"""
+    """既有成員握手只做唯讀查詢，進入長連線等待前必須結束 transaction 才會歸還 pool connection。"""
     svc = _svc(mock_db, mock_redis)
 
     await svc.release_transaction()
@@ -512,7 +512,7 @@ async def test_release_transaction_given_open_read_transaction_will_rollback_to_
     mock_db.rollback.assert_awaited_once()
 
 
-# ── 私人房間密碼失敗節流（S17）────────────────────────────────────────────────────────────
+# ── 私人房間密碼失敗節流────────────────────────────────────────────────────────────
 
 
 def _private_room() -> SimpleNamespace:

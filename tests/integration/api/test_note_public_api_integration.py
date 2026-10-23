@@ -238,7 +238,7 @@ async def test_list_public_notes_given_keyword_and_tag_will_match_documented_fie
     api_user_factory: ApiUserFactory,
     note_factory: NoteFactory,
 ) -> None:
-    """L-051：keyword 只比對標題／內容、不比對標籤；tag 精確篩選；公開搜尋不接受 visibility 參數。"""
+    """keyword 只比對標題／內容、不比對標籤；tag 精確篩選；公開搜尋不接受 visibility 參數。"""
     author = await api_user_factory.create()
     tagged_id = await note_factory.create(
         user_id=author.user_id,

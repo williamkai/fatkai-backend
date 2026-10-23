@@ -174,7 +174,7 @@ async def test_admin_user_status_given_regular_user_will_reject_patch_and_keep_t
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-124：一般 User 對 PATCH /admin/users/{id}/status 得 403，目標 User 狀態不變。"""
+    """一般 User 對 PATCH /admin/users/{id}/status 得 403，目標 User 狀態不變。"""
     actor = await api_user_factory.create()
     target = await api_user_factory.create()
     actor_headers = auth_headers(await async_login(async_client, actor))
@@ -194,7 +194,7 @@ async def test_admin_users_given_nickname_keyword_will_match_profile_nickname(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """Admin User list：keyword 應比對 Profile 暱稱（L-017）。"""
+    """Admin User list：keyword 應比對 Profile 暱稱。"""
     nickname = f"暱稱搜尋{uuid4().hex[:8]}"
     credentials = await api_user_factory.create(nickname=nickname)
     admin_headers = await _admin_auth_headers(async_client)
@@ -232,7 +232,7 @@ async def test_admin_users_given_reactivated_user_will_restore_every_unexpired_r
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """停用再啟用：未過期的 refresh 都可恢復；停用期間的嘗試在佔用 JTI 前被拒絕、不會消耗（R-020、M-001）。"""
+    """停用再啟用：未過期的 refresh 都可恢復；停用期間的嘗試在佔用 JTI 前被拒絕、不會消耗。"""
     credentials = await api_user_factory.create()
     unused_refresh = await _login_refresh_token(async_client, credentials)
     attempted_refresh = await _login_refresh_token(async_client, credentials)
@@ -289,7 +289,7 @@ async def test_admin_module_catalog_given_bootstrap_module_will_reject_create_up
     )
     _assert_app_error(missing_patch, 404, "RES_NOT_FOUND", "找不到該模組")
 
-    # 模組清單由 ModuleCode 固定，不提供刪除（L-009）；停用改用 is_active
+    # 模組清單由 ModuleCode 固定，不提供刪除；停用改用 is_active
     delete_response = await async_client.delete(f"{_MODULES}{module_id}", headers=headers)
     assert delete_response.status_code == 405
     assert any(item["code"] == module_code.value for item in await _get_modules(async_client, headers))
@@ -299,7 +299,7 @@ async def test_admin_module_disable_given_granted_user_will_block_until_reenable
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """停用模組後已授權使用者回 503 MODULE_UNAVAILABLE、Admin 不受限；重新啟用後恢復，授權不需重發（L-010）。"""
+    """停用模組後已授權使用者回 503 MODULE_UNAVAILABLE、Admin 不受限；重新啟用後恢復，授權不需重發。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
     user_headers = auth_headers(await async_login(async_client, credentials))
     admin_headers = await _admin_auth_headers(async_client)
@@ -322,7 +322,7 @@ async def test_admin_module_enable_given_redis_srem_failure_will_return_503_and_
     api_user_factory: ApiUserFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-121：啟用時 SREM 失敗回 503；DB 已啟用但停用集合保留（fail-closed），重送後恢復。"""
+    """啟用時 SREM 失敗回 503；DB 已啟用但停用集合保留（fail-closed），重送後恢復。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
     user_headers = auth_headers(await async_login(async_client, credentials))
     admin_headers = await _admin_auth_headers(async_client)
@@ -422,7 +422,7 @@ async def test_admin_module_access_grant_bulk_given_admin_will_grant_all_targets
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-03 修復：grant-bulk 對多個指定使用者一次開通同一模組，且都能在各自的存取清單中看到 ACTIVE。"""
+    """grant-bulk 對多個指定使用者一次開通同一模組，且都能在各自的存取清單中看到 ACTIVE。"""
     module_code = ModuleCode.FOOD_LIB
     user_a = await api_user_factory.create()
     user_b = await api_user_factory.create()
@@ -449,7 +449,7 @@ async def test_admin_module_access_grant_bulk_given_regular_user_will_be_forbidd
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-03 修復：非管理員呼叫 grant-bulk 應得 403，比照既有 users 路由的守門驗證方式。"""
+    """非管理員呼叫 grant-bulk 應得 403，比照既有 users 路由的守門驗證方式。"""
     credentials = await api_user_factory.create()
     user_token = await async_login(async_client, credentials)
 
@@ -466,7 +466,7 @@ async def test_admin_revoke_given_existing_access_token_will_expire_it_and_drop_
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-011：撤銷後舊 access token 立即 401 AUTH_TOKEN_EXPIRED；重新登入的 token 不含該模組，guarded route 拒絕。"""
+    """撤銷後舊 access token 立即 401 AUTH_TOKEN_EXPIRED；重新登入的 token 不含該模組，guarded route 拒絕。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
     old_headers = auth_headers(await async_login(async_client, credentials))
     notes_url = f"{settings.API_V1_STR}/notes/"
@@ -484,7 +484,7 @@ async def test_admin_note_list_given_admin_without_note_grant_will_bypass_module
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-010／R-117：bootstrap Admin 沒有 NOTE grant，仍可通過 Module guard，且只取得自己的 owner-scoped 清單。"""
+    """bootstrap Admin 沒有 NOTE grant，仍可通過 Module guard，且只取得自己的 owner-scoped 清單。"""
     notes_url = f"{settings.API_V1_STR}/notes/"
     other = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
     other_headers = auth_headers(await async_login(async_client, other))
@@ -514,7 +514,7 @@ async def test_admin_user_status_given_admin_role_assignment_or_self_demotion_wi
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-012：不可把一般 User 升為 Admin，也不可把唯一 Admin 降為 User；拒絕後角色不變。"""
+    """不可把一般 User 升為 Admin，也不可把唯一 Admin 降為 User；拒絕後角色不變。"""
     credentials = await api_user_factory.create()
     headers = await _admin_auth_headers(async_client)
     roles = await _get_roles(async_client, headers)
@@ -537,7 +537,7 @@ async def test_admin_user_modules_given_empty_or_missing_user_will_distinguish_2
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-014：存在但沒有授權的 User 回 200 空陣列；不存在的 User 回 404；OpenAPI 宣告對應狀態碼。"""
+    """存在但沒有授權的 User 回 200 空陣列；不存在的 User 回 404；OpenAPI 宣告對應狀態碼。"""
     credentials = await api_user_factory.create()
     headers = await _admin_auth_headers(async_client)
 
@@ -554,7 +554,7 @@ async def test_admin_user_modules_given_empty_or_missing_user_will_distinguish_2
 async def test_admin_roles_given_builtin_name_create_will_conflict_and_document_responses(
     async_client: AsyncClient,
 ) -> None:
-    """R-015：以 bootstrap 已存在的 user 建立角色回 409；OpenAPI 宣告 401／403／409／422。"""
+    """以 bootstrap 已存在的 user 建立角色回 409；OpenAPI 宣告 401／403／409／422。"""
     headers = await _admin_auth_headers(async_client)
 
     response = await async_client.post(

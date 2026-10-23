@@ -1,4 +1,4 @@
-"""chat_room_ws 單則訊息處理單元測試：寫入前重驗撤銷（M-B17-01）與例外分流（L-B17-01）。"""
+"""chat_room_ws 單則訊息處理單元測試：寫入前重驗撤銷與例外分流。"""
 
 import json
 from unittest.mock import AsyncMock
@@ -35,7 +35,7 @@ def _deps(
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_send_message_or_close_given_revoked_session_will_close_1008_without_writing() -> None:
-    """M-B17-01：握手後停權或登出，下一則訊息不得寫入且以 1008 關閉連線。"""
+    """握手後停權或登出，下一則訊息不得寫入且以 1008 關閉連線。"""
     websocket, auth_service, message_service = _deps(revoke_error=TokenExpiredError(message="權限已變更"))
 
     result = await _send_message_or_close(
@@ -59,7 +59,7 @@ async def test_send_message_or_close_given_revoked_session_will_close_1008_witho
 async def test_send_message_or_close_given_banned_or_room_deleted_will_close_with_specific_code(
     error: Exception, expected_code: int
 ) -> None:
-    """L-B17-01：被移出或房間已刪除時以對應 close code 關閉，例外不得漏出收訊迴圈。"""
+    """被移出或房間已刪除時以對應 close code 關閉，例外不得漏出收訊迴圈。"""
     websocket, auth_service, message_service = _deps(send_error=error)
 
     result = await _send_message_or_close(

@@ -167,7 +167,7 @@ async def test_google_callback_given_upstream_failure_will_return_stable_redacte
             transactional_app.dependency_overrides[get_social_login_use_case] = previous_override
 
     assert response.status_code == 503
-    assert response.headers.get_list("set-cookie") == []  # R-002：失敗不得建立 session
+    assert response.headers.get_list("set-cookie") == []  # 失敗不得建立 session
     assert response.json()["code"] == "AUTH_GOOGLE_UNAVAILABLE"
     assert response.json()["message"] == "Google 登入服務暫時無法使用，請稍後再試"
     assert "UPSTREAM_DETAIL_CANARY" not in response.text
@@ -320,7 +320,7 @@ async def test_email_verification_lifecycle_given_pending_registration_will_bloc
     auth_client: AsyncClient,
     captured_email_sender: CapturedEmailSender,
 ) -> None:
-    """R-004：驗證前不可登入且不發 Cookie；驗證 token 只能用一次；驗證後可登入。"""
+    """驗證前不可登入且不發 Cookie；驗證 token 只能用一次；驗證後可登入。"""
     register = await _register(auth_client, username="api_pending_1", email="api_pending1@example.com")
     token = _assert_registration_contract(register, captured_email_sender, email="api_pending1@example.com")
 
@@ -339,7 +339,7 @@ async def test_login_given_wrong_password_or_unknown_user_will_reject_without_au
     captured_email_sender: CapturedEmailSender,
     username: str,
 ) -> None:
-    """R-009：錯密碼與不存在帳號都回同樣的 401，且 response 不帶 auth Set-Cookie、jar 不新增 token。"""
+    """錯密碼與不存在帳號都回同樣的 401，且 response 不帶 auth Set-Cookie、jar 不新增 token。"""
     register = await _register(auth_client, username="api_login_fail_1", email="api_login_fail1@example.com")
     token = _assert_registration_contract(register, captured_email_sender, email="api_login_fail1@example.com")
     _assert_verification_succeeds(await _verify(auth_client, token))
@@ -359,7 +359,7 @@ async def test_logout_given_revocation_failure_will_return_503_and_keep_cookies(
     auth_client: AsyncClient,
     transactional_app: FastAPI,
 ) -> None:
-    """R-006：Redis 撤銷失敗回 503，不送出清除 Cookie 的 Set-Cookie，讓前端知道登出未完成。"""
+    """Redis 撤銷失敗回 503，不送出清除 Cookie 的 Set-Cookie，讓前端知道登出未完成。"""
     previous_override = transactional_app.dependency_overrides.get(get_auth_service)
     transactional_app.dependency_overrides[get_auth_service] = _provide_failing_logout_auth_service
     try:
@@ -379,7 +379,7 @@ async def test_logout_given_revocation_failure_will_return_503_and_keep_cookies(
 
 
 async def test_logout_given_no_cookie_or_access_only_will_follow_public_contract(auth_client: AsyncClient) -> None:
-    """R-006：無 Cookie 冪等 200；只帶 access Cookie 也回 200 並清除 Cookie，不讓使用者卡住。"""
+    """無 Cookie 冪等 200；只帶 access Cookie 也回 200 並清除 Cookie，不讓使用者卡住。"""
     anonymous = await auth_client.post(f"{_BASE}/auth/logout")
     access_only = await auth_client.post(f"{_BASE}/auth/logout", headers={"Cookie": "access_token=a"})
 
@@ -394,7 +394,7 @@ async def test_register_given_send_failure_will_release_reservation_and_recover_
     auth_client: AsyncClient,
     captured_email_sender: CapturedEmailSender,
 ) -> None:
-    """N5：寄信失敗釋放該次保留，同一帳號與信箱可直接重新註冊。"""
+    """寄信失敗釋放該次保留，同一帳號與信箱可直接重新註冊。"""
     captured_email_sender.fail_next = True
     failed = await _register(auth_client, username="api_send_fail_1", email="api_send_fail1@example.com")
     assert failed.status_code >= 500
@@ -412,7 +412,7 @@ async def test_resend_given_send_failure_will_leave_only_latest_token_valid(
     auth_client: AsyncClient,
     captured_email_sender: CapturedEmailSender,
 ) -> None:
-    """R-003：重寄失敗後再次重寄，只有最新寄出的 token 有效，最初的 token 已失效。"""
+    """重寄失敗後再次重寄，只有最新寄出的 token 有效，最初的 token 已失效。"""
     register = await _register(auth_client, username="api_resend_fail_1", email="api_resend_fail1@example.com")
     first_token = _assert_registration_contract(register, captured_email_sender, email="api_resend_fail1@example.com")
 
@@ -432,7 +432,7 @@ async def test_register_verify_login_given_default_module_under_maintenance_will
     auth_client: AsyncClient,
     captured_email_sender: CapturedEmailSender,
 ) -> None:
-    """S5：預設授權依模組目錄發放，不看 is_active。維護中（is_active=False）註冊的新使用者仍取得
+    """預設授權依模組目錄發放，不看 is_active。維護中（is_active=False）註冊的新使用者仍取得
     完整預設模組，可用性由 require_module 在請求時回 503，重新啟用後即可使用（ADR-0010）。"""
     maintained = ModuleCode.BODY_METRIC
     admin_headers = await _admin_headers(auth_client)
@@ -507,7 +507,7 @@ async def _resend_verification(client: AsyncClient, email: str) -> Response:
 
 
 async def _verify(client: AsyncClient, token: str, password: str = _PASSWORD) -> Response:
-    """S3：信箱驗證後在同一頁由本人設定密碼，完成註冊。"""
+    """信箱驗證後在同一頁由本人設定密碼，完成註冊。"""
     return await client.post(f"{_BASE}/auth/complete-registration", json={"token": token, "password": password})
 
 
@@ -622,7 +622,7 @@ async def test_complete_registration_given_registrant_preset_password_will_only_
     auth_client: AsyncClient,
     captured_email_sender: CapturedEmailSender,
 ) -> None:
-    """S3：他人用你的 Email 發起註冊時送的密碼會被忽略；只有點擊驗證信的人設定的密碼能登入。"""
+    """他人用你的 Email 發起註冊時送的密碼會被忽略；只有點擊驗證信的人設定的密碼能登入。"""
     email = "api_s3_victim@example.com"
     attacker_password = "Attacker123"
     victim_password = "Victim12345"

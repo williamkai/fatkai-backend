@@ -16,7 +16,7 @@ class FoodVendorRepository(BaseRepository[FoodVendor]):
     async def get_active_ids(self, vendor_ids: Sequence[int]) -> set[int]:
         """回傳給定 ID 中存在且啟用的廠商 ID，一次查詢驗證整組。
         加 FOR SHARE：與 `lock_for_delete` 的 FOR UPDATE 互斥，
-        避免食物寫入與廠商刪除並行時留下指向已刪廠商的關聯（N10）。"""
+        避免食物寫入與廠商刪除並行時留下指向已刪廠商的關聯。"""
         stmt = (
             select(self.model.id)
             .where(

@@ -489,8 +489,7 @@ class FoodCatalogFactory:
 
 class ChatFactory:
     """直接以 ORM 建立聊天室 / 成員 / 訊息，繞過 WS `authorize_and_join`，
-    供 REST 端點授權矩陣測試的 arrange 使用（deep-code-review 殘餘風險：
-    chat REST 端點層級 make test-api 授權矩陣）。"""
+    供 REST 端點授權矩陣測試的 arrange 使用。"""
 
     def __init__(self, session_factory: AsyncSessionFactory) -> None:
         self._session_factory = session_factory

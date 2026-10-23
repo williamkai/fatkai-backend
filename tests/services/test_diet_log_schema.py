@@ -1,4 +1,4 @@
-"""DietLog schema 驗證單元測試（M-R3-12 批次上限）。"""
+"""DietLog schema 驗證單元測試（批次上限）。"""
 
 from datetime import datetime
 from decimal import Decimal

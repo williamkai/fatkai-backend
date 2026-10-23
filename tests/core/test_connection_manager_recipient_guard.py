@@ -1,5 +1,5 @@
 # tests/core/test_connection_manager_recipient_guard.py
-"""ConnectionManager.broadcast_local 投遞前重驗（H-002：Ban 通知遺失時，舊連線仍不得收到後續訊息）。"""
+"""ConnectionManager.broadcast_local 投遞前重驗（Ban 通知遺失時，舊連線仍不得收到後續訊息）。"""
 
 import asyncio
 import importlib

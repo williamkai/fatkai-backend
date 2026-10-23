@@ -75,7 +75,7 @@ class NotificationService:
         # 各裝置的推播 HTTP 呼叫互相獨立、不觸碰 DB，符合 known-design §1 的允許例外，故併發送出，
         # 避免序列疊加逾時卡住呼叫方（見 _PUSH_TIMEOUT_SECONDS 說明）；但失效訂閱的刪除／commit
         # 共用同一個 AsyncSession，不可併發，因此 _send_one 只回傳失敗例外，DB 清理另外序列處理。
-        # 先保存 id：BaseRepository.delete() 會 expire_all()，之後讀 ORM 屬性會 MissingGreenlet（M-018）
+        # 先保存 id：BaseRepository.delete() 會 expire_all()，之後讀 ORM 屬性會 MissingGreenlet
         targets = [_PushTarget(s.id, s.endpoint, s.p256dh, s.auth) for s in subscriptions]
         subscription_ids = [target.id for target in targets]
         # 推播最長等 _PUSH_TIMEOUT_SECONDS：先結束唯讀 transaction，網路等待期間不占用 DB connection。
@@ -107,7 +107,7 @@ class NotificationService:
     async def _send_one(self, subscription: _PushTarget, payload: PushNotificationPayload) -> WebPushException | None:
         """純網路 I/O，不觸碰 DB；失敗時回傳例外供 `send_to_users` 序列處理 DB 善後
         （多個 `_send_one` 會被 `asyncio.gather()` 併發呼叫，DB 寫入不可在這裡發生，見 known-design §1）。"""
-        # 派發前再驗一次：白名單上線前已存入的 endpoint 不能繞過 schema 驗證（M-B18-02）
+        # 派發前再驗一次：白名單上線前已存入的 endpoint 不能繞過 schema 驗證
         if not is_allowed_push_endpoint(subscription.endpoint):
             logger.bind(subscription_id=subscription.id).warning("推播 endpoint 不在允許的服務網域內，已跳過")
             return None

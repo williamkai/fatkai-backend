@@ -110,7 +110,7 @@ def _development_exception_detail(exc: Exception) -> str:
 
 def _log_app_exception(request: Request, exc: AppExceptionError) -> None:
     """4xx 的 message 可能含使用者提交的自由文字（如重名的帳戶名稱），
-    只記錄狀態碼與錯誤碼，避免進入 log／Sentry（L-075）；5xx 的 message 由伺服器端產生，保留供除錯。"""
+    只記錄狀態碼與錯誤碼，避免進入 log／Sentry；5xx 的 message 由伺服器端產生，保留供除錯。"""
     prefix = f"[{request.method} {request.url.path}] [{exc.code}]"
     if exc.status_code >= 500:
         logger.error(f"{prefix}: {exc.message}")

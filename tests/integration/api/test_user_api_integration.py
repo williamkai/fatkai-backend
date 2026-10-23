@@ -88,7 +88,7 @@ async def test_profile_patch_given_flush_failure_will_keep_existing_profile_valu
     api_user_factory: ApiUserFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-123：既有 Profile 的寫入在 flush 後失敗，整筆回滾，舊欄位與 preferences 保留。"""
+    """既有 Profile 的寫入在 flush 後失敗，整筆回滾，舊欄位與 preferences 保留。"""
     credentials = await api_user_factory.create()
     headers = auth_headers(await async_login(async_client, credentials))
     seeded = await async_client.patch(_ME, headers=headers, json={"target_weight_kg": 70, "nickname": "舊暱稱"})
@@ -114,7 +114,7 @@ async def test_profile_patch_given_first_write_flush_failure_will_not_leave_prof
     transactional_session_factory: AsyncSessionFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-123：首次建立 Profile 的寫入失敗後，不得殘留半套 Profile 列。"""
+    """首次建立 Profile 的寫入失敗後，不得殘留半套 Profile 列。"""
     credentials = await api_user_factory.create()
     headers = auth_headers(await async_login(async_client, credentials))
     async with transactional_session_factory() as session:

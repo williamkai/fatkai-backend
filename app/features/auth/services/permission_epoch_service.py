@@ -27,7 +27,7 @@ if current == nil or incoming > current then
     end
     return 1
 end
--- commit 後 repair 寫入與預發布相同的 epoch：值不變，只移除預發布的 TTL（C-B03-01）
+-- commit 後 repair 寫入與預發布相同的 epoch：值不變，只移除預發布的 TTL
 if incoming == current and ttl == 0 then
     redis.call('persist', KEYS[1])
     return 1
@@ -52,7 +52,7 @@ class PermissionEpochService:
 
         epoch = await self.user_repo.get_permission_epoch_by_id(user_id)
 
-        # 修正 H-B01-01：使用 SET NX 避免覆寫到其他請求剛剛 bump 的新 epoch
+        # 使用 SET NX 避免覆寫到其他請求剛剛 bump 的新 epoch
         success = await self.redis.set(
             name=key,
             value=str(epoch),

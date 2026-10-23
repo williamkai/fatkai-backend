@@ -109,7 +109,7 @@ async def test_admin_create_style_given_real_unique_collision_will_return_confli
     transactional_session_factory: AsyncSessionFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-129：只模擬過期的前置查詢結果，flush／UNIQUE 約束與 rollback 使用真 DB。"""
+    """只模擬過期的前置查詢結果，flush／UNIQUE 約束與 rollback 使用真 DB。"""
     headers = await _admin_headers(async_client)
     await _publish_inventory()
     before = await async_client.get(f"{_ADMIN}/styles", headers=headers)
@@ -241,7 +241,7 @@ async def test_trial_job_given_other_user_will_be_invisible_in_detail_and_list_w
     api_user_factory: ApiUserFactory,
     upload_dir: Path,
 ) -> None:
-    """R-099：Trial Run 只屬於建立它的 Admin，一般使用者既讀不到 detail 也列不到。"""
+    """Trial Run 只屬於建立它的 Admin，一般使用者既讀不到 detail 也列不到。"""
     headers = await _admin_headers(async_client)
     other_token = await async_login(
         async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
@@ -265,7 +265,7 @@ async def test_job_params_given_style_edited_after_creation_will_keep_creation_t
     api_user_factory: ApiUserFactory,
     upload_dir: Path,
 ) -> None:
-    """R-103：Job 保存建立當下的 Generation Params 快照，之後編輯 Style 不會改變既有 Job。"""
+    """Job 保存建立當下的 Generation Params 快照，之後編輯 Style 不會改變既有 Job。"""
     headers = await _admin_headers(async_client)
     user_token = await async_login(
         async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
@@ -303,7 +303,7 @@ async def test_job_params_given_style_edited_after_creation_will_keep_creation_t
 async def test_admin_endpoints_given_inventory_read_fails_will_return_503(
     async_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """R-100：模型清單讀取遇到 Redis 失敗時，Admin 的 models 與建立 Style 都回 503 而不是 500。"""
+    """模型清單讀取遇到 Redis 失敗時，Admin 的 models 與建立 Style 都回 503 而不是 500。"""
     headers = await _admin_headers(async_client)
     original_get = Redis.get
 

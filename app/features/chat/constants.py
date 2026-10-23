@@ -10,7 +10,7 @@ CHAT_CLIENT_ID_MAX_LENGTH = 36
 CHAT_CLIENT_ID_PATTERN = r"^[A-Za-z0-9_-]+$"
 
 CHAT_WS_SESSION_RECHECK_SECONDS = 60.0
-"""WS 連線閒置時重驗 Token 撤銷（登出／權限變更）的間隔；不必等到下次發言才生效（Q-014）。"""
+"""WS 連線閒置時重驗 Token 撤銷（登出／權限變更）的間隔；不必等到下次發言才生效。"""
 
 CHAT_MESSAGE_EDIT_WINDOW_MINUTES = 60
 """訊息可編輯的時間窗（從 created_at 起算）；僅限制編輯，刪除不受此限。"""
@@ -64,7 +64,7 @@ CHAT_WS_CLOSE_PASSWORD_LOCKED = 4003
 """自訂 WS close code：同一使用者對同一非公開聊天室密碼錯誤次數過多，暫時鎖定；前端需與一般密碼錯誤區分顯示。"""
 
 CHAT_PASSWORD_MAX_FAILURES = 5
-"""同一 (房間, 使用者) 在鎖定視窗內允許的密碼錯誤次數；達到後直接拒絕，不再執行 bcrypt 驗證（S17）。"""
+"""同一 (房間, 使用者) 在鎖定視窗內允許的密碼錯誤次數；達到後直接拒絕，不再執行 bcrypt 驗證。"""
 
 CHAT_PASSWORD_LOCK_SECONDS = 15 * 60
 """失敗計數 key 的 TTL，也是達門檻後的鎖定時間：每次錯誤都重設，最後一次錯誤起算 15 分鐘後自動解除。"""

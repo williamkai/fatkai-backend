@@ -111,7 +111,7 @@ def _result(status: str = "succeeded", **overrides: object) -> ImageTransformRes
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_job_will_lock_user_before_counting_pending_jobs() -> None:
-    """S8：計數前必須先取得 per-user advisory lock，否則併發請求會同時通過 3 個處理中上限。"""
+    """計數前必須先取得 per-user advisory lock，否則併發請求會同時通過 3 個處理中上限。"""
     service, _, job_repo, _, _ = _service()
     events: list[str] = []
     job_repo.lock_user_job_creation = AsyncMock(side_effect=lambda _uid: events.append("lock"))
@@ -184,7 +184,7 @@ async def test_create_job_given_enqueue_fails_will_still_return_pending_job() ->
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_job_given_response_read_fails_will_cleanup_and_neither_commit_nor_enqueue() -> None:
-    """L-068：回傳內容在 commit 前組好；組裝失敗要清掉來源檔並 rollback，不可留下已建立卻回 500 的 Job。"""
+    """回傳內容在 commit 前組好；組裝失敗要清掉來源檔並 rollback，不可留下已建立卻回 500 的 Job。"""
     service, _, job_repo, file_service, redis = _service()
     job_repo.count_pending_by_user = AsyncMock(return_value=0)
     file_service._upload_file_uncommitted = AsyncMock(return_value=SimpleNamespace(id=3, url=_SOURCE_URL))
@@ -466,7 +466,7 @@ async def test_apply_result_given_started_will_record_start_without_touching_sta
 async def test_apply_result_given_register_fails_before_commit_will_discard_output_and_reraise(
     failure: BaseException,
 ) -> None:
-    """M-013：登記 FileResource 時 DB 失敗或被取消，worker 已寫出的結果檔要清掉，不留下無人認領的檔案。"""
+    """登記 FileResource 時 DB 失敗或被取消，worker 已寫出的結果檔要清掉，不留下無人認領的檔案。"""
     service, _, job_repo, file_service, _ = _service()
     job_repo.get_by_id_for_update = AsyncMock(return_value=_job())
     file_service.register_generated_image_uncommitted = AsyncMock(side_effect=failure)

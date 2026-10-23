@@ -36,11 +36,11 @@ class ImageTransformStyleService:
         try:
             style = await self.style_repo.create(data.model_dump())
         except DatabaseError as db_err:
-            # code_exists 檢查後仍可能被並行請求搶先建立；由 partial unique index 擋下並轉成 409（L-067）
+            # code_exists 檢查後仍可能被並行請求搶先建立；由 partial unique index 擋下並轉成 409
             if isinstance(db_err.__cause__, IntegrityError):
                 raise ConflictError(message=f"風格代碼 {data.code} 已存在") from db_err
             raise
-        result = await self._read(style.id)  # commit 前組好回傳內容，失敗走 rollback（L-068）
+        result = await self._read(style.id)  # commit 前組好回傳內容，失敗走 rollback
         await self.session.commit()
         return result
 
@@ -49,7 +49,7 @@ class ImageTransformStyleService:
         if data.params is not None:
             await self.inventory.ensure_available(data.params)
         await self.style_repo.update_instance(style, data.model_dump(exclude_unset=True))
-        result = await self._read(style_id)  # commit 前組好回傳內容，失敗走 rollback（L-068）
+        result = await self._read(style_id)  # commit 前組好回傳內容，失敗走 rollback
         await self.session.commit()
         return result
 

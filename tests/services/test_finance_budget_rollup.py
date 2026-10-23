@@ -1,4 +1,4 @@
-"""預算分類 rollup 純函式單元測試（M-02）。"""
+"""預算分類 rollup 純函式單元測試。"""
 
 import pytest
 

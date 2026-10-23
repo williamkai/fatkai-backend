@@ -393,7 +393,7 @@ async def test_refresh_token_given_logout_revoked_jti_after_claim_will_not_issue
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
 ) -> None:
-    """Q-036：refresh 佔用舊 refresh JTI 後、簽發前被 logout 覆寫，登出優先，不簽發新 token pair。"""
+    """refresh 佔用舊 refresh JTI 後、簽發前被 logout 覆寫，登出優先，不簽發新 token pair。"""
     user_repo = AsyncMock(spec=UserRepository)
     token_service = TokenService()
     user = _fake_user()
@@ -414,7 +414,7 @@ async def test_refresh_token_given_redis_error_on_logout_check_will_still_issue_
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
 ) -> None:
-    """舊 JTI 已被佔用，交錯檢查的 Redis 讀取失敗時不拒絕，避免使用者無法重試（M-001）。"""
+    """舊 JTI 已被佔用，交錯檢查的 Redis 讀取失敗時不拒絕，避免使用者無法重試。"""
     user_repo = AsyncMock(spec=UserRepository)
     token_service = TokenService()
     user = _fake_user()
@@ -456,7 +456,7 @@ async def test_refresh_token_given_db_error_before_claim_will_not_consume_refres
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
 ) -> None:
-    """refresh_token：DB 查詢失敗時不得先佔用 refresh JTI，讓原 token 可重試（M-001）。"""
+    """refresh_token：DB 查詢失敗時不得先佔用 refresh JTI，讓原 token 可重試。"""
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_full_by_id = AsyncMock(side_effect=RuntimeError("db down"))
     token_service = TokenService()
@@ -662,7 +662,7 @@ async def test_refresh_token_given_concurrent_claim_will_raise_authentication_er
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
 ) -> None:
-    """refresh_token：併發換證時第二個 SET NX 失敗應拒絕換證（M-06）。"""
+    """refresh_token：併發換證時第二個 SET NX 失敗應拒絕換證。"""
     user_repo = AsyncMock(spec=UserRepository)
     token_service = TokenService()
     user = _fake_user()
@@ -743,7 +743,7 @@ async def test_get_current_user_given_old_token_after_refresh_will_still_raise_t
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
 ) -> None:
-    """H-02 regression：refresh 取得新 token 後，舊 access token 仍因 perm_epoch 過期而被拒。"""
+    """refresh 取得新 token 後，舊 access token 仍因 perm_epoch 過期而被拒。"""
     user_repo = AsyncMock(spec=UserRepository)
     token_service = TokenService()
     user = _fake_user(permission_epoch=1)
@@ -780,7 +780,7 @@ async def test_assert_session_not_revoked_given_epoch_bumped_after_handshake_wil
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
 ) -> None:
-    """M-B17-01：WS 握手後被停權（epoch 遞增），後續寫入前重驗必須拒絕。"""
+    """WS 握手後被停權（epoch 遞增），後續寫入前重驗必須拒絕。"""
     mock_redis.exists = AsyncMock(return_value=0)
     svc = _auth_service(
         mock_db, AsyncMock(spec=UserRepository), TokenService(), mock_redis, _mock_epoch_service(current_epoch=3)
@@ -796,7 +796,7 @@ async def test_assert_session_not_revoked_given_logged_out_jti_will_raise_token_
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
 ) -> None:
-    """M-B17-01：WS 握手後登出（JTI 進黑名單），後續寫入前重驗必須拒絕。"""
+    """WS 握手後登出（JTI 進黑名單），後續寫入前重驗必須拒絕。"""
     mock_redis.exists = AsyncMock(return_value=1)
     svc = _auth_service(mock_db, AsyncMock(spec=UserRepository), TokenService(), mock_redis)
 
@@ -812,7 +812,7 @@ async def test_assert_session_not_revoked_detached_given_epoch_cache_miss_will_n
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
 ) -> None:
-    """F-C09：watcher 的重驗在 epoch 快取 miss 時只能用短命獨立 Session，不碰請求共用的 Session／Repository。"""
+    """watcher 的重驗在 epoch 快取 miss 時只能用短命獨立 Session，不碰請求共用的 Session／Repository。"""
     mock_redis.exists = AsyncMock(return_value=0)
     mock_redis.get = AsyncMock(return_value=None)
     mock_redis.set = AsyncMock(return_value=True)
@@ -865,7 +865,7 @@ async def test_get_current_user_given_real_epoch_service_cache_fault_will_fail_c
     mock_redis: AsyncMock,
     fault_point: str,
 ) -> None:
-    """R-127：經實際 PermissionEpochService 的 get／SET NX／lost-race reread 三個故障點，皆不回退 DB 舊 epoch。"""
+    """經實際 PermissionEpochService 的 get／SET NX／lost-race reread 三個故障點，皆不回退 DB 舊 epoch。"""
     error = RedisError(f"{fault_point} down")
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_permission_epoch_by_id = AsyncMock(return_value=0)

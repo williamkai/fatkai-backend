@@ -1,4 +1,4 @@
-"""共用 DatabaseError／commit failure 的 runtime contract（R-115）。
+"""共用 DatabaseError／commit failure 的 runtime contract。
 
 經 ASGI route 的完整 500 envelope，以及 get_db 在 commit 失敗時的 rollback。
 """

@@ -50,7 +50,7 @@ WorkoutRpeApiDecimal = Annotated[
         decimal_places=WORKOUT_RPE_PLACES,
     ),
 ]
-# 寫入用：RPE 量表為 1–10，0 不是有效輸入（L-047）
+# 寫入用：RPE 量表為 1–10，0 不是有效輸入
 WorkoutRpeInputApiDecimal = Annotated[
     ApiDecimal,
     AfterValidator(_normalize_and_validate(WORKOUT_RPE_PLACES, WORKOUT_RPE_MAX)),

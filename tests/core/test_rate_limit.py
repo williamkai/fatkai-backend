@@ -251,7 +251,7 @@ async def test_complete_registration_rate_dependency_given_request_will_use_shar
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_google_oauth_login_limiter_given_exceeded_will_raise() -> None:
-    """M-R3-07：Web OAuth login limiter 超過門檻時拋 RateLimitError。"""
+    """Web OAuth login limiter 超過門檻時拋 RateLimitError。"""
     from app.api.dependencies.guards.rate_limit import _make_rate_limiter
 
     limiter = _make_rate_limiter(times=10, seconds=60)
@@ -271,7 +271,7 @@ async def test_google_oauth_login_limiter_given_exceeded_will_raise() -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_diet_log_batch_limiter_given_exceeded_will_raise() -> None:
-    """M-R3-12：diet batch limiter 超過門檻時拋 RateLimitError。"""
+    """diet batch limiter 超過門檻時拋 RateLimitError。"""
     from app.api.dependencies.guards.rate_limit import _make_rate_limiter
     from app.core.config import settings
 
@@ -292,7 +292,7 @@ async def test_diet_log_batch_limiter_given_exceeded_will_raise() -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_workout_write_limiter_given_exceeded_will_raise() -> None:
-    """M-R3-12：workout write limiter 超過門檻時拋 RateLimitError。"""
+    """workout write limiter 超過門檻時拋 RateLimitError。"""
     from app.api.dependencies.guards.rate_limit import _make_rate_limiter
     from app.core.config import settings
 

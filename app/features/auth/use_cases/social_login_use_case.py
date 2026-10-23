@@ -88,7 +88,7 @@ class SocialLoginUseCase:
 
     async def _link_social_to_existing_user(self, existing_user: User, user_info: OAuthUserInfo) -> User:
         """並行 callback 同時首次綁定既有帳號時，loser 撞 provider identity unique；
-        與全新 User 分支相同，rollback 後重讀 winner 綁定，不回 500（M-B02-01）。"""
+        與全新 User 分支相同，rollback 後重讀 winner 綁定，不回 500。"""
         try:
             await self.social_repo.create_social_account(
                 user_id=existing_user.id,

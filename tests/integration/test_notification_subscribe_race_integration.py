@@ -1,4 +1,4 @@
-"""PushSubscription endpoint 唯一約束的併發建立（R-092）：兩條獨立 DB 連線同時訂閱同一個 endpoint。
+"""PushSubscription endpoint 唯一約束的併發建立：兩條獨立 DB 連線同時訂閱同一個 endpoint。
 
 harness 的 request Session 共用同一條連線，無法真的競爭唯一索引；這裡比照其他鎖交錯測試，用已提交的資料與
 兩個獨立 Session，並以 pg_blocking_pids 確認落敗方確實卡在唯一索引上，之後走 IntegrityError 復原路徑。

@@ -1,5 +1,5 @@
 # tests/schemas/test_admin_module_access_bulk_grant_schema.py
-"""ModuleAccessBulkGrantInput：`user_ids` 為必填且有上限（L-02 修復／移除全部使用者語意）。"""
+"""ModuleAccessBulkGrantInput：`user_ids` 為必填且有上限（移除「全部使用者」語意）。"""
 
 import pytest
 from pydantic import ValidationError

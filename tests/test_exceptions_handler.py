@@ -125,7 +125,7 @@ def test_global_exception_handler_given_unexpected_error_will_return_contract() 
 
 
 def test_app_exception_handler_given_4xx_will_return_message_but_not_log_it() -> None:
-    """L-075：4xx 的 message 可能含使用者輸入，response 保持契約，log 只記錄狀態碼與錯誤碼。"""
+    """4xx 的 message 可能含使用者輸入，response 保持契約，log 只記錄狀態碼與錯誤碼。"""
     records: list[str] = []
     sink_id = logger.add(lambda message: records.append(str(message)), level="WARNING")
     try:

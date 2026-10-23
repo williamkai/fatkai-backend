@@ -56,7 +56,7 @@ def _stub_begin_nested(mock_db: AsyncMock) -> None:
 
 
 def test_body_metric_update_schema_has_no_record_date() -> None:
-    """BodyMetricUpdate：PATCH 不可變更 record_date（M-16）。"""
+    """BodyMetricUpdate：PATCH 不可變更 record_date。"""
     assert "record_date" not in BodyMetricUpdate.model_fields
 
 
@@ -326,7 +326,7 @@ async def test_create_log_uncommitted_given_valid_input_will_flush_without_commi
 async def test_create_log_uncommitted_given_existing_client_uuid_will_return_existing_without_create(
     mock_db: AsyncMock,
 ) -> None:
-    """離線同步冪等鍵：重送同一個 client_uuid 直接回傳既有列，不重複建立、不查日期唯一性（HEALTH-L2）。"""
+    """離線同步冪等鍵：重送同一個 client_uuid 直接回傳既有列，不重複建立、不查日期唯一性。"""
     existing = _fake_metric_log()
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_user_and_client_uuid = AsyncMock(return_value=existing)
@@ -351,7 +351,7 @@ async def test_create_log_uncommitted_given_existing_client_uuid_will_return_exi
 async def test_create_log_uncommitted_given_race_then_client_uuid_lookup_hit_will_return_existing(
     mock_db: AsyncMock,
 ) -> None:
-    """DB unique 違反後以 client_uuid 回查命中：代表併發重送已成功，冪等回傳既有列而非拋 Conflict（HEALTH-L2）。"""
+    """DB unique 違反後以 client_uuid 回查命中：代表併發重送已成功，冪等回傳既有列而非拋 Conflict。"""
     _stub_begin_nested(mock_db)
     existing = _fake_metric_log()
     repo = AsyncMock(spec=BodyMetricLogRepository)
@@ -427,7 +427,7 @@ async def test_create_log_given_client_uuid_collision_across_users_will_raise_di
     mock_db: AsyncMock,
 ) -> None:
     """client_uuid 全站唯一，跨使用者碰撞時 owner-scope 回查落空：應精準回報用戶端識別碼衝突，
-    不誤判為同日重複（HEALTH-L1）。"""
+    不誤判為同日重複。"""
     _stub_begin_nested(mock_db)
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_date = AsyncMock(return_value=None)
@@ -615,7 +615,7 @@ async def test_update_log_uncommitted_given_same_value_will_not_commit(mock_db: 
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_log_given_admin_editing_others_record_will_raise_access_denied(mock_db: AsyncMock) -> None:
-    """update_log：管理員亦不可修改他人紀錄（M-15）。"""
+    """update_log：管理員亦不可修改他人紀錄。"""
     log = _fake_metric_log()
     log.user_id = 2
     repo = AsyncMock(spec=BodyMetricLogRepository)
@@ -751,7 +751,7 @@ async def test_delete_log_given_other_user_non_admin_will_raise_access_denied(mo
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_delete_log_given_admin_deleting_others_record_will_raise_access_denied(mock_db: AsyncMock) -> None:
-    """delete_log：管理員亦不可刪除他人紀錄（M-15）。"""
+    """delete_log：管理員亦不可刪除他人紀錄。"""
     log = _fake_metric_log()
     log.user_id = 2
     repo = AsyncMock(spec=BodyMetricLogRepository)

@@ -247,7 +247,7 @@ async def test_update_me_given_empty_patch_will_not_lock_profile_or_commit(mock_
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_me_given_preferences_patch_will_merge_into_locked_profile(mock_db: AsyncMock) -> None:
-    """update_me：preferences 以鎖定後讀到的最新值為基底合併，保留其他模組 key（M-005）。"""
+    """update_me：preferences 以鎖定後讀到的最新值為基底合併，保留其他模組 key。"""
     mock_db.commit = AsyncMock()
     profile = _locked_profile(preferences={"version": 1, "diet_log": {"search_keywords": ["雞胸肉"]}})
     user_repo = AsyncMock(spec=UserRepository)
@@ -404,7 +404,7 @@ def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
 async def test_apply_module_given_concurrent_first_insert_race_will_return_admin_winner_active(
     mock_db: AsyncMock,
 ) -> None:
-    """M-SP2-B02-01：首次無 row 時並行 INSERT，Admin grant 先勝出時應回其 ACTIVE 結果而非未翻譯 500。"""
+    """首次無 row 時並行 INSERT，Admin grant 先勝出時應回其 ACTIVE 結果而非未翻譯 500。"""
     module = SimpleNamespace(id=10, is_active=True, code=ModuleCode.DIET_LOG)
     winner = SimpleNamespace(id=99, status=ModuleAccessStatus.ACTIVE)
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
@@ -427,7 +427,7 @@ async def test_apply_module_given_concurrent_first_insert_race_will_return_admin
 async def test_apply_module_given_concurrent_first_insert_race_will_return_pending_winner(
     mock_db: AsyncMock,
 ) -> None:
-    """M-SP2-B02-01：首次無 row 時並行 INSERT，另一筆 User apply 先勝出時應回其 PENDING 結果而非 500。"""
+    """首次無 row 時並行 INSERT，另一筆 User apply 先勝出時應回其 PENDING 結果而非 500。"""
     module = SimpleNamespace(id=10, is_active=True, code=ModuleCode.DIET_LOG)
     winner = SimpleNamespace(id=99, status=ModuleAccessStatus.PENDING)
     system_module_repo = AsyncMock(spec=SystemModuleRepository)

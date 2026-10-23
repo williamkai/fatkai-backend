@@ -86,7 +86,7 @@ class EmailVerificationService:
         1. 依 email 取得目前待驗證 token
         2. 若存在則由 Store 原子換發 token，回傳新的驗證連結；否則回傳 None
         寄信由呼叫端交給 BackgroundTasks（`send_verification_link`），使寄信成功與否不影響回應，
-        無論該 email 是否有待驗證資料，對外都是相同的 200，避免藉由寄信故障枚舉帳號狀態（L-083）。
+        無論該 email 是否有待驗證資料，對外都是相同的 200，避免藉由寄信故障枚舉帳號狀態。
         """
         if (old_token := await self.pending_store.get_token_by_email(email)) is None:
             return None

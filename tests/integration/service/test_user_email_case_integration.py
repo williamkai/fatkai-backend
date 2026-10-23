@@ -1,5 +1,5 @@
 # tests/integration/service/test_user_email_case_integration.py
-"""users.email 小寫不變式整合測試（S6、S26）：資料庫以 CHECK 保證儲存值皆為小寫，查詢直接比對。"""
+"""users.email 小寫不變式整合測試：資料庫以 CHECK 保證儲存值皆為小寫，查詢直接比對。"""
 
 from __future__ import annotations
 

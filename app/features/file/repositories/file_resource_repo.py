@@ -36,7 +36,7 @@ class FileResourceRepository(BaseRepository[FileResource]):
     async def get_by_user_and_urls_for_update(self, user_id: int, urls: list[str]) -> list[FileResource]:
         """依ID升冪鎖定指定使用者與URL的一般附件 FileResource。
         素材庫資產（purpose=library）刻意排除：依 Library Asset 契約，系統不追蹤手動貼上的 URL 引用，
-        否則 Admin 把素材貼進自己的 Note 後就會被記成附件而無法刪除（L-048）。"""
+        否則 Admin 把素材貼進自己的 Note 後就會被記成附件而無法刪除。"""
         if not urls:
             return []
         conditions = [

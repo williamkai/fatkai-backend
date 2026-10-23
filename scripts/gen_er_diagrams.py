@@ -4,7 +4,7 @@
 - README.md 另附全專案總覽（僅表名與外鍵關係）。
 - 輸出排序固定，重跑不會產生無意義的 git diff。
 
-分析限制（R-130，僅為靜態參考圖，不可直接當 CI gate）：
+分析限制（僅為靜態參考圖，不可直接當 CI gate）：
 - 唯一／一對一只依 `col.unique` 判斷，不涵蓋 table-level `UniqueConstraint` 與 partial unique index。
 若未來要當 CI gate，需先補唯一 constraint 的反例驗證。
 

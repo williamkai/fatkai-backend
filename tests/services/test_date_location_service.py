@@ -145,7 +145,7 @@ async def test_delete_location_given_owned_will_soft_delete_and_commit(mock_db: 
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_location_given_image_file_id_will_lock_file_before_create(mock_db: AsyncMock) -> None:
-    """建立地點引用圖片時先鎖定 FileResource，避免與 Admin purge 並行時回 500（L-026）。"""
+    """建立地點引用圖片時先鎖定 FileResource，避免與 Admin purge 並行時回 500。"""
     location_repo = AsyncMock(spec=DateLocationRepository)
     location_repo.create = AsyncMock(return_value=_location_ns(image_file_id=7))
     file_service = AsyncMock(spec=FileService)
@@ -159,7 +159,7 @@ async def test_create_location_given_image_file_id_will_lock_file_before_create(
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_location_given_purged_image_will_raise_not_found_without_create(mock_db: AsyncMock) -> None:
-    """圖片已被 purge 刪除時回 404，不建立地點、不 commit（L-026）。"""
+    """圖片已被 purge 刪除時回 404，不建立地點、不 commit。"""
     location_repo = AsyncMock(spec=DateLocationRepository)
     file_service = AsyncMock(spec=FileService)
     file_service.get_referenceable_file_for_update = AsyncMock(side_effect=NotFoundError(message="找不到該圖片檔案"))

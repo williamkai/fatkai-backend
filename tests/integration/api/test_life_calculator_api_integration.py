@@ -1,7 +1,7 @@
 # tests/integration/api/test_life_calculator_api_integration.py
 """life_calculator（追蹤對象／人生目標）REST 端點整合測試（真實 DB，經 HTTP）。
 
-補上 deep-code-review `L-14`：此 feature 先前只有單元 mock 測試。這裡驗證 owner-scope、
+此 feature 先前只有單元 mock 測試；這裡驗證 owner-scope、
 `client_uuid` 冪等、刪除追蹤對象後目標解綁、`/sync` tombstone、生日與人數上限等契約真的落地。
 """
 
@@ -95,7 +95,7 @@ async def test_person_crud_given_other_user_will_reject_update_and_delete(
 
     missing = await async_client.patch(f"{_PEOPLE}999999999", headers=other_headers, json={"relation_label": "不存在"})
 
-    # L-058：外人 ID 與不存在 ID 回應一致（404），不讓呼叫者以 ID 探測他人資源
+    # 外人 ID 與不存在 ID 回應一致（404），不讓呼叫者以 ID 探測他人資源
     assert patched.status_code == 404
     assert patched.json()["code"] == "RES_NOT_FOUND"
     assert patched.json() == missing.json()
@@ -222,7 +222,7 @@ async def test_goal_update_given_quantity_fields_breaking_invariant_will_reject_
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """M-011：已量化目標不可清空 current；未量化目標不可單獨設定 current，且被拒絕時資料不變。"""
+    """已量化目標不可清空 current；未量化目標不可單獨設定 current，且被拒絕時資料不變。"""
     headers = await _login_headers(async_client, api_user_factory)
     quantified = (
         await async_client.post(
@@ -248,7 +248,7 @@ async def test_goal_search_and_sync_given_two_users_will_never_leak_other_users_
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-081：Goal search 與 Person／Goal sync 只回自己的資料，另一位使用者看到的是空清單。"""
+    """Goal search 與 Person／Goal sync 只回自己的資料，另一位使用者看到的是空清單。"""
     owner_headers = await _login_headers(async_client, api_user_factory)
     other_headers = await _login_headers(async_client, api_user_factory)
     person = await _create_person(async_client, owner_headers)
@@ -273,7 +273,7 @@ async def test_goal_sync_given_deleted_goal_and_unbound_person_will_emit_tombsto
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-081：Goal sync——刪除的目標以 deleted_at tombstone 出現；刪除 Person 後綁定的目標以 person_id=null 出現。"""
+    """Goal sync——刪除的目標以 deleted_at tombstone 出現；刪除 Person 後綁定的目標以 person_id=null 出現。"""
     headers = await _login_headers(async_client, api_user_factory)
     person = await _create_person(async_client, headers)
     bound = (
@@ -295,7 +295,7 @@ async def test_sync_given_since_and_keyset_cursor_will_return_only_newer_rows_wi
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-081：since 只回較新的異動；帶 after_id 時以 (updated_at, id) keyset 翻頁，逐頁合併後不重複不遺漏。"""
+    """since 只回較新的異動；帶 after_id 時以 (updated_at, id) keyset 翻頁，逐頁合併後不重複不遺漏。"""
     headers = await _login_headers(async_client, api_user_factory)
     titles = [f"目標 {index}" for index in range(5)]
     created = [
@@ -330,7 +330,7 @@ async def test_person_sync_given_since_keyset_and_delete_will_page_without_gaps_
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-081：Person sync 以 (updated_at, id) keyset 翻頁無遺漏，刪除以 deleted_at tombstone 出現。"""
+    """Person sync 以 (updated_at, id) keyset 翻頁無遺漏，刪除以 deleted_at tombstone 出現。"""
     headers = await _login_headers(async_client, api_user_factory)
     created = [await _create_person(async_client, headers, relation_label=f"對象 {index}") for index in range(5)]
 
@@ -363,7 +363,7 @@ async def test_delete_person_given_unbind_fails_after_soft_delete_will_roll_back
     api_user_factory: ApiUserFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-082：soft-delete Person 成功、解除 Goal 綁定失敗時，前一步一併回滾，Person 與綁定都維持原狀。"""
+    """soft-delete Person 成功、解除 Goal 綁定失敗時，前一步一併回滾，Person 與綁定都維持原狀。"""
     headers = await _login_headers(async_client, api_user_factory)
     person = await _create_person(async_client, headers)
     goal = (

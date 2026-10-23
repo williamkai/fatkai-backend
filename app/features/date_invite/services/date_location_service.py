@@ -47,7 +47,7 @@ class DateLocationService:
     async def _lock_image_file(self, host_user_id: int, image_file_id: int | None) -> None:
         """
         引用圖片前先鎖定 FileResource：與 Admin purge 並行時由鎖決定先後，
-        purge 先刪除則回 404 而非 FK 違規的 500（L-026）；同時限定只能引用自己的檔案或素材庫資產（M-009）。
+        purge 先刪除則回 404 而非 FK 違規的 500；同時限定只能引用自己的檔案或素材庫資產。
         null 代表不設定或清除圖片，無需鎖定。
         """
         if image_file_id is not None:

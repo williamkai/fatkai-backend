@@ -1,5 +1,5 @@
 # tests/integration/service/test_food_item_repo_sort_integration.py
-"""FoodItemRepository「我的優先」排序整合測試（S10）。"""
+"""FoodItemRepository「我的優先」排序整合測試。"""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ async def test_search_foods_given_null_creator_will_sort_own_items_first(
     api_user_factory: ApiUserFactory,
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """S10：creator_id 為 NULL 的公開食物（系統內建／建立者已刪）不可排到自己的項目前面。"""
+    """creator_id 為 NULL 的公開食物（系統內建／建立者已刪）不可排到自己的項目前面。"""
     credentials = await api_user_factory.create()
 
     async with transactional_session_factory() as session:

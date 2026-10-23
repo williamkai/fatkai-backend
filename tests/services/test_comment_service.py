@@ -1,7 +1,7 @@
 # tests/services/test_comment_service.py
 """CommentService 單元測試（Repository／Redis 以 mock，留言以 SimpleNamespace 模擬）。
 
-聚焦擁有權授權矩陣、巢狀回覆限制、匿名化語意（deep-code-review M-03 迴歸測試）。
+聚焦擁有權授權矩陣、巢狀回覆限制、匿名化語意。
 """
 
 from datetime import datetime
@@ -110,7 +110,7 @@ async def test_create_comment_given_valid_top_level_parent_will_create_reply(
 async def test_create_comment_given_thread_reply_limit_reached_will_raise_business_error(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """S18：單串回覆數有上限，避免免登入公開列表一次載入無界回覆。"""
+    """單串回覆數有上限，避免免登入公開列表一次載入無界回覆。"""
     comment_repo = AsyncMock(spec=CommentRepository)
     comment_repo.get_by_id = AsyncMock(return_value=_comment_row(id=5, note_id=1, parent_comment_id=None))
     comment_repo.count_replies = AsyncMock(return_value=COMMENT_REPLIES_MAX_PER_THREAD)
@@ -334,7 +334,7 @@ async def test_list_my_comment_ids_will_delegate_to_repository(mock_db: AsyncMoc
 async def test_list_my_comment_ids_given_note_not_public_will_return_empty(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """L-052：Note 已轉私人、下架或刪除時回空陣列，不查也不回傳既有留言 ID。"""
+    """Note 已轉私人、下架或刪除時回空陣列，不查也不回傳既有留言 ID。"""
     comment_repo = AsyncMock(spec=CommentRepository)
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_public_by_id = AsyncMock(return_value=None)

@@ -94,7 +94,7 @@ async def test_create_body_metric_given_same_date_after_soft_delete_will_create_
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """H-01 迴歸測試：軟刪除後同一天必須能重新建立，不可永久卡在 uq_body_metric_user_date。"""
+    """軟刪除後同一天必須能重新建立，不可永久卡在 uq_body_metric_user_date。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
     headers = auth_headers(await async_login(async_client, credentials))
     original = await _create_body_metric(async_client, headers)
@@ -151,7 +151,7 @@ async def test_sync_body_metrics_given_101_same_timestamp_records_will_return_al
     api_user_factory: ApiUserFactory,
     body_metric_factory: BodyMetricFactory,
 ) -> None:
-    """M-FS-01 契約迴歸：前端 Pull sync 中斷重試會固定用同一個 since 分頁抓完整輪，這裡驗證後端
+    """前端 Pull sync 中斷重試會固定用同一個 since 分頁抓完整輪，這裡驗證後端
     `_list_changed_since`（`updated_at > since` + `(updated_at, id)` 排序）本身在 101 筆完全相同
     updated_at 的邊界下，用同一個 since 查兩頁仍能無遺漏、無重複地回傳全部資料——問題出在前端過早
     保存游標，不是後端分頁語意，本測試只鎖住既有後端契約，不改動 app/ 任何檔案。
@@ -219,7 +219,7 @@ async def test_create_body_metric_given_missing_height_and_activity_will_return_
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-086：離線建立可省略 height／activity_level；後端繼承舊紀錄後，create／sync response 必須回傳繼承後的權威值。"""
+    """離線建立可省略 height／activity_level；後端繼承舊紀錄後，create／sync response 必須回傳繼承後的權威值。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
     headers = auth_headers(await async_login(async_client, credentials))
     await async_client.post(
@@ -243,7 +243,7 @@ async def test_sync_body_metrics_given_patch_after_cursor_will_return_updated_ro
     api_user_factory: ApiUserFactory,
     body_metric_factory: BodyMetricFactory,
 ) -> None:
-    """R-111：保存 cursor 後 PATCH，舊 since 要回傳更新列與最新代謝快照，sync DTO 與 REST DTO 欄位一致。
+    """保存 cursor 後 PATCH，舊 since 要回傳更新列與最新代謝快照，sync DTO 與 REST DTO 欄位一致。
 
     harness 的 outer transaction 內 `now()` 固定，故以 factory 建立較舊的 updated_at 作為 cursor，再由 API PATCH。
     """
@@ -272,7 +272,7 @@ async def test_sync_body_metrics_given_after_id_keyset_will_page_across_same_tim
     api_user_factory: ApiUserFactory,
     body_metric_factory: BodyMetricFactory,
 ) -> None:
-    """R-111：同 updated_at 的多筆資料以 (since, after_id) keyset 翻頁，無遺漏、無重複。"""
+    """同 updated_at 的多筆資料以 (since, after_id) keyset 翻頁，無遺漏、無重複。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.BODY_METRIC}))
     headers = auth_headers(await async_login(async_client, credentials))
     same_updated_at = now_utc()

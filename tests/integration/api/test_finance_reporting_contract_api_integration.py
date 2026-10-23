@@ -1,4 +1,4 @@
-"""Finance Dashboard／Reports 的授權、隔離與數值契約（R-053、R-054）。"""
+"""Finance Dashboard／Reports 的授權、隔離與數值契約。"""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ async def test_finance_reports_given_user_without_finance_module_will_return_403
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-053：Dashboard／月報／趨勢都在 FINANCE router guard 後。"""
+    """Dashboard／月報／趨勢都在 FINANCE router guard 後。"""
     credentials = await api_user_factory.create()
     headers = auth_headers(await async_login(async_client, credentials))
 
@@ -57,7 +57,7 @@ async def test_finance_reports_given_other_user_data_will_not_include_it(
     api_user_factory: ApiUserFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-053：另一位 User 的 Account、Goal 與 Transaction 不會進入自己的 aggregate。"""
+    """另一位 User 的 Account、Goal 與 Transaction 不會進入自己的 aggregate。"""
     fixed_now = datetime(2026, 3, 15, 12, tzinfo=TPE_TZ)
     monkeypatch.setattr(_DASHBOARD_NOW, lambda: fixed_now)
     monkeypatch.setattr(_REPORT_NOW, lambda: fixed_now)
@@ -91,7 +91,7 @@ async def test_dashboard_given_liability_and_month_boundary_will_subtract_debt_a
     api_user_factory: ApiUserFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-054：Liability 以負值計入淨值；本月以台北曆月半開區間計算收支。"""
+    """Liability 以負值計入淨值；本月以台北曆月半開區間計算收支。"""
     monkeypatch.setattr(_DASHBOARD_NOW, lambda: datetime(2026, 8, 15, 12, tzinfo=TPE_TZ))
     api = await create_finance_api(async_client, api_user_factory)
     await create_account(api, name="房貸", account_type="loan", initial_balance="1200")
@@ -126,7 +126,7 @@ async def test_monthly_report_given_income_and_expenses_will_return_totals_and_b
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-054：月報的收支總計、結餘與各分類 breakdown 的 ID／名稱／金額／佔比。"""
+    """月報的收支總計、結餘與各分類 breakdown 的 ID／名稱／金額／佔比。"""
     api = await create_finance_api(async_client, api_user_factory)
     bank_id = resource_id(await create_account(api, name="活儲", initial_balance="10000"))
     food_id = await expense_category_id(api)
@@ -168,7 +168,7 @@ async def test_trend_report_given_month_counts_will_zero_fill_and_cross_year(
     api_user_factory: ApiUserFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-054：預設 6 個月、1／24 邊界、0／25 回 422、空月份補零與跨年推進。"""
+    """預設 6 個月、1／24 邊界、0／25 回 422、空月份補零與跨年推進。"""
     monkeypatch.setattr(_REPORT_NOW, lambda: datetime(2026, 2, 15, 12, tzinfo=TPE_TZ))
     api = await create_finance_api(async_client, api_user_factory)
     bank_id = resource_id(await create_account(api, name="活儲", initial_balance="10000"))

@@ -95,7 +95,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
     async def get_read_by_id_fresh(self, record_id: int) -> FoodItem | None:
         """Fork／建立後建立回應 DTO 前使用：強制覆蓋 identity map，避免 `create()`/`update_instance()`
         內部 `db.refresh()` 從未載入過 `image_file` 而殘留 unloaded 狀態（比照
-        `ExerciseRepository.get_read_by_id_fresh`，見 M-NUT-01）。"""
+        `ExerciseRepository.get_read_by_id_fresh`）。"""
         stmt = (
             select(self.model)
             .where(self.model.id == record_id, self.model.deleted_at.is_(None))
@@ -108,7 +108,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
     async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> FoodItem | None:
         """依 creator 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。
         刻意包含已刪除列：client_uuid 為全表唯一，重送已刪除資源的建立請求時回傳該 tombstone，
-        由客戶端下次 pull 套用刪除（L-B20-01）。
+        由客戶端下次 pull 套用刪除。
         """
         stmt = (
             select(self.model)
@@ -532,7 +532,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         """把引用該食物的 DietLog.food_item_id 設為 NULL，並推進 updated_at。
 
         FoodItem 改為軟刪除後資料庫不會觸發 ON DELETE SET NULL；這裡明確寫入並推進同步游標，
-        已同步的裝置才收得到「food_item_id 已清空」的變更（L-071），歷史營養快照不受影響。
+        已同步的裝置才收得到「food_item_id 已清空」的變更，歷史營養快照不受影響。
         """
         stmt = (
             update(DietLog)
@@ -559,7 +559,7 @@ class FoodItemRepository(BaseRepository[FoodItem]):
         """共享 FileResource 被原地替換後，推進所有引用它的未刪除列（Public root 與 Fork）的 updated_at。
 
         `image_url` 由 FileResource 動態投影，不存在本表；不推進游標的話，PWA 增量同步不會重拉這些列，
-        裝置會一直留著已失效的舊 URL（L-070）。
+        裝置會一直留著已失效的舊 URL。
         """
         stmt = (
             update(self.model)

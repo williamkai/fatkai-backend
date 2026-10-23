@@ -16,7 +16,7 @@ class LifeGoalRepository(BaseRepository[LifeGoal]):
         super().__init__(model=LifeGoal, db=db)
 
     async def get_owned_by_id(self, record_id: int, user_id: int) -> LifeGoal | None:
-        """owner-scope 查詢：他人的 ID 與不存在／已刪除的 ID 都回 None，避免以 ID 探測他人資源（L-058）。"""
+        """owner-scope 查詢：他人的 ID 與不存在／已刪除的 ID 都回 None，避免以 ID 探測他人資源。"""
         conditions = [self.model.id == record_id, self.model.user_id == user_id]
         stmt = select(self.model).where(*conditions).options(*self._read_opts())
         stmt = self._filter_not_deleted(stmt)
@@ -24,7 +24,7 @@ class LifeGoalRepository(BaseRepository[LifeGoal]):
         return result.scalars().first()
 
     async def get_owned_by_id_for_update(self, record_id: int, user_id: int) -> LifeGoal | None:
-        """owner-scope 並鎖定列：PATCH 以鎖定後的現值合併驗證，避免並行寫入繞過不變量（M-023）。"""
+        """owner-scope 並鎖定列：PATCH 以鎖定後的現值合併驗證，避免並行寫入繞過不變量。"""
         conditions = [self.model.id == record_id, self.model.user_id == user_id]
         stmt = select(self.model).where(*conditions).options(*self._read_opts()).with_for_update(of=self.model)
         stmt = self._filter_not_deleted(stmt)
@@ -52,7 +52,7 @@ class LifeGoalRepository(BaseRepository[LifeGoal]):
     async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> LifeGoal | None:
         """依 owner 查詢 client_uuid，供離線同步冪等建立使用。
         刻意包含已刪除列：client_uuid 為全表唯一，重送已刪除資源的建立請求時回傳該 tombstone，
-        由客戶端下次 pull 套用刪除（L-B20-01）。
+        由客戶端下次 pull 套用刪除。
         """
         stmt = (
             select(self.model)

@@ -135,7 +135,7 @@ async def test_sync_diet_logs_given_patch_after_cursor_will_return_updated_nutri
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-110：保存 cursor 後 PATCH serving_count，sync 要送達新的 logged nutrition 與完整 Snapshot 欄位。
+    """保存 cursor 後 PATCH serving_count，sync 要送達新的 logged nutrition 與完整 Snapshot 欄位。
 
     harness 的 outer transaction 內 `now()` 固定，故 cursor 取較早時間；重點是核對 sync DTO 的內容。
     """
@@ -163,7 +163,7 @@ async def test_sync_diet_logs_given_same_timestamp_logs_will_page_with_after_id_
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-110：同一 request transaction 建立的多筆 log 共用 updated_at，after_id keyset 跨頁無遺漏、無重複。"""
+    """同一 request transaction 建立的多筆 log 共用 updated_at，after_id keyset 跨頁無遺漏、無重複。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
     headers = auth_headers(await async_login(async_client, credentials))
     public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
@@ -189,7 +189,7 @@ async def test_sync_diet_logs_given_referenced_fork_deleted_will_return_log_with
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-071：刪除被引用的 Private Fork 後，DietLog 的 food_item_id 清空並推進 updated_at，Snapshot 不變。"""
+    """刪除被引用的 Private Fork 後，DietLog 的 food_item_id 清空並推進 updated_at，Snapshot 不變。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
     headers = auth_headers(await async_login(async_client, credentials))
     public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
@@ -268,7 +268,7 @@ async def test_create_diet_log_given_client_uuid_resent_after_delete_will_return
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-B20-01：已刪除飲食紀錄的建立請求被重送時回傳該 tombstone，不回 500、也不重新建立。"""
+    """已刪除飲食紀錄的建立請求被重送時回傳該 tombstone，不回 500、也不重新建立。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
     headers = auth_headers(await async_login(async_client, credentials))
     public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
@@ -315,7 +315,7 @@ async def test_diet_log_given_referenced_fork_hard_deleted_will_keep_snapshot_an
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-056：Private Fork 硬刪除後外鍵 SET NULL，DietLog 保留 Snapshot；改份數時依既有 Snapshot 等比縮放。"""
+    """Private Fork 硬刪除後外鍵 SET NULL，DietLog 保留 Snapshot；改份數時依既有 Snapshot 等比縮放。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
     headers = auth_headers(await async_login(async_client, credentials))
     public_food_id = await _create_public_food(async_client, headers, credentials.user_id)
@@ -438,7 +438,7 @@ async def test_diet_log_given_second_user_will_isolate_rows_writes_and_batch_ref
     api_user_factory: ApiUserFactory,
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """R-059：一般 User 不能改刪他人 DietLog；search／summary／analytics／sync 不含他人 active 或 tombstone；
+    """一般 User 不能改刪他人 DietLog；search／summary／analytics／sync 不含他人 active 或 tombstone；
     batch 先放合法項再引用他人 Private FoodItem 時整批拒絕，先前項目的 DietLog 與 Fork 都不持久化。"""
     modules = frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB})
     owner = await api_user_factory.create(module_codes=modules)
@@ -491,7 +491,7 @@ async def test_create_diet_logs_batch_given_multiple_items_will_keep_input_order
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-061：成功 batch 的回應順序與欄位對應輸入，且讀回可見。"""
+    """成功 batch 的回應順序與欄位對應輸入，且讀回可見。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DIET_LOG, ModuleCode.FOOD_LIB}))
     headers = auth_headers(await async_login(async_client, credentials))
     first_food = _success_data(await async_client.post(_FOOD_BASE + "/", headers=headers, json=_PUBLIC_FOOD_PAYLOAD))

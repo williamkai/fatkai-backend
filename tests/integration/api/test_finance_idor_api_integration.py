@@ -1,4 +1,4 @@
-"""Finance owner scope 與 Module guard 的 IDOR 回歸矩陣（R-033、R-040、R-045、R-046）。"""
+"""Finance owner scope 與 Module guard 的 IDOR 回歸矩陣。"""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ async def test_finance_given_foreign_resource_ids_will_return_404_without_side_e
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-033、R-045、R-046：對他人 Account／Goal／Transaction／Category／Budget 的讀寫刪一律 404。"""
+    """對他人 Account／Goal／Transaction／Category／Budget 的讀寫刪一律 404。"""
     victim = await create_finance_api(async_client, api_user_factory)
     ids = await _victim_graph(victim)
     attacker = await create_finance_api(async_client, api_user_factory)
@@ -96,7 +96,7 @@ async def test_finance_given_foreign_references_in_own_writes_will_reject_and_hi
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-033、R-040、R-045、R-046：自己的寫入引用他人 Account／Category 時拒絕，清單與 sync 不含他人資料。"""
+    """自己的寫入引用他人 Account／Category 時拒絕，清單與 sync 不含他人資料。"""
     victim = await create_finance_api(async_client, api_user_factory)
     ids = await _victim_graph(victim)
     attacker = await create_finance_api(async_client, api_user_factory)
@@ -153,7 +153,7 @@ async def test_finance_given_user_without_finance_module_will_reject_reads_and_w
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-040、R-045、R-046：沒有 FINANCE 授權的使用者在 route guard 就被 403 擋下。"""
+    """沒有 FINANCE 授權的使用者在 route guard 就被 403 擋下。"""
     credentials = await api_user_factory.create()
     headers = auth_headers(await async_login(async_client, credentials))
 
@@ -176,7 +176,7 @@ async def test_transaction_create_given_client_uuid_owned_by_other_user_will_ret
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-034：真實 asyncpg 例外下也要辨識 client_uuid 唯一索引，回 409 而非 404／500，且不新增資料。"""
+    """真實 asyncpg 例外下也要辨識 client_uuid 唯一索引，回 409 而非 404／500，且不新增資料。"""
     owner = await create_finance_api(async_client, api_user_factory)
     other = await create_finance_api(async_client, api_user_factory)
     owner_account = resource_id(await create_account(owner, name="UUID 擁有者", initial_balance="100.00"))

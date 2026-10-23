@@ -23,7 +23,7 @@ pytestmark = [
 async def test_get_by_codes_given_module_under_maintenance_will_still_return_it(
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """S5：模組維護中（is_active=False）註冊的新使用者仍要拿到該預設模組，重新啟用後才可用。"""
+    """模組維護中（is_active=False）註冊的新使用者仍要拿到該預設模組，重新啟用後才可用。"""
     async with transactional_session_factory() as session:
         module = await session.scalar(select(SystemModule).where(SystemModule.code == ModuleCode.DIET_LOG.value))
         assert module is not None

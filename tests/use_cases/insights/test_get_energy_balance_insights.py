@@ -305,7 +305,7 @@ def test_goal_projection_extension_given_maintain_will_stop_at_target() -> None:
 
 @pytest.mark.unit
 def test_summarize_weight_given_extension_without_any_intake_will_not_project_and_skip_goal_progress() -> None:
-    """L-072：延伸區完全沒有可用攝取（無實記也無法補值）時，不輸出數值投影，也不衍生 goal progress。"""
+    """延伸區完全沒有可用攝取（無實記也無法補值）時，不輸出數值投影，也不衍生 goal progress。"""
     body = [
         _body_log(record_date=date(2026, 3, 1), weight=75.0, tdee=2500.0, target=2100.0),
         _body_log(record_date=date(2026, 3, 20), weight=74.0, tdee=2480.0, target=2080.0),
@@ -552,7 +552,7 @@ def test_build_tdee_calibration_given_weight_loss_will_compute_delta() -> None:
     assert calibration is not None
     # 早晨量測：半開區間天數 = measured_span_days（不含 last_body 日）
     span_days = weight.measured_span_days
-    # 比較基準是不含 offset 的公式 TDEE（2000），不是目標日均（1800）（S2）
+    # 比較基準是不含 offset 的公式 TDEE（2000），不是目標日均（1800）
     _approx(calibration.formula_tdee_per_day, 2000.0, abs=0.01)
     expected_actual = (1800.0 * span_days - float(weight.measured_change_kg) * KCAL_PER_KG_FAT) / span_days
     _approx(calibration.actual_tdee_per_day, round(expected_actual, 2), abs=0.01)
@@ -568,7 +568,7 @@ def test_build_tdee_calibration_given_weight_loss_will_compute_delta() -> None:
 
 @pytest.mark.unit
 def test_build_tdee_calibration_given_accurate_formula_and_calorie_offset_will_not_flag_higher_than_formula() -> None:
-    """S2：減脂 offset −500 且實際代謝等於公式時，delta 應為 0，不可因 offset 被誤判為「高於公式」。
+    """減脂 offset −500 且實際代謝等於公式時，delta 應為 0，不可因 offset 被誤判為「高於公式」。
 
     攝取 = 目標（2000），體重變化恰為 offset 預期的赤字，等於實際消耗 = 公式 TDEE（2500）。
     """

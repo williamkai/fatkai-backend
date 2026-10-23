@@ -90,7 +90,7 @@ class NoteService:
             raise AccessDeniedError(message="無權修改此筆記")
         was_public = old_note.visibility == NoteVisibility.PUBLIC.value
 
-        # title／content／visibility 的 explicit null 已被 schema 拒絕，None 即代表未送出（S-002）
+        # title／content／visibility 的 explicit null 已被 schema 拒絕，None 即代表未送出
         update_data = obj_in.model_dump(exclude_unset=True)
         if obj_in.visibility is not None:
             update_data["visibility"] = self._resolve_note_visibility(
@@ -161,7 +161,7 @@ class NoteService:
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _close_comment_room(self, note_id: int) -> None:
         """Note 離開公開狀態（轉私人、下架、刪除）後，通知所有 worker 關閉該 Note 的匿名留言 WS room，
-        避免已連線的訪客繼續收到留言推播（H-001）。commit 後盡力發布；即使 Redis 失敗，
+        避免已連線的訪客繼續收到留言推播。commit 後盡力發布；即使 Redis 失敗，
         留言寫入本身也會因 Note 非公開而被拒絕，不會再有新內容推播。"""
         await publish_force_disconnect(self.redis, note_comments_channel(note_id), code=status.WS_1008_POLICY_VIOLATION)
 
@@ -173,7 +173,7 @@ class NoteService:
         invalid_state_message: str,
     ) -> NoteRead:
         """Admin 狀態轉移共用流程：先讀取以區分 404 與狀態不符，再以條件式 UPDATE 原子轉移；
-        讀取後若作者或其他 Admin 已改動狀態，條件不成立即拒絕，不覆寫較新的狀態（H-B05-01）。"""
+        讀取後若作者或其他 Admin 已改動狀態，條件不成立即拒絕，不覆寫較新的狀態。"""
         note = await self.note_repo.get_by_id(note_id)
         if not note:
             raise NotFoundError(message="找不到該筆記")

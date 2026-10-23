@@ -39,7 +39,7 @@ _FoodRecAllergens = Annotated[list[Allergen], Field(max_length=len(Allergen)), A
 
 
 def _reject_explicit_nulls(model: BaseModel) -> None:
-    """偏好 PATCH 各層都不接受 null：省略代表不變，清空請送空陣列（R-018）。"""
+    """偏好 PATCH 各層都不接受 null：省略代表不變，清空請送空陣列。"""
     for field_name in model.model_fields_set:
         if getattr(model, field_name) is None:
             raise ValueError(f"{field_name} 不可設為 null，清空請送空陣列")
@@ -73,7 +73,7 @@ class DietLogPreferences(AutoSchema):
 
 
 class DietLogPreferencesPatch(AutoSchema):
-    # 未知 key 一律 422，避免拼錯的欄位被默默忽略（R-019）
+    # 未知 key 一律 422，避免拼錯的欄位被默默忽略
     model_config = ConfigDict(extra="forbid")
 
     search_keywords: list[str] | None = Field(

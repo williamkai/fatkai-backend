@@ -1,5 +1,5 @@
 # tests/services/test_chat_recipient_guard.py
-"""ChatRecipientGuard 單元測試：H-002 投遞時重驗聊天室成員資格（含短 TTL 快取）。"""
+"""ChatRecipientGuard 單元測試：投遞時重驗聊天室成員資格（含短 TTL 快取）。"""
 
 from collections.abc import Callable
 from unittest.mock import AsyncMock, MagicMock

@@ -1,4 +1,4 @@
-"""chat_room_ws 握手層級測試（R-114）：走真實的 FastAPI／Starlette WebSocket 路由，而不是直接呼叫 handler。
+"""chat_room_ws 握手層級測試：走真實的 FastAPI／Starlette WebSocket 路由，而不是直接呼叫 handler。
 
 既有 test_chat_room_ws.py 直接以 mock 取代 websocket 與 Cookie；這裡讓 Starlette 真的解析
 `Cookie` header、經過 router 與依賴注入，驗證「缺 Cookie 被拒」「Cookie 內的 token 確實傳給 AuthService」

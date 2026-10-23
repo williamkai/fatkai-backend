@@ -1,4 +1,4 @@
-"""Chat 首次加入的併發案例（R-086／Q-012）：兩條獨立 DB 連線搶同一位使用者的第一次加入。
+"""Chat 首次加入的併發案例：兩條獨立 DB 連線搶同一位使用者的第一次加入。
 
 transactional harness 的 request Session 共用同一條連線，無法製造真正的鎖等待；這裡比照
 Date Invite 的鎖交錯測試，用已提交的資料與兩個獨立 Session，並以 pg_blocking_pids 確認落敗方確實被阻塞。
@@ -83,7 +83,7 @@ async def _member_rows(room_id: int, user_id: int) -> list[ChatRoomMember]:
 async def test_authorize_and_join_given_race_loser_and_winner_banned_before_commit_will_reject_loser(
     committed_room: tuple[int, int, int],
 ) -> None:
-    """Q-012：贏家的成員列（已被 Ban）提交後，被唯一索引擋下的落敗連線不可視為加入成功。"""
+    """贏家的成員列（已被 Ban）提交後，被唯一索引擋下的落敗連線不可視為加入成功。"""
     room_id, _, joiner_id = committed_room
     async with AsyncSessionLocal() as winner, AsyncSessionLocal() as loser:
         winner.add(
@@ -106,7 +106,7 @@ async def test_authorize_and_join_given_race_loser_and_winner_banned_before_comm
 async def test_authorize_and_join_given_race_loser_and_winner_active_will_join_without_duplicate_row(
     committed_room: tuple[int, int, int],
 ) -> None:
-    """R-086：兩條連線同時搶第一次加入，恰好一筆成員列，落敗方握手成功。"""
+    """兩條連線同時搶第一次加入，恰好一筆成員列，落敗方握手成功。"""
     room_id, _, joiner_id = committed_room
     async with AsyncSessionLocal() as winner, AsyncSessionLocal() as loser:
         winner.add(build_chat_room_member(room_id=room_id, user_id=joiner_id))
@@ -124,7 +124,7 @@ async def test_authorize_and_join_given_race_loser_and_winner_active_will_join_w
 async def test_join_lifecycle_given_real_db_will_reuse_single_member_row_through_ban_and_unban(
     committed_room: tuple[int, int, int],
 ) -> None:
-    """R-084：真實 DB／Service——首次加入建立單一成員列；重複加入重用同一列並保留 created_at；
+    """真實 DB／Service——首次加入建立單一成員列；重複加入重用同一列並保留 created_at；
     Ban 後拒絕加入；Unban 後可重用同一列。"""
     room_id, _, joiner_id = committed_room
     async with AsyncSessionLocal() as session:
@@ -158,7 +158,7 @@ async def test_join_lifecycle_given_real_db_will_reuse_single_member_row_through
 async def test_authorize_and_join_given_room_soft_deleted_while_joining_will_reject_and_not_create_member(
     committed_room: tuple[int, int, int],
 ) -> None:
-    """R-086：加入者讀到有效 Room 後，房主的 soft-delete 先於加入者的共享列鎖提交，加入必須被拒且不留成員列。"""
+    """加入者讀到有效 Room 後，房主的 soft-delete 先於加入者的共享列鎖提交，加入必須被拒且不留成員列。"""
     room_id, _, joiner_id = committed_room
     async with AsyncSessionLocal() as deleter, AsyncSessionLocal() as joiner:
         await ChatRoomRepository(deleter).soft_delete(room_id)  # 已更新但尚未提交：持有 Room 列鎖
@@ -188,7 +188,7 @@ async def _join_result(session: AsyncSession, room_id: int, user_id: int) -> str
 async def test_release_transaction_given_existing_member_handshake_will_end_read_transaction(
     committed_room: tuple[int, int, int],
 ) -> None:
-    """R-096／M-012：既有成員握手只有唯讀查詢，autobegin 的 transaction 會佔住連線；
+    """既有成員握手只有唯讀查詢，autobegin 的 transaction 會佔住連線；
     release_transaction 之後必須真的不在 transaction 內，連線才會歸還 pool。"""
     room_id, _, joiner_id = committed_room
     async with AsyncSessionLocal.begin() as session:

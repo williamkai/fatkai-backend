@@ -69,7 +69,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
 
     async def get_read_by_id_fresh(self, record_id: int) -> Exercise | None:
         """PATCH後建立回應DTO前使用：強制覆蓋identity map，避免`update()`內部
-        scalar-only refetch留下的noload image_file殘留（M-SP2-B05-02）。"""
+        scalar-only refetch留下的noload image_file殘留。"""
         stmt = (
             select(self.model)
             .where(self.model.id == record_id, self.model.deleted_at.is_(None))
@@ -208,7 +208,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
     async def get_by_user_and_client_uuid(self, user_id: int, client_uuid: UUID) -> Exercise | None:
         """依 creator 查詢 client_uuid，供離線同步冪等建立使用（重送同一筆時回傳既有資源）。
         刻意包含已刪除列：client_uuid 為全表唯一，重送已刪除資源的建立請求時回傳該 tombstone，
-        由客戶端下次 pull 套用刪除（L-B20-01）。
+        由客戶端下次 pull 套用刪除。
         """
         stmt = (
             select(self.model)
@@ -337,7 +337,7 @@ class ExerciseRepository(BaseRepository[Exercise]):
         """共享 FileResource 被原地替換後，推進所有引用它的未刪除列（Public root 與 Fork）的 updated_at。
 
         `image_url` 由 FileResource 動態投影，不存在本表；不推進游標的話，PWA 增量同步不會重拉這些列，
-        裝置會一直留著已失效的舊 URL（L-070）。
+        裝置會一直留著已失效的舊 URL。
         """
         stmt = (
             update(self.model)

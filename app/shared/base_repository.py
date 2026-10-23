@@ -152,7 +152,7 @@ class BaseRepository[ModelType: Base]:
         故意不呼叫 _filter_not_deleted：軟刪除的紀錄也要回傳，讓裝置知道要從本地鏡像移除。
         since 為 None 代表裝置尚無本地鏡像，回傳全部歷史（含已刪除）當作初始化。
         帶 after_id 時改用 (updated_at, id) keyset 條件並忽略 page：offset 分頁在翻頁途中有列被更新時
-        會讓後面的列前移而被永久跳過（R-034）；未帶則維持 offset 分頁以相容舊客戶端。
+        會讓後面的列前移而被永久跳過；未帶則維持 offset 分頁以相容舊客戶端。
         """
         model = cast(type[TimestampMixin], self.model)
         stmt = select(self.model).where(*conditions).options(*options)
