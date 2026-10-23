@@ -380,6 +380,13 @@ Never run raw pytest, `python -m pytest`, `uv run pytest`, manual `MODE=testing`
 
 When the user requests tests through `/test`, follow `docs/agent-playbooks/task-modes.md`: propose tier and coverage first, wait for approval, then generate functions of at most 50 lines and verify through Make.
 
+## Branches, PRs and CI
+
+- Daily work: branch off `dev`, push, open a PR into `dev`. `.github/workflows/ci.yml` runs on PRs into `dev`/`main` and on pushes to `dev`/`main`: `ruff check`, `ruff format --check`, `make typecheck`, `make test` against PostgreSQL 18 + Redis service containers. Merge only on green.
+- Merging a PR never deploys. Production deploys only when a `vX.Y.Z` tag is pushed, after the release steps in `docs/agent-playbooks/release.md`; `deploy.yml` re-runs the same CI gate before building anything.
+- Tags are created on a release commit during a release, never on a PR (a PR can only carry labels).
+- CI runs the same commands as the Testing section; run them locally before pushing. Never skip, disable, or weaken a test to turn CI green. `make typecheck-workers` is not part of CI; run it locally when `workers/` or its dependencies change.
+
 ## Task Playbooks
 
 Load playbooks only when relevant:

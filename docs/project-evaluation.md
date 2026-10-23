@@ -58,10 +58,10 @@ uv 初次執行被沙箱的快取寫入限制擋住，依工具權限流程重�
 | M-EVAL-01：刪除後舊 Guest token 仍可使用 | 已有所有 Guest 入口回 404、歷史回覆不被改動的回歸保障，不再列為現況缺陷 |
 | Finance 的真實併發證據有限 | 現有獨立 Session 測試驗證 UUID 重送只套用一次、反向轉帳不死結、關帳與轉帳總額守恆 |
 | 備份只有手冊、尚待首次隔離還原 | 已有維護者回報的本機隔離還原紀錄；部署腳本也新增升版前備份關卡。完整 production 切換仍未全驗 |
-| 建議補 CI 測試 job、設定／量測 RTO | 已有明確決議採本機手動 gate、不設 RTO；本評價尊重此契約，不重新列成必做項目 |
+| 建議補 CI 測試 job、設定／量測 RTO | CI 測試 job 已於 2026-10-23 補上（PR 與部署前皆執行，見 known-design §48）；RTO 仍採不設定的決議，本評價不列為必做項目 |
 | Domain 主要是個人紀錄與帳務 | 已增加 Coaching、Catalog Import、Food Recommendation、Recommendation Blocklist 與 Image Transform |
 
-DateInvite 證據見 [刪除撤銷測試](../tests/integration/api/test_date_invite_api_integration.py#L46)、[完整生命週期](../tests/integration/api/test_date_invite_api_integration.py#L157)、[真實鎖等待](../tests/integration/api/test_date_invite_api_integration.py#L458)；Finance 見 [多連線測試](../tests/integration/test_finance_concurrency_integration.py#L145)。恢復範圍依 [Restore Drill](operations/backup-and-restore.md#restore-drill)，手動 gate 依 [known-design §48](decisions/known-design/operations.md#48-release-gate-is-manual-the-deploy-workflow-has-no-automated-test-job)。
+DateInvite 證據見 [刪除撤銷測試](../tests/integration/api/test_date_invite_api_integration.py#L46)、[完整生命週期](../tests/integration/api/test_date_invite_api_integration.py#L157)、[真實鎖等待](../tests/integration/api/test_date_invite_api_integration.py#L458)；Finance 見 [多連線測試](../tests/integration/test_finance_concurrency_integration.py#L145)。恢復範圍依 [Restore Drill](operations/backup-and-restore.md#restore-drill)，發版 gate 依 [known-design §48](decisions/known-design/operations.md#48-release-gate-local-manual-gate-plus-a-ci-test-job)。
 
 ## 現在最有工程價值的地方
 
