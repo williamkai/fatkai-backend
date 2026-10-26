@@ -18,3 +18,4 @@ class GuideTopic(StrEnum):
     WEIGHT_ENERGY_ANALYSIS = "WEIGHT_ENERGY_ANALYSIS"  # 體重熱量分析：攝取對照 TDEE 與體重趨勢
     WORKOUT_PROGRESS = "WORKOUT_PROGRESS"  # 訓練成長：重量與頻率的進步
     SPENDING_ANALYSIS = "SPENDING_ANALYSIS"  # 花費分析：財務收支的分類統計
+    APP_INSTALL = "APP_INSTALL"  # 安裝成 App：PWA 安裝與離線使用

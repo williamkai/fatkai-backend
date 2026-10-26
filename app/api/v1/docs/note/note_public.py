@@ -63,7 +63,7 @@ GUIDES_DESC = """
 
 ## 查詢條件
 - **type**：兩類。模組說明用系統模組代碼（`ModuleCode`，例如 `DIET_LOG`），新增模組時自動支援；
-  情境導覽用主題（`OVERVIEW`、`WEIGHT_ENERGY_ANALYSIS`、`WORKOUT_PROGRESS`、`SPENDING_ANALYSIS`）。
+  情境導覽用主題（`OVERVIEW`、`WEIGHT_ENERGY_ANALYSIS`、`WORKOUT_PROGRESS`、`SPENDING_ANALYSIS`、`APP_INSTALL`）。
 - 後端固定篩選：`visibility=public`、作者為 admin 角色且帳號啟用、未刪除。
 - 標籤須包含 `guide:<type>`（例如 `guide:DIET_LOG`）。
 - 其他使用者即使加上相同標籤也不會出現。

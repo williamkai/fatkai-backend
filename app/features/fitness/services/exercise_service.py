@@ -135,7 +135,7 @@ class ExerciseService:
     async def update_exercise(self, exercise_id: int, current_user: TokenUser, obj_in: ExerciseUpdate) -> ExerciseRead:
         """
         [公開項目編輯策略 - Wiki 協作模式]
-        公開動作（is_public=True）允許任何登入用戶修改內容，類似 Wiki 協作編輯。
+        公開動作（is_public=True）允許任何已開通動作庫（EXERCISE_LIB）模組的登入用戶修改內容，類似 Wiki 協作編輯。
         修改時記錄 last_editor_id 保留編輯軌跡，但不轉移所有權。
         刪除權限仍僅限建立者／Admin，防止他人誤刪公共資源。
         ※ 此為刻意設計，非權限漏洞。
