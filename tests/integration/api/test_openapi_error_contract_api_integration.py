@@ -73,7 +73,7 @@ _ERROR_CONTRACTS = (
     ("/v1/life-calculator/goals/", "post", frozenset({"400", "401", "422"})),
     ("/v1/life-calculator/goals/{goal_id}", "patch", frozenset({"400", "401", "404", "422"})),
     ("/v1/life-calculator/goals/{goal_id}", "delete", frozenset({"401", "404", "422"})),
-    # Chat（R-087）
+    # Chat
     ("/v1/chat/rooms", "get", _AUTH_QUERY_ERRORS),
     ("/v1/chat/rooms", "post", frozenset({"401", "403", "422", "429"})),
     ("/v1/chat/rooms/{room_id}", "get", frozenset({"401", "404", "422"})),
@@ -84,10 +84,10 @@ _ERROR_CONTRACTS = (
     ("/v1/chat/rooms/{room_id}/members", "get", _ITEM_ERRORS),
     ("/v1/chat/rooms/{room_id}/members/{user_id}/unban", "post", _ITEM_CONFLICT_ERRORS),
     ("/v1/chat/rooms/{room_id}/messages", "get", _ITEM_ERRORS),
-    # Notification（R-093）
+    # Notification
     ("/v1/notifications/subscriptions", "post", _AUTH_QUERY_ERRORS | {"429"}),
     ("/v1/notifications/subscriptions", "delete", _AUTH_QUERY_ERRORS),
-    # Image Transform（R-100）
+    # Image Transform
     ("/v1/image-transforms/options", "get", frozenset({"401", "403"})),
     ("/v1/image-transforms", "post", frozenset({"400", "401", "403", "404", "422", "429"})),
     ("/v1/image-transforms", "get", frozenset({"401", "403", "422"})),
@@ -135,7 +135,7 @@ async def test_openapi_error_contract_given_any_v1_operation_will_declare_server
 async def test_openapi_guest_response_given_404_will_document_token_and_location_cases(
     async_client: AsyncClient,
 ) -> None:
-    """L-054：同一個 404 response 要同時保留 token 無效與地點不屬於此任務兩個範例。"""
+    """同一個 404 response 要同時保留 token 無效與地點不屬於此任務兩個範例。"""
     schema = (await async_client.get("/openapi.json")).json()
     examples = schema["paths"]["/v1/date-invites/guest/response"]["post"]["responses"]["404"]["content"][
         "application/json"
@@ -147,7 +147,7 @@ async def test_openapi_guest_response_given_404_will_document_token_and_location
 async def test_openapi_422_given_validation_error_will_document_error_list_and_match_runtime(
     async_client: AsyncClient,
 ) -> None:
-    """L-055：422 範例的 data 為錯誤清單，與實際 validation handler 回應同型別。"""
+    """422 範例的 data 為錯誤清單，與實際 validation handler 回應同型別。"""
     schema = (await async_client.get("/openapi.json")).json()
     documented = schema["paths"]["/v1/date-invites/guest/response"]["post"]["responses"]["422"]["content"][
         "application/json"
@@ -165,7 +165,7 @@ async def test_openapi_shared_errors_given_status_will_declare_envelope_schema(
     async_client: AsyncClient,
     status: str,
 ) -> None:
-    """L-077：共用錯誤回應要有可機器讀取的 ResponseSchema envelope 欄位契約。"""
+    """共用錯誤回應要有可機器讀取的 ResponseSchema envelope 欄位契約。"""
     schema = (await async_client.get("/openapi.json")).json()
     content = schema["paths"]["/v1/finance/accounts/"]["get"]["responses"][status]["content"]["application/json"]
     ref = content["schema"]["$ref"].rsplit("/", 1)[-1]
@@ -187,7 +187,7 @@ async def test_openapi_shared_errors_given_status_will_document_reachable_code_e
     status: str,
     expected_codes: set[str],
 ) -> None:
-    """L-077：examples 需涵蓋該狀態碼可達的父類／子類 code 與 development 500 變體。"""
+    """examples 需涵蓋該狀態碼可達的父類／子類 code 與 development 500 變體。"""
     schema = (await async_client.get("/openapi.json")).json()
     examples = schema["paths"]["/v1/finance/accounts/"]["get"]["responses"][status]["content"]["application/json"][
         "examples"

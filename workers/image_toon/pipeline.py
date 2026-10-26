@@ -71,7 +71,7 @@ def _transform(job: JobMessageV2, uploads_dir: Path, renderer: ToonRenderer, max
 def _open_source(source_path: Path, max_source_pixels: int) -> Image.Image:
     """讀入整張原圖後關閉檔案；copy 保留 EXIF，由引擎依拍攝方向轉正。
 
-    先只讀檔頭檢查像素數，超過上限就不解碼（M-016）；解碼一張超大圖可能吃掉數 GB 記憶體。"""
+    先只讀檔頭檢查像素數，超過上限就不解碼；解碼一張超大圖可能吃掉數 GB 記憶體。"""
     try:
         with Image.open(source_path) as image:
             pixels = image.width * image.height

@@ -162,7 +162,7 @@ async def test_fork_food_item_given_client_uuid_will_use_it_on_new_fork(mock_db:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_fork_food_item_given_integrity_error_will_return_existing_fork(mock_db: AsyncMock) -> None:
-    """併發 UNIQUE 衝突時冪等回傳既有 fork（M-11）。"""
+    """併發 UNIQUE 衝突時冪等回傳既有 fork。"""
     _stub_begin_nested(mock_db)
     public_src = _food_item(id=10, is_public=True, creator_id=999)
     forked = _food_item(id=20, parent_id=10, is_public=False, creator_id=1)

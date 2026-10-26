@@ -346,7 +346,7 @@ async def test_execute_given_commit_failure_will_keep_pending_token_for_retry(
     mock_db: AsyncMock,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-003：建帳 commit 失敗時不清 Redis，同一 token 仍可重試。"""
+    """建帳 commit 失敗時不清 Redis，同一 token 仍可重試。"""
     monkeypatch.setattr("app.features.auth.services.user_provisioning_service.UserProfile", SimpleNamespace)
     mock_db.commit = AsyncMock(side_effect=DatabaseError())
     redis = _InMemoryRedis()
@@ -371,7 +371,7 @@ async def test_execute_given_redis_delete_fails_after_commit_will_be_idempotent_
     mock_db: AsyncMock,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-003：commit 成功但清 Redis 失敗；同 token 重試時偵測 User 已存在，冪等清理並回成功、不再建帳。"""
+    """commit 成功但清 Redis 失敗；同 token 重試時偵測 User 已存在，冪等清理並回成功、不再建帳。"""
     monkeypatch.setattr("app.features.auth.services.user_provisioning_service.UserProfile", SimpleNamespace)
     mock_db.commit = AsyncMock()
     redis = _InMemoryRedis()
@@ -412,7 +412,7 @@ async def test_execute_given_redis_delete_fails_after_commit_will_be_idempotent_
 async def test_execute_given_email_registered_with_other_credentials_will_raise_conflict_and_clear_pending(
     mock_db: AsyncMock, existing: SimpleNamespace
 ) -> None:
-    """S3：期間已用 Google 註冊或密碼不同時，不可回報成功（這次輸入的密碼沒有被套用）；待驗證資料仍要清掉。"""
+    """期間已用 Google 註冊或密碼不同時，不可回報成功（這次輸入的密碼沒有被套用）；待驗證資料仍要清掉。"""
     redis = _InMemoryRedis()
     _seed_pending(redis, "t-taken", "taken@example.com", "takenuser")
     user_repo = AsyncMock(spec=UserRepository)

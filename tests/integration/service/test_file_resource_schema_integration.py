@@ -1,4 +1,4 @@
-"""FileResource 資料表契約：以 Alembic 建出的真實 schema 檢查欄位、FK 與索引（R-023）。"""
+"""FileResource 資料表契約：以 Alembic 建出的真實 schema 檢查欄位、FK 與索引。"""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ async def test_file_resources_given_duplicate_url_will_be_rejected_by_unique_ind
     api_user_factory: ApiUserFactory,
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """S22：磁碟檔案以 url（檔名）對應，同一 url 只能登記一列，避免刪除一列連帶刪掉另一列仍引用的檔案。"""
+    """磁碟檔案以 url（檔名）對應，同一 url 只能登記一列，避免刪除一列連帶刪掉另一列仍引用的檔案。"""
     credentials = await api_user_factory.create()
     url = "a" * 32 + ".webp"
 

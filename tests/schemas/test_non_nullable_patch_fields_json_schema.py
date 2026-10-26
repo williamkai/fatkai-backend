@@ -1,4 +1,4 @@
-"""全專案 schema 契約：送 null 會被拒絕的欄位，JSON Schema 不得宣告 null（L-013、L-015）。"""
+"""全專案 schema 契約：送 null 會被拒絕的欄位，JSON Schema 不得宣告 null。"""
 
 import importlib
 import inspect

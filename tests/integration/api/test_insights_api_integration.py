@@ -195,7 +195,7 @@ async def test_get_energy_balance_insights_given_populated_users_will_use_only_o
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-112：兩位 User 各自有 BodyMetric 與 DietLog；回應的攝取、補值與 LOCF 只來自本人有效資料。"""
+    """兩位 User 各自有 BodyMetric 與 DietLog；回應的攝取、補值與 LOCF 只來自本人有效資料。"""
     owner = await api_user_factory.create(module_codes=_POPULATED_MODULES)
     other = await api_user_factory.create(module_codes=_POPULATED_MODULES)
     owner_headers = auth_headers(await async_login(async_client, owner))
@@ -249,7 +249,7 @@ async def test_get_energy_balance_insights_given_extension_without_diet_logs_wil
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-072：有兩筆體態、延伸區完全沒有飲食紀錄時，weight 投影為 null，不把「未知攝取」呈現成體重維持不變。"""
+    """有兩筆體態、延伸區完全沒有飲食紀錄時，weight 投影為 null，不把「未知攝取」呈現成體重維持不變。"""
     credentials = await api_user_factory.create(module_codes=_POPULATED_MODULES)
     headers = auth_headers(await async_login(async_client, credentials))
     await _seed_insights_user(async_client, headers, servings_by_day={})

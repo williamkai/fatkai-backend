@@ -72,7 +72,7 @@ class CompleteRegistrationUseCase:
     ) -> dict[str, str]:
         """Email 已有帳號：清掉待驗證資料。
 
-        若既有帳號的密碼就是這次輸入的密碼，代表是同一個人重送（例如 commit 成功但清 Redis 失敗後重試，R-003），
+        若既有帳號的密碼就是這次輸入的密碼，代表是同一個人重送（例如 commit 成功但清 Redis 失敗後重試），
         冪等回成功；否則（例如期間已改用 Google 註冊）明確告知，不可回報成功——這次輸入的密碼沒有被套用到任何帳號。
         """
         await self.pending_store.delete(token, data["email"], data["username"])

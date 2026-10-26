@@ -1,4 +1,4 @@
-"""build_linked_goal_sync_update 單元測試（M-01 雙向 status 語意）。"""
+"""build_linked_goal_sync_update 單元測試（雙向 status 語意）。"""
 
 from decimal import Decimal
 

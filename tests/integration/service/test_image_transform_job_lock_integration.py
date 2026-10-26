@@ -1,5 +1,5 @@
 # tests/integration/service/test_image_transform_job_lock_integration.py
-"""ImageTransformJobRepository per-user advisory lock 整合測試（S8）。"""
+"""ImageTransformJobRepository per-user advisory lock 整合測試。"""
 
 from __future__ import annotations
 

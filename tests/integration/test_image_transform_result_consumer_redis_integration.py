@@ -1,4 +1,4 @@
-"""ImageTransformResultConsumer 對真實 Redis Stream 的 pending 恢復整合測試（S7）。"""
+"""ImageTransformResultConsumer 對真實 Redis Stream 的 pending 恢復整合測試。"""
 
 from __future__ import annotations
 

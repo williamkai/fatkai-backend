@@ -77,7 +77,7 @@ async def test_budget_patch_given_items_null_or_empty_will_keep_or_clear_items(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-037：items 省略／null 不變更明細，非空陣列全量替換、items=[] 清空，回應與持久狀態一致。"""
+    """items 省略／null 不變更明細，非空陣列全量替換、items=[] 清空，回應與持久狀態一致。"""
     api = await create_finance_api(async_client, api_user_factory)
     category_id = resource_id(await create_category(api, name="明細分類", category_type="expense"))
     other_id = resource_id(await create_category(api, name="替換分類", category_type="expense"))

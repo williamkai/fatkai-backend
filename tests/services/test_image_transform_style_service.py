@@ -79,7 +79,7 @@ def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_style_given_concurrent_duplicate_code_will_raise_conflict_not_db_error() -> None:
-    """L-067：pre-check 通過後另一請求搶先建立同 code，唯一索引擋下時回 409，而非 500 DB_ERROR。"""
+    """pre-check 通過後另一請求搶先建立同 code，唯一索引擋下時回 409，而非 500 DB_ERROR。"""
     service, session, style_repo = _service()
     style_repo.code_exists = AsyncMock(return_value=False)
     style_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
@@ -179,7 +179,7 @@ async def test_delete_style_given_existing_style_will_soft_delete_and_commit() -
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_style_given_response_read_fails_will_not_commit() -> None:
-    """L-068：回傳內容要在 commit 前組好；讀取失敗走 rollback，不留下 caller 收到 500 卻已建立的 Style。"""
+    """回傳內容要在 commit 前組好；讀取失敗走 rollback，不留下 caller 收到 500 卻已建立的 Style。"""
     service, session, style_repo = _service()
     style_repo.create = AsyncMock(return_value=SimpleNamespace(id=3))
     style_repo.get_not_deleted = AsyncMock(side_effect=DatabaseError())
@@ -205,7 +205,7 @@ async def test_update_style_given_response_read_fails_will_not_commit() -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_style_given_params_will_validate_against_inventory_before_writing() -> None:
-    """R-106：更新帶 params 時必須先確認模型清單，且驗證發生在寫入之前。"""
+    """更新帶 params 時必須先確認模型清單，且驗證發生在寫入之前。"""
     service, session, style_repo = _service()
     order: list[str] = []
     service.inventory.ensure_available = AsyncMock(side_effect=lambda *_: order.append("inventory"))

@@ -1,4 +1,4 @@
-"""chat_room_ws 端點層級測試（deep-code-review 殘餘風險：WS 層本身無測試）。
+"""chat_room_ws 端點層級測試。
 
 直接呼叫 endpoint coroutine 並以 mock 取代所有依賴（websocket／room_service／
 message_service／auth_service／hub／redis），驗證 accept-before-close 順序、
@@ -232,7 +232,7 @@ async def test_chat_room_ws_given_room_at_capacity_will_close_with_try_again_lat
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_chat_room_ws_given_capacity_taken_during_presence_await_will_close_without_hub_connect() -> None:
-    """M-021：Presence await 期間名額被其他握手佔滿，登記前重檢須拒絕並補償上線計數。"""
+    """Presence await 期間名額被其他握手佔滿，登記前重檢須拒絕並補償上線計數。"""
     ws = _ws()
     deps = _deps()
     deps.auth_service.get_current_user = AsyncMock(return_value=_token())
@@ -266,7 +266,7 @@ async def test_chat_room_ws_given_normal_disconnect_will_mark_online_then_offlin
     assert deps.redis.hincrby.await_count == 2
     online_call, offline_call = deps.redis.hincrby.await_args_list
     assert online_call.args[-1] == 1
-    # 兩次寫入都必須續 TTL，否則完全沒有其他連線異動的房間永遠不會過期（殘餘風險迴歸測試）
+    # 兩次寫入都必須續 TTL，否則完全沒有其他連線異動的房間永遠不會過期
     assert deps.redis.expire.await_count == 2
     for expire_call in deps.redis.expire.await_args_list:
         assert expire_call.args[-1] == CHAT_ROOM_ONLINE_MEMBERS_TTL_SECONDS
@@ -337,7 +337,7 @@ async def test_chat_room_ws_given_unexpected_exception_in_receive_loop_will_stil
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_chat_room_ws_given_mark_offline_redis_failure_will_still_disconnect_from_hub() -> None:
-    """殘餘風險迴歸測試：`_mark_offline` 本身因 Redis 斷線拋例外時，`hub.disconnect()`
+    """`_mark_offline` 本身因 Redis 斷線拋例外時，`hub.disconnect()`
     仍必須執行，否則該 WebSocket 永遠留在單一 worker 的記憶體連線清單造成洩漏。"""
     ws = _ws()
     deps = _deps()
@@ -355,7 +355,7 @@ async def test_chat_room_ws_given_mark_offline_redis_failure_will_still_disconne
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_chat_room_ws_given_mark_online_redis_failure_will_not_decrement_on_disconnect() -> None:
-    """M-06 迴歸測試：`_mark_online` 因 Redis 失敗未能成功 +1 時，斷線的 `_mark_offline`
+    """`_mark_online` 因 Redis 失敗未能成功 +1 時，斷線的 `_mark_offline`
     不應再執行 -1，否則計數器會被打成負值，讓仍在線的其他使用者被 `_online_user_ids` 誤判為離線。"""
     ws = _ws()
     deps = _deps()
@@ -398,7 +398,7 @@ async def test_notify_offline_members_will_execute_use_case_with_message_fields(
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_notify_offline_members_given_use_case_failure_will_not_raise() -> None:
-    """M-01 迴歸：推播是訊息送出後的附加效果，失敗不能影響訊息本身已經送出成功的結果。"""
+    """推播是訊息送出後的附加效果，失敗不能影響訊息本身已經送出成功的結果。"""
     use_case = AsyncMock(spec=NotifyOfflineMembersUseCase)
     use_case.execute = AsyncMock(side_effect=RuntimeError("push provider down"))
 
@@ -408,7 +408,7 @@ async def test_notify_offline_members_given_use_case_failure_will_not_raise() ->
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_chat_room_ws_given_handshake_and_frames_will_release_transaction_before_each_wait() -> None:
-    """M-012：握手後與每個 frame 處理完（含錯誤 frame）都要結束 transaction，再等待下一個 frame。"""
+    """握手後與每個 frame 處理完（含錯誤 frame）都要結束 transaction，再等待下一個 frame。"""
     events: list[str] = []
     ws = _ws()
 
@@ -433,7 +433,7 @@ async def test_chat_room_ws_given_handshake_and_frames_will_release_transaction_
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_chat_room_ws_given_expire_fails_after_hincrby_will_still_decrement_on_disconnect() -> None:
-    """L-063：HINCRBY 已成功但 EXPIRE 失敗時，計數器已被 +1，斷線時必須對稱 -1，否則使用者永遠顯示在線。"""
+    """HINCRBY 已成功但 EXPIRE 失敗時，計數器已被 +1，斷線時必須對稱 -1，否則使用者永遠顯示在線。"""
     ws = _ws()
     deps = _deps()
     deps.auth_service.get_current_user = AsyncMock(return_value=_token(user_id=9))
@@ -450,7 +450,7 @@ async def test_chat_room_ws_given_expire_fails_after_hincrby_will_still_decremen
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_chat_room_ws_given_cancelled_during_mark_online_will_compensate_counter() -> None:
-    """L-063：HINCRBY 成功後在 EXPIRE／推播階段被取消，需補償 -1 再讓取消往外傳。"""
+    """HINCRBY 成功後在 EXPIRE／推播階段被取消，需補償 -1 再讓取消往外傳。"""
     ws = _ws()
     deps = _deps()
     deps.auth_service.get_current_user = AsyncMock(return_value=_token(user_id=9))
@@ -469,7 +469,7 @@ async def test_chat_room_ws_given_cancelled_during_mark_online_will_compensate_c
 async def test_watch_session_given_revoked_token_will_close_connection_with_policy_violation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Q-014：閒置的長連線也要定期重驗撤銷（登出／權限變更），不能等到下次發言才發現。"""
+    """閒置的長連線也要定期重驗撤銷（登出／權限變更），不能等到下次發言才發現。"""
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
     ws = _ws()
     auth_service = AsyncMock(spec=AuthService)
@@ -511,7 +511,7 @@ async def test_watch_session_given_redis_unavailable_will_keep_connection_and_re
 async def test_watch_session_given_database_error_will_keep_running_and_recheck_next_round(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """F-C09：非預期例外（如 DatabaseError）不得讓 watcher 靜默結束；下一輪仍重驗，之後撤銷仍會關閉連線。"""
+    """非預期例外（如 DatabaseError）不得讓 watcher 靜默結束；下一輪仍重驗，之後撤銷仍會關閉連線。"""
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
     ws = _ws()
     auth_service = AsyncMock(spec=AuthService)
@@ -530,7 +530,7 @@ async def test_watch_session_given_database_error_will_keep_running_and_recheck_
 async def test_watch_session_given_revoked_token_will_not_use_request_scoped_revocation_check(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """F-C09：watcher 只能走獨立 Session 的重驗入口，不得呼叫使用請求共用 Session 的版本。"""
+    """watcher 只能走獨立 Session 的重驗入口，不得呼叫使用請求共用 Session 的版本。"""
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
     ws = _ws()
     auth_service = AsyncMock(spec=AuthService)
@@ -579,7 +579,7 @@ def _sent_events(ws: AsyncMock) -> list[dict[str, object]]:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_chat_room_ws_given_valid_frame_will_send_message_then_notify_offline_members_in_order() -> None:
-    """R-089／R-097：有效 frame 先寫入訊息，成功後才通知離線成員（兩段有先後）。"""
+    """有效 frame 先寫入訊息，成功後才通知離線成員（兩段有先後）。"""
     events: list[str] = []
     ws = _ws()
     ws.receive_text = _frames('{"content": "大家好"}')
@@ -610,7 +610,7 @@ async def test_chat_room_ws_given_valid_frame_will_send_message_then_notify_offl
     "raw", ["not-json", '{"content": ""}', '{"text": "欄位名稱錯"}'], ids=["bad-json", "empty", "wrong-key"]
 )
 async def test_chat_room_ws_given_invalid_frame_will_reply_error_only_to_sender_and_not_write(raw: str) -> None:
-    """R-089：格式錯誤的 frame 只回錯誤給這條連線，不寫入、不通知、不斷線。"""
+    """格式錯誤的 frame 只回錯誤給這條連線，不寫入、不通知、不斷線。"""
     ws = _ws()
     ws.receive_text = _frames(raw)
     deps = _connected_deps()
@@ -633,7 +633,7 @@ async def test_chat_room_ws_given_invalid_frame_will_reply_error_only_to_sender_
 async def test_chat_room_ws_given_send_database_error_will_reply_error_and_keep_connection(
     error: Exception,
 ) -> None:
-    """C1：寫入遇 DB 錯誤（含 lock_timeout／statement_timeout）只回 error 事件，不斷線，下一個 frame 仍可處理。"""
+    """寫入遇 DB 錯誤（含 lock_timeout／statement_timeout）只回 error 事件，不斷線，下一個 frame 仍可處理。"""
     ws = _ws()
     ws.receive_text = _frames('{"content": "hi", "client_id": "c1"}', '{"content": "again"}')
     deps = _connected_deps()
@@ -651,7 +651,7 @@ async def test_chat_room_ws_given_send_database_error_will_reply_error_and_keep_
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_chat_room_ws_given_send_rejected_will_reply_business_error_and_skip_notification() -> None:
-    """R-097：訊息寫入被拒（例如未設暱稱）時，不可通知離線成員。"""
+    """訊息寫入被拒（例如未設暱稱）時，不可通知離線成員。"""
     ws = _ws()
     ws.receive_text = _frames('{"content": "hi"}')
     deps = _connected_deps()
@@ -668,7 +668,7 @@ async def test_chat_room_ws_given_send_rejected_will_reply_business_error_and_sk
 async def test_chat_room_ws_given_send_rate_limit_exceeded_will_reply_error_and_keep_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-089：每連線發言頻率超限時只回錯誤給這條連線，不寫入、不通知、不斷線。"""
+    """每連線發言頻率超限時只回錯誤給這條連線，不寫入、不通知、不斷線。"""
 
     async def limited(*_args: object, bucket: str, **_kwargs: object) -> None:
         if bucket == "chat_message_send":
@@ -690,7 +690,7 @@ async def test_chat_room_ws_given_send_rate_limit_exceeded_will_reply_error_and_
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_chat_room_ws_given_content_over_limit_will_reply_format_error_and_not_write() -> None:
-    """R-089：越界內容（超過 CHAT_MESSAGE_CONTENT_MAX_LENGTH）與格式錯誤同樣只回錯誤、不寫入。"""
+    """越界內容（超過 CHAT_MESSAGE_CONTENT_MAX_LENGTH）與格式錯誤同樣只回錯誤、不寫入。"""
     ws = _ws()
     ws.receive_text = _frames(json.dumps({"content": "x" * (CHAT_MESSAGE_CONTENT_MAX_LENGTH + 1)}))
     deps = _connected_deps()
@@ -705,7 +705,7 @@ async def test_chat_room_ws_given_content_over_limit_will_reply_format_error_and
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_chat_room_ws_given_push_notification_fails_after_message_sent_will_keep_connection_and_message() -> None:
-    """R-097：訊息已成功寫入後離線推播失敗，不撤銷訊息結果、不斷線，後續 frame 仍可處理。"""
+    """訊息已成功寫入後離線推播失敗，不撤銷訊息結果、不斷線，後續 frame 仍可處理。"""
     ws = _ws()
     ws.receive_text = _frames('{"content": "第一則"}', '{"content": "第二則"}')
     deps = _connected_deps()
@@ -724,7 +724,7 @@ async def test_chat_room_ws_given_push_notification_fails_after_message_sent_wil
     "outcome", ["sent", "rejected", "invalid"], ids=["send-success", "send-rejected", "invalid-frame"]
 )
 async def test_chat_room_ws_given_each_frame_branch_will_release_transaction_before_next_wait(outcome: str) -> None:
-    """R-096：成功寫入、被業務拒絕、格式錯誤三種 frame 分支處理完都要先釋放 transaction 才等下一個 frame。"""
+    """成功寫入、被業務拒絕、格式錯誤三種 frame 分支處理完都要先釋放 transaction 才等下一個 frame。"""
     events: list[str] = []
     ws = _ws()
     frames = {
@@ -755,7 +755,7 @@ async def test_chat_room_ws_given_each_frame_branch_will_release_transaction_bef
     assert events == ["release", "receive", "release", "receive"]
 
 
-# ── S36：client_id 與 message_ack ──────────────────────────────────────────────────────────
+# ── client_id 與 message_ack ──────────────────────────────────────────────────────────
 
 _CLIENT_ID = "3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b"
 
@@ -763,7 +763,7 @@ _CLIENT_ID = "3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b"
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_chat_room_ws_given_client_id_and_success_will_ack_sender_before_notifying_offline_members() -> None:
-    """S36：帶 client_id 的訊息寫入成功後只回 message_ack 給送出者，且早於離線通知。"""
+    """帶 client_id 的訊息寫入成功後只回 message_ack 給送出者，且早於離線通知。"""
     events: list[str] = []
     ws = _ws()
     ws.receive_text = _frames(json.dumps({"content": "大家好", "client_id": _CLIENT_ID}))

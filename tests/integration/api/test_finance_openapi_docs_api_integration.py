@@ -1,4 +1,4 @@
-"""Finance OpenAPI 說明契約：固定交易共通規則、PATCH null 規則與 partition 重送行為（R-031、R-037、R-042）。"""
+"""Finance OpenAPI 說明契約：固定交易共通規則、PATCH null 規則與 partition 重送行為。"""
 
 from __future__ import annotations
 

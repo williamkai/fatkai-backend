@@ -212,7 +212,7 @@ async def test_send_test_email_given_resend_raises_will_raise_email_send_error(
 async def test_send_test_email_given_slow_provider_will_return_time_after_resend_accepts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """send_test_email：sent_at 為收到 Resend 成功回應後的時間，而非呼叫前（L-020）。"""
+    """send_test_email：sent_at 為收到 Resend 成功回應後的時間，而非呼叫前。"""
     before_send = datetime(2026, 9, 28, 1, 0, 0, tzinfo=UTC)
     after_send = datetime(2026, 9, 28, 1, 0, 5, tzinfo=UTC)
     clock = iter([before_send, after_send])
@@ -229,7 +229,7 @@ async def test_send_test_email_given_slow_provider_will_return_time_after_resend
 async def test_send_test_email_given_clock_reads_will_sample_accepted_time_after_resend_returns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-125：以事件順序固定 accepted_at 必須在 Resend 成功返回之後才取樣（不只比對兩個時間值）。"""
+    """以事件順序固定 accepted_at 必須在 Resend 成功返回之後才取樣（不只比對兩個時間值）。"""
     events: list[str] = []
     instants = iter([datetime(2026, 9, 28, 1, 0, 0, tzinfo=UTC), datetime(2026, 9, 28, 1, 0, 5, tzinfo=UTC)])
 

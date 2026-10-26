@@ -8,7 +8,7 @@ from app.features.date_invite.schemas.guest_public_schema import GuestResponseSu
 from app.shared.base_schema import ResponseSchema
 
 # 全檔 Public；靠 token 存取，不掛 CurrentUser／require_module，僅掛 Rate Limit 防濫用
-# token 放在 X-Guest-Token header，不進 URL，避免寫入 Nginx／應用程式 access log（M-010）
+# token 放在 X-Guest-Token header，不進 URL，避免寫入 Nginx／應用程式 access log
 
 GuestTokenHeader = Annotated[
     str,

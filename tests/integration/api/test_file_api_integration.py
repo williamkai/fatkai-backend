@@ -226,7 +226,7 @@ async def _assert_file_record(
 async def test_file_upload_openapi_given_success_response_will_declare_non_null_filename(
     async_client: AsyncClient,
 ) -> None:
-    """成功上傳的 filename 一定是非空字串，OpenAPI 不應宣告 null（L-024）。"""
+    """成功上傳的 filename 一定是非空字串，OpenAPI 不應宣告 null。"""
     schema = (await async_client.get("/openapi.json")).json()
 
     filename = schema["components"]["schemas"]["FileUploadResponse"]["properties"]["filename"]
@@ -242,7 +242,7 @@ async def test_file_upload_given_storage_unavailable_will_return_503_without_rec
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """R-024：上傳目錄無法建立時，route 回 503 統一錯誤 envelope，且不寫入 FileResource。"""
+    """上傳目錄無法建立時，route 回 503 統一錯誤 envelope，且不寫入 FileResource。"""
     blocked = tmp_path / "not-a-directory"
     blocked.write_bytes(b"")  # 同名檔案讓 mkdir 失敗（FileExistsError 屬 OSError）
     monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", blocked)

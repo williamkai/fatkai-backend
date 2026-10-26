@@ -1,6 +1,6 @@
 """food_fork_unique_ignore_deleted
 
-FoodItem 刪除一律改為軟刪除（L-069）；uq_food_fork 需排除已刪除列，
+FoodItem 刪除一律改為軟刪除；uq_food_fork 需排除已刪除列，
 否則使用者刪除 Fork 後無法再次 Fork 同一個公版食物（與 uq_exercise_fork_active 一致）。
 
 Revision ID: b7d2f4a91c05

@@ -46,7 +46,7 @@ class TransactionCreate(AutoSchema):
 
     @model_validator(mode="after")
     def normalize_fields_by_transaction_type(self) -> TransactionCreate:
-        """依交易類型正規化欄位：僅 transfer 允許 transfer_account_id（H-07）。"""
+        """依交易類型正規化欄位：僅 transfer 允許 transfer_account_id。"""
         tx_type = self.transaction_type
 
         if tx_type == FinanceTransactionType.TRANSFER:

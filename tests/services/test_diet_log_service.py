@@ -132,7 +132,7 @@ def _svc(mock_db: AsyncMock, **repos: AsyncMock) -> DietLogService:
 
 @pytest.mark.unit
 def test_diet_log_update_schema_strips_explicit_null_serving_count() -> None:
-    """DietLogUpdate：explicit null 的 serving_count 剝除後視同 omit（M-17）。"""
+    """DietLogUpdate：explicit null 的 serving_count 剝除後視同 omit。"""
     parsed = DietLogUpdate.model_validate({"serving_count": None})
     assert "serving_count" not in parsed.model_dump(exclude_unset=True)
 
@@ -215,7 +215,7 @@ def test_build_month_given_third_average_will_use_decimal_half_up(mock_db: Async
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_prepare_log_data_uses_rounded_serving_count_for_nutrients(mock_db: AsyncMock) -> None:
-    """_prepare_log_data：儲存與營養計算共用 round 至 2 位小數的 serving_count（M-17）。"""
+    """_prepare_log_data：儲存與營養計算共用 round 至 2 位小數的 serving_count。"""
     forked = _food_item(
         id=20,
         calories=77.7,
@@ -371,7 +371,7 @@ async def test_prepare_log_data_given_client_uuid_race_will_return_existing(mock
 async def test_prepare_log_data_given_client_uuid_race_will_roll_back_new_fork_with_log_insert(
     mock_db: AsyncMock,
 ) -> None:
-    """L-044：Fork 與 DietLog INSERT 在同一個外層 SAVEPOINT；INSERT 撞 client_uuid 時外層連同新 Fork 一起回滾。"""
+    """Fork 與 DietLog INSERT 在同一個外層 SAVEPOINT；INSERT 撞 client_uuid 時外層連同新 Fork 一起回滾。"""
     events: list[str] = []
 
     def _savepoint() -> AsyncMock:
@@ -458,7 +458,7 @@ async def test_get_daily_summary_given_repo_page_will_map(mock_db: AsyncMock) ->
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_log_given_explicit_null_serving_count_will_not_zero_serving(mock_db: AsyncMock) -> None:
-    """update_log：PATCH explicit null 的 serving_count 視同 omit，不將份數清零（M-17）。"""
+    """update_log：PATCH explicit null 的 serving_count 視同 omit，不將份數清零。"""
     log = _diet_log_row(serving_count=1.0, logged_calories=100.0)
     updated = _diet_log_row(serving_count=1.0, logged_calories=100.0)
     diet_repo = AsyncMock(spec=DietLogRepository)

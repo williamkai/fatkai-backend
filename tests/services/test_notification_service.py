@@ -1,8 +1,7 @@
 # tests/services/test_notification_service.py
 """NotificationService 單元測試（Repository 以 mock、webpush_async 以 monkeypatch 取代）。
 
-聚焦訂閱覆寫語意、owner-scoped 取消訂閱、VAPID 未設定短路、以及 H-01 迴歸測試
-（單一裝置逾時/失敗不得中斷其餘裝置、且都要留下可追查的 log）。
+聚焦訂閱覆寫語意、owner-scoped 取消訂閱、VAPID 未設定短路、單一裝置逾時/失敗不得中斷其餘裝置、且都要留下可追查的 log。
 """
 
 from types import SimpleNamespace
@@ -98,7 +97,7 @@ async def test_subscribe_given_existing_endpoint_owned_by_other_user_will_overwr
 async def test_subscribe_given_concurrent_create_race_on_new_endpoint_will_recover_instead_of_500(
     mock_db: AsyncMock,
 ) -> None:
-    """M-05 迴歸測試：兩個並發請求都讀到 existing=None 後其中一個先 create() 成功，
+    """兩個並發請求都讀到 existing=None 後其中一個先 create() 成功，
     另一個在 flush 時撞 endpoint UNIQUE 約束；不得讓 IntegrityError 裸露成不透明 500，
     應改為重新查詢贏得競態的那一筆並覆寫（比照 known-design §10／§20 的既有慣例）。"""
     repo = AsyncMock(spec=PushSubscriptionRepository)
@@ -205,7 +204,7 @@ class _ExpiringSubscription(SimpleNamespace):
 async def test_send_to_users_given_two_expired_devices_will_delete_both_and_commit_once(
     mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """M-018：第一筆 delete 後全域 expire，第二筆不得再讀 ORM 屬性。"""
+    """第一筆 delete 後全域 expire，第二筆不得再讀 ORM 屬性。"""
     monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.public_key", "pub")
     monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.private_key", "priv")
     first = _ExpiringSubscription(_id=1, endpoint="https://fcm.googleapis.com/fcm/send/a", p256dh="k", auth="a")
@@ -235,7 +234,7 @@ async def test_send_to_users_given_two_expired_devices_will_delete_both_and_comm
 async def test_send_to_users_given_one_device_times_out_will_log_and_still_send_to_others(
     mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """H-01 迴歸測試：單一裝置逾時不得中斷迴圈、也不得整批往外拋例外。"""
+    """單一裝置逾時不得中斷迴圈、也不得整批往外拋例外。"""
     monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.public_key", "pub")
     monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.private_key", "priv")
     slow = _subscription(id=1, endpoint="https://fcm.googleapis.com/fcm/send/slow")
@@ -289,7 +288,7 @@ async def test_send_to_users_given_non_expired_failure_will_log_without_deleting
 async def test_send_to_users_will_pass_explicit_timeout_to_webpush_async(
     mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """確認 webpush_async 一定帶有明確 timeout，不會落回沒有逾時保護的預設值（H-01 根因）。"""
+    """確認 webpush_async 一定帶有明確 timeout，不會落回沒有逾時保護的預設值。"""
     monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.public_key", "pub")
     monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.private_key", "priv")
     repo = AsyncMock(spec=PushSubscriptionRepository)
@@ -322,7 +321,7 @@ async def test_send_to_users_will_pass_explicit_timeout_to_webpush_async(
     ],
 )
 def test_push_subscription_create_given_non_push_service_endpoint_will_reject(endpoint: str) -> None:
-    """M-B18-02：endpoint 非 https 或不屬於 Web Push 服務網域時拒絕，避免伺服器對內網發 POST。"""
+    """endpoint 非 https 或不屬於 Web Push 服務網域時拒絕，避免伺服器對內網發 POST。"""
     with pytest.raises(ValueError, match="Web Push 服務"):
         PushSubscriptionCreate(endpoint=endpoint, p256dh="p", auth="a", user_agent=None)
 
@@ -347,7 +346,7 @@ def test_push_subscription_create_given_browser_push_service_endpoint_will_accep
 async def test_send_to_users_given_stored_non_allowlisted_endpoint_will_skip_request(
     mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """M-B18-02：白名單上線前已存入的內網 endpoint，派發時必須跳過，不得發出請求。"""
+    """白名單上線前已存入的內網 endpoint，派發時必須跳過，不得發出請求。"""
     monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.public_key", "pub")
     monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.private_key", "priv")
     internal = _subscription(id=1, endpoint="http://127.0.0.1:6379/")
@@ -377,7 +376,7 @@ def _vapid(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_send_to_users_given_404_will_delete_subscription_like_410(
     mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """R-095：推播服務回 404 也代表 endpoint 已失效，與 410 一樣刪除訂閱。"""
+    """推播服務回 404 也代表 endpoint 已失效，與 410 一樣刪除訂閱。"""
     _vapid(monkeypatch)
     gone = _subscription(id=1)
     repo = AsyncMock(spec=PushSubscriptionRepository)
@@ -399,7 +398,7 @@ async def test_send_to_users_given_404_will_delete_subscription_like_410(
 async def test_send_to_users_given_transport_failure_will_keep_subscription_and_still_send_to_others(
     mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """R-095：非 WebPushException 的網路層例外只跳過該裝置，不刪訂閱、不 commit，其餘裝置照送。"""
+    """非 WebPushException 的網路層例外只跳過該裝置，不刪訂閱、不 commit，其餘裝置照送。"""
     _vapid(monkeypatch)
     broken = _subscription(id=1, endpoint="https://fcm.googleapis.com/fcm/send/broken")
     alive = _subscription(id=2, endpoint="https://fcm.googleapis.com/fcm/send/alive")
@@ -427,7 +426,7 @@ async def test_send_to_users_given_transport_failure_will_keep_subscription_and_
 async def test_send_to_users_given_cleanup_write_fails_will_propagate_after_all_devices_were_attempted(
     mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch, failing_step: str
 ) -> None:
-    """R-095：失效訂閱的清理（delete／commit）失敗會往外拋讓呼叫端處理，且所有裝置都已先送過。"""
+    """失效訂閱的清理（delete／commit）失敗會往外拋讓呼叫端處理，且所有裝置都已先送過。"""
     _vapid(monkeypatch)
     expired = _subscription(id=1, endpoint="https://fcm.googleapis.com/fcm/send/expired")
     alive = _subscription(id=2, endpoint="https://fcm.googleapis.com/fcm/send/alive")

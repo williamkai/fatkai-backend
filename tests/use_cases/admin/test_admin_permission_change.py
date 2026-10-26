@@ -148,7 +148,7 @@ async def test_revoke_module_access_given_prepublish_failure_will_not_commit() -
 async def test_grant_module_access_bulk_given_mixed_users_will_count_correctly() -> None:
     """user 1 已經是 active（grant_module_access_uncommitted no-op 回傳 new_epoch=None），user 2／3 是新開通。
 
-    M-09 修復：was_active 改由 new_epoch is None 推導，不再額外呼叫 get_user_access_records
+    was_active 改由 new_epoch is None 推導，不再額外呼叫 get_user_access_records
     重查一次（該方法對已是 ACTIVE 的 no-op 路徑固定回傳 new_epoch=None，其餘路徑恆回傳 int，
     語意等價於「原本沒查詢」時期的判斷結果，見 admin_permission_change_use_case.py 對應註解）。
     """
@@ -175,7 +175,7 @@ async def test_grant_module_access_bulk_given_mixed_users_will_count_correctly()
     assert result.already_active_count == 1
     assert result.granted_count == 2
     assert result.failed_count == 0
-    # S1 修復：整批只 commit 一次，不再每位使用者各自 commit。
+    # 整批只 commit 一次，不再每位使用者各自 commit。
     assert session.commit.await_count == 1
     admin_service.get_user_access_records.assert_not_awaited()
     assert epoch_service.prepublish_epoch.await_count == 2
@@ -235,7 +235,7 @@ async def test_grant_module_access_bulk_given_one_user_fails_will_continue_other
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_grant_module_access_bulk_given_unexpected_error_will_propagate_not_swallow() -> None:
-    """N1 修復：非 AppExceptionError（未預期的程式錯誤）必須往外拋出，不可被計入 failed_count。"""
+    """非 AppExceptionError（未預期的程式錯誤）必須往外拋出，不可被計入 failed_count。"""
     session = AsyncMock(spec=AsyncSession)
     admin_service = AsyncMock(spec=AdminService)
     admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[1])
@@ -270,7 +270,7 @@ async def test_grant_module_access_bulk_given_no_target_users_will_return_zero_c
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_grant_module_access_bulk_given_one_repair_epoch_failure_will_still_return_result() -> None:
-    """L-01 修復：commit 已成功後，單一使用者 repair_epoch 失敗只記錄警告，不讓整批操作對外回傳失敗。"""
+    """commit 已成功後，單一使用者 repair_epoch 失敗只記錄警告，不讓整批操作對外回傳失敗。"""
     session = AsyncMock(spec=AsyncSession)
     admin_service = AsyncMock(spec=AdminService)
     admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[1, 2])
@@ -294,7 +294,7 @@ async def test_grant_module_access_bulk_given_one_repair_epoch_failure_will_stil
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_grant_module_access_bulk_given_second_prepublish_failure_will_propagate_without_commit() -> None:
-    """R-013：第一位 prepublish 成功、第二位失敗時錯誤往外拋，整批不 commit、也不開始 repair（known-design §45）。"""
+    """第一位 prepublish 成功、第二位失敗時錯誤往外拋，整批不 commit、也不開始 repair（known-design §45）。"""
     session = AsyncMock(spec=AsyncSession)
     admin_service = AsyncMock(spec=AdminService)
     admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[1, 2])

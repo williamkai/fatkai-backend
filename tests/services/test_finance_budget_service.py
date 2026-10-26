@@ -131,7 +131,7 @@ async def test_update_budget_given_missing_replacement_category_will_reject_befo
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_budget_given_category_deleted_during_race_will_raise_not_found() -> None:
-    """M-SP2-B01-04：preflight 讀到分類存在後，並行 Category delete 勝出造成 FK 違規；應回 404 而非未翻譯 500。"""
+    """preflight 讀到分類存在後，並行 Category delete 勝出造成 FK 違規；應回 404 而非未翻譯 500。"""
     session = AsyncMock(spec=AsyncSession)
     _stub_begin_nested(session)
     budget_repo = AsyncMock(spec=FinanceBudgetRepository)
@@ -166,7 +166,7 @@ async def test_create_budget_given_category_deleted_during_race_will_raise_not_f
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_prepare_budget_items_given_items_will_lock_category_rows_for_update() -> None:
-    """FIN-M1 回歸測試：預算明細批次讀分類必須走 FOR UPDATE 版本，才能跟 delete_category 的
+    """預算明細批次讀分類必須走 FOR UPDATE 版本，才能跟 delete_category 的
     FOR UPDATE 序列化，避免分類被同時軟刪除卻仍被新預算明細引用成孤兒資料。"""
     session = AsyncMock(spec=AsyncSession)
 
@@ -192,7 +192,7 @@ async def test_prepare_budget_items_given_items_will_lock_category_rows_for_upda
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_budget_given_refetch_returns_none_will_not_commit() -> None:
-    """M-SP2-B03-01：write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
+    """write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
     session = AsyncMock(spec=AsyncSession)
     _stub_begin_nested(session)
     budget_repo = AsyncMock(spec=FinanceBudgetRepository)
@@ -218,7 +218,7 @@ async def test_create_budget_given_refetch_returns_none_will_not_commit() -> Non
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_budget_given_refetch_returns_none_will_raise_not_found_and_not_commit() -> None:
-    """M-SP2-B03-01：update_budget先前對refetch缺None檢查會直接pydantic崩潰；
+    """update_budget先前對refetch缺None檢查會直接pydantic崩潰；
     修復後須在commit前明確拋NotFoundError，不留下durable寫入卻回未包裝錯誤。"""
     session = AsyncMock(spec=AsyncSession)
     budget_repo = AsyncMock(spec=FinanceBudgetRepository)
@@ -339,7 +339,7 @@ def _summary_budget(*, total_limit: Decimal | None) -> FinanceBudget:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_build_summary_given_budget_without_items_will_count_all_expense_against_total_limit() -> None:
-    """Q-001：沒有分類明細的 Budget，總上限涵蓋該期全部支出，不再回報 total_spent=0。"""
+    """沒有分類明細的 Budget，總上限涵蓋該期全部支出，不再回報 total_spent=0。"""
     transaction_repo = AsyncMock(spec=FinanceTransactionRepository)
     transaction_repo.sum_by_type_and_period = AsyncMock(return_value=Decimal("1200"))
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
@@ -378,7 +378,7 @@ async def test_build_summary_given_budget_without_items_and_no_total_limit_will_
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_list_active_summaries_given_many_budgets_in_same_period_will_query_children_and_spent_once() -> None:
-    """S5：Dashboard 不再逐筆預算查詢；子分類與同期間支出加總各只查一次，且各預算仍得到正確金額。"""
+    """Dashboard 不再逐筆預算查詢；子分類與同期間支出加總各只查一次，且各預算仍得到正確金額。"""
     now = now_utc()
 
     def _budget(budget_id: int, category_id: int, limit: str) -> FinanceBudget:

@@ -41,7 +41,7 @@ class DateInviteLocationRepository(BaseRepository[DateInviteLocation]):
         await self._save_to_db()
 
     async def mark_finalized(self, invite_id: int, invite_location_id: int, location_snapshot: dict[str, Any]) -> None:
-        """定案地點：先清除該任務底下舊的 is_finalized（含快照），再標記新的一筆並保存地點快照（Q-003）。
+        """定案地點：先清除該任務底下舊的 is_finalized（含快照），再標記新的一筆並保存地點快照。
         分兩個 UPDATE 依序執行，避免 partial unique index 在同一筆語句內短暫衝突。
         """
         await self.db.execute(

@@ -75,7 +75,7 @@ async def test_sync_exercises_given_since_cursor_will_return_only_newer_changes(
     api_user_factory: ApiUserFactory,
 ) -> None:
     """
-    刪除一律軟刪除並保留 tombstone（L-069），刪除路徑見 test_sync_exercises_given_*_deleted_*。
+    刪除一律軟刪除並保留 tombstone，刪除路徑見 test_sync_exercises_given_*_deleted_*。
     """
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
     headers = auth_headers(await async_login(async_client, credentials))
@@ -124,7 +124,7 @@ async def test_sync_exercises_given_referenced_public_root_deleted_will_return_t
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-107：被他人 Workout 引用的 Public root 會軟刪除，其他 User 以舊 cursor 同步要收到 tombstone。"""
+    """被他人 Workout 引用的 Public root 會軟刪除，其他 User 以舊 cursor 同步要收到 tombstone。"""
     creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
     consumer = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG}))
     creator_headers = auth_headers(await async_login(async_client, creator))
@@ -155,7 +155,7 @@ async def test_sync_exercises_given_unused_public_root_deleted_will_return_tombs
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-069：沒有任何引用的 Public root 刪除後也是軟刪除，其他 User 的增量同步要收到 tombstone。"""
+    """沒有任何引用的 Public root 刪除後也是軟刪除，其他 User 的增量同步要收到 tombstone。"""
     creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
     other = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
     creator_headers = auth_headers(await async_login(async_client, creator))
@@ -179,7 +179,7 @@ async def test_sync_exercises_given_same_timestamp_rows_will_page_with_after_id_
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-107：同一 request 建立的 Public root／owner Fork 共用 updated_at，after_id keyset 跨頁無遺漏、無重複。"""
+    """同一 request 建立的 Public root／owner Fork 共用 updated_at，after_id keyset 跨頁無遺漏、無重複。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
     headers = auth_headers(await async_login(async_client, credentials))
     created_ids: set[int] = set()
@@ -207,7 +207,7 @@ async def test_sync_exercises_given_patch_after_cursor_will_return_updated_row(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-107：保存 cursor 後 PATCH 自己的 Fork，舊 since 增量同步要回傳更新後的內容。
+    """保存 cursor 後 PATCH 自己的 Fork，舊 since 增量同步要回傳更新後的內容。
 
     harness 的 outer transaction 內 `now()` 固定，故 cursor 取較早時間；重點是核對 sync DTO 內容。
     """
@@ -399,7 +399,7 @@ async def test_exercise_search_scope_given_own_unforked_public_root_will_include
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-045：mine 包含自己建立且尚未被自己 Fork 的 Public root；all 為 Public ∪ 自己的 Private。"""
+    """mine 包含自己建立且尚未被自己 Fork 的 Public root；all 為 Public ∪ 自己的 Private。"""
     owner = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
     other = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
     owner_headers = auth_headers(await async_login(async_client, owner))
@@ -423,7 +423,7 @@ async def test_exercise_search_given_keyword_matches_exercise_type_will_return_i
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-045：keyword 同時比對名稱、部位與動作類型。"""
+    """keyword 同時比對名稱、部位與動作類型。"""
     owner = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
     headers = auth_headers(await async_login(async_client, owner))
     created = _success_data(
@@ -443,7 +443,7 @@ async def test_exercise_fork_given_root_wiki_edit_and_fork_deleted_will_keep_sca
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-064：已建立的 Fork 不隨 Public root 的 Wiki 修改變動；被 WorkoutSet 引用的 Fork 刪除後改為軟刪，歷史仍可讀。"""
+    """已建立的 Fork 不隨 Public root 的 Wiki 修改變動；被 WorkoutSet 引用的 Fork 刪除後改為軟刪，歷史仍可讀。"""
     creator = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB}))
     athlete = await api_user_factory.create(module_codes=frozenset({ModuleCode.EXERCISE_LIB, ModuleCode.WORKOUT_LOG}))
     creator_headers = auth_headers(await async_login(async_client, creator))

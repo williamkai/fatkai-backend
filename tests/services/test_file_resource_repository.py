@@ -68,7 +68,7 @@ async def test_get_by_ids_for_update_will_lock_in_id_order() -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_paginate_admin_files_will_order_by_created_at_then_id() -> None:
-    """M-SP2-B05-03：Admin File清單分頁需要id tie-breaker才能形成total order。"""
+    """Admin File清單分頁需要id tie-breaker才能形成total order。"""
     result = MagicMock()
     result.scalars.return_value.unique.return_value.all.return_value = []
     result.mappings.return_value.all.return_value = []

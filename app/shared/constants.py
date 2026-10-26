@@ -106,7 +106,7 @@ MODULE_CATALOG: dict[ModuleCode, ModuleMeta] = {
     ModuleCode.WORKOUT_LOG: {"name": "訓練日誌", "description": "記錄健身訓練組數與重量"},
     ModuleCode.FILES: {"name": "檔案管理", "description": "上傳與管理個人檔案"},
     ModuleCode.NOTE: {"name": "個人筆記", "description": "建立與管理個人筆記"},
-    ModuleCode.FINANCE: {"name": "個人記帳", "description": "記錄收支、管理預算與財務目標"},
+    ModuleCode.FINANCE: {"name": "記帳理財", "description": "記錄收支、管理預算與財務目標"},
     ModuleCode.CHAT: {
         "name": "聊天室建立",
         "description": "建立聊天室並擔任房主；瀏覽/加入既有聊天室不需要此模組",
@@ -239,7 +239,7 @@ _ALLERGEN_LABELS: dict[Allergen, str] = {
     Allergen.SULFITE: "亞硫酸鹽類（二氧化硫殘留量每公斤十毫克以上）",
 }
 
-# Aggregate 寫入陣列上限（對齊 list API per_page max=100；M-R3-12）
+# Aggregate 寫入陣列上限（對齊 list API per_page max=100）
 DIET_LOG_BATCH_MAX_ITEMS = 100
 WORKOUT_SETS_MAX_PER_SESSION = 100
 FINANCE_BUDGET_ITEMS_MAX = 100
@@ -298,8 +298,8 @@ class SearchScope(StrEnum):
     ALL = "all"  # 全部公開
     MINE = "mine"  # 僅限自己
     SMART = "smart"  # 混合 (先我的，再公開)
-    PUBLIC = "public"  # 僅公開（食物庫專用）
-    UNUSED_PUBLIC = "unused_public"  # 我尚未 Fork 也沒用過的公開項目（食物庫專用）
+    PUBLIC = "public"  # 僅公開
+    UNUSED_PUBLIC = "unused_public"  # 我尚未 Fork 也沒用過（飲食紀錄／訓練組引用）的公開項目
 
 
 # ──────────────────────────────────────────────

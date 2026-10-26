@@ -43,7 +43,7 @@ from app.shared.constants import FinanceAccountNature, FinanceGoalStatus, Financ
 from app.utils.date_utils import TPE_TZ
 
 _CLIENT_UUID_UNIQUE_INDEX = "ix_finance_transactions_client_uuid"
-"""client_uuid 全表唯一索引名稱（見 migration cc66c1947bec）；用於跟分類 FK 違規區分成因（L-034）。"""
+"""client_uuid 全表唯一索引名稱（見 migration cc66c1947bec）；用於跟分類 FK 違規區分成因。"""
 
 
 class FinanceTransactionService:
@@ -66,7 +66,7 @@ class FinanceTransactionService:
     async def create_transaction(self, user_id: int, obj_in: TransactionCreate) -> TransactionRead:
         """建立交易並更新帳戶餘額 / 綁定目標進度（整個流程為一個原子操作）。"""
         tx = await self._create_transaction_uncommitted(user_id, obj_in)
-        # 重送已刪除交易時回傳 tombstone（已預載關聯），不以 active-only 查詢重讀（L-B20-01）
+        # 重送已刪除交易時回傳 tombstone（已預載關聯），不以 active-only 查詢重讀
         created = tx if tx.deleted_at is not None else await self._get_authorized_tx(user_id, tx.id)
         result = TransactionRead.model_validate(created)
         await self.session.commit()
@@ -141,7 +141,7 @@ class FinanceTransactionService:
 
         tx_after = await self._get_authorized_tx(user_id, tx_id)
         # 回滾與重新套用合併成淨差額再檢查一次；分兩步各自檢查會把「中途」餘額當成最終結果，
-        # 使已繳清的負債帳戶交易連改備註都被誤判欠款低於零（M-B09-01）
+        # 使已繳清的負債帳戶交易連改備註都被誤判欠款低於零
         apply_deltas = self._stored_balance_deltas(tx_after, multiplier=1, locked_accounts=locked_accounts)
         await self._apply_stored_deltas(self._merge_deltas(reverse_deltas, apply_deltas), locked_accounts)
         await self._sync_linked_goal_status(locked_accounts[tx_after.account_id])
@@ -190,7 +190,7 @@ class FinanceTransactionService:
                 raced = await self.transaction_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
                 if raced:
                     return raced
-                # owner-scoped 查不到卻撞 client_uuid 唯一索引：UUID 已被其他使用者占用（L-034）
+                # owner-scoped 查不到卻撞 client_uuid 唯一索引：UUID 已被其他使用者占用
                 if safe_constraint_name(db_err.__cause__) == _CLIENT_UUID_UNIQUE_INDEX:
                     raise ConflictError(message="用戶端識別碼衝突，請重新產生後再試一次。") from db_err
                 if obj_in.category_id is not None:
@@ -357,7 +357,7 @@ class FinanceTransactionService:
         return tx
 
     async def _get_authorized_tx_fresh(self, user_id: int, tx_id: int) -> FinanceTransaction:
-        """PATCH後建立回應DTO前使用：強制覆蓋identity map，避免category等關聯殘留舊值（M-SP2-B03-07）。"""
+        """PATCH後建立回應DTO前使用：強制覆蓋identity map，避免category等關聯殘留舊值。"""
         tx = await self.transaction_repo.get_by_user_and_id_fresh(user_id=user_id, tx_id=tx_id)
         if not tx:
             raise NotFoundError(message="找不到該交易記錄")

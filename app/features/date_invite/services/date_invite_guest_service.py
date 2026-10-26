@@ -54,7 +54,7 @@ class DateInviteGuestService:
 
         if not payload.attending:
             # 撤回時一併清空舊選擇，避免 remove_invite_location 的
-            # exists_by_selected_location 誤判「仍有訪客選擇此地點」而永久擋下移除（BE-M01）
+            # exists_by_selected_location 誤判「仍有訪客選擇此地點」而永久擋下移除
             await self.response_repo.upsert_for_guest(
                 guest.id,
                 {

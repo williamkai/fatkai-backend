@@ -381,7 +381,7 @@ flowchart LR
 - `app/core/config.py` 的 `RateLimitConfig` docstring 寫「fastapi-limiter 用」，但實際的限流是 `app/core/rate_limit.py` 自己實作的滑動窗口。
 - `app/core/realtime/registry.py:7-9` 直接 import `app.features.chat` 與 `app.features.note` 的 constants 與 `ChatRecipientGuard`，屬於 `core` 依賴業務層。
 - Rate limit 在 Redis 失敗時回 429，Token 驗證與模組檢查在 Redis 失敗時回 503，狀態碼不一致（前者是限流語意，後者是服務不可用語意）。
-- Result Stream 與死信 Stream 在 worker 端 `XADD` 時沒有 `maxlen`，`app` 與 `workers` 內也沒有 `XTRIM`／`XDEL`（Job Stream 在 API 端有 `maxlen`）。
+- Job、Result 與死信 Stream 寫入時均有 `maxlen` 近似裁切；Worker 使用 `STREAM_MAXLEN=10_000`。`XACK` 本身不刪 entry，但不代表這些 Stream 無界成長。
 - `AGENTS.md` 的基礎設施清單提到 Redis 用於 OTP，但我在 `app/` 內沒有找到 OTP 相關的 Redis 使用（只有 `app/database/redis.py` 的註解提到「跟 rate limit、token 黑名單、OTP 等共用同一個連線池」，沒有實際的 OTP 程式碼）。
 
 ## 待確認

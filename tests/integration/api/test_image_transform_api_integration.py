@@ -246,7 +246,7 @@ async def test_create_image_transform_given_valid_png_will_link_job_to_owned_sou
     transactional_session_factory: AsyncSessionFactory,
     upload_dir: Path,
 ) -> None:
-    """R-098：Job 的 source_file_id 指向這次上傳建立的 FileResource，且該檔案的 owner 就是 Job owner。"""
+    """Job 的 source_file_id 指向這次上傳建立的 FileResource，且該檔案的 owner 就是 Job owner。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
     token = await async_login(async_client, credentials)
 
@@ -266,7 +266,7 @@ async def test_image_transform_read_given_owner_will_list_job_and_expose_stable_
     api_user_factory: ApiUserFactory,
     upload_dir: Path,
 ) -> None:
-    """R-099／R-100：owner 的 list 含該 Job；envelope 與 Job／options 欄位集固定，未完成時 nullable 欄位為 null。"""
+    """owner 的 list 含該 Job；envelope 與 Job／options 欄位集固定，未完成時 nullable 欄位為 null。"""
     token = await async_login(
         async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
     )
@@ -305,7 +305,7 @@ async def test_apply_result_given_result_arrives_after_job_already_failed_will_k
     transactional_session_factory: AsyncSessionFactory,
     upload_dir: Path,
 ) -> None:
-    """R-102：Job 已被逾時標記為 failed 之後才到的成功結果，不可翻轉狀態，產出檔要被清掉、不建立 FileResource。"""
+    """Job 已被逾時標記為 failed 之後才到的成功結果，不可翻轉狀態，產出檔要被清掉、不建立 FileResource。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
     token = await async_login(async_client, credentials)
     job_id = (await _create(async_client, token)).json()["data"]["id"]
@@ -518,7 +518,7 @@ async def test_consumer_given_success_and_redelivery_will_persist_one_result_kee
     upload_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-102：保留正式 handler／Service／Repository，串起真 Redis、DB 與暫存磁碟。"""
+    """保留正式 handler／Service／Repository，串起真 Redis、DB 與暫存磁碟。"""
     token = await async_login(
         async_client, await api_user_factory.create(module_codes=frozenset({ModuleCode.IMAGE_TOON}))
     )

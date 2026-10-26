@@ -1,4 +1,4 @@
-"""User 身分相關的 PostgreSQL 約束：以真實 migration schema 驗證 unique／partial index（R-005、R-007、R-016）。"""
+"""User 身分相關的 PostgreSQL 約束：以真實 migration schema 驗證 unique／partial index。"""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ async def _add_user(session: AsyncSession, *, username: str | None, email: str) 
 async def test_social_account_given_same_provider_id_bound_twice_will_violate_unique_constraint(
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """R-005：同一 (provider, provider_id) 綁到第二位 User 時由 DB unique constraint 拒絕。"""
+    """同一 (provider, provider_id) 綁到第二位 User 時由 DB unique constraint 拒絕。"""
     suffix = uuid4().hex[:8]
     async with transactional_session_factory() as session:
         first = await _add_user(session, username=None, email=f"social_a_{suffix}@example.com")
@@ -58,7 +58,7 @@ async def test_user_given_duplicate_email_or_username_will_violate_unique_index(
     transactional_session_factory: AsyncSessionFactory,
     field: str,
 ) -> None:
-    """R-007：重複 email 或非空 username 由實際唯一索引拒絕。"""
+    """重複 email 或非空 username 由實際唯一索引拒絕。"""
     suffix = uuid4().hex[:8]
     async with transactional_session_factory() as session:
         await _add_user(session, username=f"dup_{suffix}", email=f"dup_{suffix}@example.com")
@@ -73,7 +73,7 @@ async def test_user_given_duplicate_email_or_username_will_violate_unique_index(
 async def test_user_given_multiple_null_usernames_will_be_allowed(
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """R-007：OAuth 使用者可沒有 username，多筆 NULL 不違反唯一索引。"""
+    """OAuth 使用者可沒有 username，多筆 NULL 不違反唯一索引。"""
     suffix = uuid4().hex[:8]
     async with transactional_session_factory() as session:
         first = await _add_user(session, username=None, email=f"null_a_{suffix}@example.com")
@@ -85,7 +85,7 @@ async def test_user_given_multiple_null_usernames_will_be_allowed(
 async def test_user_role_given_second_default_role_will_violate_partial_unique_index(
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """R-016：已有 seeded user 預設角色時，第二筆 is_default=True 由 partial unique index 拒絕，原預設不變。"""
+    """已有 seeded user 預設角色時，第二筆 is_default=True 由 partial unique index 拒絕，原預設不變。"""
     async with transactional_session_factory() as session:
         with pytest.raises(IntegrityError, match="uq_user_roles_one_default"):
             async with session.begin_nested():

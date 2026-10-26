@@ -264,7 +264,7 @@ class UserRepository(BaseRepository[User]):
     async def lock_or_create_profile(self, user_id: int) -> UserProfile:
         """
         以 FOR UPDATE 鎖定並重讀 Profile；缺少時以 ON CONFLICT DO NOTHING 建立後再鎖定。
-        讓 Profile read-modify-write 序列化，並避免併發首次建立撞 unique（M-004、M-005）。
+        讓 Profile read-modify-write 序列化，並避免併發首次建立撞 unique。
         """
         profile = await self._select_profile_for_update(user_id)
         if profile is not None:

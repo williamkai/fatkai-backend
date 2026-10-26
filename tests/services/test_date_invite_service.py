@@ -427,7 +427,7 @@ async def test_remove_invite_location_given_guest_selected_will_raise_business_e
 async def test_remove_invite_location_given_guest_check_will_lock_parent_invite_before_checking(
     mock_db: AsyncMock,
 ) -> None:
-    """M-B18-01：先取得父邀請列鎖（與訪客提交同一把鎖）才檢查「是否已有訪客選擇」，避免檢查後被訪客提交交錯。"""
+    """先取得父邀請列鎖（與訪客提交同一把鎖）才檢查「是否已有訪客選擇」，避免檢查後被訪客提交交錯。"""
     events: list[str] = []
     invite = _invite_ns()
     invite_repo = AsyncMock(spec=DateInviteRepository)
@@ -470,7 +470,7 @@ async def test_remove_invite_location_given_valid_will_delete_and_commit(mock_db
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_remove_invite_location_given_guest_withdrew_after_attending_will_succeed(mock_db: AsyncMock) -> None:
-    """回歸測試（BE-M01）：訪客先 attending=True 選定候選地點 A，之後同一 token 改送
+    """回歸測試：訪客先 attending=True 選定候選地點 A，之後同一 token 改送
     attending=False 撤回；DateInviteGuestService.submit_response 的撤回分支須一併清空
     selected_location_id／selected_time_slots，否則 DateInviteService.remove_invite_location
     的 exists_by_selected_location 會誤判「仍有訪客選擇」而永久擋下地點 A 的移除。
@@ -649,7 +649,7 @@ def _open_invite_with_guest(guest: SimpleNamespace) -> SimpleNamespace:
 async def test_update_invite_given_shrunk_window_excludes_existing_response_will_raise_business_error(
     mock_db: AsyncMock,
 ) -> None:
-    """Q-002：縮小可赴約區間後，已有訪客回覆的時段落在新區間外時拒絕，避免留下矛盾的歷史回覆。"""
+    """縮小可赴約區間後，已有訪客回覆的時段落在新區間外時拒絕，避免留下矛盾的歷史回覆。"""
     invite = _open_invite_with_guest(_responded_guest(slot_hours_ahead=90))
     invite_repo = AsyncMock(spec=DateInviteRepository)
     invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=invite)
@@ -679,7 +679,7 @@ async def test_update_invite_given_shrunk_window_still_contains_responses_will_u
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_invite_given_window_end_in_past_will_raise_business_error(mock_db: AsyncMock) -> None:
-    """Q-005：可赴約區間必須還有未來的部分，更新時也一樣。"""
+    """可赴約區間必須還有未來的部分，更新時也一樣。"""
     invite = _invite_ns(available_start_at=_future(-48), available_end_at=_future(96))
     invite_repo = AsyncMock(spec=DateInviteRepository)
     invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=invite)
@@ -697,7 +697,7 @@ async def test_update_invite_given_window_end_in_past_will_raise_business_error(
 async def test_remove_guest_given_finalized_invite_and_replied_guest_will_raise_business_error(
     mock_db: AsyncMock, status: str
 ) -> None:
-    """Q-004：定案後不可移除已回覆／已確認的受邀者（移除會連回覆一起 cascade 刪除）。"""
+    """定案後不可移除已回覆／已確認的受邀者（移除會連回覆一起 cascade 刪除）。"""
     invite_repo = AsyncMock(spec=DateInviteRepository)
     invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(
         return_value=_invite_ns(status=DateInviteStatus.FINALIZED.value)

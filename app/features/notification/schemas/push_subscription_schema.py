@@ -34,7 +34,7 @@ class PushSubscriptionCreate(AutoSchema):
 
 
 class PushSubscriptionDelete(AutoSchema):
-    """[取消訂閱請求] 以 endpoint 指定要移除的訂閱；放在 body 而非 URL，避免寫入 access log（L-065）"""
+    """[取消訂閱請求] 以 endpoint 指定要移除的訂閱；放在 body 而非 URL，避免寫入 access log"""
 
     endpoint: str = Field(
         ..., min_length=1, max_length=PUSH_SUBSCRIPTION_ENDPOINT_MAX_LENGTH, description="推播服務端點網址"

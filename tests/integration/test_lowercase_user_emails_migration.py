@@ -1,4 +1,4 @@
-"""users.email 轉小寫 migration 整合測試（S6）：直接對測試 DB 執行 migration 的 upgrade()。"""
+"""users.email 轉小寫 migration 整合測試：直接對測試 DB 執行 migration 的 upgrade()。"""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ async def test_downgrade_given_normalized_email_will_preserve_compatible_data_wi
     api_user_factory: ApiUserFactory,
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """R-129：此資料 migration 的 downgrade 為 no-op，原始大小寫不可逆且不應捏造還原。"""
+    """此資料 migration 的 downgrade 為 no-op，原始大小寫不可逆且不應捏造還原。"""
     credentials = await api_user_factory.create()
     async with transactional_session_factory() as session:
         await _drop_email_lowercase_check(session)

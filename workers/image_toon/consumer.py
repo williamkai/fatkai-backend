@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# 卡死的同步推論無法被中斷，只能結束整個進程；非零 exit code 讓 Docker restart policy 重啟（M-015）
+# 卡死的同步推論無法被中斷，只能結束整個進程；非零 exit code 讓 Docker restart policy 重啟
 _HUNG_JOB_EXIT_CODE = 70
 # 結果 XADD 失敗時的重送次數與間隔（秒 × 第幾次）
 _RESULT_PUBLISH_ATTEMPTS = 3
@@ -109,7 +109,7 @@ async def _handle_entry(
 
 
 async def _publish_result(redis: Redis, settings: WorkerSettings, result: ResultMessageV1) -> None:
-    """把結果送進 Result Stream；短暫失敗重送，仍失敗就刪除已寫出的輸出檔再往外拋（M-013）。
+    """把結果送進 Result Stream；短暫失敗重送，仍失敗就刪除已寫出的輸出檔再往外拋。
 
     結果送不出去時 API 永遠不會登記這個檔案，留在 uploads 只是無人認領的殘留；Job 之後由 API 端逾時標記 failed。
     """
@@ -153,7 +153,7 @@ async def _await_with_heartbeat[T](work: Coroutine[Any, Any, T], settings: Worke
     """等待轉換完成，期間定期更新 heartbeat；伺服器上單張可能要 15 分鐘，不能被 healthcheck 判定為卡住。
 
     超過 job_timeout_seconds 仍未完成就拋 JobTimeoutError：asyncio 取消不了已在 thread 內執行的同步推論，
-    卡死時 heartbeat 仍會更新，所以必須靠這個期限偵測，再由呼叫端結束進程（M-015）。
+    卡死時 heartbeat 仍會更新，所以必須靠這個期限偵測，再由呼叫端結束進程。
     """
     task = asyncio.ensure_future(work)
     loop = asyncio.get_running_loop()

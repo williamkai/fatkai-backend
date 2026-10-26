@@ -90,7 +90,7 @@ async def fork_food_item(
     # 4. 資料複製：只複製資料表欄位並覆寫擁有者與來源（見 _build_fork_data）
     food_data = _build_fork_data(original_food, user_id, client_uuid)  # image_file_id 刻意共用同一個 FileResource
 
-    # 5. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork，M-11）
+    # 5. 呼叫 Repo 建立（SAVEPOINT + UNIQUE 衝突時冪等回傳既有 fork）
     try:
         async with session.begin_nested():
             fork = await food_item_repo.create(food_data)

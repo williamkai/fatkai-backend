@@ -68,5 +68,5 @@ def _has_mp4_brand(content: bytes) -> bool:
 
     if content[8:12] in _MP4_BRANDS:
         return True
-    # offset 12 是 minor version，不可當 brand 比對（L-085）
+    # offset 12 是 minor version，不可當 brand 比對
     return any(content[offset : offset + 4] in _MP4_BRANDS for offset in range(16, scan_end - 3, 4))

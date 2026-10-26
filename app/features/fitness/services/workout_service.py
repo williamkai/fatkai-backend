@@ -57,7 +57,7 @@ class WorkoutService:
                 raced = await self.workout_session_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
                 if raced:
                     return await self._read_idempotent_replay(raced.id, user_id)
-                # 同 owner 查無：這個 client_uuid 屬於其他 User（全表唯一），回 typed 409 而非 500（L-034）
+                # 同 owner 查無：這個 client_uuid 屬於其他 User（全表唯一），回 typed 409 而非 500
                 raise ConflictError(message="用戶端識別碼衝突，請重新產生後再試一次。") from db_err
             raise
 

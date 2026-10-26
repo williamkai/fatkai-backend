@@ -19,13 +19,13 @@
 
 ## 概觀
 - notification feature 負責瀏覽器／PWA 的 Web Push 訂閱管理（`PushSubscription`）與對訂閱裝置送出推播（`NotificationService.send_to_users`）。
-- 對外服務：PostgreSQL（`push_subscriptions`）、瀏覽器推播服務（以 `pywebpush.webpush_async` 送出，需 VAPID 金鑰）；本 feature 未讀到直接使用 Redis。
+- 對外服務：PostgreSQL（`push_subscriptions`）、瀏覽器推播服務（以 `pywebpush.webpush_async` 送出，需 VAPID 金鑰）；Service 不直接存取 Redis，訂閱 POST 的限流 guard 會使用 Redis。
 - 對外 API 只有訂閱與取消訂閱兩支，路由掛在 `/v1/notifications/subscriptions`；發送推播沒有 HTTP 入口，唯一呼叫端是聊天室 WebSocket 的離線成員通知。
 - `endpoint` 全站唯一，並以 `PUSH_SERVICE_HOST_SUFFIXES` 網域白名單限制（防 SSRF），訂閱時與派發前各驗證一次。
 - 前端取得 VAPID 公鑰的方式是 `GET /options` 回應中的 `notification.vapid_public_key`（未設定時為 `null`）。
 
 ## 1. 訂閱推播（含 endpoint 白名單驗證）
-`POST /v1/notifications/subscriptions`，handler 注入 `CurrentUser`（未見 router-level 依賴）。body 為 `PushSubscriptionCreate`，其 `validate_push_service_endpoint` 呼叫 `is_allowed_push_endpoint`。
+`POST /v1/notifications/subscriptions`，handler 注入 `CurrentUser` 與 `PushSubscriptionWriteRateLimitDep`（每個 IP 每 60 秒 10 次）。body 為 `PushSubscriptionCreate`，其 `validate_push_service_endpoint` 呼叫 `is_allowed_push_endpoint`。
 
 ```mermaid
 sequenceDiagram
@@ -37,6 +37,7 @@ sequenceDiagram
     participant DB as PostgreSQL
 
     C->>EP: POST notifications/subscriptions
+    EP->>EP: CurrentUser 與 Redis 訂閱限流
     EP->>SC: 解析 body 並驗證欄位長度
     SC->>SC: is_allowed_push_endpoint
     alt 不是 https 或有帳密或非 443 埠或網域不在白名單
@@ -57,6 +58,7 @@ sequenceDiagram
             NS->>PR: update_instance 覆寫贏得競態的那筆
         end
     end
+    NS->>PR: 淘汰本人超過 10 筆的舊訂閱
     NS->>DB: session.commit 唯一一次
     NS-->>EP: PushSubscriptionRead
     EP-->>C: ResponseSchema PushSubscriptionRead
@@ -66,7 +68,7 @@ sequenceDiagram
 - 白名單規則（`is_allowed_push_endpoint`）：scheme 必須為 `https`、不得含 username／password、port 只能是 `None` 或 443、hostname 需等於或以 `.` 結尾對應 `fcm.googleapis.com`、`android.googleapis.com`、`push.services.mozilla.com`、`push.apple.com`、`notify.windows.com` 之一（大小寫不敏感，去除結尾點）。
 - 冪等與去重：`push_subscriptions.endpoint` 有 `uq_push_subscriptions_endpoint` 唯一約束；同一 endpoint 重複訂閱或換帳號登入，都覆寫既有 row 的歸屬與金鑰，不保留歷史。
 - 併發保護：`_create_or_recover` 用 `begin_nested()` 包住 `create`，若 `DatabaseError.__cause__` 為 `IntegrityError` 且重查得到 row 就改為覆寫，否則原樣重拋。
-- 權限守衛：只有 `CurrentUser`；未讀到 `require_module`、rate limit 或 Turnstile。Redis 在此流程無用途。
+- 權限守衛：POST／DELETE 均需 `CurrentUser`，不要求 Module 或 Turnstile；POST 額外套 Redis 限流，DELETE 未套此依賴。每位 User 最多保留 10 筆訂閱，訂閱提交前淘汰較舊項目。
 - 欄位限制：`endpoint` 1～500、`p256dh`／`auth` 1～255、`user_agent` 至多 255。
 
 ## 2. 取消訂閱與失效訂閱清理
@@ -103,7 +105,9 @@ flowchart TD
     A[send_to_users] --> B{VAPID public_key 與 private_key 皆有值}
     B -- 否 --> X[拋 NotificationNotConfiguredError]
     B -- 是 --> C[list_by_user_ids 取得所有訂閱]
-    C --> D[asyncio.gather 併發 _send_one]
+    C --> C1[建立不可變 _PushTarget 快照]
+    C1 --> C2[rollback 結束讀交易 釋放 DB 連線]
+    C2 --> D[asyncio.gather 併發 _send_one]
     D --> E{is_allowed_push_endpoint}
     E -- 否 --> E1[warning 已跳過 回傳 None]
     E -- 是 --> F[webpush_async<br/>data 為 payload JSON<br/>VAPID private_key 與 sub<br/>timeout 10 秒]
@@ -170,10 +174,9 @@ flowchart TD
 ## 觀察（非圖）
 - `app/features/notification/services/notification_service.py:37`：`subscribe` 以 `get_by_endpoint(obj_in.endpoint)` 查詢，未以 `user_id` 做 owner scope；命中他人 row 時於第 45 行直接覆寫 `user_id` 等欄位。model 註解（`push_subscription.py:20-21`）與 docs（`app/api/v1/docs/notification/subscription.py:11`）都明說此為刻意設計。AGENTS.md 的 IDOR 規則寫「never read or mutate a User-owned resource by id alone」。
 - `app/features/notification/repositories/push_subscription_repo.py:13-15`、`:17-21`：`get_by_endpoint`、`list_by_user_ids` 未帶 owner 條件（`list_by_user_ids` 以傳入的 user_ids 過濾）。
-- `app/features/notification/services/notification_service.py:125`：失效訂閱以 `subscription_repo.delete(subscription.id)` 刪除，`BaseRepository.delete`（`app/shared/base_repository.py:82-87`）會 `expire_all()`，且該呼叫發生在聊天室 WebSocket 共用的 session 上。
+- `app/features/notification/services/notification_service.py:79`、`:88`、`:143`：推播前保存不可變快照及訂閱 ID，失效訂閱依預先保存的 ID 序列刪除，避免 `BaseRepository.delete()` 的 `expire_all()` 後再讀取 ORM 屬性。
 - `app/features/notification/services/notification_service.py:113`：`_send_one` 內使用 `except Exception` 吞掉並僅記 log（有註解說明理由）；AGENTS.md 寫 “never swallow errors”。
 - `app/features/notification/services/notification_service.py:107-108`：`WebPushException` 若 `error.response` 為 `None`，`getattr(error.response, "status", None)` 得到 `None`，不會刪除訂閱（`:123`）。
-- `app/api/v1/endpoints/notification/subscription.py:15-44`：兩支 endpoint 均未讀到 rate limit 依賴或 `require_module`。
 - `app/features/notification/schemas/push_subscription_schema.py:36-41`：`PushSubscriptionDelete.endpoint` 未套用白名單驗證（僅長度）。
 - `CONTEXT.md:115`：Realtime push 的 `_Avoid_` 寫「Notification (this is in-room live sync, not a User-facing notification feature)」，而本 feature 名稱即 notification。
 - `app/features/notification/services/notification_service.py:34-49`：`subscribe` 內 `update_instance`／`create` 已 flush 與 `refresh` 後才 `commit()`，commit 僅一次，符合規則；此項僅陳述事實。

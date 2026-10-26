@@ -11,7 +11,7 @@ class ChatRoomRepository(BaseRepository[ChatRoom]):
         super().__init__(model=ChatRoom, db=db)
 
     async def get_by_id_for_share(self, room_id: int) -> ChatRoom | None:
-        """以共享列鎖讀取未刪除 Room；鎖到提交前，軟刪除的 UPDATE 會等待（M-025）。"""
+        """以共享列鎖讀取未刪除 Room；鎖到提交前，軟刪除的 UPDATE 會等待。"""
         stmt = select(ChatRoom).where(ChatRoom.id == room_id).with_for_update(read=True, of=ChatRoom)
         stmt = self._filter_not_deleted(stmt)
         return (await self.db.execute(stmt)).scalars().first()

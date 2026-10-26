@@ -16,7 +16,8 @@
 - `app/shared/constants.py`（`ImageTransformStatus`、`ModuleCode.IMAGE_TOON`）
 - `workers/image_toon/main.py`、`workers/image_toon/consumer.py`、`workers/image_toon/contract.py`、`workers/image_toon/config.py`、`workers/image_toon/pipeline.py`、`workers/image_toon/renderer.py`、`workers/image_toon/inventory.py`、`workers/image_toon/presets.py`、`workers/image_toon/Dockerfile`
 - `workers/image_toon/engine.py`（僅讀前 60 行與函式清單）、`workers/image_toon/tune.py`（僅讀函式清單，未逐行讀）
-- `deploy/docker/docker-compose-deploy.yml`（僅讀 `redis`、`image_toon` 服務區段）
+- `deploy/docker/docker-compose-deploy.yml`（`backend`、`redis`、`image_toon` 服務區段）、`Dockerfile`、`deploy/scripts/entrypoint.sh`（後端以 `--workers 4` 啟動）
+- `app/core/factory.py`（以 `settings.API_V1_STR` 掛載 API）
 
 ## 概觀
 - image_transform 讓具備 `IMAGE_TOON` 模組的使用者上傳圖片，選一個由管理員維護的 Style（資料庫列），交給獨立的 `image_toon` worker 以 CPU 跑 Stable Diffusion 1.5 圖轉圖，結果為 WebP 圖片。
@@ -47,6 +48,7 @@ sequenceDiagram
     S->>DB: style_repo.get_not_deleted active_only
     Note over S: 風格不存在或停用 拋 NotFoundError
     S->>S: _resolve_user_params 風格參數加覆寫並決定 seed
+    S->>DB: lock_user_job_creation 取得 per-user 交易鎖
     S->>DB: count_pending_by_user
     Note over S: 大於等於 3 拋 BusinessError
     S->>FS: _upload_file_uncommitted 驗證檔頭並落檔
@@ -63,8 +65,8 @@ sequenceDiagram
 - commit 由 `ImageTransformService` 透過 `FileService.commit_or_cleanup` 完成，一次同時提交 `file_resources` 與 `image_transform_jobs`；Repository 只 flush；此路徑沒有 Use Case。
 - 順序：先 commit，後 XADD（ADR-0008），確保 worker 讀得到 Job 與原圖；commit 前組好回傳內容，組裝失敗走 `cleanup_uncommitted_files` 並重新拋出，避免留下已排入佇列卻回 500 的 Job。
 - Redis 用途：限流（sliding window，key 為 `rate_limit:image_transform_create:{ip}`，預設每小時 20 次，Redis 異常時 fail-closed 拋 `RateLimitError`）、模組全域停用檢查、Job Stream。
-- 鎖與冪等：建立 Job 時未讀到任何鎖；pending 上限為「先 count 再 insert」（見「觀察」）。同一請求重送會建立新 Job，沒有冪等鍵。
-- 錯誤處理：`_enqueue` 只捕捉 `RedisError` 並記錄，Job 之後由第 3 節逾時掃描標記 `failed`；`_store_upload` 以 `_IMAGE_ONLY_POLICY` 驗證檔頭與宣告型別。
+- 鎖與冪等：建立 Job 先取得 per-user transaction advisory lock，再計 pending 數量與建立，commit／rollback 時釋放。相同請求重送仍會建立新 Job，沒有冪等鍵。
+- 錯誤處理：`_enqueue` 只捕捉 `RedisError` 並記錄，Job 之後由第 3 節逾時掃描標記 `failed`；原圖上傳使用 `IMAGE_TRANSFORM_SOURCE_POLICY`，上限 50 MB。
 - 權限守衛：`require_module(IMAGE_TOON)`（admin 免檢）、`CurrentUser`、限流。讀取單筆 `get_owned_with_files` 以 `user_id` 限定擁有者，找不到回 `NotFoundError`。
 - `GET /options`（`get_options`）：讀 `list_active` 風格與 `_USER_LIMITS`（strength 0.2～0.6、steps 10～30、guidance_scale 3.0～12.0、seed 0～`MAX_SEED`）。`GET /`（`list_jobs`）：`paginate_by_user`，預設 20、最大 100，新到舊。
 
@@ -143,18 +145,23 @@ sequenceDiagram
     L->>CN: start 建立 asyncio task
     loop _run supervisor
         CN->>R: XGROUP CREATE id 0 mkstream 忽略 BUSYGROUP
+        CN->>R: XREADGROUP id 0 先清本 consumer pending
         CN->>R: XREADGROUP count 10 block 5000
         R-->>CN: entries
         CN->>CN: ImageTransformResultMessage 驗證
         CN->>S: apply_result 獨立 AsyncSessionLocal
         S->>DB: 依 status 回寫 見下圖
         CN->>R: XACK 無論成功失敗
+        CN->>R: 每 60 秒 XAUTOCLAIM 閒置達 5 分鐘的 pending
         CN->>S: fail_stale_jobs 每 60 秒
         CN->>S: purge_unregistered_outputs 每 3600 秒
         S->>FS: purge_unregistered_generated_files
     end
     L->>CN: stop cancel task
-    CN->>R: XGROUP DELCONSUMER
+    CN->>R: 檢查本 consumer pending 數量
+    opt 沒有 pending
+        CN->>R: XGROUP DELCONSUMER
+    end
 ```
 
 `apply_result` 的分支：
@@ -174,8 +181,12 @@ sequenceDiagram
         S->>JR: get_by_id_for_update FOR UPDATE
         alt Job 不存在或非 pending
             S->>DB: rollback
-            S->>FS: discard_generated_file
-            FS->>UP: 刪除輸出檔 檔名須符合 hex 格式
+            alt Job 已 succeeded
+                Note over S,UP: 略過重送並保留已登記結果檔
+            else 其他終態或不存在
+                S->>FS: discard_unregistered_generated_file
+                FS->>UP: 只刪除符合格式且未登記的輸出檔
+            end
         else succeeded 且有 output_filename
             S->>FS: register_generated_image_uncommitted
             FS->>UP: 讀檔頭 stat 大小
@@ -194,8 +205,8 @@ sequenceDiagram
 ```
 
 - commit：`ImageTransformService.apply_result` 自己 commit，每條路徑一次；背景迴圈沒有 FastAPI DI，`_build_service` 依 provider 相同方式手動組裝 service，並以 `AsyncSessionLocal` 開獨立 session。
-- Redis 用途：`RESULT_STREAM`（`XREADGROUP`／`XACK`／`XGROUP CREATE`／`XGROUP DELCONSUMER`）；`_handle_entry` 對格式錯誤或回寫失敗只記錄後仍 `XACK`，不重試，對應 Job 由逾時掃描標記 `failed`。
-- 鎖與冪等：`get_by_id_for_update`（`FOR UPDATE` 加 `populate_existing`）避免同一 Job 重複處理；`status != PENDING` 時丟棄產出檔並略過；`mark_started` 為條件 UPDATE，重複或遲到的 `started` 不覆寫；`fail_stale_jobs` 為批次條件 UPDATE，多個 uvicorn process 各自執行也冪等。
+- Redis 用途：`RESULT_STREAM`（`XREADGROUP`／`XACK`／`XAUTOCLAIM`／consumer group 管理）。啟動時先清本 consumer pending，每 60 秒認領閒置至少 5 分鐘的 pending；停止時有 pending 就保留 consumer 供恢復。`_handle_entry` 對格式錯誤或回寫失敗只記錄後仍 `XACK`，不重試，對應 Job 由逾時掃描標記 `failed`。
+- 鎖與冪等：`get_by_id_for_update`（`FOR UPDATE` 加 `populate_existing`）避免同一 Job 重複處理；已成功 Job 的重送保留結果檔，其他終態或不存在的 Job 只清理尚未登記的輸出。`mark_started` 為條件 UPDATE，重複或遲到的 `started` 不覆寫；`fail_stale_jobs` 為批次條件 UPDATE，多個 uvicorn process 各自執行也冪等。
 - 逾時掃描 `fail_stale_jobs`：`fail_unstarted_before`（`started_at IS NULL` 且 `created_at` 早於 24 小時，`QUEUE_TIMEOUT`，訊息「等待處理太久，請稍後重新上傳」）與 `fail_started_before`（`started_at` 早於 1 小時，`PROCESSING_TIMEOUT`，訊息「處理逾時，請重新上傳」），同一交易 commit。
 - 殘留檔清理：`purge_unregistered_outputs` 呼叫 `FileService.purge_unregistered_generated_files(min_age_seconds=24 小時)`，掃 `UPLOAD_DIR` 中超過保留時間、符合 `[0-9a-f]{32}\.webp` 且 `file_resources` 沒有對應 URL 的檔案，以及 `.{hex}.webp.{hex}.tmp` 暫存檔；失敗只記錄，不中斷結果回寫迴圈。
 - 錯誤處理：`_run` supervisor 捕捉 `Exception`（`CancelledError` 除外）記錄後等 5 秒重試；`_complete_succeeded` 在 commit 前任何失敗（含取消）都會 `discard_generated_file`，commit 階段的補償交給 `commit_or_cleanup`（以獨立連線 shielded 重新確認 URL 是否已落地）。
@@ -220,11 +231,11 @@ stateDiagram-v2
 
 - 所有狀態寫入都在 `ImageTransformService`（`apply_result`、`fail_stale_jobs`）與 `ImageTransformJobRepository`（`mark_started`、`_fail_pending`）。終態轉換皆帶 `status == PENDING` 條件（`apply_result` 以鎖定後檢查、批次更新以 WHERE），因此 `succeeded`、`failed` 不會再變動。
 - `result_file_id` 只在 `succeeded` 寫入；`error_message` 只在 `failed` 寫入且截斷為 `ERROR_MESSAGE_MAX_LENGTH = 500`；`completed_at` 於兩種終態寫入。
-- 已被逾時標記 `failed` 的 Job，若 worker 之後才回報結果，`apply_result` 會因狀態非 `pending` 而丟棄結果檔（`docs/planning/image-transform-engine.md` 已記載此已知限制）。
+- 已被逾時標記 `failed` 的 Job，若 worker 之後才回報結果，`apply_result` 會略過並僅清理未登記的產出；已由 FileResource 登記的檔案會保留（`docs/planning/image-transform-engine.md` 記載此逾時限制）。
 - 程式中沒有 `running` 或 `cancelled` 狀態，也沒有使用者取消 Job 的端點（本次讀到的 endpoint 檔案）。
 
 ## 5. 管理員維護 Style、Model Inventory 與試轉
-`admin_router` 以 router-level `get_current_superuser` 守衛，掛載在 `/admin`，本 feature 前綴為 `/image-transform`，即完整路徑為 `/v1/admin/image-transform/...`（`/v1` 前綴依 `API_V1_STR` 推得，未逐層確認，見「待確認」）。
+`admin_router` 以 router-level `get_current_superuser` 守衛，掛載在 `/admin`，本 feature 前綴為 `/image-transform`，即完整路徑為 `/v1/admin/image-transform/...`（`app/core/factory.py` 以 `settings.API_V1_STR` 掛載，預設為 `/v1`）。
 
 端點：
 - `GET /admin/image-transform/styles`：列出未刪除（含停用）風格。
@@ -323,31 +334,28 @@ flowchart LR
     RC -->|每 60 秒逾時掃描 每 3600 秒清殘留檔| PG
 ```
 
-- Compose：`image_toon` 屬 `profiles: ["workers"]`（伺服器 `.env` 設 `COMPOSE_PROFILES=workers` 才啟動）、`restart: unless-stopped`、`cpus: "2"`、`cpu_shares: 128`、`mem_limit`／`memswap_limit` 為 `9g`、只帶 Redis 連線資訊環境變數（`IMAGE_TOON_REDIS_URL` 使用與 API 相同的 Redis 密碼，與 `docs/operations/image-toon-redis-acl.md` 記載一致）；掛載 `uploads`（可寫）、`models`（唯讀）、`image_toon_hf_cache`。
+- Compose：`image_toon` 屬 `profiles: ["workers"]`（伺服器 `.env` 設 `COMPOSE_PROFILES=workers` 才啟動）、`restart: unless-stopped`、`cpus: "2"`、`cpu_shares: 128`、`mem_limit`／`memswap_limit` 為 `9g`。只帶 Redis 連線資訊，正式部署使用專用 `image_toon` 帳號與 `IMAGE_TOON_REDIS_PASSWORD`；掛載 `uploads`（可寫）、`models`（唯讀）、`image_toon_hf_cache`。
 - Worker 停機期間，Job 留在 `jobs:image_toon`；超過 24 小時未開始者由 API 標記 `failed`（ADR-0008、第 3 節）。
 - Dockerfile：固定 uid／gid 999 以配合 API 的 `appuser` 寫入共用 uploads；healthcheck 檢查 `/tmp/image_toon_heartbeat` 是否在 60 秒內更新。
-- `docs/operations/image-toon-redis-acl.md` 記載的 worker 所需 Redis 權限與程式碼一致：`XGROUP`、`XREADGROUP`、`XACK`、`XADD`、`SET`、`DEL`；該文件註明目前只留文件、未套用 ACL。
+- 正式部署已採用 `docs/operations/image-toon-redis-acl.md` 的限權 ACL，Worker 僅能操作 Job／Result／Dead Streams 與 Model Inventory，不能修改 API 的驗證與權限 key。
+- Worker 寫入 Result 與 Dead Stream 時使用 `STREAM_MAXLEN=10_000` 與近似裁切；`XACK` 仍不刪除 entry，不能因此將 Stream 描述為沒有長度限制。
 
 ## 觀察（非圖）
 - `app/features/image_transform/services/image_transform_service.py:158` `ImageTransformService` 直接呼叫 `FileService._upload_file_uncommitted`（底線開頭的方法）；AGENTS.md 將 `_..._uncommitted` 描述為 Service 內供 Use Case 組合的私有方法。`FileService` 屬允許被注入的 Infrastructure Feature。
-- `app/features/image_transform/services/image_transform_service.py:154-160` 同時 pending 上限為先 `count_pending_by_user` 再插入，讀到的程式碼中沒有鎖或唯一約束保護；並行請求是否可能超過 3 筆未驗證。
 - `app/features/image_transform/services/image_transform_service.py:195-198` `_enqueue` 捕捉 `RedisError` 只記錄不重新拋出（註解說明 Job 與原圖已 commit，由逾時掃描處理）；AGENTS.md 有「never swallow errors」條文。
-- `app/features/image_transform/result_consumer.py:222-226` `_handle_entry` 對回寫失敗以 `except Exception` 記錄後仍在 `_consume_once`（同檔 :212-213）`XACK`，不重試（docstring 說明由逾時掃描處理）。
-- `app/features/image_transform/result_consumer.py:257-266` 背景迴圈手動組裝 `ImageTransformService` 與 `FileService`，未經 `app/api/dependencies/providers/`（docstring 說明背景迴圈無 FastAPI DI）。
+- `app/features/image_transform/result_consumer.py:169` `_handle_entry` 對回寫失敗以 `except Exception` 記錄後仍在 `_process_entries`（同檔 :131）`XACK`，不重試（docstring 說明由逾時掃描處理）。
+- `app/features/image_transform/result_consumer.py:211` `_build_service` 為背景迴圈手動組裝 `ImageTransformService` 與 `FileService`，未經 `app/api/dependencies/providers/`（docstring 說明背景迴圈無 FastAPI DI）。
 - `app/features/image_transform/repositories/image_transform_job_repo.py:30-39`、`:60-69`、`:71-81` `get_by_id_for_update`、`mark_started`、`fail_*_before` 以 Job id 或時間條件存取，沒有 `user_id` owner scope；AGENTS.md 規定 User-owned 資源查詢需 owner scope。這幾個方法只被 worker 結果回寫與逾時掃描呼叫（本次讀到的呼叫點）。
 - `app/api/v1/endpoints/admin/image_transform.py:112-114` 與 `app/features/image_transform/repositories/image_transform_style_repo.py:207-210` 後台 `GET /styles` 回傳全部未刪除風格，無分頁；AGENTS.md 規定 List API 需分頁，除非為有界靜態集合。
 - `app/features/image_transform/repositories/image_transform_style_repo.py:201-205` 使用者端 `list_active` 亦無分頁（供 `GET /options` 使用）。
 - `app/api/v1/endpoints/admin/image_transform.py:172-185` `POST /trials` 沒有注入 `ImageTransformCreateRateLimitDep`；同時 pending 上限仍由 `_create_and_enqueue` 檢查。
 - `app/features/image_transform/services/image_transform_service.py:111` `apply_result` 忽略 `mark_started` 的回傳值（是否有更新到列）。
 - `workers/image_toon/inventory.py:121` worker 使用 `datetime.now(UTC)`；AGENTS.md 禁止在業務程式碼使用，但 worker 明定不 import `app`（ADR-0008），無法使用 `app/utils/date_utils.py`。
-- `workers/image_toon/consumer.py:239`、`:261`、`:296` 對 `RESULT_STREAM` 的 `XADD` 未設 `maxlen`；API 端 `xack` 後未見 `XDEL`（`result_consumer.py:213`），Job Stream 的 `XADD` 則設 `maxlen=10_000`（`image_transform_service.py:189-194`）。Stream 長度是否會持續成長未驗證。
 
 ## 待確認
-- 完整 HTTP 前綴：`/v1` 由 `settings.API_V1_STR` 決定，`app/api/v1/api.py` 掛載本 feature 至 `/image-transforms`、admin 至 `/admin` + `/image-transform`；`api_router` 掛到 app 時的最終前綴未逐層讀確認。
 - `workers/image_toon/engine.py` 只讀前 60 行與函式清單（`load_pipeline`、`configure_pipeline`、`transform_image`、`_load_lora`、`_apply_clip_skip`、`_fit_size`），LoRA 載入與 clip_skip 細節未繪入圖；`workers/image_toon/tune.py` 為離線調參工具（`make tune-image-toon`），未逐行讀，也未繪入圖。
 - `app/api/v1/docs/image_transform_doc.py`、`app/api/v1/docs/admin/image_transform.py` 的錯誤回應清單未讀。
 - 各端點實際回傳的 HTTP 狀態碼對應（`BusinessError`、`ConflictError`、`NotFoundError`、`RateLimitError`、`RedisUnavailableError`）需查 `app/core/exceptions/`，本文件未讀。
 - worker 未 `XACK` 的 pending 訊息（結果 XADD 連續失敗後例外外拋，或進程被強制終止）在重啟後是否會被重新處理：`run_consumer` 只以 `>` 讀取新訊息，且原始碼註明 `XAUTOCLAIM` 為 TODO；本文件未驗證實際行為。
-- API 端 consumer 在 `stop()` 時若正處理某筆結果被 `cancel()`，該筆是否已 `XACK`：只讀到 `_consume_once` 的順序（處理後才 `XACK`），未驗證取消時序。
-- `backend` 服務的 compose 區段與 uvicorn worker 數量未讀（`docs/planning/image-transform-engine.md` 提及 `--workers 4`），因此「每個 process 一份 consumer」的實際份數依該文件推論。
+- API Result consumer 中途取消可能留下未 ACK 訊息；恢復路徑已由 own pending drain／`XAUTOCLAIM` 與保留有 pending 的 consumer 處理，相關真 Redis 驗證見 `tests/integration/test_image_transform_result_consumer_redis_integration.py`，不等於完整程序斷電測試。
 - `ImageTransformStatus` 在資料庫層是否有 CHECK 約束、migration 是否 seed `cartoon`／`illustration` 風格（CONTEXT.md 記載由 migration seed），未讀 `deploy/migrations`。

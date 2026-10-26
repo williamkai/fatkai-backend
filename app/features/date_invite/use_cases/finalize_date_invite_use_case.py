@@ -7,7 +7,7 @@ from app.features.date_invite.services import DateInviteService
 
 class FinalizeDateInviteUseCase:
     """host 綜合所有訪客回覆後定案：定案規則（狀態、地點、日期區間、自動確認吻合的訪客）由
-    DateInviteService 的 uncommitted 路徑負責，這裡只負責單一 commit 的交易邊界（S-004）。
+    DateInviteService 的 uncommitted 路徑負責，這裡只負責單一 commit 的交易邊界。
     """
 
     def __init__(self, session: AsyncSession, invite_service: DateInviteService) -> None:

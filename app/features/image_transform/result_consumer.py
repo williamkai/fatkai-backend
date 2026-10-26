@@ -27,10 +27,10 @@ _READ_COUNT = 10
 _RETRY_DELAY_SECONDS = 5.0
 # 逾時掃描間隔；多個 uvicorn worker 各自執行，批次 UPDATE 本身冪等
 _SWEEP_INTERVAL_SECONDS = 60.0
-# 殘留輸出檔掃描間隔（M-013）；要掃 uploads 目錄，不需要像逾時掃描那麼頻繁
+# 殘留輸出檔掃描間隔；要掃 uploads 目錄，不需要像逾時掃描那麼頻繁
 _PURGE_INTERVAL_SECONDS = 3600.0
 # 其他 consumer（已停止或崩潰的舊 process）留下的 pending 訊息，閒置超過此時間才認領；
-# 需遠大於單筆回寫耗時，避免搶走仍在運作的 process 正在處理的訊息（S7）
+# 需遠大於單筆回寫耗時，避免搶走仍在運作的 process 正在處理的訊息
 _PENDING_MIN_IDLE_MS = 300_000
 
 
@@ -74,7 +74,7 @@ class ImageTransformResultConsumer:
         """從 group 移除本 process 的 consumer；名稱含 PID，不移除會隨每次重啟／部署累積。
 
         停止時若批次中仍有尚未處理（未 XACK）的結果，DELCONSUMER 會連同 pending 一併丟棄，
-        對應 Job 之後會被逾時掃描誤標為 failed、輸出檔被當殘檔清除（S7）；有 pending 時保留 consumer，
+        對應 Job 之後會被逾時掃描誤標為 failed、輸出檔被當殘檔清除；有 pending 時保留 consumer，
         訊息由下一個 process 的 `_reclaim_stale_pending` 在閒置逾時後認領。
         """
         try:
@@ -98,7 +98,7 @@ class ImageTransformResultConsumer:
             try:
                 await self._ensure_group()
                 # 例外重啟或同名 consumer 重新啟動後，先處理自己已取出但未確認的訊息；
-                # 只讀 ">" 永遠不會再收到它們（S7）
+                # 只讀 ">" 永遠不會再收到它們
                 await self._drain_own_pending()
                 while True:
                     await self._consume_once()

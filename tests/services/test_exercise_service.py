@@ -125,7 +125,7 @@ async def test_get_exercise_by_id_given_private_admin_will_raise_access_denied(m
 async def test_update_exercise_given_admin_and_other_private_exercise_will_raise_access_denied(
     mock_db: AsyncMock,
 ) -> None:
-    """update_exercise：Admin 也不能修改他人私人動作；read／update 兩路徑的 owner 規則一致（L-01）。"""
+    """update_exercise：Admin 也不能修改他人私人動作；read／update 兩路徑的 owner 規則一致。"""
     mock_db.commit = AsyncMock()
     ex = _exercise_row(id=15, name="私人動作", part="背", is_public=False, creator_id=2)
     updated = _exercise_row(id=15, name="改過的名字", part="背", is_public=False, creator_id=2)
@@ -513,7 +513,7 @@ async def test_update_exercise_given_change_will_update_last_editor_and_commit(m
 async def test_update_exercise_will_build_response_from_fresh_read_not_stale_scalar_refetch(
     mock_db: AsyncMock,
 ) -> None:
-    """M-SP2-B05-02：PATCH回應必須用get_read_by_id_fresh（joinedload image_file）建DTO，
+    """PATCH回應必須用get_read_by_id_fresh（joinedload image_file）建DTO，
     不可沿用update()內部scalar-only refetch（noload image_file）誤顯示image_url:null。"""
     from app.features.file.models import FileResource
 
@@ -626,7 +626,7 @@ async def test_delete_exercise_given_has_dependencies_will_soft_delete(mock_db: 
 async def test_delete_exercise_given_no_dependencies_will_soft_delete_and_release_image(
     mock_db: AsyncMock,
 ) -> None:
-    """delete_exercise：無關聯時也軟刪除（保留 tombstone 供 PWA 同步，L-069），並釋放圖片引用。"""
+    """delete_exercise：無關聯時也軟刪除（保留 tombstone 供 PWA 同步），並釋放圖片引用。"""
     mock_db.commit = AsyncMock()
     ex = _exercise_row(id=12, creator_id=1, updated_at=datetime(2020, 1, 1, tzinfo=UTC))
     ex.image_file_id = 5
@@ -766,7 +766,7 @@ async def test_update_exercise_given_repo_returns_none_will_raise_not_found(mock
 async def test_create_exercise_given_same_uuid_committed_while_waiting_root_lock_will_return_existing_without_overwrite(
     mock_db: AsyncMock,
 ) -> None:
-    """L-042：撞名分支鎖定 Public root 後命中同 key 的 Fork，直接回傳且不以本次 payload 覆寫。"""
+    """撞名分支鎖定 Public root 後命中同 key 的 Fork，直接回傳且不以本次 payload 覆寫。"""
     _stub_begin_nested(mock_db)
     public_root = _exercise_row(id=40, is_public=True)
     winner = _exercise_row(id=41, is_public=False, creator_id=1, parent_id=40)
@@ -802,7 +802,7 @@ async def test_create_exercise_given_same_uuid_committed_while_waiting_root_lock
 async def test_create_exercise_given_existing_fork_and_omitted_fields_will_only_overwrite_sent_fields(
     mock_db: AsyncMock,
 ) -> None:
-    """S4：撞名且已有 Fork 時只覆寫實際送出的欄位；沒送的說明保留，不會被清成 None。"""
+    """撞名且已有 Fork 時只覆寫實際送出的欄位；沒送的說明保留，不會被清成 None。"""
     _stub_begin_nested(mock_db)
     mock_db.commit = AsyncMock()
     existing_public = _exercise_row(id=10, name="深蹲", part="腿", is_public=True)

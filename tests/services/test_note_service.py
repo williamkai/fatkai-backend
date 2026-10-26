@@ -637,7 +637,7 @@ async def test_approve_note_given_not_pending_will_raise_business_error(mock_db:
 async def test_approve_note_given_state_changed_after_read_will_raise_business_error_without_commit(
     mock_db: AsyncMock,
 ) -> None:
-    """approve_note：讀到 pending 後作者已撤回為 private，條件式轉移 0 筆時應拒絕且不 commit（H-B05-01）。"""
+    """approve_note：讀到 pending 後作者已撤回為 private，條件式轉移 0 筆時應拒絕且不 commit。"""
     mock_db.commit = AsyncMock()
     note = _note_row(id=33, visibility=NoteVisibility.PENDING.value)
     note_repo = AsyncMock(spec=NoteRepository)
@@ -824,7 +824,7 @@ async def test_delete_note_given_other_user_admin_will_raise_access_denied(mock_
 async def test_delete_note_given_images_will_clear_file_attachments_without_deleting_files(
     mock_db: AsyncMock,
 ) -> None:
-    """NOTE-M1 回歸測試：delete_note 只做軟刪除，從未觸發 DB cascade（Note 沒有 hard delete 路徑），
+    """delete_note 只做軟刪除，從未觸發 DB cascade（Note 沒有 hard delete 路徑），
     所以必須自己解除附件引用（讓孤兒清除／Admin 手動刪除能重新抓到這些檔案），
     但不觸碰 FileResource 本身——只解除綁定，不刪檔案。"""
     mock_db.commit = AsyncMock()
@@ -905,7 +905,7 @@ async def test_update_note_given_visibility_change_will_close_comment_room_only_
     new_visibility: str,
     expect_disconnect: bool,
 ) -> None:
-    """H-001：只有從 public 轉為非 public 時，才在 commit 後通知所有 worker 關閉匿名留言 room。"""
+    """只有從 public 轉為非 public 時，才在 commit 後通知所有 worker 關閉匿名留言 room。"""
     publish = _capture_force_disconnect(monkeypatch)
     mock_db.commit = AsyncMock()
     old = _note_row(id=70, visibility=old_visibility)
@@ -927,7 +927,7 @@ async def test_take_down_and_delete_public_note_will_close_comment_room(
     mock_db: AsyncMock,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """H-001：Admin 下架與作者刪除公開筆記，都要關閉該筆記的匿名留言 room。"""
+    """Admin 下架與作者刪除公開筆記，都要關閉該筆記的匿名留言 room。"""
     publish = _capture_force_disconnect(monkeypatch)
     mock_db.commit = AsyncMock()
     note_repo = AsyncMock(spec=NoteRepository)

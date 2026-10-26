@@ -1,4 +1,4 @@
-"""偏好設定 PATCH 契約：各層 null 與未知 key 一律 422，清空請送空陣列（R-018、R-019）。"""
+"""偏好設定 PATCH 契約：各層 null 與未知 key 一律 422，清空請送空陣列。"""
 
 from typing import Any
 
@@ -40,5 +40,5 @@ def test_user_profile_update_given_empty_list_will_clear_preference_leaf() -> No
 
 @pytest.mark.unit
 def test_user_profile_simple_given_admin_list_will_expose_only_nickname_and_avatar() -> None:
-    """Admin 使用者列表只帶管理作業需要的個資，不含性別與申請用途（R-017）。"""
+    """Admin 使用者列表只帶管理作業需要的個資，不含性別與申請用途。"""
     assert set(UserProfileSimple.model_fields) == {"nickname", "avatar_url"}

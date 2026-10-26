@@ -95,7 +95,7 @@ class _DictRedis:
 async def test_worker_published_inventory_given_api_reader_will_parse_same_models_and_go_offline_on_stop(
     tmp_path: Path,
 ) -> None:
-    """R-104：Worker 實際回報的 JSON 必須能被 API 的 ModelInventoryReader 解析（跨端 payload 契約），
+    """Worker 實際回報的 JSON 必須能被 API 的 ModelInventoryReader 解析（跨端 payload 契約），
     且 worker 停止刪除 key 後 API 立刻視為未上線。"""
     import asyncio
 

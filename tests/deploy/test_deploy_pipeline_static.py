@@ -1,4 +1,4 @@
-"""部署流程的靜態回歸保證（R-119）：不讀取真實 secrets、不執行部署，只固定既有設計的安全界線。
+"""部署流程的靜態回歸保證：不讀取真實 secrets、不執行部署，只固定既有設計的安全界線。
 
 刻意不涵蓋 known-design §40（job-scoped GHCR token 經 remote command line 傳遞）與 §14
 （StrictHostKeyChecking=no）——兩者為已接受的決策，本測試不要求改寫。
@@ -16,6 +16,7 @@ _DEPLOY_SH = (_ROOT / "deploy/scripts/deploy.sh").read_text(encoding="utf-8")
 _MIGRATION_ENV = (_ROOT / "deploy/migrations/env.py").read_text(encoding="utf-8")
 
 _EXPECTED_PERMISSIONS = {
+    "test": {"contents": "read"},
     "build-and-push": {"contents": "read", "packages": "write"},
     "deploy": {"contents": "read", "packages": "read"},
     "back-merge-to-dev": {"contents": "write"},
@@ -95,7 +96,7 @@ def test_workflow_given_release_ref_will_validate_semver_tag_before_any_publish_
 
 @pytest.mark.unit
 def test_compose_given_image_toon_worker_will_use_dedicated_redis_user_not_default() -> None:
-    """M-014：Worker 以專用 Redis 使用者連線；該使用者不得取得 @all 或 API auth 相關 key。"""
+    """Worker 以專用 Redis 使用者連線；該使用者不得取得 @all 或 API auth 相關 key。"""
     assert "--aclfile" in _COMPOSE
     assert "--requirepass" not in _COMPOSE, "改用 aclfile 後不應再以全域 requirepass 啟動"
 

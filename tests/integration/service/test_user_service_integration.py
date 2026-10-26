@@ -137,7 +137,7 @@ async def test_update_me_given_user_without_profile_will_create_profile(
     api_user_factory: ApiUserFactory,
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """update_me：缺 Profile 的使用者（如 bootstrap Admin）首次 PATCH 時以 upsert 建立 Profile（M-004）。"""
+    """update_me：缺 Profile 的使用者（如 bootstrap Admin）首次 PATCH 時以 upsert 建立 Profile。"""
     credentials = await api_user_factory.create()
 
     async with transactional_session_factory() as session:
@@ -154,7 +154,7 @@ async def test_lock_or_create_profile_given_existing_profile_will_return_it_with
     api_user_factory: ApiUserFactory,
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """lock_or_create_profile：Profile 已存在時不重複建立、不觸發 unique 衝突，並保留既有欄位（M-004）。"""
+    """lock_or_create_profile：Profile 已存在時不重複建立、不觸發 unique 衝突，並保留既有欄位。"""
     credentials = await api_user_factory.create(nickname="既有暱稱")
 
     async with transactional_session_factory() as session:
@@ -179,7 +179,7 @@ async def test_update_me_given_stale_preferences_in_session_will_merge_latest_co
     api_user_factory: ApiUserFactory,
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """update_me：Session 內已載入舊 preferences 時，仍以鎖定後重讀的最新值合併，不覆蓋他人寫入（M-005）。"""
+    """update_me：Session 內已載入舊 preferences 時，仍以鎖定後重讀的最新值合併，不覆蓋他人寫入。"""
     credentials = await api_user_factory.create(nickname="偏好")
 
     async with transactional_session_factory() as stale_session:
@@ -210,7 +210,7 @@ async def test_set_status_if_changed_given_same_transition_twice_will_change_onl
     api_user_factory: ApiUserFactory,
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """條件式轉態：同一 PENDING→ACTIVE 只第一次回 True，且已載入的 row 會同步為最新狀態（L-005）。"""
+    """條件式轉態：同一 PENDING→ACTIVE 只第一次回 True，且已載入的 row 會同步為最新狀態。"""
     credentials = await api_user_factory.create(module_accesses={ModuleCode.DIET_LOG: ModuleAccessStatus.PENDING})
 
     async with transactional_session_factory() as session:

@@ -1,6 +1,6 @@
 """
 Finance 寫入原子性：在已 flush 的步驟後注入失敗，公開 API
-讀回的狀態必須完整回滾（R-030、R-035、R-039、R-048、R-051）。
+讀回的狀態必須完整回滾。
 """
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ async def test_partition_given_failure_after_flush_will_leave_no_child_or_transf
     owner: type,
     name: str,
 ) -> None:
-    """R-030：子帳已 flush、或 Transfer 與餘額已 flush 後失敗，都不留下子帳與交易，母帳餘額不變。"""
+    """子帳已 flush、或 Transfer 與餘額已 flush 後失敗，都不留下子帳與交易，母帳餘額不變。"""
     api = await create_finance_api(async_client, api_user_factory)
     parent = resource_id(await create_account(api, name="母帳", initial_balance="1000.00"))
     _fail_after(monkeypatch, owner, name)
@@ -101,7 +101,7 @@ async def test_close_given_failure_after_soft_delete_will_restore_transfer_goal_
     api_user_factory: ApiUserFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-035：轉出、Goal 軟刪除、Account 軟刪除都已 flush 後失敗，全部回滾。"""
+    """轉出、Goal 軟刪除、Account 軟刪除都已 flush 後失敗，全部回滾。"""
     api = await create_finance_api(async_client, api_user_factory)
     closing = resource_id(await create_account(api, name="待封存", initial_balance="500.00"))
     target = resource_id(await create_account(api, name="轉入", initial_balance="0.00"))
@@ -121,7 +121,7 @@ async def test_transaction_writes_given_failure_after_goal_sync_will_roll_back_e
     api_user_factory: ApiUserFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-039：create／PATCH／DELETE 在交易、餘額與 Goal 都已 flush 後失敗，三者都回到寫入前。"""
+    """create／PATCH／DELETE 在交易、餘額與 Goal 都已 flush 後失敗，三者都回到寫入前。"""
     api = await create_finance_api(async_client, api_user_factory)
     account = resource_id(await create_account(api, name="帳戶", initial_balance="1000.00"))
     goal = resource_id(await create_goal(api, account_id=account, name="目標", target_amount="5000.00"))
@@ -158,7 +158,7 @@ async def test_budget_and_category_writes_given_failure_after_flush_will_keep_pr
     api_user_factory: ApiUserFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-048：Budget 全量替換刪除舊明細後、Budget 刪除後、Category 更新／刪除後失敗，資料保持原狀。"""
+    """Budget 全量替換刪除舊明細後、Budget 刪除後、Category 更新／刪除後失敗，資料保持原狀。"""
     api = await create_finance_api(async_client, api_user_factory)
     category = resource_id(await create_category(api, name="原分類", category_type="expense"))
     budget = resource_id(await create_budget(api, name="原預算", category_id=category, limit_amount="100.00"))
@@ -187,7 +187,7 @@ async def test_goal_writes_given_failure_after_flush_will_keep_previous_state(
     api_user_factory: ApiUserFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-051：Goal 建立 INSERT 後、修改寫入並同步進度後、刪除軟刪後失敗，都不留下部分寫入。"""
+    """Goal 建立 INSERT 後、修改寫入並同步進度後、刪除軟刪後失敗，都不留下部分寫入。"""
     api = await create_finance_api(async_client, api_user_factory)
     account = resource_id(await create_account(api, name="目標帳戶", initial_balance="100.00"))
     spare = resource_id(await create_account(api, name="空帳戶", initial_balance="0.00"))

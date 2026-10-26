@@ -1,5 +1,5 @@
 # tests/core/test_realtime_wire_contract.py
-"""publisher → RealtimeSubscriber → ConnectionManager 的端對端 wire contract（R-090／R-091）。
+"""publisher → RealtimeSubscriber → ConnectionManager 的端對端 wire contract。
 
 以「真實」publish_event／publish_force_disconnect、真實 ConnectionManager 串起來：publisher 發出的字串
 經 subscriber._dispatch 後，room 內的 socket 收到與發布時完全相同的信封；force-disconnect 不會被當成一般訊息轉發。
@@ -87,7 +87,7 @@ async def test_published_force_disconnect_given_subscriber_dispatch_will_close_u
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_broadcast_local_given_one_socket_fails_will_drop_it_and_still_deliver_to_the_rest() -> None:
-    """R-091：單一 socket 送出失敗只移除該連線，同房間其他連線照常收到。"""
+    """單一 socket 送出失敗只移除該連線，同房間其他連線照常收到。"""
     manager = ConnectionManager()
     broken, healthy = _ws(), _ws()
     broken.send_text = AsyncMock(side_effect=RuntimeError("closed"))

@@ -1,7 +1,7 @@
 # tests/integration/api/test_notification_api_integration.py
 """Notification 推播訂閱 REST 端點整合測試（真實 DB，經 HTTP）。
 
-聚焦 M-01 迴歸：`subscribe`/`unsubscribe` 先前完全沒有測試覆蓋。核對 subscribe 的
+聚焦 `subscribe`/`unsubscribe` 先前完全沒有測試覆蓋。核對 subscribe 的
 endpoint 全站唯一覆寫語意、unsubscribe 的 owner-scoped 刪除語意都真的落地於 DB。
 """
 
@@ -146,7 +146,7 @@ async def test_unsubscribe_given_endpoint_in_query_will_reject_to_keep_it_out_of
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """L-065：endpoint 是推播 capability，不可放在 URL query（會寫入 access log）；只接受 JSON body。"""
+    """endpoint 是推播 capability，不可放在 URL query（會寫入 access log）；只接受 JSON body。"""
     headers = auth_headers(await async_login(async_client, await api_user_factory.create()))
 
     response = await async_client.delete(_BASE, headers=headers, params={"endpoint": "https://fcm.googleapis.com/x"})
@@ -158,7 +158,7 @@ async def test_subscription_endpoints_given_success_will_return_full_response_en
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-093：subscribe／unsubscribe 的成功回應完整 envelope 與 Read 欄位固定，不回傳金鑰。"""
+    """subscribe／unsubscribe 的成功回應完整 envelope 與 Read 欄位固定，不回傳金鑰。"""
     headers = auth_headers(await async_login(async_client, await api_user_factory.create()))
     endpoint = f"https://fcm.googleapis.com/fcm/send/{uuid4().hex}"
 
@@ -177,7 +177,7 @@ async def test_subscribe_given_invalid_body_will_return_422_with_error_list_data
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-093：body 驗證失敗回 422，data 為錯誤清單；不合法的 endpoint 網域也被拒絕。"""
+    """body 驗證失敗回 422，data 為錯誤清單；不合法的 endpoint 網域也被拒絕。"""
     headers = auth_headers(await async_login(async_client, await api_user_factory.create()))
 
     missing = await async_client.post(_BASE, headers=headers, json={"endpoint": "https://fcm.googleapis.com/x"})
@@ -199,7 +199,7 @@ async def test_subscribe_given_field_over_length_limit_will_return_422(
     field: str,
     too_long: str,
 ) -> None:
-    """R-093：各欄位長度上限固定（key 255、User-Agent 255、endpoint 500），超過回 422；user_agent 可省略。"""
+    """各欄位長度上限固定（key 255、User-Agent 255、endpoint 500），超過回 422；user_agent 可省略。"""
     headers = auth_headers(await async_login(async_client, await api_user_factory.create()))
     endpoint = f"https://fcm.googleapis.com/fcm/send/{uuid4().hex}"
 
@@ -213,7 +213,7 @@ async def test_subscribe_given_endpoint_over_length_limit_or_missing_user_agent_
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-093：endpoint 超過 500 字元回 422；沒帶 user_agent（nullable）仍可訂閱並回 null。"""
+    """endpoint 超過 500 字元回 422；沒帶 user_agent（nullable）仍可訂閱並回 null。"""
     headers = auth_headers(await async_login(async_client, await api_user_factory.create()))
     long_endpoint = "https://fcm.googleapis.com/fcm/send/" + "a" * 500
     payload = _subscribe_payload(f"https://fcm.googleapis.com/fcm/send/{uuid4().hex}")
@@ -232,7 +232,7 @@ async def test_subscribe_given_over_per_user_limit_will_keep_only_newest_subscri
     api_user_factory: ApiUserFactory,
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
-    """S16：單一使用者超過訂閱上限時淘汰最舊的，數量維持上限。"""
+    """單一使用者超過訂閱上限時淘汰最舊的，數量維持上限。"""
     headers = await _login_headers(async_client, api_user_factory)
     endpoints = [
         f"https://fcm.googleapis.com/fcm/send/{uuid4().hex}" for _ in range(PUSH_SUBSCRIPTIONS_MAX_PER_USER + 2)

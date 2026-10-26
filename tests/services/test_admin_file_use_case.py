@@ -194,7 +194,7 @@ async def test_list_admin_files_given_location_image_will_set_is_bound() -> None
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_purge_orphans_given_location_image_will_not_delete() -> None:
-    """purge_orphans：檔案被 date_invite 地點的 image_file_id 引用時不得清除（回歸 BE-M01）。"""
+    """purge_orphans：檔案被 date_invite 地點的 image_file_id 引用時不得清除。"""
     referenced = _file_record(21)
     file_repo = AsyncMock(spec=FileResourceRepository)
     file_repo.get_orphans = AsyncMock(return_value=[referenced])
@@ -329,7 +329,7 @@ async def test_delete_file_given_missing_will_raise_not_found() -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_purge_orphans_given_disk_delete_failure_will_report_failed_files() -> None:
-    """purge：DB 已刪除但磁碟刪除失敗的檔案，回傳於 failed_files 供人工清理（L-027）。"""
+    """purge：DB 已刪除但磁碟刪除失敗的檔案，回傳於 failed_files 供人工清理。"""
     record = _file_record(1)
     file_repo = AsyncMock(spec=FileResourceRepository)
     file_repo.get_orphans = AsyncMock(return_value=[record])
@@ -397,7 +397,7 @@ async def test_purge_orphans_will_lock_then_recheck_and_delete_only_still_unboun
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_purge_orphans_given_candidate_adopted_as_library_before_lock_will_not_delete_it() -> None:
-    """H-B08-01：初選時仍是 attachment，鎖定重讀後已被收編為 library，不可刪除。"""
+    """初選時仍是 attachment，鎖定重讀後已被收編為 library，不可刪除。"""
     stale_candidate = _file_record(1)
     adopted_after_lock = _file_record(1, purpose=FilePurpose.LIBRARY)
     file_repo = AsyncMock(spec=FileResourceRepository)
@@ -502,7 +502,7 @@ def _owner_repos_referencing(owner: str, file_id: int) -> dict[str, AsyncMock]:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("owner", list(_OWNER_REPOS))
 async def test_admin_file_given_each_owner_reference_will_mark_bound_and_block_delete_and_purge(owner: str) -> None:
-    """R-026：五種引用來源都要讓 list 顯示 is_bound、單檔刪除被拒、purge 保留該檔案。"""
+    """五種引用來源都要讓 list 顯示 is_bound、單檔刪除被拒、purge 保留該檔案。"""
     record = _file_record(5)
     file_repo = AsyncMock(spec=FileResourceRepository)
     file_repo.paginate_admin_files = AsyncMock(

@@ -1,5 +1,5 @@
 # tests/services/test_finance_pagination_tie_breaker.py
-"""M-SP2-B03-02：Account／Budget／Goal 分頁需要 id tie-breaker 才能形成 total order。"""
+"""Account／Budget／Goal 分頁需要 id tie-breaker 才能形成 total order。"""
 
 from unittest.mock import AsyncMock, MagicMock
 

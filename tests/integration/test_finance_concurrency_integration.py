@@ -1,4 +1,4 @@
-"""Finance 並行寫入的真實鎖行為（S7）：以已提交資料與多條獨立 DB 連線驗證冪等與鎖順序。
+"""Finance 並行寫入的真實鎖行為：以已提交資料與多條獨立 DB 連線驗證冪等與鎖順序。
 
 transactional harness 的 request Session 共用同一條連線，無法製造真正的鎖等待；這裡比照
 Chat 首次加入的併發案例，每個並行任務各自開 Session，確認 FOR UPDATE 升冪鎖定不會死結、

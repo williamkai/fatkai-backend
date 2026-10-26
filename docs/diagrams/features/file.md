@@ -18,11 +18,11 @@
 - file 是唯一的 Infrastructure Feature：`FileService` 負責實體檔案（`settings.UPLOAD_DIR`，預設 `uploads`）的驗證、落檔、補償清理與 `FileResource` 記錄，任何 Service 或 Use Case 皆可注入。
 - `FileResource` 一列代表一個實體檔案（欄位：`user_id`、`url`、`filename`、`file_type`、`purpose`）；「被誰引用」不記在此表，由各 owning feature 自行維護，`AdminFileUseCase` 跨 feature 聚合。
 - 檔案 URL 形如 `{API_V1_STR}/files/public/{uuid4hex}{ext}`，實體檔案平放在 uploads 根目錄，只接受單一檔名。
-- 型別判定一律依檔頭 magic bytes（`sniff_media_mime`），不信任 client 的 Content-Type 與檔名副檔名；圖片上限 10 MB、影片上限 200 MB，只有 Admin 素材庫接受影片。
-- 外部資源：本機磁碟（uploads）、PostgreSQL；file feature 本身不使用 Redis（圖片轉換 worker 使用 Redis Stream，見第 7 節）。
+- 型別判定依檔頭 magic bytes（`sniff_media_mime`）；一般圖片與 Worker 結果圖上限 10 MB、影片上限 200 MB，只有 Admin 素材庫接受影片。Image Transform 原圖使用專用 policy，上限 50 MB。
+- 外部資源：本機磁碟（uploads）、PostgreSQL；`FileService` 不直接存取 Redis，一般上傳的限流 guard 使用 Redis（圖片轉換 worker 使用 Redis Stream，見第 7 節）。
 
 ## 1. 一般檔案上傳
-`POST /v1/files/upload`（multipart，欄位 `file`；router 掛 `require_module(ModuleCode.FILES)`，注入 `CurrentUser`）。nginx 對此路徑 `client_max_body_size 50M`，應用層再依實際型別判定大小上限。
+`POST /v1/files/upload`（multipart，欄位 `file`；router 掛 `require_module(ModuleCode.FILES)`，注入 `CurrentUser` 與 `FileUploadRateLimitDep`，每個 IP 每 60 秒 20 次）。nginx 對此路徑 `client_max_body_size 50M`，應用層再依實際型別判定大小上限。
 
 ```mermaid
 sequenceDiagram
@@ -37,7 +37,7 @@ sequenceDiagram
     C->>NG: POST /v1/files/upload
     Note over NG: client_max_body_size 50M<br/>超過即由 nginx 截斷
     NG->>EP: proxy_pass backend
-    EP->>EP: require_module FILES 與 CurrentUser
+    EP->>EP: require_module FILES、CurrentUser 與上傳限流
     EP->>FS: upload_file(user_id, file)
     FS->>FS: _upload_file_uncommitted 預設 IMAGE_ONLY
     FS->>FS: _store_upload 驗證並落檔 見第 2 節
@@ -334,7 +334,7 @@ flowchart TD
 
 - commit：`ImageTransformService._complete_succeeded` 內 `commit_or_cleanup` 負責；commit 前的任何失敗都 `discard_generated_file`（檔名格式不符時記 warning 並不動任何檔案）。
 - 殘留掃描只處理 `[0-9a-f]{32}.webp` 與隱藏暫存檔，是 orphan purge（只看有記錄的檔）的補集；`result_consumer.py` 的 `_PURGE_INTERVAL_SECONDS = 3600.0`，失敗只記 log 不影響回寫迴圈。
-- Redis：僅圖片轉換的 Stream 與 worker 相關（`XADD`、consumer group），file feature 本身不碰；`FileService` 在 `result_consumer._build_service` 中被手動組裝（無 DI）。
+- Redis：`FileService` 不直接存取 Redis，一般上傳的限流 guard 使用 Redis；圖片轉換另使用 Stream 與 consumer group；`FileService` 在 `result_consumer._build_service` 中被手動組裝（無 DI）。
 
 ## 8. 使用方總覽
 哪些 feature 如何透過 `FileService` 與 `FileResource` 產生關聯。「引用」指 owning feature 自己的欄位或表；`AdminFileUseCase` 用這些來源判定 `is_bound`。
@@ -431,8 +431,7 @@ stateDiagram-v2
 - `app/features/file/services/file_service.py:19`、`:436-453`：`FileService` 直接 import `AsyncSessionLocal` 並在 `_file_row_matches_url` 用獨立連線查詢，不透過 Repository。
 - `app/features/file/services/file_service.py:270-278`：`delete_file_records` 為 public 方法且內部 `commit()`；`AdminFileUseCase.purge_orphans` 在此之前已對 DB 做讀與鎖（`app/use_cases/file/admin_file_use_case.py:100-104`），commit 落在 Service 內。
 - `app/features/nutrition/use_cases/manage_public_food_item_image.py:125`、`:136`：Use Case 直接呼叫 `FileService` 的私有方法 `_upload_file_uncommitted`、`_replace_file_uncommitted`（AGENTS.md 允許 `_..._uncommitted` 供 Use Case 組合）。
-- `app/api/v1/endpoints/file.py:47-53`：`POST /v1/files/upload` 未注入 rate limit 依賴；`app/api/v1/endpoints/image_transform.py:37-52` 的 `POST /v1/image-transform` 有 `ImageTransformCreateRateLimitDep`。
-- `deploy/nginx/nginx.conf:601-634`：只有 `/v1/files/upload`、`/v1/admin/files/upload`、食物與運動 image PATCH 有放寬 `client_max_body_size`；`POST /v1/image-transform`（會上傳圖片）在檔案中沒有對應 location，落在 `location /`（全域 1M，`nginx.conf:562-563`）。
+- `deploy/nginx/nginx.conf` 已為 `POST /v1/image-transforms` 與 `/v1/admin/image-transform/trials` 設 51M 入口，配合應用層原圖 50 MB 上限；一般圖片上傳與結果圖仍沿各自 policy 驗證。
 - `app/features/file/services/file_service.py:216-223`：worker 產出檔的圖片大小檢查使用 `MAX_IMAGE_SIZE`（10 MB），但檔案已先由 worker 寫入磁碟。
 - `app/features/file/services/file_service.py:105-109`：`upload_file` 的回傳型別為 `FileUploadResponse`，欄位 `filename: str`，註解稱成功時必為非空字串（`app/features/file/schemas/file_schema.py:36-37`）；但 `FileResource.filename` 欄位為 nullable（`app/features/file/models/file_resource.py:27-31`），worker 登記路徑以 `filename=filename`（worker 產出檔名）寫入。
 

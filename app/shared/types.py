@@ -33,7 +33,7 @@ ClientUuid = Annotated[
     Field(description="客戶端唯一識別碼（PWA 離線同步用；Web 端自動產生）"),
 ]
 PublicUserUuid = Annotated[UUID, Field(description="使用者公開 UUID")]
-# Email 入口一律轉小寫：同一信箱不因大小寫被視為兩個帳號（S6）；資料庫另以 ck_users_email_lowercase 保證儲存值皆為小寫
+# Email 入口一律轉小寫：同一信箱不因大小寫被視為兩個帳號；資料庫另以 ck_users_email_lowercase 保證儲存值皆為小寫
 NormalizedEmail = Annotated[EmailStr, AfterValidator(lambda value: value.lower())]
 BcryptPassword = Annotated[
     str,
@@ -50,7 +50,7 @@ if TYPE_CHECKING:
 # Repository loader helper 的回傳型別
 LoaderOptions = tuple["_AbstractLoad", ...]
 
-# PWA 本地鏡像同步的 keyset 游標：搭配 since 使用，定位上一頁最後一筆的 (updated_at, id)（R-034）
+# PWA 本地鏡像同步的 keyset 游標：搭配 since 使用，定位上一頁最後一筆的 (updated_at, id)
 SyncAfterId = Annotated[
     int | None,
     Field(

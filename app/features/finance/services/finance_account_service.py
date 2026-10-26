@@ -44,7 +44,7 @@ class FinanceAccountService:
     async def create_account(self, user_id: int, obj_in: AccountCreate) -> AccountRead:
         """建立新帳戶，含信用卡設定 1:1 建立；子帳戶餘額須為 0，撥款請另建 transfer。"""
         account = await self._create_account_uncommitted(user_id, obj_in)
-        # 重送已封存帳戶的建立請求時回傳該 tombstone，維持封存、不復活（L-B20-01）
+        # 重送已封存帳戶的建立請求時回傳該 tombstone，維持封存、不復活
         refreshed = await self.account_repo.get_by_user_and_id_including_archived(user_id, account.id)
         if not refreshed:
             raise NotFoundError(message="找不到該帳戶")
@@ -112,7 +112,7 @@ class FinanceAccountService:
             if obj_in.credit_card_settings is None:
                 await self.cc_settings_repo.delete_by_account_id(account_id)
             else:
-                # 只寫入請求有提供的欄位：漏送的欄位維持原值，明確送 null 才清除該欄位（PWA mirror 可能缺欄位，L-082）
+                # 只寫入請求有提供的欄位：漏送的欄位維持原值，明確送 null 才清除該欄位（PWA mirror 可能缺欄位）
                 cc_data = obj_in.credit_card_settings.model_dump(exclude_unset=True)
                 await self._validate_default_payment_account(
                     user_id,
@@ -145,7 +145,7 @@ class FinanceAccountService:
             parent = locked.get(account.parent_id)
             if parent is None or parent.deleted_at is not None:
                 raise ConflictError(message="請先重新啟用此帳戶的父帳戶")
-            # 比照建立子帳：父帳已綁未封存 Goal 時，恢復子帳會讓 Goal 綁在容器帳戶上（M-B10-01）
+            # 比照建立子帳：父帳已綁未封存 Goal 時，恢復子帳會讓 Goal 綁在容器帳戶上
             if await self.goal_repo.exists_non_archived_for_linked_account(user_id, parent.id):
                 raise ConflictError(message="父帳戶已有未封存的財務目標，請先封存目標後再重新啟用子帳戶")
         if await self.account_repo.name_exists(user_id, account.name, exclude_id=account.id):
@@ -166,7 +166,7 @@ class FinanceAccountService:
     async def list_account_reads(self, user_id: int) -> list[AccountRead]:
         """列出所有帳戶並附帶父子階層欄位。單一query取得完整清單後於記憶體中組出parent／children關係，
         避免對parent與children分別SELECT時，並行寫入（如partition／transfer）夾在兩次查詢之間造成
-        family_balance組合出不存在的數字（M-SP2-B03-09）。"""
+        family_balance組合出不存在的數字。"""
         accounts = await self.account_repo.list_by_user(user_id=user_id)
         children_map: dict[int, list[FinanceAccount]] = {}
         container_parent_ids: set[int] = set()

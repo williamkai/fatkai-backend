@@ -1,8 +1,5 @@
 # tests/use_cases/note/test_comment_use_case.py
-"""CommentUseCase 單元測試（可留言性檢查、author_uuid／nickname 遮罩、WS 推播）。
-
-deep-code-review M-02（author_uuid 缺欄位）／M-03（零測試覆蓋）迴歸測試。
-"""
+"""CommentUseCase 單元測試（可留言性檢查、author_uuid／nickname 遮罩、WS 推播）。"""
 
 from datetime import datetime
 from types import SimpleNamespace
@@ -169,7 +166,7 @@ async def test_update_comment_given_owned_comment_will_publish_updated_event(
 async def test_update_comment_given_note_no_longer_public_will_raise_not_found_without_publish(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """H-001：Note 轉私人／下架／刪除後，留言修改被拒且不推播內容給既有 WS 連線。"""
+    """Note 轉私人／下架／刪除後，留言修改被拒且不推播內容給既有 WS 連線。"""
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_public_by_id = AsyncMock(return_value=None)
     comment_service = AsyncMock(spec=CommentService)
@@ -257,7 +254,7 @@ async def test_ensure_commentable_note_given_note_id_will_delegate_to_note_repo(
 async def test_release_transaction_given_active_session_will_rollback_to_return_connection(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """C1：留言 WS 通過檢查後必須結束唯讀 transaction，才不會在連線期間佔住 DB connection。"""
+    """留言 WS 通過檢查後必須結束唯讀 transaction，才不會在連線期間佔住 DB connection。"""
     use_case = _use_case(mock_db, mock_redis)
 
     await use_case.release_transaction()

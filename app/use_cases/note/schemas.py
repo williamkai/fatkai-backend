@@ -11,7 +11,7 @@ from app.use_cases.note.constants import GuideTopic
 
 
 class NotePublicSearchParams(AutoSchema):
-    """公開筆記列表查詢參數（免登入）；固定只查 public，因此不提供 visibility（L-051）。"""
+    """公開筆記列表查詢參數（免登入）；固定只查 public，因此不提供 visibility。"""
 
     keyword: str | None = Field(default=None, max_length=200, description="比對標題或內容（最多 200 字元）")
     tag: NoteTag | None = Field(default=None, description=f"精確標籤篩選，最多 {NOTE_TAG_MAX_LENGTH} 字元")
@@ -63,7 +63,7 @@ class NoteAdminReviewListRead(AutoSchema):
     content_preview: str = Field(..., description="內容純文字摘要（約 80 字）")
     cover_image_url: str | None = Field(None, description="封面圖 URL（內文第一張 Markdown 圖片）")
     author_nickname: str | None = Field(None, description="作者 profile 暱稱；未設定則為 null")
-    created_at: datetime = Field(..., description="筆記建立時間；審核佇列依此排序，駁回後重新申請不會更新（L-049）")
+    created_at: datetime = Field(..., description="筆記建立時間；審核佇列依此排序，駁回後重新申請不會更新")
     updated_at: datetime = Field(..., description="最後更新時間")
 
 

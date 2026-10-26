@@ -46,7 +46,7 @@ DELETE_GOAL_SUMMARY = "刪除人生目標"
 DELETE_GOAL_DESC = "軟刪除指定人生目標。"
 
 # 全路由需登入（CurrentUser）；Life Calculator 沒有 Module guard，因此沒有 403。
-# 外人的 ID 與不存在的 ID 一律回 404，不洩漏資源是否存在（L-058）。
+# 外人的 ID 與不存在的 ID 一律回 404，不洩漏資源是否存在。
 AUTH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], AUTH_ERROR_401 | VALIDATION_ERROR_422
 )

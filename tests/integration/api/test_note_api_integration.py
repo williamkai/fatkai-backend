@@ -307,7 +307,7 @@ async def test_note_writes_given_user_without_note_module_will_return_403(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """R-073：NOTE router guard 套用到建立、修改與刪除。"""
+    """NOTE router guard 套用到建立、修改與刪除。"""
     headers = auth_headers(await async_login(async_client, await api_user_factory.create()))
     payload = {"title": "x", "content": "x", "tags": [], "visibility": "private"}
 
@@ -326,7 +326,7 @@ async def test_note_writes_given_attachment_persist_failure_will_roll_back_note_
     upload_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """R-074：Note 已 flush、附件寫入後失敗，create 不留下 Note；PATCH／DELETE 保留原內容與附件。"""
+    """Note 已 flush、附件寫入後失敗，create 不留下 Note；PATCH／DELETE 保留原內容與附件。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE, ModuleCode.FILES}))
     headers = auth_headers(await async_login(async_client, credentials))
     upload = await async_client.post(
@@ -368,7 +368,7 @@ async def test_approved_public_note_given_content_only_patch_will_stay_public_wi
     api_user_factory: ApiUserFactory,
     note_factory: NoteFactory,
 ) -> None:
-    """R-075：known-design §50，已核准的公開筆記只改內容、不傳 visibility，仍為 public 且公開詳情顯示新內容。"""
+    """known-design §50，已核准的公開筆記只改內容、不傳 visibility，仍為 public 且公開詳情顯示新內容。"""
     credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
     headers = auth_headers(await async_login(async_client, credentials))
     note_id = await note_factory.create(

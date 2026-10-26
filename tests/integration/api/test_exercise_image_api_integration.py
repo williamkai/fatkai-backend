@@ -92,7 +92,7 @@ async def test_patch_exercise_image_given_shared_image_replaced_will_advance_syn
     api_user_factory: ApiUserFactory,
     upload_dir: Path,
 ) -> None:
-    """L-070：原地替換共享 FileResource 後，引用它的 root 與 Fork 都要出現在舊 cursor 的同步並帶新 image_url。"""
+    """原地替換共享 FileResource 後，引用它的 root 與 Fork 都要出現在舊 cursor 的同步並帶新 image_url。"""
     headers = await _user_headers(async_client, api_user_factory, {ModuleCode.EXERCISE_LIB, ModuleCode.FILES})
     created = _object_data(
         await async_client.post(
@@ -201,7 +201,7 @@ async def test_patch_exercise_image_given_others_fork_by_admin_will_return_acces
     api_user_factory: ApiUserFactory,
     upload_dir: Path,
 ) -> None:
-    """L-040：Fork 圖片只有 creator 能改，Admin 也回 403，不寫入檔案且 Fork 圖片不變（known-design §35）。"""
+    """Fork 圖片只有 creator 能改，Admin 也回 403，不寫入檔案且 Fork 圖片不變（known-design §35）。"""
     owner_headers = await _user_headers(async_client, api_user_factory, {ModuleCode.EXERCISE_LIB, ModuleCode.FILES})
     created = _object_data(
         await async_client.post(
@@ -293,7 +293,7 @@ async def test_exercise_authorization_matrix_given_foreign_fork_wiki_image_and_a
     api_user_factory: ApiUserFactory,
     upload_dir: Path,
 ) -> None:
-    """R-063：他人 Private Fork 的 GET／PATCH／DELETE 拒絕且不變；另一位具 EXERCISE_LIB+FILES 的 User 可 Wiki 更新
+    """他人 Private Fork 的 GET／PATCH／DELETE 拒絕且不變；另一位具 EXERCISE_LIB+FILES 的 User 可 Wiki 更新
     Public root 圖片；缺 EXERCISE_LIB 或呼叫 Admin 圖片／sync-forks 一律 403 且不寫檔；Admin 可刪除他人 Public root。"""
     modules = {ModuleCode.EXERCISE_LIB, ModuleCode.FILES}
     owner_headers = await _user_headers(async_client, api_user_factory, modules)

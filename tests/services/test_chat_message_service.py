@@ -1,7 +1,7 @@
 # tests/services/test_chat_message_service.py
 """ChatMessageService 單元測試（Repository／Redis 以 mock，訊息/成員以 SimpleNamespace 模擬）。
 
-聚焦編輯／刪除的擁有者與封鎖成員授權矩陣（deep-code-review M-01 迴歸測試）。
+聚焦編輯／刪除的擁有者與封鎖成員授權矩陣。
 """
 
 import json
@@ -102,7 +102,7 @@ async def test_update_message_given_not_owner_will_raise_access_denied(
 async def test_update_message_given_banned_member_will_raise_access_denied(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """M-01 迴歸：被封鎖的本人不可編輯自己的訊息（原本只檢查擁有者，未檢查 banned_at）。"""
+    """被封鎖的本人不可編輯自己的訊息（原本只檢查擁有者，未檢查 banned_at）。"""
     message = _message_row(user_id=1)
     message_repo = AsyncMock(spec=ChatMessageRepository)
     message_repo.get_by_id = AsyncMock(return_value=message)
@@ -193,7 +193,7 @@ async def test_delete_message_given_not_owner_and_not_privileged_will_raise_acce
 async def test_delete_message_given_banned_self_delete_will_raise_access_denied(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """M-01 迴歸：被封鎖的本人不可刪除自己的訊息（原本完全沒有成員狀態檢查）。"""
+    """被封鎖的本人不可刪除自己的訊息（原本完全沒有成員狀態檢查）。"""
     room_repo = AsyncMock(spec=ChatRoomRepository)
     room_repo.get_by_id = AsyncMock(return_value=_room_row(owner_id=99))
     message_repo = AsyncMock(spec=ChatMessageRepository)
@@ -289,7 +289,7 @@ async def test_delete_message_given_repo_returns_false_will_raise_not_found(
     mock_db.commit.assert_not_awaited()
 
 
-# ── send_message（R-089／R-090）──────────────────────────────────────────────
+# ── send_message──────────────────────────────────────────────
 
 
 def _send_svc(
@@ -309,7 +309,7 @@ def _send_svc(
 async def test_send_message_given_active_member_will_commit_then_publish_message_created_envelope(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """R-090：廣播的 channel 與 {event, data} 信封固定，且發生在 commit 之後。"""
+    """廣播的 channel 與 {event, data} 信封固定，且發生在 commit 之後。"""
     order: list[str] = []
     svc, message_repo = _send_svc(mock_db, mock_redis, member=_member_row(display_name="小明"))
     mock_db.commit = AsyncMock(side_effect=lambda: order.append("commit"))
@@ -375,7 +375,7 @@ async def test_send_message_given_non_member_or_banned_will_raise_access_denied_
 async def test_send_message_given_redis_publish_fails_will_still_return_committed_message(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """R-079：廣播是盡力而為——Redis publisher 失敗不影響已 commit 的訊息，API 仍回傳成功。"""
+    """廣播是盡力而為——Redis publisher 失敗不影響已 commit 的訊息，API 仍回傳成功。"""
     svc, _message_repo = _send_svc(mock_db, mock_redis, member=_member_row(display_name="小明"))
     mock_redis.publish = AsyncMock(side_effect=ConnectionError("redis down"))
 

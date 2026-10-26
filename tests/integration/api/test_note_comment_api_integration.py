@@ -1,4 +1,4 @@
-"""Note Comment HTTP API：父 Note 公開狀態、留言寫入／查詢邊界與留言串生命週期（H-001、L-052、L-053、R-076）。"""
+"""Note Comment HTTP API：父 Note 公開狀態、留言寫入／查詢邊界與留言串生命週期。"""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ async def test_comment_given_note_made_private_will_reject_patch_and_hide_mine_i
     api_user_factory: ApiUserFactory,
     note_factory: NoteFactory,
 ) -> None:
-    """H-001：Note 轉私人後留言 PATCH 回 404、內容不變；L-052：Mine 回空陣列。"""
+    """Note 轉私人後留言 PATCH 回 404、內容不變；Mine 回空陣列。"""
     author = await api_user_factory.create(module_codes=frozenset({ModuleCode.NOTE}))
     author_headers = auth_headers(await async_login(async_client, author))
     commenter = await api_user_factory.create(nickname="留言者")
@@ -62,7 +62,7 @@ async def test_comment_given_public_note_will_update_and_return_author_identity(
     api_user_factory: ApiUserFactory,
     note_factory: NoteFactory,
 ) -> None:
-    """L-053：作者資訊在 commit 前組好，建立與修改的回應都帶正確的暱稱與內容。"""
+    """作者資訊在 commit 前組好，建立與修改的回應都帶正確的暱稱與內容。"""
     author = await api_user_factory.create()
     commenter = await api_user_factory.create(nickname="修改者")
     headers = auth_headers(await async_login(async_client, commenter))
@@ -87,7 +87,7 @@ async def test_comment_thread_given_top_level_deleted_will_keep_position_and_rep
     api_user_factory: ApiUserFactory,
     note_factory: NoteFactory,
 ) -> None:
-    """R-076：刪除頂層留言後仍留在原位置、內容為 null、保留回覆；匿名回覆遮蔽作者；已刪留言不能再被回覆。"""
+    """刪除頂層留言後仍留在原位置、內容為 null、保留回覆；匿名回覆遮蔽作者；已刪留言不能再被回覆。"""
     author = await api_user_factory.create()
     first_headers = auth_headers(await async_login(async_client, await api_user_factory.create(nickname="甲")))
     second_headers = auth_headers(await async_login(async_client, await api_user_factory.create(nickname="乙")))
