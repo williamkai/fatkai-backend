@@ -5,7 +5,7 @@
 """
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from pywebpush import WebPushException
@@ -20,6 +20,7 @@ from app.features.notification.schemas.push_subscription_schema import (
 from app.features.notification.services.notification_service import NotificationService
 from app.shared.security import TokenUser
 from app.utils.date_utils import now_utc
+from tests.support.sqlalchemy_stubs import stub_begin_nested
 
 _ENDPOINT = "https://fcm.googleapis.com/fcm/send/a"
 
@@ -36,14 +37,6 @@ def _subscription(*, id: int = 1, user_id: int = 1, endpoint: str = _ENDPOINT) -
 
 def _svc(mock_db: AsyncMock, repo: AsyncMock | None = None) -> NotificationService:
     return NotificationService(session=mock_db, subscription_repo=repo or AsyncMock(spec=PushSubscriptionRepository))
-
-
-def _stub_begin_nested(mock_db: AsyncMock) -> None:
-    """模擬 SAVEPOINT，供 subscribe() 的 begin_nested 併發保護路徑使用。"""
-    nested = AsyncMock()
-    nested.__aenter__ = AsyncMock(return_value=None)
-    nested.__aexit__ = AsyncMock(return_value=None)
-    mock_db.begin_nested = MagicMock(return_value=nested)
 
 
 def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
@@ -109,7 +102,7 @@ async def test_subscribe_given_concurrent_create_race_on_new_endpoint_will_recov
     )
     repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
     repo.update_instance = AsyncMock(return_value=_subscription(id=7, user_id=1, endpoint=_ENDPOINT))
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     svc = _svc(mock_db, repo)
 
     result = await svc.subscribe(

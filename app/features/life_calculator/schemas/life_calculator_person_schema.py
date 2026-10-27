@@ -6,9 +6,10 @@ from uuid import uuid4
 
 from pydantic import Field, field_validator, model_validator
 
-from app.features.life_calculator.schemas._validators import reject_explicit_null_fields, reject_future_birthday
+from app.features.life_calculator.schemas._validators import reject_future_birthday
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import Gender
+from app.shared.schema_validators import reject_explicit_null_fields
 from app.shared.types import ClientUuid, SyncAfterId, validate_sync_cursor
 
 

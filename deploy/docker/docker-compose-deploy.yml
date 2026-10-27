@@ -24,7 +24,7 @@ services:
   # FastAPI 後端服務 (從 GitHub 雲端拉取)
   # =========================================================
   backend:
-    image: ghcr.io/williamkai/fatkai-api:latest  # CI/CD 會自動替換此變數
+    image: ghcr.io/williamkai/fatkai-api:latest  # 固定使用 latest 標籤
     container_name: fatkai_api_backend
     restart: always
     env_file:
@@ -82,7 +82,7 @@ services:
       - DATABASE__REDIS__PASSWORD=${DATABASE__REDIS__PASSWORD:-}
       - IMAGE_TOON_REDIS_PASSWORD=${IMAGE_TOON_REDIS_PASSWORD:-}
     # ACL：default 使用者給 API（密碼不變）；image_toon 使用者只能碰 Worker 的 Stream 與模型清單 key。
-    # 密碼來自 env_file；缺任一個就拒絕啟動，避免以空密碼或無 Worker 使用者的狀態上線。
+    # 密碼透過 environment 傳入；缺任一個就拒絕啟動，避免以空密碼或無 Worker 使用者的狀態上線。
     # 變更 Worker 的 Redis 指令或 key 時，同步更新 docs/operations/image-toon-redis-acl.md
     command:
       - sh

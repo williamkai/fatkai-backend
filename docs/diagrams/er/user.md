@@ -8,7 +8,7 @@
 erDiagram
     system_modules {
         INTEGER id PK "主鍵ID"
-        VARCHAR(50) code UK "模組代碼 (EXERCISE_LIB, FOOD_LIB, BODY_METRIC, DIET_LOG, WORKOUT_LOG, FILES, NOTE, FINANCE, CHAT, DATE_INVITE, IMAGE_TOON, FITNESS_COACHING)"
+        VARCHAR(50) code UK "模組代碼 (EXERCISE_LIB, FOOD_LIB, BODY_METRIC, DIET_LOG, WORKOUT_LOG, FILES, NOTE, FINANCE, CHAT, DATE_INVITE, IMAGE_TOON, FITNESS_COACHING, FOOD_RECOMMENDATION)"
         VARCHAR(50) name "模組顯示名稱"
         TEXT description "模組描述與功能說明"
         BOOLEAN is_active "全域啟用狀態 (False則所有人不可用)"

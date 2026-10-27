@@ -5,11 +5,11 @@ from uuid import uuid4
 from pydantic import Field, model_validator
 
 from app.features.finance.schemas._decimal_types import FinanceAmount
-from app.features.finance.schemas._validators import reject_explicit_null_fields
 from app.features.finance.schemas.category_schema import CategoryBriefRead
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import FINANCE_BUDGET_ITEMS_MAX, FinanceBudgetPeriodType
 from app.shared.numeric import ApiDecimal
+from app.shared.schema_validators import reject_explicit_null_fields
 from app.shared.types import ClientUuid, SyncAfterId, validate_sync_cursor
 
 

@@ -3,7 +3,7 @@
 
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -18,6 +18,7 @@ from app.features.fitness.repositories import (
 from app.features.fitness.schemas.workout_schema import WorkoutSearchParams, WorkoutSessionCreate, WorkoutSessionUpdate
 from app.features.fitness.services import WorkoutService
 from app.shared.types import PaginationResult
+from tests.support.sqlalchemy_stubs import stub_begin_nested
 
 
 def _exercise_ns(
@@ -75,14 +76,6 @@ def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
     raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
 
 
-def _stub_begin_nested(mock_db: AsyncMock) -> None:
-    """模擬 SAVEPOINT，供 fork_exercise 的 begin_nested 路徑使用。"""
-    nested = AsyncMock()
-    nested.__aenter__ = AsyncMock(return_value=None)
-    nested.__aexit__ = AsyncMock(return_value=None)
-    mock_db.begin_nested = MagicMock(return_value=nested)
-
-
 def _svc(
     mock_db: AsyncMock,
     *,
@@ -90,7 +83,7 @@ def _svc(
     workout_set_repo: AsyncMock | None = None,
     exercise_repo: AsyncMock | None = None,
 ) -> WorkoutService:
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     return WorkoutService(
         mock_db,
         workout_session_repo or AsyncMock(spec=WorkoutSessionRepository),

@@ -3,7 +3,7 @@
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import ValidationError
@@ -28,6 +28,7 @@ from app.features.user.schemas.admin_schema import (
 from app.features.user.services.admin_service import AdminService
 from app.shared.base_schema import PageData
 from app.shared.constants import ModuleAccessStatus, ModuleCode, RoleName
+from tests.support.sqlalchemy_stubs import stub_begin_nested
 
 # 固定時間，避免測試依賴「現在」
 _FIXED_DT = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
@@ -490,14 +491,6 @@ def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
     raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
 
 
-def _stub_begin_nested(mock_db: AsyncMock) -> None:
-    """模擬 SAVEPOINT，供 grant_module_access_uncommitted 的 begin_nested 路徑使用。"""
-    nested = AsyncMock()
-    nested.__aenter__ = AsyncMock(return_value=None)
-    nested.__aexit__ = AsyncMock(return_value=None)
-    mock_db.begin_nested = MagicMock(return_value=nested)
-
-
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_grant_module_access_uncommitted_given_concurrent_first_insert_race_will_activate_winner(
@@ -506,7 +499,7 @@ async def test_grant_module_access_uncommitted_given_concurrent_first_insert_rac
     """首次無 row 時並行 INSERT（User apply 先勝出為 PENDING），
     Admin grant 應僅回滾該筆 SAVEPOINT（不影響共用 session 中其他已 flush 的資料）後
     把 winner row 升為 ACTIVE，維持 Admin ACTIVE 優先，而非未翻譯 500。"""
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     module = _fake_system_module()
     final_row = _fake_module_access_row(status=ModuleAccessStatus.ACTIVE)
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
@@ -541,7 +534,7 @@ async def test_grant_module_access_uncommitted_given_concurrent_admin_winner_wil
     mock_db: AsyncMock,
 ) -> None:
     """另一個 Admin grant 先 INSERT 為 ACTIVE：loser 條件式 UPDATE 改不到 row，維持冪等且不 bump epoch。"""
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     module = _fake_system_module()
     active_winner = _fake_module_access_row(status=ModuleAccessStatus.ACTIVE)
     system_module_repo = AsyncMock(spec=SystemModuleRepository)

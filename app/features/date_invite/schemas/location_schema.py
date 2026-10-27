@@ -6,8 +6,8 @@ from urllib.parse import urlsplit
 from pydantic import AfterValidator, Field, model_validator
 
 from app.features.date_invite.constants import LOCATION_NOTE_MAX_LENGTH
-from app.features.date_invite.schemas._validators import reject_explicit_null_fields
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
+from app.shared.schema_validators import reject_explicit_null_fields
 
 
 def _require_http_url(value: str) -> str:

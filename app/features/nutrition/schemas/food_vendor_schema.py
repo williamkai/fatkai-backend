@@ -1,8 +1,8 @@
 from pydantic import Field, computed_field, model_validator
 
-from app.features.nutrition.schemas._validators import reject_explicit_null_fields
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import VendorChannel
+from app.shared.schema_validators import reject_explicit_null_fields
 
 _CODE_PATTERN = r"^[a-z][a-z0-9_]{1,29}$"
 

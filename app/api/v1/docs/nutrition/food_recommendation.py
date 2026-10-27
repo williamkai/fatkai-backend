@@ -63,7 +63,6 @@ RECOMMEND_DESC = """
 """
 
 _EXAMPLE_NUTRIENTS_ONIGIRI = {"calories": 180.0, "protein": 6.5, "fat": 3.2, "carbohydrates": 32.0}
-_EXAMPLE_NUTRIENTS_SOYMILK = {"calories": 70.0, "protein": 6.0, "fat": 3.5, "carbohydrates": 2.0}
 _EXAMPLE_ONIGIRI = {
     "food_id": 1,
     "name": "鮪魚飯糰",

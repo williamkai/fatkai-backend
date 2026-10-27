@@ -1,3 +1,5 @@
+"""跨 feature 共用的 Schema 驗證工具。"""
+
 from pydantic import BaseModel
 
 

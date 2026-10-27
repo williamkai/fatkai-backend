@@ -2,7 +2,7 @@
 """FinanceCategoryService 單元測試（Repository 以 mock）。"""
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -11,6 +11,7 @@ from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError,
 from app.features.finance.repositories import FinanceCategoryRepository
 from app.features.finance.schemas.category_schema import CategoryCreate, CategoryUpdate
 from app.features.finance.services.finance_category_service import FinanceCategoryService
+from tests.support.sqlalchemy_stubs import stub_begin_nested
 
 
 def _category_row(
@@ -39,16 +40,8 @@ def _category_row(
     )
 
 
-def _stub_begin_nested(mock_db: AsyncMock) -> None:
-    """模擬 SAVEPOINT，供 create_category 的 begin_nested 路徑使用。"""
-    nested = AsyncMock()
-    nested.__aenter__ = AsyncMock(return_value=None)
-    nested.__aexit__ = AsyncMock(return_value=None)
-    mock_db.begin_nested = MagicMock(return_value=nested)
-
-
 def _svc(mock_db: AsyncMock, category_repo: AsyncMock) -> FinanceCategoryService:
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     category_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     return FinanceCategoryService(session=mock_db, category_repo=category_repo)
 

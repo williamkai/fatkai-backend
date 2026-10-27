@@ -8,9 +8,9 @@ from pydantic import Field, model_validator
 
 from app.features.life_calculator.constants import LIFE_CALCULATOR_INTEGER_MAX, LIFE_GOAL_NOTE_MAX_LENGTH
 from app.features.life_calculator.schemas._types import LifeCalculatorRecordId
-from app.features.life_calculator.schemas._validators import reject_explicit_null_fields
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import LifeGoalStatus
+from app.shared.schema_validators import reject_explicit_null_fields
 from app.shared.types import ClientUuid, SyncAfterId, validate_sync_cursor
 
 

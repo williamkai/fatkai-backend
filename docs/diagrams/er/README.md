@@ -14,7 +14,7 @@
 - [life_calculator](./life_calculator.md)（2 張表）
 - [note](./note.md)（3 張表）
 - [notification](./notification.md)（1 張表）
-- [nutrition](./nutrition.md)（5 張表）
+- [nutrition](./nutrition.md)（6 張表）
 - [user](./user.md)（6 張表）
 
 ```mermaid
@@ -43,6 +43,7 @@ erDiagram
     finance_transactions
     food_categories
     food_items
+    food_recommendation_blocklist
     food_vendor_items
     food_vendors
     image_transform_jobs
@@ -117,6 +118,8 @@ erDiagram
     food_items }o--o| food_items : "parent_id"
     food_items }o--o| users : "creator_id"
     food_items }o--o| users : "last_editor_id"
+    food_recommendation_blocklist }o--|| food_items : "food_item_id"
+    food_recommendation_blocklist }o--|| users : "user_id"
     food_vendor_items }o--|| food_items : "food_item_id"
     food_vendor_items }o--|| food_vendors : "vendor_id"
     image_transform_jobs }o--o| file_resources : "result_file_id"

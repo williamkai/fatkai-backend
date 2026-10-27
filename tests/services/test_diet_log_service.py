@@ -27,6 +27,7 @@ from app.models import DietLog, FoodItem
 from app.shared.base_schema import PageData
 from app.shared.constants import MealType, RoleName
 from app.shared.security import TokenUser
+from tests.support.sqlalchemy_stubs import stub_begin_nested
 from tests.utility.factory import build_diet_log, build_food_item
 
 
@@ -113,16 +114,8 @@ def _analytics_daily(target_date: date, value: Decimal) -> DietLogAnalyticsDaily
     )
 
 
-def _stub_begin_nested(mock_db: AsyncMock) -> None:
-    """模擬 SAVEPOINT，供 create_log 內部呼叫的 begin_nested 路徑使用。"""
-    nested = AsyncMock()
-    nested.__aenter__ = AsyncMock(return_value=None)
-    nested.__aexit__ = AsyncMock(return_value=None)
-    mock_db.begin_nested = MagicMock(return_value=nested)
-
-
 def _svc(mock_db: AsyncMock, **repos: AsyncMock) -> DietLogService:
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     return DietLogService(
         mock_db,
         repos.get("diet_log_repo") or AsyncMock(spec=DietLogRepository),

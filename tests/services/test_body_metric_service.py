@@ -25,6 +25,7 @@ from app.shared.base_schema import PageData
 from app.shared.constants import ActivityLevel, BodyGoalType, Gender, RoleName
 from app.shared.numeric import decimal_round
 from app.shared.security import TokenUser
+from tests.support.sqlalchemy_stubs import stub_begin_nested
 
 
 def _body_metric_update_weight_only(weight: Decimal) -> BodyMetricUpdate:
@@ -45,14 +46,6 @@ class _ClientUuidUniqueViolationError(Exception):
 
 def _raise_db_client_uuid_violation(*_args: object, **_kwargs: object) -> None:
     raise DatabaseError() from IntegrityError("unique violation", {}, _ClientUuidUniqueViolationError("duplicate"))
-
-
-def _stub_begin_nested(mock_db: AsyncMock) -> None:
-    """模擬 SAVEPOINT，供 _create_log_uncommitted 的 begin_nested 路徑使用。"""
-    nested = AsyncMock()
-    nested.__aenter__ = AsyncMock(return_value=None)
-    nested.__aexit__ = AsyncMock(return_value=None)
-    mock_db.begin_nested = MagicMock(return_value=nested)
 
 
 def test_body_metric_update_schema_has_no_record_date() -> None:
@@ -110,11 +103,6 @@ def _profile_context(
         goal_type=BodyGoalType.MAINTAIN,
         calorie_offset=0,
     )
-
-
-def _token_user(user_id: int = 1, is_admin: bool = False) -> TokenUser:
-    role = RoleName.ADMIN if is_admin else RoleName.USER
-    return TokenUser(user_id=user_id, user_uuid="u", jti="test-jti", role_name=role, active_modules=[])
 
 
 @pytest.mark.unit
@@ -275,7 +263,7 @@ async def test_create_log_given_duplicate_date_will_raise_conflict(mock_db: Asyn
 @pytest.mark.asyncio
 async def test_create_log_given_new_date_will_commit_and_return_read(mock_db: AsyncMock) -> None:
     """create_log：日期可用時建立紀錄、commit 並回傳 BodyMetricRead。"""
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     created = _fake_metric_log()
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_date = AsyncMock(return_value=None)
@@ -300,7 +288,7 @@ async def test_create_log_given_new_date_will_commit_and_return_read(mock_db: As
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_create_log_uncommitted_given_valid_input_will_flush_without_commit(mock_db: AsyncMock) -> None:
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     created = _fake_metric_log()
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_date = AsyncMock(return_value=None)
@@ -352,7 +340,7 @@ async def test_create_log_uncommitted_given_race_then_client_uuid_lookup_hit_wil
     mock_db: AsyncMock,
 ) -> None:
     """DB unique 違反後以 client_uuid 回查命中：代表併發重送已成功，冪等回傳既有列而非拋 Conflict。"""
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     existing = _fake_metric_log()
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_date = AsyncMock(return_value=None)
@@ -402,7 +390,7 @@ async def test_create_log_given_record_before_birthday_will_reject_without_write
 @pytest.mark.asyncio
 async def test_create_log_given_wrapped_unique_race_will_raise_conflict(mock_db: AsyncMock) -> None:
     """fast precheck後撞DB unique時，race loser應回Conflict而非DatabaseError。"""
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_date = AsyncMock(return_value=None)
     repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
@@ -428,7 +416,7 @@ async def test_create_log_given_client_uuid_collision_across_users_will_raise_di
 ) -> None:
     """client_uuid 全站唯一，跨使用者碰撞時 owner-scope 回查落空：應精準回報用戶端識別碼衝突，
     不誤判為同日重複。"""
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_date = AsyncMock(return_value=None)
     repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
@@ -451,7 +439,7 @@ async def test_create_log_given_client_uuid_collision_across_users_will_raise_di
 @pytest.mark.asyncio
 async def test_create_log_given_non_integrity_database_error_will_propagate(mock_db: AsyncMock) -> None:
     """非constraint DB failure不得被誤報成同日衝突。"""
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     db_error = DatabaseError()
     repo = AsyncMock(spec=BodyMetricLogRepository)
     repo.get_by_date = AsyncMock(return_value=None)

@@ -4,7 +4,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import ValidationError
@@ -19,6 +19,7 @@ from app.features.finance.repositories import (
 from app.features.finance.schemas.account_schema import AccountCreate, AccountUpdate, CreditCardSettingsCreate
 from app.features.finance.services.finance_account_service import FinanceAccountService
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
+from tests.support.sqlalchemy_stubs import stub_begin_nested
 
 
 def _account_ns(**overrides: object) -> SimpleNamespace:
@@ -49,14 +50,6 @@ def _mock_read_helpers(account_repo: AsyncMock) -> None:
     account_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
 
 
-def _stub_begin_nested(mock_db: AsyncMock) -> None:
-    """模擬 SAVEPOINT，供 create_account 的 begin_nested 路徑使用。"""
-    nested = AsyncMock()
-    nested.__aenter__ = AsyncMock(return_value=None)
-    nested.__aexit__ = AsyncMock(return_value=None)
-    mock_db.begin_nested = MagicMock(return_value=nested)
-
-
 def _svc(
     mock_db: AsyncMock,
     account_repo: AsyncMock,
@@ -64,7 +57,7 @@ def _svc(
     goal_repo: AsyncMock | None = None,
 ) -> FinanceAccountService:
     _mock_read_helpers(account_repo)
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     if cc_settings_repo is None:
         cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
     if goal_repo is None:

@@ -7,11 +7,11 @@ from typing import Annotated, Any
 from pydantic import AfterValidator, AwareDatetime, Field, model_validator
 
 from app.features.date_invite.constants import INVITE_LOCATIONS_MAX_ITEMS, INVITE_STYLE_EXTRA_MAX_BYTES
-from app.features.date_invite.schemas._validators import reject_explicit_null_fields
 from app.features.date_invite.schemas.guest_schema import GuestRead
 from app.features.date_invite.schemas.location_schema import LocationRead
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import DateInviteStyle, DateInviteTimePeriod
+from app.shared.schema_validators import reject_explicit_null_fields
 from app.utils.date_utils import now_utc
 
 

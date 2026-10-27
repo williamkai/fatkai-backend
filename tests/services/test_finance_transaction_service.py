@@ -4,7 +4,7 @@
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -20,6 +20,7 @@ from app.features.finance.schemas.transaction_schema import TransactionCreate, T
 from app.features.finance.services.finance_transaction_service import FinanceTransactionService
 from app.shared.constants import FinanceAccountNature, FinanceCategoryType, FinanceTransactionType
 from app.utils.date_utils import now_utc
+from tests.support.sqlalchemy_stubs import stub_begin_nested
 
 
 def _raise_db_category_fk_violation(*_args: object, **_kwargs: object) -> None:
@@ -63,14 +64,6 @@ def _account(
     )
 
 
-def _stub_begin_nested(session: AsyncMock) -> None:
-    """模擬 SAVEPOINT，供 _create_transaction_uncommitted 的 begin_nested 路徑使用。"""
-    nested = AsyncMock()
-    nested.__aenter__ = AsyncMock(return_value=None)
-    nested.__aexit__ = AsyncMock(return_value=None)
-    session.begin_nested = MagicMock(return_value=nested)
-
-
 def _svc(
     account_repo: AsyncMock,
     transaction_repo: AsyncMock | None = None,
@@ -85,7 +78,7 @@ def _svc(
     if category_repo is None:
         category_repo = AsyncMock()
     session = mock_db if mock_db is not None else AsyncMock()
-    _stub_begin_nested(session)
+    stub_begin_nested(session)
     return FinanceTransactionService(
         session,
         transaction_repo,
