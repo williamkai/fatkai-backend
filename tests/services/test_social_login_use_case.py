@@ -71,7 +71,6 @@ async def test_find_or_create_user_given_inactive_existing_email_user_will_raise
     use_case, social_repo, user_repo = _build_use_case(mock_db)
     social_repo.get_by_provider = AsyncMock(return_value=None)
     user_repo.get_by_email = AsyncMock(return_value=SimpleNamespace(id=2, is_active=False))
-    social_repo.create_social_account = AsyncMock()
 
     with pytest.raises(AuthenticationError, match="帳號已被停用"):
         await use_case._find_or_create_user(_oauth_user_info())

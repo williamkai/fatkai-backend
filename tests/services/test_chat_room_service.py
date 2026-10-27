@@ -11,9 +11,10 @@ from unittest.mock import ANY, AsyncMock, MagicMock
 import pytest
 from pydantic import ValidationError
 from redis.asyncio import Redis
+from redis.asyncio.client import Pipeline
 from redis.exceptions import RedisError
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, AsyncSessionTransaction
 
 from app.core.exceptions import (
     AccessDeniedError,
@@ -337,7 +338,7 @@ def _stub_password_throttle(mock_redis: AsyncMock, *, failures: int = 0) -> Magi
     redis-py 的 pipeline()／pipe.incr()／pipe.expire() 皆為同步呼叫（只有 execute() 是 async），故用 MagicMock。"""
     mock_redis.get = AsyncMock(return_value=str(failures) if failures else None)
     mock_redis.delete = AsyncMock(return_value=1)
-    pipe = MagicMock()
+    pipe = MagicMock(spec=Pipeline)
     pipe.execute = AsyncMock(return_value=[1, True])
     pipe.__aenter__ = AsyncMock(return_value=pipe)
     pipe.__aexit__ = AsyncMock(return_value=False)
@@ -353,7 +354,7 @@ def _join_svc(
     room_repo.get_by_id = AsyncMock(return_value=room)
     member_repo = AsyncMock(spec=ChatRoomMemberRepository)
     member_repo.get_by_room_and_user = AsyncMock(return_value=member)
-    nested = AsyncMock()
+    nested = AsyncMock(spec=AsyncSessionTransaction)
     nested.__aenter__ = AsyncMock(return_value=None)
     nested.__aexit__ = AsyncMock(return_value=None)
     mock_db.begin_nested = MagicMock(return_value=nested)
@@ -489,7 +490,7 @@ async def test_batch_online_counts_given_zero_or_negative_value_will_not_be_coun
     """批次計數同樣要過濾 <=0 的殘值，不能再用 HLEN。"""
     # redis-py 的 pipeline()／pipe.hgetall() 皆為同步呼叫（只有 execute() 是 async），
     # 故用 MagicMock 而非 AsyncMock，避免產生從未被 await 的 coroutine。
-    pipe = MagicMock()
+    pipe = MagicMock(spec=Pipeline)
     pipe.execute = AsyncMock(return_value=[{"1": "1", "2": "0"}, {"3": "-1"}])
     mock_redis.pipeline = MagicMock(return_value=pipe)
     svc = _svc(mock_db, mock_redis)

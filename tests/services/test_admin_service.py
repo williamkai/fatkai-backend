@@ -684,7 +684,7 @@ async def test_search_access_records_given_repo_page_will_return_page_data(mock_
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_all_roles_will_map_roles(mock_db: AsyncMock) -> None:
+async def test_get_all_roles_given_roles_exist_will_map_roles(mock_db: AsyncMock) -> None:
     """get_all_roles：應回傳全部角色並逐筆轉成 UserRoleRead。"""
     role = _fake_user_role()
     role_repo = AsyncMock(spec=UserRoleRepository)
@@ -1045,7 +1045,7 @@ async def test_create_role_given_is_default_true_will_clear_flags_before_create(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_uncommitted_with_is_active_change_will_bump_permission_epoch(
+async def test_update_user_status_uncommitted_given_is_active_change_will_bump_permission_epoch(
     mock_db: AsyncMock,
 ) -> None:
     """update_user_status_uncommitted：is_active 變更時應遞增 permission_epoch 並回傳 new_epoch。"""
@@ -1123,7 +1123,7 @@ async def test_update_user_status_uncommitted_given_is_active_same_value_will_no
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_user_status_uncommitted_without_sensitive_fields_will_not_bump_epoch(
+async def test_update_user_status_uncommitted_given_no_sensitive_fields_will_not_bump_epoch(
     mock_db: AsyncMock,
 ) -> None:
     """update_user_status_uncommitted：僅更新非敏感欄位時不應觸發 permission epoch bump。"""

@@ -39,7 +39,7 @@ class _LoaderSmokeResources:
     goal: dict[str, Any]
 
 
-async def test_finance_loader_smoke_paths(
+async def test_finance_loader_given_smoke_paths_will_succeed(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:

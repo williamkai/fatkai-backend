@@ -26,6 +26,7 @@ def _module_read(*, is_active: bool) -> SystemModuleRead:
 
 def _use_case(*, is_active: bool) -> tuple[UpdateSystemModuleUseCase, MagicMock]:
     """回傳 use case 與記錄呼叫順序的 manager（session.commit／availability.set_disabled）。"""
+    # 僅用於 attach_mock 記錄跨物件呼叫順序的 parent mock，無對應 spec 類別
     manager = MagicMock()
     session = AsyncMock(spec=AsyncSession)
     admin_service = AsyncMock(spec=AdminService)

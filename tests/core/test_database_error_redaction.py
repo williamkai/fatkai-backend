@@ -34,7 +34,7 @@ def _integrity_error() -> IntegrityError:
 
 
 @pytest.mark.unit
-def test_engine_will_hide_sql_parameters_in_exception_strings() -> None:
+def test_engine_given_sql_error_will_hide_sql_parameters_in_exception_strings() -> None:
     assert engine.sync_engine.hide_parameters is True
 
 
@@ -129,7 +129,7 @@ def test_sentry_before_send_log_given_db_detail_will_remove_body_and_parameters(
 
 
 @pytest.mark.unit
-def test_init_sentry_will_wire_db_redaction_hooks() -> None:
+def test_init_sentry_given_db_redaction_will_wire_db_redaction_hooks() -> None:
     with patch("app.core.setup.monitoring.sentry_sdk.init") as init:
         _init_sentry("production")
 

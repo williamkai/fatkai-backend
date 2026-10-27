@@ -286,7 +286,6 @@ async def test_create_food_given_existing_public_root_not_forked_yet_will_fork_i
     """create_food：同名同品牌的公開項目已存在、我還沒 fork 過時，建立 fork（不是回傳公開根項目本身），
     並用我送出的營養素覆寫這筆私人 fork——分支的意義是讓我的版本可以跟公開版分道揚鑣，不繼承對方的舊數值。"""
     stub_begin_nested(mock_db)
-    mock_db.commit = AsyncMock()
     existing_public = _food_row(id=10, name="蛋", brand="品牌", is_public=True, calories=999.0)
     new_fork = _food_row(id=50, name="蛋", brand="品牌", is_public=False, creator_id=3, parent_id=10, calories=999.0)
     overwritten_fork = _food_row(id=50, name="蛋", brand="品牌", is_public=False, creator_id=3, parent_id=10)
@@ -328,7 +327,6 @@ async def test_create_food_given_existing_public_root_already_forked_will_return
     """create_food：同名同品牌的公開項目已存在、我已經 fork 過時，不重複建立，但仍會用這次送出的營養素
     覆寫既有 fork（fork 內容永遠反映使用者最後一次送出的資料，不是凍結在第一次 fork 當下）。"""
     stub_begin_nested(mock_db)
-    mock_db.commit = AsyncMock()
     existing_public = _food_row(id=10, name="蛋", brand="品牌", is_public=True)
     existing_fork = _food_row(id=55, name="蛋", brand="品牌", is_public=False, creator_id=3, parent_id=10)
     food_repo = AsyncMock(spec=FoodItemRepository)
@@ -356,7 +354,6 @@ async def test_create_food_given_no_existing_public_will_create_root_then_fork(m
     """create_food：全新食物時建立公開根項目後立刻幫自己 fork，回傳 fork 而非根項目。
     根項目自己的 client_uuid 用新產生的值，obj_in.client_uuid 留給 fork。"""
     stub_begin_nested(mock_db)
-    mock_db.commit = AsyncMock()
     new_root = _food_row(id=20, name="優格", brand="B", is_public=True, creator_id=3, parent_id=None)
     new_fork = _food_row(id=21, name="優格", brand="B", is_public=False, creator_id=3, parent_id=20)
     food_repo = AsyncMock(spec=FoodItemRepository)
@@ -419,7 +416,6 @@ async def test_create_food_given_integrity_error_and_race_public_found_will_fork
     """create_food：根項目 INSERT 撞到名稱／品牌唯一約束（另一個併發請求搶先建立同名公開項目）時，
     改用剛出現的公開項目來 fork，不拋 409。"""
     stub_begin_nested(mock_db)
-    mock_db.commit = AsyncMock()
     raced_public = _food_row(id=30, name="吐司", brand=None, is_public=True)
     new_fork = _food_row(id=31, name="吐司", brand=None, is_public=False, creator_id=1, parent_id=30)
     create_calls = {"count": 0}
@@ -472,11 +468,9 @@ async def test_create_food_given_integrity_error_and_no_race_public_found_will_r
 @pytest.mark.asyncio
 async def test_update_food_given_no_effective_change_will_skip_commit(mock_db: AsyncMock) -> None:
     """update_food：欄位與現值相同時不呼叫 update_instance、不 commit。"""
-    mock_db.commit = AsyncMock()
     food = _food_row(id=1, name="蛋", brand="品牌")
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_read_by_id_for_update = AsyncMock(return_value=food)
-    food_repo.update_instance = AsyncMock()
     svc = _svc(mock_db, food_repo)
 
     obj_in = FoodUpdate.model_validate({"name": "蛋"})
@@ -490,7 +484,6 @@ async def test_update_food_given_no_effective_change_will_skip_commit(mock_db: A
 @pytest.mark.asyncio
 async def test_update_food_given_change_will_update_last_editor_and_commit(mock_db: AsyncMock) -> None:
     """update_food：有實際變更時以 update_instance 更新並帶入 last_editor_id、commit。"""
-    mock_db.commit = AsyncMock()
     food = _food_row(id=2, name="舊名", brand="X")
     updated = _food_row(id=2, name="新名", brand="X")
     food_repo = AsyncMock(spec=FoodItemRepository)
@@ -591,7 +584,6 @@ async def test_delete_food_given_not_creator_nor_admin_will_raise_access_denied(
 @pytest.mark.asyncio
 async def test_delete_food_given_creator_will_soft_delete_clear_diet_refs_and_commit(mock_db: AsyncMock) -> None:
     """delete_food：建立者刪除一律軟刪除，釋放圖片引用並清空飲食紀錄引用，最後 commit。"""
-    mock_db.commit = AsyncMock()
     food = _food_row(id=11, creator_id=1)
     food.image_file_id = 7
     food_repo = AsyncMock(spec=FoodItemRepository)
@@ -615,7 +607,6 @@ async def test_delete_food_given_admin_and_other_users_private_food_will_raise_a
     mock_db: AsyncMock,
 ) -> None:
     """Admin 不允許刪除其他使用者建立的「私人」食物（非公開根食物）。"""
-    mock_db.commit = AsyncMock()
 
     # 調整：明確設定為私人食物 (is_public=False)
     food = _food_row(id=12, creator_id=2, is_public=False)
@@ -638,7 +629,6 @@ async def test_delete_food_given_normal_user_and_other_users_food_will_raise_acc
     mock_db: AsyncMock,
 ) -> None:
     """一般使用者（非 Admin）絕對無權刪除其他人建立的食物。"""
-    mock_db.commit = AsyncMock()
 
     food = _food_row(id=12, creator_id=2)
     food_repo = AsyncMock(spec=FoodItemRepository)
@@ -661,7 +651,6 @@ async def test_delete_food_given_creator_and_unused_public_will_soft_delete(
     mock_db: AsyncMock,
 ) -> None:
     """建立者刪除尚未產生 Fork 的 Public FoodItem：一律軟刪除並保留 tombstone。"""
-    mock_db.commit = AsyncMock()
 
     food = _food_row(id=12, creator_id=2)
     food_repo = AsyncMock(spec=FoodItemRepository)
@@ -683,7 +672,6 @@ async def test_delete_food_given_public_with_fork_will_soft_delete_and_preserve_
     mock_db: AsyncMock,
 ) -> None:
     """已有 Fork 的 Public FoodItem 只標記軟刪除，不執行 hard delete；updated_at 也要明確前進供 PWA sync 游標使用。"""
-    mock_db.commit = AsyncMock()
 
     original_updated_at = datetime(2020, 1, 1, tzinfo=UTC)
     food = _food_row(id=13, creator_id=1, updated_at=original_updated_at)
@@ -691,7 +679,6 @@ async def test_delete_food_given_public_with_fork_will_soft_delete_and_preserve_
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_by_id_for_update = AsyncMock(return_value=food)
     food_repo.has_forks = AsyncMock(return_value=True)
-    food_repo.delete = AsyncMock()
 
     svc = _svc(mock_db, food_repo)
 
@@ -746,7 +733,6 @@ async def test_create_food_given_existing_fork_and_omitted_fields_will_not_overw
 ) -> None:
     """撞名且已有 Fork 時只覆寫實際送出的欄位；沒送的 sodium／sugar 等不會被清成 None。"""
     stub_begin_nested(mock_db)
-    mock_db.commit = AsyncMock()
     existing_public = _food_row(id=10, name="蛋", brand="品牌", is_public=True)
     existing_fork = _food_row(id=55, name="蛋", brand="品牌", is_public=False, creator_id=3, parent_id=10)
     food_repo = AsyncMock(spec=FoodItemRepository)

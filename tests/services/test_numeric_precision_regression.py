@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.features.fitness.repositories import ExerciseRepository, WorkoutSessionRepository, WorkoutSetRepository
 from app.features.fitness.schemas.workout_schema import WorkoutSetDetail
 from app.features.fitness.services.workout_service import WorkoutService
 from app.features.health.repositories import BodyMetricLogRepository
@@ -43,7 +44,12 @@ def test_diet_calculate_nutrients_given_one_and_half_serving_will_round_per_fiel
 @pytest.mark.unit
 def test_workout_normalize_set_data_given_fractional_input_will_align_db_precision() -> None:
     """fitness：寫入前 weight 2 位、RPE 1 位小數。"""
-    svc = WorkoutService(AsyncMock(spec=AsyncSession), AsyncMock(), AsyncMock(), AsyncMock())
+    svc = WorkoutService(
+        AsyncMock(spec=AsyncSession),
+        AsyncMock(spec=WorkoutSessionRepository),
+        AsyncMock(spec=WorkoutSetRepository),
+        AsyncMock(spec=ExerciseRepository),
+    )
     data: dict = {"weight": 22.5, "rpe": 8.55}
     svc._normalize_set_data(data)
     assert data["weight"] == Decimal("22.50")

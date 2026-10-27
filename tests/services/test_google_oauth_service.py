@@ -6,7 +6,9 @@ from __future__ import annotations
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
+from authlib.integrations.httpx_client import AsyncOAuth2Client
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.core.exceptions import AuthenticationError, GoogleOAuthUnavailableError, RedisUnavailableError
@@ -21,19 +23,18 @@ def _patch_oauth_and_userinfo(
 ) -> None:
     svc._pop_code_verifier = AsyncMock(return_value="test-code-verifier")  # type: ignore[method-assign]
 
-    mock_oauth_client = MagicMock()
+    mock_oauth_client = MagicMock(spec=AsyncOAuth2Client)
     mock_oauth_client.fetch_token = AsyncMock(return_value={"access_token": "google-access-token"})
-    mock_oauth_client.aclose = AsyncMock()
     monkeypatch.setattr(
         "app.features.auth.services.google_oauth_service.AsyncOAuth2Client",
         MagicMock(return_value=mock_oauth_client),
     )
 
-    mock_resp = MagicMock()
+    mock_resp = MagicMock(spec=httpx.Response)
     mock_resp.status_code = 200
     mock_resp.json.return_value = userinfo_payload
 
-    mock_http = MagicMock()
+    mock_http = MagicMock(spec=httpx.AsyncClient)
     mock_http.get = AsyncMock(return_value=mock_resp)
     mock_http.__aenter__ = AsyncMock(return_value=mock_http)
     mock_http.__aexit__ = AsyncMock(return_value=None)
@@ -103,18 +104,17 @@ def _patch_callback_clients(
     response_text: str = "",
 ) -> None:
     svc._pop_code_verifier = AsyncMock(return_value="test-code-verifier")  # type: ignore[method-assign]
-    oauth_client = MagicMock()
+    oauth_client = MagicMock(spec=AsyncOAuth2Client)
     oauth_client.fetch_token = AsyncMock(
         return_value={"access_token": "google-access-token"},
         side_effect=token_error,
     )
-    oauth_client.aclose = AsyncMock()
     monkeypatch.setattr(
         "app.features.auth.services.google_oauth_service.AsyncOAuth2Client",
         MagicMock(return_value=oauth_client),
     )
-    response = MagicMock(status_code=response_status, text=response_text)
-    http = MagicMock()
+    response = MagicMock(spec=httpx.Response, status_code=response_status, text=response_text)
+    http = MagicMock(spec=httpx.AsyncClient)
     http.get = AsyncMock(return_value=response, side_effect=userinfo_error)
     http.__aenter__ = AsyncMock(return_value=http)
     http.__aexit__ = AsyncMock(return_value=None)
@@ -170,17 +170,16 @@ async def test_handle_callback_given_malformed_userinfo_json_will_raise_stable_r
     svc = GoogleOAuthService(mock_redis)
     svc._pop_code_verifier = AsyncMock(return_value="test-code-verifier")  # type: ignore[method-assign]
 
-    oauth_client = MagicMock()
+    oauth_client = MagicMock(spec=AsyncOAuth2Client)
     oauth_client.fetch_token = AsyncMock(return_value={"access_token": "google-access-token"})
-    oauth_client.aclose = AsyncMock()
     monkeypatch.setattr(
         "app.features.auth.services.google_oauth_service.AsyncOAuth2Client",
         MagicMock(return_value=oauth_client),
     )
 
-    resp = MagicMock(status_code=200)
+    resp = MagicMock(spec=httpx.Response, status_code=200)
     resp.json.side_effect = ValueError("not json")
-    http = MagicMock()
+    http = MagicMock(spec=httpx.AsyncClient)
     http.get = AsyncMock(return_value=resp)
     http.__aenter__ = AsyncMock(return_value=http)
     http.__aexit__ = AsyncMock(return_value=None)
@@ -225,9 +224,8 @@ async def test_handle_callback_given_token_response_missing_access_token_will_ra
     svc = GoogleOAuthService(mock_redis)
     svc._pop_code_verifier = AsyncMock(return_value="test-code-verifier")  # type: ignore[method-assign]
 
-    oauth_client = MagicMock()
+    oauth_client = MagicMock(spec=AsyncOAuth2Client)
     oauth_client.fetch_token = AsyncMock(return_value={"token_type": "Bearer"})
-    oauth_client.aclose = AsyncMock()
     monkeypatch.setattr(
         "app.features.auth.services.google_oauth_service.AsyncOAuth2Client",
         MagicMock(return_value=oauth_client),
@@ -277,16 +275,15 @@ async def test_handle_callback_given_reused_state_will_reject_without_second_tok
 ) -> None:
     """PKCE verifier 以 GETDEL 單次取出；同一 state 第二次回 401，且不再呼叫 Google token endpoint。"""
     mock_redis.getdel = AsyncMock(side_effect=["test-code-verifier", None])
-    oauth_client = MagicMock()
+    oauth_client = MagicMock(spec=AsyncOAuth2Client)
     oauth_client.fetch_token = AsyncMock(return_value={"access_token": "google-access-token"})
-    oauth_client.aclose = AsyncMock()
     monkeypatch.setattr(
         "app.features.auth.services.google_oauth_service.AsyncOAuth2Client",
         MagicMock(return_value=oauth_client),
     )
-    response = MagicMock(status_code=200)
+    response = MagicMock(spec=httpx.Response, status_code=200)
     response.json.return_value = {"sub": "google-sub-1", "email": "a@example.com", "email_verified": True}
-    http = MagicMock()
+    http = MagicMock(spec=httpx.AsyncClient)
     http.get = AsyncMock(return_value=response)
     http.__aenter__ = AsyncMock(return_value=http)
     http.__aexit__ = AsyncMock(return_value=None)

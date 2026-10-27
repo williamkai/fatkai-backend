@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.engine import Result
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.file.models import FileResource
@@ -12,7 +13,7 @@ from app.models import FileResource as _FileResource  # noqa: F401  # 觸發ORM 
 
 
 def _db_with_rows(rows: Sequence[object]) -> AsyncMock:
-    result = MagicMock()
+    result = MagicMock(spec=Result)
     result.scalars.return_value.all.return_value = rows
     db = AsyncMock(spec=AsyncSession)
     db.execute = AsyncMock(return_value=result)
@@ -21,7 +22,7 @@ def _db_with_rows(rows: Sequence[object]) -> AsyncMock:
 
 def _paginate_db() -> AsyncMock:
     """分頁查詢會同時取 items 與 total，回傳值結構與單純 scalars 的查詢不同。"""
-    result = MagicMock()
+    result = MagicMock(spec=Result)
     result.scalars.return_value.unique.return_value.all.return_value = []
     result.mappings.return_value.all.return_value = []
     result.scalar.return_value = 0
@@ -32,7 +33,7 @@ def _paginate_db() -> AsyncMock:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_by_user_and_urls_for_update_will_lock_in_id_order() -> None:
+async def test_get_by_user_and_urls_for_update_given_urls_will_lock_in_id_order() -> None:
     rows = [SimpleNamespace(id=1), SimpleNamespace(id=2)]
     db = _db_with_rows(rows)
 
@@ -52,7 +53,7 @@ async def test_get_by_user_and_urls_for_update_will_lock_in_id_order() -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_by_ids_for_update_will_lock_in_id_order() -> None:
+async def test_get_by_ids_for_update_given_ids_will_lock_in_id_order() -> None:
     rows = [SimpleNamespace(id=1), SimpleNamespace(id=2)]
     db = _db_with_rows(rows)
 
@@ -67,9 +68,9 @@ async def test_get_by_ids_for_update_will_lock_in_id_order() -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_paginate_admin_files_will_order_by_created_at_then_id() -> None:
+async def test_paginate_admin_files_given_pagination_will_order_by_created_at_then_id() -> None:
     """Admin File清單分頁需要id tie-breaker才能形成total order。"""
-    result = MagicMock()
+    result = MagicMock(spec=Result)
     result.scalars.return_value.unique.return_value.all.return_value = []
     result.mappings.return_value.all.return_value = []
     result.scalar.return_value = 0

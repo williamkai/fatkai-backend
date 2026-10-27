@@ -29,7 +29,7 @@ def _http_scope(*, cookie_header: str | None) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_only_refresh_cookie_raises_token_expired() -> None:
+async def test_only_refresh_cookie_given_no_access_will_raise_token_expired() -> None:
     """僅 refresh_token Cookie、無 access → 前端應觸發換證。"""
     bearer = AccessTokenCookie(auto_error=True)
     scope = _http_scope(cookie_header="refresh_token=rt_dummy_value")
@@ -43,7 +43,7 @@ async def test_only_refresh_cookie_raises_token_expired() -> None:
 
 
 @pytest.mark.asyncio
-async def test_no_cookie_raises_authentication() -> None:
+async def test_no_cookie_given_empty_request_will_raise_authentication() -> None:
     """無 Cookie → AUTH_FAILED。"""
     bearer = AccessTokenCookie(auto_error=True)
     request = Request(_http_scope(cookie_header=None))
@@ -55,7 +55,7 @@ async def test_no_cookie_raises_authentication() -> None:
 
 
 @pytest.mark.asyncio
-async def test_access_cookie_takes_precedence_over_refresh() -> None:
+async def test_access_cookie_given_both_cookies_will_take_precedence_over_refresh() -> None:
     """同時有 access 與 refresh 時應回傳 access（不拋錯）。"""
     bearer = AccessTokenCookie(auto_error=True)
     scope = _http_scope(cookie_header="access_token=at123; refresh_token=rt456")

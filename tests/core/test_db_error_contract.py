@@ -79,6 +79,7 @@ async def test_get_db_given_commit_failure_will_rollback_and_reraise(monkeypatch
     session = AsyncMock(spec=AsyncSession)
     session.in_transaction = MagicMock(return_value=True)
     session.commit = AsyncMock(side_effect=OperationalError("COMMIT", {}, Exception("commit failed")))
+    # async context manager 替身需自訂 __aenter__/__aexit__，無合適 spec 類別
     session_cm = MagicMock()
     session_cm.__aenter__ = AsyncMock(return_value=session)
     session_cm.__aexit__ = AsyncMock(return_value=None)

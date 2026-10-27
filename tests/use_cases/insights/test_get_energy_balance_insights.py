@@ -942,7 +942,7 @@ def test_verdict_given_plan_balance_boundary_will_follow_plan_contract(
 
 
 @pytest.mark.unit
-def test_energy_track_recorded_excludes_imputed_days() -> None:
+def test_energy_track_recorded_given_imputed_days_will_exclude_them() -> None:
     """recorded 軌僅加總實際飲食日。"""
     daily = [
         InsightsDailyPoint(

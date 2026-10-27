@@ -122,7 +122,7 @@ async def test_subscribe_given_concurrent_create_race_on_new_endpoint_will_recov
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_unsubscribe_will_delegate_to_owner_scoped_delete_and_commit(mock_db: AsyncMock) -> None:
+async def test_unsubscribe_given_endpoint_will_delegate_to_owner_scoped_delete_and_commit(mock_db: AsyncMock) -> None:
     repo = AsyncMock(spec=PushSubscriptionRepository)
     repo.delete_by_owner_and_endpoint = AsyncMock(return_value=True)
     svc = _svc(mock_db, repo)
@@ -161,7 +161,6 @@ async def test_send_to_users_given_one_device_expired_will_delete_subscription_a
     alive = _subscription(id=2, endpoint="https://fcm.googleapis.com/fcm/send/alive")
     repo = AsyncMock(spec=PushSubscriptionRepository)
     repo.list_by_user_ids = AsyncMock(return_value=[expired, alive])
-    repo.delete = AsyncMock()
 
     calls: list[str] = []
 
@@ -262,7 +261,6 @@ async def test_send_to_users_given_non_expired_failure_will_log_without_deleting
     subscription = _subscription(id=1)
     repo = AsyncMock(spec=PushSubscriptionRepository)
     repo.list_by_user_ids = AsyncMock(return_value=[subscription])
-    repo.delete = AsyncMock()
 
     async def fake_webpush_async(**_kwargs: object) -> None:
         raise WebPushException("server error", response=SimpleNamespace(status=500))
@@ -278,7 +276,7 @@ async def test_send_to_users_given_non_expired_failure_will_log_without_deleting
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_send_to_users_will_pass_explicit_timeout_to_webpush_async(
+async def test_send_to_users_given_payload_will_pass_explicit_timeout_to_webpush_async(
     mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """確認 webpush_async 一定帶有明確 timeout，不會落回沒有逾時保護的預設值。"""
@@ -446,7 +444,7 @@ async def test_send_to_users_given_cleanup_write_fails_will_propagate_after_all_
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_send_to_users_will_release_transaction_before_network_calls(
+async def test_send_to_users_given_subscriptions_will_release_transaction_before_network_calls(
     mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """推播最長等 10 秒：必須先結束唯讀 transaction，網路等待期間不占用 DB connection。"""

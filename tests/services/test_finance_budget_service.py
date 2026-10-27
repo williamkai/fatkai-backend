@@ -288,7 +288,7 @@ async def test_update_budget_given_items_only_will_touch_updated_at() -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_budget_will_soft_delete_and_commit() -> None:
+async def test_delete_budget_given_existing_budget_will_soft_delete_and_commit() -> None:
     """刪除預算改軟刪除，明細仍整批硬刪除（明細非獨立同步實體）。"""
     session = AsyncMock(spec=AsyncSession)
     budget_repo = AsyncMock(spec=FinanceBudgetRepository)

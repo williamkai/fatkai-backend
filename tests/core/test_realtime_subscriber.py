@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from redis.asyncio import Redis
+from redis.asyncio.client import PubSub
 
 from app.core.realtime import subscriber as subscriber_module
 from app.core.realtime._constants import FORCE_DISCONNECT_EVENT
@@ -22,9 +23,9 @@ class _FakePubSub:
     """模擬 redis.asyncio 的 PubSub：`listen()` 回傳可控制的訊息序列。"""
 
     def __init__(self, messages: list[dict[str, Any]] | None = None, psubscribe_error: Exception | None = None) -> None:
-        self.psubscribe = AsyncMock(side_effect=psubscribe_error)
-        self.punsubscribe = AsyncMock()
-        self.aclose = AsyncMock()
+        self.psubscribe = AsyncMock(spec=PubSub.psubscribe, side_effect=psubscribe_error)
+        self.punsubscribe = AsyncMock(spec=PubSub.punsubscribe)
+        self.aclose = AsyncMock(spec=PubSub.aclose)
         self._messages = messages or []
 
     def listen(self) -> _FakePubSub:

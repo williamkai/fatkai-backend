@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from redis.asyncio import Redis
 
 from app.core.exceptions import NotFoundError
 from app.features.note.constants import CommentEventType, note_comments_channel
@@ -56,7 +57,7 @@ def _use_case(
     comment_service: AsyncMock | None = None,
     user_repo: AsyncMock | None = None,
 ) -> CommentUseCase:
-    mock_redis.publish = AsyncMock()
+    mock_redis.publish = AsyncMock(spec=Redis.publish)
     return CommentUseCase(
         mock_db,
         note_repo or AsyncMock(spec=NoteRepository),

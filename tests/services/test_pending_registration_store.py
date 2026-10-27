@@ -4,6 +4,7 @@
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from redis.asyncio.client import Pipeline
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.core.exceptions import RedisUnavailableError
@@ -12,9 +13,10 @@ from app.features.auth.services.pending_registration_store import PendingRegistr
 
 def _make_failing_pipeline(mock_redis: AsyncMock) -> None:
     """讓 redis.pipeline() 回傳的 async context manager 在 watch() 時直接拋出 RedisError。"""
-    pipe = MagicMock()
+    pipe = AsyncMock(spec=Pipeline)
     pipe.watch = AsyncMock(side_effect=RedisConnectionError("redis down"))
 
+    # async context manager 替身需自訂 __aenter__/__aexit__，無合適 spec 類別
     cm = MagicMock()
     cm.__aenter__ = AsyncMock(return_value=pipe)
     cm.__aexit__ = AsyncMock(return_value=None)

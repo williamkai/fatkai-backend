@@ -524,7 +524,9 @@ async def test_public_exercise_given_other_user_will_wiki_edit_but_not_delete_an
     assert (fork["creator_id"], fork["parent_id"]) == (editor.user_id, source_id)
 
 
-async def test_catalog_search_openapi_will_document_runtime_scope_and_exercise_sort(async_client: AsyncClient) -> None:
+async def test_catalog_search_openapi_given_catalog_route_will_document_runtime_scope_and_exercise_sort(
+    async_client: AsyncClient,
+) -> None:
     paths = (await async_client.get("/openapi.json")).json()["paths"]
     food_description = paths["/v1/food-items/"]["get"]["description"]
     exercise_description = paths["/v1/exercises/"]["get"]["description"]

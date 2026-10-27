@@ -119,7 +119,6 @@ async def test_update_exercise_given_admin_and_other_private_exercise_will_raise
     mock_db: AsyncMock,
 ) -> None:
     """update_exercise：Admin 也不能修改他人私人動作；read／update 兩路徑的 owner 規則一致。"""
-    mock_db.commit = AsyncMock()
     ex = _exercise_row(id=15, name="私人動作", part="背", is_public=False, creator_id=2)
     updated = _exercise_row(id=15, name="改過的名字", part="背", is_public=False, creator_id=2)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
@@ -274,7 +273,6 @@ async def test_create_exercise_given_existing_public_root_not_forked_yet_will_fo
     """create_exercise：同名同部位的公開項目已存在、我還沒 fork 過時，建立 fork（不是回傳公開根項目本身），
     並用我送出的動作類型/說明覆寫這筆私人 fork——分支的意義是讓我的版本可以跟公開版分道揚鑣。"""
     stub_begin_nested(mock_db)
-    mock_db.commit = AsyncMock()
     existing_public = _exercise_row(id=10, name="深蹲", part="腿", is_public=True)
     new_fork = _exercise_row(id=50, name="深蹲", part="腿", is_public=False, creator_id=3, parent_id=10)
     overwritten_fork = _exercise_row(
@@ -319,7 +317,6 @@ async def test_create_exercise_given_existing_public_root_already_forked_will_re
     """create_exercise：同名同部位的公開項目已存在、我已經 fork 過時，不重複建立，但仍會用這次送出的
     動作類型/說明覆寫既有 fork（fork 內容永遠反映使用者最後一次送出的資料）。"""
     stub_begin_nested(mock_db)
-    mock_db.commit = AsyncMock()
     existing_public = _exercise_row(id=10, name="深蹲", part="腿", is_public=True)
     existing_fork = _exercise_row(id=55, name="深蹲", part="腿", is_public=False, creator_id=3, parent_id=10)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
@@ -347,7 +344,6 @@ async def test_create_exercise_given_no_existing_public_will_create_root_then_fo
     """create_exercise：全新動作時建立公開根項目後立刻幫自己 fork，回傳 fork 而非根項目。
     根項目自己的 client_uuid 用新產生的值，obj_in.client_uuid 留給 fork。"""
     stub_begin_nested(mock_db)
-    mock_db.commit = AsyncMock()
     new_root = _exercise_row(id=20, name="硬舉", part="背", is_public=True, creator_id=3, parent_id=None)
     new_fork = _exercise_row(id=21, name="硬舉", part="背", is_public=False, creator_id=3, parent_id=20)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
@@ -410,7 +406,6 @@ async def test_create_exercise_given_integrity_error_and_race_public_found_will_
     """create_exercise：根項目 INSERT 撞到名稱／部位唯一約束（另一個併發請求搶先建立同名公開項目）時，
     改用剛出現的公開項目來 fork，不拋 409。"""
     stub_begin_nested(mock_db)
-    mock_db.commit = AsyncMock()
     raced_public = _exercise_row(id=30, name="划船", part=None, is_public=True)
     new_fork = _exercise_row(id=31, name="划船", part=None, is_public=False, creator_id=1, parent_id=30)
     create_calls = {"count": 0}
@@ -465,11 +460,9 @@ async def test_create_exercise_given_integrity_error_and_no_race_public_found_wi
 @pytest.mark.asyncio
 async def test_update_exercise_given_no_effective_change_will_skip_commit(mock_db: AsyncMock) -> None:
     """update_exercise：欄位與現值相同時不呼叫 update、不 commit。"""
-    mock_db.commit = AsyncMock()
     ex = _exercise_row(id=1, name="深蹲", part="腿")
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_read_by_id_for_update = AsyncMock(return_value=ex)
-    exercise_repo.update = AsyncMock()
     svc = _svc(mock_db, exercise_repo)
 
     obj_in = ExerciseUpdate.model_validate({"name": "深蹲"})
@@ -483,7 +476,6 @@ async def test_update_exercise_given_no_effective_change_will_skip_commit(mock_d
 @pytest.mark.asyncio
 async def test_update_exercise_given_change_will_update_last_editor_and_commit(mock_db: AsyncMock) -> None:
     """update_exercise：有實際變更時帶入 last_editor_id、commit。"""
-    mock_db.commit = AsyncMock()
     ex = _exercise_row(id=2, name="舊名", part="胸")
     updated = _exercise_row(id=2, name="新名", part="胸")
     exercise_repo = AsyncMock(spec=ExerciseRepository)
@@ -503,7 +495,7 @@ async def test_update_exercise_given_change_will_update_last_editor_and_commit(m
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_exercise_will_build_response_from_fresh_read_not_stale_scalar_refetch(
+async def test_update_exercise_given_stale_scalar_refetch_will_build_response_from_fresh_read(
     mock_db: AsyncMock,
 ) -> None:
     """PATCH回應必須用get_read_by_id_fresh（joinedload image_file）建DTO，
@@ -594,13 +586,11 @@ async def test_delete_exercise_given_not_creator_nor_admin_will_raise_access_den
 @pytest.mark.asyncio
 async def test_delete_exercise_given_has_dependencies_will_soft_delete(mock_db: AsyncMock) -> None:
     """delete_exercise：有訓練紀錄關聯時標記 ORM Model 為軟刪除；updated_at 也要明確前進供 PWA sync 游標使用。"""
-    mock_db.commit = AsyncMock()
     original_updated_at = datetime(2020, 1, 1, tzinfo=UTC)
     ex = _exercise_row(id=11, creator_id=1, updated_at=original_updated_at)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_by_id_for_update.return_value = ex
     exercise_repo.has_dependencies.return_value = True
-    exercise_repo.delete = AsyncMock()
     svc = _svc(mock_db, exercise_repo)
 
     ok = await svc.delete_exercise(11, _token(1))
@@ -620,7 +610,6 @@ async def test_delete_exercise_given_no_dependencies_will_soft_delete_and_releas
     mock_db: AsyncMock,
 ) -> None:
     """delete_exercise：無關聯時也軟刪除（保留 tombstone 供 PWA 同步），並釋放圖片引用。"""
-    mock_db.commit = AsyncMock()
     ex = _exercise_row(id=12, creator_id=1, updated_at=datetime(2020, 1, 1, tzinfo=UTC))
     ex.image_file_id = 5
     original_updated_at = ex.updated_at
@@ -645,7 +634,6 @@ async def test_delete_exercise_given_admin_and_other_public_root_with_no_deps_wi
     mock_db: AsyncMock,
 ) -> None:
     """delete_exercise：admin 可軟刪除他人的 Public root（無關聯時）。"""
-    mock_db.commit = AsyncMock()
     ex = _exercise_row(id=13, creator_id=2, is_public=True, parent_id=None)
 
     exercise_repo = AsyncMock(spec=ExerciseRepository)
@@ -668,7 +656,6 @@ async def test_delete_exercise_given_admin_and_other_public_root_with_deps_will_
     mock_db: AsyncMock,
 ) -> None:
     """delete_exercise：admin 可軟刪除他人的 Public root（有關聯時）。"""
-    mock_db.commit = AsyncMock()
     ex = _exercise_row(id=14, creator_id=2, is_public=True, parent_id=None)
 
     exercise_repo = AsyncMock(spec=ExerciseRepository)
@@ -797,7 +784,6 @@ async def test_create_exercise_given_existing_fork_and_omitted_fields_will_only_
 ) -> None:
     """撞名且已有 Fork 時只覆寫實際送出的欄位；沒送的說明保留，不會被清成 None。"""
     stub_begin_nested(mock_db)
-    mock_db.commit = AsyncMock()
     existing_public = _exercise_row(id=10, name="深蹲", part="腿", is_public=True)
     existing_fork = _exercise_row(id=55, name="深蹲", part="腿", is_public=False, creator_id=3, parent_id=10)
     exercise_repo = AsyncMock(spec=ExerciseRepository)

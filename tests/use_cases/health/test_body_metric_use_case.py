@@ -55,7 +55,7 @@ def _token() -> TokenUser:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_create_log_will_map_profile_call_uncommitted_and_commit_once() -> None:
+async def test_create_log_given_profile_will_map_call_uncommitted_and_commit_once() -> None:
     session = AsyncMock(spec=AsyncSession)
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_with_profile_by_id = AsyncMock(return_value=_user())
@@ -73,7 +73,7 @@ async def test_create_log_will_map_profile_call_uncommitted_and_commit_once() ->
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_log_will_call_uncommitted_with_user_id_and_commit_once() -> None:
+async def test_update_log_given_user_id_will_call_uncommitted_and_commit_once() -> None:
     session = AsyncMock(spec=AsyncSession)
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_with_profile_by_id = AsyncMock(return_value=_user())

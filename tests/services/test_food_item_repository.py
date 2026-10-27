@@ -4,13 +4,15 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.engine import Result
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.nutrition.repositories import FoodItemRepository
+from app.models import FoodItem as _FoodItem  # noqa: F401  # 觸發ORM mapper完整註冊
 
 
 def _db_with_row(row: object) -> AsyncMock:
-    result = MagicMock()
+    result = MagicMock(spec=Result)
     result.scalars.return_value.first.return_value = row
     db = AsyncMock(spec=AsyncSession)
     db.execute = AsyncMock(return_value=result)
@@ -19,7 +21,7 @@ def _db_with_row(row: object) -> AsyncMock:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_public_by_name_and_brand_will_match_active_public_root() -> None:
+async def test_get_public_by_name_and_brand_given_active_public_root_will_match() -> None:
     row = SimpleNamespace(id=7)
     db = _db_with_row(row)
 

@@ -71,7 +71,7 @@ async def test_create_location_given_valid_will_create_and_commit(mock_db: Async
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_list_locations_will_paginate_by_host(mock_db: AsyncMock) -> None:
+async def test_list_locations_given_host_will_paginate_by_host(mock_db: AsyncMock) -> None:
     location_repo = AsyncMock(spec=DateLocationRepository)
     location_repo.paginate_by_host = AsyncMock(
         return_value=PaginationResult(items=[_location_ns()], total=1, page=1, per_page=20, total_pages=1)

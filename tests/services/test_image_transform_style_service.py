@@ -235,8 +235,7 @@ async def test_update_style_given_inventory_rejects_will_not_write_or_commit() -
 async def test_update_style_given_no_params_will_skip_inventory_check() -> None:
     """只改名稱、排序等欄位不需要 worker 在線，不查模型清單。"""
     service, _session, _style_repo = _service()
-    service.inventory.ensure_available = AsyncMock()
 
     await service.update_style(3, ImageTransformStyleUpdate.model_validate({"name": "新名稱"}))
 
-    service.inventory.ensure_available.assert_not_awaited()
+    cast(AsyncMock, service.inventory).ensure_available.assert_not_awaited()

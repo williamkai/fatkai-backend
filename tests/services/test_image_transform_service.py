@@ -84,8 +84,6 @@ def _service() -> tuple[ImageTransformService, AsyncMock, AsyncMock, AsyncMock, 
     style_repo = AsyncMock(spec=ImageTransformStyleRepository)
     style_repo.get_not_deleted = AsyncMock(return_value=_style())
     file_service = AsyncMock(spec=FileService)
-    # spec mock 不會自動建立底線開頭的屬性；create_job 沿用既有 use case 呼叫此 uncommitted 方法
-    file_service._upload_file_uncommitted = AsyncMock()
     redis = AsyncMock(spec=Redis)
     # redis-py 的 xadd 型別宣告為同步回傳 Awaitable，spec mock 會產生同步 MagicMock，需明確指定
     redis.xadd = AsyncMock()
@@ -110,7 +108,7 @@ def _result(status: str = "succeeded", **overrides: object) -> ImageTransformRes
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_create_job_will_lock_user_before_counting_pending_jobs() -> None:
+async def test_create_job_given_pending_count_check_will_lock_user_before_counting_pending_jobs() -> None:
     """計數前必須先取得 per-user advisory lock，否則併發請求會同時通過 3 個處理中上限。"""
     service, _, job_repo, _, _ = _service()
     events: list[str] = []
@@ -514,7 +512,7 @@ async def test_apply_result_given_commit_fails_will_not_discard_again() -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_purge_unregistered_outputs_will_delegate_to_file_service_with_retention() -> None:
+async def test_purge_unregistered_outputs_given_retention_will_delegate_to_file_service() -> None:
     service, _, _, file_service, _ = _service()
     file_service.purge_unregistered_generated_files = AsyncMock(return_value=2)
 

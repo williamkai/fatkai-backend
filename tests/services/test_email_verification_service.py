@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 from typing import cast
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from redis.asyncio import Redis
@@ -14,6 +14,7 @@ from app.core.exceptions import ConflictError, ExternalServiceError
 from app.features.auth.services.email_verification_service import EmailVerificationService, VerificationEmailSender
 from app.features.auth.services.pending_registration_store import PendingRegistrationStore
 from app.features.user.repositories import UserRepository
+from app.features.user.repositories.user_repo import RegistrationConflictState
 from app.features.user.schemas.user_schema import UserCreate
 from tests.support.fake_redis import InMemoryRedis
 
@@ -26,11 +27,8 @@ def _user_create() -> UserCreate:
     )
 
 
-def _conflicts(*, email_exists: bool = False, username_exists: bool = False) -> MagicMock:
-    conflicts = MagicMock()
-    conflicts.email_exists = email_exists
-    conflicts.username_exists = username_exists
-    return conflicts
+def _conflicts(*, email_exists: bool = False, username_exists: bool = False) -> RegistrationConflictState:
+    return RegistrationConflictState(email_exists=email_exists, username_exists=username_exists)
 
 
 def _svc(*, user_repo: AsyncMock, redis: InMemoryRedis, email_sender: AsyncMock) -> EmailVerificationService:
@@ -46,7 +44,7 @@ def _svc(*, user_repo: AsyncMock, redis: InMemoryRedis, email_sender: AsyncMock)
 async def test_register_user_given_email_already_registered_will_raise_conflict() -> None:
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_registration_conflicts = AsyncMock(return_value=_conflicts(email_exists=True))
-    email_sender = AsyncMock()
+    email_sender = AsyncMock(spec=VerificationEmailSender)
     svc = _svc(user_repo=user_repo, redis=InMemoryRedis(), email_sender=email_sender)
 
     with pytest.raises(ConflictError, match="此 Email 已經被註冊"):
@@ -61,12 +59,10 @@ async def test_register_user_given_username_taken_will_raise_conflict() -> None:
     user_repo = AsyncMock(spec=UserRepository)
 
     # 模擬 get_registration_conflicts 回傳結果：email 不存在，但 username 已存在
-    conflicts_mock = MagicMock()
-    conflicts_mock.email_exists = False
-    conflicts_mock.username_exists = True
+    conflicts_mock = RegistrationConflictState(email_exists=False, username_exists=True)
     user_repo.get_registration_conflicts = AsyncMock(return_value=conflicts_mock)
 
-    email_sender = AsyncMock()
+    email_sender = AsyncMock(spec=VerificationEmailSender)
     svc = _svc(user_repo=user_repo, redis=InMemoryRedis(), email_sender=email_sender)
 
     with pytest.raises(ConflictError, match="此使用者名稱已經被使用"):
@@ -81,14 +77,12 @@ async def test_register_user_given_username_pending_in_redis_will_raise_conflict
     user_repo = AsyncMock(spec=UserRepository)
 
     # 模擬 DB 檢查：Email 與 Username 皆未被註冊
-    conflicts_mock = MagicMock()
-    conflicts_mock.email_exists = False
-    conflicts_mock.username_exists = False
+    conflicts_mock = RegistrationConflictState(email_exists=False, username_exists=False)
     user_repo.get_registration_conflicts = AsyncMock(return_value=conflicts_mock)
 
     redis = InMemoryRedis()
     redis._data["pending_reg_username:newuser"] = "some_other_token"
-    email_sender = AsyncMock()
+    email_sender = AsyncMock(spec=VerificationEmailSender)
     svc = _svc(user_repo=user_repo, redis=redis, email_sender=email_sender)
 
     with pytest.raises(ConflictError, match="此使用者名稱已在等待驗證中"):
@@ -114,13 +108,11 @@ async def test_register_user_given_ok_will_store_redis_and_send_email(
     user_repo = AsyncMock(spec=UserRepository)
 
     # 模擬 DB 檢查：Email 與 Username 皆未被註冊
-    conflicts_mock = MagicMock()
-    conflicts_mock.email_exists = False
-    conflicts_mock.username_exists = False
+    conflicts_mock = RegistrationConflictState(email_exists=False, username_exists=False)
     user_repo.get_registration_conflicts = AsyncMock(return_value=conflicts_mock)
 
     redis = InMemoryRedis()
-    email_sender = AsyncMock()
+    email_sender = AsyncMock(spec=VerificationEmailSender)
     svc = _svc(user_repo=user_repo, redis=redis, email_sender=email_sender)
 
     result = await svc.register_user_with_email_verification(_user_create())
@@ -146,7 +138,7 @@ async def test_register_user_given_ok_will_store_redis_and_send_email(
 @pytest.mark.asyncio
 async def test_prepare_resend_given_no_pending_email_will_return_none_without_sending() -> None:
     """反枚舉：查無 pending 資料時不換發 token、不寄信。"""
-    email_sender = AsyncMock()
+    email_sender = AsyncMock(spec=VerificationEmailSender)
     svc = _svc(user_repo=AsyncMock(spec=UserRepository), redis=InMemoryRedis(), email_sender=email_sender)
 
     assert await svc.prepare_resend_verification("missing@example.com") is None
@@ -158,7 +150,7 @@ async def test_prepare_resend_given_no_pending_email_will_return_none_without_se
 async def test_prepare_resend_given_email_key_without_token_data_will_cleanup_without_sending() -> None:
     redis = InMemoryRedis()
     redis._data["pending_reg_email:ghost@example.com"] = "gone_token"
-    email_sender = AsyncMock()
+    email_sender = AsyncMock(spec=VerificationEmailSender)
     svc = _svc(user_repo=AsyncMock(spec=UserRepository), redis=redis, email_sender=email_sender)
 
     assert await svc.prepare_resend_verification("ghost@example.com") is None
@@ -185,7 +177,7 @@ async def test_prepare_resend_given_ok_will_rotate_token_and_return_link_without
     redis._data["pending_reg:old_tok"] = json.dumps(
         {"email": "re@example.com", "username": "reuser", "password_hash": "hx"},
     )
-    email_sender = AsyncMock()
+    email_sender = AsyncMock(spec=VerificationEmailSender)
     svc = _svc(user_repo=AsyncMock(spec=UserRepository), redis=redis, email_sender=email_sender)
 
     link = await svc.prepare_resend_verification("re@example.com")
@@ -199,8 +191,8 @@ async def test_prepare_resend_given_ok_will_rotate_token_and_return_link_without
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_send_verification_link_will_delegate_to_email_sender() -> None:
-    email_sender = AsyncMock()
+async def test_send_verification_link_given_valid_email_will_delegate_to_email_sender() -> None:
+    email_sender = AsyncMock(spec=VerificationEmailSender)
     svc = _svc(user_repo=AsyncMock(spec=UserRepository), redis=InMemoryRedis(), email_sender=email_sender)
 
     await svc.send_verification_link("re@example.com", "https://fe.example/verify?token=t")
@@ -215,7 +207,7 @@ async def test_send_verification_link_will_delegate_to_email_sender() -> None:
 async def test_register_user_given_email_pending_verification_will_raise_conflict() -> None:
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_registration_conflicts = AsyncMock(return_value=_conflicts())
-    email_sender = AsyncMock()
+    email_sender = AsyncMock(spec=VerificationEmailSender)
     svc = _svc(user_repo=user_repo, redis=InMemoryRedis(), email_sender=email_sender)
     await svc.register_user_with_email_verification(_user_create())
     email_sender.send_verification_email.reset_mock()

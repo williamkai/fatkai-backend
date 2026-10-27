@@ -37,7 +37,7 @@ def _write_source(uploads: Path, size: tuple[int, int]) -> str:
 
 
 def _renderer(output: object) -> MagicMock:
-    renderer = MagicMock()
+    renderer = MagicMock()  # ToonRenderer 匯入 diffusers／torch，預設環境沒有，故無法 spec
     renderer.missing_model_files.return_value = []
     renderer.render.return_value = output
     return renderer

@@ -258,7 +258,6 @@ async def test_upload_file_given_ok_will_write_create_commit(
     fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
     monkeypatch.setattr("app.features.file.services.file_service.uuid.uuid4", lambda: fixed_uuid)
 
-    mock_db.commit = AsyncMock()
     created = SimpleNamespace(
         id=42,
         url=f"{settings.API_V1_STR}/files/public/{fixed_uuid.hex}.jpg",
@@ -305,7 +304,6 @@ async def test_upload_file_given_create_fails_will_unlink_disk_and_reraise(
     fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
     monkeypatch.setattr("app.features.file.services.file_service.uuid.uuid4", lambda: fixed_uuid)
 
-    mock_db.commit = AsyncMock()
     file_repo = AsyncMock(spec=FileResourceRepository)
     file_repo.create = AsyncMock(side_effect=DatabaseError())
     svc = FileService(mock_db, file_repo)
@@ -706,7 +704,6 @@ async def test_upload_library_file_given_mp4_will_persist_as_library_purpose(
     monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
     monkeypatch.setattr("app.features.file.services.file_service.uuid.uuid4", lambda: fixed_uuid)
-    mock_db.commit = AsyncMock()
 
     created = SimpleNamespace(id=7, url=f"{settings.API_V1_STR}/files/public/{fixed_uuid.hex}.mp4")
     file_repo = AsyncMock(spec=FileResourceRepository)
@@ -785,7 +782,6 @@ async def test_upload_library_file_given_generic_content_type_will_accept(
 ) -> None:
     """部分瀏覽器與 OS 傳影片時送 application/octet-stream；沒表態不該當成型別不一致。"""
     monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
-    mock_db.commit = AsyncMock()
     file_repo = AsyncMock(spec=FileResourceRepository)
     file_repo.create = AsyncMock(return_value=SimpleNamespace(id=9, url="/v1/files/public/x.mp4"))
     svc = FileService(mock_db, file_repo)

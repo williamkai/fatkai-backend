@@ -120,7 +120,6 @@ async def test_get_me_given_existing_user_will_return_user_read(mock_db: AsyncMo
 @pytest.mark.asyncio
 async def test_update_me_given_patch_will_commit_and_return_user_read(mock_db: AsyncMock) -> None:
     """update_me：合併 profile 更新、commit，並回傳 UserRead。"""
-    mock_db.commit = AsyncMock()
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.lock_or_create_profile = AsyncMock(return_value=_locked_profile())
     user_repo.update_profile = AsyncMock(return_value=_user_read_source())
@@ -138,7 +137,6 @@ async def test_update_me_given_patch_will_commit_and_return_user_read(mock_db: A
 @pytest.mark.asyncio
 async def test_update_me_given_target_weight_kg_will_pass_to_update_profile(mock_db: AsyncMock) -> None:
     """update_me：target_weight_kg 會寫入 profile_data 並 commit。"""
-    mock_db.commit = AsyncMock()
     profile = _locked_profile()
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.lock_or_create_profile = AsyncMock(return_value=profile)
@@ -191,7 +189,6 @@ def test_merge_preferences_given_search_keywords_will_replace_list() -> None:
 @pytest.mark.asyncio
 async def test_update_me_given_preferences_only_will_merge_and_commit(mock_db: AsyncMock) -> None:
     """update_me：僅 PATCH preferences 時不影響其他 profile 欄位。"""
-    mock_db.commit = AsyncMock()
     profile = _locked_profile(preferences={})
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.lock_or_create_profile = AsyncMock(return_value=profile)
@@ -213,7 +210,6 @@ async def test_update_me_given_preferences_only_will_merge_and_commit(mock_db: A
 @pytest.mark.asyncio
 async def test_update_me_given_nickname_only_will_not_touch_preferences(mock_db: AsyncMock) -> None:
     """update_me：僅 PATCH nickname 時不寫入 preferences。"""
-    mock_db.commit = AsyncMock()
     profile = _locked_profile(preferences={"version": 1})
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.lock_or_create_profile = AsyncMock(return_value=profile)
@@ -233,7 +229,6 @@ async def test_update_me_given_nickname_only_will_not_touch_preferences(mock_db:
 @pytest.mark.asyncio
 async def test_update_me_given_empty_patch_will_not_lock_profile_or_commit(mock_db: AsyncMock) -> None:
     """update_me：空 PATCH 直接回傳 get_me，不鎖定 Profile、不 commit。"""
-    mock_db.commit = AsyncMock()
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_full_by_id = AsyncMock(return_value=_user_read_source())
     svc = _svc(mock_db, user_repo=user_repo)
@@ -248,7 +243,6 @@ async def test_update_me_given_empty_patch_will_not_lock_profile_or_commit(mock_
 @pytest.mark.asyncio
 async def test_update_me_given_preferences_patch_will_merge_into_locked_profile(mock_db: AsyncMock) -> None:
     """update_me：preferences 以鎖定後讀到的最新值為基底合併，保留其他模組 key。"""
-    mock_db.commit = AsyncMock()
     profile = _locked_profile(preferences={"version": 1, "diet_log": {"search_keywords": ["雞胸肉"]}})
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.lock_or_create_profile = AsyncMock(return_value=profile)
@@ -290,7 +284,6 @@ def test_merge_preferences_given_tag_shortcuts_will_replace_list_and_keep_other_
 @pytest.mark.asyncio
 async def test_update_me_given_note_preferences_only_will_merge_and_commit(mock_db: AsyncMock) -> None:
     """update_me：僅 PATCH note.tag_shortcuts 時不影響其他 profile 欄位。"""
-    mock_db.commit = AsyncMock()
     profile = _locked_profile(preferences={})
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.lock_or_create_profile = AsyncMock(return_value=profile)
@@ -345,7 +338,7 @@ async def test_get_available_modules_given_user_and_modules_will_merge_status(mo
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_available_modules_skips_access_when_module_is_none(mock_db: AsyncMock) -> None:
+async def test_get_available_modules_given_module_is_none_will_skip_access(mock_db: AsyncMock) -> None:
     """get_available_modules：module_access 中 module 為 None 的項目不列入 access_map。"""
     mod_only = SimpleNamespace(code=ModuleCode.DIET_LOG.value, name="飲食", description="d")
     broken = SimpleNamespace(module=None, status=ModuleAccessStatus.ACTIVE.value)
@@ -379,7 +372,6 @@ async def test_apply_module_given_module_not_found_will_raise_not_found(mock_db:
 @pytest.mark.asyncio
 async def test_apply_module_given_no_existing_record_will_create_pending(mock_db: AsyncMock) -> None:
     """apply_module：尚無申請紀錄時 create 為 PENDING 並 commit。"""
-    mock_db.commit = AsyncMock()
     module = SimpleNamespace(id=10, is_active=True, code=ModuleCode.DIET_LOG)
     system_module_repo = AsyncMock(spec=SystemModuleRepository)
     system_module_repo.get_by_code = AsyncMock(return_value=module)
@@ -491,7 +483,6 @@ async def test_apply_module_given_pending_status_will_return_without_mutation(mo
 @pytest.mark.asyncio
 async def test_apply_module_given_rejected_will_reapply_as_pending(mock_db: AsyncMock) -> None:
     """apply_module：曾遭 REJECTED 時改為 PENDING、清除 admin_note 並 commit。"""
-    mock_db.commit = AsyncMock()
     module = SimpleNamespace(id=10, is_active=True, code=ModuleCode.DIET_LOG)
     existing = SimpleNamespace(id=88, status=ModuleAccessStatus.REJECTED)
     system_module_repo = AsyncMock(spec=SystemModuleRepository)

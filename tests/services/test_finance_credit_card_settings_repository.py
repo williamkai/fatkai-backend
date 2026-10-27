@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.engine import ScalarResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.finance.repositories import FinanceCreditCardSettingsRepository
@@ -12,7 +13,7 @@ from app.features.finance.repositories import FinanceCreditCardSettingsRepositor
 @pytest.mark.asyncio
 async def test_upsert_by_account_id_given_settings_will_use_single_on_conflict_statement() -> None:
     session = AsyncMock(spec=AsyncSession)
-    scalar_result = MagicMock()
+    scalar_result = MagicMock(spec=ScalarResult)
     expected = object()
     scalar_result.one.return_value = expected
     session.scalars = AsyncMock(return_value=scalar_result)

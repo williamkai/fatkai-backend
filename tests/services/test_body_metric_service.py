@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import Result
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,7 +49,7 @@ def _raise_db_client_uuid_violation(*_args: object, **_kwargs: object) -> None:
     raise DatabaseError() from IntegrityError("unique violation", {}, _ClientUuidUniqueViolationError("duplicate"))
 
 
-def test_body_metric_update_schema_has_no_record_date() -> None:
+def test_body_metric_update_schema_given_update_payload_will_have_no_record_date() -> None:
     """BodyMetricUpdate：PATCH 不可變更 record_date。"""
     assert "record_date" not in BodyMetricUpdate.model_fields
 
@@ -694,9 +695,9 @@ async def test_update_log_given_explicit_null_context_will_clear_metabolic_snaps
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_by_user_and_id_for_update_will_owner_scope_and_lock_row() -> None:
+async def test_get_by_user_and_id_for_update_given_user_and_record_will_owner_scope_and_lock_row() -> None:
     db = AsyncMock(spec=AsyncSession)
-    result = MagicMock()
+    result = MagicMock(spec=Result)
     result.scalars.return_value.first.return_value = _fake_metric_log()
     db.execute = AsyncMock(return_value=result)
 

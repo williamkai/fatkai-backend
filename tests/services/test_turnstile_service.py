@@ -22,9 +22,10 @@ def _mock_async_client(
     response_mock: MagicMock,
 ) -> MagicMock:
     """將 httpx.AsyncClient 換成回傳可 await 的 async context manager，內含 post → response_mock。"""
-    client_instance = MagicMock()
+    client_instance = AsyncMock(spec=httpx.AsyncClient)
     client_instance.post = AsyncMock(return_value=response_mock)
 
+    # async context manager 替身需自訂 __aenter__/__aexit__，無合適 spec 類別
     cm = MagicMock()
     cm.__aenter__ = AsyncMock(return_value=client_instance)
     cm.__aexit__ = AsyncMock(return_value=None)
@@ -72,9 +73,8 @@ async def test_verify_given_no_secret_will_raise_external_service_error(monkeypa
 async def test_verify_given_siteverify_success_will_return_none(monkeypatch: pytest.MonkeyPatch) -> None:
     """verify：siteverify 回 success=true 時正常回傳 None。"""
     _patch_turnstile_on(monkeypatch)
-    resp = MagicMock()
+    resp = MagicMock(spec=httpx.Response)
     resp.json.return_value = {"success": True}
-    resp.raise_for_status = MagicMock()
     client = _mock_async_client(monkeypatch, response_mock=resp)
 
     svc = TurnstileService()
@@ -97,9 +97,8 @@ async def test_verify_given_siteverify_failure_will_raise_turnstile_error_with_c
 ) -> None:
     """verify：success=false 時拋 TurnstileVerificationError，並附帶 error_codes。"""
     _patch_turnstile_on(monkeypatch)
-    resp = MagicMock()
+    resp = MagicMock(spec=httpx.Response)
     resp.json.return_value = {"success": False, "error-codes": ["invalid-input-response"]}
-    resp.raise_for_status = MagicMock()
     _mock_async_client(monkeypatch, response_mock=resp)
 
     svc = TurnstileService()
@@ -116,9 +115,8 @@ async def test_verify_given_siteverify_failure_without_error_codes_will_raise_wi
 ) -> None:
     """verify：success=false 且無 error-codes 時 data 為 None。"""
     _patch_turnstile_on(monkeypatch)
-    resp = MagicMock()
+    resp = MagicMock(spec=httpx.Response)
     resp.json.return_value = {"success": False}
-    resp.raise_for_status = MagicMock()
     _mock_async_client(monkeypatch, response_mock=resp)
 
     svc = TurnstileService()
@@ -133,11 +131,11 @@ async def test_verify_given_siteverify_failure_without_error_codes_will_raise_wi
 async def test_verify_given_http_error_will_raise_turnstile_unavailable_error(monkeypatch: pytest.MonkeyPatch) -> None:
     """verify：HTTP 層錯誤時包成 TurnstileUnavailableError（503，服務暫時無法使用）。"""
     _patch_turnstile_on(monkeypatch)
-    resp = MagicMock()
+    resp = MagicMock(spec=httpx.Response)
     http_err = httpx.HTTPStatusError(
         "err",
-        request=MagicMock(),
-        response=MagicMock(),
+        request=MagicMock(spec=httpx.Request),
+        response=MagicMock(spec=httpx.Response),
     )
     resp.raise_for_status = MagicMock(side_effect=http_err)
     _mock_async_client(monkeypatch, response_mock=resp)
@@ -154,8 +152,7 @@ async def test_verify_given_http_error_will_raise_turnstile_unavailable_error(mo
 async def test_verify_given_json_error_will_raise_turnstile_unavailable_error(monkeypatch: pytest.MonkeyPatch) -> None:
     """verify：回應非合法 JSON（json() 拋 ValueError）時包成 TurnstileUnavailableError（503）。"""
     _patch_turnstile_on(monkeypatch)
-    resp = MagicMock()
-    resp.raise_for_status = MagicMock()
+    resp = MagicMock(spec=httpx.Response)
     resp.json.side_effect = ValueError("not json")
     _mock_async_client(monkeypatch, response_mock=resp)
 

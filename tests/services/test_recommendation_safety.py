@@ -234,6 +234,6 @@ def test_template_given_single_slot_and_deadline_passed_will_return_timeout() ->
     assert result.truncation is Truncation.TIMEOUT
 
 
-def test_safety_constants_will_be_positive_tentative_values() -> None:
+def test_safety_constants_given_defaults_will_be_positive_tentative_values() -> None:
     assert RECOMMEND_MAX_NODES > 0
     assert RECOMMEND_TIMEOUT_SECONDS == 5

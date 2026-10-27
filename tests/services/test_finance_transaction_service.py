@@ -8,12 +8,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.finance.models import FinanceAccount, FinanceTransaction
 from app.features.finance.repositories import (
     FinanceAccountRepository,
     FinanceCategoryRepository,
+    FinanceGoalRepository,
     FinanceTransactionRepository,
 )
 from app.features.finance.schemas.transaction_schema import TransactionCreate, TransactionUpdate
@@ -76,15 +78,15 @@ def _svc(
     # _svc() 之後再覆寫這個 stub。
     transaction_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     if category_repo is None:
-        category_repo = AsyncMock()
-    session = mock_db if mock_db is not None else AsyncMock()
+        category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    session = mock_db if mock_db is not None else AsyncMock(spec=AsyncSession)
     stub_begin_nested(session)
     return FinanceTransactionService(
         session,
         transaction_repo,
         account_repo,
         category_repo,
-        AsyncMock(),
+        AsyncMock(spec=FinanceGoalRepository),
     )
 
 
@@ -95,7 +97,6 @@ async def test_delta_balance_given_liability_expense_delta_will_increase_debt() 
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     cc = _account(nature=FinanceAccountNature.LIABILITY.value, balance=Decimal("1000"))
     account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=cc)
-    account_repo.update_instance = AsyncMock()
 
     svc = _svc(account_repo)
     await svc._apply_stored_deltas({cc.id: svc._cashflow_to_stored(cc, Decimal("-500"))}, {cc.id: cc})
@@ -261,7 +262,6 @@ async def test_create_transaction_given_refetch_returns_none_will_not_commit(moc
     account = _account(account_id=1, balance=Decimal("1000"))
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={1: account})
-    account_repo.update_instance = AsyncMock()
 
     category = SimpleNamespace(id=5, category_type=FinanceCategoryType.EXPENSE.value)
     category_repo = AsyncMock(spec=FinanceCategoryRepository)
@@ -445,7 +445,6 @@ async def test_delta_balance_given_liability_transfer_in_delta_will_reduce_debt(
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     cc = _account(nature=FinanceAccountNature.LIABILITY.value, balance=Decimal("3000"))
     account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=cc)
-    account_repo.update_instance = AsyncMock()
 
     svc = _svc(account_repo)
     await svc._apply_stored_deltas({cc.id: svc._cashflow_to_stored(cc, Decimal("500"))}, {cc.id: cc})
@@ -460,7 +459,6 @@ async def test_delta_balance_given_asset_expense_delta_will_decrease_balance() -
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     bank = _account(nature=FinanceAccountNature.ASSET.value, balance=Decimal("1000"))
     account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=bank)
-    account_repo.update_instance = AsyncMock()
 
     svc = _svc(account_repo)
     await svc._apply_stored_deltas({bank.id: svc._cashflow_to_stored(bank, Decimal("-200"))}, {bank.id: bank})
@@ -475,7 +473,6 @@ async def test_delta_balance_given_liability_overpay_will_raise_business_error()
     account_repo = AsyncMock(spec=FinanceAccountRepository)
     cc = _account(nature=FinanceAccountNature.LIABILITY.value, balance=Decimal("1000"))
     account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=cc)
-    account_repo.update_instance = AsyncMock()
 
     svc = _svc(account_repo)
     with pytest.raises(BusinessError, match="欠款低於零"):
@@ -517,7 +514,6 @@ async def test_lock_transaction_accounts_given_transfer_will_use_complete_ordere
     bank_from = _account(account_id=20, balance=Decimal("5000"))
     bank_to = _account(account_id=10, balance=Decimal("10000"))
     account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={10: bank_to, 20: bank_from})
-    account_repo.update_instance = AsyncMock()
 
     svc = _svc(account_repo)
     tx = _transfer_tx(from_id=20, to_id=10, amount=Decimal("500"))
@@ -536,7 +532,6 @@ async def test_apply_balance_given_transfer_will_apply_correct_deltas() -> None:
     bank_from = _account(account_id=10, balance=Decimal("5000"))
     bank_to = _account(account_id=20, balance=Decimal("10000"))
     account_repo.lock_accounts_for_update_ordered = AsyncMock(return_value={10: bank_from, 20: bank_to})
-    account_repo.update_instance = AsyncMock()
 
     svc = _svc(account_repo)
     await svc._apply_balance(

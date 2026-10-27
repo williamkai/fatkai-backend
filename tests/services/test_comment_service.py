@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from redis.asyncio import Redis
 
 from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
 from app.features.note.constants import COMMENT_REPLIES_MAX_PER_THREAD
@@ -58,7 +59,7 @@ def _svc(
     note_repo: AsyncMock | None = None,
 ) -> CommentService:
     # AsyncMock(spec=Redis) 不會自動把 publish 判定成 async，比照 test_chat_message_service.py 的作法明確指定。
-    mock_redis.publish = AsyncMock()
+    mock_redis.publish = AsyncMock(spec=Redis.publish)
     return CommentService(
         mock_db,
         comment_repo or AsyncMock(spec=CommentRepository),
@@ -318,7 +319,9 @@ async def test_delete_comment_given_missing_will_raise_not_found(mock_db: AsyncM
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_list_my_comment_ids_will_delegate_to_repository(mock_db: AsyncMock, mock_redis: AsyncMock) -> None:
+async def test_list_my_comment_ids_given_user_and_note_will_delegate_to_repository(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
     comment_repo = AsyncMock(spec=CommentRepository)
     comment_repo.list_owned_comment_ids = AsyncMock(return_value=[1, 2, 3])
     svc = _svc(mock_db, mock_redis, comment_repo=comment_repo)

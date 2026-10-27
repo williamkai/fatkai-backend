@@ -198,7 +198,6 @@ async def test_execute_given_ok_will_commit_and_clear_redis(
         "app.features.auth.services.user_provisioning_service.UserProfile",
         SimpleNamespace,
     )
-    mock_db.commit = AsyncMock()
     redis = InMemoryRedis()
     redis._data["pending_reg:t3"] = json.dumps(
         {"email": "ok@example.com", "username": "okuser", "password_hash": "h3"},
@@ -270,7 +269,6 @@ async def test_execute_given_redis_delete_fails_after_commit_will_be_idempotent_
 ) -> None:
     """commit 成功但清 Redis 失敗；同 token 重試時偵測 User 已存在，冪等清理並回成功、不再建帳。"""
     monkeypatch.setattr("app.features.auth.services.user_provisioning_service.UserProfile", SimpleNamespace)
-    mock_db.commit = AsyncMock()
     redis = InMemoryRedis()
     _seed_pending(redis, "t-del", "del@example.com", "deluser")
     role_repo = AsyncMock(spec=UserRoleRepository)

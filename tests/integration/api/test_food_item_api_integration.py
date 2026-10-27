@@ -538,7 +538,9 @@ async def test_food_update_given_public_and_private_will_apply_wiki_and_owner_pe
     assert private_update["creator_id"] == collaborator.user_id and private_update["description"] == "私人更新"
 
 
-async def test_food_update_openapi_will_document_wiki_and_automatic_fork_contract(async_client: AsyncClient) -> None:
+async def test_food_update_openapi_given_schema_will_document_wiki_and_automatic_fork_contract(
+    async_client: AsyncClient,
+) -> None:
     description = (await async_client.get("/openapi.json")).json()["paths"][f"{_BASE}/{{food_id}}"]["patch"][
         "description"
     ]
@@ -549,7 +551,7 @@ async def test_food_update_openapi_will_document_wiki_and_automatic_fork_contrac
     assert "應先執行 Fork 操作" not in description
 
 
-async def test_food_delete_openapi_will_document_tombstone_contract_not_permanent_delete(
+async def test_food_delete_openapi_given_schema_will_document_tombstone_contract_not_permanent_delete(
     async_client: AsyncClient,
 ) -> None:
     """generated OpenAPI 不可再承諾一律永久刪除，須明定公版有 Fork 時改為 tombstone。"""

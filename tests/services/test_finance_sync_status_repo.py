@@ -110,7 +110,7 @@ async def test_get_latest_updated_at_given_no_finance_data_will_return_none() ->
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_latest_updated_at_breakdown_returns_each_table_independently() -> None:
+async def test_get_latest_updated_at_breakdown_given_multiple_tables_will_return_each_independently() -> None:
     """五張表各自的時間要原樣回傳，不能被彼此蓋過——這是前端逐表比對游標的資料來源。"""
     account_at = datetime(2026, 7, 20, 12, 0, 0, tzinfo=UTC)
     category_at = datetime(2026, 7, 21, 12, 0, 0, tzinfo=UTC)
@@ -154,7 +154,7 @@ async def test_get_latest_updated_at_breakdown_given_no_data_returns_all_none() 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_latest_updated_at_derives_max_from_breakdown() -> None:
+async def test_get_latest_updated_at_given_breakdown_will_derive_max() -> None:
     """get_latest_updated_at 現在是 breakdown 的衍生值，兩支要對得起來，不能各自查一次資料庫。"""
     older = datetime(2026, 7, 20, 12, 0, 0, tzinfo=UTC)
     newest = datetime(2026, 8, 3, 12, 0, 0, tzinfo=UTC)

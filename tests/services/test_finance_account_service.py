@@ -357,7 +357,6 @@ async def test_create_account_given_credit_card_with_settings_will_upsert(
         return_value=created
     )
     cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
-    cc_settings_repo.upsert_by_account_id = AsyncMock()
 
     svc = _svc(mock_db, account_repo, cc_settings_repo)
     obj_in = _account_create(
@@ -470,7 +469,9 @@ async def test_update_account_given_credit_card_settings_only_will_touch_updated
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_list_account_reads_will_use_single_query_without_cross_select_skew(mock_db: AsyncMock) -> None:
+async def test_list_account_reads_given_concurrent_reads_will_use_single_query_without_cross_select_skew(
+    mock_db: AsyncMock,
+) -> None:
     """list_account_reads只能對parent／children做單一query，
     不得再對children另外發查詢，避免並行寫入夾在兩次SELECT之間組出不存在的family_balance。"""
     parent = _account_ns(id=1, name="銀行", initial_balance=Decimal("100"), current_balance=Decimal("100"))

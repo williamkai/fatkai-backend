@@ -18,13 +18,13 @@ from app.core.setup.sql_debug import (
 pytestmark = pytest.mark.unit
 
 
-def test_sql_query_count_reset_and_read() -> None:
+def test_sql_query_count_given_reset_will_read_zero_then_value() -> None:
     reset_sql_query_count()
     assert get_sql_query_count() == 0
 
 
 @pytest.mark.asyncio
-async def test_sql_query_count_middleware_logs_summary() -> None:
+async def test_sql_query_count_middleware_given_request_will_log_summary() -> None:
     reset_sql_query_count()
 
     async def call_next(_request: Request) -> Response:
@@ -52,7 +52,7 @@ async def test_sql_query_count_middleware_logs_summary() -> None:
     assert any("[SQL] GET /v1/finance/transactions → 2 queries" in m for m in messages)
 
 
-def test_is_sql_debug_enabled_requires_development_and_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_is_sql_debug_enabled_given_development_and_flag_will_require_both(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "MODE", "development")

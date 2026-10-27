@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, AsyncSessionTransaction
 
 from app.core.exceptions.types import AccessDeniedError, BusinessError, DatabaseError, NotFoundError
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
@@ -124,7 +124,7 @@ def _svc(mock_db: AsyncMock, **repos: AsyncMock) -> DietLogService:
 
 
 @pytest.mark.unit
-def test_diet_log_update_schema_strips_explicit_null_serving_count() -> None:
+def test_diet_log_update_schema_given_explicit_null_serving_count_will_strip() -> None:
     """DietLogUpdate：explicit null 的 serving_count 剝除後視同 omit。"""
     parsed = DietLogUpdate.model_validate({"serving_count": None})
     assert "serving_count" not in parsed.model_dump(exclude_unset=True)
@@ -207,7 +207,7 @@ def test_build_month_given_third_average_will_use_decimal_half_up(mock_db: Async
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_prepare_log_data_uses_rounded_serving_count_for_nutrients(mock_db: AsyncMock) -> None:
+async def test_prepare_log_data_given_serving_count_will_use_rounded_value_for_nutrients(mock_db: AsyncMock) -> None:
     """_prepare_log_data：儲存與營養計算共用 round 至 2 位小數的 serving_count。"""
     forked = _food_item(
         id=20,
@@ -251,7 +251,7 @@ async def test_prepare_log_data_uses_rounded_serving_count_for_nutrients(mock_db
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_create_log_will_fork_prepare_commit_and_return_read(mock_db: AsyncMock) -> None:
+async def test_create_log_given_valid_payload_will_fork_prepare_commit_and_return_read(mock_db: AsyncMock) -> None:
     """create_log：_prepare_log_data（Fork＋建立紀錄）後 commit，回傳 DietLogRead。"""
     forked = _food_item(
         id=20,
@@ -284,7 +284,7 @@ async def test_create_log_will_fork_prepare_commit_and_return_read(mock_db: Asyn
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_create_logs_batch_will_commit_once(mock_db: AsyncMock) -> None:
+async def test_create_logs_batch_given_multiple_logs_will_commit_once(mock_db: AsyncMock) -> None:
     """create_logs_batch：多筆 _prepare_log_data 後只 commit 一次。"""
     forked = _food_item(id=20)
     food_repo = AsyncMock(spec=FoodItemRepository)
@@ -369,7 +369,7 @@ async def test_prepare_log_data_given_client_uuid_race_will_roll_back_new_fork_w
 
     def _savepoint() -> AsyncMock:
         depth = sum(1 for e in events if e.startswith("enter")) + 1
-        cm = AsyncMock()
+        cm = AsyncMock(spec=AsyncSessionTransaction)
 
         async def _enter() -> None:
             events.append(f"enter{depth}")

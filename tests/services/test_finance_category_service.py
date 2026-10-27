@@ -52,7 +52,7 @@ def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_list_system_categories_will_map_repo_rows_to_category_read(mock_db: AsyncMock) -> None:
+async def test_list_system_categories_given_repo_rows_will_map_to_category_read(mock_db: AsyncMock) -> None:
     """list_system_categories：不需要 user_id，直接把 repo 回傳的系統分類轉成 CategoryRead。"""
     rows = [
         _category_row(id=1, name="薪資收入", category_type="income", is_system=True, user_id=None),

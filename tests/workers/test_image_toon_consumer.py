@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from workers.image_toon import consumer
@@ -33,7 +34,16 @@ def _settings(tmp_path: Path, timeout: int = 60) -> WorkerSettings:
 
 
 def _redis() -> AsyncMock:
-    return AsyncMock()
+    redis = AsyncMock(spec=Redis)
+    # redis-py 的 xadd／xack 為同步簽名（回傳 Awaitable），spec 後不會自動成為 AsyncMock，需明確指定
+    redis.xadd = AsyncMock()
+    redis.xack = AsyncMock()
+    return redis
+
+
+# ToonRenderer 匯入 diffusers／torch，預設環境沒有；測試中 renderer 不會被呼叫，故以無 spec 的 MagicMock 佔位
+def _renderer() -> MagicMock:
+    return MagicMock()
 
 
 @pytest.mark.unit
@@ -65,12 +75,12 @@ async def test_handle_entry_given_job_hangs_will_report_failed_ack_and_terminate
 ) -> None:
     """Job 超過執行期限時，回報 failed、ACK 該筆訊息，再終止整個 Worker 進程讓 Docker 重啟。"""
     redis = _redis()
-    terminate = MagicMock()
+    terminate = MagicMock()  # 純 callback 替身（取代 _terminate_process）
     monkeypatch.setattr(consumer, "_terminate_process", terminate)
     monkeypatch.setattr(consumer, "_await_with_heartbeat", AsyncMock(side_effect=consumer.JobTimeoutError()))
-    monkeypatch.setattr(consumer.asyncio, "to_thread", MagicMock())  # 不真的建立 thread 協程
+    monkeypatch.setattr(consumer.asyncio, "to_thread", MagicMock())  # 刻意不 spec：避免產生未 await 協程
 
-    await consumer._handle_entry(redis, _settings(tmp_path), MagicMock(), "1-0", {PAYLOAD_FIELD: _JOB_JSON})
+    await consumer._handle_entry(redis, _settings(tmp_path), _renderer(), "1-0", {PAYLOAD_FIELD: _JOB_JSON})
 
     failed = [
         ResultMessageV1.model_validate_json(call.args[1][PAYLOAD_FIELD])
@@ -92,12 +102,12 @@ async def test_handle_entry_given_job_hangs_and_redis_down_will_still_terminate_
     redis = _redis()
     redis.xadd = AsyncMock(side_effect=RedisError("down"))
     redis.xack = AsyncMock(side_effect=RedisError("down"))
-    terminate = MagicMock()
+    terminate = MagicMock()  # 純 callback 替身（取代 _terminate_process）
     monkeypatch.setattr(consumer, "_terminate_process", terminate)
     monkeypatch.setattr(consumer, "_await_with_heartbeat", AsyncMock(side_effect=consumer.JobTimeoutError()))
-    monkeypatch.setattr(consumer.asyncio, "to_thread", MagicMock())  # 不真的建立 thread 協程
+    monkeypatch.setattr(consumer.asyncio, "to_thread", MagicMock())  # 刻意不 spec：避免產生未 await 協程
 
-    await consumer._handle_entry(redis, _settings(tmp_path), MagicMock(), "1-0", {PAYLOAD_FIELD: _JOB_JSON})
+    await consumer._handle_entry(redis, _settings(tmp_path), _renderer(), "1-0", {PAYLOAD_FIELD: _JOB_JSON})
 
     terminate.assert_called_once()
 
@@ -105,7 +115,7 @@ async def test_handle_entry_given_job_hangs_and_redis_down_will_still_terminate_
 def _ok_result_job(monkeypatch: pytest.MonkeyPatch, output: str) -> None:
     result = ResultMessageV1(job_id=7, status="succeeded", output_filename=output)
     monkeypatch.setattr(consumer, "_await_with_heartbeat", AsyncMock(return_value=result))
-    monkeypatch.setattr(consumer.asyncio, "to_thread", MagicMock())
+    monkeypatch.setattr(consumer.asyncio, "to_thread", MagicMock())  # 同上：刻意不 spec
 
 
 @pytest.mark.unit
@@ -117,11 +127,11 @@ async def test_handle_entry_given_result_xadd_fails_then_recovers_will_retry_and
     output = "b" * 32 + ".webp"
     (tmp_path / output).write_bytes(b"x")
     _ok_result_job(monkeypatch, output)
-    monkeypatch.setattr(consumer.asyncio, "sleep", AsyncMock())
+    monkeypatch.setattr(consumer.asyncio, "sleep", AsyncMock(spec=asyncio.sleep))
     redis = _redis()
-    redis.xadd = AsyncMock(side_effect=[None, RedisError("down"), None])  # started 成功、結果第 1 次失敗、第 2 次成功
+    redis.xadd.side_effect = [None, RedisError("down"), None]  # started 成功、結果第 1 次失敗、第 2 次成功
 
-    await consumer._handle_entry(redis, _settings(tmp_path), MagicMock(), "1-0", {PAYLOAD_FIELD: _JOB_JSON})
+    await consumer._handle_entry(redis, _settings(tmp_path), _renderer(), "1-0", {PAYLOAD_FIELD: _JOB_JSON})
 
     redis.xack.assert_awaited_once()
     assert (tmp_path / output).exists()
@@ -136,12 +146,12 @@ async def test_handle_entry_given_result_xadd_keeps_failing_will_remove_output_a
     output = "b" * 32 + ".webp"
     (tmp_path / output).write_bytes(b"x")
     _ok_result_job(monkeypatch, output)
-    monkeypatch.setattr(consumer.asyncio, "sleep", AsyncMock())
+    monkeypatch.setattr(consumer.asyncio, "sleep", AsyncMock(spec=asyncio.sleep))
     redis = _redis()
-    redis.xadd = AsyncMock(side_effect=[None, RedisError("down"), RedisError("down"), RedisError("down")])
+    redis.xadd.side_effect = [None, RedisError("down"), RedisError("down"), RedisError("down")]
 
     with pytest.raises(RedisError):
-        await consumer._handle_entry(redis, _settings(tmp_path), MagicMock(), "1-0", {PAYLOAD_FIELD: _JOB_JSON})
+        await consumer._handle_entry(redis, _settings(tmp_path), _renderer(), "1-0", {PAYLOAD_FIELD: _JOB_JSON})
 
     assert not (tmp_path / output).exists()
     redis.xack.assert_not_awaited()
@@ -153,7 +163,7 @@ async def test_handle_entry_given_unparseable_job_will_trim_dead_letter_stream(t
     """dead-letter 寫入需帶近似 maxlen，避免 Stream 無限成長。"""
     redis = _redis()
 
-    await consumer._handle_entry(redis, _settings(tmp_path), MagicMock(), "1-0", {PAYLOAD_FIELD: "not-json"})
+    await consumer._handle_entry(redis, _settings(tmp_path), _renderer(), "1-0", {PAYLOAD_FIELD: "not-json"})
 
     assert redis.xadd.await_args.args[0] == DEAD_LETTER_STREAM
     assert redis.xadd.await_args.kwargs == {"maxlen": STREAM_MAXLEN, "approximate": True}

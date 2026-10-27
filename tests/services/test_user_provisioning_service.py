@@ -40,7 +40,7 @@ def _svc(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_provision_new_user_will_batch_create_module_access_in_one_call() -> None:
+async def test_provision_new_user_given_module_list_will_batch_create_module_access_in_one_call() -> None:
     """預設Module grant必須是單次批次寫入，不可逐筆呼叫create()（query-in-loop）。"""
     role_repo = AsyncMock(spec=UserRoleRepository)
     role_repo.get_default_role = AsyncMock(return_value=SimpleNamespace(id=1))
