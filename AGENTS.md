@@ -55,6 +55,7 @@ This is a single-context repository with root `CONTEXT.md` and `docs/adr/`. See 
 | Code review | `docs/agent-playbooks/review-process.md` |
 | Deep code review skill | `.agents/skills/deep-code-review/SKILL.md` |
 | Task modes | `docs/agent-playbooks/task-modes.md` |
+| Multi-agent orchestration via Herdr | `.agents/skills/herdr-orchestrator/SKILL.md` |
 | Copilot review scope | `.github/copilot-instructions.md` |
 
 Documentation authority:
