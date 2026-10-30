@@ -4,6 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError, NotFoundError
+from app.database.postgres import safe_constraint_name
 from app.features.fitness.models import Exercise
 from app.features.fitness.repositories import ExerciseRepository
 from app.features.fitness.schemas.exercise_schema import (
@@ -21,6 +22,7 @@ from app.shared.security import TokenUser
 from app.utils.date_utils import now_utc
 
 _DUPLICATE_EXERCISE_MESSAGE = "相同名稱與部位的動作已存在，請勿重複建立。"
+_CLIENT_UUID_UNIQUE_INDEX = "ix_exercises_client_uuid"
 
 
 class ExerciseService:
@@ -221,7 +223,18 @@ class ExerciseService:
         使用者先前自訂的內容不會因為這次 payload 省略而被清成 None。
         """
         own_data = obj_in.model_dump(exclude={"name", "part", "client_uuid"}, exclude_unset=True)
-        return await self.exercise_repo.update_instance(forked, own_data)
+        # M-001：重用既有 Fork 時 Fork 帶的是舊鍵，必須換成這次的 client_uuid，離線重送同一個鍵才會在
+        # create_exercise 開頭的冪等查詢命中，而不是再走一次覆寫（會蓋掉期間在其他裝置做的編輯）。
+        own_data["client_uuid"] = obj_in.client_uuid
+        try:
+            return await self.exercise_repo.update_instance(forked, own_data)
+        except DatabaseError as db_err:
+            # client_uuid 全表唯一：新鍵若已屬於其他 User，回 409 而非 500
+            if isinstance(db_err.__cause__, IntegrityError) and (
+                safe_constraint_name(db_err.__cause__) == _CLIENT_UUID_UNIQUE_INDEX
+            ):
+                raise ConflictError(message="用戶端識別碼衝突，請重新產生後再試一次。") from db_err
+            raise
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _fork_public_with_own_details(self, public_id: int, user_id: int, obj_in: ExerciseCreate) -> ExerciseRead:

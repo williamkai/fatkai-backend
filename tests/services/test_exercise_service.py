@@ -303,7 +303,7 @@ async def test_create_exercise_given_existing_public_root_not_forked_yet_will_fo
     assert fork_arg is new_fork
     assert "name" not in own_data
     assert "part" not in own_data
-    assert "client_uuid" not in own_data
+    assert own_data["client_uuid"] == body.client_uuid  # M-001：換成這次的鍵
     assert own_data["exercise_type"] == "機械"
     assert own_data["description"] == "我自己的備註"
     mock_db.commit.assert_awaited_once()
@@ -795,7 +795,9 @@ async def test_create_exercise_given_existing_fork_and_omitted_fields_will_only_
     exercise_repo.get_read_by_id_fresh = AsyncMock(return_value=existing_fork)
     svc = _svc(mock_db, exercise_repo)
 
-    await svc.create_exercise(3, ExerciseCreate.model_validate({"name": "深蹲", "part": "腿", "exercise_type": "機械"}))
+    body = ExerciseCreate.model_validate({"name": "深蹲", "part": "腿", "exercise_type": "機械"})
+    await svc.create_exercise(3, body)
 
     sent = exercise_repo.update_instance.await_args[0][1]
-    assert sent == {"exercise_type": "機械"}
+    # 只覆寫實際送出的欄位；重用既有 Fork 時 client_uuid 換成這次的鍵（M-001）
+    assert sent == {"exercise_type": "機械", "client_uuid": body.client_uuid}

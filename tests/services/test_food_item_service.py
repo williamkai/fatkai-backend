@@ -314,7 +314,7 @@ async def test_create_food_given_existing_public_root_not_forked_yet_will_fork_i
     assert fork_arg is new_fork
     assert "name" not in own_data
     assert "brand" not in own_data
-    assert "client_uuid" not in own_data
+    assert own_data["client_uuid"] == body.client_uuid  # M-001：換成這次的鍵
     assert own_data["calories"] == body.calories
     mock_db.commit.assert_awaited_once()
 
@@ -345,6 +345,8 @@ async def test_create_food_given_existing_public_root_already_forked_will_return
     food_repo.create.assert_not_awaited()
     food_repo.update_instance.assert_awaited_once()
     assert food_repo.update_instance.await_args[0][0] is existing_fork
+    # M-001：重用既有 Fork 時 client_uuid 換成這次的鍵，離線重送同一個鍵才會命中冪等查詢而不再覆寫
+    assert food_repo.update_instance.await_args[0][1]["client_uuid"] == body.client_uuid
     mock_db.commit.assert_awaited_once()
 
 
