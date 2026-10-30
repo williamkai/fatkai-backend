@@ -103,3 +103,30 @@ async def test_broadcast_local_given_socket_send_hangs_will_drop_it_and_still_de
     healthy_ws.send_text.assert_awaited_once_with("hello")
     assert stuck_ws not in manager._meta
     assert healthy_ws in manager._meta
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_broadcast_local_given_multiple_stuck_sockets_will_time_out_concurrently(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """3 條永不完成的 send_text 應並行逾時，總耗時接近單一逾時而非 3 倍。"""
+    module = importlib.import_module("app.core.realtime.connection_manager")
+    timeout = 0.2
+    monkeypatch.setattr(module, "_SEND_TIMEOUT_SECONDS", timeout)
+
+    async def _hang(_message: str) -> None:
+        await asyncio.sleep(10)
+
+    manager = ConnectionManager()
+    stuck = [_ws() for _ in range(3)]
+    for index, ws in enumerate(stuck):
+        ws.send_text.side_effect = _hang
+        manager.connect(_ROOM, f"1.1.1.{index}", ws, user_id=index + 1)
+
+    started = asyncio.get_running_loop().time()
+    await manager.broadcast_local(_ROOM, "hello")
+    elapsed = asyncio.get_running_loop().time() - started
+
+    assert elapsed < timeout * 2
+    assert all(ws not in manager._meta for ws in stuck)

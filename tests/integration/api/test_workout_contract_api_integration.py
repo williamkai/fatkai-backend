@@ -53,7 +53,7 @@ async def test_workout_given_second_user_will_isolate_sessions_and_private_exerc
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """他人 Session GET／PATCH／DELETE 回 404 且不變；list／sync 不含他人；引用他人私人動作回 403 且無副作用。"""
+    """他人 Session GET／PATCH／DELETE 回 404 且不變；list／sync 不含他人；引用他人私人動作回 404 且無副作用。"""
     owner = await _headers(async_client, api_user_factory, _MODULES)
     intruder = await _headers(async_client, api_user_factory, _MODULES)
     private_exercise = await _create_exercise(async_client, owner, "隔離私人動作")
@@ -72,7 +72,7 @@ async def test_workout_given_second_user_will_isolate_sessions_and_private_exerc
 
     assert [response.status_code for response in denied] == [404, 404, 404]
     assert listed == [] and synced == []
-    assert foreign_ref.status_code == 403
+    assert foreign_ref.status_code == 404
     assert _data(await async_client.get(_BASE + "/", headers=intruder))["items"] == []
     persisted = _data(await async_client.get(f"{_BASE}/{owned['id']}", headers=owner))
     assert persisted["title"] == owned["title"] and len(persisted["sets"]) == 1

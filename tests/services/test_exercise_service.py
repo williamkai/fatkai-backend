@@ -75,14 +75,14 @@ async def test_get_exercise_by_id_given_not_found_will_raise_not_found(mock_db: 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_exercise_by_id_given_private_other_user_will_raise_access_denied(mock_db: AsyncMock) -> None:
-    """get_exercise_by_id：私人動作且非建立者、非 admin 時拋 AccessDeniedError。"""
+async def test_get_exercise_by_id_given_private_other_user_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """get_exercise_by_id：私人動作且非建立者、非 admin 時與不存在同回 NotFoundError（不洩漏 id 存在性）。"""
     ex = _exercise_row(id=1, is_public=False, creator_id=2)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     svc = _svc(mock_db, exercise_repo)
 
-    with pytest.raises(AccessDeniedError, match="無權查看"):
+    with pytest.raises(NotFoundError, match="找不到該動作項目"):
         await svc.get_exercise_by_id(1, _token(9))
 
 
@@ -102,20 +102,20 @@ async def test_get_exercise_by_id_given_private_creator_will_return_read(mock_db
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_exercise_by_id_given_private_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
+async def test_get_exercise_by_id_given_private_admin_will_raise_not_found(mock_db: AsyncMock) -> None:
     """get_exercise_by_id：Admin 也不能讀取他人私人動作，與 FoodItem 一致。"""
     ex = _exercise_row(id=4, is_public=False, creator_id=2)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     svc = _svc(mock_db, exercise_repo)
 
-    with pytest.raises(AccessDeniedError):
+    with pytest.raises(NotFoundError):
         await svc.get_exercise_by_id(4, _token(9, admin=True))
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_exercise_given_admin_and_other_private_exercise_will_raise_access_denied(
+async def test_update_exercise_given_admin_and_other_private_exercise_will_raise_not_found(
     mock_db: AsyncMock,
 ) -> None:
     """update_exercise：Admin 也不能修改他人私人動作；read／update 兩路徑的 owner 規則一致。"""
@@ -129,7 +129,7 @@ async def test_update_exercise_given_admin_and_other_private_exercise_will_raise
     svc = _svc(mock_db, exercise_repo)
 
     obj_in = ExerciseUpdate.model_validate({"name": "改過的名字"})
-    with pytest.raises(AccessDeniedError):
+    with pytest.raises(NotFoundError):
         await svc.update_exercise(15, _token(9, admin=True), obj_in)
 
     exercise_repo.update.assert_not_awaited()
@@ -138,7 +138,7 @@ async def test_update_exercise_given_admin_and_other_private_exercise_will_raise
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_exercise_given_non_admin_other_private_exercise_will_raise_access_denied(
+async def test_update_exercise_given_non_admin_other_private_exercise_will_raise_not_found(
     mock_db: AsyncMock,
 ) -> None:
     """update_exercise：非建立者、非 admin 的一般使用者仍應被拒絕。"""
@@ -147,7 +147,7 @@ async def test_update_exercise_given_non_admin_other_private_exercise_will_raise
     exercise_repo.get_read_by_id_for_update = AsyncMock(return_value=ex)
     svc = _svc(mock_db, exercise_repo)
 
-    with pytest.raises(AccessDeniedError, match="無權查看或修改"):
+    with pytest.raises(NotFoundError, match="找不到該動作項目"):
         await svc.update_exercise(16, _token(9), ExerciseUpdate.model_validate({"name": "改過的名字"}))
 
     exercise_repo.update.assert_not_called()
@@ -690,7 +690,7 @@ async def test_delete_exercise_given_user_and_other_public_root_will_raise_acces
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_exercise_given_admin_and_other_private_exercise_will_raise_access_denied(
+async def test_delete_exercise_given_admin_and_other_private_exercise_will_raise_not_found(
     mock_db: AsyncMock,
 ) -> None:
     """delete_exercise：admin 不可刪除他人的 Private Exercise (非 Public root)。"""
@@ -701,7 +701,7 @@ async def test_delete_exercise_given_admin_and_other_private_exercise_will_raise
 
     svc = _svc(mock_db, exercise_repo)
 
-    with pytest.raises(AccessDeniedError, match="您無權刪除此動作"):
+    with pytest.raises(NotFoundError, match="找不到該動作項目"):
         await svc.delete_exercise(16, _token(99, admin=True))
 
 

@@ -293,7 +293,7 @@ async def test_exercise_authorization_matrix_given_foreign_fork_wiki_image_and_a
     api_user_factory: ApiUserFactory,
     upload_dir: Path,
 ) -> None:
-    """他人 Private Fork 的 GET／PATCH／DELETE 拒絕且不變；另一位具 EXERCISE_LIB+FILES 的 User 可 Wiki 更新
+    """他人 Private Fork 的 GET／PATCH／DELETE 回 404 且不變；另一位具 EXERCISE_LIB+FILES 的 User 可 Wiki 更新
     Public root 圖片；缺 EXERCISE_LIB 或呼叫 Admin 圖片／sync-forks 一律 403 且不寫檔；Admin 可刪除他人 Public root。"""
     modules = {ModuleCode.EXERCISE_LIB, ModuleCode.FILES}
     owner_headers = await _user_headers(async_client, api_user_factory, modules)
@@ -313,7 +313,8 @@ async def test_exercise_authorization_matrix_given_foreign_fork_wiki_image_and_a
         await async_client.patch(f"/v1/admin/exercises/{root_id}/image", headers=other_headers, files=upload),
         await async_client.post(f"/v1/admin/exercises/{root_id}/image/sync-forks", headers=other_headers),
     ]
-    assert [response.status_code for response in denied] == [403] * 6
+    # 他人 Private Fork 與不存在同回應 404（不洩漏 id 存在性）；其餘權限不足仍是 403
+    assert [response.status_code for response in denied] == [404, 404, 404, 403, 403, 403]
     assert not any(upload_dir.iterdir())
     fork = _object_data(await async_client.get(f"{_EXERCISES}/{fork_id}", headers=owner_headers))
     assert fork["name"] == "授權矩陣划船"
@@ -333,7 +334,7 @@ async def test_private_exercise_given_admin_uses_regular_routes_will_preserve_ow
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """Admin 經一般路由讀、改、刪他人 Private Exercise 都回 403，與 FoodItem 一致，資料不變。"""
+    """Admin 經一般路由讀、改、刪他人 Private Exercise 都回 404（與不存在同回應，不洩漏 id 存在性），資料不變。"""
     owner_headers = await _user_headers(async_client, api_user_factory, {ModuleCode.EXERCISE_LIB})
     created = _object_data(
         await async_client.post(_EXERCISES + "/", headers=owner_headers, json={"name": "私人邊界臥推", "part": "胸"})
@@ -347,7 +348,7 @@ async def test_private_exercise_given_admin_uses_regular_routes_will_preserve_ow
         await async_client.delete(f"{_EXERCISES}/{fork_id}", headers=admin_headers),
     ]
 
-    assert [response.status_code for response in responses] == [403, 403, 403]
+    assert [response.status_code for response in responses] == [404, 404, 404]
     fork = _object_data(await async_client.get(f"{_EXERCISES}/{fork_id}", headers=owner_headers))
     assert fork["name"] == "私人邊界臥推"
 

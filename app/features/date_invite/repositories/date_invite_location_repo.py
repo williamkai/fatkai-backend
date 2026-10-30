@@ -16,7 +16,7 @@ class DateInviteLocationRepository(BaseRepository[DateInviteLocation]):
         stmt = (
             select(DateInviteLocation)
             .where(DateInviteLocation.invite_id == invite_id)
-            .order_by(DateInviteLocation.sort_order)
+            .order_by(DateInviteLocation.sort_order, DateInviteLocation.id)
         )
         result = await self.db.execute(stmt)
         return result.scalars().all()

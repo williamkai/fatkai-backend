@@ -5,7 +5,8 @@ from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, DatabaseError, NotFoundError
+from app.core.exceptions import ConflictError, DatabaseError, NotFoundError
+from app.database.postgres import safe_constraint_name
 from app.features.nutrition.constants import PLACES_CALORIES, PLACES_MACROS, PLACES_SERVING, PLACES_SODIUM
 from app.features.nutrition.models import FoodItem
 from app.features.nutrition.repositories import FoodItemRepository
@@ -59,6 +60,9 @@ def normalize_food_nutrients(data: dict[str, object]) -> None:
             data[field] = decimal_round(to_decimal(data[field]), places)
 
 
+_CLIENT_UUID_UNIQUE_INDEX = "ix_food_items_client_uuid"
+
+
 async def fork_food_item(
     session: AsyncSession,
     food_item_repo: FoodItemRepository,
@@ -75,10 +79,10 @@ async def fork_food_item(
     original_food = await food_item_repo.get_by_id_for_update(record_id=food_id)
     if not original_food:
         raise NotFoundError(message="找不到該食物項目")
-    # 2. 私人食物：非建立者拒絕（IDOR 防護）；本人的直接回傳（已 Fork 或自建）
+    # 2. 私人食物：非建立者與不存在同回 404（IDOR 防護，不洩漏 id 存在性）；本人的直接回傳（已 Fork 或自建）
     if not original_food.is_public:
         if original_food.creator_id != user_id:
-            raise AccessDeniedError(message="您無權使用此私人食物")
+            raise NotFoundError(message="找不到該食物項目")
         return original_food
 
     # 3. 邏輯判斷：檢查是否已經 Fork 過這個原始食物
@@ -102,6 +106,9 @@ async def fork_food_item(
             existing_fork = await food_item_repo.get_forked_item_for_update(user_id, original_food.id)
             if existing_fork:
                 return existing_fork
+            # client_uuid 全表唯一：查無自己的 Fork 且違反的是 client_uuid 索引，代表該值屬於其他 User，回 409 而非 500
+            if safe_constraint_name(db_err.__cause__) == _CLIENT_UUID_UNIQUE_INDEX:
+                raise ConflictError(message="用戶端識別碼衝突，請重新產生後再試一次。") from db_err
         raise
 
 

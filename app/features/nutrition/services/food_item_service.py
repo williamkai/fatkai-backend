@@ -200,6 +200,9 @@ class FoodItemService:
             raise NotFoundError(message="找不到該食物項目")
 
         if food.creator_id != current_user.user_id:
+            # 他人的私人食物對非 owner 不可見：與「不存在」同為 404
+            if not food.is_public:
+                raise NotFoundError(message="找不到該食物項目")
             is_public_root = food.is_public and food.parent_id is None
             if not (is_public_root and current_user.is_admin):
                 raise AccessDeniedError(message="您無權刪除此食物")
@@ -277,7 +280,8 @@ class FoodItemService:
             raise NotFoundError(message="找不到該食物項目")
 
         if not food.is_public and food.creator_id != current_user.user_id:
-            raise AccessDeniedError(message="您無權查看或修改此私人食物")
+            # 與「不存在」同回 404，避免非 owner 枚舉他人私人食物 id
+            raise NotFoundError(message="找不到該食物項目")
 
         return food
 
@@ -287,6 +291,7 @@ class FoodItemService:
             raise NotFoundError(message="找不到該食物項目")
 
         if not food.is_public and food.creator_id != current_user.user_id:
-            raise AccessDeniedError(message="您無權查看或修改此私人食物")
+            # 與「不存在」同回 404，避免非 owner 枚舉他人私人食物 id
+            raise NotFoundError(message="找不到該食物項目")
 
         return food

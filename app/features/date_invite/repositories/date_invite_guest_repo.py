@@ -29,7 +29,7 @@ class DateInviteGuestRepository(BaseRepository[DateInviteGuest]):
             .where(*conditions)
             .options(
                 contains_eager(DateInviteGuest.invite)
-                .joinedload(DateInvite.locations)
+                .selectinload(DateInvite.locations)
                 .joinedload(DateInviteLocation.location),
                 joinedload(DateInviteGuest.response),
             )

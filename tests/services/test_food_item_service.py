@@ -128,14 +128,14 @@ async def test_get_food_by_id_given_not_found_will_raise_not_found(mock_db: Asyn
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_food_by_id_given_private_other_user_will_raise_access_denied(mock_db: AsyncMock) -> None:
-    """get_food_by_id：私人食物且非建立者、非 admin 時拋 AccessDeniedError。"""
+async def test_get_food_by_id_given_private_other_user_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """get_food_by_id：私人食物且非建立者、非 admin 時與不存在同拋 NotFoundError。"""
     food = _food_row(id=1, is_public=False, creator_id=2)
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_read_by_id = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_repo)
 
-    with pytest.raises(AccessDeniedError, match="無權查看"):
+    with pytest.raises(NotFoundError, match="找不到該食物項目"):
         await svc.get_food_by_id(1, _token(99))
 
 
@@ -155,14 +155,14 @@ async def test_get_food_by_id_given_private_creator_will_return_read(mock_db: As
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_food_by_id_given_private_other_user_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
+async def test_get_food_by_id_given_private_other_user_admin_will_raise_not_found(mock_db: AsyncMock) -> None:
     """普通 Food API 不因 Admin 身分放寬私人食物 owner scope。"""
     food = _food_row(id=4, is_public=False, creator_id=2)
     food_repo = AsyncMock(spec=FoodItemRepository)
     food_repo.get_read_by_id = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_repo)
 
-    with pytest.raises(AccessDeniedError, match="無權查看"):
+    with pytest.raises(NotFoundError, match="找不到該食物項目"):
         await svc.get_food_by_id(4, _token(9, admin=True))
 
 
@@ -603,7 +603,7 @@ async def test_delete_food_given_creator_will_soft_delete_clear_diet_refs_and_co
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_food_given_admin_and_other_users_private_food_will_raise_access_denied(
+async def test_delete_food_given_admin_and_other_users_private_food_will_raise_not_found(
     mock_db: AsyncMock,
 ) -> None:
     """Admin 不允許刪除其他使用者建立的「私人」食物（非公開根食物）。"""
@@ -614,7 +614,7 @@ async def test_delete_food_given_admin_and_other_users_private_food_will_raise_a
     food_repo.get_by_id_for_update = AsyncMock(return_value=food)
     svc = _svc(mock_db, food_repo)
 
-    with pytest.raises(AccessDeniedError, match="您無權刪除此食物"):
+    with pytest.raises(NotFoundError, match="找不到該食物項目"):
         await svc.delete_food(12, _token(99, admin=True))
 
     food_repo.has_forks.assert_not_awaited()

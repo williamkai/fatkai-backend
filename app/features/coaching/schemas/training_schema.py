@@ -69,6 +69,9 @@ class TemplateUpdate(AutoSchema):
     def reject_sets_null(self) -> Self:
         if "sets" in self.model_fields_set and self.sets is None:
             raise ValueError("sets 不可設為 null")
+        # 只帶 expected_version 的空 PATCH 不改任何內容，卻會遞增 version 使他人持有的版本失效，比照 OverrideUpdate 拒絕
+        if not self.model_fields_set & {"title", "note", "sets"}:
+            raise ValueError("至少要提供 title、note 或 sets")
         return self
 
 
@@ -122,6 +125,13 @@ class ProgramPatch(ProgramReplace):
     """逐格調整：只替換列出的星期；空內容代表把那天改為休息。必須帶 expected_version，不符回 409。"""
 
     expected_version: int = Field(ge=1, description="呼叫端看到的計畫內容版本")
+
+    @model_validator(mode="after")
+    def require_days(self) -> Self:
+        # days 為空的 PATCH 不改任何星期，卻會遞增 version；整份清空請改用 PUT／DELETE
+        if not self.days:
+            raise ValueError("至少要提供一個星期的調整")
+        return self
 
 
 # ── 特別安排 ───────────────────────────────────────────────────────────────

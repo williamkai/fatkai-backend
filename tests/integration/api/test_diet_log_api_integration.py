@@ -306,7 +306,7 @@ async def test_private_nutrition_resources_given_admin_uses_regular_routes_will_
     log_delete = await async_client.delete(f"{_BASE}/{log_id}", headers=admin_headers)
 
     statuses = [food_read, food_update, food_delete, log_update, log_delete]
-    assert [response.status_code for response in statuses] == [403, 403, 403, 403, 403]
+    assert [response.status_code for response in statuses] == [404, 404, 404, 403, 403]
     await _assert_private_fork_contract(async_client, owner_headers, fork_id, public_food_id, credentials.user_id)
     await _assert_diet_log_is_listed(async_client, owner_headers, log_id, fork_id, 1.5, "lunch", "午餐")
 
@@ -480,7 +480,7 @@ async def test_diet_log_given_second_user_will_isolate_rows_writes_and_batch_ref
         json={"items": [{**item, "food_item_id": unforked_public_id}, {**item, "food_item_id": intruder_food_id}]},
     )
 
-    assert batch.status_code == 403
+    assert batch.status_code == 404
     await _assert_numeric_overflow_batch_rolled_back(
         transactional_session_factory, owner.user_id, unforked_public_id, 2
     )

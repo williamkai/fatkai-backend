@@ -158,7 +158,7 @@ class DateInviteService:
                 "invite_id": invite_id,
                 "location_id": obj_in.location_id,
                 "custom_message": obj_in.custom_message,
-                "sort_order": len(existing),
+                "sort_order": max((loc.sort_order for loc in existing), default=-1) + 1,
             }
         )
         # invite.locations 在上面已被 joinedload 進 session identity map；新增的這筆是全新的一列，

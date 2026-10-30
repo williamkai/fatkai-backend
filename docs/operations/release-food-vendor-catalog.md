@@ -117,7 +117,7 @@ select count(*) as diet_logs from diet_logs where deleted_at is null;   -- 仍�
 
 | 狀況 | 處理 |
 |---|---|
-| 遷移失敗（部署失敗） | 資料庫維持舊版本（遷移在交易內），後端容器不會換成新版；先看部署日誌，必要時用發版前備份還原。修好之後重新發版 |
+| 遷移失敗（部署失敗） | 資料庫維持舊版本（遷移在交易內回滾）；但 `deploy.sh` 是先換上新版 backend 容器，容器啟動時 entrypoint 才執行 Alembic，因此新容器會 crash loop（反覆重啟），不會停留在舊版。依 `migration-failure-recovery.md` 的 runbook 先 `stop backend` 止住 crash loop，再修正 migration 後重新發版、回滾映像或用發版前備份還原 |
 | 首次試跑的 `linked` 不是 21，或目標身分不符 | 不要正式匯入。先確認是否曾匯入（已存在的關聯可能計入 `updated`／`skipped`），再重新匯出正式區的食物與 id，對照 `scripts/family_mart/rules/links.csv` 修正後執行 `make family-build`，commit 規則與新的 `import/` 再匯入 |
 | 試跑 `failed` > 0 | 看逐筆原因：多半是名稱＋品牌與既有食物撞名（用 `rules/links.csv` 連結或 `rules/renames.csv` 改名）；改完 `make family-build` |
 | 某一批正式匯入失敗 | 全有或全無，該批沒有寫入；照原因處理後重送同一個檔即可 |

@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.api.v1.docs.fitness._shared import BASE_RESPONSES
-from app.core.exceptions.types import AccessDeniedError, BusinessError, ConflictError, NotFoundError, RateLimitError
+from app.core.exceptions.types import BusinessError, ConflictError, NotFoundError, RateLimitError
 
 # =========================================
 #  Search API (查詢與列表)
@@ -85,8 +85,11 @@ CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     BASE_RESPONSES
     | VALIDATION_ERROR_422
     | doc_from_exc(RateLimitError, description="Workout寫入次數超過共享限制")
-    | doc_from_exc(AccessDeniedError, description="動作權限不足", examples={"使用動作權限不足": "您無權使用此私人動作"})
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"})
+    | doc_from_exc(
+        NotFoundError,
+        description="資源不存在（他人的私人動作與不存在同回 404）",
+        examples={"找不到動作": "找不到該動作項目"},
+    )
     | doc_from_exc(
         ConflictError,
         description="client_uuid 已被其他使用者使用",
@@ -125,7 +128,6 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     BASE_RESPONSES
     | VALIDATION_ERROR_422
     | doc_from_exc(RateLimitError, description="Workout寫入次數超過共享限制")
-    | doc_from_exc(AccessDeniedError, description="動作權限不足", examples={"使用動作權限不足": "您無權使用此私人動作"})
     | doc_from_exc(
         NotFoundError,
         description="資源不存在",

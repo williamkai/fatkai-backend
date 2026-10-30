@@ -39,6 +39,7 @@ class DateLocationRepository(BaseRepository[DateLocation]):
         stmt = select(self.model.image_file_id).where(
             self.model.image_file_id.in_(file_ids),
             self.model.image_file_id.is_not(None),
+            self.model.deleted_at.is_(None),
         )
         result = await self.db.execute(stmt)
         return {row for row in result.scalars().all() if row is not None}
@@ -46,4 +47,4 @@ class DateLocationRepository(BaseRepository[DateLocation]):
     @staticmethod
     def file_bound_exists(file_id_column: SQLColumnExpression[int]) -> ColumnElement[bool]:
         """地點圖片是否引用該 FileResource.id 的 EXISTS 條件。"""
-        return exists().where(DateLocation.image_file_id == file_id_column)
+        return exists().where(DateLocation.image_file_id == file_id_column, DateLocation.deleted_at.is_(None))

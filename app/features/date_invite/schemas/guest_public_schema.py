@@ -7,7 +7,6 @@ from typing import Any
 
 from pydantic import Field, model_validator
 
-from app.features.date_invite.schemas.location_schema import LocationRead
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import DateInviteStyle, DateInviteTimePeriod
 
@@ -37,11 +36,21 @@ class TimeSlotRead(AutoSchema):
     period: DateInviteTimePeriod
 
 
+class GuestLocationRead(AutoSchema):
+    """[回傳格式] 訪客端看到的地點；刻意不含 Host 私人的 note 與內部的 image_file_id"""
+
+    id: int
+    name: str
+    address: str | None
+    image_url: str | None
+    map_url: str | None
+
+
 class GuestInviteLocationRead(AutoSchema):
     """訪客端看到的候選地點"""
 
     id: int
-    location: LocationRead
+    location: GuestLocationRead
     custom_message: str | None
 
 
@@ -58,7 +67,7 @@ class GuestViewRead(AutoSchema):
     selected_location_id: int | None = None
     selected_time_slots: list[TimeSlotRead] = Field(default_factory=list)
     message: str | None = None
-    finalized_location: LocationRead | None = None
+    finalized_location: GuestLocationRead | None = None
     finalized_date: date_type | None = None
     finalized_period: DateInviteTimePeriod | None = None
 

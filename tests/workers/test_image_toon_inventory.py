@@ -128,3 +128,31 @@ async def test_worker_published_inventory_given_api_reader_will_parse_same_model
         ("toon.safetensors", "checkpoint", "sd15"),
     ]
     assert offline.worker_online is False
+
+
+def _write_raw_header(path: Path, header: dict[str, object]) -> None:
+    raw = json.dumps(header).encode()
+    path.write_bytes(struct.pack("<Q", len(raw)) + raw)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad_metadata", [["x"], "text", 5], ids=["list", "str", "int"])
+def test_scan_given_non_dict_metadata_will_skip_only_that_file(tmp_path: Path, bad_metadata: object) -> None:
+    lora = {"dtype": "F16", "shape": [8, 768], "data_offsets": [0, 0]}
+    _write_raw_header(tmp_path / "bad.safetensors", {_SD15_LORA_KEY: lora, "__metadata__": bad_metadata})
+    _write_safetensors(tmp_path / "good.safetensors", {_SD15_UNET_KEY: [320, 768]})
+
+    models = InventoryScanner(tmp_path).scan().models
+
+    assert [m.filename for m in models] == ["good.safetensors"]
+
+
+@pytest.mark.unit
+def test_scan_given_malformed_tensor_shape_will_skip_only_that_file(tmp_path: Path) -> None:
+    broken = {"dtype": "F16", "shape": ["a", "b"], "data_offsets": [0, 0]}
+    _write_raw_header(tmp_path / "broken.safetensors", {_SD15_UNET_KEY: broken})
+    _write_safetensors(tmp_path / "good.safetensors", {_SD15_LORA_KEY: [8, 768]})
+
+    models = InventoryScanner(tmp_path).scan().models
+
+    assert [m.filename for m in models] == ["good.safetensors"]

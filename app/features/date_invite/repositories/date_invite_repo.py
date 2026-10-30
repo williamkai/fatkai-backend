@@ -1,6 +1,6 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import selectinload
 
 from app.features.date_invite.models import DateInvite, DateInviteGuest, DateInviteLocation
 from app.shared.base_repository import BaseRepository
@@ -55,6 +55,7 @@ class DateInviteRepository(BaseRepository[DateInvite]):
     @staticmethod
     def _detail_opts() -> LoaderOptions:
         return (
-            joinedload(DateInvite.locations).joinedload(DateInviteLocation.location),
-            joinedload(DateInvite.guests).joinedload(DateInviteGuest.response),
+            # to-many 用 selectinload，避免兩個集合以笛卡兒積展開列數；to-one 維持 joinedload
+            selectinload(DateInvite.locations).joinedload(DateInviteLocation.location),
+            selectinload(DateInvite.guests).joinedload(DateInviteGuest.response),
         )

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions import DatabaseError, NotificationNotConfiguredError
-from app.features.notification.constants import PUSH_SUBSCRIPTIONS_MAX_PER_USER
+from app.features.notification.constants import PUSH_SEND_MAX_CONCURRENCY, PUSH_SUBSCRIPTIONS_MAX_PER_USER
 from app.features.notification.models import PushSubscription
 from app.features.notification.repositories import PushSubscriptionRepository
 from app.features.notification.schemas.push_subscription_schema import (
@@ -81,7 +81,9 @@ class NotificationService:
         # 推播最長等 _PUSH_TIMEOUT_SECONDS：先結束唯讀 transaction，網路等待期間不占用 DB connection。
         # 呼叫端不得帶著未提交的寫入進來（目前唯一呼叫者是 Chat 離線推播，只讀取）。
         await self.session.rollback()
-        errors = await asyncio.gather(*(self._send_one(target, payload) for target in targets))
+        # semaphore 每次呼叫新建，不跨 event loop 共用；以此限制同時出站的推播請求數
+        semaphore = asyncio.Semaphore(PUSH_SEND_MAX_CONCURRENCY)
+        errors = await asyncio.gather(*(self._send_bounded(semaphore, target, payload) for target in targets))
         has_expired = False
         for subscription_id, error in zip(subscription_ids, errors, strict=True):
             if error is not None:
@@ -103,6 +105,12 @@ class NotificationService:
                 if raced is not None:
                     return await self.subscription_repo.update_instance(raced, values)
             raise
+
+    async def _send_bounded(
+        self, semaphore: asyncio.Semaphore, subscription: _PushTarget, payload: PushNotificationPayload
+    ) -> WebPushException | None:
+        async with semaphore:
+            return await self._send_one(subscription, payload)
 
     async def _send_one(self, subscription: _PushTarget, payload: PushNotificationPayload) -> WebPushException | None:
         """純網路 I/O，不觸碰 DB；失敗時回傳例外供 `send_to_users` 序列處理 DB 善後

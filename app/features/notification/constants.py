@@ -16,3 +16,6 @@ PUSH_SERVICE_HOST_SUFFIXES: tuple[str, ...] = (
     "push.apple.com",  # Safari
     "notify.windows.com",  # Edge（Windows WNS）
 )
+
+PUSH_SEND_MAX_CONCURRENCY = 20
+"""單次 send_to_users 同時進行的推播 HTTP 請求上限；避免大型聊天室一則訊息就同時開出數百條出站連線。"""

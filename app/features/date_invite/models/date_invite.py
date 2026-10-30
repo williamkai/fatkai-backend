@@ -88,7 +88,7 @@ class DateInvite(Base, TimestampMixin, SoftDeleteMixin):
     locations: Mapped[list[DateInviteLocation]] = relationship(
         back_populates="invite",
         cascade="all, delete-orphan",
-        order_by="DateInviteLocation.sort_order",
+        order_by="DateInviteLocation.sort_order, DateInviteLocation.id",
         lazy="raise",
     )
     guests: Mapped[list[DateInviteGuest]] = relationship(

@@ -106,6 +106,23 @@ async def test_get_room_detail_given_active_member_will_show_online_user_ids() -
     assert detail.is_member is True
 
 
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_kick_member_uncommitted_given_already_banned_will_raise_conflict_without_update(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    room_repo = AsyncMock(spec=ChatRoomRepository)
+    room_repo.get_by_id = AsyncMock(return_value=_room_row(owner_id=1))
+    member_repo = AsyncMock(spec=ChatRoomMemberRepository)
+    member_repo.get_by_room_and_user = AsyncMock(return_value=SimpleNamespace(user_id=2, banned_at=now_utc()))
+    service = _svc(mock_db, mock_redis, room_repo, member_repo)
+
+    with pytest.raises(ConflictError, match="已被封鎖"):
+        await service._kick_member_uncommitted(_token(1), 1, 2, target_is_admin=False)
+
+    member_repo.update_instance.assert_not_awaited()
+
+
 # ── ChatRoomCreate schema（is_public 與 password 互斥）────────────────────────────
 
 

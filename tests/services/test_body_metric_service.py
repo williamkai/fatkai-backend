@@ -337,6 +337,55 @@ async def test_create_log_uncommitted_given_existing_client_uuid_will_return_exi
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_create_log_uncommitted_given_same_date_row_with_same_client_uuid_will_return_existing(
+    mock_db: AsyncMock,
+) -> None:
+    """併發重送：UUID 查詢落空後同日列才被 commit，且 client_uuid 相同 → 冪等回傳既有列而非 409。"""
+    body = BodyMetricCreate.model_validate(
+        {
+            "record_date": "2026-04-02",
+            "weight": 70,
+            "height": 175,
+            "activity_level": "moderate",
+        }
+    )
+    existing = _fake_metric_log(client_uuid=body.client_uuid, record_date=date(2026, 4, 2))
+    repo = AsyncMock(spec=BodyMetricLogRepository)
+    repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
+    repo.get_by_date = AsyncMock(return_value=existing)
+
+    result = await BodyMetricService(mock_db, repo)._create_log_uncommitted(1, _profile_context(), body)
+
+    assert result is existing
+    repo.create.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_log_uncommitted_given_same_date_row_with_other_client_uuid_will_raise_conflict(
+    mock_db: AsyncMock,
+) -> None:
+    """同日列的 client_uuid 不同 → 仍為真正的同日重複，維持 409。"""
+    body = BodyMetricCreate.model_validate(
+        {
+            "record_date": "2026-04-02",
+            "weight": 70,
+            "height": 175,
+            "activity_level": "moderate",
+        }
+    )
+    repo = AsyncMock(spec=BodyMetricLogRepository)
+    repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
+    repo.get_by_date = AsyncMock(return_value=_fake_metric_log(client_uuid=uuid4()))
+
+    with pytest.raises(ConflictError, match="該日期已存在"):
+        await BodyMetricService(mock_db, repo)._create_log_uncommitted(1, _profile_context(), body)
+
+    repo.create.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_create_log_uncommitted_given_race_then_client_uuid_lookup_hit_will_return_existing(
     mock_db: AsyncMock,
 ) -> None:

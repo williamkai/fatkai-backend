@@ -4,6 +4,7 @@
 聚焦訂閱覆寫語意、owner-scoped 取消訂閱、VAPID 未設定短路、單一裝置逾時/失敗不得中斷其餘裝置、且都要留下可追查的 log。
 """
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -463,3 +464,34 @@ async def test_send_to_users_given_subscriptions_will_release_transaction_before
     await _svc(mock_db, repo).send_to_users([1], PushNotificationPayload(title="t", body="b", url=None))
 
     assert order == ["rollback", "webpush"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_to_users_given_many_subscriptions_will_cap_concurrent_pushes(
+    mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.public_key", "pub")
+    monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.private_key", "priv")
+    cap = 3
+    monkeypatch.setattr("app.features.notification.services.notification_service.PUSH_SEND_MAX_CONCURRENCY", cap)
+    repo = AsyncMock(spec=PushSubscriptionRepository)
+    repo.list_by_user_ids = AsyncMock(
+        return_value=[_subscription(id=i, endpoint=f"https://fcm.googleapis.com/fcm/send/{i}") for i in range(1, 31)]
+    )
+    in_flight = 0
+    peak = 0
+
+    async def fake_webpush_async(**_kwargs: object) -> None:
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await asyncio.sleep(0.01)
+        in_flight -= 1
+
+    monkeypatch.setattr("app.features.notification.services.notification_service.webpush_async", fake_webpush_async)
+    svc = _svc(mock_db, repo)
+
+    await svc.send_to_users([1], PushNotificationPayload(title="t", body="b", url=None))
+
+    assert peak == cap

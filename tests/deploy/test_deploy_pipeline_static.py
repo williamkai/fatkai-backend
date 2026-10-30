@@ -102,7 +102,9 @@ def test_compose_given_image_toon_worker_will_use_dedicated_redis_user_not_defau
 
     worker_url = re.search(r"IMAGE_TOON_REDIS_URL=(\S+)", _COMPOSE)
     assert worker_url is not None
-    assert worker_url.group(1).startswith("redis://image_toon:${IMAGE_TOON_REDIS_PASSWORD:?")
+    assert "@" not in worker_url.group(1), "帳密不可直接放進 URL（未編碼），改由 worker 組裝"
+    assert "IMAGE_TOON_REDIS_USERNAME=image_toon" in _COMPOSE
+    assert "IMAGE_TOON_REDIS_PASSWORD=${IMAGE_TOON_REDIS_PASSWORD:?" in _COMPOSE
     assert "DATABASE__REDIS__PASSWORD" not in worker_url.group(1)
 
     acl_line = next(line for line in _COMPOSE.splitlines() if '"user image_toon on' in line)
@@ -131,7 +133,7 @@ def test_deploy_script_given_compose_up_will_run_backup_before_it_and_abort_on_f
 
     func_body = _DEPLOY_SH.split("backup_before_deploy() {", 1)[1].split("\n}\n", 1)[0]
     assert "docker exec -u backupuser" in func_body and "/app/backup.sh" in func_body
-    assert func_body.count("return 1") == 2, "備份容器未執行與備份失敗都必須中止部署"
+    assert func_body.count("return 1") == 3, "資料 volume 已有資料、備份容器未執行與備份失敗都必須中止部署"
     assert "首次部署" in func_body, "容器不存在時必須跳過並說明"
 
 

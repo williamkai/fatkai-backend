@@ -362,6 +362,28 @@ async def test_add_invite_location_given_valid_will_create_and_expire_session(mo
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_add_invite_location_given_gap_in_sort_order_will_use_max_plus_one(mock_db: AsyncMock) -> None:
+    # 原為 0、1、2，移除中間筆後剩 0、2；新筆不得與既有最大值 2 重複
+    invite_repo = AsyncMock(spec=DateInviteRepository)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=_invite_ns())
+    location_repo = AsyncMock(spec=DateLocationRepository)
+    location_repo.get_by_host_and_id = AsyncMock(return_value=_location_ns(id=9))
+    invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
+    invite_location_repo.list_by_invite = AsyncMock(
+        return_value=[
+            _invite_location_ns(id=100, location_id=1, sort_order=0),
+            _invite_location_ns(id=102, location_id=3, sort_order=2),
+        ]
+    )
+    svc = _svc(mock_db, invite_repo=invite_repo, location_repo=location_repo, invite_location_repo=invite_location_repo)
+
+    await svc.add_invite_location(host_user_id=1, invite_id=1, obj_in=_invite_location_input(location_id=9))
+
+    assert invite_location_repo.create.await_args.args[0]["sort_order"] == 3
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_remove_invite_location_given_not_open_will_raise_business_error(mock_db: AsyncMock) -> None:
     invite_repo = AsyncMock(spec=DateInviteRepository)
     invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(

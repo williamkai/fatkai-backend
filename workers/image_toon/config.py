@@ -1,6 +1,7 @@
 import socket
 import tempfile
 from pathlib import Path
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -12,6 +13,9 @@ class WorkerSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="IMAGE_TOON_")
 
     redis_url: str = "redis://localhost:6379/0"
+    # 設定密碼時由 worker 百分比編碼後組進連線字串（密碼可含 @ : / 等保留字元，不可直接寫進 redis_url）
+    redis_username: str = "default"
+    redis_password: str | None = None
     consumer_group: str = "image_toon_workers"
     # 同一個 group 內每個 worker 容器的識別名稱；容器 hostname 預設即為唯一值
     consumer_name: str = Field(default_factory=socket.gethostname)
@@ -29,3 +33,13 @@ class WorkerSettings(BaseSettings):
     job_timeout_seconds: int = Field(default=2700, ge=60)
     # 原圖像素上限（寬×高）；超過就在解碼前回報失敗，避免極端大圖耗盡記憶體拖垮唯一的 worker
     max_source_pixels: int = Field(default=50_000_000, ge=1)
+
+    @property
+    def redis_connection_url(self) -> str:
+        """連線用 URL；有 redis_password 時把編碼後的帳號密碼放進 redis_url 的 netloc（redis_url 本身不應帶帳密）。"""
+        if not self.redis_password:
+            return self.redis_url
+        parts = urlsplit(self.redis_url)
+        host = parts.netloc.rpartition("@")[2]
+        auth = f"{quote(self.redis_username, safe='')}:{quote(self.redis_password, safe='')}"
+        return urlunsplit(parts._replace(netloc=f"{auth}@{host}"))

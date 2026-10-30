@@ -115,10 +115,14 @@ GET_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | AUTH_ERROR_401
     | doc_from_exc(
         AccessDeniedError,
-        description="權限不足 (模組權限或私有資源限制)",
-        examples={"模組未開通": "權限不足 (禁止存取)", "查看權限不足": "您無權查看此私人食物"},
+        description="權限不足 (模組權限)",
+        examples={"模組未開通": "權限不足 (禁止存取)"},
     )
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到食物": "找不到該食物項目"}),
+    | doc_from_exc(
+        NotFoundError,
+        description="資源不存在（他人的私人食物與不存在同回 404）",
+        examples={"找不到食物": "找不到該食物項目"},
+    ),
 )
 
 
@@ -161,14 +165,14 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     )
     | doc_from_exc(
         AccessDeniedError,
-        description="權限不足 (模組權限或 Private FoodItem 非 owner)",
-        examples={
-            "模組未開通": "權限不足 (禁止存取)",
-            "查看權限不足": "您無權查看此私人食物",
-            "修改權限不足": "您無權查看或修改此私人食物",
-        },
+        description="權限不足 (模組權限)",
+        examples={"模組未開通": "權限不足 (禁止存取)"},
     )
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到食物": "找不到該食物項目"})
+    | doc_from_exc(
+        NotFoundError,
+        description="資源不存在（他人的私人食物與不存在同回 404）",
+        examples={"找不到食物": "找不到該食物項目"},
+    )
     | doc_from_exc(
         ConflictError,
         description="更新失敗 (資料衝突)",
@@ -196,8 +200,16 @@ DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     VALIDATION_ERROR_422
     | AUTH_ERROR_401
-    | doc_from_exc(AccessDeniedError, description="權限不足", examples={"刪除權限不足": "您無權刪除此食物 (非建立者)"})
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到食物": "找不到該食物項目"}),
+    | doc_from_exc(
+        AccessDeniedError,
+        description="權限不足",
+        examples={"刪除權限不足": "您無權刪除此食物 (非建立者，僅限公開食物)"},
+    )
+    | doc_from_exc(
+        NotFoundError,
+        description="資源不存在（他人的私人食物與不存在同回 404）",
+        examples={"找不到食物": "找不到該食物項目"},
+    ),
 )
 
 

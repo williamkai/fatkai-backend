@@ -534,7 +534,7 @@ async def test_food_update_given_public_and_private_will_apply_wiki_and_owner_pe
     )
 
     assert public_update["creator_id"] == creator.user_id and public_update["description"] == "Wiki協作更新"
-    assert private_denied.status_code == 403
+    assert private_denied.status_code == 404
     assert private_update["creator_id"] == collaborator.user_id and private_update["description"] == "私人更新"
 
 

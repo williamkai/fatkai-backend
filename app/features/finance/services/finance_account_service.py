@@ -92,6 +92,9 @@ class FinanceAccountService:
         ):
             raise BusinessError(message=f"已有名稱為「{update_data['name']}」的帳戶")
 
+        # 可預判的 credit_card_settings 驗證放在第一筆寫入前（preflight-before-write），無效請求不寫入 Account。
+        await self._preflight_credit_card_settings_update(user_id, account, account_id, obj_in)
+
         # 只改 credit_card_settings 時 update_data 會是空字典；明確 touch updated_at，
         # 否則 PWA 同步游標偵測不到這次異動。
         if not update_data and "credit_card_settings" in obj_in.model_fields_set:
@@ -106,19 +109,11 @@ class FinanceAccountService:
                 raise
 
         if "credit_card_settings" in obj_in.model_fields_set:
-            is_credit_card = account.account_type == FinanceAccountType.CREDIT_CARD.value
-            if obj_in.credit_card_settings is not None and not is_credit_card:
-                raise BusinessError(message="僅信用卡帳戶可提供 credit_card_settings")
             if obj_in.credit_card_settings is None:
                 await self.cc_settings_repo.delete_by_account_id(account_id)
             else:
                 # 只寫入請求有提供的欄位：漏送的欄位維持原值，明確送 null 才清除該欄位（PWA mirror 可能缺欄位）
                 cc_data = obj_in.credit_card_settings.model_dump(exclude_unset=True)
-                await self._validate_default_payment_account(
-                    user_id,
-                    credit_card_account_id=account_id,
-                    default_payment_account_id=cc_data.get("default_payment_account_id"),
-                )
                 await self.cc_settings_repo.upsert_by_account_id(account_id, cc_data)
 
         self.session.expire(account)
@@ -202,12 +197,21 @@ class FinanceAccountService:
         if existing:
             return existing
 
-        if await self.account_repo.name_exists(user_id=user_id, name=obj_in.name):
-            raise BusinessError(message=f"已有名稱為「{obj_in.name}」的帳戶")
-
         parent: FinanceAccount | None = None
         if obj_in.parent_id is not None:
             parent = await self._validate_parent_for_child_create(user_id, obj_in.parent_id)
+            # 已持有父帳 row lock：同 key 的並行重送可能在等鎖期間由另一請求建立並 commit，
+            # 須在 name_exists 預檢前再查一次，否則會把重送誤判成「名稱重複」。
+            raced_before_insert = await self.account_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+            if raced_before_insert:
+                return raced_before_insert
+
+        if await self.account_repo.name_exists(user_id=user_id, name=obj_in.name):
+            raise BusinessError(message=f"已有名稱為「{obj_in.name}」的帳戶")
+
+        # 預設繳款帳戶 owner 驗證放在第一筆寫入前；新帳戶尚無 id，不可能指向自己。
+        if obj_in.credit_card_settings and obj_in.credit_card_settings.default_payment_account_id is not None:
+            await self._get_authorized_account(user_id, obj_in.credit_card_settings.default_payment_account_id)
 
         data = self._build_account_create_data(user_id, obj_in, parent)
 
@@ -226,11 +230,6 @@ class FinanceAccountService:
 
         if obj_in.credit_card_settings:
             cc_data = obj_in.credit_card_settings.model_dump()
-            await self._validate_default_payment_account(
-                user_id,
-                credit_card_account_id=account.id,
-                default_payment_account_id=cc_data.get("default_payment_account_id"),
-            )
             await self.cc_settings_repo.upsert_by_account_id(account.id, cc_data)
 
         return account
@@ -287,6 +286,25 @@ class FinanceAccountService:
         if await self.goal_repo.exists_non_archived_for_linked_account(user_id, parent_id):
             raise BusinessError(message="此帳戶已有未封存的財務目標，無法再建立子帳戶")
         return parent
+
+    async def _preflight_credit_card_settings_update(
+        self,
+        user_id: int,
+        account: FinanceAccount,
+        account_id: int,
+        obj_in: AccountUpdate,
+    ) -> None:
+        """更新前預檢 credit_card_settings：僅信用卡可提供、預設繳款帳戶 owner／非自身；不寫入。"""
+        if "credit_card_settings" not in obj_in.model_fields_set or obj_in.credit_card_settings is None:
+            return
+        if account.account_type != FinanceAccountType.CREDIT_CARD.value:
+            raise BusinessError(message="僅信用卡帳戶可提供 credit_card_settings")
+        cc_data = obj_in.credit_card_settings.model_dump(exclude_unset=True)
+        await self._validate_default_payment_account(
+            user_id,
+            credit_card_account_id=account_id,
+            default_payment_account_id=cc_data.get("default_payment_account_id"),
+        )
 
     async def _validate_default_payment_account(
         self,

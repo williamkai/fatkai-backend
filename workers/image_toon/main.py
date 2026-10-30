@@ -31,7 +31,7 @@ async def main() -> None:
     # 固定 RESP2：consumer 依賴 XREADGROUP 的 list 回傳結構。
     # socket timeout 必須大於 XREADGROUP 阻塞時間；redis-py 預設 5 秒，與預設 block_ms 相同會直接逾時
     redis = Redis.from_url(
-        settings.redis_url,
+        settings.redis_connection_url,
         decode_responses=True,
         protocol=2,
         socket_timeout=settings.block_ms / 1000 + _SOCKET_TIMEOUT_MARGIN_SECONDS,

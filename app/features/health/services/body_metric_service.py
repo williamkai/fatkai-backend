@@ -119,7 +119,11 @@ class BodyMetricService:
             return existing
 
         target_date = obj_in.record_date or today_tpe()
-        if await self.body_metric_repo.get_by_date(user_id, target_date):
+        same_date = await self.body_metric_repo.get_by_date(user_id, target_date)
+        if same_date:
+            # 併發重送：第一筆在上方 client_uuid 查詢之後才 commit 時，同日列即為同一個 client_uuid，冪等回傳。
+            if same_date.client_uuid == obj_in.client_uuid:
+                return same_date
             raise ConflictError(message="該日期已存在身體數據紀錄，請使用更新功能。")
 
         data = obj_in.model_dump(exclude_unset=True)

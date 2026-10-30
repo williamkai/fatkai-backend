@@ -304,6 +304,8 @@ class ChatRoomService:
         member = await self.member_repo.get_by_room_and_user(room_id, target_user_id)
         if member is None:
             raise NotFoundError(message="該使用者不是此聊天室成員")
+        if member.banned_at is not None:
+            raise ConflictError(message="該成員已被封鎖")
         return await self.member_repo.update_instance(member, {"banned_at": now_utc()})
 
     async def _get_room_or_raise(self, room_id: int) -> ChatRoom:

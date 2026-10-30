@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, AsyncSessionTransaction
 
-from app.core.exceptions.types import AccessDeniedError, BusinessError, DatabaseError, NotFoundError
+from app.core.exceptions.types import AccessDeniedError, BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
 from app.features.nutrition.schemas.diet_log_schema import (
     DailySummary,
@@ -703,3 +703,64 @@ async def test_delete_log_given_other_user_admin_will_raise_access_denied(mock_d
 
     diet_repo.soft_delete.assert_not_called()
     mock_db.commit.assert_not_called()
+
+
+class _ClientUuidUniqueViolationError(Exception):
+    """模擬 asyncpg 回報的 client_uuid 唯一索引違反，附上可辨識的 constraint_name。"""
+
+    constraint_name = "ix_diet_logs_client_uuid"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_prepare_log_data_given_client_uuid_owned_by_other_user_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """INSERT 撞 client_uuid 唯一索引、且 owner 範圍回查落空（他人使用）→ 409 ConflictError 而非 500。"""
+
+    def _raise_client_uuid_violation(*_args: object, **_kwargs: object) -> None:
+        raise DatabaseError() from IntegrityError("unique violation", {}, _ClientUuidUniqueViolationError("dup"))
+
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
+    food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
+    food_repo.create = AsyncMock(return_value=_food_item(id=20))
+    diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
+    diet_repo.create = AsyncMock(side_effect=_raise_client_uuid_violation)
+    svc = _svc(mock_db, diet_log_repo=diet_repo, food_item_repo=food_repo)
+    body = DietLogCreate(
+        food_item_id=10, serving_count=Decimal("1.0"), meal_type=MealType.LUNCH, record_at=None, client_uuid=uuid4()
+    )
+
+    with pytest.raises(ConflictError, match="用戶端識別碼衝突"):
+        await svc._prepare_log_data(1, body)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_logs_batch_given_opposite_food_orders_will_lock_foods_in_ascending_id_order(
+    mock_db: AsyncMock,
+) -> None:
+    """兩批以相反順序記錄同一組食物時，來源食物鎖定順序皆為 id 遞增（避免死結），回傳仍依請求順序。"""
+    locked_ids: list[int] = []
+
+    async def _lock(*, record_id: int) -> FoodItem:
+        locked_ids.append(record_id)
+        return _food_item(id=record_id, is_public=False, creator_id=1)
+
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_id_for_update = AsyncMock(side_effect=_lock)
+    diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
+    diet_repo.create = AsyncMock(side_effect=[_diet_log_row(id=1), _diet_log_row(id=2)])
+    svc = _svc(mock_db, diet_log_repo=diet_repo, food_item_repo=food_repo)
+    items = [
+        DietLogCreate(food_item_id=30, serving_count=Decimal("1.0"), meal_type=MealType.BREAKFAST, record_at=None),
+        DietLogCreate(food_item_id=10, serving_count=Decimal("1.0"), meal_type=MealType.DINNER, record_at=None),
+    ]
+
+    out = await svc.create_logs_batch(1, items)
+
+    # 預先鎖定階段（前兩次）必為遞增；之後逐筆處理才依請求順序（30 → 10）
+    assert locked_ids[:2] == [10, 30]
+    assert [log.id for log in out] == [1, 2]
+    mock_db.commit.assert_awaited_once()

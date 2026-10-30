@@ -32,6 +32,10 @@ if args[-2:] == ["config", "--services"]:
         print("image_toon")
 if args[0] == "inspect" and os.environ.get("FAKE_BACKUP_EXISTS") == "0":
     sys.exit(1)
+if args[:2] == ["volume", "ls"] and os.environ.get("FAKE_PG_VOLUME"):
+    print(os.environ["FAKE_PG_VOLUME"])
+if args[0] == "run":
+    print(os.environ.get("FAKE_PG_VOLUME_CONTENT", ""))
 if args[:2] == ["inspect", "-f"]:
     print(os.environ.get("FAKE_BACKUP_RUNNING", "true"))
 failure = os.environ["FAKE_DOCKER_FAILURE"]
@@ -179,4 +183,23 @@ def test_deploy_given_no_backup_container_will_skip_backup_as_first_deploy(tmp_p
     assert run.result.returncode == 0, run.result.stderr
     assert _compose_up_called(run)
     assert not any(call["args"][:1] == ["exec"] for call in run.calls)
+    assert "首次部署" in run.result.stdout
+
+
+@pytest.mark.unit
+def test_deploy_given_no_backup_container_but_pg_volume_has_data_will_abort_before_compose_up(tmp_path: Path) -> None:
+    """備份容器被誤刪但資料庫 volume 仍有資料時，不可當成首次部署而在 migration 前不備份。"""
+    env = {"FAKE_BACKUP_EXISTS": "0", "FAKE_PG_VOLUME": "docker_fatkai_api_pg_data", "FAKE_PG_VOLUME_CONTENT": "18"}
+    run = _run_deploy(tmp_path, workers=False, extra_env=env)
+    assert run.result.returncode != 0
+    assert not _compose_up_called(run)
+    assert "已有資料" in run.result.stdout
+
+
+@pytest.mark.unit
+def test_deploy_given_no_backup_container_and_empty_pg_volume_will_skip_backup_as_first_deploy(tmp_path: Path) -> None:
+    env = {"FAKE_BACKUP_EXISTS": "0", "FAKE_PG_VOLUME": "docker_fatkai_api_pg_data", "FAKE_PG_VOLUME_CONTENT": ""}
+    run = _run_deploy(tmp_path, workers=False, extra_env=env)
+    assert run.result.returncode == 0, run.result.stderr
+    assert _compose_up_called(run)
     assert "首次部署" in run.result.stdout

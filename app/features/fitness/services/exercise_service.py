@@ -183,6 +183,9 @@ class ExerciseService:
             raise NotFoundError(message="找不到該動作項目")
 
         if exercise.creator_id != current_user.user_id:
+            # 他人的私人動作對非 owner 不可見：與「不存在」同為 404，不洩漏 id 存在性
+            if not exercise.is_public:
+                raise NotFoundError(message="找不到該動作項目")
             is_public_root = exercise.is_public and exercise.parent_id is None
             if not (is_public_root and current_user.is_admin):
                 raise AccessDeniedError(message="您無權刪除此動作")
@@ -243,7 +246,8 @@ class ExerciseService:
 
         # Private Exercise 只有 creator 能讀寫，Admin 也不例外，與 FoodItem 一致（Admin 管理目錄走 /admin 路由）
         if not exercise.is_public and exercise.creator_id != current_user.user_id:
-            raise AccessDeniedError(message="您無權查看或修改此私人動作")
+            # 與「不存在」回同一個 404，避免非 owner 藉 403／404 差異枚舉他人私人動作 id
+            raise NotFoundError(message="找不到該動作項目")
 
         return exercise
 
@@ -254,6 +258,7 @@ class ExerciseService:
 
         # 與 _get_authorized_exercise（讀取路徑）的 owner 規則一致
         if not exercise.is_public and exercise.creator_id != current_user.user_id:
-            raise AccessDeniedError(message="您無權查看或修改此私人動作")
+            # 與「不存在」回同一個 404，避免非 owner 藉 403／404 差異枚舉他人私人動作 id
+            raise NotFoundError(message="找不到該動作項目")
 
         return exercise

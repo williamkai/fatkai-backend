@@ -139,10 +139,10 @@ async def test_handle_entry_given_result_xadd_fails_then_recovers_will_retry_and
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_handle_entry_given_result_xadd_keeps_failing_will_remove_output_and_raise(
+async def test_handle_entry_given_result_xadd_keeps_failing_will_keep_output_and_raise(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """結果一直送不出去時，不能把已寫出的輸出檔留在 uploads；刪除後把錯誤往外拋讓容器重啟。"""
+    """結果一直送不出去時，XADD 可能其實已被接受（API 已登記該檔），不得刪除輸出檔；錯誤往外拋讓容器重啟。"""
     output = "b" * 32 + ".webp"
     (tmp_path / output).write_bytes(b"x")
     _ok_result_job(monkeypatch, output)
@@ -153,7 +153,7 @@ async def test_handle_entry_given_result_xadd_keeps_failing_will_remove_output_a
     with pytest.raises(RedisError):
         await consumer._handle_entry(redis, _settings(tmp_path), _renderer(), "1-0", {PAYLOAD_FIELD: _JOB_JSON})
 
-    assert not (tmp_path / output).exists()
+    assert (tmp_path / output).exists()
     redis.xack.assert_not_awaited()
 
 

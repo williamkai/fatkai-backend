@@ -423,3 +423,76 @@ async def test_list_active_summaries_given_many_budgets_in_same_period_will_quer
     transaction_repo.sum_by_categories_grouped.assert_awaited_once()
     assert [summary.items[0].spent_amount for summary in summaries] == [Decimal("30"), Decimal("70"), Decimal("0")]
     assert [summary.items[0].is_over_budget for summary in summaries] == [False, True, False]
+
+
+def _budget_read_row(budget_id: int = 7) -> FinanceBudget:
+    """BudgetRead.model_validate 可用的假預算。"""
+    now = now_utc()
+    return cast(
+        FinanceBudget,
+        SimpleNamespace(
+            id=budget_id,
+            client_uuid="11111111-1111-1111-1111-111111111111",
+            user_id=3,
+            name="生活費",
+            period_type=FinanceBudgetPeriodType.MONTHLY.value,
+            billing_start_day=1,
+            total_limit_amount=None,
+            is_active=True,
+            items=[],
+            created_at=now,
+            updated_at=now,
+        ),
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_budget_given_existing_client_uuid_will_return_existing_without_write() -> None:
+    """冪等重送：client_uuid 已存在 → 回既有預算，不跑分類 preflight、不 INSERT、不 commit。"""
+    session = AsyncMock(spec=AsyncSession)
+    budget_repo = AsyncMock(spec=FinanceBudgetRepository)
+    budget_repo.get_by_user_and_client_uuid = AsyncMock(return_value=_budget_read_row(7))
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    service = FinanceBudgetService(session, budget_repo, category_repo, AsyncMock(spec=FinanceTransactionRepository))
+
+    result = await service.create_budget(
+        user_id=3,
+        obj_in=BudgetCreate(
+            name="生活費",
+            total_limit_amount=None,
+            items=[BudgetItemCreate(category_id=5, limit_amount=Decimal("3000"))],
+        ),
+    )
+
+    assert result.id == 7
+    category_repo.get_by_ids_for_user_for_reference.assert_not_awaited()
+    budget_repo.create.assert_not_awaited()
+    budget_repo.create_item.assert_not_awaited()
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_budget_given_integrity_error_and_client_uuid_hit_will_return_existing() -> None:
+    """INSERT 撞 client_uuid 唯一約束後回查命中：回既有預算，不建立明細、不 commit。"""
+    session = AsyncMock(spec=AsyncSession)
+    stub_begin_nested(session)
+    budget_repo = AsyncMock(spec=FinanceBudgetRepository)
+    budget_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, _budget_read_row(7)])
+    budget_repo.create = AsyncMock(side_effect=_raise_db_category_fk_violation)
+    service = FinanceBudgetService(
+        session,
+        budget_repo,
+        AsyncMock(spec=FinanceCategoryRepository),
+        AsyncMock(spec=FinanceTransactionRepository),
+    )
+
+    result = await service.create_budget(
+        user_id=3, obj_in=BudgetCreate(name="生活費", total_limit_amount=None, items=[])
+    )
+
+    assert result.id == 7
+    assert budget_repo.get_by_user_and_client_uuid.await_count == 2
+    budget_repo.create_item.assert_not_awaited()
+    session.commit.assert_not_awaited()

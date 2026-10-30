@@ -250,3 +250,74 @@ async def test_delete_category_given_system_category_will_preserve_existing_acce
     category_repo.has_delete_references.assert_not_called()
     category_repo.soft_delete.assert_not_called()
     mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_category_given_existing_client_uuid_will_return_existing_without_write(
+    mock_db: AsyncMock,
+) -> None:
+    """冪等重送：client_uuid 已存在 → 回既有分類，不檢查名稱、不 INSERT、不 commit。"""
+    existing = _category_row(id=9)
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    svc = _svc(mock_db, category_repo)
+    category_repo.get_by_user_and_client_uuid = AsyncMock(return_value=existing)
+
+    result = await svc.create_category(
+        1,
+        CategoryCreate.model_validate({"name": "外食", "category_type": "expense"}),
+    )
+
+    assert result.id == 9
+    category_repo.name_exists.assert_not_awaited()
+    category_repo.create.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_category_given_integrity_error_and_client_uuid_hit_will_return_existing(
+    mock_db: AsyncMock,
+) -> None:
+    """INSERT 撞唯一約束後以 client_uuid 回查命中：代表自己的併發重送已成功 → 回既有資源而非 409。"""
+    existing = _category_row(id=9)
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.name_exists = AsyncMock(return_value=False)
+    category_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+    svc = _svc(mock_db, category_repo)
+    category_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, existing])
+
+    result = await svc.create_category(
+        1,
+        CategoryCreate.model_validate({"name": "外食", "category_type": "expense"}),
+    )
+
+    assert result.id == 9
+    assert category_repo.get_by_user_and_client_uuid.await_count == 2
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_child_category_given_client_uuid_created_while_waiting_parent_lock_will_return_existing(
+    mock_db: AsyncMock,
+) -> None:
+    """取得 parent row lock 後、name_exists 預檢前重查 client_uuid：等鎖期間已被同 key 請求建立
+    → 回既有分類，不誤判成同層同名 409。"""
+    parent = _category_row(id=1, name="餐飲", category_type="expense")
+    winner = _category_row(id=9, name="早餐", parent_id=1)
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    category_repo.get_by_user_and_id_for_update = AsyncMock(return_value=parent)
+    category_repo.name_exists = AsyncMock(return_value=True)
+    svc = _svc(mock_db, category_repo)
+    category_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, winner])
+
+    result = await svc.create_category(
+        1,
+        CategoryCreate.model_validate({"name": "早餐", "category_type": "expense", "parent_id": 1}),
+    )
+
+    assert result.id == 9
+    category_repo.name_exists.assert_not_awaited()
+    category_repo.create.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()

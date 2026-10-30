@@ -124,10 +124,21 @@ def _classify(path: Path, size_bytes: int) -> ModelEntry | None:
     except (OSError, ValueError) as error:
         logger.warning("無法讀取模型檔頭，已略過：%s（%s）", path.name, type(error).__name__)
         return None
+    try:
+        return _entry_from_header(path.name, size_bytes, header)
+    except (AttributeError, TypeError, ValueError, KeyError) as error:
+        # 單一檔頭內容異常（形狀或 metadata 型別錯誤）不可讓整輪清單回報中止
+        logger.warning("模型檔頭內容異常，已略過：%s（%s）", path.name, type(error).__name__)
+        return None
+
+
+def _entry_from_header(filename: str, size_bytes: int, header: dict[str, Any]) -> ModelEntry | None:
     metadata = header.pop("__metadata__", None) or {}
+    if not isinstance(metadata, dict):
+        raise ValueError("__metadata__ 不是物件")
     if any(".lora_down." in key or ".lora_A." in key for key in header):
         return ModelEntry(
-            filename=path.name,
+            filename=filename,
             kind="lora",
             base=_lora_base(header),
             size_bytes=size_bytes,
@@ -135,7 +146,7 @@ def _classify(path: Path, size_bytes: int) -> ModelEntry | None:
         )
     if any(key.startswith("model.diffusion_model.") for key in header):
         return ModelEntry(
-            filename=path.name,
+            filename=filename,
             kind="checkpoint",
             base=_checkpoint_base(header),
             size_bytes=size_bytes,

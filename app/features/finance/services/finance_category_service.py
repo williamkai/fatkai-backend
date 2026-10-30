@@ -41,6 +41,11 @@ class FinanceCategoryService:
                 raise BusinessError(message="子分類的 category_type 必須與父層相同")
             if parent.parent_id is not None:
                 raise BusinessError(message="僅支援兩層分類結構，不可繼續往下建子分類")
+            # 已持有 parent row lock：同 key 的並行重送可能在等鎖期間由另一請求建立並 commit，
+            # 須在 name_exists 預檢前再查一次，否則會把重送誤判成名稱重複的 409。
+            raced_before_insert = await self.category_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
+            if raced_before_insert:
+                return CategoryRead.model_validate(raced_before_insert)
 
         if await self.category_repo.name_exists(
             user_id=user_id,
