@@ -19,7 +19,7 @@ The database row is the only source of truth. Redis key `system_modules:disabled
 - One extra Redis `SMEMBERS` per Module-guarded request for regular Users. The set holds at most a few codes.
 - If Redis is flushed while the app keeps running, disabled Modules reopen until the next startup or the next PATCH of that Module.
 - The PWA must not treat `MODULE_UNAVAILABLE` as "server unreachable": keep drafts pending for the disabled Module instead of switching every Module to offline mode.
-- `SystemModule.is_active` no longer only hides the catalog and blocks new applications; it also blocks use.
+- `SystemModule.is_active` no longer only hides the catalog and blocks new applications; it also blocks use. Exception: `CHAT` only gates room creation (see `CONTEXT.md`); disabling it does not block existing rooms (known-design §100).
 - Exception by design: tokenless public paths are covered too where they have an owner. The `date_invite` Guest entry points check the Host's `is_active` and the `DATE_INVITE` availability (401 `AUTH_FAILED` / 503 `MODULE_UNAVAILABLE`) via a dedicated dependency, since they carry no JWT and therefore no `require_module`.
 
 ## Considered Options

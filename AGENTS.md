@@ -236,7 +236,6 @@ Use only `app/utils/date_utils.py` entry points:
 | Taipei month boundaries | `now_tpe()` |
 | User-selected date range | `datetime.combine(d, time.min, tzinfo=TPE_TZ)` |
 | SQL GROUP BY calendar date | `timestamptz_to_tpe_calendar_date()` |
-| API display string | `to_tpe_str()` |
 
 `datetime.now(UTC)`, `datetime.now(UTC).date()`, and `date.today()` are forbidden in business code.
 
