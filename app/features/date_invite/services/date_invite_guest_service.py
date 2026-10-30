@@ -1,6 +1,9 @@
+from datetime import timedelta
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, NotFoundError
+from app.features.date_invite.constants import FINALIZED_GUEST_ACCESS_DAYS
 from app.features.date_invite.models import DateInvite, DateInviteGuest
 from app.features.date_invite.repositories import (
     DateInviteGuestRepository,
@@ -117,6 +120,13 @@ class DateInviteGuestService:
     async def _get_guest_by_token(self, token: str, *, for_update: bool = False) -> DateInviteGuest:
         guest = await self.guest_repo.get_by_token(token, for_update=for_update)
         if not guest:
+            raise NotFoundError(message="邀請連結無效")
+        invite = guest.invite
+        if (
+            invite.status == DateInviteStatus.FINALIZED.value
+            and invite.finalized_date is not None
+            and today_tpe() > invite.finalized_date + timedelta(days=FINALIZED_GUEST_ACCESS_DAYS)
+        ):
             raise NotFoundError(message="邀請連結無效")
         return guest
 

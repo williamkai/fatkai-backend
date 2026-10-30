@@ -1,14 +1,18 @@
 # tests/services/test_pending_registration_store.py
 """PendingRegistrationStore 單元測試（Redis 失敗路徑以 mock 模擬）。"""
 
+from typing import cast
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from redis.asyncio import Redis
 from redis.asyncio.client import Pipeline
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.core.exceptions import RedisUnavailableError
 from app.features.auth.services.pending_registration_store import PendingRegistrationStore
+from app.features.auth.types import PendingRegistrationConflict, PendingRegistrationData
+from tests.support.fake_redis import InMemoryRedis
 
 
 def _make_failing_pipeline(mock_redis: AsyncMock) -> None:
@@ -94,3 +98,46 @@ async def test_delete_given_redis_failure_will_raise_redis_unavailable_error(
         await store.delete(token="token-x", email="user@example.com", username="user")
 
     assert caught.value.status_code == 503
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("username", ["kaicase", "KAICASE", "kAiCaSe"])
+async def test_reserve_registration_given_pending_case_variant_will_reject_and_preserve_original_data(
+    username: str,
+) -> None:
+    redis = InMemoryRedis()
+    store = PendingRegistrationStore(cast(Redis, redis))
+    original: PendingRegistrationData = {"email": "first@example.com", "username": "KaiCase"}
+    assert await store.reserve_registration(token="first", data=original) is None
+
+    conflict = await store.reserve_registration(
+        token="second", data={"email": "second@example.com", "username": username}
+    )
+
+    assert conflict is PendingRegistrationConflict.USERNAME
+    raw = await store.get_raw_by_token("first")
+    assert raw is not None
+    assert store.parse_registration_data(raw) == original
+    assert await store.get_raw_by_token("second") is None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_rotate_and_delete_given_mixed_case_username_will_update_same_normalized_reservation() -> None:
+    redis = InMemoryRedis()
+    store = PendingRegistrationStore(cast(Redis, redis))
+    assert (
+        await store.reserve_registration(token="original", data={"email": "first@example.com", "username": "KaiCase"})
+        is None
+    )
+
+    token = await store.rotate_registration_token(old_token="original", email="first@example.com")
+
+    assert token is not None
+    assert redis._data["pending_reg_username:kaicase"] == token
+    raw = await store.get_raw_by_token(token)
+    assert raw is not None
+    assert store.parse_registration_data(raw) == {"email": "first@example.com", "username": "KaiCase"}
+    await store.delete(token, "first@example.com", "KAICASE")
+    assert redis._data == {}

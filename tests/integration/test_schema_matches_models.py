@@ -11,9 +11,10 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import Table, UniqueConstraint, inspect
+from sqlalchemy import Column, Index, Table, UniqueConstraint, inspect
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Connection
+from sqlalchemy.engine.interfaces import ReflectedIndex
 
 import app.models  # noqa: F401  # 先載入全部 ORM model，Base.metadata 才含所有資料表
 from app.database.base import Base
@@ -81,6 +82,58 @@ def _model_default(column: Any) -> str | None:
     return _normalize_default(str(compiled))
 
 
+def _normalize_index_expression(raw: str) -> str:
+    """保留運算結構與字串值，只消除隱式文字轉型、非引號大小寫及多餘括號。"""
+    quoted = r"('(?:[^']|'')*'|\"(?:[^\"]|\"\")*\")"
+    parts = re.split(quoted, raw)
+    for position in range(0, len(parts), 2):
+        parts[position] = re.sub(r"::(?:character varying|text)\b", "", parts[position].lower())
+    tokens = [match.group() for match in re.finditer(quoted + r"|\w+|<>|!=|<=|>=|\|\||::|[^\s]", "".join(parts))]
+    while True:
+        stack: list[int] = []
+        redundant: set[int] = set()
+        for position, token in enumerate(tokens):
+            if token == "(":
+                stack.append(position)
+            elif token == ")":
+                start = stack.pop()
+                outer = start == 0 and position == len(tokens) - 1
+                doubled = start > 0 and tokens[start - 1] == "(" and tokens[position + 1 : position + 2] == [")"]
+                identifier = (
+                    position == start + 2
+                    and tokens[start + 1].isidentifier()
+                    and (start == 0 or not tokens[start - 1].isidentifier())
+                )
+                if outer or doubled or identifier:
+                    redundant.update((start, position))
+        if not redundant:
+            return " ".join(tokens)
+        tokens = [token for position, token in enumerate(tokens) if position not in redundant]
+
+
+def _model_index_keys(index: Index) -> tuple[str, ...]:
+    keys: list[str] = []
+    for expression in index.expressions:
+        if isinstance(expression, str):
+            raw = expression
+        elif isinstance(expression, Column):
+            raw = expression.name
+        else:
+            raw = str(
+                expression.compile(dialect=_DIALECT, compile_kwargs={"literal_binds": True, "include_table": False})
+            )
+        keys.append(_normalize_index_expression(raw))
+    return tuple(keys)
+
+
+def _database_index_keys(index: ReflectedIndex) -> tuple[str, ...]:
+    keys: list[str] = []
+    for expression in index.get("expressions") or index["column_names"]:
+        assert expression is not None, f"索引 {index['name']} 的 expression 未被反射"
+        keys.append(_normalize_index_expression(expression))
+    return tuple(keys)
+
+
 def _model_shape(table: Table) -> dict[str, Any]:
     fks = {
         (
@@ -100,12 +153,15 @@ def _model_shape(table: Table) -> dict[str, Any]:
             for constraint in table.constraints
             if isinstance(constraint, UniqueConstraint)
         }
-        | {tuple(sorted(column.name for column in index.columns)) for index in table.indexes if index.unique},
+        | {
+            tuple(sorted(column.name for column in index.columns))
+            for index in table.indexes
+            if index.unique and all(isinstance(expression, Column) for expression in index.expressions)
+        },
         "index_names": {index.name for index in table.indexes},
         "index_shapes": {
-            index.name: (tuple(column.name for column in index.columns), bool(index.unique), _model_predicate(index))
+            index.name: (_model_index_keys(index), bool(index.unique), _model_predicate(index))
             for index in table.indexes
-            if not index.expressions or all(hasattr(expr, "name") for expr in index.expressions)
         },
     }
 
@@ -126,7 +182,7 @@ def _database_shape(connection: Connection, table_name: str) -> dict[str, Any]:
     unique |= {
         tuple(sorted(name for name in ix["column_names"] if name is not None))
         for ix in indexes
-        if ix.get("unique") and ix["column_names"]
+        if ix.get("unique") and ix["column_names"] and all(name is not None for name in ix["column_names"])
     }
     return {
         "columns": {
@@ -141,7 +197,7 @@ def _database_shape(connection: Connection, table_name: str) -> dict[str, Any]:
         "index_names": {ix["name"] for ix in indexes},
         "index_shapes": {
             ix["name"]: (
-                tuple(name for name in ix["column_names"] if name is not None),
+                _database_index_keys(ix),
                 bool(ix.get("unique")),
                 _normalize_predicate((ix.get("dialect_options") or {}).get("postgresql_where")),
             )
@@ -172,7 +228,7 @@ async def test_migrated_schema_given_table_will_match_orm_columns_constraints_an
     assert database["foreign_keys"] == model["foreign_keys"]
     assert database["unique_columns"] == model["unique_columns"]
     assert database["index_names"] >= model["index_names"]
-    # 索引的欄位順序與 unique 旗標也要一致；partial index 的 WHERE 條件也要一致
+    # 索引的欄位／expression 順序與 unique 旗標也要一致；partial index 的 WHERE 條件也要一致
     assert {name: database["index_shapes"][name] for name in model["index_shapes"]} == model["index_shapes"]
 
 
@@ -252,3 +308,47 @@ async def test_schema_comparison_given_soft_delete_partial_unique_will_compare_p
     assert partial, "finance_accounts 應至少有一個 partial index"
     assert all("deleted_atisnull" in shape[2] for shape in partial.values())
     assert {name: database["index_shapes"][name] for name in partial} == partial
+
+
+async def test_schema_comparison_given_username_expression_index_will_compare_expression_and_unique(
+    transactional_app: FastAPI,
+) -> None:
+    async with engine.connect() as connection:
+        model, database = await connection.run_sync(_compare, "users")
+
+    expected = ((_normalize_index_expression("lower(username)"),), True, None)
+    assert model["index_shapes"]["uq_users_username_lower"] == expected
+    assert database["index_shapes"]["uq_users_username_lower"] == expected
+    assert ("username",) not in model["unique_columns"]
+    assert ("username",) not in database["unique_columns"]
+    assert () not in database["unique_columns"]
+
+
+@pytest.mark.parametrize(
+    ("model", "database"),
+    [
+        ("lower(username)", "lower((username)::text)"),
+        ("LOWER(COALESCE(brand, ''))", "lower((COALESCE(brand, ''::character varying))::text)"),
+    ],
+)
+async def test_normalize_index_expression_given_postgresql_text_casts_will_compare_equal(
+    model: str, database: str
+) -> None:
+    assert _normalize_index_expression(model) == _normalize_index_expression(database)
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        ("lower(username)", "username"),
+        ("lower(username)", "upper(username)"),
+        ("lower(username)", "lower(email)"),
+        ("a * (b + c)", "a * b + c"),
+        ("coalesce(username, 'Kai')", "coalesce(username, 'kai')"),
+        ("username::integer", "username::text"),
+    ],
+)
+async def test_normalize_index_expression_given_different_expressions_will_remain_distinct(
+    left: str, right: str
+) -> None:
+    assert _normalize_index_expression(left) != _normalize_index_expression(right)

@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError
 from app.features.date_invite.repositories import DateLocationRepository
-from app.features.date_invite.schemas.location_schema import LocationCreate, LocationUpdate
+from app.features.date_invite.schemas.location_schema import FinalizedLocationUpdate, LocationCreate, LocationUpdate
 from app.features.date_invite.services.date_location_service import DateLocationService
 from app.features.file.services import FileService
 from app.shared.types import PaginationResult
@@ -133,6 +133,7 @@ async def test_delete_location_given_not_owned_will_raise_not_found(mock_db: Asy
 async def test_delete_location_given_owned_will_soft_delete_and_commit(mock_db: AsyncMock) -> None:
     location_repo = AsyncMock(spec=DateLocationRepository)
     location_repo.get_by_host_and_id = AsyncMock(return_value=_location_ns(id=3))
+    location_repo.list_open_invites_using_location.return_value = []
     svc = _svc(mock_db, location_repo)
 
     result = await svc.delete_location(host_user_id=1, location_id=3)
@@ -186,3 +187,130 @@ async def test_update_location_given_new_image_file_id_will_lock_file_before_upd
     await svc.update_location(host_user_id=1, location_id=1, obj_in=_location_update(image_file_id=None))
 
     file_service.get_referenceable_file_for_update.assert_awaited_once_with(user_id=1, file_id=8)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_delete_location_given_open_invite_references_will_raise_conflict_with_invites(
+    mock_db: AsyncMock,
+) -> None:
+    repo = AsyncMock(spec=DateLocationRepository)
+    repo.get_by_host_and_id.return_value = _location_ns()
+    repo.list_open_invites_using_location.return_value = [(10, "週末出遊"), (11, "晚餐")]
+    service = _svc(mock_db, repo)
+
+    with pytest.raises(ConflictError) as error:
+        await service.delete_location(1, 1)
+
+    assert error.value.status_code == 409
+    assert error.value.data == {"invites": [{"id": 10, "title": "週末出遊"}, {"id": 11, "title": "晚餐"}]}
+    repo.list_open_invites_using_location.assert_awaited_once_with(1, 1)
+    repo.soft_delete.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("file_only", [False, True])
+async def test_update_finalized_location_given_image_file_will_lock_preserve_text_and_commit_once(
+    mock_db: AsyncMock,
+    legacy: bool,
+    file_only: bool,
+) -> None:
+    location = _location_ns(name="原始名稱", image_url="https://example.com/old.jpg")
+    snapshot = (
+        None
+        if legacy
+        else {
+            key: value
+            for key, value in {**location.__dict__, "name": "定案名稱"}.items()
+            if key in ("id", "name", "address", "note", "image_url", "image_file_id", "map_url")
+        }
+    )
+    link = SimpleNamespace(location=location, location_snapshot=snapshot)
+    repo = AsyncMock(spec=DateLocationRepository)
+    repo.get_finalized_location_for_update.return_value = link
+    files = AsyncMock(spec=FileService)
+    service = _svc(mock_db, repo, files)
+    files.get_referenceable_file_for_update.return_value = SimpleNamespace(url="https://example.com/file.jpg")
+    payload = FinalizedLocationUpdate.model_validate(
+        {"image_file_id": 7} if file_only else {"image_file_id": 7, "image_url": "https://example.com/new.jpg"}
+    )
+
+    result = await service.update_finalized_location(1, 3, payload)
+
+    repo.get_finalized_location_for_update.assert_awaited_once_with(1, 3)
+    files.get_referenceable_file_for_update.assert_awaited_once_with(user_id=1, file_id=7)
+    assert result.name == ("原始名稱" if legacy else "定案名稱")
+    assert result.image_file_id == 7
+    assert result.image_url == "https://example.com/file.jpg"
+    assert location.image_url == "https://example.com/old.jpg"
+    assert snapshot is None or snapshot["image_url"] == "https://example.com/old.jpg"
+    repo.update_finalized_snapshot.assert_awaited_once_with(link, result.model_dump(mode="json"))
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_finalized_location_given_unavailable_invite_will_raise_not_found_without_commit(
+    mock_db: AsyncMock,
+) -> None:
+    repo = AsyncMock(spec=DateLocationRepository)
+    repo.get_finalized_location_for_update.return_value = None
+    files = AsyncMock(spec=FileService)
+    service = _svc(mock_db, repo, files)
+
+    with pytest.raises(NotFoundError):
+        await service.update_finalized_location(1, 3, FinalizedLocationUpdate.model_validate({"image_file_id": 7}))
+
+    files.get_referenceable_file_for_update.assert_not_awaited()
+    repo.update_finalized_snapshot.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_finalized_location_given_unreferenceable_image_will_fail_before_snapshot_write(
+    mock_db: AsyncMock,
+) -> None:
+    repo = AsyncMock(spec=DateLocationRepository)
+    repo.get_finalized_location_for_update.return_value = SimpleNamespace(location_snapshot=None)
+    files = AsyncMock(spec=FileService)
+    files.get_referenceable_file_for_update.side_effect = NotFoundError(message="找不到該圖片檔案")
+    service = _svc(mock_db, repo, files)
+
+    with pytest.raises(NotFoundError, match="找不到該圖片檔案"):
+        await service.update_finalized_location(1, 3, FinalizedLocationUpdate.model_validate({"image_file_id": 7}))
+
+    repo.update_finalized_snapshot.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [{}, {"image_url": None}, {"image_file_id": None}])
+async def test_update_finalized_location_given_omitted_or_null_image_fields_will_preserve_or_clear_only_sent_fields(
+    mock_db: AsyncMock,
+    payload: dict[str, None],
+) -> None:
+    location = _location_ns(image_url="https://example.com/old.jpg", image_file_id=8)
+    link = SimpleNamespace(
+        location=location,
+        location_snapshot={
+            key: value
+            for key, value in location.__dict__.items()
+            if key in ("id", "name", "address", "note", "image_url", "image_file_id", "map_url")
+        },
+    )
+    repo = AsyncMock(spec=DateLocationRepository)
+    repo.get_finalized_location_for_update.return_value = link
+    files = AsyncMock(spec=FileService)
+    service = _svc(mock_db, repo, files)
+
+    result = await service.update_finalized_location(1, 3, FinalizedLocationUpdate.model_validate(payload))
+
+    assert result.image_url == (None if "image_url" in payload else location.image_url)
+    assert result.image_file_id == (None if "image_file_id" in payload else 8)
+    files.get_referenceable_file_for_update.assert_not_awaited()
+    mock_db.commit.assert_awaited_once()

@@ -7,12 +7,13 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient, Response
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import DatabaseError, NotFoundError
 from app.database.postgres import AsyncSessionLocal
-from app.features.date_invite.models import DateInvite, DateInviteGuest, DateInviteResponse
+from app.database.redis import redis_manager
+from app.features.date_invite.models import DateInvite, DateInviteGuest, DateInviteLocation, DateInviteResponse
 from app.features.date_invite.repositories import (
     DateInviteGuestRepository,
     DateInviteLocationRepository,
@@ -21,11 +22,12 @@ from app.features.date_invite.repositories import (
     DateLocationRepository,
 )
 from app.features.date_invite.schemas.guest_public_schema import GuestResponseSubmit, GuestRsvpRequest
+from app.features.date_invite.services import date_invite_guest_service as guest_service_module
 from app.features.date_invite.services.date_invite_guest_service import DateInviteGuestService
 from app.features.date_invite.services.date_invite_service import DateInviteService
 from app.features.date_invite.use_cases import finalize_date_invite_use_case as finalize_use_case_module
 from app.features.user.models import User
-from app.shared.constants import DateInviteGuestStatus, ModuleCode
+from app.shared.constants import DISABLED_MODULES_KEY, DateInviteGuestStatus, ModuleCode
 from app.utils.date_utils import TPE_TZ, now_utc, today_tpe
 from tests.support.api_client import async_login, auth_headers
 from tests.support.integration_database import AsyncSessionFactory
@@ -726,3 +728,254 @@ async def test_guest_response_given_failure_after_upsert_will_roll_back_response
     assert failed.status_code == 500
     assert detail["guests"][0]["status"] == "pending"
     assert detail["guests"][0]["response"] is None
+
+
+async def _finalize_for_image_test(
+    client: AsyncClient,
+    headers: dict[str, str],
+    invite: dict[str, Any],
+) -> dict[str, Any]:
+    return _data(
+        await client.post(
+            f"{_BASE}/{invite['id']}/finalize",
+            headers=headers,
+            json={
+                "location_id": invite["locations"][0]["id"],
+                "finalized_date": (today_tpe() + timedelta(days=2)).isoformat(),
+                "finalized_period": "afternoon",
+            },
+        )
+    )
+
+
+async def _guest_requests(client: AsyncClient, token: str) -> list[Response]:
+    headers = _guest_headers(token)
+    return [
+        await client.get(f"{_BASE}/guest/view", headers=headers),
+        await client.post(f"{_BASE}/guest/response", headers=headers, json={"attending": False}),
+        await client.post(f"{_BASE}/guest/rsvp", headers=headers, json={"attending": True}),
+    ]
+
+
+@pytest.mark.parametrize("days_after", [30, 31])
+async def test_guest_access_given_finalized_expiry_boundary_will_limit_only_guest_tokens(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    days_after: int,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    invite = await _create_invite(async_client, headers)
+    guest = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
+    await _finalize_for_image_test(async_client, headers, invite)
+    before = await _snapshot(transactional_session_factory, invite["id"])
+    guest_today = today_tpe() + timedelta(days=2 + days_after)
+    monkeypatch.setattr(guest_service_module, "today_tpe", lambda: guest_today)
+
+    responses = await _guest_requests(async_client, guest["token"])
+
+    if days_after == 30:
+        assert [response.status_code for response in responses] == [200, 400, 400]
+        assert responses[0].json()["data"]["view"] == "trip_recap"
+    else:
+        for response in responses:
+            assert response.status_code == 404, response.text
+            assert response.json()["code"] == "RES_NOT_FOUND"
+            assert response.json()["message"] == "邀請連結無效"
+            assert response.json()["data"] is None
+    assert await _snapshot(transactional_session_factory, invite["id"]) == before
+    assert (await async_client.get(f"{_BASE}/{invite['id']}", headers=headers)).status_code == 200
+
+
+@pytest.mark.parametrize("finalized", [False, True])
+@pytest.mark.parametrize("blocked_by", ["inactive_host", "disabled_module"])
+async def test_guest_entry_points_given_host_or_module_unavailable_will_reject_without_writing(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    finalized: bool,
+    blocked_by: str,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    invite = await _create_invite(async_client, headers)
+    guest = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
+    if finalized:
+        await _finalize_for_image_test(async_client, headers, invite)
+    before = await _snapshot(transactional_session_factory, invite["id"])
+    if blocked_by == "inactive_host":
+        await api_user_factory.set_active(credentials.user_id, is_active=False)
+        expected_status, expected_code = 401, "AUTH_FAILED"
+    else:
+        async with redis_manager.get_client() as redis:
+            await redis.sadd(DISABLED_MODULES_KEY, ModuleCode.DATE_INVITE.value)
+        expected_status, expected_code = 503, "MODULE_UNAVAILABLE"
+
+    for response in await _guest_requests(async_client, guest["token"]):
+        assert response.status_code == expected_status, response.text
+        assert response.json()["code"] == expected_code
+        assert response.json()["data"] is None
+    assert await _snapshot(transactional_session_factory, invite["id"]) == before
+
+
+@pytest.mark.parametrize("state", ["open", "finalized", "deleted"])
+async def test_delete_location_given_referencing_invite_state_will_conflict_only_for_open(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    state: str,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    invite = await _create_invite(async_client, headers)
+    if state == "finalized":
+        await _finalize_for_image_test(async_client, headers, invite)
+    elif state == "deleted":
+        _data(await async_client.delete(f"{_BASE}/{invite['id']}", headers=headers))
+    location_id = invite["locations"][0]["location"]["id"]
+
+    response = await async_client.delete(f"{_BASE}/locations/{location_id}", headers=headers)
+
+    if state == "open":
+        assert response.status_code == 409, response.text
+        assert response.json()["code"] == "RES_CONFLICT"
+        assert response.json()["data"] == {"invites": [{"id": invite["id"], "title": invite["title"]}]}
+        listed = _data(await async_client.get(f"{_BASE}/locations/", headers=headers))
+        assert [item["id"] for item in listed["items"]] == [location_id]
+    else:
+        assert _data(response) is True
+        listed = _data(await async_client.get(f"{_BASE}/locations/", headers=headers))
+        assert listed["items"] == []
+        if state == "finalized":
+            detail = _data(await async_client.get(f"{_BASE}/{invite['id']}", headers=headers))
+            assert detail["locations"][0]["location"]["name"] == "測試地點"
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_patch_finalized_location_given_owner_will_update_snapshot_for_host_and_guest_only(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+    legacy: bool,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    invite = await _create_invite(async_client, headers)
+    guest = _data(await async_client.post(f"{_BASE}/{invite['id']}/guests", headers=headers, json={}))
+    finalized = await _finalize_for_image_test(async_client, headers, invite)
+    original = finalized["locations"][0]["location"]
+    location_id = original["id"]
+    image = "https://example.com/fixed.jpg"
+    # 保持 arrange savepoint 開啟，讓 HTTP 使用同一外層交易；test body 不直接 commit。
+    async with transactional_session_factory() as session:
+        if legacy:
+            await session.execute(
+                update(DateInviteLocation)
+                .where(
+                    DateInviteLocation.invite_id == invite["id"],
+                    DateInviteLocation.is_finalized.is_(True),
+                )
+                .values(location_snapshot=None)
+            )
+            await session.flush()
+        result = _data(
+            await async_client.patch(
+                f"{_BASE}/{invite['id']}/finalized-location",
+                headers=headers,
+                json={"image_url": image, "image_file_id": None},
+            )
+        )
+        assert result == {**original, "image_url": image, "image_file_id": None}
+        detail = _data(await async_client.get(f"{_BASE}/{invite['id']}", headers=headers))
+        assert detail["locations"][0]["location"] == result
+        view = _data(await async_client.get(f"{_BASE}/guest/view", headers=_guest_headers(guest["token"])))
+        assert view["finalized_location"]["image_url"] == image
+        assert view["finalized_location"]["name"] == original["name"]
+        library = _data(await async_client.get(f"{_BASE}/locations/", headers=headers))
+        assert next(item for item in library["items"] if item["id"] == location_id) == original
+
+
+@pytest.mark.parametrize("unavailable", ["other_host", "open", "deleted", "missing"])
+async def test_patch_finalized_location_given_unavailable_invite_will_return_not_found(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    unavailable: str,
+) -> None:
+    owner = auth_headers(
+        await async_login(
+            async_client,
+            await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE})),
+        )
+    )
+    invite = await _create_invite(async_client, owner)
+    if unavailable != "open":
+        await _finalize_for_image_test(async_client, owner, invite)
+    headers = owner
+    if unavailable == "other_host":
+        headers = auth_headers(
+            await async_login(
+                async_client,
+                await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE})),
+            )
+        )
+    if unavailable == "deleted":
+        _data(await async_client.delete(f"{_BASE}/{invite['id']}", headers=owner))
+    invite_id = invite["id"] if unavailable != "missing" else invite["id"] + 999
+
+    response = await async_client.patch(
+        f"{_BASE}/{invite_id}/finalized-location",
+        headers=headers,
+        json={"image_url": "https://example.com/new.jpg"},
+    )
+
+    assert response.status_code == 404, response.text
+    assert response.json()["code"] == "RES_NOT_FOUND"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"name": "不可改名"},
+        {"address": "不可改地址"},
+        {"image_url": "javascript:alert(1)"},
+        {"image_url": "https://"},
+        {"image_url": "https://example.com/" + "x" * 2048},
+    ],
+)
+async def test_patch_finalized_location_given_immutable_field_or_invalid_url_will_reject_validation(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+    payload: dict[str, str],
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    invite = await _create_invite(async_client, headers)
+    await _finalize_for_image_test(async_client, headers, invite)
+
+    response = await async_client.patch(f"{_BASE}/{invite['id']}/finalized-location", headers=headers, json=payload)
+
+    assert response.status_code == 422, response.text
+    detail = _data(await async_client.get(f"{_BASE}/{invite['id']}", headers=headers))
+    assert detail["locations"][0]["location"]["image_url"] is None
+
+
+async def test_patch_finalized_location_given_missing_image_file_will_return_not_found_without_changing_snapshot(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.DATE_INVITE}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    invite = await _create_invite(async_client, headers)
+    finalized = await _finalize_for_image_test(async_client, headers, invite)
+
+    response = await async_client.patch(
+        f"{_BASE}/{invite['id']}/finalized-location",
+        headers=headers,
+        json={"image_file_id": 999999999},
+    )
+
+    assert response.status_code == 404, response.text
+    assert response.json()["code"] == "RES_NOT_FOUND"
+    detail = _data(await async_client.get(f"{_BASE}/{invite['id']}", headers=headers))
+    assert detail["locations"][0]["location"] == finalized["locations"][0]["location"]

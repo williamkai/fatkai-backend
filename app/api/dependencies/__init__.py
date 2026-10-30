@@ -43,6 +43,7 @@ from .guards import (
     require_module,
     require_ws_origin,
 )
+from .guards.date_invite_guest import DateInviteGuestAvailableDep
 from .providers import (
     AcceptInvitationUseCaseDep,
     AdminFileUseCaseDep,
@@ -166,6 +167,7 @@ __all__ = [
     "AuthRefreshRateLimitDep",
     "CoachingInvitationTokenRateLimitDep",
     "DateInviteGuestRateLimitDep",
+    "DateInviteGuestAvailableDep",
     "FoodRecommendationRateLimitDep",
     "ImageTransformCreateRateLimitDep",
     # Permissions

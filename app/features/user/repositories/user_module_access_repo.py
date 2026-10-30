@@ -32,9 +32,12 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
         result = await self.db.execute(stmt)
         return result.scalars().all()
 
-    async def get_record(self, user_id: int, module_id: int) -> UserModuleAccess | None:
+    async def get_record(self, user_id: int, module_id: int, *, for_update: bool = False) -> UserModuleAccess | None:
         stmt = select(self.model).where(self.model.user_id == user_id, self.model.module_id == module_id)
         stmt = stmt.options(*self._for_read_opts())
+        if for_update:
+            # 只鎖授權列，並重載既有 identity，確保轉態判斷使用鎖定後的最新狀態。
+            stmt = stmt.with_for_update(of=self.model).execution_options(populate_existing=True)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
