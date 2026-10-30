@@ -90,7 +90,7 @@ class FinanceAccountService:
             and update_data["name"] != account.name
             and await self.account_repo.name_exists(user_id=user_id, name=update_data["name"], exclude_id=account_id)
         ):
-            raise BusinessError(message=f"已有名稱為「{update_data['name']}」的帳戶")
+            raise ConflictError(message=self._duplicate_name_message(update_data["name"]))
 
         # 可預判的 credit_card_settings 驗證放在第一筆寫入前（preflight-before-write），無效請求不寫入 Account。
         await self._preflight_credit_card_settings_update(user_id, account, account_id, obj_in)
@@ -207,7 +207,7 @@ class FinanceAccountService:
                 return raced_before_insert
 
         if await self.account_repo.name_exists(user_id=user_id, name=obj_in.name):
-            raise BusinessError(message=f"已有名稱為「{obj_in.name}」的帳戶")
+            raise ConflictError(message=self._duplicate_name_message(obj_in.name))
 
         # 預設繳款帳戶 owner 驗證放在第一筆寫入前；新帳戶尚無 id，不可能指向自己。
         if obj_in.credit_card_settings and obj_in.credit_card_settings.default_payment_account_id is not None:

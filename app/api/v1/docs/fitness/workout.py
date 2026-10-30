@@ -78,6 +78,8 @@ CREATE_DESC = """
 ## 限制
 - `sets` 最多 100 組（與 list API `per_page` max 對齊）；空陣列允許。
 - `sets`陣列順序是唯一排序來源；write schema不接受`set_order`，response才回傳後端產生的1..N。
+- 同一請求內各組 `client_uuid` 不可重複（422）。
+- 組數 `client_uuid` 與其他場次、其他使用者或已刪除紀錄衝突時回 `409`，整筆請求回滾。
 - POST與所有PATCH共用`workout_write` rate limit（預設總計30次／60秒／IP）。
 """
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
@@ -92,8 +94,11 @@ CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     )
     | doc_from_exc(
         ConflictError,
-        description="client_uuid 已被其他使用者使用",
-        examples={"識別碼衝突": "用戶端識別碼衝突，請重新產生後再試一次。"},
+        description="場次或組數的 client_uuid 已被其他場次／使用者使用（含已刪除紀錄）",
+        examples={
+            "識別碼衝突": "用戶端識別碼衝突，請重新產生後再試一次。",
+            "組數識別碼衝突": "組數的用戶端識別碼衝突，請重新產生後再試一次。",
+        },
     ),
 )
 
@@ -121,6 +126,8 @@ UPDATE_DESC = """
 ## 限制
 - 若提供 `sets`，最多 100 組（與 list API `per_page` max 對齊）。
 - `sets`陣列順序是唯一排序來源；write schema不接受`set_order`。
+- 同一請求內各組 `client_uuid` 不可重複（422）；沿用本場次原有組數的 `client_uuid` 可正常替換。
+- 組數 `client_uuid` 與其他場次、其他使用者或已刪除紀錄衝突時回 `409`，整筆請求回滾（舊組數保留）。
 - POST與所有PATCH共用`workout_write` rate limit（預設總計30次／60秒／IP）；更換`session_id`不會重置budget。
 """
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
@@ -137,6 +144,11 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         BusinessError,
         description="時間區間無效",
         examples={"結束早於開始": "結束時間不可早於開始時間"},
+    )
+    | doc_from_exc(
+        ConflictError,
+        description="組數的 client_uuid 已被其他場次／使用者使用（含已刪除紀錄）",
+        examples={"組數識別碼衝突": "組數的用戶端識別碼衝突，請重新產生後再試一次。"},
     ),
 )
 

@@ -72,7 +72,8 @@ class AdminFileUseCase:
     async def update_purpose(self, file_id: int, purpose: FilePurpose) -> FileResourceRead:
         """調整檔案用途，用於把既有孤兒檔收編為素材庫或退回一般附件。
 
-        退回 attachment 會讓檔案重新落入孤兒判定，滿 grace 後可被批次清除，由呼叫端（UI）負責提醒。
+        退回 attachment 會讓檔案重新落入孤兒判定；grace 以 created_at 計算，建立已超過 24 小時的檔案
+        在下一次批次清除時就會被刪除，由呼叫端（UI）負責提醒。
         """
         record = await self.file_resource_repo.get_by_id_for_update(file_id)
         if not record:

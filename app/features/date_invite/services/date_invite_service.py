@@ -121,21 +121,24 @@ class DateInviteService:
         if invite.status != DateInviteStatus.OPEN.value:
             raise BusinessError(message="此任務已定案，無法再修改候選地點")
 
+        # invite 已 owner-scoped 並鎖列且載入 locations，直接用 id→實例 map，不再逐筆 SELECT。
+        locations_by_id = {loc.id: loc for loc in invite.locations}
+        # 先驗證全部 id 與 order，通過後才開始寫入。
         if obj_in.locations is not None:
             for item in obj_in.locations:
-                invite_location = await self.invite_location_repo.get_by_invite_and_id(
-                    invite_id, item.invite_location_id
-                )
-                if not invite_location:
+                if item.invite_location_id not in locations_by_id:
                     raise NotFoundError(message=f"找不到此任務底下的候選地點 (id={item.invite_location_id})")
-                await self.invite_location_repo.update_instance(
-                    invite_location, {"custom_message": item.custom_message}
-                )
-
         if obj_in.order is not None:
-            existing_ids = {loc.id for loc in await self.invite_location_repo.list_by_invite(invite_id)}
+            existing_ids = set(locations_by_id)
             if len(obj_in.order) != len(existing_ids) or set(obj_in.order) != existing_ids:
                 raise BusinessError(message="order 須為此任務底下全部候選地點ID的排列，不可缺漏、多餘或重複")
+
+        if obj_in.locations is not None:
+            for item in obj_in.locations:
+                await self.invite_location_repo.update_instance(
+                    locations_by_id[item.invite_location_id], {"custom_message": item.custom_message}
+                )
+        if obj_in.order is not None:
             await self.invite_location_repo.reorder(invite_id, obj_in.order)
 
         result = await self._get_read(host_user_id, invite_id)

@@ -49,13 +49,15 @@ class AdminPermissionChangeUseCase:
         """對每個目標使用者呼叫 grant_module_access_uncommitted（僅 flush，不各自 commit），
         整批僅在最後 commit 一次；epoch prepublish 於 commit 前逐一發布、repair 於 commit 後逐一補齊，
         維持 fail-closed 語意。單一使用者的預期業務例外（AppExceptionError）計入 failed_count，
-        繼續處理下一位、不中止整批操作；非預期例外則直接往外拋出，不吞掉。"""
-        target_user_ids = await self.admin_service.get_target_user_ids_for_bulk_grant(obj_in.user_ids)
+        繼續處理下一位、不中止整批操作；請求中不存在的 id 同樣計入 failed_count；非預期例外則直接往外拋出，不吞掉。"""
+        requested_user_ids = list(dict.fromkeys(obj_in.user_ids))
+        target_user_ids = await self.admin_service.get_target_user_ids_for_bulk_grant(requested_user_ids)
         module_input = ModuleAccessInput(module_code=obj_in.module_code)
 
         granted_count = 0
         already_active_count = 0
-        failed_count = 0
+        # 請求的 id 不存在也算失敗，避免 Admin 輸入錯誤 id 時被靜默略過
+        failed_count = len(requested_user_ids) - len(target_user_ids)
         pending_epochs: list[tuple[int, int]] = []
 
         for user_id in target_user_ids:
@@ -87,7 +89,7 @@ class AdminPermissionChangeUseCase:
             granted_count=granted_count,
             already_active_count=already_active_count,
             failed_count=failed_count,
-            total_user_count=len(target_user_ids),
+            total_user_count=len(requested_user_ids),
         )
 
     async def _commit_with_epoch(self, user_id: int, new_epoch: int | None) -> None:

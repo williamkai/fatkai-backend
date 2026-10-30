@@ -195,8 +195,13 @@ REMOVE_GUEST_DESC = """
 
 ## 權限
 `invite_id` 與 `guest_id` 皆須屬於同一筆任務，否則回傳 404。
+
+## 定案後限制
+任務定案（`finalized`）後，已回覆（`responded`）或已確認（`confirmed`）的受邀者不可移除，回傳 400。
 """
-REMOVE_GUEST_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], NOT_FOUND_RESPONSES)
+REMOVE_GUEST_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], BUSINESS_ERROR_RESPONSES
+)
 
 
 # =========================================
@@ -211,6 +216,7 @@ host 綜合所有訪客回覆後，決定最終地點（`location_id`，對應�
 ## 定案規則
 - `location_id` 須為此任務候選地點清單裡的項目 (`date_invite_locations.id`)，否則回傳 404。
 - `finalized_date` 須落在任務的可赴約時間區間 (`available_start_at` ～ `available_end_at`) 內，否則回傳 400。
+- `finalized_date` 不可早於台北時區（Asia/Taipei）的今天，否則回傳 400。
 
 ## 自動確認出席
 定案時，凡回覆狀態為 `responded` 且其選擇的地點與時段皆與本次定案結果一致的受邀者，

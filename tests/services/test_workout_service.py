@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import BusinessError, DatabaseError, NotFoundError
+from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.fitness.repositories import (
     ExerciseRepository,
     WorkoutSessionRepository,
@@ -635,3 +635,89 @@ async def test_fork_exercises_in_lock_order_given_unordered_duplicate_sets_will_
 
     assert forked_order == [3, 5, 7]
     assert {key: value.id for key, value in result.items()} == {3: 103, 5: 105, 7: 107}
+
+
+class _ConstraintOrigError(Exception):
+    """模擬 driver 例外：safe_constraint_name 由 orig.constraint_name 取得違反的索引名稱。"""
+
+    def __init__(self, constraint_name: str) -> None:
+        super().__init__("unique violation")
+        self.constraint_name = constraint_name
+
+
+def _raise_set_integrity(constraint_name: str) -> AsyncMock:
+    def _raiser(*_args: object, **_kwargs: object) -> None:
+        raise DatabaseError() from IntegrityError("insert", {}, _ConstraintOrigError(constraint_name))
+
+    return AsyncMock(side_effect=_raiser)
+
+
+def _create_body_with_one_set() -> WorkoutSessionCreate:
+    return WorkoutSessionCreate.model_validate(
+        {
+            "start_time": datetime(2026, 5, 3, 9, 0, 0, tzinfo=UTC),
+            "sets": [{"exercise_id": 2, "reps": 10, "weight": 50.0}],
+        }
+    )
+
+
+def _svc_for_set_write(mock_db: AsyncMock, workout_set_repo: AsyncMock) -> tuple[WorkoutService, AsyncMock]:
+    workout_session_repo = AsyncMock(spec=WorkoutSessionRepository)
+    workout_session_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
+    workout_session_repo.create = AsyncMock(return_value=SimpleNamespace(id=9))
+    workout_session_repo.get_session_with_details_for_update = AsyncMock(return_value=_session_read_ns(session_id=9))
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_id_for_update = AsyncMock(return_value=_exercise_ns(id=2, is_public=False, creator_id=1))
+    svc = _svc(
+        mock_db,
+        workout_session_repo=workout_session_repo,
+        workout_set_repo=workout_set_repo,
+        exercise_repo=exercise_repo,
+    )
+    return svc, workout_session_repo
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_session_given_set_client_uuid_unique_violation_will_raise_conflict_without_commit(
+    mock_db: AsyncMock,
+) -> None:
+    workout_set_repo = AsyncMock(spec=WorkoutSetRepository)
+    workout_set_repo.create = _raise_set_integrity("ix_workout_sets_client_uuid")
+    svc, _ = _svc_for_set_write(mock_db, workout_set_repo)
+
+    with pytest.raises(ConflictError, match="組數的用戶端識別碼衝突"):
+        await svc.create_session(1, _create_body_with_one_set())
+
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_session_given_other_set_integrity_error_will_not_translate_to_conflict(
+    mock_db: AsyncMock,
+) -> None:
+    workout_set_repo = AsyncMock(spec=WorkoutSetRepository)
+    workout_set_repo.create = _raise_set_integrity("fk_workout_sets_exercise_id_exercises")
+    svc, _ = _svc_for_set_write(mock_db, workout_set_repo)
+
+    with pytest.raises(DatabaseError):
+        await svc.create_session(1, _create_body_with_one_set())
+
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_session_given_set_client_uuid_unique_violation_will_raise_conflict_without_commit(
+    mock_db: AsyncMock,
+) -> None:
+    workout_set_repo = AsyncMock(spec=WorkoutSetRepository)
+    workout_set_repo.create = _raise_set_integrity("ix_workout_sets_client_uuid")
+    svc, _ = _svc_for_set_write(mock_db, workout_set_repo)
+    obj_in = WorkoutSessionUpdate.model_validate({"sets": [{"exercise_id": 2, "reps": 5}]})
+
+    with pytest.raises(ConflictError, match="組數的用戶端識別碼衝突"):
+        await svc.update_session(9, 1, obj_in)
+
+    mock_db.commit.assert_not_awaited()

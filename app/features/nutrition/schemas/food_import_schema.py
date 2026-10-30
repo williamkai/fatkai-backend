@@ -1,7 +1,7 @@
 from enum import StrEnum
 from typing import Literal, Self
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AnyUrl, Field, TypeAdapter, ValidationError, field_validator, model_validator
 
 from app.features.nutrition.schemas._decimal_types import (
     MacroApiDecimal,
@@ -14,6 +14,8 @@ from app.shared.base_schema import AutoSchema
 from app.shared.constants import Allergen
 
 FOOD_IMPORT_MAX_ITEMS = 500
+
+_ABSOLUTE_URL_ADAPTER: TypeAdapter[AnyUrl] = TypeAdapter(AnyUrl)
 
 
 class FoodImportStatus(StrEnum):
@@ -52,13 +54,29 @@ class FoodImportItem(AutoSchema):
         None, max_length=len(Allergen), description="過敏原代碼；null=未知，空陣列=來源標示無過敏原"
     )
     external_image_url: str | None = Field(
-        None, max_length=500, pattern=r"^https://", description="廠商託管的圖片網址（僅限 https）"
+        None, max_length=500, description="廠商託管的圖片網址（僅限含主機名稱的 https 絕對網址，原樣儲存）"
     )
     link_to_food_item_id: int | None = Field(
         None,
         ge=1,
         description="人工確認為同一商品的既有 Public FoodItem ID；有值時不建立新食物，只新增此廠商的關聯",
     )
+
+    @field_validator("external_image_url")
+    @classmethod
+    def validate_https_image_url(cls, value: str | None) -> str | None:
+        """須為可解析、含 host 的 https 絕對網址；通過後保留原字串。"""
+        if value is None:
+            return None
+        try:
+            parsed = _ABSOLUTE_URL_ADAPTER.validate_python(value)
+        except ValidationError as e:
+            raise ValueError("external_image_url 必須是有效的 https 網址") from e
+        # WHATWG 解析會悄悄修正空白與多餘斜線（如 https:///a.png → host=a.png），這裡要求原字串本身就合法
+        malformed = any(c.isspace() for c in value) or not value.lower().startswith("https://")
+        if malformed or value[8:9] == "/" or parsed.scheme != "https" or not parsed.host:
+            raise ValueError("external_image_url 必須是含主機名稱的 https 網址")
+        return value
 
     @field_validator("allergens")
     @classmethod
@@ -73,7 +91,10 @@ class FoodImportRequest(AutoSchema):
     dry_run: bool = Field(default=False, description="只回報結果，不寫入資料庫")
     on_existing: Literal["skip", "update"] = Field(
         default="skip",
-        description="身分已存在時：skip=略過；update=僅更新來源擁有的欄位（名稱、品牌、描述除非指定 update_brand）",
+        description=(
+            "身分已存在時：skip=略過；update=僅更新來源擁有的欄位；"
+            "名稱與品牌只在 update_brand 生效時才改，描述一律不覆蓋，製造商只在新建時寫入"
+        ),
     )
     include_edited: bool = Field(
         default=False, description="update 時是否連已被人工編輯過（last_editor_id 非空）的項目一併更新"

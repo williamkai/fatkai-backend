@@ -29,6 +29,10 @@ class FinanceTransaction(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
             "(transaction_type = 'transfer') = (transfer_account_id IS NOT NULL)",
             name="ck_finance_transaction_transfer_account_id",
         ),
+        CheckConstraint(
+            "transfer_account_id IS NULL OR transfer_account_id <> account_id",
+            name="ck_finance_transaction_transfer_distinct_account",
+        ),
         Index("ix_finance_transaction_user_time", "user_id", "transaction_at"),
         Index("ix_finance_transaction_user_type", "user_id", "transaction_type"),
         Index("ix_finance_transaction_user_category", "user_id", "category_id"),

@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.database.postgres import safe_constraint_name
 from app.features.fitness.models import Exercise
 from app.features.fitness.repositories import ExerciseRepository, WorkoutSessionRepository, WorkoutSetRepository
 from app.features.fitness.schemas.workout_schema import (
@@ -21,6 +22,8 @@ from app.features.fitness.utils import fork_exercise
 from app.shared.base_schema import PageData
 from app.shared.numeric import decimal_round, to_decimal
 from app.utils.date_utils import now_utc
+
+_SET_CLIENT_UUID_UNIQUE_INDEX = "ix_workout_sets_client_uuid"
 
 
 class WorkoutService:
@@ -71,7 +74,7 @@ class WorkoutService:
             set_data["set_order"] = index
             self._normalize_set_data(set_data)
 
-            await self.workout_set_repo.create(set_data)
+            await self._create_set_or_conflict(set_data)
         workout_session_obj = await self.workout_session_repo.get_session_with_details(new_session.id, user_id)
         if not workout_session_obj:
             raise NotFoundError(message="找不到該健身紀錄")
@@ -147,7 +150,7 @@ class WorkoutService:
                 set_data["exercise_id"] = forked_exercise.id
                 set_data["set_order"] = index
                 self._normalize_set_data(set_data)
-                await self.workout_set_repo.create(set_data)
+                await self._create_set_or_conflict(set_data)
         updated_session = await self.workout_session_repo.get_session_with_details(session_id, user_id)
         if not updated_session:
             raise NotFoundError(message="更新後無法獲取紀錄")
@@ -181,6 +184,19 @@ class WorkoutService:
             exercise_id: await fork_exercise(self.session, self.exercise_repo, exercise_id, user_id)
             for exercise_id in sorted({set_in.exercise_id for set_in in sets})
         }
+
+    async def _create_set_or_conflict(self, set_data: dict[str, Any]) -> None:
+        """寫入單一 set；set 的 client_uuid 全表唯一（含 tombstone、他人資料），撞鍵回 typed 409。
+        不吞其他 DB 錯誤；例外向上傳遞，由 get_db 回滾整筆請求。"""
+        try:
+            await self.workout_set_repo.create(set_data)
+        except DatabaseError as db_err:
+            if (
+                isinstance(db_err.__cause__, IntegrityError)
+                and safe_constraint_name(db_err.__cause__) == _SET_CLIENT_UUID_UNIQUE_INDEX
+            ):
+                raise ConflictError(message="組數的用戶端識別碼衝突，請重新產生後再試一次。") from db_err
+            raise
 
     def _normalize_set_data(self, set_data: dict[str, Any]) -> None:
         """寫入前正規化重量與 RPE 小數位（對齊 workout_sets Numeric）。"""

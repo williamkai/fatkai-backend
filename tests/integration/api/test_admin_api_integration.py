@@ -998,3 +998,29 @@ def _required_str(data: Mapping[str, object], key: str) -> str:
     assert isinstance(value, str)
     assert value
     return value
+
+
+async def test_admin_module_access_grant_bulk_given_missing_and_duplicate_ids_will_count_missing_as_failed(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """不存在的 id 計入 failed_count；重複 id 去重，total_user_count 為去重後的請求數。"""
+    module_code = ModuleCode.FOOD_LIB
+    user = await api_user_factory.create()
+    headers = await _admin_auth_headers(async_client)
+    missing_id = 2_000_000_000
+
+    response = await async_client.post(
+        f"{_MODULES}grant-bulk",
+        headers=headers,
+        json={"module_code": module_code.value, "user_ids": [user.user_id, user.user_id, missing_id]},
+    )
+
+    assert _object_data(response) == {
+        "granted_count": 1,
+        "already_active_count": 0,
+        "failed_count": 1,
+        "total_user_count": 2,
+    }
+    records = await _get_user_accesses(async_client, headers, user.user_id)
+    _assert_access_set(records, user, {module_code: ModuleAccessStatus.ACTIVE})

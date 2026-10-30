@@ -4,7 +4,7 @@ from pydantic import Field, field_validator
 
 from app.features.auth.constants import EMAIL_VERIFICATION_TOKEN_LENGTH, EMAIL_VERIFICATION_TOKEN_PATTERN
 from app.shared.base_schema import AutoSchema
-from app.shared.constants import RoleName
+from app.shared.constants import Gender, RoleName
 from app.shared.types import BcryptPassword, NormalizedEmail, TurnstileToken
 
 
@@ -29,13 +29,13 @@ class LoginRequest(AutoSchema):
 class UserInfo(AutoSchema):
     """登入後可安全回傳給前端的使用者資料。"""
 
-    id: int
-    user_uuid: str
-    username: str | None = None
-    nickname: str | None = None
-    gender: str | None = None
-    role_name: RoleName
-    active_modules: list[str] = []
+    id: int = Field(..., description="使用者 ID")
+    user_uuid: str = Field(..., description="使用者公開唯一識別碼 (UUID)")
+    username: str | None = Field(None, description="使用者帳號")
+    nickname: str | None = Field(None, description="暱稱")
+    gender: Gender | None = Field(None, description="性別 (M/F/O)")
+    role_name: RoleName = Field(..., description="角色代碼")
+    active_modules: list[str] = Field(default_factory=list, description="目前已開通的模組代碼")
 
 
 class AuthSessionRead(AutoSchema):

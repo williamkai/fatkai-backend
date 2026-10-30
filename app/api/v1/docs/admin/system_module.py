@@ -81,8 +81,8 @@ GRANT_BULK_DESC = f"""
 這是**一次性補發**給現有使用者的動作，不會影響之後新註冊使用者的預設模組（預設模組由後端
 `DEFAULT_ACTIVE_MODULES` 設定決定）。
 
-處理過程中若某個使用者的 id 已不存在會靜默略過；若某個使用者處理失敗（例如處理當下被刪除），
-不會讓整批操作失敗，會計入回應的 `failed_count`，其餘使用者照常處理。
+`user_ids` 會先去重，`total_user_count` 為去重後的請求數。請求的 id 若不存在，或某個使用者處理失敗
+（例如處理當下被刪除），都不會讓整批操作失敗，而是計入回應的 `failed_count`，其餘使用者照常處理。
 
 與單筆 grant 相同：`pending`／`rejected`／`revoked` 都可開通為 `active`，清除舊審核備註，
 並計入 `granted_count`；已為 `active` 計入 `already_active_count`，不變動 permission epoch。

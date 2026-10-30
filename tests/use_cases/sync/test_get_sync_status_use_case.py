@@ -52,7 +52,7 @@ async def test_execute_given_module_not_active_will_be_excluded_from_response() 
     """execute：使用者未開通的模組不會出現在回應中。"""
     uc = _use_case()
 
-    result = await uc.execute(user_id=1, active_modules=[ModuleCode.BODY_METRIC.value])
+    result = await uc.execute(user_id=1, active_modules=[ModuleCode.BODY_METRIC.value], is_admin=False)
 
     assert [item.module for item in result.modules] == [ModuleCode.BODY_METRIC]
 
@@ -63,7 +63,7 @@ async def test_execute_given_active_module_with_no_data_will_return_none_latest_
     """execute：有開通但尚無資料的模組，latest_updated_at 為 None，仍應出現在回應中。"""
     uc = _use_case()
 
-    result = await uc.execute(user_id=1, active_modules=[ModuleCode.DIET_LOG.value])
+    result = await uc.execute(user_id=1, active_modules=[ModuleCode.DIET_LOG.value], is_admin=False)
 
     assert len(result.modules) == 1
     assert result.modules[0].module == ModuleCode.DIET_LOG
@@ -79,6 +79,7 @@ async def test_execute_given_finance_active_will_include_finance() -> None:
     result = await uc.execute(
         user_id=1,
         active_modules=[ModuleCode.FINANCE.value, ModuleCode.WORKOUT_LOG.value],
+        is_admin=False,
     )
 
     assert {item.module for item in result.modules} == {ModuleCode.FINANCE, ModuleCode.WORKOUT_LOG}
@@ -123,6 +124,7 @@ async def test_execute_given_all_modules_active_will_return_each_repos_latest_up
             ModuleCode.WORKOUT_LOG.value,
             ModuleCode.FINANCE.value,
         ],
+        is_admin=False,
     )
 
     by_module = {item.module: item.latest_updated_at for item in result.modules}
@@ -158,6 +160,7 @@ async def test_execute_given_finance_active_will_populate_sub_items_per_table() 
     result = await uc.execute(
         user_id=1,
         active_modules=[ModuleCode.FINANCE.value, ModuleCode.BODY_METRIC.value],
+        is_admin=False,
     )
 
     by_module = {item.module: item for item in result.modules}
@@ -172,3 +175,46 @@ async def test_execute_given_finance_active_will_populate_sub_items_per_table() 
         "transaction": transaction_at,
     }
     assert by_module[ModuleCode.BODY_METRIC].sub_items is None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_admin_with_empty_grants_will_return_all_supported_modules() -> None:
+    uc = _use_case()
+
+    result = await uc.execute(user_id=1, active_modules=[], is_admin=True)
+
+    assert {item.module for item in result.modules} == {
+        ModuleCode.BODY_METRIC,
+        ModuleCode.FOOD_LIB,
+        ModuleCode.EXERCISE_LIB,
+        ModuleCode.DIET_LOG,
+        ModuleCode.WORKOUT_LOG,
+        ModuleCode.FINANCE,
+    }
+    finance = next(item for item in result.modules if item.module == ModuleCode.FINANCE)
+    assert finance.sub_items is not None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_regular_user_without_grants_will_return_empty_modules() -> None:
+    uc = _use_case()
+
+    result = await uc.execute(user_id=1, active_modules=[], is_admin=False)
+
+    assert result.modules == []
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_execute_given_regular_user_subset_will_only_return_granted_modules() -> None:
+    uc = _use_case()
+
+    result = await uc.execute(
+        user_id=1,
+        active_modules=[ModuleCode.FOOD_LIB.value, ModuleCode.NOTE.value],
+        is_admin=False,
+    )
+
+    assert [item.module for item in result.modules] == [ModuleCode.FOOD_LIB]

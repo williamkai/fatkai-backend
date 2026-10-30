@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Self
 from uuid import uuid4
 
-from pydantic import Field, computed_field, model_validator
+from pydantic import AwareDatetime, Field, computed_field, model_validator
 
 from app.features.finance.schemas._decimal_types import FinanceAmount
 from app.features.finance.schemas.account_schema import AccountBriefRead
@@ -76,7 +76,7 @@ class GoalRead(AutoSchema):
     linked_account_id: int = Field(..., description="綁定葉子帳戶 ID")
     linked_account: AccountBriefRead | None = Field(None, description="綁定帳戶摘要")
     target_date: date | None = Field(None, description="預計達成日期")
-    status: str = Field(..., description="目標狀態 (active/completed/archived)")
+    status: FinanceGoalStatus = Field(..., description="目標狀態 (active/completed/archived)")
     note: str | None = Field(None, description="備註")
     created_at: datetime = Field(..., description="建立時間")
     updated_at: datetime = Field(..., description="最後更新時間")
@@ -93,7 +93,7 @@ class GoalRead(AutoSchema):
 class GoalSyncParams(AutoSchema):
     """[搜尋參數封裝] PWA 離線本地鏡像的增量同步查詢"""
 
-    since: datetime | None = Field(
+    since: AwareDatetime | None = Field(
         default=None,
         title="同步游標",
         description="只回傳 updated_at 晚於此時間的紀錄（含已刪除）；未填代表裝置尚無本地鏡像，回傳全部歷史",

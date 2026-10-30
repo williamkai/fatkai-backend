@@ -111,6 +111,24 @@ async def test_body_metric_given_same_client_uuid_after_delete_will_return_tombs
     assert synced[created["id"]]["deleted_at"] is not None
 
 
+async def test_body_metric_given_same_client_uuid_and_payload_twice_will_return_existing_row(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """未刪除的紀錄以相同 client_uuid 與 payload 重送：回既有資源、同一 id，DB 只有一筆。"""
+    headers = await _headers(async_client, api_user_factory, _MODULES)
+    payload = {"record_date": "2026-06-05", "weight": 68, "client_uuid": str(UUID(int=7072))}
+
+    first = _data(await async_client.post(_BASE + "/", headers=headers, json=payload))
+    replay = _data(await async_client.post(_BASE + "/", headers=headers, json=payload))
+    listed = _data(await async_client.get(_BASE + "/", headers=headers))["items"]
+    synced = _data(await async_client.get(_BASE + "/sync", headers=headers))["items"]
+
+    assert replay["id"] == first["id"]
+    assert [item["id"] for item in listed] == [first["id"]]
+    assert [item["id"] for item in synced] == [first["id"]]
+
+
 async def test_body_metric_given_client_uuid_owned_by_other_user_will_return_conflict(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,

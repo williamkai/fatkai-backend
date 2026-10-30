@@ -2,9 +2,10 @@ import pytest
 from pydantic import ValidationError
 
 from app.features.auth.constants import EMAIL_VERIFICATION_TOKEN_LENGTH, EMAIL_VERIFICATION_TOKEN_PATTERN
-from app.features.auth.schemas.auth_schema import CompleteRegistrationRequest
+from app.features.auth.schemas.auth_schema import CompleteRegistrationRequest, UserInfo
 from app.features.auth.services.pending_registration_store import PendingRegistrationStore
 from app.features.user.schemas.user_schema import UserCreate
+from app.shared.constants import Gender
 
 _VALID_PASSWORD = "Secret123"
 
@@ -65,3 +66,13 @@ def test_user_create_given_password_field_will_ignore_it_so_registrant_cannot_pr
     )
 
     assert not hasattr(user, "password")
+
+
+@pytest.mark.unit
+def test_user_info_given_gender_value_will_validate_against_gender_enum() -> None:
+    base = {"id": 1, "user_uuid": "u", "role_name": "user"}
+
+    assert UserInfo.model_validate({**base, "gender": "M"}).gender == Gender.MALE
+    assert UserInfo.model_validate(base).gender is None
+    with pytest.raises(ValidationError):
+        UserInfo.model_validate({**base, "gender": "male"})

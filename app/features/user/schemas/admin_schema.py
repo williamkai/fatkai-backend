@@ -1,11 +1,14 @@
 from datetime import datetime
-from typing import Self
+from typing import Annotated, Self
 
 from pydantic import Field, model_validator
 
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import MODULE_ACCESS_BULK_GRANT_MAX_USERS, ModuleAccessStatus, ModuleCode, RoleName
 from app.shared.types import PublicUserUuid
+
+# 角色權限清單：v1 runtime 不用於授權，仍限制筆數與單項長度以免寫入無界資料
+RolePermissions = Annotated[list[Annotated[str, Field(min_length=1, max_length=100)]], Field(max_length=50)]
 
 _MODULE_ACCESS_STATUS_DESCRIPTION = "pending：待審核；active：已授權；rejected：申請遭拒；revoked：已授權後撤銷"
 
@@ -130,8 +133,8 @@ class ModuleAccessBulkGrantResult(AutoSchema):
 
     granted_count: int = Field(..., description="本次新開通（原本沒有或非 active）的使用者數")
     already_active_count: int = Field(..., description="原本就已是 active、未變動的使用者數")
-    failed_count: int = Field(..., description="處理失敗的使用者數（例如處理過程中被刪除）")
-    total_user_count: int = Field(..., description="這次處理的使用者總數")
+    failed_count: int = Field(..., description="處理失敗的使用者數：請求的 id 不存在，或處理過程中失敗（例如被刪除）")
+    total_user_count: int = Field(..., description="請求的使用者總數（user_ids 去重後的數量）")
 
 
 class ModuleAccessInput(AutoSchema):
@@ -172,8 +175,8 @@ class UserRoleCreate(AutoSchema):
     """[建立] 新增角色（v1 僅允許 admin／user）"""
 
     name: RoleName = Field(..., description="角色代碼（v1 僅 admin 或 user）", examples=[RoleName.USER])
-    display_name: str = Field(..., max_length=50, description="顯示名稱", examples=["一般會員"])
-    permissions: list[str] = Field(default_factory=list, description="權限列表（v1 runtime 未用於授權）")
+    display_name: str = Field(..., min_length=1, max_length=50, description="顯示名稱", examples=["一般會員"])
+    permissions: RolePermissions = Field(default_factory=list, description="權限列表（v1 runtime 未用於授權）")
     is_default: bool = Field(default=False, description="是否為新註冊用戶的預設角色")
 
 
@@ -183,7 +186,7 @@ class UserRoleUpdate(AutoSchema):
     display_name: str | None = Field(
         default=None, min_length=1, max_length=50, json_schema_extra=omit_null_in_json_schema
     )
-    permissions: list[str] | None = Field(
+    permissions: RolePermissions | None = Field(
         default=None, description="權限列表 (全量覆蓋)", json_schema_extra=omit_null_in_json_schema
     )
     is_default: bool | None = Field(None, json_schema_extra=omit_null_in_json_schema)

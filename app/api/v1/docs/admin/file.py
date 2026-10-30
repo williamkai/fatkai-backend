@@ -152,7 +152,10 @@ UPDATE_PURPOSE_DESC = """
 | `purpose` | 效果 |
 |---|---|
 | `library` | 收編為素材庫資產，之後不再被孤兒清除 |
-| `attachment` | 退回一般附件；若未被任何內容引用，滿 grace period 後會被孤兒清除 |
+| `attachment` | 退回一般附件；若未被任何內容引用即成為孤兒（見下方 grace period 說明） |
+
+grace period 以檔案建立時間（`created_at`）計算，不是退回的時間：建立已超過 24 小時的檔案退回 `attachment` 後，
+下一次清除孤兒時就會被刪除。
 
 ## 使用情境
 - 早期上傳、想長期保留但沒綁定任何內容的檔案，改為 `library` 避免被批次清掉

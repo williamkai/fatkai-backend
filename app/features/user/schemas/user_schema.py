@@ -56,7 +56,7 @@ class UserProfileUpdate(AutoSchema):
     purpose: str | None = Field(None, max_length=500, description="使用目的/自我介紹", examples=["為了備戰健美比賽"])
     gender: Gender | None = Field(
         None,
-        description=f"性別 ({', '.join([gender.value for gender in Gender])}",
+        description=f"性別 ({', '.join([gender.value for gender in Gender])})",
         examples=[Gender.MALE.value, Gender.FEMALE.value, Gender.OTHER.value],
     )
     birthday: date | None = Field(

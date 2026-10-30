@@ -24,7 +24,7 @@ from app.features.auth.services.token_service import TokenClaims, TokenService
 from app.features.auth.types import AuthTokens
 from app.features.user.models import User
 from app.features.user.repositories import UserRepository
-from app.shared.constants import TOKEN_BLACKLIST_PREFIX
+from app.shared.constants import TOKEN_BLACKLIST_PREFIX, Gender
 from app.shared.security import TokenUser, verify_password_async
 from app.utils.date_utils import now_utc
 
@@ -193,7 +193,7 @@ class AuthService:
             user_uuid=str(user.user_uuid),
             username=user.username,
             nickname=user.nickname,
-            gender=user.gender,
+            gender=Gender(user.gender) if user.gender else None,
             role_name=user.role_name,
             active_modules=user.active_modules,
         )

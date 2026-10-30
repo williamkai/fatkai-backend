@@ -3,7 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ARRAY, Boolean, ForeignKey, Index, Integer, Numeric, String, Text, text
+from sqlalchemy import ARRAY, Boolean, CheckConstraint, ForeignKey, Index, Integer, Numeric, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, SoftDeleteMixin, SyncUUIDMixin, TimestampMixin
@@ -19,6 +19,16 @@ if TYPE_CHECKING:
 class FoodItem(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "food_items"
     __table_args__ = (
+        CheckConstraint("calories >= 0", name="ck_food_item_calories_non_negative"),
+        CheckConstraint("protein >= 0", name="ck_food_item_protein_non_negative"),
+        CheckConstraint("fat >= 0", name="ck_food_item_fat_non_negative"),
+        CheckConstraint("carbohydrates >= 0", name="ck_food_item_carbohydrates_non_negative"),
+        CheckConstraint("saturated_fat IS NULL OR saturated_fat >= 0", name="ck_food_item_saturated_fat_non_negative"),
+        CheckConstraint("trans_fat IS NULL OR trans_fat >= 0", name="ck_food_item_trans_fat_non_negative"),
+        CheckConstraint("sugar IS NULL OR sugar >= 0", name="ck_food_item_sugar_non_negative"),
+        CheckConstraint("fiber IS NULL OR fiber >= 0", name="ck_food_item_fiber_non_negative"),
+        CheckConstraint("sodium IS NULL OR sodium >= 0", name="ck_food_item_sodium_non_negative"),
+        CheckConstraint("caffeine IS NULL OR caffeine >= 0", name="ck_food_item_caffeine_non_negative"),
         Index(
             "uq_food_fork",
             "creator_id",

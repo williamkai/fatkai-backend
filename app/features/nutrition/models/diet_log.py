@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, Numeric, String
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, SoftDeleteMixin, SyncUUIDMixin, TimestampMixin
@@ -18,6 +18,15 @@ if TYPE_CHECKING:
 class DietLog(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "diet_logs"
     __table_args__ = (
+        CheckConstraint("logged_calories >= 0", name="ck_diet_log_logged_calories_non_negative"),
+        CheckConstraint("logged_protein >= 0", name="ck_diet_log_logged_protein_non_negative"),
+        CheckConstraint("logged_fat >= 0", name="ck_diet_log_logged_fat_non_negative"),
+        CheckConstraint("logged_carbs >= 0", name="ck_diet_log_logged_carbs_non_negative"),
+        CheckConstraint("logged_sodium >= 0", name="ck_diet_log_logged_sodium_non_negative"),
+        CheckConstraint(
+            "meal_type IN ('breakfast', 'lunch', 'dinner', 'snack')",
+            name="ck_diet_log_meal_type",
+        ),
         Index("ix_diet_log_user_record_at", "user_id", "record_at"),
         Index("ix_diet_log_user_meal", "user_id", "meal_type"),
         {"comment": "飲食紀錄表 (快照模式)"},

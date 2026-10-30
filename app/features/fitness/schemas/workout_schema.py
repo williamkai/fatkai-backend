@@ -48,7 +48,7 @@ class WorkoutSearchParams(AutoSchema):
 class WorkoutSyncParams(AutoSchema):
     """[搜尋參數封裝] PWA 離線本地鏡像的增量同步查詢"""
 
-    since: datetime | None = Field(
+    since: AwareDatetime | None = Field(
         default=None,
         title="同步游標",
         description="只回傳 updated_at 晚於此時間的紀錄（含已刪除）；未填代表裝置尚無本地鏡像，回傳全部歷史",
@@ -107,6 +107,15 @@ class WorkoutSetCreate(WorkoutSetBase):
     client_uuid: ClientUuid = Field(default_factory=uuid4)
 
 
+def _reject_duplicate_set_client_uuids(sets: list[WorkoutSetCreate] | None) -> None:
+    """同一請求內的 sets 不可重複 client_uuid（全表唯一，重複必撞鍵）。"""
+    if sets is None:
+        return
+    uuids = [set_in.client_uuid for set_in in sets]
+    if len(set(uuids)) != len(uuids):
+        raise ValueError("sets 內的 client_uuid 不可重複")
+
+
 class WorkoutSessionCreate(AutoSchema):
     """
     [建立請求] 訓練場次 (Aggregate Root)
@@ -132,6 +141,11 @@ class WorkoutSessionCreate(AutoSchema):
     def validate_time_range(self) -> WorkoutSessionCreate:
         if self.end_time is not None and self.end_time < self.start_time:
             raise ValueError("end_time 不可早於 start_time")
+        return self
+
+    @model_validator(mode="after")
+    def validate_unique_set_uuids(self) -> WorkoutSessionCreate:
+        _reject_duplicate_set_client_uuids(self.sets)
         return self
 
 
@@ -162,6 +176,11 @@ class WorkoutSessionUpdate(AutoSchema):
     def reject_required_field_nulls(self) -> WorkoutSessionUpdate:
         if "start_time" in self.model_fields_set and self.start_time is None:
             raise ValueError("start_time 不可設為 null")
+        return self
+
+    @model_validator(mode="after")
+    def validate_unique_set_uuids(self) -> WorkoutSessionUpdate:
+        _reject_duplicate_set_client_uuids(self.sets)
         return self
 
 

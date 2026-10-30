@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Self
 from uuid import uuid4
 
-from pydantic import Field, model_validator
+from pydantic import AwareDatetime, Field, model_validator
 
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import FinanceCategoryType
@@ -71,7 +71,7 @@ class CategoryRead(AutoSchema):
 class CategorySyncParams(AutoSchema):
     """[搜尋參數封裝] PWA 離線本地鏡像的增量同步查詢"""
 
-    since: datetime | None = Field(
+    since: AwareDatetime | None = Field(
         default=None,
         title="同步游標",
         description="只回傳 updated_at 晚於此時間的紀錄（含已刪除）；未填代表裝置尚無本地鏡像，回傳全部歷史",

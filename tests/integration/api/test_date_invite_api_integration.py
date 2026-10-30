@@ -979,3 +979,27 @@ async def test_patch_finalized_location_given_missing_image_file_will_return_not
     assert response.json()["code"] == "RES_NOT_FOUND"
     detail = _data(await async_client.get(f"{_BASE}/{invite['id']}", headers=headers))
     assert detail["locations"][0]["location"] == finalized["locations"][0]["location"]
+
+
+async def test_host_routes_given_user_without_module_will_return_403_while_guest_routes_stay_open(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """DATE_INVITE router guard 套用到 owner 端路由；guest 端不掛 require_module，無模組者也不受影響。"""
+    credentials = await api_user_factory.create(module_codes=frozenset())
+    headers = auth_headers(await async_login(async_client, credentials))
+
+    host_responses = [
+        await async_client.get(f"{_BASE}/", headers=headers),
+        await async_client.post(f"{_BASE}/", headers=headers, json={}),
+        await async_client.get(f"{_BASE}/1", headers=headers),
+        await async_client.get(f"{_BASE}/locations/", headers=headers),
+        await async_client.post(f"{_BASE}/locations/", headers=headers, json={"name": "不可建立"}),
+        await async_client.post(f"{_BASE}/1/guests", headers=headers, json={}),
+        await async_client.post(f"{_BASE}/1/finalize", headers=headers, json={}),
+    ]
+    guest_response = await async_client.get(f"{_BASE}/guest/view", headers={**headers, **_guest_headers("invalid")})
+
+    assert [response.status_code for response in host_responses] == [403] * len(host_responses)
+    # 訪客端以 token 存取：無效 token 回 404（邀請連結無效），而非模組 403
+    assert guest_response.status_code == 404

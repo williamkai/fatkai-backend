@@ -552,3 +552,39 @@ async def test_create_account_given_client_uuid_created_while_waiting_parent_loc
     assert result is existing
     account_repo.name_exists.assert_not_called()
     account_repo.create.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_account_given_name_precheck_hit_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """create_account：名稱預檢命中時回 409 ConflictError，且不寫入。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.name_exists = AsyncMock(return_value=True)
+    svc = _svc(mock_db, account_repo)
+
+    with pytest.raises(ConflictError, match="已有名稱為"):
+        await svc.create_account(
+            user_id=1,
+            obj_in=_account_create(
+                name="重複帳戶",
+                account_type=FinanceAccountType.CASH.value,
+                initial_balance=Decimal("0"),
+            ),
+        )
+
+    account_repo.create.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_account_given_name_precheck_hit_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """update_account：改名預檢命中時回 409 ConflictError，且不寫入。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=_account_ns(id=10, name="A"))
+    account_repo.name_exists = AsyncMock(return_value=True)
+    svc = _svc(mock_db, account_repo)
+
+    with pytest.raises(ConflictError, match="已有名稱為"):
+        await svc.update_account(user_id=1, account_id=10, obj_in=_account_update(name="B"))
+
+    account_repo.update.assert_not_awaited()
