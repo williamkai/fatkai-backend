@@ -45,4 +45,3 @@ def to_tpe_datetime(dt: datetime | None) -> datetime | None:
         dt = dt.replace(tzinfo=UTC_TZ)
 
     return dt.astimezone(TPE_TZ)
-
