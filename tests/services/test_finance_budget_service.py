@@ -3,7 +3,7 @@
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -20,19 +20,12 @@ from app.features.finance.schemas.budget_schema import BudgetCreate, BudgetItemC
 from app.features.finance.services.finance_budget_service import FinanceBudgetService
 from app.shared.constants import FinanceBudgetPeriodType, FinanceCategoryType
 from app.utils.date_utils import now_utc
+from tests.support.sqlalchemy_stubs import stub_begin_nested
 
 
 def _raise_db_category_fk_violation(*_args: object, **_kwargs: object) -> None:
     """模擬 create_item() 走 ORM flush 時，preflight 通過後分類被並行刪除造成的 FK 違規。"""
     raise DatabaseError() from IntegrityError("insert or update violates foreign key constraint", {}, Exception())
-
-
-def _stub_begin_nested(session: AsyncMock) -> None:
-    """模擬 SAVEPOINT，供 create_budget 的 begin_nested 路徑使用。"""
-    nested = AsyncMock()
-    nested.__aenter__ = AsyncMock(return_value=None)
-    nested.__aexit__ = AsyncMock(return_value=None)
-    session.begin_nested = MagicMock(return_value=nested)
 
 
 @pytest.mark.unit
@@ -133,7 +126,7 @@ async def test_update_budget_given_missing_replacement_category_will_reject_befo
 async def test_create_budget_given_category_deleted_during_race_will_raise_not_found() -> None:
     """preflight 讀到分類存在後，並行 Category delete 勝出造成 FK 違規；應回 404 而非未翻譯 500。"""
     session = AsyncMock(spec=AsyncSession)
-    _stub_begin_nested(session)
+    stub_begin_nested(session)
     budget_repo = AsyncMock(spec=FinanceBudgetRepository)
     budget_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     budget_repo.create = AsyncMock(return_value=SimpleNamespace(id=7))
@@ -194,7 +187,7 @@ async def test_prepare_budget_items_given_items_will_lock_category_rows_for_upda
 async def test_create_budget_given_refetch_returns_none_will_not_commit() -> None:
     """write成功後detail refetch若查無資料，必須在commit前失敗，避免durable寫入卻回錯誤。"""
     session = AsyncMock(spec=AsyncSession)
-    _stub_begin_nested(session)
+    stub_begin_nested(session)
     budget_repo = AsyncMock(spec=FinanceBudgetRepository)
     budget_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     budget_repo.create = AsyncMock(return_value=SimpleNamespace(id=7))
@@ -295,7 +288,7 @@ async def test_update_budget_given_items_only_will_touch_updated_at() -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_budget_will_soft_delete_and_commit() -> None:
+async def test_delete_budget_given_existing_budget_will_soft_delete_and_commit() -> None:
     """刪除預算改軟刪除，明細仍整批硬刪除（明細非獨立同步實體）。"""
     session = AsyncMock(spec=AsyncSession)
     budget_repo = AsyncMock(spec=FinanceBudgetRepository)
@@ -430,3 +423,76 @@ async def test_list_active_summaries_given_many_budgets_in_same_period_will_quer
     transaction_repo.sum_by_categories_grouped.assert_awaited_once()
     assert [summary.items[0].spent_amount for summary in summaries] == [Decimal("30"), Decimal("70"), Decimal("0")]
     assert [summary.items[0].is_over_budget for summary in summaries] == [False, True, False]
+
+
+def _budget_read_row(budget_id: int = 7) -> FinanceBudget:
+    """BudgetRead.model_validate 可用的假預算。"""
+    now = now_utc()
+    return cast(
+        FinanceBudget,
+        SimpleNamespace(
+            id=budget_id,
+            client_uuid="11111111-1111-1111-1111-111111111111",
+            user_id=3,
+            name="生活費",
+            period_type=FinanceBudgetPeriodType.MONTHLY.value,
+            billing_start_day=1,
+            total_limit_amount=None,
+            is_active=True,
+            items=[],
+            created_at=now,
+            updated_at=now,
+        ),
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_budget_given_existing_client_uuid_will_return_existing_without_write() -> None:
+    """冪等重送：client_uuid 已存在 → 回既有預算，不跑分類 preflight、不 INSERT、不 commit。"""
+    session = AsyncMock(spec=AsyncSession)
+    budget_repo = AsyncMock(spec=FinanceBudgetRepository)
+    budget_repo.get_by_user_and_client_uuid = AsyncMock(return_value=_budget_read_row(7))
+    category_repo = AsyncMock(spec=FinanceCategoryRepository)
+    service = FinanceBudgetService(session, budget_repo, category_repo, AsyncMock(spec=FinanceTransactionRepository))
+
+    result = await service.create_budget(
+        user_id=3,
+        obj_in=BudgetCreate(
+            name="生活費",
+            total_limit_amount=None,
+            items=[BudgetItemCreate(category_id=5, limit_amount=Decimal("3000"))],
+        ),
+    )
+
+    assert result.id == 7
+    category_repo.get_by_ids_for_user_for_reference.assert_not_awaited()
+    budget_repo.create.assert_not_awaited()
+    budget_repo.create_item.assert_not_awaited()
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_budget_given_integrity_error_and_client_uuid_hit_will_return_existing() -> None:
+    """INSERT 撞 client_uuid 唯一約束後回查命中：回既有預算，不建立明細、不 commit。"""
+    session = AsyncMock(spec=AsyncSession)
+    stub_begin_nested(session)
+    budget_repo = AsyncMock(spec=FinanceBudgetRepository)
+    budget_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, _budget_read_row(7)])
+    budget_repo.create = AsyncMock(side_effect=_raise_db_category_fk_violation)
+    service = FinanceBudgetService(
+        session,
+        budget_repo,
+        AsyncMock(spec=FinanceCategoryRepository),
+        AsyncMock(spec=FinanceTransactionRepository),
+    )
+
+    result = await service.create_budget(
+        user_id=3, obj_in=BudgetCreate(name="生活費", total_limit_amount=None, items=[])
+    )
+
+    assert result.id == 7
+    assert budget_repo.get_by_user_and_client_uuid.await_count == 2
+    budget_repo.create_item.assert_not_awaited()
+    session.commit.assert_not_awaited()

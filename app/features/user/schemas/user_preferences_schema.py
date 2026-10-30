@@ -7,6 +7,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import Allergen, VendorChannel
 from app.shared.numeric import ApiDecimal, normalize_decimal_places
+from app.shared.types import DedupedAllergenList
 
 DIET_SEARCH_KEYWORD_MAX_COUNT = 12
 DIET_SEARCH_KEYWORD_MAX_LEN = 20
@@ -34,8 +35,6 @@ _TolerancePct = Annotated[ApiDecimal, Field(ge=0, le=FOOD_REC_TOLERANCE_PCT_MAX)
 _ToleranceGram = Annotated[ApiDecimal, Field(ge=0, le=FOOD_REC_TOLERANCE_G_MAX), AfterValidator(_round_tolerance)]
 _FoodRecIds = Annotated[list[int], Field(max_length=FOOD_REC_LIST_MAX_COUNT), AfterValidator(_dedupe)]
 _FoodRecChannels = Annotated[list[VendorChannel], Field(max_length=FOOD_REC_LIST_MAX_COUNT), AfterValidator(_dedupe)]
-# 過敏原上限由列舉成員數推導，與推薦端點 exclude_allergens 一致
-_FoodRecAllergens = Annotated[list[Allergen], Field(max_length=len(Allergen)), AfterValidator(_dedupe)]
 
 
 def _reject_explicit_nulls(model: BaseModel) -> None:
@@ -57,19 +56,32 @@ def _normalize_search_keywords(keywords: list[str]) -> list[str]:
     return result
 
 
+def _validate_shortcuts(
+    items: list[str], *, max_count: int, max_len: int, count_label: str, item_label: str
+) -> list[str]:
+    """正規化捷徑清單並檢查數量與單項字數上限。"""
+    normalized = _normalize_search_keywords(items)
+    if len(normalized) > max_count:
+        raise ValueError(f"{count_label}最多 {max_count} 個")
+    for item in normalized:
+        if len(item) > max_len:
+            raise ValueError(f"{count_label}單一{item_label}不可超過 {max_len} 字")
+    return normalized
+
+
 class DietLogPreferences(AutoSchema):
     search_keywords: list[str] = Field(default_factory=list, description="飲食紀錄搜尋捷徑關鍵字")
 
     @field_validator("search_keywords")
     @classmethod
     def validate_search_keywords(cls, keywords: list[str]) -> list[str]:
-        normalized = _normalize_search_keywords(keywords)
-        if len(normalized) > DIET_SEARCH_KEYWORD_MAX_COUNT:
-            raise ValueError(f"搜尋捷徑最多 {DIET_SEARCH_KEYWORD_MAX_COUNT} 個")
-        for keyword in normalized:
-            if len(keyword) > DIET_SEARCH_KEYWORD_MAX_LEN:
-                raise ValueError(f"搜尋捷徑單一關鍵字不可超過 {DIET_SEARCH_KEYWORD_MAX_LEN} 字")
-        return normalized
+        return _validate_shortcuts(
+            keywords,
+            max_count=DIET_SEARCH_KEYWORD_MAX_COUNT,
+            max_len=DIET_SEARCH_KEYWORD_MAX_LEN,
+            count_label="搜尋捷徑",
+            item_label="關鍵字",
+        )
 
 
 class DietLogPreferencesPatch(AutoSchema):
@@ -90,13 +102,13 @@ class DietLogPreferencesPatch(AutoSchema):
     def validate_search_keywords(cls, keywords: list[str] | None) -> list[str] | None:
         if keywords is None:
             return None
-        normalized = _normalize_search_keywords(keywords)
-        if len(normalized) > DIET_SEARCH_KEYWORD_MAX_COUNT:
-            raise ValueError(f"搜尋捷徑最多 {DIET_SEARCH_KEYWORD_MAX_COUNT} 個")
-        for keyword in normalized:
-            if len(keyword) > DIET_SEARCH_KEYWORD_MAX_LEN:
-                raise ValueError(f"搜尋捷徑單一關鍵字不可超過 {DIET_SEARCH_KEYWORD_MAX_LEN} 字")
-        return normalized
+        return _validate_shortcuts(
+            keywords,
+            max_count=DIET_SEARCH_KEYWORD_MAX_COUNT,
+            max_len=DIET_SEARCH_KEYWORD_MAX_LEN,
+            count_label="搜尋捷徑",
+            item_label="關鍵字",
+        )
 
 
 class NotePreferences(AutoSchema):
@@ -105,13 +117,13 @@ class NotePreferences(AutoSchema):
     @field_validator("tag_shortcuts")
     @classmethod
     def validate_tag_shortcuts(cls, tags: list[str]) -> list[str]:
-        normalized = _normalize_search_keywords(tags)
-        if len(normalized) > NOTE_TAG_SHORTCUT_MAX_COUNT:
-            raise ValueError(f"標籤快篩最多 {NOTE_TAG_SHORTCUT_MAX_COUNT} 個")
-        for tag in normalized:
-            if len(tag) > NOTE_TAG_SHORTCUT_MAX_LEN:
-                raise ValueError(f"標籤快篩單一標籤不可超過 {NOTE_TAG_SHORTCUT_MAX_LEN} 字")
-        return normalized
+        return _validate_shortcuts(
+            tags,
+            max_count=NOTE_TAG_SHORTCUT_MAX_COUNT,
+            max_len=NOTE_TAG_SHORTCUT_MAX_LEN,
+            count_label="標籤快篩",
+            item_label="標籤",
+        )
 
 
 class NotePreferencesPatch(AutoSchema):
@@ -131,13 +143,13 @@ class NotePreferencesPatch(AutoSchema):
     def validate_tag_shortcuts(cls, tags: list[str] | None) -> list[str] | None:
         if tags is None:
             return None
-        normalized = _normalize_search_keywords(tags)
-        if len(normalized) > NOTE_TAG_SHORTCUT_MAX_COUNT:
-            raise ValueError(f"標籤快篩最多 {NOTE_TAG_SHORTCUT_MAX_COUNT} 個")
-        for tag in normalized:
-            if len(tag) > NOTE_TAG_SHORTCUT_MAX_LEN:
-                raise ValueError(f"標籤快篩單一標籤不可超過 {NOTE_TAG_SHORTCUT_MAX_LEN} 字")
-        return normalized
+        return _validate_shortcuts(
+            tags,
+            max_count=NOTE_TAG_SHORTCUT_MAX_COUNT,
+            max_len=NOTE_TAG_SHORTCUT_MAX_LEN,
+            count_label="標籤快篩",
+            item_label="標籤",
+        )
 
 
 class NutrientRangeMode(StrEnum):
@@ -204,7 +216,7 @@ class FoodRecommendationPreferences(AutoSchema):
     protein: MacroRangePreference | None = Field(None, description="蛋白質容許值（公克 g）")
     fat: MacroRangePreference | None = Field(None, description="脂肪容許值（公克 g）")
     carbohydrates: MacroRangePreference | None = Field(None, description="碳水容許值（公克 g）")
-    exclude_allergens: _FoodRecAllergens = Field(default_factory=list, description="預設排除的過敏原代碼")
+    exclude_allergens: DedupedAllergenList = Field(default_factory=list, description="預設排除的過敏原代碼")
     exclude_category_ids: _FoodRecIds = Field(default_factory=list, description="預設排除的 Food Category id")
     vendor_ids: _FoodRecIds = Field(default_factory=list, description="預設包含的 Vendor id")
     channels: _FoodRecChannels = Field(default_factory=list, description="預設包含的 Vendor Channel 代碼")
@@ -229,7 +241,7 @@ class FoodRecommendationPreferencesPatch(AutoSchema):
     carbohydrates: MacroRangePreference | None = Field(
         None, description="碳水容許值（公克 g；整組替換）", json_schema_extra=omit_null_in_json_schema
     )
-    exclude_allergens: _FoodRecAllergens | None = Field(
+    exclude_allergens: DedupedAllergenList | None = Field(
         None,
         description=f"預設排除的過敏原代碼（整包替換，最多 {len(Allergen)} 個）",
         json_schema_extra=omit_null_in_json_schema,

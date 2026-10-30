@@ -2,7 +2,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
-from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
+from app.core.exceptions import BusinessError, NotFoundError
 from app.core.realtime import publish_force_disconnect
 from app.features.file.services import FileService
 from app.features.note.constants import note_comments_channel
@@ -64,7 +64,8 @@ class NoteService:
         if not note:
             raise NotFoundError(message="找不到該筆記")
         if note.user_id != current_user.user_id:
-            raise AccessDeniedError(message="無權查看此筆記")
+            # 非 owner 與不存在同回 404，避免枚舉他人筆記 id
+            raise NotFoundError(message="找不到該筆記")
         return NoteRead.model_validate(note)
 
     async def search_notes(self, user_id: int, params: NoteSearchParams) -> PageData[NoteListRead]:
@@ -87,7 +88,8 @@ class NoteService:
         if not old_note:
             raise NotFoundError(message="找不到該筆記")
         if old_note.user_id != current_user.user_id:
-            raise AccessDeniedError(message="無權修改此筆記")
+            # 非 owner 與不存在同回 404，避免枚舉他人筆記 id
+            raise NotFoundError(message="找不到該筆記")
         was_public = old_note.visibility == NoteVisibility.PUBLIC.value
 
         # title／content／visibility 的 explicit null 已被 schema 拒絕，None 即代表未送出
@@ -123,7 +125,8 @@ class NoteService:
         if not note:
             raise NotFoundError(message="找不到該筆記")
         if note.user_id != current_user.user_id:
-            raise AccessDeniedError(message="無權刪除此筆記")
+            # 非 owner 與不存在同回 404，避免枚舉他人筆記 id
+            raise NotFoundError(message="找不到該筆記")
         was_public = note.visibility == NoteVisibility.PUBLIC.value
 
         deleted = await self.note_repo.soft_delete(note_id)

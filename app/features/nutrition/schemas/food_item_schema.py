@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal, Self
 from uuid import uuid4
 
-from pydantic import Field, computed_field, field_validator, model_validator
+from pydantic import AwareDatetime, Field, computed_field, field_validator, model_validator
 
 from app.features.nutrition.constants import FOOD_DESCRIPTION_MAX_LENGTH
 from app.features.nutrition.labels import build_source_label
@@ -15,11 +15,11 @@ from app.features.nutrition.schemas._decimal_types import (
     ServingApiDecimal,
     SodiumApiDecimal,
 )
-from app.features.nutrition.schemas._validators import reject_explicit_null_fields
 from app.features.nutrition.schemas.food_vendor_schema import FoodVendorBrief
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
 from app.shared.constants import Allergen, SearchScope, VendorChannel
 from app.shared.numeric import ApiDecimal
+from app.shared.schema_validators import reject_explicit_null_fields
 from app.shared.types import ClientUuid, SyncAfterId, validate_sync_cursor
 
 
@@ -76,7 +76,7 @@ class FoodSearchParams(AutoSchema):
 class FoodSyncParams(AutoSchema):
     """[搜尋參數封裝] PWA 離線本地鏡像的增量同步查詢"""
 
-    since: datetime | None = Field(
+    since: AwareDatetime | None = Field(
         default=None,
         title="同步游標",
         description="只回傳 updated_at 晚於此時間的紀錄（含已刪除）；未填代表裝置尚無本地鏡像，回傳全部歷史",

@@ -81,7 +81,7 @@ class FinanceGoalService:
         return result
 
     async def list_goals(
-        self, user_id: int, status: str | None = None, page: int = 1, per_page: int = 50
+        self, user_id: int, status: FinanceGoalStatus | None = None, page: int = 1, per_page: int = 50
     ) -> PageData[GoalRead]:
         """分頁列出使用者的財務目標（可依狀態篩選）。"""
         result = await self.goal_repo.paginate_by_user(user_id=user_id, status=status, page=page, per_page=per_page)
@@ -101,6 +101,7 @@ class FinanceGoalService:
         target_account_id = target_account.id
         # status／linked_account_id 的 explicit null 已被 schema 拒絕，None 即代表未送出
         target_status: str = obj_in.status if obj_in.status is not None else goal.status
+        previous_status: str = goal.status
         changes_account = target_account_id != goal.linked_account_id
         occupies_account_slot = target_status in _NON_ARCHIVED_GOAL_STATUSES
         unarchives_goal = goal.status == FinanceGoalStatus.ARCHIVED.value and occupies_account_slot
@@ -120,7 +121,9 @@ class FinanceGoalService:
                 if isinstance(db_err.__cause__, IntegrityError):
                     raise ConflictError(message="此帳戶已有未封存的財務目標，請先封存後再操作") from db_err
                 raise
-        await self._persist_linked_goal_sync(goal, target_account)
+        # 已封存且維持封存（如改名／備註）不重抓餘額；首次封存會於此凍結當下餘額一次，解除封存則恢復即時同步。
+        if not (previous_status == FinanceGoalStatus.ARCHIVED.value and target_status == previous_status):
+            await self._persist_linked_goal_sync(goal, target_account)
         refreshed = await self.goal_repo.get_by_user_and_id(user_id, goal_id)
         if refreshed is None:
             raise NotFoundError(message="找不到該財務目標")
@@ -259,15 +262,18 @@ class FinanceGoalService:
 
     @staticmethod
     def _apply_linked_account_overrides(read: _GoalReadT, goal: FinanceGoal) -> _GoalReadT:
-        """以綁定帳戶餘額覆蓋 current_amount 與 status；GoalRead／GoalSyncRead 共用同一套規則。"""
+        """以綁定帳戶餘額覆蓋 current_amount 與 status；GoalRead／GoalSyncRead 共用同一套規則。
+        已封存目標維持封存當下儲存的 current_amount 與 status，不隨帳戶餘額變動。"""
         acc = goal.linked_account
+        if goal.status == FinanceGoalStatus.ARCHIVED.value:
+            return read
         if acc and acc.deleted_at is None:
             current = acc.current_balance
             read = read.model_copy(update={"current_amount": current})
             if current >= read.target_amount and goal.status == FinanceGoalStatus.ACTIVE.value:
-                read = read.model_copy(update={"status": FinanceGoalStatus.COMPLETED.value})
+                read = read.model_copy(update={"status": FinanceGoalStatus.COMPLETED})
             elif current < read.target_amount and goal.status == FinanceGoalStatus.COMPLETED.value:
-                read = read.model_copy(update={"status": FinanceGoalStatus.ACTIVE.value})
+                read = read.model_copy(update={"status": FinanceGoalStatus.ACTIVE})
         return read
 
     async def _persist_linked_goal_sync(self, goal: FinanceGoal, account: FinanceAccount) -> None:

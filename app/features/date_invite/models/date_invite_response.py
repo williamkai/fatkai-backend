@@ -35,6 +35,7 @@ class DateInviteResponse(Base, TimestampMixin):
     )
     selected_location_id: Mapped[int | None] = mapped_column(
         ForeignKey("date_invite_locations.id", ondelete="SET NULL"),
+        index=True,
         nullable=True,
         comment="選擇的候選地點ID（單選）",
     )

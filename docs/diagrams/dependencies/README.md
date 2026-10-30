@@ -20,7 +20,7 @@ flowchart TB
     n_providers["providers"]
     n_root_use_cases["app/use_cases"]
     n_endpoints -->|5| n_features_other
-    n_endpoints -->|61| n_features_schemas
+    n_endpoints -->|63| n_features_schemas
     n_endpoints -->|1| n_features_services
     n_endpoints -->|16| n_root_use_cases
     n_features_models -->|8| n_features_other
@@ -28,18 +28,18 @@ flowchart TB
     n_features_other -->|5| n_features_repositories
     n_features_other -->|7| n_features_schemas
     n_features_other -->|2| n_features_services
-    n_features_repositories -->|44| n_features_models
+    n_features_repositories -->|45| n_features_models
     n_features_repositories -->|5| n_features_other
     n_features_schemas -->|1| n_features_models
-    n_features_schemas -->|30| n_features_other
-    n_features_services -->|34| n_features_models
+    n_features_schemas -->|32| n_features_other
+    n_features_services -->|35| n_features_models
     n_features_services -->|35| n_features_other
-    n_features_services -->|37| n_features_repositories
-    n_features_services -->|45| n_features_schemas
-    n_features_use_cases -->|11| n_features_models
-    n_features_use_cases -->|2| n_features_other
-    n_features_use_cases -->|10| n_features_repositories
-    n_features_use_cases -->|21| n_features_schemas
+    n_features_services -->|38| n_features_repositories
+    n_features_services -->|46| n_features_schemas
+    n_features_use_cases -->|12| n_features_models
+    n_features_use_cases -->|5| n_features_other
+    n_features_use_cases -->|12| n_features_repositories
+    n_features_use_cases -->|22| n_features_schemas
     n_features_use_cases -->|12| n_features_services
     n_guards -->|2| n_features_services
     n_guards -->|3| n_providers
@@ -50,7 +50,7 @@ flowchart TB
     n_root_use_cases -->|14| n_features_models
     n_root_use_cases -->|18| n_features_other
     n_root_use_cases -->|52| n_features_repositories
-    n_root_use_cases -->|19| n_features_schemas
+    n_root_use_cases -->|20| n_features_schemas
     n_root_use_cases -->|18| n_features_services
 ```
 

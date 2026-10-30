@@ -50,8 +50,11 @@ class DateInviteService:
 
     async def create_invite(self, host_user_id: int, obj_in: InviteCreate) -> InviteRead:
         """建立約會邀請任務，同時寫入候選地點關聯（皆須是 host 自己地點庫裡的項目）。"""
+        owned_ids = await self.location_repo.list_ids_by_host_and_ids(
+            host_user_id, [item.location_id for item in obj_in.locations]
+        )
         for item in obj_in.locations:
-            if not await self.location_repo.get_by_host_and_id(host_user_id, item.location_id):
+            if item.location_id not in owned_ids:
                 raise NotFoundError(message=f"找不到地點 (id={item.location_id})")
 
         invite = await self.invite_repo.create(
@@ -118,21 +121,24 @@ class DateInviteService:
         if invite.status != DateInviteStatus.OPEN.value:
             raise BusinessError(message="此任務已定案，無法再修改候選地點")
 
+        # invite 已 owner-scoped 並鎖列且載入 locations，直接用 id→實例 map，不再逐筆 SELECT。
+        locations_by_id = {loc.id: loc for loc in invite.locations}
+        # 先驗證全部 id 與 order，通過後才開始寫入。
         if obj_in.locations is not None:
             for item in obj_in.locations:
-                invite_location = await self.invite_location_repo.get_by_invite_and_id(
-                    invite_id, item.invite_location_id
-                )
-                if not invite_location:
+                if item.invite_location_id not in locations_by_id:
                     raise NotFoundError(message=f"找不到此任務底下的候選地點 (id={item.invite_location_id})")
-                await self.invite_location_repo.update_instance(
-                    invite_location, {"custom_message": item.custom_message}
-                )
-
         if obj_in.order is not None:
-            existing_ids = {loc.id for loc in await self.invite_location_repo.list_by_invite(invite_id)}
+            existing_ids = set(locations_by_id)
             if len(obj_in.order) != len(existing_ids) or set(obj_in.order) != existing_ids:
                 raise BusinessError(message="order 須為此任務底下全部候選地點ID的排列，不可缺漏、多餘或重複")
+
+        if obj_in.locations is not None:
+            for item in obj_in.locations:
+                await self.invite_location_repo.update_instance(
+                    locations_by_id[item.invite_location_id], {"custom_message": item.custom_message}
+                )
+        if obj_in.order is not None:
             await self.invite_location_repo.reorder(invite_id, obj_in.order)
 
         result = await self._get_read(host_user_id, invite_id)
@@ -158,7 +164,7 @@ class DateInviteService:
                 "invite_id": invite_id,
                 "location_id": obj_in.location_id,
                 "custom_message": obj_in.custom_message,
-                "sort_order": len(existing),
+                "sort_order": max((loc.sort_order for loc in existing), default=-1) + 1,
             }
         )
         # invite.locations 在上面已被 joinedload 進 session identity map；新增的這筆是全新的一列，

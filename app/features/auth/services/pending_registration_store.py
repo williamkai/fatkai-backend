@@ -18,7 +18,7 @@ from app.features.auth.types import PendingRegistrationConflict, PendingRegistra
 
 # pending_reg:{token}             → 註冊資料
 # pending_reg_email:{email}       → 反查 token
-# pending_reg_username:{username} → 防止待驗證資料使用相同 username
+# pending_reg_username:{lower(username)} → 防止待驗證資料使用僅大小寫不同的 username
 
 _PREFIX = "pending_reg:"
 _EMAIL_PREFIX = "pending_reg_email:"
@@ -50,7 +50,7 @@ class PendingRegistrationStore:
         return f"{_EMAIL_PREFIX}{email.lower()}"
 
     def username_key(self, username: str) -> str:
-        return f"{_USERNAME_PREFIX}{username}"
+        return f"{_USERNAME_PREFIX}{username.lower()}"
 
     async def get_raw_by_token(self, token: str) -> str | None:
         try:

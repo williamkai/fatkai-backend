@@ -260,7 +260,7 @@ async def test_budget_update_given_full_replace_will_persist_exact_items(
     assert [(item["category_id"], float(item["limit_amount"])) for item in persisted["items"]] == [(child_id, 1200.0)]
 
 
-async def test_create_category_duplicate_root_name_will_reject(
+async def test_create_category_given_duplicate_root_name_will_reject(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
@@ -288,7 +288,7 @@ async def test_list_categories_given_invalid_category_type_will_return_422(
     assert response.status_code == 422
 
 
-async def test_update_category_rename_duplicate_will_reject(
+async def test_update_category_given_rename_duplicate_will_reject(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:

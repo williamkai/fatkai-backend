@@ -8,7 +8,8 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, BusinessError, DatabaseError, NotFoundError
+from app.core.exceptions import AccessDeniedError, BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.database.postgres import safe_constraint_name
 from app.features.nutrition.constants import LOGGED_NUTRIENT_MAXIMUMS, PLACES_SERVING
 from app.features.nutrition.models import DietLog, FoodItem
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
@@ -34,6 +35,8 @@ from app.shared.numeric import decimal_round, to_decimal
 from app.shared.security import TokenUser
 from app.utils.date_utils import now_utc
 
+_CLIENT_UUID_UNIQUE_INDEX = "ix_diet_logs_client_uuid"
+
 
 class DietLogService:
     def __init__(
@@ -53,6 +56,10 @@ class DietLogService:
 
     async def create_logs_batch(self, user_id: int, obj_in: list[DietLogCreate]) -> list[DietLogRead]:
         """批量新增，整批一個原子操作"""
+        # 先依食物 id 遞增順序鎖定來源食物：兩個使用者以相反順序批次記錄同一組公開食物時，
+        # 依客戶端順序逐筆鎖會形成死結；之後仍依原請求順序處理並回傳。
+        for food_id in sorted({item.food_item_id for item in obj_in}):
+            await self.food_item_repo.get_by_id_for_update(record_id=food_id)
         diet_logs = []
         for item in obj_in:
             log = await self._prepare_log_data(user_id, item)
@@ -218,6 +225,9 @@ class DietLogService:
                 raced = await self.diet_log_repo.get_by_user_and_client_uuid(user_id, obj_in.client_uuid)
                 if raced:
                     return raced
+                # 同 owner 查無：這個 client_uuid 屬於其他 User（全表唯一），回 typed 409 而非 500
+                if safe_constraint_name(db_err.__cause__) == _CLIENT_UUID_UNIQUE_INDEX:
+                    raise ConflictError(message="用戶端識別碼衝突，請重新產生後再試一次。") from db_err
             raise
 
     def _build_log_data(self, user_id: int, obj_in: DietLogCreate, target_food: FoodItem) -> dict[str, Any]:

@@ -59,6 +59,10 @@ ACCOUNT_CREATE_DESC = """
 
 修改帳戶時：`credit_card_settings` 傳 `null` 清除整組設定；傳物件則只更新有提供的欄位，
 未提供的欄位維持原值，欄位明確傳 `null` 才清除該欄位。
+
+## 重名
+同一使用者下，未封存帳戶名稱不可重複。預檢發現同名，或並行請求同時建立同名帳戶、由資料庫唯一約束攔下，皆回 `409`
+（`client_uuid` 相同的重送則冪等回傳既有帳戶）。
 """
 
 ACCOUNT_GET_SUMMARY = "取得單一帳戶"
@@ -72,6 +76,7 @@ ACCOUNT_UPDATE_DESC = """
 ## 限制
 - `account_type` / `account_nature` / `currency` / `initial_balance` 建立後不可修改。
 - 如需調整 `current_balance`，請建立一筆 `adjustment_add` 或 `adjustment_sub` 類型交易。
+- 改名時與其他未封存帳戶同名：預檢與並行競態（唯一約束攔下）皆回 `409`。
 """
 
 ACCOUNT_DELETE_SUMMARY = "封存帳戶"
@@ -158,7 +163,7 @@ ACCOUNT_SYNC_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 
 ACCOUNT_RESPONSES = cast(dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422)
 ACCOUNT_ITEM_RESPONSES = NOT_FOUND_RESPONSES
-# reactivate 只會回 404／409（無 BusinessError）
+# reactivate 只會回 404／409（無 BusinessError）；同名一律 409
 ACCOUNT_REACTIVATE_RESPONSES = cast(
     dict[int | str, dict[str, Any]],
     NOT_FOUND_RESPONSES | CONFLICT_ERROR_RESPONSES,

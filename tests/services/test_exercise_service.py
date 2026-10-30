@@ -2,7 +2,7 @@
 """ExerciseService 單元測試（Repository 以 mock、ORM 以 SimpleNamespace 模擬）。"""
 
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -21,6 +21,7 @@ from app.models import Exercise
 from app.shared.constants import RoleName, SearchScope
 from app.shared.security import TokenUser
 from app.shared.types import PaginationResult
+from tests.support.sqlalchemy_stubs import stub_begin_nested
 
 
 def _exercise_row(
@@ -56,14 +57,6 @@ def _token(user_id: int, *, admin: bool = False) -> TokenUser:
     return TokenUser(user_id=user_id, user_uuid="u", jti="test-jti", role_name=role, active_modules=[])
 
 
-def _stub_begin_nested(mock_db: AsyncMock) -> None:
-    """模擬 SAVEPOINT，供 create_exercise 的 begin_nested 路徑使用。"""
-    nested = AsyncMock()
-    nested.__aenter__ = AsyncMock(return_value=None)
-    nested.__aexit__ = AsyncMock(return_value=None)
-    mock_db.begin_nested = MagicMock(return_value=nested)
-
-
 def _svc(mock_db: AsyncMock, exercise_repo: AsyncMock) -> ExerciseService:
     return ExerciseService(mock_db, exercise_repo)
 
@@ -82,14 +75,14 @@ async def test_get_exercise_by_id_given_not_found_will_raise_not_found(mock_db: 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_exercise_by_id_given_private_other_user_will_raise_access_denied(mock_db: AsyncMock) -> None:
-    """get_exercise_by_id：私人動作且非建立者、非 admin 時拋 AccessDeniedError。"""
+async def test_get_exercise_by_id_given_private_other_user_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """get_exercise_by_id：私人動作且非建立者、非 admin 時與不存在同回 NotFoundError（不洩漏 id 存在性）。"""
     ex = _exercise_row(id=1, is_public=False, creator_id=2)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     svc = _svc(mock_db, exercise_repo)
 
-    with pytest.raises(AccessDeniedError, match="無權查看"):
+    with pytest.raises(NotFoundError, match="找不到該動作項目"):
         await svc.get_exercise_by_id(1, _token(9))
 
 
@@ -109,24 +102,23 @@ async def test_get_exercise_by_id_given_private_creator_will_return_read(mock_db
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_exercise_by_id_given_private_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
+async def test_get_exercise_by_id_given_private_admin_will_raise_not_found(mock_db: AsyncMock) -> None:
     """get_exercise_by_id：Admin 也不能讀取他人私人動作，與 FoodItem 一致。"""
     ex = _exercise_row(id=4, is_public=False, creator_id=2)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_read_by_id = AsyncMock(return_value=ex)
     svc = _svc(mock_db, exercise_repo)
 
-    with pytest.raises(AccessDeniedError):
+    with pytest.raises(NotFoundError):
         await svc.get_exercise_by_id(4, _token(9, admin=True))
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_exercise_given_admin_and_other_private_exercise_will_raise_access_denied(
+async def test_update_exercise_given_admin_and_other_private_exercise_will_raise_not_found(
     mock_db: AsyncMock,
 ) -> None:
     """update_exercise：Admin 也不能修改他人私人動作；read／update 兩路徑的 owner 規則一致。"""
-    mock_db.commit = AsyncMock()
     ex = _exercise_row(id=15, name="私人動作", part="背", is_public=False, creator_id=2)
     updated = _exercise_row(id=15, name="改過的名字", part="背", is_public=False, creator_id=2)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
@@ -137,7 +129,7 @@ async def test_update_exercise_given_admin_and_other_private_exercise_will_raise
     svc = _svc(mock_db, exercise_repo)
 
     obj_in = ExerciseUpdate.model_validate({"name": "改過的名字"})
-    with pytest.raises(AccessDeniedError):
+    with pytest.raises(NotFoundError):
         await svc.update_exercise(15, _token(9, admin=True), obj_in)
 
     exercise_repo.update.assert_not_awaited()
@@ -146,7 +138,7 @@ async def test_update_exercise_given_admin_and_other_private_exercise_will_raise
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_exercise_given_non_admin_other_private_exercise_will_raise_access_denied(
+async def test_update_exercise_given_non_admin_other_private_exercise_will_raise_not_found(
     mock_db: AsyncMock,
 ) -> None:
     """update_exercise：非建立者、非 admin 的一般使用者仍應被拒絕。"""
@@ -155,7 +147,7 @@ async def test_update_exercise_given_non_admin_other_private_exercise_will_raise
     exercise_repo.get_read_by_id_for_update = AsyncMock(return_value=ex)
     svc = _svc(mock_db, exercise_repo)
 
-    with pytest.raises(AccessDeniedError, match="無權查看或修改"):
+    with pytest.raises(NotFoundError, match="找不到該動作項目"):
         await svc.update_exercise(16, _token(9), ExerciseUpdate.model_validate({"name": "改過的名字"}))
 
     exercise_repo.update.assert_not_called()
@@ -280,8 +272,7 @@ async def test_create_exercise_given_existing_client_uuid_will_short_circuit_wit
 async def test_create_exercise_given_existing_public_root_not_forked_yet_will_fork_it(mock_db: AsyncMock) -> None:
     """create_exercise：同名同部位的公開項目已存在、我還沒 fork 過時，建立 fork（不是回傳公開根項目本身），
     並用我送出的動作類型/說明覆寫這筆私人 fork——分支的意義是讓我的版本可以跟公開版分道揚鑣。"""
-    _stub_begin_nested(mock_db)
-    mock_db.commit = AsyncMock()
+    stub_begin_nested(mock_db)
     existing_public = _exercise_row(id=10, name="深蹲", part="腿", is_public=True)
     new_fork = _exercise_row(id=50, name="深蹲", part="腿", is_public=False, creator_id=3, parent_id=10)
     overwritten_fork = _exercise_row(
@@ -312,7 +303,7 @@ async def test_create_exercise_given_existing_public_root_not_forked_yet_will_fo
     assert fork_arg is new_fork
     assert "name" not in own_data
     assert "part" not in own_data
-    assert "client_uuid" not in own_data
+    assert own_data["client_uuid"] == body.client_uuid  # M-001：換成這次的鍵
     assert own_data["exercise_type"] == "機械"
     assert own_data["description"] == "我自己的備註"
     mock_db.commit.assert_awaited_once()
@@ -325,8 +316,7 @@ async def test_create_exercise_given_existing_public_root_already_forked_will_re
 ) -> None:
     """create_exercise：同名同部位的公開項目已存在、我已經 fork 過時，不重複建立，但仍會用這次送出的
     動作類型/說明覆寫既有 fork（fork 內容永遠反映使用者最後一次送出的資料）。"""
-    _stub_begin_nested(mock_db)
-    mock_db.commit = AsyncMock()
+    stub_begin_nested(mock_db)
     existing_public = _exercise_row(id=10, name="深蹲", part="腿", is_public=True)
     existing_fork = _exercise_row(id=55, name="深蹲", part="腿", is_public=False, creator_id=3, parent_id=10)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
@@ -353,8 +343,7 @@ async def test_create_exercise_given_existing_public_root_already_forked_will_re
 async def test_create_exercise_given_no_existing_public_will_create_root_then_fork(mock_db: AsyncMock) -> None:
     """create_exercise：全新動作時建立公開根項目後立刻幫自己 fork，回傳 fork 而非根項目。
     根項目自己的 client_uuid 用新產生的值，obj_in.client_uuid 留給 fork。"""
-    _stub_begin_nested(mock_db)
-    mock_db.commit = AsyncMock()
+    stub_begin_nested(mock_db)
     new_root = _exercise_row(id=20, name="硬舉", part="背", is_public=True, creator_id=3, parent_id=None)
     new_fork = _exercise_row(id=21, name="硬舉", part="背", is_public=False, creator_id=3, parent_id=20)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
@@ -394,7 +383,7 @@ async def test_create_exercise_given_client_uuid_race_after_integrity_error_will
 ) -> None:
     """create_exercise：根項目 INSERT 因併發撞到唯一約束，但這時另一個相同 client_uuid 的重送已經完成
     （fork 已建立）時，直接回查回傳那個 fork，不再嘗試用名稱／部位找公開項目。"""
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     client_uuid = uuid4()
     existing_fork = _exercise_row(id=99, name="深蹲", part="腿", is_public=False, parent_id=10)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
@@ -416,8 +405,7 @@ async def test_create_exercise_given_client_uuid_race_after_integrity_error_will
 async def test_create_exercise_given_integrity_error_and_race_public_found_will_fork_it(mock_db: AsyncMock) -> None:
     """create_exercise：根項目 INSERT 撞到名稱／部位唯一約束（另一個併發請求搶先建立同名公開項目）時，
     改用剛出現的公開項目來 fork，不拋 409。"""
-    _stub_begin_nested(mock_db)
-    mock_db.commit = AsyncMock()
+    stub_begin_nested(mock_db)
     raced_public = _exercise_row(id=30, name="划船", part=None, is_public=True)
     new_fork = _exercise_row(id=31, name="划船", part=None, is_public=False, creator_id=1, parent_id=30)
     create_calls = {"count": 0}
@@ -455,7 +443,7 @@ async def test_create_exercise_given_integrity_error_and_no_race_public_found_wi
 ) -> None:
     """create_exercise：INSERT 撞到唯一約束，但事後查不到 client_uuid 也查不到同名公開項目（理論上不該發生的
     邊界狀況）時，才 fallback 拋 ConflictError。"""
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, None])
     exercise_repo.get_public_by_name_and_part = AsyncMock(side_effect=[None, None])
@@ -472,11 +460,9 @@ async def test_create_exercise_given_integrity_error_and_no_race_public_found_wi
 @pytest.mark.asyncio
 async def test_update_exercise_given_no_effective_change_will_skip_commit(mock_db: AsyncMock) -> None:
     """update_exercise：欄位與現值相同時不呼叫 update、不 commit。"""
-    mock_db.commit = AsyncMock()
     ex = _exercise_row(id=1, name="深蹲", part="腿")
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_read_by_id_for_update = AsyncMock(return_value=ex)
-    exercise_repo.update = AsyncMock()
     svc = _svc(mock_db, exercise_repo)
 
     obj_in = ExerciseUpdate.model_validate({"name": "深蹲"})
@@ -490,7 +476,6 @@ async def test_update_exercise_given_no_effective_change_will_skip_commit(mock_d
 @pytest.mark.asyncio
 async def test_update_exercise_given_change_will_update_last_editor_and_commit(mock_db: AsyncMock) -> None:
     """update_exercise：有實際變更時帶入 last_editor_id、commit。"""
-    mock_db.commit = AsyncMock()
     ex = _exercise_row(id=2, name="舊名", part="胸")
     updated = _exercise_row(id=2, name="新名", part="胸")
     exercise_repo = AsyncMock(spec=ExerciseRepository)
@@ -510,7 +495,7 @@ async def test_update_exercise_given_change_will_update_last_editor_and_commit(m
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_exercise_will_build_response_from_fresh_read_not_stale_scalar_refetch(
+async def test_update_exercise_given_stale_scalar_refetch_will_build_response_from_fresh_read(
     mock_db: AsyncMock,
 ) -> None:
     """PATCH回應必須用get_read_by_id_fresh（joinedload image_file）建DTO，
@@ -601,13 +586,11 @@ async def test_delete_exercise_given_not_creator_nor_admin_will_raise_access_den
 @pytest.mark.asyncio
 async def test_delete_exercise_given_has_dependencies_will_soft_delete(mock_db: AsyncMock) -> None:
     """delete_exercise：有訓練紀錄關聯時標記 ORM Model 為軟刪除；updated_at 也要明確前進供 PWA sync 游標使用。"""
-    mock_db.commit = AsyncMock()
     original_updated_at = datetime(2020, 1, 1, tzinfo=UTC)
     ex = _exercise_row(id=11, creator_id=1, updated_at=original_updated_at)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_by_id_for_update.return_value = ex
     exercise_repo.has_dependencies.return_value = True
-    exercise_repo.delete = AsyncMock()
     svc = _svc(mock_db, exercise_repo)
 
     ok = await svc.delete_exercise(11, _token(1))
@@ -627,7 +610,6 @@ async def test_delete_exercise_given_no_dependencies_will_soft_delete_and_releas
     mock_db: AsyncMock,
 ) -> None:
     """delete_exercise：無關聯時也軟刪除（保留 tombstone 供 PWA 同步），並釋放圖片引用。"""
-    mock_db.commit = AsyncMock()
     ex = _exercise_row(id=12, creator_id=1, updated_at=datetime(2020, 1, 1, tzinfo=UTC))
     ex.image_file_id = 5
     original_updated_at = ex.updated_at
@@ -652,7 +634,6 @@ async def test_delete_exercise_given_admin_and_other_public_root_with_no_deps_wi
     mock_db: AsyncMock,
 ) -> None:
     """delete_exercise：admin 可軟刪除他人的 Public root（無關聯時）。"""
-    mock_db.commit = AsyncMock()
     ex = _exercise_row(id=13, creator_id=2, is_public=True, parent_id=None)
 
     exercise_repo = AsyncMock(spec=ExerciseRepository)
@@ -675,7 +656,6 @@ async def test_delete_exercise_given_admin_and_other_public_root_with_deps_will_
     mock_db: AsyncMock,
 ) -> None:
     """delete_exercise：admin 可軟刪除他人的 Public root（有關聯時）。"""
-    mock_db.commit = AsyncMock()
     ex = _exercise_row(id=14, creator_id=2, is_public=True, parent_id=None)
 
     exercise_repo = AsyncMock(spec=ExerciseRepository)
@@ -710,7 +690,7 @@ async def test_delete_exercise_given_user_and_other_public_root_will_raise_acces
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_exercise_given_admin_and_other_private_exercise_will_raise_access_denied(
+async def test_delete_exercise_given_admin_and_other_private_exercise_will_raise_not_found(
     mock_db: AsyncMock,
 ) -> None:
     """delete_exercise：admin 不可刪除他人的 Private Exercise (非 Public root)。"""
@@ -721,7 +701,7 @@ async def test_delete_exercise_given_admin_and_other_private_exercise_will_raise
 
     svc = _svc(mock_db, exercise_repo)
 
-    with pytest.raises(AccessDeniedError, match="您無權刪除此動作"):
+    with pytest.raises(NotFoundError, match="找不到該動作項目"):
         await svc.delete_exercise(16, _token(99, admin=True))
 
 
@@ -767,7 +747,7 @@ async def test_create_exercise_given_same_uuid_committed_while_waiting_root_lock
     mock_db: AsyncMock,
 ) -> None:
     """撞名分支鎖定 Public root 後命中同 key 的 Fork，直接回傳且不以本次 payload 覆寫。"""
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     public_root = _exercise_row(id=40, is_public=True)
     winner = _exercise_row(id=41, is_public=False, creator_id=1, parent_id=40)
     events: list[str] = []
@@ -803,8 +783,7 @@ async def test_create_exercise_given_existing_fork_and_omitted_fields_will_only_
     mock_db: AsyncMock,
 ) -> None:
     """撞名且已有 Fork 時只覆寫實際送出的欄位；沒送的說明保留，不會被清成 None。"""
-    _stub_begin_nested(mock_db)
-    mock_db.commit = AsyncMock()
+    stub_begin_nested(mock_db)
     existing_public = _exercise_row(id=10, name="深蹲", part="腿", is_public=True)
     existing_fork = _exercise_row(id=55, name="深蹲", part="腿", is_public=False, creator_id=3, parent_id=10)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
@@ -816,7 +795,9 @@ async def test_create_exercise_given_existing_fork_and_omitted_fields_will_only_
     exercise_repo.get_read_by_id_fresh = AsyncMock(return_value=existing_fork)
     svc = _svc(mock_db, exercise_repo)
 
-    await svc.create_exercise(3, ExerciseCreate.model_validate({"name": "深蹲", "part": "腿", "exercise_type": "機械"}))
+    body = ExerciseCreate.model_validate({"name": "深蹲", "part": "腿", "exercise_type": "機械"})
+    await svc.create_exercise(3, body)
 
     sent = exercise_repo.update_instance.await_args[0][1]
-    assert sent == {"exercise_type": "機械"}
+    # 只覆寫實際送出的欄位；重用既有 Fork 時 client_uuid 換成這次的鍵（M-001）
+    assert sent == {"exercise_type": "機械", "client_uuid": body.client_uuid}

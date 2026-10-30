@@ -19,7 +19,7 @@ pytestmark = [
 ]
 
 
-async def test_lock_user_job_creation_will_hold_transaction_level_advisory_lock_for_that_user(
+async def test_lock_user_job_creation_given_user_will_hold_transaction_level_advisory_lock_for_that_user(
     transactional_session_factory: AsyncSessionFactory,
 ) -> None:
     """鎖以 (namespace, user_id) 為鍵並持有到交易結束，才能序列化同一使用者的「計數 → 建立」。"""

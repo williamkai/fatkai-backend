@@ -14,7 +14,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from app.core.config import settings
-from app.core.exceptions import AuthenticationError, GoogleOAuthUnavailableError, RedisUnavailableError
+from app.core.exceptions import AuthenticationError, BusinessError, GoogleOAuthUnavailableError, RedisUnavailableError
 from app.shared.types import OAuthUserInfo
 
 # ── Google 端點 ───────────────────────────────────────────────────────────────
@@ -25,6 +25,9 @@ _SCOPES = "openid email profile"
 
 _PKCE_PREFIX = "oauth_pkce:"
 _PKCE_TTL = 300
+
+# 對應 users.email 欄位長度（String(100)）；超過會在建立帳號時變成 DB 錯誤
+_USER_EMAIL_MAX_LENGTH = 100
 
 
 def _redirect_uri() -> str:
@@ -168,6 +171,9 @@ class GoogleOAuthService:
 
         if data.get("email_verified") not in (True, "true"):
             raise AuthenticationError(message="Google 帳號的 Email 尚未驗證")
+
+        if len(email) > _USER_EMAIL_MAX_LENGTH:
+            raise BusinessError(message=f"Google 帳號的 Email 長度超過 {_USER_EMAIL_MAX_LENGTH} 字元，無法建立帳號")
 
         return OAuthUserInfo(
             provider="google",

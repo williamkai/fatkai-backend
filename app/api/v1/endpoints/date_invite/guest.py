@@ -2,12 +2,16 @@ from typing import Annotated
 
 from fastapi import APIRouter, Header
 
-from app.api.dependencies import DateInviteGuestRateLimitDep, DateInviteGuestServiceDep
+from app.api.dependencies import (
+    DateInviteGuestAvailableDep,
+    DateInviteGuestRateLimitDep,
+    DateInviteGuestServiceDep,
+)
 from app.api.v1.docs.date_invite import guest as guest_doc
 from app.features.date_invite.schemas.guest_public_schema import GuestResponseSubmit, GuestRsvpRequest, GuestViewRead
 from app.shared.base_schema import ResponseSchema
 
-# 全檔 Public；靠 token 存取，不掛 CurrentUser／require_module，僅掛 Rate Limit 防濫用
+# 全檔 Public；靠 token 存取，不掛 CurrentUser／require_module，檢查 Host 狀態、Module 維護與 Rate Limit
 # token 放在 X-Guest-Token header，不進 URL，避免寫入 Nginx／應用程式 access log
 
 GuestTokenHeader = Annotated[
@@ -34,6 +38,7 @@ async def get_guest_view(
     token: GuestTokenHeader,
     service: DateInviteGuestServiceDep,
     _: DateInviteGuestRateLimitDep,
+    _available: DateInviteGuestAvailableDep,
 ) -> ResponseSchema[GuestViewRead]:
     result = await service.get_view(token)
     return ResponseSchema[GuestViewRead](data=result)
@@ -51,6 +56,7 @@ async def submit_guest_response(
     data: GuestResponseSubmit,
     service: DateInviteGuestServiceDep,
     _: DateInviteGuestRateLimitDep,
+    _available: DateInviteGuestAvailableDep,
 ) -> ResponseSchema[GuestViewRead]:
     result = await service.submit_response(token, data)
     return ResponseSchema[GuestViewRead](data=result)
@@ -68,6 +74,7 @@ async def submit_guest_rsvp(
     data: GuestRsvpRequest,
     service: DateInviteGuestServiceDep,
     _: DateInviteGuestRateLimitDep,
+    _available: DateInviteGuestAvailableDep,
 ) -> ResponseSchema[GuestViewRead]:
     result = await service.rsvp(token, data)
     return ResponseSchema[GuestViewRead](data=result)

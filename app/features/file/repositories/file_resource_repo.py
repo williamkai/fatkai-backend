@@ -7,6 +7,8 @@ from sqlalchemy import ColumnElement, delete, or_, select
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import BusinessError
+from app.features.file.constants import FileBoundStatus
 from app.features.file.models import FileResource
 from app.shared.base_repository import BaseRepository
 from app.shared.constants import FilePurpose
@@ -22,7 +24,7 @@ class AdminFileFilters:
     不屬於本 repository 的查詢範圍。
     """
 
-    bound_status: str = "all"
+    bound_status: FileBoundStatus | str = FileBoundStatus.ALL
     bound_exists: Sequence[ColumnElement[bool]] = ()
     user_id: int | None = None
     keyword: str | None = None
@@ -132,17 +134,21 @@ class FileResourceRepository(BaseRepository[FileResource]):
     # ─────────────────────────────────────────────────────────────────────────────
     def _bound_status_conditions(
         self,
-        bound_status: str,
+        bound_status: FileBoundStatus | str,
         bound_exists: Sequence[ColumnElement[bool]],
     ) -> list[ColumnElement[bool]]:
-        """把列表的綁定狀態篩選翻成 where 條件；未知或 all 則不加限制。"""
-        if bound_status == "library":
+        """把列表的綁定狀態篩選翻成 where 條件；all 不加限制，未知值直接報錯而非靜默放行。"""
+        try:
+            status = FileBoundStatus(bound_status)
+        except ValueError as e:
+            raise BusinessError(message=f"不支援的綁定狀態篩選：{bound_status}") from e
+        if status is FileBoundStatus.LIBRARY:
             return [self.model.purpose == FilePurpose.LIBRARY]
         if not bound_exists:
             return []
-        if bound_status == "orphan":
+        if status is FileBoundStatus.ORPHAN:
             return self._orphan_conditions(bound_exists)
-        if bound_status == "bound":
+        if status is FileBoundStatus.BOUND:
             return [or_(*bound_exists)]
         return []
 

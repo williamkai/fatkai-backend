@@ -24,7 +24,7 @@ GET_LATEST_SUMMARY = "取得最新身體數據紀錄"
 GET_LATEST_DESC = """
 ## 功能說明
 根據指定日期（`as_of_date`），取得該日期（含）之前的最新一筆身體數據紀錄。
-若未指定日期，系統預設採用今日。
+若未指定日期，系統預設採用今日（以台北時區的曆日計算，不是 UTC 日期）；`as_of_date` 同樣是台北曆日。
 
 - **用途**：適用於取得使用者當前的 TDEE、BMR 快照，或在未測量體重的日子沿用前次數據（LOCF 原則）。
 """
@@ -82,7 +82,12 @@ CREATE_RESPONSES = (
     | VALIDATION_ERROR_422
     | _BODY_METRIC_BUSINESS_400
     | doc_from_exc(
-        ConflictError, description="資料衝突", examples={"日期重複": "該日期已存在身體數據紀錄，請使用更新功能。"}
+        ConflictError,
+        description="資料衝突",
+        examples={
+            "日期重複": "該日期已存在身體數據紀錄，請使用更新功能。",
+            "client_uuid 衝突": "用戶端識別碼衝突，請重新產生後再試一次。",
+        },
     )
 )
 
@@ -127,6 +132,11 @@ SYNC_DESC = """
 
 - `since` 省略：代表裝置尚無本地鏡像，回傳全部歷史（含已刪除）作為初始化。
 - 裝置應分頁呼叫直到某一頁筆數小於 `per_page`，代表已追上最新狀態。
+- 第二頁起建議改帶上一頁最後一筆的 `updated_at`（作為 `since`）與 `id`（作為 `after_id`），
+  改用 keyset 分頁並忽略 `page`；`after_id` 必須與 `since` 一起送出。
+- 晚提交的交易可能寫入比游標更小的 `updated_at`，伺服器維持嚴格的 `updated_at > since`。
+  客戶端每一輪拉取應從 `since = 已存游標 − 60 秒` 開始（第一頁不帶 `after_id`），以 `id` 冪等 upsert，
+  且游標只往前推。
 """
 SYNC_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422

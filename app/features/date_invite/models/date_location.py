@@ -37,6 +37,7 @@ class DateLocation(Base, TimestampMixin, SoftDeleteMixin):
     )
     image_file_id: Mapped[int | None] = mapped_column(
         ForeignKey("file_resources.id", ondelete="SET NULL"),
+        index=True,
         nullable=True,
         comment="已上傳圖片的檔案資源ID（與 image_url 擇一使用）",
     )

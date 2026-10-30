@@ -14,7 +14,7 @@ from app.use_cases.options import GetAppOptionsUseCase
 
 
 @pytest.mark.unit
-def test_execute_returns_finance_options_aligned_with_constants() -> None:
+def test_execute_given_finance_constants_will_return_aligned_finance_options() -> None:
     result = GetAppOptionsUseCase().execute()
     finance = result.finance
 

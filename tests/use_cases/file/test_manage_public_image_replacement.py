@@ -81,7 +81,6 @@ async def test_food_image_attach_given_empty_locked_root_will_not_use_stale_read
     food_repo.update_instance = AsyncMock(return_value=root)
     file_service = AsyncMock(spec=FileService)
     file_service._upload_file_uncommitted = AsyncMock(return_value=file_record)
-    file_service.commit_or_cleanup = AsyncMock()
     use_case = ManagePublicFoodItemImageUseCase(mock_db, food_repo, file_service)
 
     result = await use_case.patch_image(food_id=11, actor_user_id=7, file=_upload())

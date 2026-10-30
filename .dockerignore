@@ -12,9 +12,10 @@ htmlcov/
 .ruff_cache/
 
 # --- IDE / 工具 ---
-.cursor/
 .idea/
 .vscode/
+.agents/
+.claude/
 
 # --- 開發與測試 ---
 tests/
@@ -33,8 +34,3 @@ __pycache__
 *.pyc
 *.pyo
 *.pyd
-
-# 覆蓋 .cursorignore 檔案
-.cursorignore
-.coverage
-htmlcov/

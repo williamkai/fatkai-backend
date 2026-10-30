@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import AuthenticationError, ConflictError, DatabaseError
 from app.features.auth.services.pending_registration_store import PendingRegistrationData, PendingRegistrationStore
 from app.features.auth.services.user_provisioning_service import UserProvisioningService
+from app.features.auth.types import NewUserData
 from app.features.user.models import User
 from app.features.user.repositories import UserRepository
 from app.shared.security import hash_password_async, verify_password_async
@@ -49,7 +50,12 @@ class CompleteRegistrationUseCase:
         password_hash = await hash_password_async(password)
         try:
             await self.user_provisioning.provision_new_user_uncommitted(
-                user_data={**data, "password_hash": password_hash, "is_active": True},
+                user_data=NewUserData(
+                    email=data["email"],
+                    username=data["username"],
+                    password_hash=password_hash,
+                    is_active=True,
+                ),
             )
         except DatabaseError as db_err:
             if isinstance(db_err.__cause__, IntegrityError):

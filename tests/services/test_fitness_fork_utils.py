@@ -7,15 +7,16 @@ WorkoutService/ExerciseService 對它的呼叫都透過各自的既有 Repositor
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import AccessDeniedError, DatabaseError, NotFoundError
+from app.core.exceptions import ConflictError, DatabaseError, NotFoundError
 from app.features.fitness.repositories import ExerciseRepository
 from app.features.fitness.utils import fork_exercise
+from tests.support.sqlalchemy_stubs import stub_begin_nested
 
 
 def _exercise_ns(
@@ -49,14 +50,6 @@ def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
     raise DatabaseError() from IntegrityError("unique violation", {}, Exception())
 
 
-def _stub_begin_nested(mock_db: AsyncMock) -> None:
-    """模擬 SAVEPOINT，供 fork_exercise 的 begin_nested 路徑使用。"""
-    nested = AsyncMock()
-    nested.__aenter__ = AsyncMock(return_value=None)
-    nested.__aexit__ = AsyncMock(return_value=None)
-    mock_db.begin_nested = MagicMock(return_value=nested)
-
-
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_fork_exercise_given_original_missing_will_raise_not_found(mock_db: AsyncMock) -> None:
@@ -85,13 +78,13 @@ async def test_fork_exercise_given_private_own_will_return_same_instance(mock_db
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_fork_exercise_given_private_other_user_will_raise_access_denied(mock_db: AsyncMock) -> None:
-    """他人私人動作時拋 AccessDeniedError（IDOR 防護）。"""
+async def test_fork_exercise_given_private_other_user_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """他人私人動作時與不存在同拋 NotFoundError（IDOR 防護，不洩漏 id 存在性）。"""
     others_private = _exercise_ns(id=5, is_public=False, creator_id=99)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
     exercise_repo.get_by_id_for_update = AsyncMock(return_value=others_private)
 
-    with pytest.raises(AccessDeniedError, match="您無權使用此私人動作"):
+    with pytest.raises(NotFoundError, match="找不到該動作項目"):
         await fork_exercise(mock_db, exercise_repo, 5, 1)
 
     exercise_repo.get_forked_item_for_update.assert_not_awaited()
@@ -118,7 +111,7 @@ async def test_fork_exercise_given_existing_fork_will_return_fork(mock_db: Async
 @pytest.mark.asyncio
 async def test_fork_exercise_given_public_no_fork_yet_will_clone_and_create(mock_db: AsyncMock) -> None:
     """公開庫動作首次引用時複製為私有並 create，client_uuid 未指定時隨機產生。"""
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     public_src = _exercise_ns(id=10, is_public=True, creator_id=999)
     new_fork = _exercise_ns(id=30, is_public=False, creator_id=1)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
@@ -141,7 +134,7 @@ async def test_fork_exercise_given_public_no_fork_yet_will_clone_and_create(mock
 @pytest.mark.asyncio
 async def test_fork_exercise_given_client_uuid_will_use_it_on_new_fork(mock_db: AsyncMock) -> None:
     """呼叫端指定 client_uuid 時（例如 ExerciseService.create_exercise），新建 fork 要用這個值，不隨機產生。"""
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     requested_uuid = uuid4()
     public_src = _exercise_ns(id=10, is_public=True, creator_id=999)
     new_fork = _exercise_ns(id=30, is_public=False, creator_id=1)
@@ -160,7 +153,7 @@ async def test_fork_exercise_given_client_uuid_will_use_it_on_new_fork(mock_db: 
 @pytest.mark.asyncio
 async def test_fork_exercise_given_integrity_error_will_return_existing_fork(mock_db: AsyncMock) -> None:
     """併發 UNIQUE 衝突時冪等回傳既有 fork。"""
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     public = _exercise_ns(id=5, is_public=True, creator_id=2)
     forked = _exercise_ns(id=50, is_public=False, creator_id=7)
     exercise_repo = AsyncMock(spec=ExerciseRepository)
@@ -172,3 +165,27 @@ async def test_fork_exercise_given_integrity_error_will_return_existing_fork(moc
 
     assert got.id == 50
     assert exercise_repo.get_forked_item_for_update.await_count == 2
+
+
+class _ClientUuidUniqueViolationError(Exception):
+    """模擬 asyncpg 回報的 client_uuid 唯一索引違反，附上可辨識的 constraint_name。"""
+
+    constraint_name = "ix_exercises_client_uuid"
+
+
+def _raise_db_client_uuid_violation(*_args: object, **_kwargs: object) -> None:
+    raise DatabaseError() from IntegrityError("unique violation", {}, _ClientUuidUniqueViolationError("dup"))
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_fork_exercise_given_client_uuid_owned_by_other_user_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """INSERT 撞 client_uuid 唯一索引且查無自己的 Fork（該值屬於他人）→ 409 ConflictError 而非 500 DatabaseError。"""
+    stub_begin_nested(mock_db)
+    exercise_repo = AsyncMock(spec=ExerciseRepository)
+    exercise_repo.get_by_id_for_update = AsyncMock(return_value=_exercise_ns(id=5, is_public=True, creator_id=2))
+    exercise_repo.get_forked_item_for_update = AsyncMock(return_value=None)
+    exercise_repo.create = AsyncMock(side_effect=_raise_db_client_uuid_violation)
+
+    with pytest.raises(ConflictError, match="用戶端識別碼衝突"):
+        await fork_exercise(mock_db, exercise_repo, 5, 7, client_uuid=uuid4())

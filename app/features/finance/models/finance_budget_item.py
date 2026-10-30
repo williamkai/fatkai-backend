@@ -5,7 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ForeignKey, Integer, Numeric, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, Integer, Numeric, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 class FinanceBudgetItem(Base, TimestampMixin):
     __tablename__ = "finance_budget_items"
     __table_args__ = (
+        CheckConstraint("limit_amount > 0", name="ck_finance_budget_item_limit_positive"),
         UniqueConstraint("budget_id", "category_id", name="uq_finance_budget_item_budget_category"),
         {"comment": "記帳分類預算明細表"},
     )

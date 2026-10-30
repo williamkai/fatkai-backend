@@ -10,14 +10,17 @@
 make test-only f=tests/deploy/test_deploy_script_runtime.py
 ```
 
-看到 `8 passed` 且命令結束碼為 0，就表示以下案例通過。測試刻意模擬的部署失敗也應顯示通過，因為 assertion 要驗的就是正確失敗處理。
+確認所有案例均通過且命令結束碼為 0。測試刻意模擬的部署失敗也應顯示通過，因為 assertion 要驗的就是正確失敗處理。
 
 | 案例 | 固定的契約 |
 |---|---|
-| 成功，未啟用 Worker | 核心部署成功、略過 Worker、最後 prune |
-| 成功，啟用 Worker | 核心 up 清空 profiles；再單獨 pull／up Worker |
+| 成功，未啟用 Worker | 核心部署前先完成備份、略過 Worker、最後 prune |
+| 成功，啟用 Worker | 核心部署前先完成備份；核心 up 清空 profiles，再單獨 pull／up Worker |
 | login／backend pull／核心 up／Nginx restart 失敗（4 個） | 非零結束碼、收集 backend 日誌、不顯示成功、不執行 prune |
 | Worker pull／up 失敗（2 個） | 提示警告、收集 Worker 日誌，API 部署仍成功 |
+| 部署前備份失敗 | 非零結束碼、顯示備份失敗、不執行核心 up 或 prune |
+| 備份容器停止 | 非零結束碼、提示容器未執行、不執行備份或核心 up |
+| 首次部署，沒有備份容器 | 提示首次部署、略過備份、繼續核心 up 並成功結束 |
 
 成功案例另驗 token 只由 login stdin 傳入、未出現在 argv／輸出／部署日誌，以及舊 `deploy.log` 輪替成 `.1`。失敗案例也檢查輸出與日誌沒有假 token。
 

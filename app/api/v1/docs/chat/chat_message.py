@@ -44,8 +44,16 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     AUTH_ERROR_401
     | VALIDATION_ERROR_422
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到訊息": "找不到該訊息"})
-    | doc_from_exc(AccessDeniedError, description="權限不足", examples={"非本人": "無權編輯此訊息"})
+    | doc_from_exc(
+        NotFoundError,
+        description="資源不存在",
+        examples={"找不到訊息": "找不到該訊息", "找不到房間": "找不到該聊天室"},
+    )
+    | doc_from_exc(
+        AccessDeniedError,
+        description="權限不足",
+        examples={"非本人": "無權編輯此訊息", "尚未加入或已被封鎖": "您尚未加入此聊天室"},
+    )
     | doc_from_exc(
         BusinessError,
         description="業務規則錯誤",
@@ -71,7 +79,15 @@ DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     AUTH_ERROR_401
     | VALIDATION_ERROR_422
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到訊息": "找不到該訊息"})
-    | doc_from_exc(AccessDeniedError, description="權限不足", examples={"無法刪除": "無權刪除此訊息"})
+    | doc_from_exc(
+        NotFoundError,
+        description="資源不存在",
+        examples={"找不到訊息": "找不到該訊息", "找不到房間": "找不到該聊天室"},
+    )
+    | doc_from_exc(
+        AccessDeniedError,
+        description="權限不足",
+        examples={"無法刪除": "無權刪除此訊息", "尚未加入或已被封鎖": "您尚未加入此聊天室"},
+    )
     | doc_from_exc(RateLimitError, description="操作次數超過限制"),
 )

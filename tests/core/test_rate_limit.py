@@ -112,7 +112,7 @@ def _http_request(path: str, client_ip: str = "127.0.0.1") -> Request:
 @pytest.mark.asyncio
 async def test_check_rate_limit_given_exceeded_will_raise() -> None:
     """滑動窗口超過門檻時拋 RateLimitError。"""
-    redis = MagicMock()
+    redis = MagicMock(spec=Redis)
     redis.pipeline = MagicMock(return_value=_FakePipeline(11))
 
     with pytest.raises(RateLimitError):
@@ -146,7 +146,7 @@ async def test_check_rate_limit_given_same_clock_tick_will_count_every_request()
 @pytest.mark.asyncio
 async def test_check_rate_limit_given_redis_error_will_fail_closed() -> None:
     """Redis 異常時 fail-closed 拋 RateLimitError。"""
-    redis = MagicMock()
+    redis = MagicMock(spec=Redis)
     redis.pipeline = MagicMock(side_effect=RuntimeError("redis down"))
 
     with pytest.raises(RateLimitError):
@@ -161,7 +161,7 @@ async def test_check_rate_limit_given_redis_error_will_fail_closed() -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_check_rate_limit_given_redis_timeout_will_fail_closed_with_429() -> None:
-    redis = MagicMock()
+    redis = MagicMock(spec=Redis)
     redis.pipeline = MagicMock(side_effect=RedisTimeoutError("stalled"))
 
     with pytest.raises(RateLimitError) as caught:
@@ -182,7 +182,7 @@ async def test_check_rate_limit_given_exceeded_will_not_log_raw_client_ip() -> N
     canary_ip = "198.51.100.77"
     messages: list[str] = []
     sink_id = logger.add(lambda message: messages.append(str(message)), format="{message} {extra}")
-    redis = MagicMock()
+    redis = MagicMock(spec=Redis)
     redis.pipeline = MagicMock(return_value=_FakePipeline(11))
 
     try:
@@ -200,7 +200,7 @@ async def test_check_rate_limit_given_redis_error_will_not_log_raw_client_ip() -
     canary_ip = "203.0.113.88"
     messages: list[str] = []
     sink_id = logger.add(lambda message: messages.append(str(message)), format="{message} {extra}")
-    redis = MagicMock()
+    redis = MagicMock(spec=Redis)
     redis.pipeline = MagicMock(side_effect=RuntimeError("redis down"))
 
     try:
@@ -217,7 +217,7 @@ async def test_check_rate_limit_given_redis_error_will_not_log_raw_client_ip() -
 async def test_check_rate_limit_given_logical_bucket_will_ignore_dynamic_path() -> None:
     """同一高成本surface的不同resource ID必須共用bucket。"""
     pipeline = _FakePipeline(1)
-    redis = MagicMock()
+    redis = MagicMock(spec=Redis)
     redis.pipeline = MagicMock(return_value=pipeline)
 
     await check_rate_limit(
@@ -240,7 +240,7 @@ async def test_complete_registration_rate_dependency_given_request_will_use_shar
     limiter = dependency.dependency
     assert limiter is not None
     pipeline = _FakePipeline(1)
-    redis = MagicMock()
+    redis = MagicMock(spec=Redis)
     redis.pipeline = MagicMock(return_value=pipeline)
 
     await limiter(_http_request("/v1/auth/complete-registration"), redis)
@@ -255,7 +255,7 @@ async def test_google_oauth_login_limiter_given_exceeded_will_raise() -> None:
     from app.api.dependencies.guards.rate_limit import _make_rate_limiter
 
     limiter = _make_rate_limiter(times=10, seconds=60)
-    redis = MagicMock()
+    redis = MagicMock(spec=Redis)
     with patch(
         "app.api.dependencies.guards.rate_limit.check_rate_limit",
         AsyncMock(side_effect=RateLimitError()),
@@ -279,7 +279,7 @@ async def test_diet_log_batch_limiter_given_exceeded_will_raise() -> None:
         times=settings.RATE_LIMIT.diet_log_batch_times,
         seconds=settings.RATE_LIMIT.diet_log_batch_seconds,
     )
-    redis = MagicMock()
+    redis = MagicMock(spec=Redis)
     with patch(
         "app.api.dependencies.guards.rate_limit.check_rate_limit",
         AsyncMock(side_effect=RateLimitError()),
@@ -300,7 +300,7 @@ async def test_workout_write_limiter_given_exceeded_will_raise() -> None:
         times=settings.RATE_LIMIT.workout_write_times,
         seconds=settings.RATE_LIMIT.workout_write_seconds,
     )
-    redis = MagicMock()
+    redis = MagicMock(spec=Redis)
     with patch(
         "app.api.dependencies.guards.rate_limit.check_rate_limit",
         AsyncMock(side_effect=RateLimitError()),
@@ -322,7 +322,7 @@ async def test_workout_write_rate_dependency_given_dynamic_ids_will_share_post_b
 
     for path in ("/v1/workout-logs/", "/v1/workout-logs/1", "/v1/workout-logs/999"):
         pipeline = _FakePipeline(1)
-        redis = MagicMock()
+        redis = MagicMock(spec=Redis)
         redis.pipeline = MagicMock(return_value=pipeline)
         await limiter(_http_request(path), redis)
         keys.append(pipeline.key)

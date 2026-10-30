@@ -273,6 +273,42 @@ async def test_create_food_item_given_resent_client_uuid_will_return_same_resour
     assert first_data["id"] == second_data["id"]
 
 
+async def test_create_food_item_given_reused_fork_and_resent_new_uuid_will_not_overwrite_later_edit(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """M-001：已有 Fork 時以新 client_uuid 撞名建立，Fork 要換成新鍵；之後重送同一個新鍵不得再覆寫期間的編輯。"""
+    credentials = await api_user_factory.create(module_codes=frozenset({ModuleCode.FOOD_LIB}))
+    headers = auth_headers(await async_login(async_client, credentials))
+    key_a, key_b = "b6f1c8e2-6b1a-4c1a-9f1a-0000000000c1", "b6f1c8e2-6b1a-4c1a-9f1a-0000000000d2"
+    base = {
+        "name": "換鍵測試食物",
+        "brand": "測試品牌",
+        "serving_amount": 100.0,
+        "serving_unit": "g",
+        "total_servings": 1.0,
+        "protein": 5.0,
+        "fat": 2.0,
+        "carbohydrates": 10.0,
+    }
+
+    first = _success_data(
+        await async_client.post(_BASE + "/", headers=headers, json={**base, "calories": 100.0, "client_uuid": key_a})
+    )
+    reused_payload = {**base, "calories": 120.0, "client_uuid": key_b}
+    reused = _success_data(await async_client.post(_BASE + "/", headers=headers, json=reused_payload))
+    assert reused["id"] == first["id"]
+    assert reused["client_uuid"] == key_b
+    assert reused["calories"] == 120.0
+
+    edited = await async_client.patch(f"{_BASE}/{first['id']}", headers=headers, json={"calories": 150.0})
+    assert edited.status_code == 200
+    replay = _success_data(await async_client.post(_BASE + "/", headers=headers, json=reused_payload))
+
+    assert replay["id"] == first["id"]
+    assert replay["calories"] == 150.0
+
+
 async def test_create_food_item_given_calories_beyond_numeric_capacity_will_return_validation_error(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -534,11 +570,13 @@ async def test_food_update_given_public_and_private_will_apply_wiki_and_owner_pe
     )
 
     assert public_update["creator_id"] == creator.user_id and public_update["description"] == "Wiki協作更新"
-    assert private_denied.status_code == 403
+    assert private_denied.status_code == 404
     assert private_update["creator_id"] == collaborator.user_id and private_update["description"] == "私人更新"
 
 
-async def test_food_update_openapi_will_document_wiki_and_automatic_fork_contract(async_client: AsyncClient) -> None:
+async def test_food_update_openapi_given_schema_will_document_wiki_and_automatic_fork_contract(
+    async_client: AsyncClient,
+) -> None:
     description = (await async_client.get("/openapi.json")).json()["paths"][f"{_BASE}/{{food_id}}"]["patch"][
         "description"
     ]
@@ -549,7 +587,7 @@ async def test_food_update_openapi_will_document_wiki_and_automatic_fork_contrac
     assert "應先執行 Fork 操作" not in description
 
 
-async def test_food_delete_openapi_will_document_tombstone_contract_not_permanent_delete(
+async def test_food_delete_openapi_given_schema_will_document_tombstone_contract_not_permanent_delete(
     async_client: AsyncClient,
 ) -> None:
     """generated OpenAPI 不可再承諾一律永久刪除，須明定公版有 Fork 時改為 tombstone。"""

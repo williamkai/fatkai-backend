@@ -28,6 +28,10 @@ class FinanceBudget(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
             "(period_type = 'yearly' AND billing_start_day BETWEEN 1 AND 12)",
             name="ck_finance_budget_period_start",
         ),
+        CheckConstraint(
+            "total_limit_amount IS NULL OR total_limit_amount > 0",
+            name="ck_finance_budget_total_limit_positive",
+        ),
         Index("ix_finance_budget_user_active", "user_id", "is_active"),
         {"comment": "記帳預算模板表"},
     )

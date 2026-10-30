@@ -16,7 +16,7 @@ from app.features.fitness.schemas.workout_schema import (
 
 
 @pytest.mark.unit
-def test_workout_dashboard_set_detail_schema_will_expose_stable_identity_fields() -> None:
+def test_workout_dashboard_set_detail_schema_given_set_detail_will_expose_stable_identity_fields() -> None:
     write_properties = WorkoutSetCreate.model_json_schema()["properties"]
     read_properties = WorkoutSetDetail.model_json_schema()["properties"]
 

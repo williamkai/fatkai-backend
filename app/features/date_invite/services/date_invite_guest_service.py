@@ -1,6 +1,9 @@
+from datetime import timedelta
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, NotFoundError
+from app.features.date_invite.constants import FINALIZED_GUEST_ACCESS_DAYS
 from app.features.date_invite.models import DateInvite, DateInviteGuest
 from app.features.date_invite.repositories import (
     DateInviteGuestRepository,
@@ -9,13 +12,13 @@ from app.features.date_invite.repositories import (
 )
 from app.features.date_invite.schemas.guest_public_schema import (
     GuestInviteLocationRead,
+    GuestLocationRead,
     GuestResponseSubmit,
     GuestRsvpRequest,
     GuestView,
     GuestViewRead,
     TimeSlotRead,
 )
-from app.features.date_invite.schemas.location_schema import LocationRead
 from app.shared.constants import DateInviteGuestStatus, DateInviteStatus
 from app.utils.date_utils import now_utc, to_tpe_calendar_date, today_tpe
 
@@ -118,6 +121,13 @@ class DateInviteGuestService:
         guest = await self.guest_repo.get_by_token(token, for_update=for_update)
         if not guest:
             raise NotFoundError(message="邀請連結無效")
+        invite = guest.invite
+        if (
+            invite.status == DateInviteStatus.FINALIZED.value
+            and invite.finalized_date is not None
+            and today_tpe() > invite.finalized_date + timedelta(days=FINALIZED_GUEST_ACCESS_DAYS)
+        ):
+            raise NotFoundError(message="邀請連結無效")
         return guest
 
     def _build_view(self, guest: DateInviteGuest) -> GuestViewRead:
@@ -132,11 +142,11 @@ class DateInviteGuestService:
             [TimeSlotRead.model_validate(slot) for slot in (response.selected_time_slots or [])] if response else []
         )
 
-        finalized_location: LocationRead | None = None
+        finalized_location: GuestLocationRead | None = None
         if invite.finalized_date is not None:
             finalized_link = next((link for link in invite.locations if link.is_finalized), None)
             if finalized_link:
-                finalized_location = LocationRead.model_validate(
+                finalized_location = GuestLocationRead.model_validate(
                     finalized_link.location_snapshot or finalized_link.location
                 )
 
@@ -150,7 +160,7 @@ class DateInviteGuestService:
             locations=[
                 GuestInviteLocationRead(
                     id=link.id,
-                    location=LocationRead.model_validate(link.location),
+                    location=GuestLocationRead.model_validate(link.location),
                     custom_message=link.custom_message,
                 )
                 for link in invite.locations

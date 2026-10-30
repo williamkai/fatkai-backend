@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from app.api.v1.docs.admin._shared import BASE_RESPONSES
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
-from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
+from app.core.exceptions import AccessDeniedError, BusinessError, FileStorageError, NotFoundError
 
 # =========================================
 #  List API (列出所有檔案)
@@ -59,7 +59,7 @@ DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | doc_from_exc(NotFoundError, description="找不到檔案", examples={"找不到": "找不到該檔案，或無權限刪除"})
     | doc_from_exc(
         AccessDeniedError,
-        description="需要Admin權限，或檔案仍在使用中",
+        description="需要Admin權限；或檔案仍在使用中（本應是狀態衝突，但沿用 403 回報，前端以訊息區分）",
         examples={
             "非Admin": "權限不足：需要管理員權限",
             "使用中": "此檔案仍被使用中，請先從內容中移除後再刪除",
@@ -137,7 +137,8 @@ UPLOAD_RESPONSES: dict[int | str, dict[str, Any]] = cast(
             "超過大小": "檔案大小超過限制（最大 200 MB）",
             "缺少檔名": "無效的檔案，缺少檔案名稱",
         },
-    ),
+    )
+    | doc_from_exc(FileStorageError, description="檔案儲存服務暫時無法使用"),
 )
 
 # =========================================
@@ -151,7 +152,10 @@ UPDATE_PURPOSE_DESC = """
 | `purpose` | 效果 |
 |---|---|
 | `library` | 收編為素材庫資產，之後不再被孤兒清除 |
-| `attachment` | 退回一般附件；若未被任何內容引用，滿 grace period 後會被孤兒清除 |
+| `attachment` | 退回一般附件；若未被任何內容引用即成為孤兒（見下方 grace period 說明） |
+
+grace period 以檔案建立時間（`created_at`）計算，不是退回的時間：建立已超過 24 小時的檔案退回 `attachment` 後，
+下一次清除孤兒時就會被刪除。
 
 ## 使用情境
 - 早期上傳、想長期保留但沒綁定任何內容的檔案，改為 `library` 避免被批次清掉

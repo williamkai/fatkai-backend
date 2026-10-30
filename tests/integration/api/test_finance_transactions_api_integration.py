@@ -182,7 +182,7 @@ async def test_transfer_given_amount_exceeds_credit_card_debt_will_reject(
     assert response_items(await api.get("/transactions/")) == []
 
 
-async def test_expense_with_foreign_transfer_account_id_will_strip_and_not_leak(
+async def test_expense_given_foreign_transfer_account_id_will_strip_and_not_leak(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
@@ -257,7 +257,7 @@ async def test_adjustment_given_owned_category_will_persist_category(
     assert float((await get_account(api, account_id))["current_balance"]) == pytest.approx(1100.0)
 
 
-async def test_transfer_without_target_account_will_return_422(
+async def test_transfer_given_no_target_account_will_return_422(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
@@ -280,7 +280,7 @@ async def test_transfer_without_target_account_will_return_422(
     assert response_items(await api.get("/transactions/")) == []
 
 
-async def test_transaction_category_type_mismatch_will_reject(
+async def test_transaction_given_category_type_mismatch_will_reject(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
@@ -313,7 +313,7 @@ async def test_transaction_category_type_mismatch_will_reject(
     assert float((await get_account(api, account_id))["current_balance"]) == pytest.approx(9900.0)
 
 
-async def test_update_transaction_category_will_return_consistent_category_in_response(
+async def test_update_transaction_given_new_category_will_return_consistent_category_in_response(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:

@@ -17,7 +17,6 @@ Single source of truth for AI coding agents working in this repository. Keep age
 |---|---|---|
 | Codex and other `AGENTS.md` agents | `AGENTS.md`, `.agents/skills/` | Read this file directly; load project skills on demand. |
 | Claude Code | `CLAUDE.md`, `.claude/commands/` | Imports this file; commands only activate shared workflows. |
-| Cursor | `AGENTS.md`, `.agents/skills/`, `.cursor/commands/*.md` | Shared skills and thin slash-command adapters. |
 | GitHub Copilot | `.github/copilot-instructions.md`, `.agents/skills/` | Keep only pointers and Copilot-specific scope outside shared skills. |
 
 Never duplicate shared rules in an adapter. Update this file or the canonical playbook once.
@@ -56,7 +55,7 @@ This is a single-context repository with root `CONTEXT.md` and `docs/adr/`. See 
 | Code review | `docs/agent-playbooks/review-process.md` |
 | Deep code review skill | `.agents/skills/deep-code-review/SKILL.md` |
 | Task modes | `docs/agent-playbooks/task-modes.md` |
-| Cursor slash commands | `.cursor/commands/` |
+| Multi-agent orchestration via Herdr | `.agents/skills/herdr-orchestrator/SKILL.md` |
 | Copilot review scope | `.github/copilot-instructions.md` |
 
 Documentation authority:
@@ -114,7 +113,7 @@ app/
 | Coordination | Use `features/<name>/use_cases/` within one feature and root `use_cases/` across features. |
 
 - `user` is the Shared Kernel because its entity is referenced by foreign keys.
-- `auth` may directly depend on `user`; no other feature may import User models or repositories.
+- `auth` may directly depend on `user`; no other feature may import User models or repositories at runtime. Type-only references may use `TYPE_CHECKING`.
 - `shared/` contains no business logic. Before moving reused logic there, decide whether it belongs in a Use Case or should remain duplicated.
 - A feature-only calculation helper may use either `feature/utils.py` or `feature/utils/`; another feature must not import it.
 
@@ -237,7 +236,6 @@ Use only `app/utils/date_utils.py` entry points:
 | Taipei month boundaries | `now_tpe()` |
 | User-selected date range | `datetime.combine(d, time.min, tzinfo=TPE_TZ)` |
 | SQL GROUP BY calendar date | `timestamptz_to_tpe_calendar_date()` |
-| API display string | `to_tpe_str()` |
 
 `datetime.now(UTC)`, `datetime.now(UTC).date()`, and `date.today()` are forbidden in business code.
 
@@ -298,7 +296,7 @@ Endpoint comments use three semantic levels only:
 ### Database and Secrets
 
 - No raw SQL strings or f-string query construction.
-- Hash passwords with `security.hash_password()`.
+- Hash passwords in request paths with `await security.hash_password_async()`; reserve `security.hash_password()` for non-request paths such as bootstrap and tests.
 - Secrets come from `settings` and environment files; never hardcode them.
 - Never log passwords, JWTs, or PII. Log `user_id`.
 - Inside `except`, follow B904 and use `raise X from e` where wrapping an exception.
@@ -367,7 +365,7 @@ Never run raw pytest, `python -m pytest`, `uv run pytest`, manual `MODE=testing`
 | API E2E | `tests/integration/api/` | Real test database/Redis and HTTPX `AsyncClient` |
 
 - `conftest.py` validates testing mode and dedicated loopback test resources, holds a PostgreSQL advisory lock, migrates a clean schema to Alembic head once, and opens one outer transaction per integration test.
-- Application requests and factories may commit their savepoints; the outer transaction rolls the case back. Test bodies never call `session.commit()` directly.
+- Application requests and factories may commit their savepoints; the outer transaction rolls the case back. Test bodies never call `session.commit()` directly. The exception for real two-connection concurrency tests is documented in `docs/testing/integration-test-architecture.md`.
 - Mark integration DB tests `transactional`; `Base.metadata.create_all()` and sync `TestClient` are forbidden.
 - `make typecheck` covers `app` and the complete `tests` tree; do not maintain a separate migrated-file manifest.
 - `make typecheck-workers` covers `workers/` with the `image-toon` dependency group installed (first run downloads CPU torch); tests under `tests/workers/` that need real Pillow skip themselves in the default environment.
@@ -382,7 +380,8 @@ When the user requests tests through `/test`, follow `docs/agent-playbooks/task-
 
 ## Branches, PRs and CI
 
-- Daily work: branch off `dev`, push, open a PR into `dev`. `.github/workflows/ci.yml` runs on PRs into `dev`/`main` and on pushes to `dev`/`main`: `ruff check`, `ruff format --check`, `make typecheck`, `make test` against PostgreSQL 18 + Redis service containers. Merge only on green.
+- Daily work: this is a solo project; commit directly on `dev` and push. Do not create a feature branch or open a PR into `dev` unless the user asks. Run `make test` and `make typecheck` locally before pushing.
+- Release gate: open a PR from `dev` into `main`; merge only on green CI. `.github/workflows/ci.yml` runs on PRs into `dev`/`main` and on pushes to `dev`/`main`: `ruff check`, `ruff format --check`, `make typecheck`, `make test` against PostgreSQL 18 + Redis service containers.
 - Merging a PR never deploys. Production deploys only when a `vX.Y.Z` tag is pushed, or when `deploy.yml` is run manually (`workflow_dispatch`) with a valid `vX.Y.Z` tag selected; any other ref is rejected. Follow the release steps in `docs/agent-playbooks/release.md`; `deploy.yml` re-runs the same CI gate before building anything.
 - Tags are created on a release commit during a release, never on a PR (a PR can only carry labels).
 - CI runs the same commands as the Testing section; run them locally before pushing. Never skip, disable, or weaken a test to turn CI green. `make typecheck-workers` is not part of CI; run it locally when `workers/` or its dependencies change.
@@ -396,4 +395,4 @@ Load playbooks only when relevant:
 - Releases (version bump, tag, deploy): `docs/agent-playbooks/release.md`
 - Code reviews and audits: `docs/agent-playbooks/review-process.md`
 
-Cursor slash-command files in `.cursor/commands/` are adapters only. Natural-language requests in other agents apply the same playbook behavior.
+Natural-language requests apply the same playbook behavior.

@@ -19,5 +19,9 @@ async def get_sync_status(
     use_case: GetSyncStatusUseCaseDep,
     current_user: CurrentUser,
 ) -> ResponseSchema[SyncStatusResponse]:
-    result = await use_case.execute(user_id=current_user.user_id, active_modules=current_user.active_modules)
+    result = await use_case.execute(
+        user_id=current_user.user_id,
+        active_modules=current_user.active_modules,
+        is_admin=current_user.is_admin,
+    )
     return ResponseSchema[SyncStatusResponse](data=result)

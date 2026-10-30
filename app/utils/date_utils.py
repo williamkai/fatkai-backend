@@ -5,7 +5,6 @@
 - Calendar（record_date、target_date、預設「今天」、算年齡）→ today_tpe()
 - Instant 對應的台北曆日 → to_tpe_calendar_date(dt)
 - 台北月份邊界（finance dashboard）→ now_tpe()
-- API 顯示字串 → to_tpe_str()（傳輸邊界，非業務計算）
 - SQL GROUP BY 用曆日 → sql_local_date.timestamptz_to_tpe_calendar_date()
 """
 
@@ -46,11 +45,3 @@ def to_tpe_datetime(dt: datetime | None) -> datetime | None:
         dt = dt.replace(tzinfo=UTC_TZ)
 
     return dt.astimezone(TPE_TZ)
-
-
-def to_tpe_str(dt: datetime | None, fmt: str = "%Y-%m-%d %H:%M:%S") -> str | None:
-    """將時間轉為台北時間字串（API 顯示邊界）。"""
-    tpe_dt = to_tpe_datetime(dt)
-    if tpe_dt:
-        return tpe_dt.strftime(fmt)
-    return None

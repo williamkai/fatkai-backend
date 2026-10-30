@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.engine import Result
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.finance.repositories import FinanceCategoryRepository
@@ -16,7 +17,7 @@ def stub_category_loaders(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _db_result(*, scalar: object = None, first: object = None) -> AsyncMock:
-    result = MagicMock()
+    result = MagicMock(spec=Result)
     result.scalar_one.return_value = scalar
     result.scalars.return_value.first.return_value = first
     db = AsyncMock(spec=AsyncSession)
@@ -26,7 +27,7 @@ def _db_result(*, scalar: object = None, first: object = None) -> AsyncMock:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_by_user_and_id_for_update_will_owner_scope_and_lock_category() -> None:
+async def test_get_by_user_and_id_for_update_given_owner_will_owner_scope_and_lock_category() -> None:
     row = SimpleNamespace(id=11)
     db = _db_result(first=row)
 
@@ -48,7 +49,7 @@ def _compiled_lock_clause(statement: Any) -> str:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_reference_lookups_will_use_key_share_while_delete_path_keeps_for_update() -> None:
+async def test_reference_lookups_given_delete_path_will_use_key_share_while_delete_path_keeps_for_update() -> None:
     """交易／預算引用分類只加 FOR KEY SHARE（引用者互相相容，系統分類不成為跨使用者序列化點），
     delete／update／建子分類路徑仍是 FOR UPDATE，兩者互斥。"""
     reference_db = _db_result(first=SimpleNamespace(id=11))
@@ -66,7 +67,7 @@ async def test_reference_lookups_will_use_key_share_while_delete_path_keeps_for_
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_has_delete_references_will_check_children_transactions_and_budget_items() -> None:
+async def test_has_delete_references_given_category_will_check_children_transactions_and_budget_items() -> None:
     db = _db_result(scalar=True)
 
     result = await FinanceCategoryRepository(db).has_delete_references(category_id=9)

@@ -91,7 +91,7 @@ async def test_template_update_given_other_coach_template_will_not_found() -> No
     service = TrainingTemplateService(_session(), repo)
 
     with pytest.raises(NotFoundError):
-        await service._update_uncommitted(2, 9, TemplateUpdate(expected_version=1))
+        await service._update_uncommitted(2, 9, TemplateUpdate(expected_version=1, title="新標題"))
 
 
 @pytest.mark.asyncio

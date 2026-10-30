@@ -3,9 +3,10 @@
 
 import time
 from datetime import UTC, datetime
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, create_autospec
 
 import pytest
+import resend
 from loguru import logger
 
 from app.core.exceptions.types import EmailSendError
@@ -16,7 +17,7 @@ def _patch_resend_ok(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """設定 RESEND 金鑰與寄件者，並 mock resend.Emails.send 為成功。"""
     monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", "re_xxx")
     monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", "noreply@example.com")
-    mock_send = MagicMock(return_value={"id": "msg_1"})
+    mock_send = create_autospec(resend.Emails.send, return_value={"id": "msg_1"})
     monkeypatch.setattr("app.features.auth.services.email_sender.resend.Emails.send", mock_send)
     return mock_send
 
@@ -29,7 +30,7 @@ async def test_send_verification_email_given_no_resend_config_will_return_withou
     """send_verification_email：未設定 api_key 與 from_email 時只記錄 log，不拋錯、不呼叫 Resend。"""
     monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", None)
     monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", None)
-    mock_send = MagicMock()
+    mock_send = create_autospec(resend.Emails.send)
     monkeypatch.setattr("app.features.auth.services.email_sender.resend.Emails.send", mock_send)
 
     sender = ResendEmailSender()
@@ -77,7 +78,7 @@ async def test_send_verification_email_given_missing_api_key_will_skip_send(
     """send_verification_email：僅有 from_email 而無 api_key 時不寄信、不呼叫 Resend。"""
     monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", None)
     monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", "noreply@example.com")
-    mock_send = MagicMock()
+    mock_send = create_autospec(resend.Emails.send)
     monkeypatch.setattr("app.features.auth.services.email_sender.resend.Emails.send", mock_send)
 
     sender = ResendEmailSender()
@@ -94,7 +95,7 @@ async def test_send_verification_email_given_missing_from_email_will_skip_send(
     """send_verification_email：僅有 api_key 而無 from_email 時不寄信、不呼叫 Resend。"""
     monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", "re_xxx")
     monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", None)
-    mock_send = MagicMock()
+    mock_send = create_autospec(resend.Emails.send)
     monkeypatch.setattr("app.features.auth.services.email_sender.resend.Emails.send", mock_send)
 
     sender = ResendEmailSender()
@@ -153,7 +154,7 @@ async def test_send_test_email_given_no_resend_config_will_raise_email_send_erro
     """send_test_email：未設定 api_key 或 from_email 時應直接拋錯，不靜默略過（測試信的目的就是確認設定）。"""
     monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", None)
     monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", None)
-    mock_send = MagicMock()
+    mock_send = create_autospec(resend.Emails.send)
     monkeypatch.setattr("app.features.auth.services.email_sender.resend.Emails.send", mock_send)
 
     sender = ResendEmailSender()

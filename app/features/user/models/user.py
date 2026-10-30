@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Integer, String
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, String, column, func
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -19,6 +19,8 @@ class User(Base, TimestampMixin):
     __table_args__ = (
         # email 一律以小寫儲存：資料庫層保證，繞過應用層入口（手動 SQL、未來新路徑）也不會產生大小寫重複帳號
         CheckConstraint("email = lower(email)", name="ck_users_email_lowercase"),
+        # username 保留輸入大小寫；唯一性由小寫值判定。
+        Index("uq_users_username_lower", func.lower(column("username")), unique=True),
         {"comment": "使用者帳號主表 (核心登入與權限)"},
     )
 
@@ -32,9 +34,7 @@ class User(Base, TimestampMixin):
         comment="公開唯一識別碼 (UUID)",
     )
     email: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False, comment="電子信箱")
-    username: Mapped[str | None] = mapped_column(
-        String(50), unique=True, index=True, nullable=True, comment="使用者帳號 (可選)"
-    )
+    username: Mapped[str | None] = mapped_column(String(50), nullable=True, comment="使用者帳號 (可選)")
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="密碼雜湊 (第三方登入可為空)")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, comment="帳號狀態 (啟用/停用)")
     role_id: Mapped[int] = mapped_column(

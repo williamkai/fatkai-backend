@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.api.v1.docs.date_invite._shared import BASE_RESPONSES, NOT_FOUND_RESPONSES
-from app.core.exceptions.types import NotFoundError
+from app.core.exceptions.types import ConflictError, NotFoundError
 
 # =========================================
 #  Create API
@@ -14,7 +14,8 @@ CREATE_DESC = """
 
 ## 欄位說明
 - **`image_url`** / **`image_file_id`**：二選一填寫；同時有值時以 `image_file_id`（本站已上傳檔案）為準。
-- **`map_url`**：外部地圖連結（如 Google Maps 分享網址），僅原樣儲存供前端點開新分頁，不驗證網址格式、不呼叫地圖 API。
+- **`map_url`**：外部地圖連結（如 Google Maps 分享網址），僅接受 http(s) 網址（其他協定回 422），
+  原樣儲存供前端點開新分頁，不呼叫地圖 API。
 - `image_file_id` 只能指向自己上傳的檔案或管理員的素材庫資產；
   檔案不存在（例如已被管理員清除）或屬於其他使用者時一律回 404。
 """
@@ -75,7 +76,12 @@ DELETE_DESC = """
 軟刪除地點庫項目（設定 `deleted_at`，不會從資料庫實際移除）。
 
 ## 注意事項
-刪除前不會檢查是否仍被既有約會邀請任務引用為候選地點；
-已引用該地點的任務（`DateInviteLocation` 關聯）仍會保留原有紀錄。
+若仍是同一 Host 未刪除且 `status=open` 任務的候選地點，回 409 `RES_CONFLICT`。
+錯誤 `data.invites` 列出引用任務的 `id` 與 `title`，請先移除候選地點或刪除任務。
+已定案任務不阻擋刪除，其 `location_snapshot` 與歷史關聯保留。
 """
-DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], NOT_FOUND_RESPONSES)
+DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    NOT_FOUND_RESPONSES
+    | doc_from_exc(ConflictError, description="地點仍被尚未定案的邀請使用；data.invites 列出 id 與 title"),
+)

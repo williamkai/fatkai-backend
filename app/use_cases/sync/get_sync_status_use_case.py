@@ -34,11 +34,12 @@ class GetSyncStatusUseCase:
         self.workout_session_repo = workout_session_repo
         self.finance_sync_status_repo = finance_sync_status_repo
 
-    async def execute(self, user_id: int, active_modules: list[str]) -> SyncStatusResponse:
+    async def execute(self, user_id: int, active_modules: list[str], is_admin: bool) -> SyncStatusResponse:
+        """is_admin 為 True 時（Admin 可繞過模組開通）涵蓋全部支援同步的模組；否則只取 active_modules 內的模組。"""
         active = set(active_modules)
         items: list[SyncStatusItem] = []
         for module, repo in self._module_repos():
-            if module.value not in active:
+            if not is_admin and module.value not in active:
                 continue
             if isinstance(repo, FinanceSyncStatusRepo):
                 breakdown = await repo.get_latest_updated_at_breakdown(user_id=user_id)

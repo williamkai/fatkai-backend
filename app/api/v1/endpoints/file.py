@@ -14,7 +14,7 @@ from app.shared.constants import ModuleCode
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 檔案 Router 分層
-# _public_router（Public）/ _user_router（登入+FILES）/ _admin_router（SuperUser）；掛載於 /v1/files
+# _public_router（Public）/ _user_router（登入+FILES）；掛載於 /v1/files；Admin 檔案端點見 endpoints/admin/file.py
 # ─────────────────────────────────────────────────────────────────────────────
 _public_router = APIRouter()
 _user_router = APIRouter(dependencies=[Depends(require_module(ModuleCode.FILES))])

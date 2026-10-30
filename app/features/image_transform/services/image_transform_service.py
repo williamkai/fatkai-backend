@@ -215,12 +215,13 @@ class ImageTransformService:
             result_file = await self.file_service.register_generated_image_uncommitted(job.user_id, output_filename)
         except (BusinessError, NotFoundError, FileStorageError) as error:
             logger.bind(job_id=job.id, exception_type=type(error).__name__).warning("worker 產出檔驗證失敗")
-            await self.file_service.discard_generated_file(output_filename)
+            # 檔名來自結果訊息，可能指向已登記的檔案，只能刪除確定未登記者
+            await self.file_service.discard_unregistered_generated_file(output_filename)
             await self._mark_failed(job, _INVALID_RESULT_MESSAGE)
             await self.session.commit()
             return
         except BaseException:
-            await self.file_service.discard_generated_file(output_filename)
+            await self.file_service.discard_unregistered_generated_file(output_filename)
             raise
         try:
             await self.job_repo.update_instance(

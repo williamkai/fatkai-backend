@@ -18,7 +18,8 @@ GET_STATUS_DESC = """
 ## 回應語意
 - `latest_updated_at` 為 `None`：代表這個使用者在伺服器端該模組尚無任何資料（含已刪除），
   裝置端本地鏡像理應也是空的，可視為不需要同步。
-- 只回傳 `active_modules` 內的模組；未開通的模組不會出現在 `modules` 陣列中。
+- 一般使用者只回傳 `active_modules` 內的模組；未開通的模組不會出現在 `modules` 陣列中。
+- Admin 可繞過模組開通，一律回傳全部支援同步的模組（上列六個），與其實際可呼叫的 `/sync` 端點一致。
 - `sub_items`：只有 `FINANCE` 會有值（底下帳戶／分類／預算／目標／交易 5 張獨立資料表各自的
   檢查點，`key` 分別是 `account`／`category`／`budget`／`goal`／`transaction`）；其餘模組固定是
   `None`，前端直接用 `latest_updated_at` 判斷即可，不用理會 `sub_items`。

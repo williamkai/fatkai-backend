@@ -252,13 +252,32 @@ async def test_grant_module_access_bulk_given_unexpected_error_will_propagate_no
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_grant_module_access_bulk_given_no_target_users_will_return_zero_counts() -> None:
+async def test_grant_module_access_bulk_given_requested_ids_match_no_user_will_count_all_as_failed() -> None:
     admin_service = AsyncMock(spec=AdminService)
     admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[])
     use_case = _use_case(admin_service=admin_service)
 
     result = await use_case.grant_module_access_bulk(
-        ModuleAccessBulkGrantInput(module_code=ModuleCode.DIET_LOG, user_ids=[999])
+        ModuleAccessBulkGrantInput(module_code=ModuleCode.DIET_LOG, user_ids=[999, 998, 999])
+    )
+
+    # 重複 id 先去重：請求 2 個不同 id，皆無對應使用者 → 全部算失敗
+    assert result.total_user_count == 2
+    assert result.granted_count == 0
+    assert result.already_active_count == 0
+    assert result.failed_count == 2
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_grant_module_access_bulk_given_empty_request_will_return_zero_counts() -> None:
+    admin_service = AsyncMock(spec=AdminService)
+    admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[])
+    use_case = _use_case(admin_service=admin_service)
+
+    # schema 要求 min_length=1；以 model_construct 繞過，驗證 Use Case 本身對空請求不誤報失敗
+    result = await use_case.grant_module_access_bulk(
+        ModuleAccessBulkGrantInput.model_construct(module_code=ModuleCode.DIET_LOG, user_ids=[])
     )
 
     assert result.total_user_count == 0
@@ -314,3 +333,30 @@ async def test_grant_module_access_bulk_given_second_prepublish_failure_will_pro
     assert epoch_service.prepublish_epoch.await_count == 2
     session.commit.assert_not_awaited()
     epoch_service.repair_epoch.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_grant_module_access_bulk_given_duplicate_and_missing_ids_will_dedupe_and_count_missing_as_failed() -> (
+    None
+):
+    """請求 [1, 1, 2, 999]：去重後 3 筆，999 不存在須計入 failed_count，total 為去重後的請求數。"""
+    session = AsyncMock(spec=AsyncSession)
+    admin_service = AsyncMock(spec=AdminService)
+    admin_service.get_target_user_ids_for_bulk_grant = AsyncMock(return_value=[1, 2])
+    admin_service._grant_module_access_uncommitted = AsyncMock(
+        side_effect=lambda user_id, _obj_in: (_fake_module_access_row(user_id=user_id), user_id + 10)
+    )
+    epoch_service = AsyncMock(spec=PermissionEpochService)
+    use_case = _use_case(session=session, admin_service=admin_service, permission_epoch_service=epoch_service)
+
+    result = await use_case.grant_module_access_bulk(
+        ModuleAccessBulkGrantInput(module_code=ModuleCode.DIET_LOG, user_ids=[1, 1, 2, 999])
+    )
+
+    admin_service.get_target_user_ids_for_bulk_grant.assert_awaited_once_with([1, 2, 999])
+    assert result.total_user_count == 3
+    assert result.granted_count == 2
+    assert result.already_active_count == 0
+    assert result.failed_count == 1
+    assert session.commit.await_count == 1

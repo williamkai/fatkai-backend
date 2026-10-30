@@ -122,7 +122,7 @@ sequenceDiagram
 
 - worker 不使用資料庫，也沒有 commit；狀態只靠 Stream 與 uploads 檔案。
 - Redis 用途：`JOB_STREAM`（`XREADGROUP`／`XACK`，group 預設 `image_toon_workers`，`ensure_consumer_group` 以 `id="0"` 建立，`BUSYGROUP` 視為正常）、`RESULT_STREAM`（`XADD`）、`DEAD_LETTER_STREAM`（`XADD`）、`image_toon:models`（`SET ... EX`、`DEL`，見第 5 節）。遇 `NOGROUP` 會重建 group 後繼續。
-- 結果送出：`_publish_result` 最多重送 `_RESULT_PUBLISH_ATTEMPTS = 3` 次（間隔 1 秒 × 第幾次）；第 3 次仍失敗，`_remove_unpublished_output` 刪除已寫出的輸出檔並拋出 `RedisError`，此時該筆 job 訊息未 `XACK`，例外往外傳（見 `run_consumer` docstring：會讓容器重啟，且未 ACK 訊息留在 pending list）。
+- 結果送出：`_publish_result` 最多重送 `_RESULT_PUBLISH_ATTEMPTS = 3` 次（間隔 1 秒 × 第幾次）；第 3 次仍失敗，記錄 warning 並拋出 `RedisError`，**不刪除**已寫出的輸出檔（逾時類錯誤不代表 XADD 未被接受，API 可能已登記該檔；真正未登記的殘留由 API 端 `purge_unregistered_generated_files` 依保留時間清除），此時該筆 job 訊息未 `XACK`，例外往外傳（見 `run_consumer` docstring：會讓容器重啟，且未 ACK 訊息留在 pending list）。
 - 死信：只有「無法解析的訊息」進 `jobs:image_toon:dead`（保留原欄位與 `source_entry_id`、`error`）並 `XACK`；本次讀到的程式碼中沒有 API 端讀取死信 Stream 的邏輯。
 - `process_job` 的可預期失敗（`JobFailedError`）轉成 `failed` 結果回報：原圖檔名不符 `[0-9a-f]{32}\.(jpg|png|gif|webp)`、原圖不存在、模型檔缺漏（`missing_model_files`）、像素超過 `max_source_pixels`（預設 50,000,000）、原圖無法讀取、模型執行例外（只回報例外類型）、結果圖寫入 `OSError`。
 - `ToonRenderer` 同時只保留一個主模型；主模型相同沿用，LoRA／clip_skip／scheduler 組合相同才不重新設定。非 thread-safe，因 worker 一次一筆。

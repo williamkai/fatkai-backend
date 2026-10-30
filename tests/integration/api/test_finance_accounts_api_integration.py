@@ -567,7 +567,7 @@ async def test_account_hierarchy_given_parent_and_children_will_family_balance(
     _assert_family_balances(after, own=2000.0, children=4500.0, family=6500.0)
 
 
-async def test_expense_on_parent_with_children_will_succeed(
+async def test_expense_given_parent_with_children_will_succeed(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:

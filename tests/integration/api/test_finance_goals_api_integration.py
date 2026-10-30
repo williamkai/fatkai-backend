@@ -6,12 +6,14 @@ import pytest
 from httpx import AsyncClient
 
 from tests.integration.api.finance_test_support import (
+    FinanceApi,
     create_account,
     create_child_account,
     create_finance_api,
     create_goal,
     create_transaction,
     expense_category_id,
+    income_category_id,
     resource_id,
     response_items,
     response_object,
@@ -349,3 +351,80 @@ async def test_goal_patch_given_single_field_and_freed_slot_will_keep_omitted_fi
 def _assert_goal_progress(goal: dict[str, object], *, status: str, amount: float) -> None:
     assert goal["status"] == status
     assert float(str(goal["current_amount"])) == pytest.approx(amount)
+
+
+async def _goal_amount_and_status(api: FinanceApi, goal_id: int) -> tuple[float, str]:
+    goal = response_object(await api.get(f"/goals/{goal_id}"))
+    return float(str(goal["current_amount"])), str(goal["status"])
+
+
+async def test_archived_goal_given_balance_change_will_keep_snapshot_in_read_list_and_sync(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """封存首次凍結餘額；之後交易與改名都不改動 current_amount，read／list／sync 一致。"""
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(await create_account(api, name="封存快照帳戶", initial_balance="1000.00"))
+    goal_id = resource_id(await create_goal(api, account_id=account_id, name="快照目標", target_amount="5000.00"))
+    await api.patch(f"/goals/{goal_id}", json={"status": "archived"})
+
+    await create_transaction(
+        api,
+        account_id=account_id,
+        transaction_type="expense",
+        amount="400.00",
+        category_id=await expense_category_id(api),
+    )
+    after_transaction = await _goal_amount_and_status(api, goal_id)
+    renamed = response_object(await api.patch(f"/goals/{goal_id}", json={"name": "改名後封存目標"}))
+    listed = {item["id"]: item for item in response_items(await api.get("/goals/", params={"status": "archived"}))}
+    synced = {item["id"]: item for item in response_items(await api.get("/goals/sync"))}
+
+    assert after_transaction == (pytest.approx(1000.0), "archived")
+    assert (float(str(renamed["current_amount"])), renamed["status"]) == (pytest.approx(1000.0), "archived")
+    assert float(str(listed[goal_id]["current_amount"])) == pytest.approx(1000.0)
+    assert float(str(synced[goal_id]["current_amount"])) == pytest.approx(1000.0)
+    assert synced[goal_id]["status"] == "archived"
+
+
+async def test_archived_goal_given_rename_after_balance_change_will_not_resnapshot_then_unarchive_resumes_sync(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(await create_account(api, name="解除封存帳戶", initial_balance="1000.00"))
+    goal_id = resource_id(await create_goal(api, account_id=account_id, name="解封目標", target_amount="5000.00"))
+    await api.patch(f"/goals/{goal_id}", json={"status": "archived"})
+    await create_transaction(
+        api,
+        account_id=account_id,
+        transaction_type="income",
+        amount="500.00",
+        category_id=await income_category_id(api),
+    )
+
+    await api.patch(f"/goals/{goal_id}", json={"note": "僅改備註"})
+    renamed_amount = await _goal_amount_and_status(api, goal_id)
+    reopened = response_object(await api.patch(f"/goals/{goal_id}", json={"status": "active"}))
+
+    assert renamed_amount == (pytest.approx(1000.0), "archived")
+    assert (float(str(reopened["current_amount"])), reopened["status"]) == (pytest.approx(1500.0), "active")
+
+
+async def test_archived_goal_given_account_closed_will_keep_snapshot_and_allow_rename(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(await create_account(api, name="關帳帳戶", initial_balance="1000.00"))
+    goal_id = resource_id(await create_goal(api, account_id=account_id, name="關帳目標", target_amount="5000.00"))
+    await api.patch(f"/goals/{goal_id}", json={"status": "archived"})
+
+    close_response = await api.delete(f"/accounts/{account_id}")
+    renamed = await api.patch(f"/goals/{goal_id}", json={"name": "關帳後改名"})
+
+    assert close_response.status_code == 200
+    assert renamed.status_code == 200
+    body = response_object(renamed)
+    assert (body["name"], body["status"]) == ("關帳後改名", "archived")
+    assert float(str(body["current_amount"])) == pytest.approx(1000.0)

@@ -3,11 +3,11 @@ from __future__ import annotations
 from typing import Annotated
 from urllib.parse import urlsplit
 
-from pydantic import AfterValidator, Field, model_validator
+from pydantic import AfterValidator, ConfigDict, Field, model_validator
 
 from app.features.date_invite.constants import LOCATION_NOTE_MAX_LENGTH
-from app.features.date_invite.schemas._validators import reject_explicit_null_fields
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
+from app.shared.schema_validators import reject_explicit_null_fields
 
 
 def _require_http_url(value: str) -> str:
@@ -60,3 +60,12 @@ class LocationRead(AutoSchema):
     image_url: str | None
     image_file_id: int | None
     map_url: str | None
+
+
+class FinalizedLocationUpdate(AutoSchema):
+    """[更新請求] 僅修正定案地點快照的圖片；其餘欄位不可修改。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    image_url: HttpUrlStr | None = Field(None, max_length=2048, description="外部圖片網址")
+    image_file_id: int | None = Field(None, description="已上傳圖片的檔案資源ID")

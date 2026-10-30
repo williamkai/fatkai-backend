@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from fastapi import UploadFile
 
 from app.core.config import settings
 from app.core.exceptions import AccessDeniedError, NotFoundError
@@ -125,7 +126,6 @@ async def test_list_admin_files_given_orphan_status_will_mark_all_unbound() -> N
     file_repo = AsyncMock(spec=FileResourceRepository)
     file_repo.paginate_admin_files = AsyncMock(return_value=page_result)
     note_repo = AsyncMock(spec=NoteFileAttachmentRepository)
-    note_repo.list_referenced_file_ids = AsyncMock()
     uc = _use_case(file_repo=file_repo, note_repo=note_repo)
     params = FileAdminSearchParams(bound_status="orphan")
 
@@ -150,7 +150,6 @@ async def test_list_admin_files_given_bound_status_will_mark_all_bound() -> None
     file_repo = AsyncMock(spec=FileResourceRepository)
     file_repo.paginate_admin_files = AsyncMock(return_value=page_result)
     note_repo = AsyncMock(spec=NoteFileAttachmentRepository)
-    note_repo.list_referenced_file_ids = AsyncMock()
     uc = _use_case(file_repo=file_repo, note_repo=note_repo)
     params = FileAdminSearchParams(bound_status="bound")
 
@@ -360,7 +359,7 @@ async def test_purge_orphans_given_disk_delete_failure_will_report_failed_files(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_purge_orphans_will_lock_then_recheck_and_delete_only_still_unbound() -> None:
+async def test_purge_orphans_given_orphans_will_lock_then_recheck_and_delete_only_still_unbound() -> None:
     first = _file_record(1)
     second = _file_record(2)
     events: list[str] = []
@@ -418,7 +417,7 @@ async def test_purge_orphans_given_candidate_adopted_as_library_before_lock_will
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_upload_library_file_will_return_unbound_read_dto() -> None:
+async def test_upload_library_file_given_valid_file_will_return_unbound_read_dto() -> None:
     """剛上傳的素材必然還沒被任何內容引用，is_bound 應為 False 而非去查一次資料庫。"""
     record = _file_record(11, purpose=FilePurpose.LIBRARY)
     file_service = AsyncMock(spec=FileService)
@@ -430,7 +429,7 @@ async def test_upload_library_file_will_return_unbound_read_dto() -> None:
         note_repo=note_repo,
     )
 
-    result = await uc.upload_library_file(user_id=1, file=AsyncMock())
+    result = await uc.upload_library_file(user_id=1, file=AsyncMock(spec=UploadFile))
 
     assert result.id == 11
     assert result.purpose == FilePurpose.LIBRARY

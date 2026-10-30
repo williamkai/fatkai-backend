@@ -139,6 +139,46 @@ async def test_refresh_given_json_token_without_cookie_will_reject_it(auth_clien
     assert response.json()["message"] == "缺少 refresh_token Cookie"
 
 
+@pytest.mark.parametrize("completed", [False, True])
+@pytest.mark.parametrize("username", ["KaiCase", "kaicase"])
+async def test_register_given_username_case_variant_will_return_conflict(
+    auth_client: AsyncClient,
+    captured_email_sender: CapturedEmailSender,
+    completed: bool,
+    username: str,
+) -> None:
+    registered = await _register(auth_client, username=username, email="case-first@example.com")
+    token = _assert_registration_contract(registered, captured_email_sender, email="case-first@example.com")
+    if completed:
+        _assert_verification_succeeds(await _verify(auth_client, token))
+
+    response = await _register(auth_client, username=username.swapcase(), email="case-second@example.com")
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "RES_CONFLICT"
+    expected = "此使用者名稱已經被使用" if completed else "此使用者名稱已在等待驗證中，請稍後再試或使用其他名稱"
+    assert response.json()["message"] == expected
+    assert len(captured_email_sender.captured) == 1
+
+
+@pytest.mark.parametrize("username", ["kaicase", "KAICASE", "kAiCaSe"])
+async def test_login_given_username_case_variant_will_succeed_and_preserve_registered_case(
+    auth_client: AsyncClient,
+    captured_email_sender: CapturedEmailSender,
+    username: str,
+) -> None:
+    registered = await _register(auth_client, username="KaiCase", email="case-login@example.com")
+    token = _assert_registration_contract(registered, captured_email_sender, email="case-login@example.com")
+    _assert_verification_succeeds(await _verify(auth_client, token))
+
+    response = await _login(auth_client, username=username)
+
+    _assert_session_response(response)
+    assert response.json()["data"]["user"]["username"] == "KaiCase"
+    profile = await auth_client.get(f"{_BASE}/users/me")
+    assert _success_data(profile)["username"] == "KaiCase"
+
+
 async def test_protected_endpoint_given_only_authorization_header_will_reject_without_cookie(
     auth_client: AsyncClient,
 ) -> None:

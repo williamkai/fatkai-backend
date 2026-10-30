@@ -4,6 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AccessDeniedError, ConflictError, DatabaseError, NotFoundError
+from app.database.postgres import safe_constraint_name
 from app.features.fitness.models import Exercise
 from app.features.fitness.repositories import ExerciseRepository
 from app.features.fitness.schemas.exercise_schema import (
@@ -21,6 +22,7 @@ from app.shared.security import TokenUser
 from app.utils.date_utils import now_utc
 
 _DUPLICATE_EXERCISE_MESSAGE = "相同名稱與部位的動作已存在，請勿重複建立。"
+_CLIENT_UUID_UNIQUE_INDEX = "ix_exercises_client_uuid"
 
 
 class ExerciseService:
@@ -183,6 +185,9 @@ class ExerciseService:
             raise NotFoundError(message="找不到該動作項目")
 
         if exercise.creator_id != current_user.user_id:
+            # 他人的私人動作對非 owner 不可見：與「不存在」同為 404，不洩漏 id 存在性
+            if not exercise.is_public:
+                raise NotFoundError(message="找不到該動作項目")
             is_public_root = exercise.is_public and exercise.parent_id is None
             if not (is_public_root and current_user.is_admin):
                 raise AccessDeniedError(message="您無權刪除此動作")
@@ -218,7 +223,18 @@ class ExerciseService:
         使用者先前自訂的內容不會因為這次 payload 省略而被清成 None。
         """
         own_data = obj_in.model_dump(exclude={"name", "part", "client_uuid"}, exclude_unset=True)
-        return await self.exercise_repo.update_instance(forked, own_data)
+        # M-001：重用既有 Fork 時 Fork 帶的是舊鍵，必須換成這次的 client_uuid，離線重送同一個鍵才會在
+        # create_exercise 開頭的冪等查詢命中，而不是再走一次覆寫（會蓋掉期間在其他裝置做的編輯）。
+        own_data["client_uuid"] = obj_in.client_uuid
+        try:
+            return await self.exercise_repo.update_instance(forked, own_data)
+        except DatabaseError as db_err:
+            # client_uuid 全表唯一：新鍵若已屬於其他 User，回 409 而非 500
+            if isinstance(db_err.__cause__, IntegrityError) and (
+                safe_constraint_name(db_err.__cause__) == _CLIENT_UUID_UNIQUE_INDEX
+            ):
+                raise ConflictError(message="用戶端識別碼衝突，請重新產生後再試一次。") from db_err
+            raise
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _fork_public_with_own_details(self, public_id: int, user_id: int, obj_in: ExerciseCreate) -> ExerciseRead:
@@ -243,7 +259,8 @@ class ExerciseService:
 
         # Private Exercise 只有 creator 能讀寫，Admin 也不例外，與 FoodItem 一致（Admin 管理目錄走 /admin 路由）
         if not exercise.is_public and exercise.creator_id != current_user.user_id:
-            raise AccessDeniedError(message="您無權查看或修改此私人動作")
+            # 與「不存在」回同一個 404，避免非 owner 藉 403／404 差異枚舉他人私人動作 id
+            raise NotFoundError(message="找不到該動作項目")
 
         return exercise
 
@@ -254,6 +271,7 @@ class ExerciseService:
 
         # 與 _get_authorized_exercise（讀取路徑）的 owner 規則一致
         if not exercise.is_public and exercise.creator_id != current_user.user_id:
-            raise AccessDeniedError(message="您無權查看或修改此私人動作")
+            # 與「不存在」回同一個 404，避免非 owner 藉 403／404 差異枚舉他人私人動作 id
+            raise NotFoundError(message="找不到該動作項目")
 
         return exercise

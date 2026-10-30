@@ -212,7 +212,7 @@ class AdminService:
             return existing, None
         if existing:
             changed = await self.user_module_access_repo.set_status_if_changed(
-                user_id, module.id, ModuleAccessStatus.ACTIVE
+                user_id, module.id, ModuleAccessStatus.ACTIVE, clear_admin_note=True
             )
         else:
             changed = await self._insert_active_access(user_id, module.id)
@@ -232,18 +232,21 @@ class AdminService:
             raise NotFoundError(message="模組不存在")
 
         await self._get_existing_user(user_id)
-        existing = await self.user_module_access_repo.get_record(user_id, module.id)
+        existing = await self.user_module_access_repo.get_record(user_id, module.id, for_update=True)
         if not existing:
             raise NotFoundError(message="該使用者原本就沒有此模組權限")
-        if existing.status == ModuleAccessStatus.REVOKED:
+        if existing.status in {ModuleAccessStatus.REJECTED, ModuleAccessStatus.REVOKED}:
             # no-op：模組已是目標狀態，不 bump epoch，呼叫端據此略過 prepublish/repair。
             return existing, None
 
+        was_active = existing.status == ModuleAccessStatus.ACTIVE
+        target_status = ModuleAccessStatus.REVOKED if was_active else ModuleAccessStatus.REJECTED
+        admin_note = "管理員手動撤銷" if was_active else "管理員拒絕申請"
         changed = await self.user_module_access_repo.set_status_if_changed(
-            user_id, module.id, ModuleAccessStatus.REVOKED, admin_note="管理員手動撤銷"
+            user_id, module.id, target_status, admin_note=admin_note
         )
-        # 並行 revoke 已先完成時為 no-op，不重複 bump epoch
-        new_epoch = await self.user_repo.increment_permission_epoch(user_id) if changed else None
+        # 拒絕 PENDING 不改變 active_modules；僅撤銷 ACTIVE 時使既有 token 失效。
+        new_epoch = await self.user_repo.increment_permission_epoch(user_id) if changed and was_active else None
         final_record = await self.user_module_access_repo.get_record(user_id, module.id)
         if final_record is None:
             raise DatabaseError(message="模組授權寫入失敗")
@@ -264,7 +267,7 @@ class AdminService:
             if not isinstance(db_err.__cause__, IntegrityError):
                 raise
             return await self.user_module_access_repo.set_status_if_changed(
-                user_id, module_id, ModuleAccessStatus.ACTIVE
+                user_id, module_id, ModuleAccessStatus.ACTIVE, clear_admin_note=True
             )
         return True
 

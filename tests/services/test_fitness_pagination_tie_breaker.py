@@ -4,6 +4,7 @@
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy import Result
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.fitness.repositories import ExerciseRepository
@@ -11,7 +12,7 @@ from app.models import Exercise as _Exercise  # noqa: F401  # 觸發ORM mapper�
 
 
 def _db_result() -> AsyncMock:
-    result = MagicMock()
+    result = MagicMock(spec=Result)
     result.scalars.return_value.unique.return_value.all.return_value = []
     result.mappings.return_value.all.return_value = []
     result.scalar.return_value = 0
@@ -22,7 +23,7 @@ def _db_result() -> AsyncMock:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_search_exercises_will_order_by_id_as_final_tie_breaker() -> None:
+async def test_search_exercises_given_default_sort_will_order_by_id_as_final_tie_breaker() -> None:
     db = _db_result()
 
     await ExerciseRepository(db).search_exercises(user_id=1, page=1, per_page=20)

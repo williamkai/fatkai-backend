@@ -7,11 +7,11 @@ from typing import Annotated, Any
 from pydantic import AfterValidator, AwareDatetime, Field, model_validator
 
 from app.features.date_invite.constants import INVITE_LOCATIONS_MAX_ITEMS, INVITE_STYLE_EXTRA_MAX_BYTES
-from app.features.date_invite.schemas._validators import reject_explicit_null_fields
 from app.features.date_invite.schemas.guest_schema import GuestRead
 from app.features.date_invite.schemas.location_schema import LocationRead
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
-from app.shared.constants import DateInviteStyle, DateInviteTimePeriod
+from app.shared.constants import DateInviteStatus, DateInviteStyle, DateInviteTimePeriod
+from app.shared.schema_validators import reject_explicit_null_fields
 from app.utils.date_utils import now_utc
 
 
@@ -94,6 +94,8 @@ class InviteUpdate(AutoSchema):
     @model_validator(mode="after")
     def reject_required_field_nulls(self) -> InviteUpdate:
         reject_explicit_null_fields(self, ("title", "available_start_at", "available_end_at", "expires_at", "style"))
+        if self.expires_at is not None and self.expires_at <= now_utc():
+            raise ValueError("expires_at 必須晚於現在時間")
         return self
 
 
@@ -158,7 +160,7 @@ class InviteRead(AutoSchema):
 
     id: int
     title: str
-    status: str
+    status: DateInviteStatus
     available_start_at: datetime
     available_end_at: datetime
     expires_at: datetime
@@ -177,7 +179,7 @@ class InviteListRead(AutoSchema):
 
     id: int
     title: str
-    status: str
+    status: DateInviteStatus
     available_start_at: datetime
     available_end_at: datetime
     expires_at: datetime

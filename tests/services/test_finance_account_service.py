@@ -4,7 +4,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import ValidationError
@@ -19,6 +19,7 @@ from app.features.finance.repositories import (
 from app.features.finance.schemas.account_schema import AccountCreate, AccountUpdate, CreditCardSettingsCreate
 from app.features.finance.services.finance_account_service import FinanceAccountService
 from app.shared.constants import FinanceAccountNature, FinanceAccountType
+from tests.support.sqlalchemy_stubs import stub_begin_nested
 
 
 def _account_ns(**overrides: object) -> SimpleNamespace:
@@ -49,14 +50,6 @@ def _mock_read_helpers(account_repo: AsyncMock) -> None:
     account_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
 
 
-def _stub_begin_nested(mock_db: AsyncMock) -> None:
-    """模擬 SAVEPOINT，供 create_account 的 begin_nested 路徑使用。"""
-    nested = AsyncMock()
-    nested.__aenter__ = AsyncMock(return_value=None)
-    nested.__aexit__ = AsyncMock(return_value=None)
-    mock_db.begin_nested = MagicMock(return_value=nested)
-
-
 def _svc(
     mock_db: AsyncMock,
     account_repo: AsyncMock,
@@ -64,7 +57,7 @@ def _svc(
     goal_repo: AsyncMock | None = None,
 ) -> FinanceAccountService:
     _mock_read_helpers(account_repo)
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     if cc_settings_repo is None:
         cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
     if goal_repo is None:
@@ -230,32 +223,58 @@ async def test_create_account_given_foreign_default_payment_account_will_raise_n
     with pytest.raises(NotFoundError, match="找不到該帳戶"):
         await svc.create_account(user_id=1, obj_in=obj_in)
 
+    # 預設繳款帳戶 owner 預檢在第一筆寫入前：無效請求不得建立 Account
+    account_repo.create.assert_not_called()
     cc_settings_repo.upsert_by_account_id.assert_not_called()
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_create_account_given_self_default_payment_account_will_raise_business_error(
+async def test_update_account_given_self_default_payment_account_will_raise_business_error_without_write(
     mock_db: AsyncMock,
 ) -> None:
-    """預設繳款帳戶不可指向信用卡本身。"""
+    """預設繳款帳戶不可指向信用卡本身；預檢失敗時不得先寫入 Account。"""
     account_repo = AsyncMock(spec=FinanceAccountRepository)
+    card = _account_ns(id=10, name="測試卡", account_type=FinanceAccountType.CREDIT_CARD.value)
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=card)
     account_repo.name_exists = AsyncMock(return_value=False)
-    created = _account_ns(id=10, initial_balance=Decimal("0"), current_balance=Decimal("0"))
-    account_repo.create = AsyncMock(return_value=created)
     cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
-
     svc = _svc(mock_db, account_repo, cc_settings_repo)
-    obj_in = _account_create(
-        name="測試卡",
-        account_type=FinanceAccountType.CREDIT_CARD.value,
-        initial_balance=Decimal("0"),
-        credit_card_settings=_credit_card_settings(default_payment_account_id=10),
-    )
 
     with pytest.raises(BusinessError, match="預設繳款帳戶不可為信用卡本身"):
-        await svc.create_account(user_id=1, obj_in=obj_in)
+        await svc.update_account(
+            user_id=1,
+            account_id=10,
+            obj_in=_account_update(name="新名稱", credit_card_settings={"default_payment_account_id": 10}),
+        )
 
+    account_repo.update.assert_not_called()
+    cc_settings_repo.upsert_by_account_id.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_account_given_foreign_default_payment_account_will_raise_not_found_without_write(
+    mock_db: AsyncMock,
+) -> None:
+    """預設繳款帳戶不屬於本人（查無）時 404，且 account_repo.update 未被呼叫。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    card = _account_ns(id=10, name="測試卡", account_type=FinanceAccountType.CREDIT_CARD.value)
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=card)
+    account_repo.get_by_user_and_id = AsyncMock(return_value=None)
+    account_repo.name_exists = AsyncMock(return_value=False)
+    cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
+    svc = _svc(mock_db, account_repo, cc_settings_repo)
+
+    with pytest.raises(NotFoundError, match="找不到該帳戶"):
+        await svc.update_account(
+            user_id=1,
+            account_id=10,
+            obj_in=_account_update(name="新名稱", credit_card_settings={"default_payment_account_id": 99}),
+        )
+
+    account_repo.update.assert_not_called()
     cc_settings_repo.upsert_by_account_id.assert_not_called()
 
 
@@ -364,7 +383,6 @@ async def test_create_account_given_credit_card_with_settings_will_upsert(
         return_value=created
     )
     cc_settings_repo = AsyncMock(spec=FinanceCreditCardSettingsRepository)
-    cc_settings_repo.upsert_by_account_id = AsyncMock()
 
     svc = _svc(mock_db, account_repo, cc_settings_repo)
     obj_in = _account_create(
@@ -445,6 +463,7 @@ async def test_update_account_given_non_credit_card_with_settings_will_raise_bus
             ),
         )
 
+    account_repo.update.assert_not_called()
     cc_settings_repo.upsert_by_account_id.assert_not_called()
 
 
@@ -477,7 +496,9 @@ async def test_update_account_given_credit_card_settings_only_will_touch_updated
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_list_account_reads_will_use_single_query_without_cross_select_skew(mock_db: AsyncMock) -> None:
+async def test_list_account_reads_given_concurrent_reads_will_use_single_query_without_cross_select_skew(
+    mock_db: AsyncMock,
+) -> None:
     """list_account_reads只能對parent／children做單一query，
     不得再對children另外發查詢，避免並行寫入夾在兩次SELECT之間組出不存在的family_balance。"""
     parent = _account_ns(id=1, name="銀行", initial_balance=Decimal("100"), current_balance=Decimal("100"))
@@ -497,3 +518,73 @@ async def test_list_account_reads_will_use_single_query_without_cross_select_ske
     assert by_id[2].is_leaf is True
     account_repo.list_children_by_parent_ids.assert_not_called()
     account_repo.parent_ids_with_children.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_account_given_client_uuid_created_while_waiting_parent_lock_will_return_existing(
+    mock_db: AsyncMock,
+) -> None:
+    """取得父帳 row lock 後重查 client_uuid：等鎖期間已被同 key 請求建立 → 回既有資源，不誤判名稱重複。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    parent = _account_ns(
+        id=5,
+        account_type=FinanceAccountType.BANK.value,
+        account_nature=FinanceAccountNature.ASSET.value,
+    )
+    existing = _account_ns(id=11, name="子帳", parent_id=5, account_type=FinanceAccountType.BANK.value)
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=parent)
+    account_repo.name_exists = AsyncMock(return_value=True)
+    svc = _svc(mock_db, account_repo)
+    # 第一次（取鎖前）落空，第二次（取鎖後）命中
+    account_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, existing])
+
+    result = await svc._create_account_uncommitted(
+        1,
+        _account_create(
+            name="子帳",
+            account_type=FinanceAccountType.BANK.value,
+            initial_balance=Decimal("0"),
+            parent_id=5,
+        ),
+    )
+
+    assert result is existing
+    account_repo.name_exists.assert_not_called()
+    account_repo.create.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_account_given_name_precheck_hit_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """create_account：名稱預檢命中時回 409 ConflictError，且不寫入。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.name_exists = AsyncMock(return_value=True)
+    svc = _svc(mock_db, account_repo)
+
+    with pytest.raises(ConflictError, match="已有名稱為"):
+        await svc.create_account(
+            user_id=1,
+            obj_in=_account_create(
+                name="重複帳戶",
+                account_type=FinanceAccountType.CASH.value,
+                initial_balance=Decimal("0"),
+            ),
+        )
+
+    account_repo.create.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_account_given_name_precheck_hit_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """update_account：改名預檢命中時回 409 ConflictError，且不寫入。"""
+    account_repo = AsyncMock(spec=FinanceAccountRepository)
+    account_repo.get_by_user_and_id_for_update = AsyncMock(return_value=_account_ns(id=10, name="A"))
+    account_repo.name_exists = AsyncMock(return_value=True)
+    svc = _svc(mock_db, account_repo)
+
+    with pytest.raises(ConflictError, match="已有名稱為"):
+        await svc.update_account(user_id=1, account_id=10, obj_in=_account_update(name="B"))
+
+    account_repo.update.assert_not_awaited()

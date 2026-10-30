@@ -1,6 +1,6 @@
 [project]
 name = "fatkai-api"
-version = "0.35.1"
+version = "0.36.0"
 description = "FastAPI 專案"
 # 🔥 [更新] 鎖定 Python 3.14 或更新版本
 requires-python = ">=3.14"
@@ -29,11 +29,9 @@ dependencies = [
 dev = [
     "pytest>=8.4.2,<9",
     "pytest-asyncio>=1.4.0,<2",
-    "pytest-mock>=3.15.1,<4",
     "pytest-cov>=6.3.0,<7",
     "ruff>=0.16.3",
     "pyright>=1.1.414",
-    "httpx>=0.28.1",
 ]
 image-toon = [
     "diffusers>=0.40.0",
@@ -89,13 +87,8 @@ ignore = [
     "S106",    # 同上
     "S107",    # 同上
     "S311",    # 允許 random（測試用）
-    "ARG",     # 允許未使用的函式參數（fixture 常見）
-    "FBT",     # 允許 boolean positional argument
     "PLR0913", # 允許超過 5 個參數（fixture 多的 service 測試）
-    "PLR2004", # 允許 magic value
-    "ERA001",  # 允許註解掉的程式碼
     "PLC0415", # 允許非 top-level import（少數測試需要）
-    "PLR0917",
 ]
 [tool.ruff.format]
 quote-style = "double"

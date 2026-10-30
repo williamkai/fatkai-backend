@@ -20,7 +20,7 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
     async def list_by_user(
         self,
         user_id: int,
-        status: str | None = None,
+        status: FinanceGoalStatus | None = None,
     ) -> Sequence[FinanceGoal]:
         """列出使用者的財務目標，可依狀態篩選。"""
         stmt = (
@@ -37,7 +37,7 @@ class FinanceGoalRepository(BaseRepository[FinanceGoal]):
     async def paginate_by_user(
         self,
         user_id: int,
-        status: str | None = None,
+        status: FinanceGoalStatus | None = None,
         page: int = 1,
         per_page: int = 50,
     ) -> PaginationResult[FinanceGoal]:

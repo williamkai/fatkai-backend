@@ -162,7 +162,10 @@ class ChatRoomService:
                 # race：同一使用者兩條連線同時搶第一次加入，唯一索引擋下重複建立；對方已經成功加入。
                 # 但對方加入後可能已被 Ban，落敗方必須重讀成員狀態再判斷，不能直接視為加入成功。
                 winner = await self.member_repo.get_by_room_and_user(room_id, current_user.user_id)
-                if not is_privileged and winner is not None and winner.banned_at is not None:
+                if winner is None:
+                    # 非唯一衝突（例如 FK 違規）：沒有任何成員紀錄，不能當成加入成功。
+                    raise
+                if not is_privileged and winner.banned_at is not None:
                     raise ChatRoomBannedError() from db_err
             await self.session.commit()
             await publish_event(
@@ -304,6 +307,8 @@ class ChatRoomService:
         member = await self.member_repo.get_by_room_and_user(room_id, target_user_id)
         if member is None:
             raise NotFoundError(message="該使用者不是此聊天室成員")
+        if member.banned_at is not None:
+            raise ConflictError(message="該成員已被封鎖")
         return await self.member_repo.update_instance(member, {"banned_at": now_utc()})
 
     async def _get_room_or_raise(self, room_id: int) -> ChatRoom:

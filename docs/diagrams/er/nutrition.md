@@ -1,7 +1,7 @@
 <!-- 此檔由 scripts/gen_er_diagrams.py 產生，請勿手動修改；重跑：make diagrams-er -->
 # ER 圖：nutrition
 
-- 本 feature 的表：`diet_logs`、`food_categories`、`food_items`、`food_vendor_items`、`food_vendors`
+- 本 feature 的表：`diet_logs`、`food_categories`、`food_items`、`food_recommendation_blocklist`、`food_vendor_items`、`food_vendors`
 - 跨 feature 參照（僅列主鍵）：`file_resources`（file）、`users`（user）
 
 ```mermaid
@@ -68,6 +68,13 @@ erDiagram
         TIMESTAMP_WITH_TIME_ZONE deleted_at "刪除時間 (NULL 代表未刪除)"
         UUID client_uuid UK "客戶端UUID (App離線生成，同步冪等鍵)"
     }
+    food_recommendation_blocklist {
+        INTEGER id PK "主鍵ID"
+        INTEGER user_id FK "使用者ID"
+        INTEGER food_item_id FK "被排除的食物ID"
+        TIMESTAMP_WITH_TIME_ZONE created_at "建立時間 (UTC)"
+        TIMESTAMP_WITH_TIME_ZONE updated_at "最後更新時間 (UTC)"
+    }
     food_vendor_items {
         INTEGER id PK "主鍵ID"
         INTEGER food_item_id FK "食物ID"
@@ -101,6 +108,8 @@ erDiagram
     food_items }o--o| food_items : "parent_id"
     food_items }o--o| users : "creator_id"
     food_items }o--o| users : "last_editor_id"
+    food_recommendation_blocklist }o--|| food_items : "food_item_id"
+    food_recommendation_blocklist }o--|| users : "user_id"
     food_vendor_items }o--|| food_items : "food_item_id"
     food_vendor_items }o--|| food_vendors : "vendor_id"
 ```

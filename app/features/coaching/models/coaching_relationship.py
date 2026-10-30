@@ -58,6 +58,7 @@ class CoachingRelationship(Base, TimestampMixin):
     )
     ended_by_user_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
         nullable=True,
         comment="解除者 User ID（教練或學員）",
     )

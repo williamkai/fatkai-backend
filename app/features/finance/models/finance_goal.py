@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Date, ForeignKey, Index, Integer, Numeric, String, Text, text
+from sqlalchemy import CheckConstraint, Date, ForeignKey, Index, Integer, Numeric, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, SoftDeleteMixin, SyncUUIDMixin, TimestampMixin
@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 class FinanceGoal(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "finance_goals"
     __table_args__ = (
+        CheckConstraint("target_amount > 0", name="ck_finance_goal_target_amount_positive"),
         Index("ix_finance_goal_user_status", "user_id", "status"),
         Index(
             "uq_finance_goal_non_archived_linked_account",

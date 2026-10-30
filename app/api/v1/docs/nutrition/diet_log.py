@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.api.v1.docs.nutrition._shared import BASE_RESPONSES
-from app.core.exceptions.types import AccessDeniedError, NotFoundError, RateLimitError
+from app.core.exceptions.types import AccessDeniedError, BusinessError, ConflictError, NotFoundError, RateLimitError
 
 # =========================================
 # 1. 查詢與列表 (Search)
@@ -101,7 +101,11 @@ CREATE_DESC = """
 """
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
-    BASE_RESPONSES | VALIDATION_ERROR_422 | doc_from_exc(NotFoundError, description="找不到指定的食物 ID"),
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(NotFoundError, description="找不到指定的食物 ID")
+    | doc_from_exc(BusinessError, description="攝取份數使營養素總量超出可儲存範圍")
+    | doc_from_exc(ConflictError, description="`client_uuid` 已被其他使用者占用，請重新產生"),
 )
 
 CREATE_BATCH_SUMMARY = "批量新增紀錄"
@@ -109,6 +113,7 @@ CREATE_BATCH_DESC = """
 ## 功能說明
 一次新增多筆紀錄 (例如：整餐一起送出)。
 邏輯與單筆新增相同，若其中任何一筆食物 ID 不存在，整批操作會失敗 (404)。
+任何一筆的營養素總量超出可儲存範圍 (400) 或 `client_uuid` 被他人占用 (409)，整批同樣失敗、不寫入。
 
 ## 限制
 - `items` 最少 1 筆、最多 100 筆（與 list API `per_page` max 對齊）。

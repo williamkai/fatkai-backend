@@ -32,9 +32,12 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
         result = await self.db.execute(stmt)
         return result.scalars().all()
 
-    async def get_record(self, user_id: int, module_id: int) -> UserModuleAccess | None:
+    async def get_record(self, user_id: int, module_id: int, *, for_update: bool = False) -> UserModuleAccess | None:
         stmt = select(self.model).where(self.model.user_id == user_id, self.model.module_id == module_id)
         stmt = stmt.options(*self._for_read_opts())
+        if for_update:
+            # 只鎖授權列，並重載既有 identity，確保轉態判斷使用鎖定後的最新狀態。
+            stmt = stmt.with_for_update(of=self.model).execution_options(populate_existing=True)
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
@@ -66,14 +69,18 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
         status: ModuleAccessStatus,
         *,
         admin_note: str | None = None,
+        clear_admin_note: bool = False,
     ) -> bool:
         """
         條件式轉態：只在目前狀態不是 status 時更新，回傳是否真的改到 row。
+        clear_admin_note=True 時一併清空舊備註（例如 REVOKED 重新授權不應殘留「手動撤銷」）。
         Read Committed 下並行 UPDATE 會在等待後重新評估 WHERE，故同一轉態只有一個請求回 True。
         """
         values: dict[str, object] = {"status": status.value}
         if admin_note is not None:
             values["admin_note"] = admin_note
+        elif clear_admin_note:
+            values["admin_note"] = None
         stmt = (
             update(self.model)
             .where(

@@ -12,6 +12,7 @@ import unicodedata
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
@@ -197,7 +198,7 @@ def _caffeine_trivial(raw: object) -> tuple[float | None, str | None] | None:
 def _caffeine_from_volume(
     match: re.Match[str], serving_amount: float, serving_unit: str, raw: object
 ) -> tuple[float | None, str | None]:
-    first, second = float(match.group(1)), float(match.group(2))
+    first, second = Decimal(match.group(1)), Decimal(match.group(2))
     milligrams, volume = (first, second) if match.re is _CAFFEINE_PER_VOLUME else (second, first)
     if volume > 0 and milligrams / volume * 100 > _MAX_CAFFEINE_MG_PER_100ML:
         concentration = milligrams / volume * 100
@@ -207,7 +208,7 @@ def _caffeine_from_volume(
             "請確認後寫入 rules/fixes.csv 修正",
         )
     if serving_unit.lower() in _VOLUME_UNITS and volume > 0:
-        return round(milligrams * serving_amount / volume, 2), None
+        return float(round(milligrams * Decimal(str(serving_amount)) / volume, 2)), None
     return None, f"「{raw}」是每 {volume:g} 毫升的標示，但份量單位是「{serving_unit}」，無法換算"
 
 

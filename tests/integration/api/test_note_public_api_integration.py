@@ -207,7 +207,9 @@ async def test_public_list_given_equal_updated_at_will_paginate_by_descending_id
     assert len(set(page_ids)) == 3
 
 
-async def test_public_note_openapi_will_document_shared_rate_limit(async_client: AsyncClient) -> None:
+async def test_public_note_openapi_given_public_routes_will_document_shared_rate_limit(
+    async_client: AsyncClient,
+) -> None:
     schema = (await async_client.get("/openapi.json")).json()
 
     assert "429" in schema["paths"][_BASE + "/"]["get"]["responses"]

@@ -37,7 +37,7 @@ class ChatRoomMemberRepository(BaseRepository[ChatRoomMember]):
         """檢查 display_name 在這個房間是否已被別人使用（排除自己）。"""
         stmt = select(ChatRoomMember.id).where(
             ChatRoomMember.room_id == room_id,
-            ChatRoomMember.display_name == display_name,
+            func.lower(ChatRoomMember.display_name) == display_name.lower(),  # 不分大小寫，防冒名
             ChatRoomMember.user_id != exclude_user_id,
         )
         return (await self.db.execute(stmt)).scalars().first() is not None

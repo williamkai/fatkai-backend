@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import FastAPI, status
 from fastapi.testclient import TestClient
+from redis.asyncio import Redis
 from starlette.websockets import WebSocketDisconnect
 
 from app.api.dependencies.providers.core import get_connection_manager, get_redis
@@ -20,11 +21,14 @@ from app.api.dependencies.providers.services import get_auth_service, get_chat_m
 from app.api.dependencies.providers.use_cases import get_notify_offline_members_use_case
 from app.api.v1.endpoints.chat import chat_room_ws
 from app.core.exceptions import AuthenticationError, ChatRoomBannedError
+from app.core.realtime.connection_manager import ConnectionManager
 from app.features.auth.services.auth_service import AuthService
 from app.features.chat.constants import CHAT_WS_CLOSE_BANNED
+from app.features.chat.services.chat_message_service import ChatMessageService
 from app.features.chat.services.chat_room_service import ChatRoomService
 from app.shared.constants import RoleName
 from app.shared.security import TokenUser
+from app.use_cases.chat import NotifyOfflineMembersUseCase
 
 
 class _Harness:
@@ -36,7 +40,10 @@ class _Harness:
         overrides = self.app.dependency_overrides
         overrides[get_auth_service] = lambda: self.auth_service
         overrides[get_chat_room_service] = lambda: self.room_service
-        message_service, hub, redis, notify = MagicMock(), MagicMock(), AsyncMock(), MagicMock()
+        message_service = AsyncMock(spec=ChatMessageService)
+        hub = MagicMock(spec=ConnectionManager)
+        redis = AsyncMock(spec=Redis)
+        notify = AsyncMock(spec=NotifyOfflineMembersUseCase)
         overrides[get_chat_message_service] = lambda: message_service
         overrides[get_connection_manager] = lambda: hub
         overrides[get_redis] = lambda: redis
@@ -45,7 +52,7 @@ class _Harness:
 
 @pytest.fixture
 def harness() -> Iterator[_Harness]:
-    with patch.object(chat_room_ws, "check_rate_limit", AsyncMock()):
+    with patch.object(chat_room_ws, "check_rate_limit", AsyncMock(spec=chat_room_ws.check_rate_limit)):
         yield _Harness()
 
 

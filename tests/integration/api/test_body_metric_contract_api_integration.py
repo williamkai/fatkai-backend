@@ -70,7 +70,8 @@ async def test_body_metric_given_other_user_and_admin_will_isolate_rows_and_reje
 
     assert listed == [] and synced == []
     assert latest.status_code == 404
-    assert [response.status_code for response in writes] == [403, 403, 403]
+    # 他人的紀錄與不存在同回 404（不洩漏 id 存在性，L-005）
+    assert [response.status_code for response in writes] == [404, 404, 404]
     [persisted] = _data(await async_client.get(_BASE + "/", headers=owner))["items"]
     assert (persisted["id"], persisted["weight"]) == (kept["id"], 70.0)
 
@@ -108,6 +109,24 @@ async def test_body_metric_given_same_client_uuid_after_delete_will_return_tombs
     assert replay["id"] == created["id"]
     assert _data(await async_client.get(_BASE + "/", headers=headers))["items"] == []
     assert synced[created["id"]]["deleted_at"] is not None
+
+
+async def test_body_metric_given_same_client_uuid_and_payload_twice_will_return_existing_row(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """未刪除的紀錄以相同 client_uuid 與 payload 重送：回既有資源、同一 id，DB 只有一筆。"""
+    headers = await _headers(async_client, api_user_factory, _MODULES)
+    payload = {"record_date": "2026-06-05", "weight": 68, "client_uuid": str(UUID(int=7072))}
+
+    first = _data(await async_client.post(_BASE + "/", headers=headers, json=payload))
+    replay = _data(await async_client.post(_BASE + "/", headers=headers, json=payload))
+    listed = _data(await async_client.get(_BASE + "/", headers=headers))["items"]
+    synced = _data(await async_client.get(_BASE + "/sync", headers=headers))["items"]
+
+    assert replay["id"] == first["id"]
+    assert [item["id"] for item in listed] == [first["id"]]
+    assert [item["id"] for item in synced] == [first["id"]]
 
 
 async def test_body_metric_given_client_uuid_owned_by_other_user_will_return_conflict(

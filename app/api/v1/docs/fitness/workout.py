@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
 from app.api.v1.docs.fitness._shared import BASE_RESPONSES
-from app.core.exceptions.types import AccessDeniedError, BusinessError, ConflictError, NotFoundError, RateLimitError
+from app.core.exceptions.types import BusinessError, ConflictError, NotFoundError, RateLimitError
 
 # =========================================
 #  Search API (查詢與列表)
@@ -78,6 +78,8 @@ CREATE_DESC = """
 ## 限制
 - `sets` 最多 100 組（與 list API `per_page` max 對齊）；空陣列允許。
 - `sets`陣列順序是唯一排序來源；write schema不接受`set_order`，response才回傳後端產生的1..N。
+- 同一請求內各組 `client_uuid` 不可重複（422）。
+- 組數 `client_uuid` 與其他場次、其他使用者或已刪除紀錄衝突時回 `409`，整筆請求回滾。
 - POST與所有PATCH共用`workout_write` rate limit（預設總計30次／60秒／IP）。
 """
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
@@ -85,12 +87,18 @@ CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     BASE_RESPONSES
     | VALIDATION_ERROR_422
     | doc_from_exc(RateLimitError, description="Workout寫入次數超過共享限制")
-    | doc_from_exc(AccessDeniedError, description="動作權限不足", examples={"使用動作權限不足": "您無權使用此私人動作"})
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"})
+    | doc_from_exc(
+        NotFoundError,
+        description="資源不存在（他人的私人動作與不存在同回 404）",
+        examples={"找不到動作": "找不到該動作項目"},
+    )
     | doc_from_exc(
         ConflictError,
-        description="client_uuid 已被其他使用者使用",
-        examples={"識別碼衝突": "用戶端識別碼衝突，請重新產生後再試一次。"},
+        description="場次或組數的 client_uuid 已被其他場次／使用者使用（含已刪除紀錄）",
+        examples={
+            "識別碼衝突": "用戶端識別碼衝突，請重新產生後再試一次。",
+            "組數識別碼衝突": "組數的用戶端識別碼衝突，請重新產生後再試一次。",
+        },
     ),
 )
 
@@ -118,6 +126,8 @@ UPDATE_DESC = """
 ## 限制
 - 若提供 `sets`，最多 100 組（與 list API `per_page` max 對齊）。
 - `sets`陣列順序是唯一排序來源；write schema不接受`set_order`。
+- 同一請求內各組 `client_uuid` 不可重複（422）；沿用本場次原有組數的 `client_uuid` 可正常替換。
+- 組數 `client_uuid` 與其他場次、其他使用者或已刪除紀錄衝突時回 `409`，整筆請求回滾（舊組數保留）。
 - POST與所有PATCH共用`workout_write` rate limit（預設總計30次／60秒／IP）；更換`session_id`不會重置budget。
 """
 UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
@@ -125,7 +135,6 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     BASE_RESPONSES
     | VALIDATION_ERROR_422
     | doc_from_exc(RateLimitError, description="Workout寫入次數超過共享限制")
-    | doc_from_exc(AccessDeniedError, description="動作權限不足", examples={"使用動作權限不足": "您無權使用此私人動作"})
     | doc_from_exc(
         NotFoundError,
         description="資源不存在",
@@ -135,6 +144,11 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         BusinessError,
         description="時間區間無效",
         examples={"結束早於開始": "結束時間不可早於開始時間"},
+    )
+    | doc_from_exc(
+        ConflictError,
+        description="組數的 client_uuid 已被其他場次／使用者使用（含已刪除紀錄）",
+        examples={"組數識別碼衝突": "組數的用戶端識別碼衝突，請重新產生後再試一次。"},
     ),
 )
 
@@ -149,8 +163,8 @@ DELETE_DESC = """
 
 ## 關聯刪除
 系統會另外以應用層邏輯，將該場次底下的所有訓練組數（Sets）一併標記刪除（非資料庫 cascade），
-無需前端逐一刪除。該場次與其 Sets 仍會透過 `/sync` 端點以 `deleted_at` 非 null 的形式回傳給裝置，
-供本地鏡像同步刪除狀態。
+無需前端逐一刪除。該場次仍會透過 `/sync` 端點以 `deleted_at` 非 null 的形式回傳給裝置，供本地鏡像同步刪除狀態；
+Sets 本身在回傳格式中沒有獨立的 `deleted_at` 欄位，裝置收到場次已刪除時，須連同底下的 Sets 一併從本地鏡像移除。
 """
 DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],

@@ -5,15 +5,27 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from redis.asyncio import Redis
 from redis.exceptions import RedisError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.image_transform import result_consumer
 from app.features.image_transform.result_consumer import ImageTransformResultConsumer
+from app.features.image_transform.services import ImageTransformService
+
+
+def _redis_mock() -> AsyncMock:
+    redis = AsyncMock(spec=Redis)
+    # redis-py 的 xack／xgroup_* 為同步簽名（回傳 Awaitable），spec 後不會自動成為 AsyncMock，需明確指定
+    redis.xack = AsyncMock()
+    redis.xgroup_create = AsyncMock()
+    redis.xgroup_delconsumer = AsyncMock()
+    return redis
 
 
 def _patch_service(monkeypatch: pytest.MonkeyPatch, service: AsyncMock) -> None:
-    session_cm = MagicMock()
-    session_cm.__aenter__ = AsyncMock(return_value=MagicMock())
+    session_cm = MagicMock()  # async context manager 替身，無對應真實類別可 spec
+    session_cm.__aenter__ = AsyncMock(return_value=MagicMock(spec=AsyncSession))
     session_cm.__aexit__ = AsyncMock(return_value=None)
     monkeypatch.setattr(result_consumer, "AsyncSessionLocal", MagicMock(return_value=session_cm))
     monkeypatch.setattr(result_consumer, "_build_service", MagicMock(return_value=service))
@@ -22,7 +34,7 @@ def _patch_service(monkeypatch: pytest.MonkeyPatch, service: AsyncMock) -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_purge_unregistered_if_due_given_interval_not_elapsed_will_skip(monkeypatch: pytest.MonkeyPatch) -> None:
-    service = AsyncMock()
+    service = AsyncMock(spec=ImageTransformService)
     _patch_service(monkeypatch, service)
     consumer = ImageTransformResultConsumer()
 
@@ -37,8 +49,8 @@ async def test_purge_unregistered_if_due_given_interval_not_elapsed_will_skip(mo
 async def test_purge_unregistered_if_due_given_failure_will_swallow_and_not_break_loop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service = AsyncMock()
-    service.purge_unregistered_outputs = AsyncMock(side_effect=OSError("uploads unreadable"))
+    service = AsyncMock(spec=ImageTransformService)
+    service.purge_unregistered_outputs.side_effect = OSError("uploads unreadable")
     _patch_service(monkeypatch, service)
     consumer = ImageTransformResultConsumer()
 
@@ -49,7 +61,7 @@ async def test_purge_unregistered_if_due_given_failure_will_swallow_and_not_brea
 
 def _consumer_with_redis(monkeypatch: pytest.MonkeyPatch) -> tuple[ImageTransformResultConsumer, AsyncMock, list[str]]:
     consumer = ImageTransformResultConsumer()
-    redis = AsyncMock()
+    redis = _redis_mock()
     consumer._redis = redis
     handled: list[str] = []
 
@@ -167,7 +179,7 @@ async def test_handle_entry_given_malformed_message_will_skip_without_touching_s
     monkeypatch: pytest.MonkeyPatch, fields: dict[str, str]
 ) -> None:
     """格式錯誤的訊息只略過（交由逾時掃描收斂），不呼叫 Service、不拋出而阻塞整個迴圈。"""
-    service = AsyncMock()
+    service = AsyncMock(spec=ImageTransformService)
     _patch_service(monkeypatch, service)
     consumer = ImageTransformResultConsumer()
 
@@ -182,11 +194,11 @@ async def test_handle_entry_given_apply_result_fails_will_swallow_and_allow_ack(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """回寫失敗只記錄；訊息仍會被 XACK，Job 由逾時掃描標記 failed，避免毒訊息無限重送。"""
-    service = AsyncMock()
-    service.apply_result = AsyncMock(side_effect=RuntimeError("db down"))
+    service = AsyncMock(spec=ImageTransformService)
+    service.apply_result.side_effect = RuntimeError("db down")
     _patch_service(monkeypatch, service)
     consumer = ImageTransformResultConsumer()
-    consumer._redis = AsyncMock()
+    consumer._redis = _redis_mock()
     payload = '{"version": 1, "job_id": 7, "status": "succeeded", "output_filename": "a.png"}'
 
     await consumer._process_entries([("1-0", {"payload": payload})])

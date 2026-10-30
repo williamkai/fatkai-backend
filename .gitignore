@@ -19,8 +19,6 @@ env/
 *.swo
 
 # --- Environment Variables (絕對不能上傳) ---
-.env
-.env.local
 .env**
 !.env.example
 # --- Local database (如果有的話) ---
@@ -37,7 +35,6 @@ backend-context.json
 *uploads
 
 .continue
-.continue/**
 
 # image_toon 模型權重與調參數輸出
 /models/

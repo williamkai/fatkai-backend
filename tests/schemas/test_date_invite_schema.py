@@ -10,11 +10,13 @@ from pydantic import BaseModel, ValidationError
 from app.features.date_invite.schemas.guest_public_schema import GuestResponseSubmit
 from app.features.date_invite.schemas.invite_schema import (
     InviteCreate,
+    InviteListRead,
     InviteLocationRead,
     InviteLocationsBatchUpdate,
     InviteUpdate,
 )
 from app.features.date_invite.schemas.location_schema import LocationCreate, LocationUpdate
+from app.shared.constants import DateInviteStatus
 
 
 def _future(hours: int) -> datetime:
@@ -109,6 +111,57 @@ def test_invite_update_given_title_omitted_will_pass() -> None:
     result = _invite_update(style_extra=None)
     assert result.title is None
     assert "title" not in result.model_fields_set
+
+
+@pytest.mark.unit
+def test_invite_update_given_expires_at_in_past_will_raise_validation_error() -> None:
+    with pytest.raises(ValidationError, match="expires_at 必須晚於現在時間"):
+        _invite_update(expires_at=_future(-1))
+
+
+@pytest.mark.unit
+def test_invite_update_given_expires_at_in_future_will_pass() -> None:
+    assert _invite_update(expires_at=_future(24)).expires_at is not None
+
+
+@pytest.mark.unit
+def test_guest_response_submit_given_duplicate_time_slots_will_raise_validation_error() -> None:
+    slot = {"date": "2026-01-20", "period": "evening"}
+    with pytest.raises(ValidationError, match="selected_time_slots 不可包含重複"):
+        _guest_response_submit(attending=True, selected_location_id=1, selected_time_slots=[slot, dict(slot)])
+
+
+@pytest.mark.unit
+def test_guest_response_submit_given_same_date_different_period_will_pass() -> None:
+    result = _guest_response_submit(
+        attending=True,
+        selected_location_id=1,
+        selected_time_slots=[
+            {"date": "2026-01-20", "period": "evening"},
+            {"date": "2026-01-20", "period": "morning"},
+        ],
+    )
+    assert len(result.selected_time_slots) == 2
+
+
+@pytest.mark.unit
+def test_invite_read_given_status_string_will_serialize_same_json_value() -> None:
+    data = InviteListRead.model_validate(
+        {
+            "id": 1,
+            "title": "t",
+            "status": "open",
+            "available_start_at": _future(1),
+            "available_end_at": _future(2),
+            "expires_at": _future(3),
+            "finalized_date": None,
+            "finalized_period": None,
+            "style": "normal",
+            "created_at": _future(0),
+        }
+    )
+    assert data.status is DateInviteStatus.OPEN
+    assert data.model_dump(mode="json")["status"] == "open"
 
 
 @pytest.mark.unit

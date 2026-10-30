@@ -6,7 +6,7 @@ from typing import cast
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, AsyncSessionTransaction
 
 from app.core.exceptions import BusinessError, ConflictError, NotFoundError
 from app.features.finance.models import FinanceAccount, FinanceGoal
@@ -53,7 +53,7 @@ async def test_assert_account_bindable_given_liability_account_will_reject() -> 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_lock_goal_update_context_will_lock_account_before_fresh_goal() -> None:
+async def test_lock_goal_update_context_given_linked_account_will_lock_account_before_fresh_goal() -> None:
     """Goal update與Transaction sync共用Account→Goal鎖序。"""
     events: list[str] = []
     account = cast(FinanceAccount, SimpleNamespace(id=7, deleted_at=None, current_balance=Decimal("50")))
@@ -185,7 +185,7 @@ async def test_create_goal_given_refetch_returns_none_will_not_commit() -> None:
     goal_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
     goal_repo.create = AsyncMock(return_value=SimpleNamespace(id=8))
     goal_repo.get_by_user_and_id = AsyncMock(return_value=None)
-    nested = AsyncMock()
+    nested = AsyncMock(spec=AsyncSessionTransaction)
     nested.__aenter__ = AsyncMock(return_value=None)
     nested.__aexit__ = AsyncMock(return_value=None)
     session.begin_nested = MagicMock(return_value=nested)
@@ -212,7 +212,7 @@ async def test_create_goal_given_same_uuid_committed_while_waiting_lock_will_ret
     winner = SimpleNamespace(id=8)
     goal_repo.get_by_user_and_client_uuid = AsyncMock(side_effect=[None, winner])
     service = FinanceGoalService(session, goal_repo, account_repo)
-    expected = MagicMock()
+    expected = MagicMock(spec=GoalRead)
     service._to_read = AsyncMock(return_value=expected)  # type: ignore[method-assign]
     obj_in = GoalCreate.model_validate({"name": "旅遊基金", "target_amount": "10000", "linked_account_id": 7})
 

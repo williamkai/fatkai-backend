@@ -11,9 +11,10 @@ from unittest.mock import ANY, AsyncMock, MagicMock
 import pytest
 from pydantic import ValidationError
 from redis.asyncio import Redis
+from redis.asyncio.client import Pipeline
 from redis.exceptions import RedisError
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, AsyncSessionTransaction
 
 from app.core.exceptions import (
     AccessDeniedError,
@@ -103,6 +104,23 @@ async def test_get_room_detail_given_active_member_will_show_online_user_ids() -
 
     assert detail.online_user_ids == [1, 9]
     assert detail.is_member is True
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_kick_member_uncommitted_given_already_banned_will_raise_conflict_without_update(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    room_repo = AsyncMock(spec=ChatRoomRepository)
+    room_repo.get_by_id = AsyncMock(return_value=_room_row(owner_id=1))
+    member_repo = AsyncMock(spec=ChatRoomMemberRepository)
+    member_repo.get_by_room_and_user = AsyncMock(return_value=SimpleNamespace(user_id=2, banned_at=now_utc()))
+    service = _svc(mock_db, mock_redis, room_repo, member_repo)
+
+    with pytest.raises(ConflictError, match="已被封鎖"):
+        await service._kick_member_uncommitted(_token(1), 1, 2, target_is_admin=False)
+
+    member_repo.update_instance.assert_not_awaited()
 
 
 # ── ChatRoomCreate schema（is_public 與 password 互斥）────────────────────────────
@@ -337,7 +355,7 @@ def _stub_password_throttle(mock_redis: AsyncMock, *, failures: int = 0) -> Magi
     redis-py 的 pipeline()／pipe.incr()／pipe.expire() 皆為同步呼叫（只有 execute() 是 async），故用 MagicMock。"""
     mock_redis.get = AsyncMock(return_value=str(failures) if failures else None)
     mock_redis.delete = AsyncMock(return_value=1)
-    pipe = MagicMock()
+    pipe = MagicMock(spec=Pipeline)
     pipe.execute = AsyncMock(return_value=[1, True])
     pipe.__aenter__ = AsyncMock(return_value=pipe)
     pipe.__aexit__ = AsyncMock(return_value=False)
@@ -353,7 +371,7 @@ def _join_svc(
     room_repo.get_by_id = AsyncMock(return_value=room)
     member_repo = AsyncMock(spec=ChatRoomMemberRepository)
     member_repo.get_by_room_and_user = AsyncMock(return_value=member)
-    nested = AsyncMock()
+    nested = AsyncMock(spec=AsyncSessionTransaction)
     nested.__aenter__ = AsyncMock(return_value=None)
     nested.__aexit__ = AsyncMock(return_value=None)
     mock_db.begin_nested = MagicMock(return_value=nested)
@@ -464,6 +482,23 @@ async def test_authorize_and_join_given_race_loser_and_winner_was_banned_will_ra
     mock_db.commit.assert_not_awaited()
 
 
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_authorize_and_join_given_non_unique_integrity_error_and_no_member_row_will_reraise(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """IntegrityError 不是唯一衝突（重讀不到成員列，例如 FK 違規）時不可回成功，須重新拋出。"""
+    svc, member_repo = _join_svc(mock_db, mock_redis, room=_public_room(), member=None)
+    member_repo.get_by_room_and_user = AsyncMock(side_effect=[None, None])
+    member_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+
+    with pytest.raises(DatabaseError):
+        await svc.authorize_and_join(_token(2), 1, None)
+
+    mock_db.commit.assert_not_awaited()
+    assert not mock_redis.publish.called
+
+
 # ── 在線名單讀取（<=0 的殘值不可被算進在線）─────────────────────────
 
 
@@ -489,7 +524,7 @@ async def test_batch_online_counts_given_zero_or_negative_value_will_not_be_coun
     """批次計數同樣要過濾 <=0 的殘值，不能再用 HLEN。"""
     # redis-py 的 pipeline()／pipe.hgetall() 皆為同步呼叫（只有 execute() 是 async），
     # 故用 MagicMock 而非 AsyncMock，避免產生從未被 await 的 coroutine。
-    pipe = MagicMock()
+    pipe = MagicMock(spec=Pipeline)
     pipe.execute = AsyncMock(return_value=[{"1": "1", "2": "0"}, {"3": "-1"}])
     mock_redis.pipeline = MagicMock(return_value=pipe)
     svc = _svc(mock_db, mock_redis)

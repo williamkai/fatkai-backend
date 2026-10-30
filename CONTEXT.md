@@ -9,7 +9,7 @@ A personal health tracking backend that lets users record nutrition, body metric
 > **`auth` vs. `user` feature boundary**: `auth` owns identity creation and verification flows (login, logout, tokens, registration, OAuth, and email verification). `user` owns self-management and administrator operations for an existing User. `auth` is the only feature allowed to reference `user` models and repositories directly; every other feature stores only `user_id: int` as a foreign key and does not import User models.
 
 **User**:
-A person who uses Fatkai and the account principal managed by the system. Each User has one Role and a set of enabled Modules.
+A person who uses Fatkai and the account principal managed by the system. Each User has one Role and a set of enabled Modules. A `username` keeps the casing the User typed, but uniqueness, login and registration conflict checks are case-insensitive (`Kai` and `kai` are the same account); email follows the same rule.
 _Avoid_: Member, Account
 
 **Role**:
@@ -17,7 +17,7 @@ A coarse-grained system identity. The only Roles are `admin` and `user`. An `adm
 _Avoid_: Permission group
 
 **Module**:
-A capability area that must be approved by an administrator before it is enabled, such as nutrition, fitness, health, or note. A regular User must apply for a Module and receive approval before using it. An `admin` is not restricted by Modules. The Module list is stored in the JWT `active_modules` claim and validated on every request.
+A capability area that must be approved by an administrator before it is enabled, such as nutrition, fitness, health, or note. A regular User must apply for a Module and receive approval before using it. An `admin` is not restricted by Modules. The Module list is stored in the JWT `active_modules` claim and validated on every request. An application's status is `PENDING`, `ACTIVE`, `REJECTED` (application denied) or `REVOKED` (revoked after being granted). An Admin revoking a `PENDING` application writes `REJECTED` and does not bump `permission_epoch` (`active_modules` did not change); revoking an `ACTIVE` grant writes `REVOKED` and follows Permission Reauth. Both `REJECTED` and `REVOKED` may be re-applied for, returning to `PENDING` with the review note cleared.
 _Avoid_: Feature, Subscription, Plan
 
 **Permission Reauth**:
@@ -254,11 +254,11 @@ _Avoid_: Group Cutoff、付款後退款窗口
 ### Body Metrics and Fitness
 
 **Body Metric**:
-A static health measurement such as weight, BMI, TDEE, or body-fat percentage. It belongs to the `health` Module.
+A static health measurement such as weight, height, body-fat percentage, BMR, or TDEE (a snapshot taken from the User's profile and activity level; there is no BMI field). It belongs to the `BODY_METRIC` Module.
 _Avoid_: Health record, Measurement
 
 **Workout Log**:
-A dynamic record of one User workout. It belongs to the `fitness` Module.
+A dynamic record of one User workout. It belongs to the `WORKOUT_LOG` Module.
 _Avoid_: Exercise log, Training record
 
 **Public Exercise**:
@@ -321,7 +321,7 @@ A personal article or record written by a User. It can embed images and has visi
 _Avoid_: Post, Article, Journal
 
 **Comment**:
-A remark a User leaves under a `public` Note. There is no dedicated model for a wish-board item; it is simply a `public` Note whose title/content states its purpose, so a Comment always attaches to exactly one Note through `note_id` and needs no polymorphic target. A Comment may reply to one top-level Comment through `parent_comment_id`; nesting is limited to one level, and a reply's `parent_comment_id` must reference a top-level Comment in the same Note. The system always records the real `user_id`; `is_anonymous` only controls whether the API response withholds the commenter's `user_uuid` and nickname, not whether the identity is stored. `author_uuid` (the User's public `user_uuid`, never the internal integer id) lets the client recognize its own Comments; it is `null` whenever `is_anonymous=true` so an anonymous Comment cannot be correlated across threads. The author nickname is resolved live from `UserProfile` at read time (never snapshotted), so a later nickname change is reflected on old Comments. A soft-deleted Comment stays at its original position in the thread instead of being filtered out of list queries; the API redacts it (`is_deleted=true`, `content=null`) rather than removing it, so replies under a deleted top-level Comment remain visible. A soft-deleted top-level Comment can no longer receive new replies. Only `content` is editable after creation; `is_anonymous` and `parent_comment_id` are fixed at creation time.
+A remark a User leaves under a `public` Note. Any logged-in User may comment; the `NOTE` Module is not required, because a `public` Note is already readable by everyone. There is no dedicated model for a wish-board item; it is simply a `public` Note whose title/content states its purpose, so a Comment always attaches to exactly one Note through `note_id` and needs no polymorphic target. A Comment may reply to one top-level Comment through `parent_comment_id`; nesting is limited to one level, and a reply's `parent_comment_id` must reference a top-level Comment in the same Note. The system always records the real `user_id`; `is_anonymous` only controls whether the API response withholds the commenter's `user_uuid` and nickname, not whether the identity is stored. `author_uuid` (the User's public `user_uuid`, never the internal integer id) lets the client recognize its own Comments; it is `null` whenever `is_anonymous=true` so an anonymous Comment cannot be correlated across threads. The author nickname is resolved live from `UserProfile` at read time (never snapshotted), so a later nickname change is reflected on old Comments. A soft-deleted Comment stays at its original position in the thread instead of being filtered out of list queries; the API redacts it (`is_deleted=true`, `content=null`) rather than removing it, so replies under a deleted top-level Comment remain visible. A soft-deleted top-level Comment can no longer receive new replies. Only `content` is editable after creation; `is_anonymous` and `parent_comment_id` are fixed at creation time.
 _Avoid_: Reply, Message
 
 ---
@@ -361,7 +361,7 @@ _Avoid_: Notification (as if it were a stored, listable domain object)
 ### Date Invite
 
 **DateInvite**:
-A dating/outing plan a User (the **Host**) creates with a set of candidate Locations and an available date/time window (`available_start_at`–`available_end_at`), plus a link `expires_at`. Status is `open` (collecting Guest Responses) or `finalized` (the Host picked one Location and one Time Slot). Soft-deleting an Invite invalidates every Guest token derived from it while preserving Guest and Response history rows. `available_end_at` must not be in the past when creating or changing the window, and while `open` the window may not be changed so that an existing Guest Response falls outside it (the Host must ask the Guest to respond again first).
+A dating/outing plan a User (the **Host**) creates with a set of candidate Locations and an available date/time window (`available_start_at`–`available_end_at`), plus a link `expires_at`. Status is `open` (collecting Guest Responses) or `finalized` (the Host picked one Location and one Time Slot). Soft-deleting an Invite invalidates every Guest token derived from it while preserving Guest and Response history rows. `available_end_at` must not be in the past when creating or changing the window, and while `open` the window may not be changed so that an existing Guest Response falls outside it (the Host must ask the Guest to respond again first). Guest tokens remain valid until the 30th Taipei calendar day (inclusive) after `finalized_date`; from day 31 every Guest entry point treats the link as invalid (404), while Host-side views are unaffected. Guest entry points are also unavailable while the Host account is disabled or the `DATE_INVITE` Module is globally disabled or under maintenance.
 _Avoid_: Event, Date (ambiguous with a calendar date), Plan
 
 **Guest**:
@@ -377,7 +377,7 @@ Finalize is the Host's one-time action that locks in one candidate Location and 
 _Avoid_: Confirm (ambiguous with the auto-confirm outcome of Finalize)
 
 **Location / DateInviteLocation**:
-A `Location` is a reusable entry in the Host's personal location library (name, address, map link). A `DateInviteLocation` is the join row that makes one Location a candidate for one specific DateInvite, carrying its own custom message and display order; `is_finalized` marks the one candidate chosen at Finalize time, and that row stores a snapshot of the Location as it was at that moment (`location_snapshot`): later edits to the Location library do not change what a finalized Invite shows, while Invites finalized before snapshots existed fall back to the live Location.
+A `Location` is a reusable entry in the Host's personal location library (name, address, map link). A `DateInviteLocation` is the join row that makes one Location a candidate for one specific DateInvite, carrying its own custom message and display order; `is_finalized` marks the one candidate chosen at Finalize time, and that row stores a snapshot of the Location as it was at that moment (`location_snapshot`): later edits to the Location library do not change what a finalized Invite shows, while Invites finalized before snapshots existed fall back to the live Location. A Location that is still a candidate of any `open` Invite of the same Host cannot be deleted (409 listing those Invites); finalized Invites do not block deletion because they carry the snapshot. The Host may correct only the image of a finalized candidate's snapshot (`image_url` / `image_file_id`) without touching the Location library; for a legacy Invite without a snapshot, the first correction creates the snapshot from the live Location.
 _Avoid_: Place, Venue
 
 ---

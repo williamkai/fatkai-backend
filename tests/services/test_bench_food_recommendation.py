@@ -22,7 +22,7 @@ def test_generate_foods_given_count_will_have_sequential_ids_and_multiple_catego
 
 
 @pytest.mark.unit
-def test_build_scenarios_will_cover_required_shapes() -> None:
+def test_build_scenarios_given_defaults_will_cover_required_shapes() -> None:
     scenarios = {s.key: s for s in build_scenarios()}
     assert {"typical", "single_slot", "worst_shape", "tight", "loose"} <= scenarios.keys()
     assert len(scenarios["typical"].templates) == 1

@@ -146,12 +146,21 @@ KICK_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     AUTH_ERROR_401
     | VALIDATION_ERROR_422
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"非成員": "該使用者不是此聊天室成員"})
+    | doc_from_exc(
+        NotFoundError,
+        description="資源不存在",
+        examples={"非成員": "該使用者不是此聊天室成員", "找不到房間": "找不到該聊天室"},
+    )
     | doc_from_exc(
         AccessDeniedError,
         description="權限不足",
-        examples={"非房主": "僅房主可移除成員", "移除管理員": "無法將管理員移出聊天室"},
-    ),
+        examples={
+            "非房主": "僅房主可移除成員",
+            "移除房主": "無法移除房主",
+            "移除管理員": "無法將管理員移出聊天室",
+        },
+    )
+    | doc_from_exc(ConflictError, description="狀態衝突", examples={"已被封鎖": "該成員已被封鎖"}),
 )
 
 

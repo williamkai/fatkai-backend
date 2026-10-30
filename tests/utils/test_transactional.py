@@ -2,13 +2,14 @@
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.postgres import transactional
 
 
 @pytest.mark.asyncio
-async def test_transactional_commits_on_success() -> None:
-    session = AsyncMock()
+async def test_transactional_given_success_will_commit() -> None:
+    session = AsyncMock(spec=AsyncSession)
 
     async with transactional(session):
         session.execute.assert_not_called()
@@ -18,8 +19,8 @@ async def test_transactional_commits_on_success() -> None:
 
 
 @pytest.mark.asyncio
-async def test_transactional_rolls_back_on_exception() -> None:
-    session = AsyncMock()
+async def test_transactional_given_exception_will_rollback() -> None:
+    session = AsyncMock(spec=AsyncSession)
 
     with pytest.raises(RuntimeError, match="boom"):
         async with transactional(session):

@@ -2,9 +2,10 @@
 """ChatRecipientGuard 單元測試：投遞時重驗聊天室成員資格（含短 TTL 快取）。"""
 
 from collections.abc import Callable
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.chat.realtime_guard import ChatRecipientGuard
 from app.features.chat.repositories import ChatRoomMemberRepository
@@ -23,9 +24,9 @@ class _Clock:
 def _guard(active_ids: set[int], clock: Callable[[], float]) -> tuple[ChatRecipientGuard, AsyncMock]:
     repo = AsyncMock(spec=ChatRoomMemberRepository)
     repo.list_active_user_ids = AsyncMock(side_effect=lambda _room, ids: active_ids & set(ids))
-    session = MagicMock()
-    session.__aenter__ = AsyncMock(return_value=session)
-    session.__aexit__ = AsyncMock(return_value=None)
+    session = AsyncMock(spec=AsyncSession)
+    session.__aenter__.return_value = session
+    session.__aexit__.return_value = None
     guard = ChatRecipientGuard(
         session_factory=lambda: session,
         repo_factory=lambda _session: repo,

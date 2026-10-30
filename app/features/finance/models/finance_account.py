@@ -11,6 +11,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
+    CheckConstraint,
     ForeignKey,
     Index,
     Integer,
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
 class FinanceAccount(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
     __tablename__ = "finance_accounts"
     __table_args__ = (
+        CheckConstraint("parent_id IS NULL OR parent_id <> id", name="ck_finance_account_parent_not_self"),
         Index(
             "uq_finance_account_user_name_active",
             "user_id",

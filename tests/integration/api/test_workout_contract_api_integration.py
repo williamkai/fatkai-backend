@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from decimal import Decimal
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient, Response
@@ -53,7 +54,7 @@ async def test_workout_given_second_user_will_isolate_sessions_and_private_exerc
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
 ) -> None:
-    """他人 Session GET／PATCH／DELETE 回 404 且不變；list／sync 不含他人；引用他人私人動作回 403 且無副作用。"""
+    """他人 Session GET／PATCH／DELETE 回 404 且不變；list／sync 不含他人；引用他人私人動作回 404 且無副作用。"""
     owner = await _headers(async_client, api_user_factory, _MODULES)
     intruder = await _headers(async_client, api_user_factory, _MODULES)
     private_exercise = await _create_exercise(async_client, owner, "隔離私人動作")
@@ -72,7 +73,7 @@ async def test_workout_given_second_user_will_isolate_sessions_and_private_exerc
 
     assert [response.status_code for response in denied] == [404, 404, 404]
     assert listed == [] and synced == []
-    assert foreign_ref.status_code == 403
+    assert foreign_ref.status_code == 404
     assert _data(await async_client.get(_BASE + "/", headers=intruder))["items"] == []
     persisted = _data(await async_client.get(f"{_BASE}/{owned['id']}", headers=owner))
     assert persisted["title"] == owned["title"] and len(persisted["sets"]) == 1
@@ -131,6 +132,103 @@ async def test_workout_writes_given_later_set_insert_fails_will_persist_nothing_
     ]
     detail = _data(await async_client.get(f"{_BASE}/{existing['id']}", headers=headers))
     assert [(s["set_order"], s["reps"]) for s in detail["sets"]] == [(1, 7)]
+
+
+async def test_workout_write_given_duplicate_set_client_uuid_in_request_will_return_422(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    headers = await _headers(async_client, api_user_factory, _MODULES)
+    exercise = await _create_exercise(async_client, headers, "重複識別碼動作")
+    existing = await _create_session(async_client, headers, [_set(exercise, reps=7)])
+    dup = str(uuid4())
+    sets = [{**_set(exercise), "client_uuid": dup}, {**_set(exercise), "client_uuid": dup}]
+
+    created = await async_client.post(_BASE + "/", headers=headers, json={"start_time": _START, "sets": sets})
+    patched = await async_client.patch(f"{_BASE}/{existing['id']}", headers=headers, json={"sets": sets})
+
+    assert (created.status_code, patched.status_code) == (422, 422)
+    detail = _data(await async_client.get(f"{_BASE}/{existing['id']}", headers=headers))
+    assert [s["reps"] for s in detail["sets"]] == [7]
+
+
+async def test_workout_write_given_set_client_uuid_used_by_other_session_will_return_409_and_rollback(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """跨場次撞 set client_uuid：POST 不留新場次、PATCH 保留舊組數，皆回 409。"""
+    headers = await _headers(async_client, api_user_factory, _MODULES)
+    exercise = await _create_exercise(async_client, headers, "撞鍵動作")
+    taken = str(uuid4())
+    await _create_session(async_client, headers, [{**_set(exercise), "client_uuid": taken}])
+    target = await _create_session(async_client, headers, [_set(exercise, reps=7)])
+    colliding = [{**_set(exercise, reps=1), "client_uuid": taken}]
+
+    created = await async_client.post(_BASE + "/", headers=headers, json={"start_time": _START, "sets": colliding})
+    patched = await async_client.patch(f"{_BASE}/{target['id']}", headers=headers, json={"sets": colliding})
+
+    assert (created.status_code, patched.status_code) == (409, 409)
+    assert len(_data(await async_client.get(_BASE + "/", headers=headers))["items"]) == 2
+    detail = _data(await async_client.get(f"{_BASE}/{target['id']}", headers=headers))
+    assert [s["reps"] for s in detail["sets"]] == [7]
+
+
+async def test_workout_write_given_set_client_uuid_used_by_other_user_will_return_409(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    owner = await _headers(async_client, api_user_factory, _MODULES)
+    other = await _headers(async_client, api_user_factory, _MODULES)
+    taken = str(uuid4())
+    owner_exercise = await _create_exercise(async_client, owner, "他人撞鍵動作甲")
+    other_exercise = await _create_exercise(async_client, other, "他人撞鍵動作乙")
+    await _create_session(async_client, owner, [{**_set(owner_exercise), "client_uuid": taken}])
+
+    response = await async_client.post(
+        _BASE + "/",
+        headers=other,
+        json={"start_time": _START, "sets": [{**_set(other_exercise), "client_uuid": taken}]},
+    )
+
+    assert response.status_code == 409
+    assert _data(await async_client.get(_BASE + "/", headers=other))["items"] == []
+
+
+async def test_workout_write_given_set_client_uuid_of_deleted_session_will_return_409(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    headers = await _headers(async_client, api_user_factory, _MODULES)
+    exercise = await _create_exercise(async_client, headers, "墓碑撞鍵動作")
+    taken = str(uuid4())
+    tombstone = await _create_session(async_client, headers, [{**_set(exercise), "client_uuid": taken}])
+    await async_client.delete(f"{_BASE}/{tombstone['id']}", headers=headers)
+
+    response = await async_client.post(
+        _BASE + "/",
+        headers=headers,
+        json={"start_time": _START, "sets": [{**_set(exercise), "client_uuid": taken}]},
+    )
+
+    assert response.status_code == 409
+
+
+async def test_workout_patch_given_reusing_own_set_client_uuid_will_replace_successfully(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    headers = await _headers(async_client, api_user_factory, _MODULES)
+    exercise = await _create_exercise(async_client, headers, "沿用識別碼動作")
+    own = str(uuid4())
+    session = await _create_session(async_client, headers, [{**_set(exercise, reps=5), "client_uuid": own}])
+
+    response = await async_client.patch(
+        f"{_BASE}/{session['id']}",
+        headers=headers,
+        json={"sets": [{**_set(exercise, reps=9), "client_uuid": own}]},
+    )
+
+    assert [s["reps"] for s in _data(response)["sets"]] == [9]
 
 
 def _fail_on_second_call(monkeypatch: pytest.MonkeyPatch, owner: type, name: str) -> None:

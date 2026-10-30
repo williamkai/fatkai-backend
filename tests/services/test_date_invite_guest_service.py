@@ -154,6 +154,49 @@ async def test_get_view_given_open_and_pending_will_return_form_view(mock_db: As
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_get_view_given_location_with_private_fields_will_not_expose_note_or_file_id(
+    mock_db: AsyncMock,
+) -> None:
+    location = _location_ns(note="Host 私人備註", image_file_id=99, address="台北市")
+    invite = _invite_ns(locations=[_invite_location_ns(location=location)])
+    guest_repo = AsyncMock(spec=DateInviteGuestRepository)
+    guest_repo.get_by_token = AsyncMock(return_value=_guest_ns(invite=invite))
+    svc = _svc(mock_db, guest_repo=guest_repo)
+
+    result = await svc.get_view("tok")
+
+    dumped = result.model_dump(mode="json")["locations"][0]["location"]
+    assert dumped["address"] == "台北市"
+    assert "note" not in dumped
+    assert "image_file_id" not in dumped
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_view_given_finalized_location_snapshot_will_not_expose_note_or_file_id(
+    mock_db: AsyncMock,
+) -> None:
+    snapshot = _location_ns(note="Host 私人備註", image_file_id=99).__dict__
+    invite = _invite_ns(
+        status=DateInviteStatus.FINALIZED.value,
+        finalized_date=today_tpe() + timedelta(days=1),
+        finalized_period=DateInviteTimePeriod.EVENING.value,
+        locations=[_invite_location_ns(is_finalized=True, location_snapshot=snapshot)],
+    )
+    guest_repo = AsyncMock(spec=DateInviteGuestRepository)
+    guest_repo.get_by_token = AsyncMock(return_value=_guest_ns(invite=invite))
+    svc = _svc(mock_db, guest_repo=guest_repo)
+
+    result = await svc.get_view("tok")
+
+    dumped = result.model_dump(mode="json")["finalized_location"]
+    assert dumped["name"] == "測試餐廳"
+    assert "note" not in dumped
+    assert "image_file_id" not in dumped
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_get_view_given_finalized_and_trip_over_will_return_trip_recap_view(mock_db: AsyncMock) -> None:
     invite = _invite_ns(
         status=DateInviteStatus.FINALIZED.value,
@@ -381,3 +424,52 @@ async def test_rsvp_given_attending_false_will_set_withdrawn(mock_db: AsyncMock)
     await svc.rsvp("tok", _guest_rsvp_request(attending=False))
 
     guest_repo.update_instance.assert_awaited_once_with(guest, {"status": DateInviteGuestStatus.WITHDRAWN.value})
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("days_after", [30, 31])
+async def test_get_view_given_finalized_guest_access_boundary_will_recap_or_reject(
+    mock_db: AsyncMock,
+    days_after: int,
+) -> None:
+    invite = _invite_ns(
+        status=DateInviteStatus.FINALIZED.value,
+        finalized_date=today_tpe() - timedelta(days=days_after),
+        finalized_period=DateInviteTimePeriod.EVENING.value,
+    )
+    repo = AsyncMock(spec=DateInviteGuestRepository)
+    repo.get_by_token.return_value = _guest_ns(invite=invite)
+    service = _svc(mock_db, guest_repo=repo)
+
+    if days_after == 30:
+        assert (await service.get_view("tok")).view == GuestView.TRIP_RECAP
+    else:
+        with pytest.raises(NotFoundError, match="邀請連結無效"):
+            await service.get_view("tok")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["response", "rsvp"])
+async def test_guest_write_given_finalized_token_older_than_30_days_will_reject_without_commit(
+    mock_db: AsyncMock,
+    operation: str,
+) -> None:
+    repo = AsyncMock(spec=DateInviteGuestRepository)
+    repo.get_by_token.return_value = _guest_ns(
+        invite=_invite_ns(
+            status=DateInviteStatus.FINALIZED.value,
+            finalized_date=today_tpe() - timedelta(days=31),
+        )
+    )
+    service = _svc(mock_db, guest_repo=repo)
+
+    with pytest.raises(NotFoundError, match="邀請連結無效"):
+        if operation == "response":
+            await service.submit_response("tok", _guest_response_submit(attending=False))
+        else:
+            await service.rsvp("tok", _guest_rsvp_request(attending=True))
+
+    repo.update_instance.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()

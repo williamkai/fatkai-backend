@@ -34,7 +34,7 @@ from app.core.exceptions import (
 )
 from app.core.exceptions.types import RateLimitError
 from app.core.rate_limit import check_rate_limit
-from app.core.realtime import publish_event
+from app.core.realtime import accept_websocket, publish_event
 from app.core.request_ip import get_client_ip
 from app.features.chat.constants import (
     CHAT_CLIENT_ID_MAX_LENGTH,
@@ -74,7 +74,9 @@ async def chat_room_ws(  # noqa: PLR0913
     password: str | None = None,
 ) -> None:
     # 先完成握手，後續拒絕連線才能傳遞自訂 close code。
-    await websocket.accept()
+    # 客戶端在握手完成前就離開屬正常現象，安靜結束。
+    if not await accept_websocket(websocket):
+        return
 
     current_user = await _admit_connection(websocket, redis, room_service, auth_service, room_id, password)
     if current_user is None:

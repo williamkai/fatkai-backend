@@ -141,7 +141,7 @@ def _guest_create(**data: object) -> GuestCreate:
 @pytest.mark.asyncio
 async def test_create_invite_given_location_not_owned_by_host_will_raise_not_found(mock_db: AsyncMock) -> None:
     location_repo = AsyncMock(spec=DateLocationRepository)
-    location_repo.get_by_host_and_id = AsyncMock(return_value=None)
+    location_repo.list_ids_by_host_and_ids = AsyncMock(return_value=set())
     invite_repo = AsyncMock(spec=DateInviteRepository)
     svc = _svc(mock_db, invite_repo=invite_repo, location_repo=location_repo)
 
@@ -164,7 +164,7 @@ async def test_create_invite_given_location_not_owned_by_host_will_raise_not_fou
 @pytest.mark.asyncio
 async def test_create_invite_given_valid_locations_will_create_with_sort_order(mock_db: AsyncMock) -> None:
     location_repo = AsyncMock(spec=DateLocationRepository)
-    location_repo.get_by_host_and_id = AsyncMock(return_value=_location_ns())
+    location_repo.list_ids_by_host_and_ids = AsyncMock(return_value={1, 2})
     created = _invite_ns(id=5)
     invite_repo = AsyncMock(spec=DateInviteRepository)
     invite_repo.create = AsyncMock(return_value=created)
@@ -185,6 +185,8 @@ async def test_create_invite_given_valid_locations_will_create_with_sort_order(m
 
     result = await svc.create_invite(host_user_id=1, obj_in=obj_in)
 
+    location_repo.list_ids_by_host_and_ids.assert_awaited_once_with(1, [1, 2])
+    location_repo.get_by_host_and_id.assert_not_awaited()
     assert invite_location_repo.create.await_count == 2
     second_call_data = invite_location_repo.create.await_args_list[1].args[0]
     assert second_call_data["sort_order"] == 1
@@ -228,7 +230,6 @@ async def test_update_invite_locations_given_missing_invite_location_will_raise_
     invite_repo = AsyncMock(spec=DateInviteRepository)
     invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=_invite_ns())
     invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
-    invite_location_repo.get_by_invite_and_id = AsyncMock(return_value=None)
     svc = _svc(mock_db, invite_repo=invite_repo, invite_location_repo=invite_location_repo)
 
     obj_in = InviteLocationsBatchUpdate.model_validate(
@@ -237,6 +238,7 @@ async def test_update_invite_locations_given_missing_invite_location_will_raise_
     with pytest.raises(NotFoundError, match="找不到此任務底下的候選地點"):
         await svc.update_invite_locations(host_user_id=1, invite_id=1, obj_in=obj_in)
 
+    invite_location_repo.update_instance.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
 
 
@@ -246,7 +248,6 @@ async def test_update_invite_locations_given_order_mismatch_will_raise_business_
     invite_repo = AsyncMock(spec=DateInviteRepository)
     invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=_invite_ns())
     invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
-    invite_location_repo.list_by_invite = AsyncMock(return_value=[_invite_location_ns(id=100)])
     svc = _svc(mock_db, invite_repo=invite_repo, invite_location_repo=invite_location_repo)
 
     obj_in = InviteLocationsBatchUpdate.model_validate({"order": [100, 101]})
@@ -260,13 +261,11 @@ async def test_update_invite_locations_given_order_mismatch_will_raise_business_
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_invite_locations_given_valid_will_update_message_and_reorder(mock_db: AsyncMock) -> None:
-    invite = _invite_ns()
+    invite_location = _invite_location_ns(id=100)
+    invite = _invite_ns(locations=[invite_location])
     invite_repo = AsyncMock(spec=DateInviteRepository)
     invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=invite)
-    invite_location = _invite_location_ns(id=100)
     invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
-    invite_location_repo.get_by_invite_and_id = AsyncMock(return_value=invite_location)
-    invite_location_repo.list_by_invite = AsyncMock(return_value=[_invite_location_ns(id=100)])
     svc = _svc(mock_db, invite_repo=invite_repo, invite_location_repo=invite_location_repo)
 
     obj_in = InviteLocationsBatchUpdate.model_validate(
@@ -276,7 +275,99 @@ async def test_update_invite_locations_given_valid_will_update_message_and_reord
 
     invite_location_repo.update_instance.assert_awaited_once_with(invite_location, {"custom_message": "改文案"})
     invite_location_repo.reorder.assert_awaited_once_with(1, [100])
+    invite_location_repo.get_by_invite_and_id.assert_not_awaited()
+    invite_location_repo.list_by_invite.assert_not_awaited()
     mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_invite_locations_given_foreign_id_mixed_in_will_not_start_any_write(mock_db: AsyncMock) -> None:
+    """混入外任務 id 時，驗證階段即失敗，前面合法的項目也不會被寫入。"""
+    invite = _invite_ns(locations=[_invite_location_ns(id=100), _invite_location_ns(id=101)])
+    invite_repo = AsyncMock(spec=DateInviteRepository)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=invite)
+    invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
+    svc = _svc(mock_db, invite_repo=invite_repo, invite_location_repo=invite_location_repo)
+
+    obj_in = InviteLocationsBatchUpdate.model_validate(
+        {
+            "locations": [
+                {"invite_location_id": 100, "custom_message": "合法"},
+                {"invite_location_id": 999, "custom_message": "外任務"},
+            ]
+        }
+    )
+    with pytest.raises(NotFoundError, match="id=999"):
+        await svc.update_invite_locations(host_user_id=1, invite_id=1, obj_in=obj_in)
+
+    invite_location_repo.update_instance.assert_not_awaited()
+    invite_location_repo.reorder.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_invite_locations_given_valid_locations_but_bad_order_will_not_write_messages(
+    mock_db: AsyncMock,
+) -> None:
+    invite = _invite_ns(locations=[_invite_location_ns(id=100), _invite_location_ns(id=101)])
+    invite_repo = AsyncMock(spec=DateInviteRepository)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=invite)
+    invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
+    svc = _svc(mock_db, invite_repo=invite_repo, invite_location_repo=invite_location_repo)
+
+    obj_in = InviteLocationsBatchUpdate.model_validate(
+        {"locations": [{"invite_location_id": 100, "custom_message": "文案"}], "order": [100]}
+    )
+    with pytest.raises(BusinessError, match="order"):
+        await svc.update_invite_locations(host_user_id=1, invite_id=1, obj_in=obj_in)
+
+    invite_location_repo.update_instance.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_invite_locations_given_order_only_will_reorder_without_message_updates(
+    mock_db: AsyncMock,
+) -> None:
+    invite = _invite_ns(locations=[_invite_location_ns(id=100), _invite_location_ns(id=101)])
+    invite_repo = AsyncMock(spec=DateInviteRepository)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=invite)
+    invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
+    svc = _svc(mock_db, invite_repo=invite_repo, invite_location_repo=invite_location_repo)
+
+    await svc.update_invite_locations(
+        host_user_id=1, invite_id=1, obj_in=InviteLocationsBatchUpdate.model_validate({"order": [101, 100]})
+    )
+
+    invite_location_repo.update_instance.assert_not_awaited()
+    invite_location_repo.reorder.assert_awaited_once_with(1, [101, 100])
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_invite_locations_given_duplicate_id_will_apply_in_input_order_last_write_wins(
+    mock_db: AsyncMock,
+) -> None:
+    target = _invite_location_ns(id=100)
+    invite = _invite_ns(locations=[target])
+    invite_repo = AsyncMock(spec=DateInviteRepository)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=invite)
+    invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
+    svc = _svc(mock_db, invite_repo=invite_repo, invite_location_repo=invite_location_repo)
+
+    obj_in = InviteLocationsBatchUpdate.model_validate(
+        {
+            "locations": [
+                {"invite_location_id": 100, "custom_message": "第一次"},
+                {"invite_location_id": 100, "custom_message": "最後一次"},
+            ]
+        }
+    )
+    await svc.update_invite_locations(host_user_id=1, invite_id=1, obj_in=obj_in)
+
+    messages = [call.args[1]["custom_message"] for call in invite_location_repo.update_instance.await_args_list]
+    assert messages == ["第一次", "最後一次"]
 
 
 @pytest.mark.unit
@@ -358,6 +449,28 @@ async def test_add_invite_location_given_valid_will_create_and_expire_session(mo
     assert create_data == {"invite_id": 1, "location_id": 2, "custom_message": None, "sort_order": 1}
     mock_db.expire_all.assert_called_once()
     mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_add_invite_location_given_gap_in_sort_order_will_use_max_plus_one(mock_db: AsyncMock) -> None:
+    # 原為 0、1、2，移除中間筆後剩 0、2；新筆不得與既有最大值 2 重複
+    invite_repo = AsyncMock(spec=DateInviteRepository)
+    invite_repo.get_by_host_and_id = invite_repo.get_by_host_and_id_for_update = AsyncMock(return_value=_invite_ns())
+    location_repo = AsyncMock(spec=DateLocationRepository)
+    location_repo.get_by_host_and_id = AsyncMock(return_value=_location_ns(id=9))
+    invite_location_repo = AsyncMock(spec=DateInviteLocationRepository)
+    invite_location_repo.list_by_invite = AsyncMock(
+        return_value=[
+            _invite_location_ns(id=100, location_id=1, sort_order=0),
+            _invite_location_ns(id=102, location_id=3, sort_order=2),
+        ]
+    )
+    svc = _svc(mock_db, invite_repo=invite_repo, location_repo=location_repo, invite_location_repo=invite_location_repo)
+
+    await svc.add_invite_location(host_user_id=1, invite_id=1, obj_in=_invite_location_input(location_id=9))
+
+    assert invite_location_repo.create.await_args.args[0]["sort_order"] == 3
 
 
 @pytest.mark.unit

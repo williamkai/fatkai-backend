@@ -112,9 +112,13 @@ GET_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | doc_from_exc(
         AccessDeniedError,
         description="權限不足",
-        examples={"模組未開通": "權限不足 (禁止存取)", "查看權限不足": "您無權查看此私人動作"},
+        examples={"模組未開通": "您沒有 EXERCISE_LIB 模組的權限"},
     )
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"}),
+    | doc_from_exc(
+        NotFoundError,
+        description="資源不存在（他人的私人動作與不存在同回 404）",
+        examples={"找不到動作": "找不到該動作項目"},
+    ),
 )
 
 
@@ -143,12 +147,14 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         AccessDeniedError,
         description="權限不足",
         examples={
-            "模組未開通": "權限不足 (禁止存取)",
-            "查看權限不足": "您無權查看此私人動作",
-            "私人動作權限不足": "您無權查看或修改此私人動作",
+            "模組未開通": "您沒有 EXERCISE_LIB 模組的權限",
         },
     )
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"})
+    | doc_from_exc(
+        NotFoundError,
+        description="資源不存在（他人的私人動作與不存在同回 404）",
+        examples={"找不到動作": "找不到該動作項目"},
+    )
     | doc_from_exc(
         ConflictError,
         description="更新失敗 (資料衝突)",
@@ -175,8 +181,16 @@ DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     VALIDATION_ERROR_422
     | AUTH_ERROR_401
-    | doc_from_exc(AccessDeniedError, description="權限不足", examples={"刪除權限不足": "您無權刪除此動作 (非建立者)"})
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到動作": "找不到該動作項目"}),
+    | doc_from_exc(
+        AccessDeniedError,
+        description="權限不足",
+        examples={"刪除權限不足": "您無權刪除此動作"},
+    )
+    | doc_from_exc(
+        NotFoundError,
+        description="資源不存在（他人的私人動作與不存在同回 404）",
+        examples={"找不到動作": "找不到該動作項目"},
+    ),
 )
 
 
@@ -204,7 +218,11 @@ PATCH_IMAGE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | doc_from_exc(
         AccessDeniedError,
         description="權限不足",
-        examples={"模組未開通": "權限不足 (禁止存取)", "非自己的 Fork": "只能管理自己 Fork 的代表圖片"},
+        examples={
+            "模組未開通": "您沒有 EXERCISE_LIB 模組的權限",
+            "未開通 FILES": "您沒有 FILES 模組的權限",
+            "非自己的 Fork": "只能管理自己 Fork 的代表圖片",
+        },
     )
     | doc_from_exc(
         BusinessError,

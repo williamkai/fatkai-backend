@@ -24,13 +24,34 @@ trap 'handle_error' ERR
 WORKER_WARNING=""
 
 BACKUP_CONTAINER="fatkai_api_backup"
+# compose 內的 PostgreSQL 資料 volume 邏輯名稱（實際名稱帶 project 前綴，改以 compose 標籤查詢）
+PG_DATA_VOLUME_LABEL="com.docker.compose.volume=fatkai_api_pg_data"
+PG_IMAGE="postgres:18-alpine"
+
+# 回傳 0 代表 PostgreSQL 資料 volume 已有內容或無法確認（保守視為有資料）；1 代表確定沒有資料
+pg_volume_has_data() {
+    local volumes volume
+    volumes="$(docker volume ls -q --filter "label=${PG_DATA_VOLUME_LABEL}")" || return 0
+    [ -z "$volumes" ] && return 1
+    while IFS= read -r volume; do
+        local content
+        # 以資料庫映像（伺服器上已存在）掛載唯讀檢查；無法執行時保守視為有資料
+        content="$(docker run --rm --entrypoint ls -v "${volume}:/pgdata:ro" "$PG_IMAGE" -A /pgdata)" || return 0
+        [ -n "$content" ] && return 0
+    done <<<"$volumes"
+    return 1
+}
 
 # 部署前備份：新版 backend 啟動時 entrypoint 會自動 alembic upgrade，必須先有可還原的備份點。
-# - 備份容器「不存在」：視為首次部署（尚無資料可備份），印出說明後跳過
+# - 備份容器「不存在」：先確認 PostgreSQL 資料 volume 沒有資料才視為首次部署並跳過；有資料（備份容器被誤刪）則中止
 # - 備份容器存在但未執行，或備份失敗（含與排程備份同時執行而取不到 flock）：中止部署，不啟動新版 backend
 # 以 backupuser 執行（與 cron 相同身分），避免 root 建立的 .backup.lock／備份檔讓之後排程備份無權限覆寫。
 backup_before_deploy() {
     if ! docker inspect "$BACKUP_CONTAINER" >/dev/null 2>&1; then
+        if pg_volume_has_data; then
+            echo "❌ 找不到備份容器 ${BACKUP_CONTAINER}，但 PostgreSQL 資料 volume 已有資料（或無法確認）；不視為首次部署，中止部署（尚未啟動新版服務）。請先還原備份容器（docker compose up -d backup）並確認備份，再重新發版"
+            return 1
+        fi
         echo "ℹ️ 找不到備份容器 ${BACKUP_CONTAINER}，視為首次部署，略過部署前備份"
         return 0
     fi

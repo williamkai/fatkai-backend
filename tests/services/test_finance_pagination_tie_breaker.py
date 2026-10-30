@@ -4,6 +4,7 @@
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.engine import Result
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.finance.repositories import (
@@ -15,7 +16,7 @@ from app.models import FinanceAccount as _FinanceAccount  # noqa: F401  # 觸發
 
 
 def _db_result() -> AsyncMock:
-    result = MagicMock()
+    result = MagicMock(spec=Result)
     result.scalars.return_value.unique.return_value.all.return_value = []
     result.mappings.return_value.all.return_value = []
     result.scalar.return_value = 0
@@ -30,7 +31,7 @@ def _order_by_clause(compiled_sql: str) -> str:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_account_paginate_by_user_will_order_by_created_at_then_id() -> None:
+async def test_account_paginate_by_user_given_same_created_at_will_order_by_created_at_then_id() -> None:
     db = _db_result()
 
     await FinanceAccountRepository(db).paginate_by_user(user_id=1, page=1, per_page=20)
@@ -41,7 +42,7 @@ async def test_account_paginate_by_user_will_order_by_created_at_then_id() -> No
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_budget_paginate_by_user_will_order_by_created_at_then_id() -> None:
+async def test_budget_paginate_by_user_given_same_created_at_will_order_by_created_at_then_id() -> None:
     db = _db_result()
 
     await FinanceBudgetRepository(db).paginate_by_user(user_id=1, page=1, per_page=20)
@@ -52,7 +53,7 @@ async def test_budget_paginate_by_user_will_order_by_created_at_then_id() -> Non
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_goal_paginate_by_user_will_order_by_created_at_then_id() -> None:
+async def test_goal_paginate_by_user_given_same_created_at_will_order_by_created_at_then_id() -> None:
     db = _db_result()
 
     await FinanceGoalRepository(db).paginate_by_user(user_id=1, page=1, per_page=20)

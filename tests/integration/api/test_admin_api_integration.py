@@ -121,8 +121,12 @@ async def test_admin_module_access_given_regular_user_will_grant_list_revoke_and
     records = await _get_user_accesses(async_client, headers, credentials.user_id)
     _assert_access_set(records, credentials, {module_code: ModuleAccessStatus.ACTIVE})
 
+    user_headers = auth_headers(await async_login(async_client, credentials))
+    assert (await async_client.get(_USERS_ME, headers=user_headers)).status_code == 200
     revoked = await _revoke_access(async_client, headers, credentials, module_code)
     _assert_access_record(revoked, credentials, module_code, ModuleAccessStatus.REVOKED, module_id)
+    stale_response = await async_client.get(_USERS_ME, headers=user_headers)
+    _assert_app_error(stale_response, 401, "AUTH_TOKEN_EXPIRED", "權限已變更，請重新換證")
     records = await _get_user_accesses(async_client, headers, credentials.user_id)
     _assert_access_set(records, credentials, {module_code: ModuleAccessStatus.REVOKED})
 
@@ -418,6 +422,62 @@ async def test_admin_user_modules_given_pending_rejected_and_active_will_transit
     _assert_record_status(after_revoke, credentials, active_code, ModuleAccessStatus.REVOKED)
 
 
+async def test_admin_module_access_given_pending_will_reject_and_allow_reapplication(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create()
+    user_headers = auth_headers(await async_login(async_client, credentials))
+    headers = await _admin_auth_headers(async_client)
+    module_code = ModuleCode.FOOD_LIB
+    apply_url = f"{settings.API_V1_STR}/users/modules/{module_code.value}/apply"
+    applied = _object_data(await async_client.post(apply_url, headers=user_headers))
+    assert applied == {"status": "pending", "detail": "申請已送出"}
+
+    rejected = await _reject_access(async_client, headers, credentials, module_code)
+    assert await _get_user_accesses(async_client, headers, credentials.user_id) == [rejected]
+    logs = await _get_access_logs(
+        async_client, headers, expected_total=1, keyword=credentials.username, status=ModuleAccessStatus.REJECTED
+    )
+    assert logs == [rejected]
+    assert await _reject_access(async_client, headers, credentials, module_code) == rejected
+    assert (await async_client.get(_USERS_ME, headers=user_headers)).status_code == 200
+
+    reapplied = _object_data(await async_client.post(apply_url, headers=user_headers))
+    assert reapplied == {"status": "pending", "detail": "已重新送出申請"}
+    records = await _get_user_accesses(async_client, headers, credentials.user_id)
+    _assert_access_set(records, credentials, {module_code: ModuleAccessStatus.PENDING})
+    assert records[0]["id"] == rejected["id"]
+
+
+async def test_admin_module_access_grant_bulk_given_rejected_application_will_activate_and_invalidate_token(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    credentials = await api_user_factory.create(module_accesses={ModuleCode.FOOD_LIB: ModuleAccessStatus.PENDING})
+    user_headers = auth_headers(await async_login(async_client, credentials))
+    headers = await _admin_auth_headers(async_client)
+    rejected = await _reject_access(async_client, headers, credentials, ModuleCode.FOOD_LIB)
+
+    response = await async_client.post(
+        f"{_MODULES}grant-bulk",
+        headers=headers,
+        json={"module_code": ModuleCode.FOOD_LIB.value, "user_ids": [credentials.user_id]},
+    )
+
+    assert _object_data(response) == {
+        "granted_count": 1,
+        "already_active_count": 0,
+        "failed_count": 0,
+        "total_user_count": 1,
+    }
+    records = await _get_user_accesses(async_client, headers, credentials.user_id)
+    _assert_access_set(records, credentials, {ModuleCode.FOOD_LIB: ModuleAccessStatus.ACTIVE})
+    assert records[0]["id"] == rejected["id"]
+    stale_response = await async_client.get(_USERS_ME, headers=user_headers)
+    _assert_app_error(stale_response, 401, "AUTH_TOKEN_EXPIRED", "權限已變更，請重新換證")
+
+
 async def test_admin_module_access_grant_bulk_given_admin_will_grant_all_targets(
     async_client: AsyncClient,
     api_user_factory: ApiUserFactory,
@@ -676,6 +736,25 @@ async def _revoke_access(
     return record
 
 
+async def _reject_access(
+    client: AsyncClient,
+    headers: Mapping[str, str],
+    credentials: ApiUserCredentials,
+    module_code: ModuleCode,
+) -> dict[str, object]:
+    response = await client.post(
+        f"{_MODULES}users/{credentials.user_id}/modules/revoke",
+        headers=headers,
+        json={"module_code": module_code.value},
+    )
+    record = _object_data(response)
+    assert record["status"] == ModuleAccessStatus.REJECTED.value
+    assert record["admin_note"] == "管理員拒絕申請"
+    assert record["user_id"] == credentials.user_id
+    assert record["module_code"] == module_code.value
+    return record
+
+
 async def _get_access_logs(
     client: AsyncClient,
     headers: Mapping[str, str],
@@ -919,3 +998,29 @@ def _required_str(data: Mapping[str, object], key: str) -> str:
     assert isinstance(value, str)
     assert value
     return value
+
+
+async def test_admin_module_access_grant_bulk_given_missing_and_duplicate_ids_will_count_missing_as_failed(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    """不存在的 id 計入 failed_count；重複 id 去重，total_user_count 為去重後的請求數。"""
+    module_code = ModuleCode.FOOD_LIB
+    user = await api_user_factory.create()
+    headers = await _admin_auth_headers(async_client)
+    missing_id = 2_000_000_000
+
+    response = await async_client.post(
+        f"{_MODULES}grant-bulk",
+        headers=headers,
+        json={"module_code": module_code.value, "user_ids": [user.user_id, user.user_id, missing_id]},
+    )
+
+    assert _object_data(response) == {
+        "granted_count": 1,
+        "already_active_count": 0,
+        "failed_count": 1,
+        "total_user_count": 2,
+    }
+    records = await _get_user_accesses(async_client, headers, user.user_id)
+    _assert_access_set(records, user, {module_code: ModuleAccessStatus.ACTIVE})

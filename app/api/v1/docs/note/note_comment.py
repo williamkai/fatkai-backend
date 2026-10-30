@@ -76,11 +76,19 @@ CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     AUTH_ERROR_401
     | VALIDATION_ERROR_422
-    | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到筆記": "找不到該筆記，或該筆記尚未公開"})
+    | doc_from_exc(
+        NotFoundError,
+        description="資源不存在",
+        examples={"找不到筆記": "找不到該筆記，或該筆記尚未公開", "回覆對象不存在": "回覆對象不存在"},
+    )
     | doc_from_exc(
         BusinessError,
         description="業務規則錯誤",
-        examples={"巢狀回覆": "不支援巢狀回覆，請回覆至原留言", "回覆已達上限": "此留言的回覆已達上限（200 則）"},
+        examples={
+            "回覆對象跨筆記": "回覆對象須與留言屬於同一篇筆記",
+            "巢狀回覆": "不支援巢狀回覆，請回覆至原留言",
+            "回覆已達上限": "此留言的回覆已達上限（200 則）",
+        },
     )
     | doc_from_exc(RateLimitError, description="留言次數超過限制"),
 )
@@ -120,6 +128,6 @@ DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     AUTH_ERROR_401
     | VALIDATION_ERROR_422
     | doc_from_exc(NotFoundError, description="資源不存在", examples={"找不到留言": "找不到該留言"})
-    | doc_from_exc(AccessDeniedError, description="權限不足", examples={"無法刪除": "無權刪除此留言"})
+    | doc_from_exc(AccessDeniedError, description="權限不足", examples={"無法刪除": "無權操作此留言"})
     | doc_from_exc(RateLimitError, description="留言次數超過限制"),
 )

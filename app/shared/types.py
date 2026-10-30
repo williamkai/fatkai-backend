@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, EmailStr, Field
 
+from app.shared.constants import Allergen
 from app.shared.password import BCRYPT_MAX_PASSWORD_BYTES, validate_bcrypt_password_bytes
 
 
@@ -28,6 +29,11 @@ class OAuthUserInfo:
     email_verified: bool
 
 
+def _dedupe_allergens(values: list[Allergen]) -> list[Allergen]:
+    """過敏原保留首次出現順序並去除重複。"""
+    return list(dict.fromkeys(values))
+
+
 ClientUuid = Annotated[
     UUID,
     Field(description="客戶端唯一識別碼（PWA 離線同步用；Web 端自動產生）"),
@@ -41,6 +47,8 @@ BcryptPassword = Annotated[
     AfterValidator(validate_bcrypt_password_bytes),
 ]
 TurnstileToken = Annotated[str, Field(min_length=1, max_length=2048)]
+# 過敏原清單保序去重，上限由列舉成員數推導
+DedupedAllergenList = Annotated[list[Allergen], Field(max_length=len(Allergen)), AfterValidator(_dedupe_allergens)]
 
 if TYPE_CHECKING:
     # SQLAlchemy 2.0 的 joinedload()／selectinload()／noload() 回傳型別，也是 Load.options() 的參數型別；

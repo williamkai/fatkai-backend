@@ -1,9 +1,15 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError
 from app.features.date_invite.models import DateLocation
 from app.features.date_invite.repositories import DateLocationRepository
-from app.features.date_invite.schemas.location_schema import LocationCreate, LocationRead, LocationUpdate
+from app.features.date_invite.schemas.location_schema import (
+    FinalizedLocationUpdate,
+    LocationCreate,
+    LocationRead,
+    LocationUpdate,
+)
+from app.features.file.models import FileResource
 from app.features.file.services import FileService
 from app.shared.base_schema import PageData
 
@@ -40,18 +46,49 @@ class DateLocationService:
 
     async def delete_location(self, host_user_id: int, location_id: int) -> bool:
         location = await self._get_authorized_location(host_user_id, location_id)
+        references = await self.location_repo.list_open_invites_using_location(host_user_id, location.id)
+        if references:
+            raise ConflictError(
+                message="地點仍被尚未定案的邀請使用，請先移除候選地點或刪除邀請",
+                data={"invites": [{"id": invite_id, "title": title} for invite_id, title in references]},
+            )
         await self.location_repo.soft_delete(location.id)
         await self.session.commit()
         return True
 
-    async def _lock_image_file(self, host_user_id: int, image_file_id: int | None) -> None:
+    async def update_finalized_location(
+        self, host_user_id: int, invite_id: int, obj_in: FinalizedLocationUpdate
+    ) -> LocationRead:
+        link = await self.location_repo.get_finalized_location_for_update(host_user_id, invite_id)
+        if link is None:
+            raise NotFoundError(message="找不到已定案的約會邀請任務")
+        update_data = obj_in.model_dump(exclude_unset=True)
+        image_file = await self._lock_image_file(host_user_id, obj_in.image_file_id)
+        # 舊任務首次修圖時保存目前地點，之後仍僅修改快照的圖片欄位。
+        snapshot = (
+            dict(link.location_snapshot)
+            if link.location_snapshot is not None
+            else (LocationRead.model_validate(link.location).model_dump(mode="json"))
+        )
+        snapshot.update(update_data)
+        if image_file is not None:
+            snapshot["image_url"] = image_file.url
+        result = LocationRead.model_validate(snapshot)
+        await self.location_repo.update_finalized_snapshot(link, snapshot)
+        await self.session.commit()
+        return result
+
+    async def _lock_image_file(self, host_user_id: int, image_file_id: int | None) -> FileResource | None:
         """
         引用圖片前先鎖定 FileResource：與 Admin purge 並行時由鎖決定先後，
         purge 先刪除則回 404 而非 FK 違規的 500；同時限定只能引用自己的檔案或素材庫資產。
         null 代表不設定或清除圖片，無需鎖定。
         """
         if image_file_id is not None:
-            await self.file_service.get_referenceable_file_for_update(user_id=host_user_id, file_id=image_file_id)
+            return await self.file_service.get_referenceable_file_for_update(
+                user_id=host_user_id, file_id=image_file_id
+            )
+        return None
 
     async def _get_authorized_location(self, host_user_id: int, location_id: int) -> DateLocation:
         location = await self.location_repo.get_by_host_and_id(host_user_id, location_id)

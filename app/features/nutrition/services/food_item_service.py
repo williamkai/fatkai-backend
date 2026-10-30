@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AccessDeniedError, BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.database.postgres import safe_constraint_name
 from app.features.nutrition.models import FoodItem
 from app.features.nutrition.repositories import FoodCategoryRepository, FoodItemRepository, FoodVendorRepository
 from app.features.nutrition.schemas.food_item_schema import (
@@ -22,6 +23,7 @@ from app.shared.security import TokenUser
 from app.utils.date_utils import now_utc
 
 _DUPLICATE_FOOD_MESSAGE = "相同名稱與品牌的食物已存在，請勿重複建立。"
+_CLIENT_UUID_UNIQUE_INDEX = "ix_food_items_client_uuid"
 
 
 class FoodItemService:
@@ -200,6 +202,9 @@ class FoodItemService:
             raise NotFoundError(message="找不到該食物項目")
 
         if food.creator_id != current_user.user_id:
+            # 他人的私人食物對非 owner 不可見：與「不存在」同為 404
+            if not food.is_public:
+                raise NotFoundError(message="找不到該食物項目")
             is_public_root = food.is_public and food.parent_id is None
             if not (is_public_root and current_user.is_admin):
                 raise AccessDeniedError(message="您無權刪除此食物")
@@ -242,9 +247,20 @@ class FoodItemService:
         """
         own_data = obj_in.model_dump(exclude={"name", "brand", "vendor_ids", "client_uuid"}, exclude_unset=True)
         normalize_food_nutrients(own_data)
+        # M-001：重用既有 Fork 時 Fork 帶的是舊鍵，必須換成這次的 client_uuid，離線重送同一個鍵才會在
+        # create_food 開頭的冪等查詢命中，而不是再走一次覆寫（會蓋掉期間在其他裝置做的編輯）。
+        own_data["client_uuid"] = obj_in.client_uuid
         if obj_in.vendor_ids is not None:
             await self.food_item_repo.replace_vendor_ids(forked.id, obj_in.vendor_ids)
-        return await self.food_item_repo.update_instance(forked, own_data)
+        try:
+            return await self.food_item_repo.update_instance(forked, own_data)
+        except DatabaseError as db_err:
+            # client_uuid 全表唯一：新鍵若已屬於其他 User，回 409 而非 500
+            if isinstance(db_err.__cause__, IntegrityError) and (
+                safe_constraint_name(db_err.__cause__) == _CLIENT_UUID_UNIQUE_INDEX
+            ):
+                raise ConflictError(message="用戶端識別碼衝突，請重新產生後再試一次。") from db_err
+            raise
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _ensure_refs_usable(self, vendor_ids: Sequence[int] | None, category_id: int | None) -> None:
@@ -277,7 +293,8 @@ class FoodItemService:
             raise NotFoundError(message="找不到該食物項目")
 
         if not food.is_public and food.creator_id != current_user.user_id:
-            raise AccessDeniedError(message="您無權查看或修改此私人食物")
+            # 與「不存在」同回 404，避免非 owner 枚舉他人私人食物 id
+            raise NotFoundError(message="找不到該食物項目")
 
         return food
 
@@ -287,6 +304,7 @@ class FoodItemService:
             raise NotFoundError(message="找不到該食物項目")
 
         if not food.is_public and food.creator_id != current_user.user_id:
-            raise AccessDeniedError(message="您無權查看或修改此私人食物")
+            # 與「不存在」同回 404，避免非 owner 枚舉他人私人食物 id
+            raise NotFoundError(message="找不到該食物項目")
 
         return food

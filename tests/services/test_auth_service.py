@@ -5,8 +5,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from redis.exceptions import TimeoutError as RedisTimeoutError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import (
     AuthenticationError,
@@ -310,7 +312,6 @@ async def test_refresh_token_given_invalid_refresh_token_will_raise_authenticati
 ) -> None:
     """refresh_token：Refresh JWT 無效時應拋 AuthenticationError，且不查 user、不查 Redis。"""
     user_repo = AsyncMock(spec=UserRepository)
-    user_repo.get_by_uuid = AsyncMock()
     mock_redis.set = AsyncMock(return_value=True)
     svc = _auth_service(mock_db, user_repo, TokenService(), mock_redis)
 
@@ -497,7 +498,7 @@ async def test_refresh_token_given_uuid_mismatch_will_reject_without_claim(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_logout_will_set_redis_blacklist_with_correct_ttl(
+async def test_logout_given_valid_token_will_set_redis_blacklist_with_correct_ttl(
     mock_db: AsyncMock,
     mock_redis: AsyncMock,
 ) -> None:
@@ -820,7 +821,8 @@ async def test_assert_session_not_revoked_detached_given_epoch_cache_miss_will_n
     request_epoch_svc = _mock_epoch_service()
     svc = _auth_service(mock_db, request_repo, TokenService(), mock_redis, request_epoch_svc)
 
-    detached_session = AsyncMock()
+    detached_session = AsyncMock(spec=AsyncSession)
+    # session_factory 為可呼叫的 sessionmaker 替身（需自訂 __aenter__/__aexit__），無合適 spec 類別
     session_factory = MagicMock()
     session_factory.return_value.__aenter__ = AsyncMock(return_value=detached_session)
     session_factory.return_value.__aexit__ = AsyncMock(return_value=None)
@@ -869,7 +871,7 @@ async def test_get_current_user_given_real_epoch_service_cache_fault_will_fail_c
     error = RedisError(f"{fault_point} down")
     user_repo = AsyncMock(spec=UserRepository)
     user_repo.get_permission_epoch_by_id = AsyncMock(return_value=0)
-    epoch_redis = AsyncMock()
+    epoch_redis = AsyncMock(spec=Redis)
     if fault_point == "initial_get":
         epoch_redis.get = AsyncMock(side_effect=error)
     elif fault_point == "backfill_set":

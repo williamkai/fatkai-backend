@@ -15,8 +15,11 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from fastapi import WebSocketDisconnect, status
+from fastapi import WebSocket, WebSocketDisconnect, status
+from redis.asyncio import Redis
+from redis.asyncio.client import Pipeline
 from sqlalchemy.exc import OperationalError
+from starlette.websockets import WebSocketState
 
 from app.api.v1.endpoints.chat.chat_room_ws import _notify_offline_members, _watch_session, chat_room_ws
 from app.core.exceptions import (
@@ -55,28 +58,26 @@ def _token(user_id: int = 1) -> TokenUser:
 
 
 def _ws() -> AsyncMock:
-    ws = AsyncMock()
+    ws = AsyncMock(spec=WebSocket)
     ws.headers = {}
     ws.client = SimpleNamespace(host="1.2.3.4")
     ws.scope = {"path": "/v1/chat/rooms/1/ws"}
     ws.cookies = {"access_token": "dummy"}
-    ws.accept = AsyncMock()
-    ws.close = AsyncMock()
-    ws.send_text = AsyncMock()
-    ws.receive_text = AsyncMock(side_effect=WebSocketDisconnect())
+    ws.client_state = WebSocketState.CONNECTED
+    ws.receive_text.side_effect = WebSocketDisconnect()
     return ws
 
 
 def _ok_redis() -> AsyncMock:
     """建立一個讓 check_rate_limit 判定「未超過限制」的 Redis mock（pipeline 為同步呼叫）。"""
-    redis = AsyncMock()
-    pipe = MagicMock()
+    redis = AsyncMock(spec=Redis)
+    pipe = MagicMock(spec=Pipeline)
     pipe.execute = AsyncMock(return_value=[0, 1, 1, True])  # zcard 結果（index 2）= 1，未超過限制
     redis.pipeline = MagicMock(return_value=pipe)
     redis.hincrby = AsyncMock(return_value=1)
     redis.expire = AsyncMock(return_value=True)
     redis.hgetall = AsyncMock(return_value={})
-    redis.publish = AsyncMock()
+    redis.publish = AsyncMock()  # redis-py 指令為同步簽名，spec 後需明確指定為 AsyncMock
     return redis
 
 
@@ -121,7 +122,7 @@ async def test_chat_room_ws_given_connect_rate_limited_will_accept_then_close_wi
     rate limit 超過時不得呼叫 room_service.authorize_and_join。"""
     ws = _ws()
     deps = _deps()
-    pipe = MagicMock()
+    pipe = MagicMock(spec=Pipeline)
     # 測試模式的 chat_ws_connect_times 放寬至 10000（見 config.py 測試模式限流設定），
     # zcard 結果（index 2）須遠超過此值才會觸發 RateLimitError。
     pipe.execute = AsyncMock(return_value=[0, 1, 20000, True])
@@ -387,7 +388,7 @@ def _message(*, display_name: str | None = "小明", content: str | None = "hi")
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_notify_offline_members_will_execute_use_case_with_message_fields() -> None:
+async def test_notify_offline_members_given_message_will_execute_use_case_with_message_fields() -> None:
     use_case = AsyncMock(spec=NotifyOfflineMembersUseCase)
 
     await _notify_offline_members(use_case, room_id=1, sender_user_id=9, message=_message())
@@ -470,7 +471,7 @@ async def test_watch_session_given_revoked_token_will_close_connection_with_poli
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """閒置的長連線也要定期重驗撤銷（登出／權限變更），不能等到下次發言才發現。"""
-    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock(spec=asyncio.sleep))
     ws = _ws()
     auth_service = AsyncMock(spec=AuthService)
     auth_service.assert_session_not_revoked_detached = AsyncMock(side_effect=AuthenticationError())
@@ -512,7 +513,7 @@ async def test_watch_session_given_database_error_will_keep_running_and_recheck_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """非預期例外（如 DatabaseError）不得讓 watcher 靜默結束；下一輪仍重驗，之後撤銷仍會關閉連線。"""
-    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock(spec=asyncio.sleep))
     ws = _ws()
     auth_service = AsyncMock(spec=AuthService)
     auth_service.assert_session_not_revoked_detached = AsyncMock(
@@ -531,7 +532,7 @@ async def test_watch_session_given_revoked_token_will_not_use_request_scoped_rev
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """watcher 只能走獨立 Session 的重驗入口，不得呼叫使用請求共用 Session 的版本。"""
-    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock(spec=asyncio.sleep))
     ws = _ws()
     auth_service = AsyncMock(spec=AuthService)
     auth_service.assert_session_not_revoked_detached = AsyncMock(side_effect=TokenExpiredError())

@@ -96,15 +96,20 @@ class ConnectionManager:
         except Exception:
             logger.bind(room=room).exception("realtime 投遞前資格驗證失敗，本則訊息不投遞")
             return
-        for websocket in sockets:
-            if websocket in revoked:
-                await self._close_revoked(websocket, revoked_close_code)
-                continue
-            try:
-                async with asyncio.timeout(_SEND_TIMEOUT_SECONDS):
-                    await websocket.send_text(message)
-            except Exception:  # noqa: BLE001 — 單一斷線或逾時的連線不該中斷整批推播
-                self.disconnect(websocket)
+        # 各連線的 send 是互相獨立的網路 I/O（不碰 DB session），並行投遞讓 N 條停滯連線總耗時約等於單一逾時。
+        await asyncio.gather(
+            *(
+                self._close_revoked(ws, revoked_close_code) if ws in revoked else self._send_or_drop(ws, message)
+                for ws in sockets
+            )
+        )
+
+    async def _send_or_drop(self, websocket: WebSocket, message: str) -> None:
+        try:
+            async with asyncio.timeout(_SEND_TIMEOUT_SECONDS):
+                await websocket.send_text(message)
+        except Exception:  # noqa: BLE001 — 單一斷線或逾時的連線不該中斷整批推播
+            self.disconnect(websocket)
 
     async def _find_revoked(
         self, room: str, sockets: list[WebSocket], recipient_guard: RecipientGuard | None

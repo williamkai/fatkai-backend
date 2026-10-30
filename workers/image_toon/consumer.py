@@ -104,14 +104,16 @@ async def _handle_entry(
     except JobTimeoutError:
         await _fail_hung_job_and_terminate(redis, settings, job.job_id, entry_id)
         return
-    await _publish_result(redis, settings, result)
+    await _publish_result(redis, result)
     await redis.xack(JOB_STREAM, settings.consumer_group, entry_id)
 
 
-async def _publish_result(redis: Redis, settings: WorkerSettings, result: ResultMessageV1) -> None:
-    """把結果送進 Result Stream；短暫失敗重送，仍失敗就刪除已寫出的輸出檔再往外拋。
+async def _publish_result(redis: Redis, result: ResultMessageV1) -> None:
+    """把結果送進 Result Stream；短暫失敗重送，仍失敗就往外拋，不刪除已寫出的輸出檔。
 
-    結果送不出去時 API 永遠不會登記這個檔案，留在 uploads 只是無人認領的殘留；Job 之後由 API 端逾時標記 failed。
+    逾時類 RedisError 不代表 XADD 未被接受：訊息可能已入列、只是回覆遺失，此時 API 可能已登記該檔案，
+    刪檔會留下 FileResource 卻沒有磁碟檔。因此放棄重送時保留輸出檔，真正未登記的殘留交給 API 端
+    purge_unregistered_generated_files 依保留時間清除；Job 之後由 API 端逾時標記 failed。
     """
     for attempt in range(1, _RESULT_PUBLISH_ATTEMPTS + 1):
         try:
@@ -122,18 +124,9 @@ async def _publish_result(redis: Redis, settings: WorkerSettings, result: Result
         except RedisError as error:
             logger.warning("回報結果失敗（第 %s 次）：job_id=%s error=%s", attempt, result.job_id, type(error).__name__)
             if attempt == _RESULT_PUBLISH_ATTEMPTS:
-                _remove_unpublished_output(settings.uploads_dir, result)
+                logger.warning("結果可能未送達，保留輸出檔交由 API 端清除未登記殘留：job_id=%s", result.job_id)
                 raise
             await asyncio.sleep(_RESULT_PUBLISH_RETRY_SECONDS * attempt)
-
-
-def _remove_unpublished_output(uploads_dir: Path, result: ResultMessageV1) -> None:
-    """刪除結果沒送出去的輸出檔；檔名是 worker 自己產生的單一檔名，仍檢查不含路徑以防意外。"""
-    name = result.output_filename
-    if name is None or Path(name).name != name:
-        return
-    (uploads_dir / name).unlink(missing_ok=True)
-    logger.warning("結果無法回報，已刪除未登記的輸出檔：job_id=%s", result.job_id)
 
 
 async def _report_started(redis: Redis, job_id: int) -> None:

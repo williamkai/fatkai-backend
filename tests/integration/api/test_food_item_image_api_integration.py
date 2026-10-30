@@ -293,7 +293,7 @@ async def test_food_item_authorization_matrix_given_foreign_fork_admin_root_and_
     )
 
     statuses = [foreign_read, foreign_delete, sync_forks, no_food_lib]
-    assert [response.status_code for response in statuses] == [403, 403, 403, 403]
+    assert [response.status_code for response in statuses] == [404, 404, 403, 403]
     assert not any(upload_dir.iterdir())
     assert _object_data(await async_client.get(f"{_FOOD_ITEMS}/{fork_id}", headers=owner_headers))["id"] == fork_id
 

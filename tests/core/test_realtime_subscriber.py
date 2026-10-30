@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from redis.asyncio import Redis
+from redis.asyncio.client import PubSub
 
 from app.core.realtime import subscriber as subscriber_module
 from app.core.realtime._constants import FORCE_DISCONNECT_EVENT
@@ -22,9 +23,9 @@ class _FakePubSub:
     """模擬 redis.asyncio 的 PubSub：`listen()` 回傳可控制的訊息序列。"""
 
     def __init__(self, messages: list[dict[str, Any]] | None = None, psubscribe_error: Exception | None = None) -> None:
-        self.psubscribe = AsyncMock(side_effect=psubscribe_error)
-        self.punsubscribe = AsyncMock()
-        self.aclose = AsyncMock()
+        self.psubscribe = AsyncMock(spec=PubSub.psubscribe, side_effect=psubscribe_error)
+        self.punsubscribe = AsyncMock(spec=PubSub.punsubscribe)
+        self.aclose = AsyncMock(spec=PubSub.aclose)
         self._messages = messages or []
 
     def listen(self) -> _FakePubSub:
@@ -260,6 +261,39 @@ async def test_dispatch_given_normal_message_will_broadcast_local() -> None:
 @pytest.mark.unit
 def test_try_parse_given_invalid_json_will_return_none() -> None:
     assert RealtimeSubscriber._try_parse("not json") is None
+
+
+@pytest.mark.unit
+def test_try_parse_given_non_object_json_will_return_none() -> None:
+    assert RealtimeSubscriber._try_parse("[1, 2]") is None
+    assert RealtimeSubscriber._try_parse("123") is None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_dispatch_given_top_level_json_array_will_broadcast_local_without_error() -> None:
+    subscriber, connection_manager = _subscriber(_FakePubSub())
+
+    await subscriber._dispatch("chat:1", "[1, 2]")
+
+    connection_manager.broadcast_local.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "data_json",
+    ['"oops"', "null", '{"user_id": 7}', '{"user_id": "7", "code": 4001}', '{"user_id": 7, "code": "4001"}'],
+)
+async def test_dispatch_given_malformed_force_disconnect_will_ignore_without_broadcast(data_json: str) -> None:
+    subscriber, connection_manager = _subscriber(_FakePubSub())
+    raw = f'{{"event": "{FORCE_DISCONNECT_EVENT}", "data": {data_json}}}'
+
+    await subscriber._dispatch("chat:1", raw)
+
+    connection_manager.disconnect_user.assert_not_awaited()
+    connection_manager.disconnect_room.assert_not_awaited()
+    connection_manager.broadcast_local.assert_not_awaited()
 
 
 class _BlockingPubSub(_FakePubSub):

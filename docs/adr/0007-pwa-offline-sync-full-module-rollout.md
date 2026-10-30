@@ -23,6 +23,8 @@ ADR-0006 scoped v0 as push-only, BodyMetricLog-only, and explicitly excluded Fin
 | Nutrition | `nutrition/food_item.py`, `nutrition/diet_log.py` |
 | Health | `health/body_metric.py` |
 
+**Sync page size is a documented contract.** The five Finance `/sync` endpoints (`accounts`, `budgets`, `categories`, `goals`, `transactions`) use `per_page` default 100, maximum 200, instead of the general list default 20 and maximum 100 in AGENTS.md. A pull sync must drain the whole change set in few round trips, so the larger page is intentional; do not re-report it as a pagination violation. The other `*SyncParams` schemas (Health `BodyMetricSyncParams`, Fitness `ExerciseSyncParams` and `WorkoutSyncParams`, Nutrition `FoodSyncParams` and `DietLogSyncParams`, Life Calculator `LifeGoalSyncParams` and `LifeCalculatorPersonSyncParams`) use the same `per_page` default 100 and maximum 200; their non-sync list params keep the general default 20 and maximum 100.
+
 Backed by the shared `BaseRepository._list_changed_since()` (`app/shared/base_repository.py`), reused by each feature's own `list_changed_since()` repository method. FoodItem/Exercise scope pull results to `is_public OR creator_id == user_id`; all other tables scope to `user_id == `.
 
 ### Push idempotent create-or-return (`client_uuid`-keyed, owner-scoped lookup before insert, re-checked on `IntegrityError`)

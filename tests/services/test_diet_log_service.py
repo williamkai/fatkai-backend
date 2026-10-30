@@ -10,9 +10,9 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, AsyncSessionTransaction
 
-from app.core.exceptions.types import AccessDeniedError, BusinessError, DatabaseError, NotFoundError
+from app.core.exceptions.types import AccessDeniedError, BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.nutrition.repositories import DietLogRepository, FoodItemRepository
 from app.features.nutrition.schemas.diet_log_schema import (
     DailySummary,
@@ -27,6 +27,7 @@ from app.models import DietLog, FoodItem
 from app.shared.base_schema import PageData
 from app.shared.constants import MealType, RoleName
 from app.shared.security import TokenUser
+from tests.support.sqlalchemy_stubs import stub_begin_nested
 from tests.utility.factory import build_diet_log, build_food_item
 
 
@@ -113,16 +114,8 @@ def _analytics_daily(target_date: date, value: Decimal) -> DietLogAnalyticsDaily
     )
 
 
-def _stub_begin_nested(mock_db: AsyncMock) -> None:
-    """模擬 SAVEPOINT，供 create_log 內部呼叫的 begin_nested 路徑使用。"""
-    nested = AsyncMock()
-    nested.__aenter__ = AsyncMock(return_value=None)
-    nested.__aexit__ = AsyncMock(return_value=None)
-    mock_db.begin_nested = MagicMock(return_value=nested)
-
-
 def _svc(mock_db: AsyncMock, **repos: AsyncMock) -> DietLogService:
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     return DietLogService(
         mock_db,
         repos.get("diet_log_repo") or AsyncMock(spec=DietLogRepository),
@@ -131,7 +124,7 @@ def _svc(mock_db: AsyncMock, **repos: AsyncMock) -> DietLogService:
 
 
 @pytest.mark.unit
-def test_diet_log_update_schema_strips_explicit_null_serving_count() -> None:
+def test_diet_log_update_schema_given_explicit_null_serving_count_will_strip() -> None:
     """DietLogUpdate：explicit null 的 serving_count 剝除後視同 omit。"""
     parsed = DietLogUpdate.model_validate({"serving_count": None})
     assert "serving_count" not in parsed.model_dump(exclude_unset=True)
@@ -214,7 +207,7 @@ def test_build_month_given_third_average_will_use_decimal_half_up(mock_db: Async
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_prepare_log_data_uses_rounded_serving_count_for_nutrients(mock_db: AsyncMock) -> None:
+async def test_prepare_log_data_given_serving_count_will_use_rounded_value_for_nutrients(mock_db: AsyncMock) -> None:
     """_prepare_log_data：儲存與營養計算共用 round 至 2 位小數的 serving_count。"""
     forked = _food_item(
         id=20,
@@ -258,7 +251,7 @@ async def test_prepare_log_data_uses_rounded_serving_count_for_nutrients(mock_db
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_create_log_will_fork_prepare_commit_and_return_read(mock_db: AsyncMock) -> None:
+async def test_create_log_given_valid_payload_will_fork_prepare_commit_and_return_read(mock_db: AsyncMock) -> None:
     """create_log：_prepare_log_data（Fork＋建立紀錄）後 commit，回傳 DietLogRead。"""
     forked = _food_item(
         id=20,
@@ -291,7 +284,7 @@ async def test_create_log_will_fork_prepare_commit_and_return_read(mock_db: Asyn
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_create_logs_batch_will_commit_once(mock_db: AsyncMock) -> None:
+async def test_create_logs_batch_given_multiple_logs_will_commit_once(mock_db: AsyncMock) -> None:
     """create_logs_batch：多筆 _prepare_log_data 後只 commit 一次。"""
     forked = _food_item(id=20)
     food_repo = AsyncMock(spec=FoodItemRepository)
@@ -376,7 +369,7 @@ async def test_prepare_log_data_given_client_uuid_race_will_roll_back_new_fork_w
 
     def _savepoint() -> AsyncMock:
         depth = sum(1 for e in events if e.startswith("enter")) + 1
-        cm = AsyncMock()
+        cm = AsyncMock(spec=AsyncSessionTransaction)
 
         async def _enter() -> None:
             events.append(f"enter{depth}")
@@ -710,3 +703,64 @@ async def test_delete_log_given_other_user_admin_will_raise_access_denied(mock_d
 
     diet_repo.soft_delete.assert_not_called()
     mock_db.commit.assert_not_called()
+
+
+class _ClientUuidUniqueViolationError(Exception):
+    """模擬 asyncpg 回報的 client_uuid 唯一索引違反，附上可辨識的 constraint_name。"""
+
+    constraint_name = "ix_diet_logs_client_uuid"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_prepare_log_data_given_client_uuid_owned_by_other_user_will_raise_conflict(mock_db: AsyncMock) -> None:
+    """INSERT 撞 client_uuid 唯一索引、且 owner 範圍回查落空（他人使用）→ 409 ConflictError 而非 500。"""
+
+    def _raise_client_uuid_violation(*_args: object, **_kwargs: object) -> None:
+        raise DatabaseError() from IntegrityError("unique violation", {}, _ClientUuidUniqueViolationError("dup"))
+
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_id_for_update = AsyncMock(return_value=_food_item(id=10, is_public=True, creator_id=999))
+    food_repo.get_forked_item_for_update = AsyncMock(return_value=None)
+    food_repo.create = AsyncMock(return_value=_food_item(id=20))
+    diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
+    diet_repo.create = AsyncMock(side_effect=_raise_client_uuid_violation)
+    svc = _svc(mock_db, diet_log_repo=diet_repo, food_item_repo=food_repo)
+    body = DietLogCreate(
+        food_item_id=10, serving_count=Decimal("1.0"), meal_type=MealType.LUNCH, record_at=None, client_uuid=uuid4()
+    )
+
+    with pytest.raises(ConflictError, match="用戶端識別碼衝突"):
+        await svc._prepare_log_data(1, body)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_logs_batch_given_opposite_food_orders_will_lock_foods_in_ascending_id_order(
+    mock_db: AsyncMock,
+) -> None:
+    """兩批以相反順序記錄同一組食物時，來源食物鎖定順序皆為 id 遞增（避免死結），回傳仍依請求順序。"""
+    locked_ids: list[int] = []
+
+    async def _lock(*, record_id: int) -> FoodItem:
+        locked_ids.append(record_id)
+        return _food_item(id=record_id, is_public=False, creator_id=1)
+
+    food_repo = AsyncMock(spec=FoodItemRepository)
+    food_repo.get_by_id_for_update = AsyncMock(side_effect=_lock)
+    diet_repo = AsyncMock(spec=DietLogRepository)
+    diet_repo.get_by_user_and_client_uuid = AsyncMock(return_value=None)
+    diet_repo.create = AsyncMock(side_effect=[_diet_log_row(id=1), _diet_log_row(id=2)])
+    svc = _svc(mock_db, diet_log_repo=diet_repo, food_item_repo=food_repo)
+    items = [
+        DietLogCreate(food_item_id=30, serving_count=Decimal("1.0"), meal_type=MealType.BREAKFAST, record_at=None),
+        DietLogCreate(food_item_id=10, serving_count=Decimal("1.0"), meal_type=MealType.DINNER, record_at=None),
+    ]
+
+    out = await svc.create_logs_batch(1, items)
+
+    # 預先鎖定階段（前兩次）必為遞增；之後逐筆處理才依請求順序（30 → 10）
+    assert locked_ids[:2] == [10, 30]
+    assert [log.id for log in out] == [1, 2]
+    mock_db.commit.assert_awaited_once()

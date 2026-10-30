@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Query
 
-from app.api.dependencies import CurrentUser, DateInviteServiceDep, FinalizeDateInviteUseCaseDep
+from app.api.dependencies import CurrentUser, DateInviteServiceDep, DateLocationServiceDep, FinalizeDateInviteUseCaseDep
+from app.api.v1.docs.date_invite import finalized_location as finalized_location_doc
 from app.api.v1.docs.date_invite import invites as invites_doc
 from app.features.date_invite.schemas.finalize_schema import FinalizeRequest
 from app.features.date_invite.schemas.guest_schema import GuestCreate, GuestRead
@@ -12,6 +13,7 @@ from app.features.date_invite.schemas.invite_schema import (
     InviteRead,
     InviteUpdate,
 )
+from app.features.date_invite.schemas.location_schema import FinalizedLocationUpdate, LocationRead
 from app.shared.base_schema import PageResponseSchema, ResponseSchema
 
 router = APIRouter()
@@ -201,3 +203,20 @@ async def finalize_invite(
 ) -> ResponseSchema[InviteRead]:
     result = await use_case.execute(host_user_id=current_user.user_id, invite_id=invite_id, payload=data)
     return ResponseSchema[InviteRead](data=result)
+
+
+@router.patch(
+    "/{invite_id}/finalized-location",
+    response_model=ResponseSchema[LocationRead],
+    summary=finalized_location_doc.UPDATE_SUMMARY,
+    description=finalized_location_doc.UPDATE_DESC,
+    responses=finalized_location_doc.UPDATE_RESPONSES,
+)
+async def update_finalized_location(
+    invite_id: int,
+    data: FinalizedLocationUpdate,
+    service: DateLocationServiceDep,
+    current_user: CurrentUser,
+) -> ResponseSchema[LocationRead]:
+    result = await service.update_finalized_location(current_user.user_id, invite_id, data)
+    return ResponseSchema[LocationRead](data=result)

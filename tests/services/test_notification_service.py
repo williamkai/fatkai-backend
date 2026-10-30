@@ -4,8 +4,9 @@
 聚焦訂閱覆寫語意、owner-scoped 取消訂閱、VAPID 未設定短路、單一裝置逾時/失敗不得中斷其餘裝置、且都要留下可追查的 log。
 """
 
+import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from pywebpush import WebPushException
@@ -20,6 +21,7 @@ from app.features.notification.schemas.push_subscription_schema import (
 from app.features.notification.services.notification_service import NotificationService
 from app.shared.security import TokenUser
 from app.utils.date_utils import now_utc
+from tests.support.sqlalchemy_stubs import stub_begin_nested
 
 _ENDPOINT = "https://fcm.googleapis.com/fcm/send/a"
 
@@ -36,14 +38,6 @@ def _subscription(*, id: int = 1, user_id: int = 1, endpoint: str = _ENDPOINT) -
 
 def _svc(mock_db: AsyncMock, repo: AsyncMock | None = None) -> NotificationService:
     return NotificationService(session=mock_db, subscription_repo=repo or AsyncMock(spec=PushSubscriptionRepository))
-
-
-def _stub_begin_nested(mock_db: AsyncMock) -> None:
-    """模擬 SAVEPOINT，供 subscribe() 的 begin_nested 併發保護路徑使用。"""
-    nested = AsyncMock()
-    nested.__aenter__ = AsyncMock(return_value=None)
-    nested.__aexit__ = AsyncMock(return_value=None)
-    mock_db.begin_nested = MagicMock(return_value=nested)
 
 
 def _raise_db_unique_violation(*_args: object, **_kwargs: object) -> None:
@@ -109,7 +103,7 @@ async def test_subscribe_given_concurrent_create_race_on_new_endpoint_will_recov
     )
     repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
     repo.update_instance = AsyncMock(return_value=_subscription(id=7, user_id=1, endpoint=_ENDPOINT))
-    _stub_begin_nested(mock_db)
+    stub_begin_nested(mock_db)
     svc = _svc(mock_db, repo)
 
     result = await svc.subscribe(
@@ -129,7 +123,7 @@ async def test_subscribe_given_concurrent_create_race_on_new_endpoint_will_recov
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_unsubscribe_will_delegate_to_owner_scoped_delete_and_commit(mock_db: AsyncMock) -> None:
+async def test_unsubscribe_given_endpoint_will_delegate_to_owner_scoped_delete_and_commit(mock_db: AsyncMock) -> None:
     repo = AsyncMock(spec=PushSubscriptionRepository)
     repo.delete_by_owner_and_endpoint = AsyncMock(return_value=True)
     svc = _svc(mock_db, repo)
@@ -168,7 +162,6 @@ async def test_send_to_users_given_one_device_expired_will_delete_subscription_a
     alive = _subscription(id=2, endpoint="https://fcm.googleapis.com/fcm/send/alive")
     repo = AsyncMock(spec=PushSubscriptionRepository)
     repo.list_by_user_ids = AsyncMock(return_value=[expired, alive])
-    repo.delete = AsyncMock()
 
     calls: list[str] = []
 
@@ -269,7 +262,6 @@ async def test_send_to_users_given_non_expired_failure_will_log_without_deleting
     subscription = _subscription(id=1)
     repo = AsyncMock(spec=PushSubscriptionRepository)
     repo.list_by_user_ids = AsyncMock(return_value=[subscription])
-    repo.delete = AsyncMock()
 
     async def fake_webpush_async(**_kwargs: object) -> None:
         raise WebPushException("server error", response=SimpleNamespace(status=500))
@@ -285,7 +277,7 @@ async def test_send_to_users_given_non_expired_failure_will_log_without_deleting
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_send_to_users_will_pass_explicit_timeout_to_webpush_async(
+async def test_send_to_users_given_payload_will_pass_explicit_timeout_to_webpush_async(
     mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """確認 webpush_async 一定帶有明確 timeout，不會落回沒有逾時保護的預設值。"""
@@ -453,7 +445,7 @@ async def test_send_to_users_given_cleanup_write_fails_will_propagate_after_all_
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_send_to_users_will_release_transaction_before_network_calls(
+async def test_send_to_users_given_subscriptions_will_release_transaction_before_network_calls(
     mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """推播最長等 10 秒：必須先結束唯讀 transaction，網路等待期間不占用 DB connection。"""
@@ -472,3 +464,34 @@ async def test_send_to_users_will_release_transaction_before_network_calls(
     await _svc(mock_db, repo).send_to_users([1], PushNotificationPayload(title="t", body="b", url=None))
 
     assert order == ["rollback", "webpush"]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_send_to_users_given_many_subscriptions_will_cap_concurrent_pushes(
+    mock_db: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.public_key", "pub")
+    monkeypatch.setattr("app.features.notification.services.notification_service.settings.VAPID.private_key", "priv")
+    cap = 3
+    monkeypatch.setattr("app.features.notification.services.notification_service.PUSH_SEND_MAX_CONCURRENCY", cap)
+    repo = AsyncMock(spec=PushSubscriptionRepository)
+    repo.list_by_user_ids = AsyncMock(
+        return_value=[_subscription(id=i, endpoint=f"https://fcm.googleapis.com/fcm/send/{i}") for i in range(1, 31)]
+    )
+    in_flight = 0
+    peak = 0
+
+    async def fake_webpush_async(**_kwargs: object) -> None:
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await asyncio.sleep(0.01)
+        in_flight -= 1
+
+    monkeypatch.setattr("app.features.notification.services.notification_service.webpush_async", fake_webpush_async)
+    svc = _svc(mock_db, repo)
+
+    await svc.send_to_users([1], PushNotificationPayload(title="t", body="b", url=None))
+
+    assert peak == cap

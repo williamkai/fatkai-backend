@@ -188,7 +188,9 @@ async def test_program_given_replace_and_patch_will_keep_single_active_program_a
             ],
         },
     )
-    stale = await async_client.patch(url, headers=auth_headers(coach_token), json={"expected_version": 1, "days": []})
+    stale = await async_client.patch(
+        url, headers=auth_headers(coach_token), json={"expected_version": 1, "days": [{"weekday": 6, "content": {}}]}
+    )
     cleared = await async_client.patch(
         url, headers=auth_headers(coach_token), json={"expected_version": 3, "days": [{"weekday": 6, "content": {}}]}
     )
@@ -218,8 +220,13 @@ async def test_program_given_delete_then_recreate_will_keep_version_increasing_a
     first = await _put_program(async_client, coach_token, relationship_id, day)
     deleted = await async_client.delete(url, headers=auth_headers(coach_token))
     second = await _put_program(async_client, coach_token, relationship_id, day)
-    stale = await async_client.patch(url, headers=auth_headers(coach_token), json={"expected_version": 1, "days": []})
-    fresh = await async_client.patch(url, headers=auth_headers(coach_token), json={"expected_version": 2, "days": []})
+    rest_day = [{"weekday": 6, "content": {}}]
+    stale = await async_client.patch(
+        url, headers=auth_headers(coach_token), json={"expected_version": 1, "days": rest_day}
+    )
+    fresh = await async_client.patch(
+        url, headers=auth_headers(coach_token), json={"expected_version": 2, "days": rest_day}
+    )
 
     assert first.json()["data"]["version"] == 1
     assert deleted.status_code == 200

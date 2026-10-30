@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from redis.asyncio import Redis
+from redis.asyncio.client import Pipeline
 from redis.exceptions import RedisError
 
 from app.core.exceptions import ModuleUnavailableError, RedisUnavailableError
@@ -82,7 +83,7 @@ async def test_set_disabled_given_redis_error_will_raise_sync_error() -> None:
 @pytest.mark.asyncio
 async def test_rebuild_given_disabled_codes_will_replace_set_atomically() -> None:
     """rebuild：以 transaction pipeline 先清空再寫入 DB 的停用模組。"""
-    pipe = MagicMock()
+    pipe = MagicMock(spec=Pipeline)
     pipe.execute = AsyncMock(return_value=[])
     redis = _redis()
     redis.pipeline = MagicMock(return_value=pipe)

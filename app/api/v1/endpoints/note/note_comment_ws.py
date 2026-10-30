@@ -5,6 +5,7 @@ from app.core.config import settings
 from app.core.exceptions import NotFoundError
 from app.core.exceptions.types import RateLimitError
 from app.core.rate_limit import check_rate_limit
+from app.core.realtime import accept_websocket
 from app.core.request_ip import get_client_ip
 from app.features.note.constants import note_comments_channel
 
@@ -31,7 +32,9 @@ async def note_comments_ws(
     # Close Frame，只能回一個通用的 HTTP 403，自訂的 close code 會整個被丟掉，瀏覽器端只看得到
     # code=1006（原因不明斷線）。只有 accept() 完成、協定正式升級成 WS 之後才呼叫 close()，
     # 才能送出真正帶著明確 code 的 Close Frame，讓前端分辨得出斷線原因。
-    await websocket.accept()
+    # 客戶端在握手完成前就離開（切頁、重新整理、網路瞬斷）屬正常現象，安靜結束。
+    if not await accept_websocket(websocket):
+        return
 
     if not await _passes_admission_checks(websocket, note_id, use_case, redis):
         return

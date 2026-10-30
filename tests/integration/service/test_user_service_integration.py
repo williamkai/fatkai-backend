@@ -227,3 +227,29 @@ async def test_set_status_if_changed_given_same_transition_twice_will_change_onl
     assert (first, second) == (True, False)
     assert current is not None
     assert current.status == ModuleAccessStatus.ACTIVE.value
+
+
+async def test_set_status_if_changed_given_clear_admin_note_will_drop_stale_revoke_note(
+    api_user_factory: ApiUserFactory,
+    transactional_session_factory: AsyncSessionFactory,
+) -> None:
+    """REVOKED 重新轉為 ACTIVE 並 clear_admin_note=True 時，舊的「手動撤銷」備註必須清空。"""
+    credentials = await api_user_factory.create(module_accesses={ModuleCode.DIET_LOG: ModuleAccessStatus.PENDING})
+
+    async with transactional_session_factory() as session:
+        module = await SystemModuleRepository(session).get_by_code(ModuleCode.DIET_LOG)
+        assert module is not None
+        repo = UserModuleAccessRepository(session)
+
+        await repo.set_status_if_changed(
+            credentials.user_id, module.id, ModuleAccessStatus.REVOKED, admin_note="管理員手動撤銷"
+        )
+        changed = await repo.set_status_if_changed(
+            credentials.user_id, module.id, ModuleAccessStatus.ACTIVE, clear_admin_note=True
+        )
+        current = await repo.get_record(credentials.user_id, module.id)
+
+    assert changed is True
+    assert current is not None
+    assert current.status == ModuleAccessStatus.ACTIVE.value
+    assert current.admin_note is None

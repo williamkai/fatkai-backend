@@ -1,13 +1,30 @@
 from typing import Any, cast
 
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
-from app.core.exceptions.types import BusinessError, NotFoundError, RateLimitError
+from app.core.exceptions.types import (
+    AuthenticationError,
+    BusinessError,
+    ModuleUnavailableError,
+    NotFoundError,
+    RateLimitError,
+    RedisUnavailableError,
+)
 
-# 全檔 Public；靠 token 存取，不掛 CurrentUser／require_module，僅掛 Rate Limit 防濫用
+# 全檔 Public；靠 token 存取，不掛 CurrentUser／require_module，檢查 Host 狀態、Module 維護與 Rate Limit
 TOKEN_NOT_FOUND_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     doc_from_exc(NotFoundError, description="邀請連結無效", examples={"token 不存在": "邀請連結無效"})
-    | doc_from_exc(RateLimitError, description="訪客端請求過於頻繁"),
+    | doc_from_exc(RateLimitError, description="訪客端請求過於頻繁")
+    | doc_from_exc(
+        AuthenticationError,
+        description="Host 帳號已被停用",
+        examples={"Host 帳號停用": "帳號已被停用"},
+    )
+    | doc_from_exc(
+        ModuleUnavailableError,
+        description="DATE_INVITE 模組維護中，或無法確認 Redis 狀態",
+        variants=[ModuleUnavailableError, RedisUnavailableError],
+    ),
 )
 
 # =========================================
@@ -29,10 +46,17 @@ GET_VIEW_DESC = """
 - **`withdrawn`**：訪客已表示不參加／已撤回。
 - **`finalized_rsvp`**：任務已定案 (`finalized`)，活動尚未開始，等待此訪客確認出席。
 - **`finalized_confirmed`**：任務已定案，此訪客已確認出席。
-- **`trip_recap`**：任務已定案，且定案日期已過（活動已結束）。
+- **`trip_recap`**：任務已定案，且定案日期已過、尚未超過定案後 30 天。
+
+已定案任務的 Guest token 有效至 `finalized_date + 30`（台北日曆日，含當天）；
+第 31 天起 view／response／RSVP 全部回 404 `RES_NOT_FOUND`，訊息「邀請連結無效」，不回傳邀請內容。
+Host 端不受此期限影響。
 
 ## 權限
-免登入；訪客 token 放在 `X-Guest-Token` header（不進 URL，避免寫入存取日誌），無效或不存在時視為找不到資源（404）。
+免登入；訪客 token 放在 `X-Guest-Token` header（不進 URL，避免寫入存取日誌）。
+無效、已刪除或超過定案後 30 天時視為找不到資源（404）。
+Host 停用回 401 `AUTH_FAILED`；DATE_INVITE 維護中回 503 `MODULE_UNAVAILABLE`；
+無法確認 Redis 狀態時回 503 `SYS_REDIS_UNAVAILABLE`，三個 Guest 入口皆適用。
 """
 GET_VIEW_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], VALIDATION_ERROR_422 | TOKEN_NOT_FOUND_RESPONSES
@@ -61,12 +85,12 @@ SUBMIT_RESPONSE_DESC = """
 SUBMIT_RESPONSE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     VALIDATION_ERROR_422
+    | TOKEN_NOT_FOUND_RESPONSES
     | doc_from_exc(
         NotFoundError,
         description="邀請連結無效，或選擇的地點不屬於此任務",
         examples={"token 不存在": "邀請連結無效", "地點不存在": "選擇的地點不屬於此任務"},
     )
-    | doc_from_exc(RateLimitError, description="訪客端請求過於頻繁")
     | doc_from_exc(
         BusinessError,
         description="違反業務規則",
@@ -91,6 +115,8 @@ SUBMIT_RSVP_DESC = """
 ## 限制
 - 任務尚未定案時不可呼叫，需改用 `POST /guest/response` 提交偏好。
 - 定案日期 (`finalized_date`) 已過（活動已結束）時不可再變更。
+- 已定案任務不以 `expires_at` 限制讀取，但 token 僅有效至定案日期後第 30 天（含當天）。
+- 超過第 30 天，view／response／RSVP 統一回 404 `RES_NOT_FOUND`。
 """
 SUBMIT_RSVP_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],

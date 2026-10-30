@@ -4,6 +4,7 @@
 import asyncio
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -13,7 +14,9 @@ from redis.asyncio import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.exceptions import BusinessError, DatabaseError, NotFoundError
+from app.features.file.repositories import FileResourceRepository
 from app.features.file.services import FileService
 from app.features.image_transform.constants import (
     ERROR_MESSAGE_MAX_LENGTH,
@@ -84,8 +87,6 @@ def _service() -> tuple[ImageTransformService, AsyncMock, AsyncMock, AsyncMock, 
     style_repo = AsyncMock(spec=ImageTransformStyleRepository)
     style_repo.get_not_deleted = AsyncMock(return_value=_style())
     file_service = AsyncMock(spec=FileService)
-    # spec mock 不會自動建立底線開頭的屬性；create_job 沿用既有 use case 呼叫此 uncommitted 方法
-    file_service._upload_file_uncommitted = AsyncMock()
     redis = AsyncMock(spec=Redis)
     # redis-py 的 xadd 型別宣告為同步回傳 Awaitable，spec mock 會產生同步 MagicMock，需明確指定
     redis.xadd = AsyncMock()
@@ -110,7 +111,7 @@ def _result(status: str = "succeeded", **overrides: object) -> ImageTransformRes
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_create_job_will_lock_user_before_counting_pending_jobs() -> None:
+async def test_create_job_given_pending_count_check_will_lock_user_before_counting_pending_jobs() -> None:
     """計數前必須先取得 per-user advisory lock，否則併發請求會同時通過 3 個處理中上限。"""
     service, _, job_repo, _, _ = _service()
     events: list[str] = []
@@ -404,7 +405,8 @@ async def test_apply_result_given_invalid_output_file_will_mark_failed_and_disca
 
     await service.apply_result(_result())
 
-    file_service.discard_generated_file.assert_awaited_once_with(_OUTPUT_FILENAME)
+    file_service.discard_unregistered_generated_file.assert_awaited_once_with(_OUTPUT_FILENAME)
+    file_service.discard_generated_file.assert_not_awaited()
     update_data = job_repo.update_instance.await_args.args[1]
     assert update_data["status"] == ImageTransformStatus.FAILED
     session.commit.assert_awaited_once()
@@ -474,8 +476,30 @@ async def test_apply_result_given_register_fails_before_commit_will_discard_outp
     with pytest.raises(type(failure)):
         await service.apply_result(_result())
 
-    file_service.discard_generated_file.assert_awaited_once_with(_OUTPUT_FILENAME)
+    file_service.discard_unregistered_generated_file.assert_awaited_once_with(_OUTPUT_FILENAME)
+    file_service.discard_generated_file.assert_not_awaited()
     file_service.commit_or_cleanup.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_apply_result_given_register_rejects_already_registered_file_will_keep_file_on_disk(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """結果訊息指向已登記的檔案且登記失敗時，不得把該檔從磁碟刪除（FileResource 列仍在）。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    (tmp_path / _OUTPUT_FILENAME).write_bytes(b"registered")
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.list_existing_urls.return_value = {f"{settings.API_V1_STR}/files/public/{_OUTPUT_FILENAME}"}
+    real_file_service = FileService(AsyncMock(spec=AsyncSession), file_repo)
+    real_file_service.register_generated_image_uncommitted = AsyncMock(side_effect=BusinessError(message="dup"))
+    service, _, job_repo, _, _ = _service()
+    service.file_service = real_file_service
+    job_repo.get_by_id_for_update = AsyncMock(return_value=_job())
+
+    await service.apply_result(_result())
+
+    assert (tmp_path / _OUTPUT_FILENAME).read_bytes() == b"registered"
 
 
 @pytest.mark.unit
@@ -514,7 +538,7 @@ async def test_apply_result_given_commit_fails_will_not_discard_again() -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_purge_unregistered_outputs_will_delegate_to_file_service_with_retention() -> None:
+async def test_purge_unregistered_outputs_given_retention_will_delegate_to_file_service() -> None:
     service, _, _, file_service, _ = _service()
     file_service.purge_unregistered_generated_files = AsyncMock(return_value=2)
 
