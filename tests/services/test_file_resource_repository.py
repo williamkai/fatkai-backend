@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy.engine import Result
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import BusinessError
 from app.features.file.models import FileResource
 from app.features.file.repositories import AdminFileFilters, FileResourceRepository
 from app.models import FileResource as _FileResource  # noqa: F401  # 觸發ORM mapper完整註冊
@@ -143,6 +144,18 @@ async def test_paginate_admin_files_given_library_status_will_filter_by_purpose(
 
     where_sql = str(db.execute.await_args_list[-1].args[0]).split("WHERE", 1)[1]
     assert "file_resources.purpose =" in where_sql
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_paginate_admin_files_given_unknown_bound_status_will_raise_business_error() -> None:
+    """未知的 bound_status 不可靜默視為 all，否則拼錯的篩選會悄悄回傳全部檔案。"""
+    db = _paginate_db()
+
+    with pytest.raises(BusinessError, match="不支援的綁定狀態篩選"):
+        await FileResourceRepository(db).paginate_admin_files(
+            page=1, per_page=20, filters=AdminFileFilters(bound_status="bogus")
+        )
 
 
 @pytest.mark.unit

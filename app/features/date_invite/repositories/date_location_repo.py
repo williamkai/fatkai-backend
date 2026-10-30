@@ -32,6 +32,18 @@ class DateLocationRepository(BaseRepository[DateLocation]):
         result = await self.db.execute(stmt)
         return result.scalars().first()
 
+    async def list_ids_by_host_and_ids(self, host_user_id: int, location_ids: list[int]) -> set[int]:
+        """批次確認哪些地點 id 屬於 host 且未刪除（IDOR 防護，一次查詢取代逐筆查）。"""
+        if not location_ids:
+            return set()
+        stmt = select(DateLocation.id).where(
+            DateLocation.id.in_(location_ids),
+            DateLocation.host_user_id == host_user_id,
+            DateLocation.deleted_at.is_(None),
+        )
+        result = await self.db.execute(stmt)
+        return set(result.scalars().all())
+
     async def list_referenced_file_ids(self, file_ids: list[int]) -> set[int]:
         """回傳被地點圖片引用的 image_file_id 子集（批次 reference projection）。"""
         if not file_ids:

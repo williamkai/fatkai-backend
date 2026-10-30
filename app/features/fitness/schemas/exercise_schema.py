@@ -13,7 +13,7 @@ from app.shared.types import ClientUuid, SyncAfterId, validate_sync_cursor
 class ExerciseSearchParams(AutoSchema):
     """[搜尋參數封裝] 健身動作搜尋"""
 
-    keyword: str | None = Field(default=None, description="關鍵字搜尋 (會同時匹配名稱、部位與動作類型)")
+    keyword: str | None = Field(default=None, max_length=100, description="關鍵字搜尋 (會同時匹配名稱、部位與動作類型)")
     scope: SearchScope = Field(
         default=SearchScope.ALL,
         description=(

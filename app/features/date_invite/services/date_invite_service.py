@@ -50,8 +50,11 @@ class DateInviteService:
 
     async def create_invite(self, host_user_id: int, obj_in: InviteCreate) -> InviteRead:
         """建立約會邀請任務，同時寫入候選地點關聯（皆須是 host 自己地點庫裡的項目）。"""
+        owned_ids = await self.location_repo.list_ids_by_host_and_ids(
+            host_user_id, [item.location_id for item in obj_in.locations]
+        )
         for item in obj_in.locations:
-            if not await self.location_repo.get_by_host_and_id(host_user_id, item.location_id):
+            if item.location_id not in owned_ids:
                 raise NotFoundError(message=f"找不到地點 (id={item.location_id})")
 
         invite = await self.invite_repo.create(

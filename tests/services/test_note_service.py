@@ -10,7 +10,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import AccessDeniedError, BusinessError, NotFoundError
+from app.core.exceptions import BusinessError, NotFoundError
 from app.core.realtime import publish_force_disconnect
 from app.features.file.services import FileService
 from app.features.health import models as health_models  # noqa: F401
@@ -338,14 +338,14 @@ async def test_get_note_by_id_given_missing_will_raise_not_found(mock_db: AsyncM
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_note_by_id_given_other_user_will_raise_access_denied(mock_db: AsyncMock) -> None:
-    """get_note_by_id：非擁有者且非 admin 時拋 AccessDeniedError。"""
+async def test_get_note_by_id_given_other_user_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """get_note_by_id：非擁有者且非 admin 時拋 NotFoundError（與不存在同回 404）。"""
     note = _note_row(id=1, user_id=2)
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
     svc = _svc(mock_db, note_repo)
 
-    with pytest.raises(AccessDeniedError, match="無權查看"):
+    with pytest.raises(NotFoundError, match="找不到該筆記"):
         await svc.get_note_by_id(1, _token(1))
 
 
@@ -364,14 +364,14 @@ async def test_get_note_by_id_given_owner_will_return_read(mock_db: AsyncMock) -
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_note_by_id_given_other_user_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
+async def test_get_note_by_id_given_other_user_admin_will_raise_not_found(mock_db: AsyncMock) -> None:
     """普通 Note API 不因 Admin 身分放寬私人資料 owner scope。"""
     note = _note_row(id=4, user_id=2)
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
     svc = _svc(mock_db, note_repo)
 
-    with pytest.raises(AccessDeniedError, match="無權查看"):
+    with pytest.raises(NotFoundError, match="找不到該筆記"):
         await svc.get_note_by_id(4, _token(9, admin=True))
 
 
@@ -416,8 +416,8 @@ async def test_update_note_given_missing_will_raise_not_found(mock_db: AsyncMock
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_note_given_forbidden_will_raise_access_denied(mock_db: AsyncMock) -> None:
-    """update_note：非擁有者且非 admin 時拋 AccessDeniedError。"""
+async def test_update_note_given_forbidden_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """update_note：非擁有者且非 admin 時拋 NotFoundError（與不存在同回 404）。"""
     old = _note_row(id=6, user_id=2)
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id_for_update = AsyncMock(return_value=old)
@@ -425,7 +425,7 @@ async def test_update_note_given_forbidden_will_raise_access_denied(mock_db: Asy
     svc = _svc(mock_db, note_repo)
 
     obj_in = NoteUpdate.model_validate({"title": "改"})
-    with pytest.raises(AccessDeniedError, match="無權修改"):
+    with pytest.raises(NotFoundError, match="找不到該筆記"):
         await svc.update_note(6, _token(1), obj_in)
 
 
@@ -759,7 +759,7 @@ async def test_update_note_given_content_adds_image_will_sync_owned_attachments(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_note_given_other_user_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
+async def test_update_note_given_other_user_admin_will_raise_not_found(mock_db: AsyncMock) -> None:
     """普通 Note API 不允許 Admin 修改他人筆記或同步附件。"""
     base = settings.API_V1_STR
     new_url = f"{base}/files/public/owner.jpg"
@@ -774,7 +774,7 @@ async def test_update_note_given_other_user_admin_will_raise_access_denied(mock_
     svc = _svc(mock_db, note_repo, attachment_repo=attachment_repo, file_svc=file_svc)
 
     obj_in = NoteUpdate.model_validate({"content": updated.content})
-    with pytest.raises(AccessDeniedError, match="無權修改"):
+    with pytest.raises(NotFoundError, match="找不到該筆記"):
         await svc.update_note(16, _token(99, admin=True), obj_in)
 
     note_repo.update.assert_not_called()
@@ -797,27 +797,27 @@ async def test_delete_note_given_missing_will_raise_not_found(mock_db: AsyncMock
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_note_given_forbidden_will_raise_access_denied(mock_db: AsyncMock) -> None:
+async def test_delete_note_given_forbidden_will_raise_not_found(mock_db: AsyncMock) -> None:
     """delete_note：非擁有者且非 admin 不可刪除。"""
     note = _note_row(id=12, user_id=2)
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
     svc = _svc(mock_db, note_repo)
 
-    with pytest.raises(AccessDeniedError, match="無權刪除"):
+    with pytest.raises(NotFoundError, match="找不到該筆記"):
         await svc.delete_note(12, _token(1))
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_note_given_other_user_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
+async def test_delete_note_given_other_user_admin_will_raise_not_found(mock_db: AsyncMock) -> None:
     """普通 Note API 不允許 Admin 刪除他人筆記。"""
     note = _note_row(id=15, user_id=2)
     note_repo = AsyncMock(spec=NoteRepository)
     note_repo.get_by_id = AsyncMock(return_value=note)
     svc = _svc(mock_db, note_repo)
 
-    with pytest.raises(AccessDeniedError, match="無權刪除"):
+    with pytest.raises(NotFoundError, match="找不到該筆記"):
         await svc.delete_note(15, _token(9, admin=True))
 
     note_repo.soft_delete.assert_not_called()

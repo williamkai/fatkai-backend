@@ -116,7 +116,7 @@ GET_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | doc_from_exc(
         AccessDeniedError,
         description="權限不足 (模組權限)",
-        examples={"模組未開通": "權限不足 (禁止存取)"},
+        examples={"模組未開通": "您沒有 FOOD_LIB 模組的權限"},
     )
     | doc_from_exc(
         NotFoundError,
@@ -166,7 +166,7 @@ UPDATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | doc_from_exc(
         AccessDeniedError,
         description="權限不足 (模組權限)",
-        examples={"模組未開通": "權限不足 (禁止存取)"},
+        examples={"模組未開通": "您沒有 FOOD_LIB 模組的權限"},
     )
     | doc_from_exc(
         NotFoundError,
@@ -237,7 +237,11 @@ PATCH_IMAGE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | doc_from_exc(
         AccessDeniedError,
         description="權限不足",
-        examples={"模組未開通": "權限不足 (禁止存取)", "非自己的 Fork": "只能管理自己 Fork 的代表圖片"},
+        examples={
+            "模組未開通": "您沒有 FOOD_LIB 模組的權限",
+            "未開通 FILES": "您沒有 FILES 模組的權限",
+            "非自己的 Fork": "只能管理自己 Fork 的代表圖片",
+        },
     )
     | doc_from_exc(
         BusinessError,

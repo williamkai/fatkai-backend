@@ -427,7 +427,7 @@ async def test_grant_module_access_uncommitted_given_pending_will_activate(mock_
     )
     out, new_epoch = await svc._grant_module_access_uncommitted(1, ModuleAccessInput(module_code=ModuleCode.DIET_LOG))
 
-    umar.set_status_if_changed.assert_awaited_once_with(1, module.id, ModuleAccessStatus.ACTIVE)
+    umar.set_status_if_changed.assert_awaited_once_with(1, module.id, ModuleAccessStatus.ACTIVE, clear_admin_note=True)
     mock_db.commit.assert_not_awaited()
     assert out.status == ModuleAccessStatus.ACTIVE
     assert new_epoch == 1
@@ -523,7 +523,7 @@ async def test_grant_module_access_uncommitted_given_concurrent_first_insert_rac
     mock_db.begin_nested.assert_called_once()
     mock_db.rollback.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
-    umar.set_status_if_changed.assert_awaited_once_with(1, module.id, ModuleAccessStatus.ACTIVE)
+    umar.set_status_if_changed.assert_awaited_once_with(1, module.id, ModuleAccessStatus.ACTIVE, clear_admin_note=True)
     user_repo.increment_permission_epoch.assert_awaited_once_with(1)
     assert out.module_id == 10
 

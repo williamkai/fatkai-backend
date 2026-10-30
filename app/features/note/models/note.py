@@ -37,7 +37,6 @@ class Note(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
         default=NoteVisibility.PRIVATE.value,
         server_default=NoteVisibility.PRIVATE.value,
         nullable=False,
-        index=True,
         comment="可見性: private | profile | public | pending | rejected",
     )
 

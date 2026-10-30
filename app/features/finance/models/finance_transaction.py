@@ -32,6 +32,8 @@ class FinanceTransaction(Base, TimestampMixin, SoftDeleteMixin, SyncUUIDMixin):
         Index("ix_finance_transaction_user_time", "user_id", "transaction_at"),
         Index("ix_finance_transaction_user_type", "user_id", "transaction_type"),
         Index("ix_finance_transaction_user_category", "user_id", "category_id"),
+        # PWA /sync：WHERE user_id ORDER BY updated_at, id 的 keyset 游標查詢
+        Index("ix_finance_transaction_user_updated", "user_id", "updated_at", "id"),
         {"comment": "記帳交易流水表"},
     )
 

@@ -11,7 +11,7 @@ import pytest
 from authlib.integrations.httpx_client import AsyncOAuth2Client
 from redis.exceptions import ConnectionError as RedisConnectionError
 
-from app.core.exceptions import AuthenticationError, GoogleOAuthUnavailableError, RedisUnavailableError
+from app.core.exceptions import AuthenticationError, BusinessError, GoogleOAuthUnavailableError, RedisUnavailableError
 from app.features.auth.services.google_oauth_service import GoogleOAuthService
 
 
@@ -92,6 +92,29 @@ async def test_handle_callback_given_verified_email_will_return_oauth_user_info(
     assert user_info.provider_id == "google-sub-456"
     assert user_info.email == "verified@example.com"
     assert user_info.email_verified is True
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_handle_callback_given_email_longer_than_user_column_will_raise_business_error(
+    mock_redis: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Google 回傳的 Email 超過 users.email 長度（100）時，應以業務錯誤拒絕而非 DB 錯誤。"""
+    svc = GoogleOAuthService(mock_redis)
+    _patch_oauth_and_userinfo(
+        monkeypatch,
+        svc,
+        userinfo_payload={
+            "sub": "google-sub-long",
+            "email": "a" * 95 + "@example.com",
+            "name": "Long Email",
+            "email_verified": True,
+        },
+    )
+
+    with pytest.raises(BusinessError, match="長度超過"):
+        await svc.handle_callback(code="auth-code", state="oauth-state")
 
 
 def _patch_callback_clients(

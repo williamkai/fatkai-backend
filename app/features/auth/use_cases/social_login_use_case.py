@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AuthenticationError, ConflictError, DatabaseError, ExternalServiceError
 from app.features.auth.services import AuthService, GoogleOAuthService, UserProvisioningService
-from app.features.auth.types import AuthTokens
+from app.features.auth.types import AuthTokens, NewUserData
 from app.features.user.models import User
 from app.features.user.repositories import UserRepository, UserSocialAccountRepository
 from app.shared.types import OAuthUserInfo
@@ -106,12 +106,12 @@ class SocialLoginUseCase:
     async def _create_new_oauth_user(self, user_info: OAuthUserInfo) -> User:
         try:
             new_user = await self.user_provisioning.provision_new_user_uncommitted(
-                user_data={
-                    "email": user_info.email.lower(),
-                    "username": None,
-                    "password_hash": None,
-                    "is_active": user_info.email_verified,
-                },
+                user_data=NewUserData(
+                    email=user_info.email.lower(),
+                    username=None,
+                    password_hash=None,
+                    is_active=user_info.email_verified,
+                ),
                 nickname=self._normalize_nickname(user_info.name),
                 social_provider=user_info.provider,
                 social_provider_id=user_info.provider_id,

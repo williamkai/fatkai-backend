@@ -151,8 +151,8 @@ DELETE_DESC = """
 
 ## 關聯刪除
 系統會另外以應用層邏輯，將該場次底下的所有訓練組數（Sets）一併標記刪除（非資料庫 cascade），
-無需前端逐一刪除。該場次與其 Sets 仍會透過 `/sync` 端點以 `deleted_at` 非 null 的形式回傳給裝置，
-供本地鏡像同步刪除狀態。
+無需前端逐一刪除。該場次仍會透過 `/sync` 端點以 `deleted_at` 非 null 的形式回傳給裝置，供本地鏡像同步刪除狀態；
+Sets 本身在回傳格式中沒有獨立的 `deleted_at` 欄位，裝置收到場次已刪除時，須連同底下的 Sets 一併從本地鏡像移除。
 """
 DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],

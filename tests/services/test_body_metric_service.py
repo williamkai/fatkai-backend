@@ -12,7 +12,7 @@ from sqlalchemy import Result
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.health.repositories import BodyMetricLogRepository
 from app.features.health.schemas.body_metric_schema import (
     BodyMetricCreate,
@@ -592,8 +592,8 @@ async def test_update_log_given_missing_log_will_raise_not_found(mock_db: AsyncM
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_log_given_other_user_non_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
-    """update_log：紀錄屬於他人且非管理員時拋 AccessDeniedError。"""
+async def test_update_log_given_other_user_non_admin_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """update_log：紀錄屬於他人且非管理員時拋 NotFoundError（與不存在同回 404）。"""
     log = _fake_metric_log()
     log.user_id = 2
     repo = AsyncMock(spec=BodyMetricLogRepository)
@@ -601,7 +601,7 @@ async def test_update_log_given_other_user_non_admin_will_raise_access_denied(mo
     repo.get_by_id = AsyncMock(return_value=log)
 
     svc = BodyMetricService(mock_db, repo)
-    with pytest.raises(AccessDeniedError, match="無權修改"):
+    with pytest.raises(NotFoundError, match="找不到該紀錄"):
         await svc.update_log(
             1,
             1,
@@ -652,7 +652,7 @@ async def test_update_log_uncommitted_given_same_value_will_not_commit(mock_db: 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_update_log_given_admin_editing_others_record_will_raise_access_denied(mock_db: AsyncMock) -> None:
+async def test_update_log_given_admin_editing_others_record_will_raise_not_found(mock_db: AsyncMock) -> None:
     """update_log：管理員亦不可修改他人紀錄。"""
     log = _fake_metric_log()
     log.user_id = 2
@@ -661,7 +661,7 @@ async def test_update_log_given_admin_editing_others_record_will_raise_access_de
     repo.get_by_id = AsyncMock(return_value=log)
 
     svc = BodyMetricService(mock_db, repo)
-    with pytest.raises(AccessDeniedError, match="無權修改"):
+    with pytest.raises(NotFoundError, match="找不到該紀錄"):
         await svc.update_log(
             1,
             1,
@@ -773,8 +773,8 @@ async def test_delete_log_given_missing_will_raise_not_found(mock_db: AsyncMock)
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_log_given_other_user_non_admin_will_raise_access_denied(mock_db: AsyncMock) -> None:
-    """delete_log：非擁有者且非 admin 時拋 AccessDeniedError。"""
+async def test_delete_log_given_other_user_non_admin_will_raise_not_found(mock_db: AsyncMock) -> None:
+    """delete_log：非擁有者且非 admin 時拋 NotFoundError（與不存在同回 404）。"""
     log = _fake_metric_log()
     log.user_id = 2
     repo = AsyncMock(spec=BodyMetricLogRepository)
@@ -782,13 +782,13 @@ async def test_delete_log_given_other_user_non_admin_will_raise_access_denied(mo
 
     svc = BodyMetricService(mock_db, repo)
     user = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.USER, active_modules=[])
-    with pytest.raises(AccessDeniedError, match="無權刪除"):
+    with pytest.raises(NotFoundError, match="找不到該紀錄"):
         await svc.delete_log(1, user)
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_delete_log_given_admin_deleting_others_record_will_raise_access_denied(mock_db: AsyncMock) -> None:
+async def test_delete_log_given_admin_deleting_others_record_will_raise_not_found(mock_db: AsyncMock) -> None:
     """delete_log：管理員亦不可刪除他人紀錄。"""
     log = _fake_metric_log()
     log.user_id = 2
@@ -797,7 +797,7 @@ async def test_delete_log_given_admin_deleting_others_record_will_raise_access_d
 
     svc = BodyMetricService(mock_db, repo)
     admin = TokenUser(user_id=1, user_uuid="u", jti="test-jti", role_name=RoleName.ADMIN, active_modules=[])
-    with pytest.raises(AccessDeniedError, match="無權刪除"):
+    with pytest.raises(NotFoundError, match="找不到該紀錄"):
         await svc.delete_log(1, admin)
 
 

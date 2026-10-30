@@ -125,12 +125,16 @@ class RealtimeSubscriber:
         跟 WS endpoint 用 hub.connect() 登記時的 room 是同一個值，才能對到同一批連線。"""
         envelope = self._try_parse(raw)
         if envelope is not None and envelope.get("event") == FORCE_DISCONNECT_EVENT:
-            data = envelope["data"]
-            user_id = data.get("user_id")
+            command = self._parse_force_disconnect(envelope.get("data"))
+            if command is None:
+                # 保留事件格式錯誤：不可當一般訊息廣播給前端，也不能讓例外中斷整條訂閱迴圈
+                logger.bind(channel=channel).warning("強制斷線指令格式錯誤，已忽略")
+                return
+            user_id, code = command
             if user_id is None:
-                await self._connection_manager.disconnect_room(channel, code=data["code"])
+                await self._connection_manager.disconnect_room(channel, code=code)
             else:
-                await self._connection_manager.disconnect_user(channel, user_id, code=data["code"])
+                await self._connection_manager.disconnect_user(channel, user_id, code=code)
             return
         await self._connection_manager.broadcast_local(
             channel, raw, recipient_guard=self._recipient_guard, revoked_close_code=self._revoked_close_code
@@ -147,6 +151,21 @@ class RealtimeSubscriber:
         # 這裡的 `except A, B:`（不用括號）是 PEP 758／Python 3.14 新語法，等同
         # `except (A, B):`，不是舊版 Python 2 語法殘留；本專案 target-version 就是 py314。
         try:
-            return json.loads(raw)
+            parsed = json.loads(raw)
         except json.JSONDecodeError, TypeError:
             return None
+        # 合法 JSON 但頂層不是 object（例如 list／數字）時，不是事件 envelope
+        return parsed if isinstance(parsed, dict) else None
+
+    @staticmethod
+    def _parse_force_disconnect(data: object) -> tuple[int | None, int] | None:
+        """驗證強制斷線指令的 data：需為 object，code 為 int，user_id 為 int 或 None；不符回傳 None。"""
+        if not isinstance(data, dict):
+            return None
+        user_id = data.get("user_id")
+        code = data.get("code")
+        if isinstance(code, bool) or not isinstance(code, int):
+            return None
+        if user_id is not None and (isinstance(user_id, bool) or not isinstance(user_id, int)):
+            return None
+        return user_id, code

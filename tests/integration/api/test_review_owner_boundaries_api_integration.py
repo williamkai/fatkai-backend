@@ -34,9 +34,9 @@ pytestmark = [
             ModuleCode.NOTE,
             {"title": "原標題", "content": "原內容", "visibility": "private"},
             {"title": "他人改寫"},
-            403,
+            404,
         ),
-        ("/v1/body-metrics", ModuleCode.BODY_METRIC, {"record_date": "2026-01-01", "weight": 70}, {"weight": 99}, 403),
+        ("/v1/body-metrics", ModuleCode.BODY_METRIC, {"record_date": "2026-01-01", "weight": 70}, {"weight": 99}, 404),
     ],
 )
 async def test_private_resource_given_other_ordinary_user_will_deny_access_and_preserve_owner_data(

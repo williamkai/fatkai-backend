@@ -212,7 +212,7 @@ class AdminService:
             return existing, None
         if existing:
             changed = await self.user_module_access_repo.set_status_if_changed(
-                user_id, module.id, ModuleAccessStatus.ACTIVE
+                user_id, module.id, ModuleAccessStatus.ACTIVE, clear_admin_note=True
             )
         else:
             changed = await self._insert_active_access(user_id, module.id)
@@ -264,7 +264,7 @@ class AdminService:
             if not isinstance(db_err.__cause__, IntegrityError):
                 raise
             return await self.user_module_access_repo.set_status_if_changed(
-                user_id, module_id, ModuleAccessStatus.ACTIVE
+                user_id, module_id, ModuleAccessStatus.ACTIVE, clear_admin_note=True
             )
         return True
 

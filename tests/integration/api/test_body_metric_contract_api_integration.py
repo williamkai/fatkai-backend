@@ -70,7 +70,8 @@ async def test_body_metric_given_other_user_and_admin_will_isolate_rows_and_reje
 
     assert listed == [] and synced == []
     assert latest.status_code == 404
-    assert [response.status_code for response in writes] == [403, 403, 403]
+    # 他人的紀錄與不存在同回 404（不洩漏 id 存在性，L-005）
+    assert [response.status_code for response in writes] == [404, 404, 404]
     [persisted] = _data(await async_client.get(_BASE + "/", headers=owner))["items"]
     assert (persisted["id"], persisted["weight"]) == (kept["id"], 70.0)
 

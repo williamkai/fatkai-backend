@@ -81,7 +81,7 @@ class FinanceGoalService:
         return result
 
     async def list_goals(
-        self, user_id: int, status: str | None = None, page: int = 1, per_page: int = 50
+        self, user_id: int, status: FinanceGoalStatus | None = None, page: int = 1, per_page: int = 50
     ) -> PageData[GoalRead]:
         """分頁列出使用者的財務目標（可依狀態篩選）。"""
         result = await self.goal_repo.paginate_by_user(user_id=user_id, status=status, page=page, per_page=per_page)

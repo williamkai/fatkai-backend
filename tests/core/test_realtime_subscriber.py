@@ -263,6 +263,39 @@ def test_try_parse_given_invalid_json_will_return_none() -> None:
     assert RealtimeSubscriber._try_parse("not json") is None
 
 
+@pytest.mark.unit
+def test_try_parse_given_non_object_json_will_return_none() -> None:
+    assert RealtimeSubscriber._try_parse("[1, 2]") is None
+    assert RealtimeSubscriber._try_parse("123") is None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_dispatch_given_top_level_json_array_will_broadcast_local_without_error() -> None:
+    subscriber, connection_manager = _subscriber(_FakePubSub())
+
+    await subscriber._dispatch("chat:1", "[1, 2]")
+
+    connection_manager.broadcast_local.assert_awaited_once()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "data_json",
+    ['"oops"', "null", '{"user_id": 7}', '{"user_id": "7", "code": 4001}', '{"user_id": 7, "code": "4001"}'],
+)
+async def test_dispatch_given_malformed_force_disconnect_will_ignore_without_broadcast(data_json: str) -> None:
+    subscriber, connection_manager = _subscriber(_FakePubSub())
+    raw = f'{{"event": "{FORCE_DISCONNECT_EVENT}", "data": {data_json}}}'
+
+    await subscriber._dispatch("chat:1", raw)
+
+    connection_manager.disconnect_user.assert_not_awaited()
+    connection_manager.disconnect_room.assert_not_awaited()
+    connection_manager.broadcast_local.assert_not_awaited()
+
+
 class _BlockingPubSub(_FakePubSub):
     """listen() 永遠等待下一則訊息，模擬正常運作中的訂閱；punsubscribe 在清理時失敗。"""
 

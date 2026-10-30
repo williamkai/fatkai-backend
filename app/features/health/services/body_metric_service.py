@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from typing import Any, Never
+from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AccessDeniedError, BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.database.postgres import safe_constraint_name
 from app.features.health.constants import BODY_METRIC_PLACES, METABOLIC_MAX, TARGET_CALORIES_MAX
 from app.features.health.models import BodyMetricLog
@@ -100,7 +100,8 @@ class BodyMetricService:
         if not log:
             raise NotFoundError(message="找不到該紀錄")
         if log.user_id != current_user.user_id:
-            raise AccessDeniedError(message="無權刪除此紀錄")
+            # 非 owner 與不存在同回 404，避免枚舉他人紀錄 id
+            raise NotFoundError(message="找不到該紀錄")
         deleted = await self.body_metric_repo.soft_delete(log_id)
         if not deleted:
             raise NotFoundError(message="找不到該紀錄")
@@ -158,7 +159,8 @@ class BodyMetricService:
     ) -> BodyMetricLog:
         log = await self.body_metric_repo.get_by_user_and_id_for_update(user_id, log_id)
         if not log:
-            await self._raise_update_lookup_error(log_id)
+            # 非 owner 與不存在同回 404，避免枚舉他人紀錄 id
+            raise NotFoundError(message="找不到該紀錄")
 
         update_data = obj_in.model_dump(exclude_unset=True)
         if all(getattr(log, key, None) == value for key, value in update_data.items()):
@@ -168,11 +170,6 @@ class BodyMetricService:
         if body_metric_log is None:
             raise NotFoundError(message="找不到該紀錄")
         return body_metric_log
-
-    async def _raise_update_lookup_error(self, log_id: int) -> Never:
-        if await self.body_metric_repo.get_by_id(log_id):
-            raise AccessDeniedError(message="無權修改此紀錄")
-        raise NotFoundError(message="找不到該紀錄")
 
     async def _merge_metric_updates(
         self,

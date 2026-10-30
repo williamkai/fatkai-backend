@@ -51,7 +51,7 @@ class DateInviteLocationRepository(BaseRepository[DateInviteLocation]):
         )
         await self.db.execute(
             update(DateInviteLocation)
-            .where(DateInviteLocation.id == invite_location_id)
+            .where(DateInviteLocation.id == invite_location_id, DateInviteLocation.invite_id == invite_id)
             .values(is_finalized=True, location_snapshot=location_snapshot)
         )
         await self._save_to_db()

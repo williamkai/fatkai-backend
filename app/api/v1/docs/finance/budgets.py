@@ -12,6 +12,8 @@ BUDGET_CREATE_DESC = """
 ## 功能說明
 建立新預算，同時設定各分類的預算上限 (`items`)。
 
+`items` 內的分類只能綁定**支出分類**（`expense`）；綁定收入分類回 `400`。
+
 ## 週期類型
 - `monthly`：`billing_start_day` 為每月起算日（1~31）
 - `yearly`：`billing_start_day` 為起算月份（1~12）
@@ -38,6 +40,7 @@ BUDGET_GET_DESC = "透過 `budget_id` 取得預算詳細資訊（含分類明細
 BUDGET_UPDATE_SUMMARY = "修改預算"
 BUDGET_UPDATE_DESC = """
 修改預算名稱、起算日、總上限或啟用狀態。本 API 無個別 item 端點。
+`items` 內的分類同樣只能是**支出分類**，否則回 `400`。
 
 | 欄位 | 省略 | `null` | 其他 |
 |---|---|---|---|

@@ -50,7 +50,7 @@ class NoteCreate(AutoSchema):
     [建立請求] 新增個人筆記
     """
 
-    title: str = Field(..., max_length=200, description="筆記標題", examples=["FastAPI 學習筆記"])
+    title: str = Field(..., min_length=1, max_length=200, description="筆記標題", examples=["FastAPI 學習筆記"])
     content: str = Field(
         ...,
         max_length=NOTE_CONTENT_MAX_LENGTH,
@@ -86,7 +86,9 @@ class NoteUpdate(AutoSchema):
     [更新請求] 修改筆記內容 (全選填)
     """
 
-    title: str | None = Field(None, max_length=200, description="筆記標題", json_schema_extra=omit_null_in_json_schema)
+    title: str | None = Field(
+        None, min_length=1, max_length=200, description="筆記標題", json_schema_extra=omit_null_in_json_schema
+    )
     content: str | None = Field(
         None,
         max_length=NOTE_CONTENT_MAX_LENGTH,

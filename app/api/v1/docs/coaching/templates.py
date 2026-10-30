@@ -3,6 +3,7 @@ from typing import Any, cast
 from app.api.v1.docs.coaching._shared import (
     COACH_BASE_RESPONSES,
     NOT_FOUND_RESPONSES,
+    TRAINING_CREATE_TEMPLATE_RESPONSES,
     TRAINING_WRITE_RESPONSES,
 )
 
@@ -25,7 +26,9 @@ CREATE_DESC = (
 """
     + _CONTENT_DESC
 )
-CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], TRAINING_WRITE_RESPONSES)
+CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], TRAINING_CREATE_TEMPLATE_RESPONSES
+)
 
 LIST_SUMMARY = "列出我的訓練模板"
 LIST_DESC = """

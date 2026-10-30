@@ -92,7 +92,7 @@ async def test_private_note_given_admin_uses_regular_routes_will_preserve_owner_
     )
     delete = await async_client.delete(f"{_BASE}/{note_id}", headers=admin_headers)
 
-    assert [read.status_code, publish.status_code, delete.status_code] == [403, 403, 403]
+    assert [read.status_code, publish.status_code, delete.status_code] == [404, 404, 404]
     persisted = _success_data(await async_client.get(f"{_BASE}/{note_id}", headers=owner_headers))
     assert (persisted["title"], persisted["visibility"]) == ("測試筆記", "private")
     public = await async_client.get(f"{_BASE}/public/{note_id}")

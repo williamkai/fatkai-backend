@@ -254,11 +254,11 @@ _Avoid_: Group Cutoff、付款後退款窗口
 ### Body Metrics and Fitness
 
 **Body Metric**:
-A static health measurement such as weight, BMI, TDEE, or body-fat percentage. It belongs to the `health` Module.
+A static health measurement such as weight, height, body-fat percentage, BMR, or TDEE (a snapshot taken from the User's profile and activity level; there is no BMI field). It belongs to the `BODY_METRIC` Module.
 _Avoid_: Health record, Measurement
 
 **Workout Log**:
-A dynamic record of one User workout. It belongs to the `fitness` Module.
+A dynamic record of one User workout. It belongs to the `WORKOUT_LOG` Module.
 _Avoid_: Exercise log, Training record
 
 **Public Exercise**:

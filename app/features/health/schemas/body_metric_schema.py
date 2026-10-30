@@ -1,8 +1,9 @@
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Self
 from uuid import uuid4
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.features.health.schemas._decimal_types import BodyMetricApiDecimal
 from app.shared.base_schema import AutoSchema, omit_null_in_json_schema
@@ -71,6 +72,14 @@ class BodyMetricCreate(AutoSchema):
         examples=[ActivityLevel.MODERATE],
     )
     client_uuid: ClientUuid = Field(default_factory=uuid4)
+
+    @field_validator("weight", mode="after")
+    @classmethod
+    def reject_weight_rounded_to_zero(cls, value: Decimal) -> Decimal:
+        # gt=0 作用於四捨五入前的輸入；小於 0.005 的值正規化後為 0，須在此補擋（與 Update 一致）
+        if value <= 0:
+            raise ValueError("weight 必須大於 0")
+        return value
 
 
 class BodyMetricUpdate(AutoSchema):

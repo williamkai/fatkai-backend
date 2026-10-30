@@ -91,6 +91,9 @@ class GuestResponseSubmit(AutoSchema):
         if self.attending:
             if self.selected_location_id is None or not self.selected_time_slots:
                 raise ValueError("attending=True 時必須提供 selected_location_id 與至少一筆 selected_time_slots")
+            slot_keys = [(slot.date, slot.period) for slot in self.selected_time_slots]
+            if len(slot_keys) != len(set(slot_keys)):
+                raise ValueError("selected_time_slots 不可包含重複的日期與時段")
         elif self.selected_location_id is not None or self.selected_time_slots:
             raise ValueError("attending=False 時不可提供 selected_location_id 或 selected_time_slots")
         return self

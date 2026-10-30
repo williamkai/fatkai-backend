@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import DatabaseError, RoleMissingError
+from app.features.auth.types import NewUserData
 from app.features.user.models import User, UserProfile
 from app.features.user.repositories import (
     SystemModuleRepository,
@@ -38,7 +37,7 @@ class UserProvisioningService:
     async def provision_new_user_uncommitted(
         self,
         *,
-        user_data: dict[str, Any],
+        user_data: NewUserData,
         nickname: str | None = None,
         social_provider: str | None = None,
         social_provider_id: str | None = None,

@@ -4,7 +4,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Numeric, desc, func, select
+from sqlalchemy import Numeric, RowMapping, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, noload
 from sqlalchemy.sql import ColumnElement
@@ -12,6 +12,7 @@ from sqlalchemy.sql.selectable import Select
 
 from app.features.nutrition.models import DietLog
 from app.shared.base_repository import BaseRepository
+from app.shared.constants import MealType
 from app.shared.numeric import decimal_round, to_decimal
 from app.shared.types import LoaderOptions, PaginationResult
 from app.utils.sql_local_date import timestamptz_to_tpe_calendar_date
@@ -83,7 +84,7 @@ class DietLogRepository(BaseRepository[DietLog]):
         per_page: int,
         start_date: date | None = None,
         end_date: date | None = None,
-        meal_type: str | None = None,
+        meal_type: MealType | None = None,
     ) -> PaginationResult[DietLog]:
         """
         [搜尋] 支援日期範圍、餐別篩選與分頁
@@ -110,14 +111,14 @@ class DietLogRepository(BaseRepository[DietLog]):
         end_date: date,
         page: int,
         per_page: int,
-    ) -> PaginationResult[dict[str, Any]]:
+    ) -> PaginationResult[RowMapping]:
         """[資料庫層級加總] 按日分組統計並分頁"""
         stmt = self._daily_summary_grouped_select(user_id, start_date, end_date)
         # 依台北曆日分組，target_date 本身唯一即為全序；補主鍵排序會讓 PostgreSQL 拒絕 GROUP BY 查詢
         raw_pagination = await self.get_with_pagination_query(
             stmt=stmt, page=page, per_page=per_page, as_mapping=True, order_by_id=False
         )
-        return PaginationResult[dict[str, Any]](
+        return PaginationResult[RowMapping](
             items=raw_pagination["items"],
             total=raw_pagination["total"],
             page=raw_pagination["page"],

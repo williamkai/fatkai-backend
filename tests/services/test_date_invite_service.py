@@ -141,7 +141,7 @@ def _guest_create(**data: object) -> GuestCreate:
 @pytest.mark.asyncio
 async def test_create_invite_given_location_not_owned_by_host_will_raise_not_found(mock_db: AsyncMock) -> None:
     location_repo = AsyncMock(spec=DateLocationRepository)
-    location_repo.get_by_host_and_id = AsyncMock(return_value=None)
+    location_repo.list_ids_by_host_and_ids = AsyncMock(return_value=set())
     invite_repo = AsyncMock(spec=DateInviteRepository)
     svc = _svc(mock_db, invite_repo=invite_repo, location_repo=location_repo)
 
@@ -164,7 +164,7 @@ async def test_create_invite_given_location_not_owned_by_host_will_raise_not_fou
 @pytest.mark.asyncio
 async def test_create_invite_given_valid_locations_will_create_with_sort_order(mock_db: AsyncMock) -> None:
     location_repo = AsyncMock(spec=DateLocationRepository)
-    location_repo.get_by_host_and_id = AsyncMock(return_value=_location_ns())
+    location_repo.list_ids_by_host_and_ids = AsyncMock(return_value={1, 2})
     created = _invite_ns(id=5)
     invite_repo = AsyncMock(spec=DateInviteRepository)
     invite_repo.create = AsyncMock(return_value=created)
@@ -185,6 +185,8 @@ async def test_create_invite_given_valid_locations_will_create_with_sort_order(m
 
     result = await svc.create_invite(host_user_id=1, obj_in=obj_in)
 
+    location_repo.list_ids_by_host_and_ids.assert_awaited_once_with(1, [1, 2])
+    location_repo.get_by_host_and_id.assert_not_awaited()
     assert invite_location_repo.create.await_count == 2
     second_call_data = invite_location_repo.create.await_args_list[1].args[0]
     assert second_call_data["sort_order"] == 1

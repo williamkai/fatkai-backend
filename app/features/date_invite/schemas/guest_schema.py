@@ -6,6 +6,7 @@ from pydantic import Field
 
 from app.features.date_invite.schemas.guest_public_schema import TimeSlotRead
 from app.shared.base_schema import AutoSchema
+from app.shared.constants import DateInviteGuestStatus
 
 
 class GuestCreate(AutoSchema):
@@ -29,6 +30,6 @@ class GuestRead(AutoSchema):
     id: int
     token: str
     guest_label: str | None
-    status: str
+    status: DateInviteGuestStatus
     created_at: datetime
     response: GuestResponseRead | None = None

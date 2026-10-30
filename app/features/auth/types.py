@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from enum import Enum, auto
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from app.features.auth.schemas.auth_schema import UserInfo
 
@@ -19,6 +19,15 @@ class PendingRegistrationData(TypedDict):
 
     email: str
     username: str
+
+
+class NewUserData(TypedDict):
+    """建立新 User 時的固定欄位（role_id 由 UserProvisioningService 補上）。"""
+
+    email: str
+    username: NotRequired[str | None]
+    password_hash: NotRequired[str | None]
+    is_active: NotRequired[bool]
 
 
 class PendingRegistrationConflict(Enum):

@@ -32,10 +32,12 @@ REGISTER_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | doc_from_exc(
         ConflictError,
         description="註冊失敗 (資料重複)",
-        examples={"Email 重複": "此 Email 已經被註冊", "帳號重複": "此使用者名稱已經被使用"},
-    )
-    | doc_from_exc(
-        NotFoundError, description="系統設定錯誤", examples={"缺少預設角色": "系統錯誤：找不到預設角色 'user'"}
+        examples={
+            "Email 重複": "此 Email 已經被註冊",
+            "帳號重複": "此使用者名稱已經被使用",
+            "Email 待驗證中": "此 Email 已在等待驗證中，請至信箱完成驗證或重新寄送驗證信",
+            "帳號待驗證中": "此使用者名稱已在等待驗證中，請稍後再試或使用其他名稱",
+        },
     )
     | doc_from_exc(
         TurnstileVerificationError,
@@ -108,7 +110,8 @@ MODULES_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[s
 APPLY_SUMMARY = "[個人] 申請開通模組"
 APPLY_DESC = """
 ## 功能說明
-對指定的模組代碼 (例如: `diet`, `fitness`) 提出使用申請。
+對指定的模組代碼 (例如: `DIET_LOG`, `WORKOUT_LOG`) 提出使用申請。
+代碼為大寫，與 `GET /users/modules` 回傳的 `code` 相同。
 """
 
 # 對應 UserService.apply_module 的邏輯

@@ -482,6 +482,23 @@ async def test_authorize_and_join_given_race_loser_and_winner_was_banned_will_ra
     mock_db.commit.assert_not_awaited()
 
 
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_authorize_and_join_given_non_unique_integrity_error_and_no_member_row_will_reraise(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """IntegrityError 不是唯一衝突（重讀不到成員列，例如 FK 違規）時不可回成功，須重新拋出。"""
+    svc, member_repo = _join_svc(mock_db, mock_redis, room=_public_room(), member=None)
+    member_repo.get_by_room_and_user = AsyncMock(side_effect=[None, None])
+    member_repo.create = AsyncMock(side_effect=_raise_db_unique_violation)
+
+    with pytest.raises(DatabaseError):
+        await svc.authorize_and_join(_token(2), 1, None)
+
+    mock_db.commit.assert_not_awaited()
+    assert not mock_redis.publish.called
+
+
 # ── 在線名單讀取（<=0 的殘值不可被算進在線）─────────────────────────
 
 

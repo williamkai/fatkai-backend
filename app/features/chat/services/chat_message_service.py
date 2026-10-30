@@ -65,12 +65,13 @@ class ChatMessageService:
     async def update_message(
         self, current_user: TokenUser, room_id: int, message_id: int, obj_in: ChatMessageUpdate
     ) -> ChatMessageRead:
-        message = await self._get_message_or_raise(room_id, message_id)
-        if message.user_id != current_user.user_id:
-            raise AccessDeniedError(message="無權編輯此訊息")
+        # 先驗成員資格再查訊息，非成員對存在／不存在的訊息得到相同的 403，避免枚舉訊息 id。
         # 被房主／admin 封鎖的成員連不上 WS，但 REST 端點本身不經過 authorize_and_join，
         # 這裡必須另外擋，否則封鎖後仍能編輯舊訊息並即時廣播給全房間，形同封鎖失效。
         member = await self._get_active_member_or_raise(room_id, current_user.user_id)
+        message = await self._get_message_or_raise(room_id, message_id)
+        if message.user_id != current_user.user_id:
+            raise AccessDeniedError(message="無權編輯此訊息")
         if now_utc() - message.created_at > timedelta(minutes=CHAT_MESSAGE_EDIT_WINDOW_MINUTES):
             raise BusinessError(message=f"僅能在發送後 {CHAT_MESSAGE_EDIT_WINDOW_MINUTES} 分鐘內編輯訊息")
 
@@ -92,13 +93,14 @@ class ChatMessageService:
 
     async def delete_message(self, current_user: TokenUser, room_id: int, message_id: int) -> bool:
         room = await self._get_room_or_raise(room_id)
-        message = await self._get_message_or_raise(room_id, message_id)
         is_privileged = current_user.is_admin or current_user.user_id == room.owner_id
+        if not is_privileged:
+            # 先驗成員資格再查訊息（非成員不可藉 403／404 差異枚舉訊息 id）；
+            # 本人刪除自己的訊息仍須是未被封鎖的有效成員，房主／admin 代刪則不受此限。
+            await self._get_active_member_or_raise(room_id, current_user.user_id)
+        message = await self._get_message_or_raise(room_id, message_id)
         if message.user_id != current_user.user_id and not is_privileged:
             raise AccessDeniedError(message="無權刪除此訊息")
-        if not is_privileged:
-            # 本人刪除自己的訊息仍須是未被封鎖的有效成員；房主／admin 代刪則不受此限。
-            await self._get_active_member_or_raise(room_id, current_user.user_id)
 
         deleted = await self.message_repo.soft_delete(message_id)
         if not deleted:

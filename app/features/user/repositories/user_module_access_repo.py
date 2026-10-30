@@ -66,14 +66,18 @@ class UserModuleAccessRepository(BaseRepository[UserModuleAccess]):
         status: ModuleAccessStatus,
         *,
         admin_note: str | None = None,
+        clear_admin_note: bool = False,
     ) -> bool:
         """
         條件式轉態：只在目前狀態不是 status 時更新，回傳是否真的改到 row。
+        clear_admin_note=True 時一併清空舊備註（例如 REVOKED 重新授權不應殘留「手動撤銷」）。
         Read Committed 下並行 UPDATE 會在等待後重新評估 WHERE，故同一轉態只有一個請求回 True。
         """
         values: dict[str, object] = {"status": status.value}
         if admin_note is not None:
             values["admin_note"] = admin_note
+        elif clear_admin_note:
+            values["admin_note"] = None
         stmt = (
             update(self.model)
             .where(

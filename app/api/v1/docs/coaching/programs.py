@@ -3,6 +3,7 @@ from typing import Any, cast
 from app.api.v1.docs.coaching._shared import (
     COACH_BASE_RESPONSES,
     NOT_FOUND_RESPONSES,
+    TRAINING_REPLACE_PROGRAM_RESPONSES,
     TRAINING_WRITE_RESPONSES,
 )
 
@@ -26,7 +27,9 @@ REPLACE_DESC = (
 """
     + _COMMON
 )
-REPLACE_RESPONSES: dict[int | str, dict[str, Any]] = cast(dict[int | str, dict[str, Any]], TRAINING_WRITE_RESPONSES)
+REPLACE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]], TRAINING_REPLACE_PROGRAM_RESPONSES
+)
 
 GET_SUMMARY = "取得學員的週期計畫"
 GET_DESC = (

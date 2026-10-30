@@ -7,7 +7,7 @@ from app.api.v1.docs.base_doc import (
     VALIDATION_ERROR_422,
     doc_from_exc,
 )
-from app.core.exceptions.types import BusinessError, NotFoundError, RateLimitError
+from app.core.exceptions.types import BusinessError, FileStorageError, NotFoundError, RateLimitError
 
 # =========================================
 #  Upload API (上傳檔案)
@@ -42,12 +42,16 @@ UPLOAD_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         BusinessError,
         description="檔名、大小或圖片格式不符",
         examples={
+            "缺少檔名": "無效的檔案，缺少檔案名稱",
             "檔名過長": "檔案名稱不可超過255字元",
-            "格式不符": "僅支援上傳圖片格式 (JPG, PNG, GIF, WEBP)",
+            "檔名含控制字元": "檔案名稱不可包含控制字元",
+            "格式不符": "檔案內容不是有效的圖片格式",
+            "型別不一致": "檔案內容與宣告的格式不一致",
             "檔案過大": "檔案大小超過限制（最大 10 MB）",
         },
     )
-    | doc_from_exc(RateLimitError, description="上傳次數超過限制"),
+    | doc_from_exc(RateLimitError, description="上傳次數超過限制")
+    | doc_from_exc(FileStorageError, description="檔案儲存服務暫時無法使用，或 FILES 模組維護中"),
 )
 
 

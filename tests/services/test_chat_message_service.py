@@ -83,17 +83,41 @@ def _svc(
 async def test_update_message_given_not_owner_will_raise_access_denied(
     mock_db: AsyncMock, mock_redis: AsyncMock
 ) -> None:
-    """update_message：非本人訊息拒絕，且不查成員狀態、不 commit。"""
+    """update_message：有效成員編輯非本人訊息拒絕，不 commit。"""
     message = _message_row(user_id=2)
     message_repo = AsyncMock(spec=ChatMessageRepository)
     message_repo.get_by_id = AsyncMock(return_value=message)
+    room_repo = AsyncMock(spec=ChatRoomRepository)
+    room_repo.get_by_id = AsyncMock(return_value=_room_row())
     member_repo = AsyncMock(spec=ChatRoomMemberRepository)
-    svc = _svc(mock_db, mock_redis, message_repo=message_repo, member_repo=member_repo)
+    member_repo.get_by_room_and_user = AsyncMock(return_value=_member_row())
+    svc = _svc(mock_db, mock_redis, message_repo=message_repo, member_repo=member_repo, room_repo=room_repo)
 
     with pytest.raises(AccessDeniedError, match="無權編輯"):
         await svc.update_message(_token(1), 1, message.id, ChatMessageUpdate(content="改"))
 
-    member_repo.get_by_room_and_user.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message", [None, _message_row(user_id=2)])
+async def test_update_message_given_non_member_will_raise_same_access_denied_whether_message_exists(
+    mock_db: AsyncMock, mock_redis: AsyncMock, message: SimpleNamespace | None
+) -> None:
+    """非成員 PATCH 存在／不存在的訊息得到相同的 403，且不查訊息（L-005）。"""
+    message_repo = AsyncMock(spec=ChatMessageRepository)
+    message_repo.get_by_id = AsyncMock(return_value=message)
+    room_repo = AsyncMock(spec=ChatRoomRepository)
+    room_repo.get_by_id = AsyncMock(return_value=_room_row())
+    member_repo = AsyncMock(spec=ChatRoomMemberRepository)
+    member_repo.get_by_room_and_user = AsyncMock(return_value=None)
+    svc = _svc(mock_db, mock_redis, message_repo=message_repo, member_repo=member_repo, room_repo=room_repo)
+
+    with pytest.raises(AccessDeniedError, match="您尚未加入"):
+        await svc.update_message(_token(1), 1, 1, ChatMessageUpdate(content="改"))
+
+    message_repo.get_by_id.assert_not_called()
     mock_db.commit.assert_not_awaited()
 
 
@@ -180,11 +204,35 @@ async def test_delete_message_given_not_owner_and_not_privileged_will_raise_acce
     room_repo.get_by_id = AsyncMock(return_value=_room_row(owner_id=99))
     message_repo = AsyncMock(spec=ChatMessageRepository)
     message_repo.get_by_id = AsyncMock(return_value=_message_row(user_id=2))
-    svc = _svc(mock_db, mock_redis, message_repo=message_repo, room_repo=room_repo)
+    member_repo = AsyncMock(spec=ChatRoomMemberRepository)
+    member_repo.get_by_room_and_user = AsyncMock(return_value=_member_row())
+    svc = _svc(mock_db, mock_redis, message_repo=message_repo, member_repo=member_repo, room_repo=room_repo)
 
     with pytest.raises(AccessDeniedError, match="無權刪除"):
         await svc.delete_message(_token(1), 1, 1)
 
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message", [None, _message_row(user_id=2)])
+async def test_delete_message_given_non_member_will_raise_same_access_denied_whether_message_exists(
+    mock_db: AsyncMock, mock_redis: AsyncMock, message: SimpleNamespace | None
+) -> None:
+    """非成員、非房主／admin DELETE 存在／不存在的訊息得到相同的 403，且不查訊息（L-005）。"""
+    room_repo = AsyncMock(spec=ChatRoomRepository)
+    room_repo.get_by_id = AsyncMock(return_value=_room_row(owner_id=99))
+    message_repo = AsyncMock(spec=ChatMessageRepository)
+    message_repo.get_by_id = AsyncMock(return_value=message)
+    member_repo = AsyncMock(spec=ChatRoomMemberRepository)
+    member_repo.get_by_room_and_user = AsyncMock(return_value=None)
+    svc = _svc(mock_db, mock_redis, message_repo=message_repo, member_repo=member_repo, room_repo=room_repo)
+
+    with pytest.raises(AccessDeniedError, match="您尚未加入"):
+        await svc.delete_message(_token(1), 1, 1)
+
+    message_repo.get_by_id.assert_not_called()
     mock_db.commit.assert_not_awaited()
 
 
