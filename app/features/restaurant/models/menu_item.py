@@ -1,9 +1,15 @@
-from decimal import Decimal
+from __future__ import annotations
 
-from sqlalchemy import Boolean, CheckConstraint, Index, Integer, Numeric, String, text
-from sqlalchemy.orm import Mapped, mapped_column
+from decimal import Decimal
+from typing import TYPE_CHECKING
+
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, Numeric, String, text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, SoftDeleteMixin, TimestampMixin
+
+if TYPE_CHECKING:
+    from app.features.file.models import FileResource
 
 
 class MenuItem(Base, TimestampMixin, SoftDeleteMixin):
@@ -42,3 +48,18 @@ class MenuItem(Base, TimestampMixin, SoftDeleteMixin):
         nullable=False,
         comment="是否啟用 (停用後不可再加入訂購餐次，已加入者不受影響)",
     )
+    image_file_id: Mapped[int | None] = mapped_column(
+        ForeignKey("file_resources.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+        comment="代表圖片檔案ID",
+    )
+
+    image_file: Mapped[FileResource | None] = relationship(foreign_keys=[image_file_id], lazy="raise")
+
+    @property
+    def image_url(self) -> str | None:
+        """回傳已載入的代表圖片公開網址；沒有圖片時為 None。"""
+        if self.image_file_id is not None and self.image_file is not None:
+            return self.image_file.url
+        return None

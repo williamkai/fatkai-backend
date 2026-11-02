@@ -357,13 +357,13 @@ async def test_admin_files_openapi_given_global_scope_will_document_scope_and_re
 async def test_admin_files_openapi_given_is_bound_will_list_every_reference_source(
     async_client: AsyncClient,
 ) -> None:
-    """is_bound 說明須涵蓋全部五種引用來源，避免與實際判斷範圍漂移。"""
+    """is_bound 說明須涵蓋全部六種引用來源，避免與實際判斷範圍漂移。"""
     schema = cast(dict[str, object], (await async_client.get("/openapi.json")).json())
     components = cast(dict[str, dict[str, object]], schema["components"])
     file_read = cast(dict[str, dict[str, dict[str, str]]], components["schemas"]["FileResourceRead"])
     description = file_read["properties"]["is_bound"]["description"]
 
-    for source in ("note", "food", "exercise", "約會地點", "圖片轉換 Job"):
+    for source in ("note", "food", "exercise", "約會地點", "圖片轉換 Job", "餐廳菜色"):
         assert source in description
 
 

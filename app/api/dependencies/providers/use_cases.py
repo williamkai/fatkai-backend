@@ -23,6 +23,7 @@ from app.features.nutrition.use_cases import (
     ManagePublicFoodItemImageUseCase,
     RecommendFoodUseCase,
 )
+from app.features.restaurant.use_cases import ManageMenuItemImageUseCase
 from app.features.user.use_cases import UpdateSystemModuleUseCase
 from app.use_cases import (
     GetAppOptionsUseCase,
@@ -66,6 +67,7 @@ from .repos import (
     FoodItemRepoDep,
     FoodVendorRepoDep,
     ImageTransformJobRepoDep,
+    MenuItemRepoDep,
     NoteFileAttachmentRepoDep,
     NoteRepoDep,
     TrainingOverrideRepoDep,
@@ -350,6 +352,7 @@ def get_admin_file_use_case(  # noqa: PLR0913
     exercise_repo: ExerciseRepoDep,
     date_location_repo: DateLocationRepoDep,
     image_transform_job_repo: ImageTransformJobRepoDep,
+    menu_item_repo: MenuItemRepoDep,
 ) -> AdminFileUseCase:
     return AdminFileUseCase(
         file_service=file_service,
@@ -359,6 +362,7 @@ def get_admin_file_use_case(  # noqa: PLR0913
         exercise_repo=exercise_repo,
         date_location_repo=date_location_repo,
         image_transform_job_repo=image_transform_job_repo,
+        menu_item_repo=menu_item_repo,
     )
 
 
@@ -405,6 +409,24 @@ def get_manage_public_food_item_image_use_case(
 ManagePublicFoodItemImageUseCaseDep = Annotated[
     ManagePublicFoodItemImageUseCase,
     Depends(get_manage_public_food_item_image_use_case),
+]
+
+
+def get_manage_menu_item_image_use_case(
+    session: DBSessionDep,
+    menu_item_repo: MenuItemRepoDep,
+    file_service: FileServiceDep,
+) -> ManageMenuItemImageUseCase:
+    return ManageMenuItemImageUseCase(
+        session=session,
+        menu_item_repo=menu_item_repo,
+        file_service=file_service,
+    )
+
+
+ManageMenuItemImageUseCaseDep = Annotated[
+    ManageMenuItemImageUseCase,
+    Depends(get_manage_menu_item_image_use_case),
 ]
 
 

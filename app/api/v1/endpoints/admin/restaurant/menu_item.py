@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import MenuItemServiceDep
+from app.api.dependencies import CurrentSuperUser, ManageMenuItemImageUseCaseDep, MenuItemServiceDep
 from app.api.v1.docs.admin.restaurant import menu_item as menu_item_doc
+from app.features.file.schemas.file_schema import FileUploadInput, FileUploadResponse
 from app.features.restaurant.schemas.menu_item_schema import (
     AdminMenuItemListParams,
     MenuItemCreate,
@@ -64,6 +65,23 @@ async def update_menu_item(
 ) -> ResponseSchema[MenuItemRead]:
     result = await service.update_menu_item(menu_item_id, obj_in)
     return ResponseSchema[MenuItemRead](data=result)
+
+
+@router.patch(
+    "/{menu_item_id}/image",
+    response_model=ResponseSchema[FileUploadResponse],
+    summary=menu_item_doc.PATCH_IMAGE_SUMMARY,
+    description=menu_item_doc.PATCH_IMAGE_DESC,
+    responses=menu_item_doc.PATCH_IMAGE_RESPONSES,
+)
+async def patch_menu_item_image(
+    menu_item_id: int,
+    use_case: ManageMenuItemImageUseCaseDep,
+    current_user: CurrentSuperUser,
+    data: FileUploadInput = Depends(),
+) -> ResponseSchema[FileUploadResponse]:
+    image = await use_case.patch_image(menu_item_id=menu_item_id, actor_user_id=current_user.user_id, file=data.file)
+    return ResponseSchema[FileUploadResponse](data=image)
 
 
 @router.delete(

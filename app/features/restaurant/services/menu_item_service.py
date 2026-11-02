@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, DatabaseError, NotFoundError
+from app.features.restaurant.constants import MENU_ITEM_NOT_FOUND_MESSAGE
 from app.features.restaurant.models import MenuItem
 from app.features.restaurant.repositories import MenuItemRepository
 from app.features.restaurant.schemas.menu_item_schema import (
@@ -16,7 +17,6 @@ from app.features.restaurant.schemas.menu_item_schema import (
 from app.shared.base_schema import PageData
 
 # 前端直接顯示 message，文字固定（issue #16 第 6 節）
-_NOT_FOUND_MESSAGE = "菜色不存在或已刪除"
 _DUPLICATE_NAME_MESSAGE = "已有同名菜色"
 
 
@@ -68,8 +68,8 @@ class MenuItemService:
 
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _get_or_raise(self, menu_item_id: int) -> MenuItem:
-        if not (menu_item := await self.menu_item_repo.get_by_id(menu_item_id)):
-            raise NotFoundError(message=_NOT_FOUND_MESSAGE)
+        if not (menu_item := await self.menu_item_repo.get_read_by_id(menu_item_id)):
+            raise NotFoundError(message=MENU_ITEM_NOT_FOUND_MESSAGE)
         return menu_item
 
 

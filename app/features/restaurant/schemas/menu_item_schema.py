@@ -106,5 +106,6 @@ class MenuItemRead(AutoSchema):
     carbohydrates: ApiDecimal = Field(..., description="每份碳水 (g)")
     sodium: ApiDecimal = Field(..., description="每份鈉 (mg)")
     is_active: bool = Field(..., description="是否啟用")
+    image_url: str | None = Field(..., description="代表圖片公開網址 (相對路徑)；沒有圖片時為 null")
     created_at: datetime = Field(..., description="建立時間 (UTC)")
     updated_at: datetime = Field(..., description="最後更新時間 (UTC)")

@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from app.api.v1.docs.admin._shared import BASE_RESPONSES
 from app.api.v1.docs.base_doc import VALIDATION_ERROR_422, doc_from_exc
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import BusinessError, ConflictError, FileStorageError, NotFoundError
 
 _NOT_FOUND = doc_from_exc(NotFoundError, description="找不到菜色", examples={"不存在": "菜色不存在或已刪除"})
 _DUPLICATE_NAME = doc_from_exc(ConflictError, description="名稱重複", examples={"重複": "已有同名菜色"})
@@ -40,6 +40,37 @@ PATCH_DESC = """
 """
 PATCH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422 | _NOT_FOUND | _DUPLICATE_NAME
+)
+
+PATCH_IMAGE_SUMMARY = "[Admin] 設定菜色代表圖片"
+PATCH_IMAGE_DESC = """
+以 multipart/form-data 的必填 `file` 上傳 Menu Item 代表圖片。支援 JPG／PNG／GIF／WebP，單檔最大 10 MB，
+依檔案內容判斷格式；內容須與宣告的格式一致。超過 50 MB 的請求會被 nginx 以 413 擋下（非 JSON）。
+
+首次上傳建立新的檔案記錄；替換時保留 FileResource ID、產生新網址，成功後才刪除舊檔。
+兩者都更新菜色的 `updated_at`，預設排序下會移至列表最前面；同一道菜的上傳依序處理。
+停用中的菜色可上傳，已刪除的回 404。上傳失敗保留原圖且不留下新檔案。
+不提供移除圖片、素材庫選圖或外部網址；圖片不屬於 Order Item 快照，替換不影響既有訂單。
+已軟刪除的菜色圖片仍算使用中，不列為孤兒，也不能單獨刪除。
+"""
+PATCH_IMAGE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
+    dict[int | str, dict[str, Any]],
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | _NOT_FOUND
+    | doc_from_exc(
+        BusinessError,
+        description="圖片或檔案名稱不符合規則",
+        examples={
+            "格式不符": "檔案內容不是有效的圖片格式",
+            "格式不一致": "檔案內容與宣告的格式不一致",
+            "超過大小": "檔案大小超過限制（最大 10 MB）",
+            "缺少檔名": "無效的檔案，缺少檔案名稱",
+            "檔名過長": "檔案名稱不可超過255字元",
+            "控制字元": "檔案名稱不可包含控制字元",
+        },
+    )
+    | doc_from_exc(FileStorageError, description="檔案儲存服務暫時無法使用"),
 )
 
 DELETE_SUMMARY = "[Admin] 刪除菜色"
