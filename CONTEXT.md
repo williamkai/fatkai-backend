@@ -174,7 +174,7 @@ _Avoid_: 購物車、Transaction（後者表示 Finance 的資金異動）
 _Avoid_: 食用者、Meal Recipient（用於表示付款責任時）
 
 **Payment**:
-一張 **Order** 的金流收款紀錄，描述該次付款事實，與 **Payer** 可選擇建立的個人 **Transaction** 分開。
+一張 **Order** 的一次金流付款嘗試及其結果，與 **Payer** 可選擇建立的個人 **Transaction** 分開。一張 Order 可有多筆 Payment（例如付款失敗後重新付款），只有一筆成功的 Payment 使 Order 成立；其他成功的 Payment 屬重複付款，須全額 **Refund**。
 _Avoid_: Transaction（用於表示訂單收款時）
 
 **Refund**:

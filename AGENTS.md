@@ -56,6 +56,7 @@ This is a single-context repository with root `CONTEXT.md` and `docs/adr/`. See 
 | Deep code review skill | `.agents/skills/deep-code-review/SKILL.md` |
 | Task modes | `docs/agent-playbooks/task-modes.md` |
 | Multi-agent orchestration via Herdr | `.agents/skills/herdr-orchestrator/SKILL.md` |
+| Cross-repo SDD with the frontend brain | `docs/agent-playbooks/cross-repo-sdd.md` |
 | Copilot review scope | `.github/copilot-instructions.md` |
 
 Documentation authority:
@@ -394,5 +395,6 @@ Load playbooks only when relevant:
 - Commit-message requests: `docs/agent-playbooks/commit-message.md`
 - Releases (version bump, tag, deploy): `docs/agent-playbooks/release.md`
 - Code reviews and audits: `docs/agent-playbooks/review-process.md`
+- Cross-repo feature work with the frontend brain: `docs/agent-playbooks/cross-repo-sdd.md`
 
 Natural-language requests apply the same playbook behavior.
