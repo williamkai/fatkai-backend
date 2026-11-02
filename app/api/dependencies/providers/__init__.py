@@ -81,6 +81,7 @@ from .services import (
     NoteServiceDep,
     NotificationServiceDep,
     RecommendationBlocklistServiceDep,
+    RestaurantSettingsServiceDep,
     TokenServiceDep,
     TrainingOverrideServiceDep,
     TrainingProgramServiceDep,
@@ -227,6 +228,7 @@ __all__ = [
     "MenuItemServiceDep",
     "MealSessionServiceDep",
     "MealSessionItemServiceDep",
+    "RestaurantSettingsServiceDep",
     # Usecase Dependencies
     "GetAppOptionsUseCaseDep",
     "GetDailyDashboardUseCaseDep",

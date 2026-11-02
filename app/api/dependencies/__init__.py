@@ -116,6 +116,7 @@ from .providers import (
     RecommendationBlocklistServiceDep,
     RecommendFoodUseCaseDep,
     RedisDep,
+    RestaurantSettingsServiceDep,
     SocialLoginUseCaseDep,
     TokenServiceDep,
     TraineeWorkoutLogUseCaseDep,
@@ -212,6 +213,7 @@ __all__ = [
     "MealSessionServiceDep",
     "MealSessionItemServiceDep",
     "MenuItemServiceDep",
+    "RestaurantSettingsServiceDep",
     # UseCase
     "AdminFileUseCaseDep",
     "DeleteImageTransformUseCaseDep",

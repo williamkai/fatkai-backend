@@ -24,7 +24,7 @@ from app.features.fitness.models import Exercise
 from app.features.health.models.body_metric_log import BodyMetricLog
 from app.features.note.models import Note
 from app.features.nutrition.models import DietLog, FoodCategory, FoodItem, FoodVendor, FoodVendorItem
-from app.features.restaurant.models import MealSession, MealSessionItem
+from app.features.restaurant.models import MealSession, MealSessionItem, RestaurantSettings
 from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole, UserSocialAccount
 from app.shared.constants import (
     MealSessionStatus,
@@ -250,6 +250,11 @@ def build_food_item(  # noqa: PLR0913
         allergens=allergens,
         client_uuid=uuid4(),
     )
+
+
+def build_restaurant_settings(*, id: int) -> RestaurantSettings:
+    """餐廳設定只有一列（由 migration 建立）；這裡只供驗證單列約束的測試建立多餘的列。"""
+    return RestaurantSettings(id=id)
 
 
 def build_training_set_row[T](
