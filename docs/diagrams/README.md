@@ -16,6 +16,6 @@
 - 自動產生的檔案開頭有註解標示，**不要手改**，請重跑指令。
 - ER 圖與依賴圖是靜態參考；產生器對唯一約束、package re-export 與 `TYPE_CHECKING` 分支的分析限制見各腳本 docstring，不作為完整規則驗證。
 - 手畫的圖每份開頭都列出來源檔案；程式碼大改時，回頭對照來源檔案更新。
-- coaching 的 [功能流程](features/coaching.md)、[ER 圖](er/coaching.md)、[ADR-0011](../adr/0011-coaching-relationship-authorization.md) 與 [設計紀錄](../planning/fitness-coaching.md) 分別說明呼叫流程、資料關係、授權決策與設計背景。
+- coaching 的 [功能流程](features/coaching.md)、[ER 圖](er/coaching.md) 與 [ADR-0011](../adr/0011-coaching-relationship-authorization.md) 分別說明呼叫流程、資料關係、授權與設計決策。
 - 文末「觀察」與「待確認」保留繪圖當時的查讀界線；目前問題狀態以 [current.md](../code-review/current.md) 與 [known-design](../decisions/known-design-decisions.md) 為準。
 - 圖只回答「長什麼樣」；「為什麼這樣設計」請看 `docs/adr/`。
