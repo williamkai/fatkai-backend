@@ -1,6 +1,6 @@
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
@@ -24,9 +24,19 @@ from app.features.fitness.models import Exercise
 from app.features.health.models.body_metric_log import BodyMetricLog
 from app.features.note.models import Note
 from app.features.nutrition.models import DietLog, FoodCategory, FoodItem, FoodVendor, FoodVendorItem
+from app.features.restaurant.models import MealSession
 from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole, UserSocialAccount
-from app.shared.constants import ModuleAccessStatus, ModuleCode, NoteVisibility, RoleName, VendorChannel
+from app.shared.constants import (
+    MealSessionStatus,
+    MealType,
+    ModuleAccessStatus,
+    ModuleCode,
+    NoteVisibility,
+    RoleName,
+    VendorChannel,
+)
 from app.shared.security import hash_password
+from app.utils.date_utils import TPE_TZ, today_tpe
 from tests.support.integration_database import AsyncSessionFactory
 
 _DEFAULT_PASSWORD = "password123"
@@ -549,6 +559,47 @@ class DateInviteFactory:
                 raise TestFactoryError("找不到指定的約會邀請任務")
             invite.expires_at = expires_at
             await session.commit()
+
+
+class MealSessionFactory:
+    """[測試專用] 直接建立任意狀態與時間的訂購餐次，供截止已過等 Service 無法建立的情境使用。"""
+
+    def __init__(self, session_factory: AsyncSessionFactory) -> None:
+        self._session_factory = session_factory
+
+    async def create(
+        self,
+        *,
+        service_date: date | None = None,
+        meal_type: MealType = MealType.LUNCH,
+        status: MealSessionStatus = MealSessionStatus.DRAFT,
+        order_cutoff_at: datetime | None = None,
+        pickup_start_at: datetime | None = None,
+        pickup_end_at: datetime | None = None,
+        deleted_at: datetime | None = None,
+    ) -> int:
+        day = service_date if service_date is not None else today_tpe() + timedelta(days=3)
+        async with self._session_factory() as session:
+            meal_session = MealSession(
+                service_date=day,
+                meal_type=meal_type,
+                status=status,
+                order_cutoff_at=order_cutoff_at
+                if order_cutoff_at is not None
+                else datetime.combine(day, time(10, 30), tzinfo=TPE_TZ),
+                pickup_start_at=pickup_start_at
+                if pickup_start_at is not None
+                else datetime.combine(day, time(11, 30), tzinfo=TPE_TZ),
+                pickup_end_at=pickup_end_at
+                if pickup_end_at is not None
+                else datetime.combine(day, time(13, 30), tzinfo=TPE_TZ),
+                deleted_at=deleted_at,
+            )
+            session.add(meal_session)
+            await session.flush()
+            meal_session_id = meal_session.id
+            await session.commit()
+            return meal_session_id
 
 
 class NoteFactory:

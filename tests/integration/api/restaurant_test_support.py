@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from httpx import AsyncClient, Response
 
 from app.core.config import settings
+from app.utils.date_utils import TPE_TZ, today_tpe
 from tests.support.api_client import async_cookie_login, auth_headers
 
 ADMIN_MENU_ITEMS = f"{settings.API_V1_STR}/admin/restaurant/menu-items/"
+ADMIN_MEAL_SESSIONS = f"{settings.API_V1_STR}/admin/restaurant/sessions/"
 
 
 async def admin_headers(client: AsyncClient) -> dict[str, str]:
@@ -44,3 +47,20 @@ def menu_item_payload(**overrides: Any) -> dict[str, Any]:
 
 async def create_menu_item(client: AsyncClient, headers: dict[str, str], **overrides: Any) -> dict[str, Any]:
     return data_of(await client.post(ADMIN_MENU_ITEMS, headers=headers, json=menu_item_payload(**overrides)))
+
+
+def meal_session_payload(*, day: date | None = None, **overrides: Any) -> dict[str, Any]:
+    """以數日後的台北鐘面時間建立合法請求，避開午夜附近的不穩定邊界。"""
+    service_date = day if day is not None else today_tpe() + timedelta(days=3)
+    payload: dict[str, Any] = {
+        "service_date": service_date.isoformat(),
+        "meal_type": "lunch",
+        "order_cutoff_at": datetime.combine(service_date, time(10, 30), tzinfo=TPE_TZ).isoformat(),
+        "pickup_start_at": datetime.combine(service_date, time(11, 30), tzinfo=TPE_TZ).isoformat(),
+        "pickup_end_at": datetime.combine(service_date, time(13, 30), tzinfo=TPE_TZ).isoformat(),
+    }
+    return payload | overrides
+
+
+async def create_meal_session(client: AsyncClient, headers: dict[str, str], **overrides: Any) -> dict[str, Any]:
+    return data_of(await client.post(ADMIN_MEAL_SESSIONS, headers=headers, json=meal_session_payload(**overrides)))

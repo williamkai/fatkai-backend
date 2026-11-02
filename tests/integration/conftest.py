@@ -37,6 +37,7 @@ from tests.utility.factory import (
     DateInviteFactory,
     FoodCatalogFactory,
     LegacyRoleFactory,
+    MealSessionFactory,
     NoteFactory,
 )
 
@@ -137,6 +138,11 @@ async def chat_factory(transactional_session_factory: AsyncSessionFactory) -> Ch
 @pytest_asyncio.fixture
 async def date_invite_factory(transactional_session_factory: AsyncSessionFactory) -> DateInviteFactory:
     return DateInviteFactory(transactional_session_factory)
+
+
+@pytest_asyncio.fixture
+async def meal_session_factory(transactional_session_factory: AsyncSessionFactory) -> MealSessionFactory:
+    return MealSessionFactory(transactional_session_factory)
 
 
 @pytest_asyncio.fixture

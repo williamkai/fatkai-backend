@@ -43,7 +43,7 @@ from app.features.nutrition.services import (
     FoodVendorService,
     RecommendationBlocklistService,
 )
-from app.features.restaurant.services import MenuItemService
+from app.features.restaurant.services import MealSessionService, MenuItemService
 from app.features.user.services import AdminService, ModuleAvailabilityService, UserService
 
 from .core import DBSessionDep, RedisDep
@@ -76,6 +76,7 @@ from .repos import (
     ImageTransformStyleRepoDep,
     LifeCalculatorPersonRepoDep,
     LifeGoalRepoDep,
+    MealSessionRepoDep,
     MenuItemRepoDep,
     NoteFileAttachmentRepoDep,
     NoteRepoDep,
@@ -683,3 +684,10 @@ def get_menu_item_service(session: DBSessionDep, menu_item_repo: MenuItemRepoDep
 
 
 MenuItemServiceDep = Annotated[MenuItemService, Depends(get_menu_item_service)]
+
+
+def get_meal_session_service(session: DBSessionDep, meal_session_repo: MealSessionRepoDep) -> MealSessionService:
+    return MealSessionService(session=session, meal_session_repo=meal_session_repo)
+
+
+MealSessionServiceDep = Annotated[MealSessionService, Depends(get_meal_session_service)]

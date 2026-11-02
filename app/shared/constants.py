@@ -474,3 +474,20 @@ class ImageTransformStatus(StrEnum):
     PENDING = "pending"  # 已排入佇列，等待 worker 處理
     SUCCEEDED = "succeeded"  # worker 轉換成功，result_file_id 指向結果圖
     FAILED = "failed"  # worker 回報失敗，或超過逾時仍未完成
+
+
+# ──────────────────────────────────────────────
+#  餐廳點餐
+# ──────────────────────────────────────────────
+
+
+class MealSessionStatus(StrEnum):
+    """訂購餐次狀態 (對應 restaurant_meal_sessions.status)；「接單中」不存狀態，讀取時以收單截止推導。
+
+    轉換規則見 issue #18 第 3 節：draft → published ⇄ closed，published／closed → cancelled。
+    """
+
+    DRAFT = "draft"  # 草稿：顧客看不到，只有草稿可以刪除
+    PUBLISHED = "published"  # 已發布：收單截止前可下單
+    CLOSED = "closed"  # 已收單：截止前提早停止接單，截止前可重新開放
+    CANCELLED = "cancelled"  # 已取消：終態，之後不能再修改

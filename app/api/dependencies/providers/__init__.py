@@ -27,6 +27,7 @@ from .repos import (
     FoodVendorRepoDep,
     LifeCalculatorPersonRepoDep,
     LifeGoalRepoDep,
+    MealSessionRepoDep,
     MenuItemRepoDep,
     NoteFileAttachmentRepoDep,
     NoteRepoDep,
@@ -72,6 +73,7 @@ from .services import (
     ImageTransformStyleServiceDep,
     LifeCalculatorPersonServiceDep,
     LifeGoalServiceDep,
+    MealSessionServiceDep,
     MenuItemServiceDep,
     ModuleAvailabilityServiceDep,
     NoteServiceDep,
@@ -176,6 +178,7 @@ __all__ = [
     "DateInviteGuestRepoDep",
     "DateInviteResponseRepoDep",
     "MenuItemRepoDep",
+    "MealSessionRepoDep",
     # Service Dependencies
     "TokenServiceDep",
     "EmailSenderDep",
@@ -219,6 +222,7 @@ __all__ = [
     "ImageTransformServiceDep",
     "ImageTransformStyleServiceDep",
     "MenuItemServiceDep",
+    "MealSessionServiceDep",
     # Usecase Dependencies
     "GetAppOptionsUseCaseDep",
     "GetDailyDashboardUseCaseDep",

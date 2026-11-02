@@ -104,6 +104,7 @@ from .providers import (
     ManageOwnFoodItemImageUseCaseDep,
     ManagePublicExerciseImageUseCaseDep,
     ManagePublicFoodItemImageUseCaseDep,
+    MealSessionServiceDep,
     MenuItemServiceDep,
     NoteServiceDep,
     NotificationServiceDep,
@@ -207,6 +208,7 @@ __all__ = [
     "ImageTransformServiceDep",
     "ImageTransformStyleServiceDep",
     # Restaurant Services
+    "MealSessionServiceDep",
     "MenuItemServiceDep",
     # UseCase
     "AdminFileUseCaseDep",
