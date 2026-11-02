@@ -43,6 +43,7 @@ from app.features.nutrition.services import (
     FoodVendorService,
     RecommendationBlocklistService,
 )
+from app.features.restaurant.services import MenuItemService
 from app.features.user.services import AdminService, ModuleAvailabilityService, UserService
 
 from .core import DBSessionDep, RedisDep
@@ -75,6 +76,7 @@ from .repos import (
     ImageTransformStyleRepoDep,
     LifeCalculatorPersonRepoDep,
     LifeGoalRepoDep,
+    MenuItemRepoDep,
     NoteFileAttachmentRepoDep,
     NoteRepoDep,
     PushSubscriptionRepoDep,
@@ -669,3 +671,15 @@ def get_image_transform_style_service(
 
 
 ImageTransformStyleServiceDep = Annotated[ImageTransformStyleService, Depends(get_image_transform_style_service)]
+
+
+# ==========================================
+#  餐廳點餐 (Restaurant)
+# ==========================================
+
+
+def get_menu_item_service(session: DBSessionDep, menu_item_repo: MenuItemRepoDep) -> MenuItemService:
+    return MenuItemService(session=session, menu_item_repo=menu_item_repo)
+
+
+MenuItemServiceDep = Annotated[MenuItemService, Depends(get_menu_item_service)]

@@ -103,6 +103,7 @@ from .providers import (
     ManageOwnFoodItemImageUseCaseDep,
     ManagePublicExerciseImageUseCaseDep,
     ManagePublicFoodItemImageUseCaseDep,
+    MenuItemServiceDep,
     NoteServiceDep,
     NotificationServiceDep,
     NotifyOfflineMembersUseCaseDep,
@@ -204,6 +205,8 @@ __all__ = [
     "DateInviteGuestServiceDep",
     "ImageTransformServiceDep",
     "ImageTransformStyleServiceDep",
+    # Restaurant Services
+    "MenuItemServiceDep",
     # UseCase
     "AdminFileUseCaseDep",
     "DeleteImageTransformUseCaseDep",

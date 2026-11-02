@@ -10,6 +10,7 @@ from app.api.v1.endpoints.admin import (
     food_vendor,
     image_transform,
     note,
+    restaurant,
     role,
     system_module,
     user,
@@ -32,6 +33,7 @@ admin_router.include_router(file.router, prefix="/files", tags=["Admin - Files"]
 admin_router.include_router(email.router, prefix="/email", tags=["Admin - Email"])
 admin_router.include_router(note.router, prefix="/notes", tags=["Admin - Notes"])
 admin_router.include_router(image_transform.router, prefix="/image-transform", tags=["Admin - Image Transform"])
+admin_router.include_router(restaurant.restaurant_admin_router, prefix="/restaurant")
 
 
 def register_routes(api_router: APIRouter) -> None:

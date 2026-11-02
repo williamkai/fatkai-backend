@@ -47,6 +47,7 @@ from app.features.nutrition.repositories import (
     FoodVendorRepository,
     RecommendationBlocklistRepository,
 )
+from app.features.restaurant.repositories import MenuItemRepository
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
@@ -121,6 +122,7 @@ TrainingProgramRepoDep = Annotated[TrainingProgramRepository, Depends(get_repo(T
 TrainingOverrideRepoDep = Annotated[TrainingOverrideRepository, Depends(get_repo(TrainingOverrideRepository))]
 ImageTransformJobRepoDep = Annotated[ImageTransformJobRepository, Depends(get_repo(ImageTransformJobRepository))]
 ImageTransformStyleRepoDep = Annotated[ImageTransformStyleRepository, Depends(get_repo(ImageTransformStyleRepository))]
+MenuItemRepoDep = Annotated[MenuItemRepository, Depends(get_repo(MenuItemRepository))]
 
 
 def _get_finance_sync_status_repo(  # noqa: PLR0913
