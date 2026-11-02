@@ -5,8 +5,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
+from app.features.restaurant.constants import MEAL_SESSION_CANCELLED_MESSAGE, MEAL_SESSION_NOT_FOUND_MESSAGE
 from app.features.restaurant.models import MealSession
-from app.features.restaurant.repositories import MealSessionRepository
+from app.features.restaurant.repositories import MealSessionItemRepository, MealSessionRepository
 from app.features.restaurant.schemas.meal_session_schema import (
     AdminMealSessionListParams,
     MealSessionCreate,
@@ -18,16 +19,15 @@ from app.shared.constants import MealSessionStatus
 from app.utils.date_utils import now_utc, to_tpe_calendar_date
 
 # 前端直接顯示 message，文字固定（issue #18 第 6 節）
-_NOT_FOUND_MESSAGE = "訂購餐次不存在或已刪除"
 _CUTOFF_AFTER_PICKUP_MESSAGE = "收單截止不能晚於取餐開始時間"
 _INVALID_PICKUP_WINDOW_MESSAGE = "取餐結束時間必須晚於取餐開始時間"
 _PICKUP_DATE_MESSAGE = "取餐時間必須在供餐日當天（台北時間）"
 _PAST_CUTOFF_MESSAGE = "收單截止必須晚於現在"
 _DUPLICATE_SLOT_MESSAGE = "這個供餐日已有相同餐別的訂購餐次"
 _LOCKED_SLOT_MESSAGE = "訂購餐次發布後不能修改供餐日或餐別"
-_CANCELLED_UPDATE_MESSAGE = "已取消的訂購餐次不能修改"
 _PUBLISH_STATUS_MESSAGE = "只有草稿或已收單的訂購餐次可以發布"
 _PUBLISH_CUTOFF_MESSAGE = "已過收單截止，請先延後收單截止再發布"
+_PUBLISH_ITEMS_MESSAGE = "至少要有一道開放新增的菜色才能發布"  # issue #19 規則 6
 _CLOSE_STATUS_MESSAGE = "只有已發布的訂購餐次可以收單"
 _CLOSE_CUTOFF_MESSAGE = "已過收單截止，餐次已自動停止接單"
 _CANCEL_STATUS_MESSAGE = "只有已發布或已收單的訂購餐次可以取消；草稿請直接刪除"
@@ -35,9 +35,15 @@ _DELETE_STATUS_MESSAGE = "只能刪除草稿；已發布過的訂購餐次請改
 
 
 class MealSessionService:
-    def __init__(self, session: AsyncSession, meal_session_repo: MealSessionRepository) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        meal_session_repo: MealSessionRepository,
+        meal_session_item_repo: MealSessionItemRepository,
+    ) -> None:
         self.session = session
         self.meal_session_repo = meal_session_repo
+        self.meal_session_item_repo = meal_session_item_repo
 
     async def list_meal_sessions_for_admin(self, params: AdminMealSessionListParams) -> PageData[MealSessionRead]:
         result = await self.meal_session_repo.list_for_admin(**params.model_dump())
@@ -61,7 +67,7 @@ class MealSessionService:
         meal_session = await self._get_or_raise(meal_session_id, for_update=True)
         changes = {k: v for k, v in obj_in.model_dump(exclude_unset=True).items() if getattr(meal_session, k) != v}
         if meal_session.status == MealSessionStatus.CANCELLED:
-            raise ConflictError(message=_CANCELLED_UPDATE_MESSAGE)
+            raise ConflictError(message=MEAL_SESSION_CANCELLED_MESSAGE)
         slot_changed = bool({"service_date", "meal_type"} & changes.keys())
         if meal_session.status != MealSessionStatus.DRAFT and slot_changed:
             raise ConflictError(message=_LOCKED_SLOT_MESSAGE)
@@ -94,6 +100,8 @@ class MealSessionService:
             raise ConflictError(message=_PUBLISH_STATUS_MESSAGE)
         if now_utc() >= meal_session.order_cutoff_at:
             raise ConflictError(message=_PUBLISH_CUTOFF_MESSAGE)
+        if not await self.meal_session_item_repo.has_open_item(meal_session_id):
+            raise ConflictError(message=_PUBLISH_ITEMS_MESSAGE)
         return await self._set_status(meal_session, MealSessionStatus.PUBLISHED)
 
     async def close_meal_session(self, meal_session_id: int) -> MealSessionRead:
@@ -115,7 +123,7 @@ class MealSessionService:
     async def _get_or_raise(self, meal_session_id: int, *, for_update: bool = False) -> MealSession:
         read = self.meal_session_repo.get_by_id_for_update if for_update else self.meal_session_repo.get_by_id
         if not (meal_session := await read(meal_session_id)):
-            raise NotFoundError(message=_NOT_FOUND_MESSAGE)
+            raise NotFoundError(message=MEAL_SESSION_NOT_FOUND_MESSAGE)
         return meal_session
 
     async def _set_status(self, meal_session: MealSession, status: MealSessionStatus) -> MealSessionRead:

@@ -24,7 +24,7 @@ from app.features.fitness.models import Exercise
 from app.features.health.models.body_metric_log import BodyMetricLog
 from app.features.note.models import Note
 from app.features.nutrition.models import DietLog, FoodCategory, FoodItem, FoodVendor, FoodVendorItem
-from app.features.restaurant.models import MealSession
+from app.features.restaurant.models import MealSession, MealSessionItem
 from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole, UserSocialAccount
 from app.shared.constants import (
     MealSessionStatus,
@@ -600,6 +600,36 @@ class MealSessionFactory:
             meal_session_id = meal_session.id
             await session.commit()
             return meal_session_id
+
+
+class MealSessionItemFactory:
+    """[測試專用] 直接建立餐次備料量，可設定已售份數並略過 Service 規則。"""
+
+    def __init__(self, session_factory: AsyncSessionFactory) -> None:
+        self._session_factory = session_factory
+
+    async def create(
+        self,
+        *,
+        meal_session_id: int,
+        menu_item_id: int,
+        capacity: int = 30,
+        sold_qty: int = 0,
+        is_open_for_new: bool = True,
+    ) -> int:
+        async with self._session_factory() as session:
+            item = MealSessionItem(
+                meal_session_id=meal_session_id,
+                menu_item_id=menu_item_id,
+                capacity=capacity,
+                sold_qty=sold_qty,
+                is_open_for_new=is_open_for_new,
+            )
+            session.add(item)
+            await session.flush()
+            item_id = item.id
+            await session.commit()
+            return item_id
 
 
 class NoteFactory:

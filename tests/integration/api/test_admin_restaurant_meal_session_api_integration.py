@@ -15,11 +15,12 @@ from tests.integration.api.restaurant_test_support import (
     ADMIN_MEAL_SESSIONS,
     admin_headers,
     create_meal_session,
+    create_menu_item,
     data_of,
     meal_session_payload,
 )
 from tests.support.integration_database import AsyncSessionFactory
-from tests.utility.factory import MealSessionFactory
+from tests.utility.factory import MealSessionFactory, MealSessionItemFactory
 
 pytestmark = [
     pytest.mark.transactional,
@@ -336,10 +337,15 @@ async def test_update_meal_session_given_explicit_null_will_return_422(async_cli
 
 @pytest.mark.parametrize("status", [MealSessionStatus.DRAFT, MealSessionStatus.CLOSED])
 async def test_publish_meal_session_given_draft_or_closed_will_publish(
-    async_client: AsyncClient, meal_session_factory: MealSessionFactory, status: MealSessionStatus
+    async_client: AsyncClient,
+    meal_session_factory: MealSessionFactory,
+    meal_session_item_factory: MealSessionItemFactory,
+    status: MealSessionStatus,
 ) -> None:
     headers = await admin_headers(async_client)
     meal_session_id = await meal_session_factory.create(status=status)
+    item = await create_menu_item(async_client, headers)
+    await meal_session_item_factory.create(meal_session_id=meal_session_id, menu_item_id=item["id"])
 
     published = data_of(await _action(async_client, headers, meal_session_id, "publish"))
 

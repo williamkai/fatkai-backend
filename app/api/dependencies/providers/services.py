@@ -43,7 +43,7 @@ from app.features.nutrition.services import (
     FoodVendorService,
     RecommendationBlocklistService,
 )
-from app.features.restaurant.services import MealSessionService, MenuItemService
+from app.features.restaurant.services import MealSessionItemService, MealSessionService, MenuItemService
 from app.features.user.services import AdminService, ModuleAvailabilityService, UserService
 
 from .core import DBSessionDep, RedisDep
@@ -76,6 +76,7 @@ from .repos import (
     ImageTransformStyleRepoDep,
     LifeCalculatorPersonRepoDep,
     LifeGoalRepoDep,
+    MealSessionItemRepoDep,
     MealSessionRepoDep,
     MenuItemRepoDep,
     NoteFileAttachmentRepoDep,
@@ -679,15 +680,40 @@ ImageTransformStyleServiceDep = Annotated[ImageTransformStyleService, Depends(ge
 # ==========================================
 
 
-def get_menu_item_service(session: DBSessionDep, menu_item_repo: MenuItemRepoDep) -> MenuItemService:
-    return MenuItemService(session=session, menu_item_repo=menu_item_repo)
+def get_menu_item_service(
+    session: DBSessionDep, menu_item_repo: MenuItemRepoDep, meal_session_item_repo: MealSessionItemRepoDep
+) -> MenuItemService:
+    return MenuItemService(
+        session=session, menu_item_repo=menu_item_repo, meal_session_item_repo=meal_session_item_repo
+    )
 
 
 MenuItemServiceDep = Annotated[MenuItemService, Depends(get_menu_item_service)]
 
 
-def get_meal_session_service(session: DBSessionDep, meal_session_repo: MealSessionRepoDep) -> MealSessionService:
-    return MealSessionService(session=session, meal_session_repo=meal_session_repo)
+def get_meal_session_service(
+    session: DBSessionDep, meal_session_repo: MealSessionRepoDep, meal_session_item_repo: MealSessionItemRepoDep
+) -> MealSessionService:
+    return MealSessionService(
+        session=session, meal_session_repo=meal_session_repo, meal_session_item_repo=meal_session_item_repo
+    )
 
 
 MealSessionServiceDep = Annotated[MealSessionService, Depends(get_meal_session_service)]
+
+
+def get_meal_session_item_service(
+    session: DBSessionDep,
+    meal_session_repo: MealSessionRepoDep,
+    menu_item_repo: MenuItemRepoDep,
+    meal_session_item_repo: MealSessionItemRepoDep,
+) -> MealSessionItemService:
+    return MealSessionItemService(
+        session=session,
+        meal_session_repo=meal_session_repo,
+        menu_item_repo=menu_item_repo,
+        meal_session_item_repo=meal_session_item_repo,
+    )
+
+
+MealSessionItemServiceDep = Annotated[MealSessionItemService, Depends(get_meal_session_item_service)]

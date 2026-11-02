@@ -75,8 +75,17 @@ PATCH_IMAGE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 
 DELETE_SUMMARY = "[Admin] 刪除菜色"
 DELETE_DESC = """
-軟刪除 Menu Item；刪除後列表與單筆查詢都看不到，名稱可再使用。
+軟刪除 Menu Item；仍被今天或之後、未取消且未刪除的訂購餐次使用時回 409，請改為停用。
+刪除後列表與單筆查詢都看不到，名稱可再使用；過去或已取消餐次的菜色列表仍會列出，並標示已刪除。
 """
 DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
-    dict[int | str, dict[str, Any]], BASE_RESPONSES | VALIDATION_ERROR_422 | _NOT_FOUND
+    dict[int | str, dict[str, Any]],
+    BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | _NOT_FOUND
+    | doc_from_exc(
+        ConflictError,
+        description="菜色仍被訂購餐次使用",
+        examples={"仍被使用": "仍有訂購餐次使用此菜色，無法刪除；請改為停用"},
+    ),
 )

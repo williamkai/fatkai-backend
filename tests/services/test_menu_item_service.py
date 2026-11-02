@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import ConflictError, DatabaseError
-from app.features.restaurant.repositories import MenuItemRepository
+from app.features.restaurant.repositories import MealSessionItemRepository, MenuItemRepository
 from app.features.restaurant.schemas.menu_item_schema import MenuItemCreate
 from app.features.restaurant.services import MenuItemService
 
@@ -36,7 +36,9 @@ async def test_create_menu_item_given_unique_index_violation_will_raise_conflict
     repo = AsyncMock(spec=MenuItemRepository)
     repo.is_name_taken.return_value = False
     repo.create.side_effect = _unique_violation()
-    service = MenuItemService(session=mock_db, menu_item_repo=repo)
+    service = MenuItemService(
+        session=mock_db, menu_item_repo=repo, meal_session_item_repo=AsyncMock(spec=MealSessionItemRepository)
+    )
 
     with pytest.raises(ConflictError, match="已有同名菜色"):
         await service.create_menu_item(_menu_item_create())

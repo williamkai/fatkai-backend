@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import ConflictError, DatabaseError
-from app.features.restaurant.repositories import MealSessionRepository
+from app.features.restaurant.repositories import MealSessionItemRepository, MealSessionRepository
 from app.features.restaurant.schemas.meal_session_schema import MealSessionCreate
 from app.features.restaurant.services import MealSessionService
 from app.shared.constants import MealType
@@ -33,7 +33,9 @@ async def test_create_meal_session_given_unique_index_violation_will_raise_confl
     repo = AsyncMock(spec=MealSessionRepository)
     repo.is_slot_taken.return_value = False
     repo.create.side_effect = error
-    service = MealSessionService(session=mock_db, meal_session_repo=repo)
+    service = MealSessionService(
+        session=mock_db, meal_session_repo=repo, meal_session_item_repo=AsyncMock(spec=MealSessionItemRepository)
+    )
 
     with pytest.raises(ConflictError, match="這個供餐日已有相同餐別的訂購餐次"):
         await service.create_meal_session(_meal_session_create())

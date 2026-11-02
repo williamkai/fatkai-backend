@@ -94,7 +94,7 @@ DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 
 PUBLISH_SUMMARY = "[Admin] 發布或重新開放訂購餐次"
 PUBLISH_DESC = """
-無 request body。草稿或已收單者可發布為 published，但現在必須早於餐次收單截止。
+無 request body。草稿或已收單者可發布為 published：現在必須早於餐次收單截止，且至少要有一道開放新增的菜色。
 已收單者透過相同動作重新開放；截止已過時須先延後收單截止。
 """
 PUBLISH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
@@ -104,10 +104,11 @@ PUBLISH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | _NOT_FOUND
     | doc_from_exc(
         ConflictError,
-        description="狀態或截止時間不允許發布",
+        description="狀態、截止時間或菜色不允許發布",
         examples={
             "狀態不符": "只有草稿或已收單的訂購餐次可以發布",
             "截止已過": "已過收單截止，請先延後收單截止再發布",
+            "沒有開放新增的菜色": "至少要有一道開放新增的菜色才能發布",
         },
     ),
 )

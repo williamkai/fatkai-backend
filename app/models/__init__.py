@@ -50,7 +50,7 @@ from app.features.nutrition.models import (
     FoodVendorItem,
     RecommendationBlocklistEntry,
 )
-from app.features.restaurant.models import MealSession, MenuItem
+from app.features.restaurant.models import MealSession, MealSessionItem, MenuItem
 from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole, UserSocialAccount
 
 __all__ = [
@@ -105,4 +105,5 @@ __all__ = [
     "TrainingOverrideSet",
     "MenuItem",
     "MealSession",
+    "MealSessionItem",
 ]
