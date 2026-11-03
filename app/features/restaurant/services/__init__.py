@@ -5,9 +5,11 @@ from .menu_item_service import MenuItemService
 from .restaurant_settings_service import RestaurantSettingsService
 
 __all__ = [
+    "CartService",
     "CustomerMenuService",
     "MealSessionItemService",
     "MealSessionService",
     "MenuItemService",
     "RestaurantSettingsService",
 ]
+from .cart_service import CartService

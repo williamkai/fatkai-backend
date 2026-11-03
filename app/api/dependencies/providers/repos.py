@@ -48,6 +48,7 @@ from app.features.nutrition.repositories import (
     RecommendationBlocklistRepository,
 )
 from app.features.restaurant.repositories import (
+    CartRepository,
     MealSessionItemRepository,
     MealSessionRepository,
     MenuItemRepository,
@@ -131,6 +132,7 @@ MenuItemRepoDep = Annotated[MenuItemRepository, Depends(get_repo(MenuItemReposit
 MealSessionRepoDep = Annotated[MealSessionRepository, Depends(get_repo(MealSessionRepository))]
 MealSessionItemRepoDep = Annotated[MealSessionItemRepository, Depends(get_repo(MealSessionItemRepository))]
 RestaurantSettingsRepoDep = Annotated[RestaurantSettingsRepository, Depends(get_repo(RestaurantSettingsRepository))]
+CartRepoDep = Annotated[CartRepository, Depends(get_repo(CartRepository))]
 
 
 def _get_finance_sync_status_repo(  # noqa: PLR0913

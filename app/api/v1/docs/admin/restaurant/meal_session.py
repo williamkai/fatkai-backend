@@ -137,7 +137,7 @@ CLOSE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 CANCEL_SUMMARY = "[Admin] 取消訂購餐次"
 CANCEL_DESC = """
 無 request body。只有已發布或已收單者可取消為 cancelled，之後不能修改。
-取消後仍可查詢，但不占同日同餐別，可建立新的草稿。草稿請直接刪除。
+取消後仍可查詢，但不占同日同餐別，可建立新的草稿。該餐次的購物車會一併結束。草稿請直接刪除。
 """
 CANCEL_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],

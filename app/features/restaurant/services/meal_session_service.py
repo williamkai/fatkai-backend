@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import BusinessError, ConflictError, DatabaseError, NotFoundError
 from app.features.restaurant.constants import MEAL_SESSION_CANCELLED_MESSAGE, MEAL_SESSION_NOT_FOUND_MESSAGE
 from app.features.restaurant.models import MealSession
-from app.features.restaurant.repositories import MealSessionItemRepository, MealSessionRepository
+from app.features.restaurant.repositories import CartRepository, MealSessionItemRepository, MealSessionRepository
 from app.features.restaurant.schemas.meal_session_schema import (
     AdminMealSessionListParams,
     MealSessionCreate,
@@ -40,10 +40,12 @@ class MealSessionService:
         session: AsyncSession,
         meal_session_repo: MealSessionRepository,
         meal_session_item_repo: MealSessionItemRepository,
+        cart_repo: CartRepository,
     ) -> None:
         self.session = session
         self.meal_session_repo = meal_session_repo
         self.meal_session_item_repo = meal_session_item_repo
+        self.cart_repo = cart_repo
 
     async def list_meal_sessions_for_admin(self, params: AdminMealSessionListParams) -> PageData[MealSessionRead]:
         result = await self.meal_session_repo.list_for_admin(**params.model_dump())
@@ -117,6 +119,7 @@ class MealSessionService:
         if meal_session.status not in {MealSessionStatus.PUBLISHED, MealSessionStatus.CLOSED}:
             raise ConflictError(message=_CANCEL_STATUS_MESSAGE)
         # 「仍有 paid Order 時拒絕」待第 3 批加入（issue #18 規則 3）。
+        await self.cart_repo.abandon_session(meal_session_id)
         return await self._set_status(meal_session, MealSessionStatus.CANCELLED)
 
     # ── 私有 ────────────────────────────────────────────────────────────────

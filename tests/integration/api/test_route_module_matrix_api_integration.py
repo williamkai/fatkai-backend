@@ -67,6 +67,10 @@ _MODULE_EXEMPT_ROUTES = frozenset(
         # 餐廳點餐顧客端：登入即可點餐，不以 DIET_LOG／FINANCE 為前提（決策 15、issue #21 規則 1）
         ("GET", f"{_V1}/restaurant/sessions/"),
         ("GET", f"{_V1}/restaurant/sessions/{{meal_session_id}}"),
+        # 購物車同樣只需登入（決策 15）
+        ("PUT", f"{_V1}/restaurant/sessions/{{meal_session_id}}/cart/items/{{meal_session_item_id}}"),
+        ("GET", f"{_V1}/restaurant/sessions/{{meal_session_id}}/cart"),
+        ("GET", f"{_V1}/restaurant/carts"),
         # Chat：僅「建立房間」需要 CHAT 模組，瀏覽與加入既有房間不需要（CONTEXT.md ChatRoom）
         ("GET", f"{_V1}/chat/rooms"),
         ("GET", f"{_V1}/chat/rooms/{{room_id}}"),

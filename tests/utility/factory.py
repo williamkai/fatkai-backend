@@ -24,9 +24,10 @@ from app.features.fitness.models import Exercise
 from app.features.health.models.body_metric_log import BodyMetricLog
 from app.features.note.models import Note
 from app.features.nutrition.models import DietLog, FoodCategory, FoodItem, FoodVendor, FoodVendorItem
-from app.features.restaurant.models import MealSession, MealSessionItem, RestaurantSettings
+from app.features.restaurant.models import Cart, CartItem, MealSession, MealSessionItem, MenuItem, RestaurantSettings
 from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole, UserSocialAccount
 from app.shared.constants import (
+    CartStatus,
     MealSessionStatus,
     MealType,
     ModuleAccessStatus,
@@ -255,6 +256,19 @@ def build_food_item(  # noqa: PLR0913
 def build_restaurant_settings(*, id: int) -> RestaurantSettings:
     """餐廳設定只有一列（由 migration 建立）；這裡只供驗證單列約束的測試建立多餘的列。"""
     return RestaurantSettings(id=id)
+
+
+def build_restaurant_menu_item(*, name: str) -> MenuItem:
+    """建立真實並行測試所需的 Menu Item。"""
+    return MenuItem(
+        name=name,
+        price=120,
+        calories=Decimal("650.5"),
+        protein=Decimal("32.25"),
+        fat=Decimal("20.50"),
+        carbohydrates=Decimal("80.75"),
+        sodium=Decimal("900"),
+    )
 
 
 def build_training_set_row[T](
@@ -635,6 +649,36 @@ class MealSessionItemFactory:
             item_id = item.id
             await session.commit()
             return item_id
+
+
+class CartFactory:
+    """直接建立任意狀態及到期時間的購物車與明細。"""
+
+    def __init__(self, session_factory: AsyncSessionFactory) -> None:
+        self._session_factory = session_factory
+
+    async def create(
+        self,
+        *,
+        user_id: int,
+        meal_session_id: int,
+        expires_at: datetime,
+        lines: Mapping[int, int],
+        status: CartStatus = CartStatus.ACTIVE,
+    ) -> int:
+        async with self._session_factory() as session:
+            cart = Cart(user_id=user_id, meal_session_id=meal_session_id, expires_at=expires_at, status=status)
+            session.add(cart)
+            await session.flush()
+            session.add_all(
+                [
+                    CartItem(cart_id=cart.id, meal_session_item_id=item_id, quantity=qty)
+                    for item_id, qty in lines.items()
+                ]
+            )
+            cart_id = cart.id
+            await session.commit()
+            return cart_id
 
 
 class NoteFactory:

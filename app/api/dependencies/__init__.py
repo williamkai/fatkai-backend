@@ -52,6 +52,7 @@ from .providers import (
     AuthServiceDep,
     BodyMetricServiceDep,
     BodyMetricUseCaseDep,
+    CartServiceDep,
     ChatMessageServiceDep,
     ChatRoomServiceDep,
     CloseFinanceAccountUseCaseDep,
@@ -216,6 +217,7 @@ __all__ = [
     "MenuItemServiceDep",
     "RestaurantSettingsServiceDep",
     "CustomerMenuServiceDep",
+    "CartServiceDep",
     # UseCase
     "AdminFileUseCaseDep",
     "DeleteImageTransformUseCaseDep",

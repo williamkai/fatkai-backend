@@ -9,6 +9,10 @@ from httpx import AsyncClient, Response
 
 from app.shared.constants import MealSessionStatus, MealType
 from app.utils.date_utils import now_utc, today_tpe
+from tests.integration.api.restaurant_cart_test_support import CartSetup
+from tests.integration.api.restaurant_cart_test_support import (
+    cart_setup as cart_setup,  # noqa: PLC0414
+)
 from tests.integration.api.restaurant_test_support import (
     ADMIN_MEAL_SESSIONS,
     ADMIN_MENU_ITEMS,
@@ -79,6 +83,7 @@ async def test_add_meal_session_item_given_active_menu_item_will_return_item(
 
     assert added["meal_session_id"] == session["id"]
     assert (added["capacity"], added["sold_qty"], added["is_open_for_new"]) == (30, 0, True)
+    assert added["reserved_qty"] == 0
     assert added["menu_item"] == {
         "id": menu["id"],
         "name": menu["name"],
@@ -447,3 +452,43 @@ async def test_delete_menu_item_given_used_by_upcoming_session_will_return_409(
             assert listed[0]["menu_item"]["is_deleted"] is False
         else:
             assert listed[0]["menu_item"]["is_deleted"] is True
+
+
+async def test_list_meal_session_items_given_reservations_will_return_reserved_qty(cart_setup: CartSetup) -> None:
+    meal = await cart_setup.meal()
+    item, _ = await cart_setup.item(meal, capacity=10, sold=2)
+    other, _ = await cart_setup.user()
+    await cart_setup.seed(meal, {item: 3})
+    await cart_setup.seed(meal, {item: 4}, user_id=other, expires_at=now_utc() - timedelta(seconds=1))
+    items = data_of(await cart_setup.client.get(_items_path(meal), headers=cart_setup.admin))
+    assert (items[0]["sold_qty"], items[0]["reserved_qty"]) == (2, 3)
+
+
+async def test_update_meal_session_item_given_capacity_below_sold_and_reserved_will_return_409(
+    cart_setup: CartSetup,
+) -> None:
+    meal = await cart_setup.meal()
+    item, _ = await cart_setup.item(meal, capacity=10, sold=2)
+    await cart_setup.seed(meal, {item: 3})
+    path = f"{_items_path(meal)}{item}"
+    rejected = await cart_setup.client.patch(path, headers=cart_setup.admin, json={"capacity": 4})
+    _assert_error(rejected, 409, "備料量不能低於已售出與保留中的份數")
+    accepted = data_of(await cart_setup.client.patch(path, headers=cart_setup.admin, json={"capacity": 5}))
+    assert (accepted["capacity"], accepted["reserved_qty"]) == (5, 3)
+
+
+async def test_remove_meal_session_item_given_active_reservation_will_return_409(cart_setup: CartSetup) -> None:
+    meal = await cart_setup.meal()
+    active_item, _ = await cart_setup.item(meal)
+    expired_item, _ = await cart_setup.item(meal)
+    other, _ = await cart_setup.user()
+    await cart_setup.seed(meal, {active_item: 1})
+    expired_cart = await cart_setup.seed(
+        meal, {expired_item: 1}, user_id=other, expires_at=now_utc() - timedelta(seconds=1)
+    )
+    rejected = await cart_setup.client.delete(f"{_items_path(meal)}{active_item}", headers=cart_setup.admin)
+    _assert_error(rejected, 409, "已有人購買或保留的菜色不能移除，請改為停止新增")
+    assert (
+        data_of(await cart_setup.client.delete(f"{_items_path(meal)}{expired_item}", headers=cart_setup.admin)) is True
+    )
+    assert (await cart_setup.snapshot(expired_cart))[2] == 0

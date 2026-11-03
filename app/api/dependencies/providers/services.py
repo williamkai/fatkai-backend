@@ -44,6 +44,7 @@ from app.features.nutrition.services import (
     RecommendationBlocklistService,
 )
 from app.features.restaurant.services import (
+    CartService,
     CustomerMenuService,
     MealSessionItemService,
     MealSessionService,
@@ -55,6 +56,7 @@ from app.features.user.services import AdminService, ModuleAvailabilityService, 
 from .core import DBSessionDep, RedisDep
 from .repos import (
     BodyMetricRepoDep,
+    CartRepoDep,
     ChatMessageRepoDep,
     ChatRoomMemberRepoDep,
     ChatRoomRepoDep,
@@ -699,10 +701,16 @@ MenuItemServiceDep = Annotated[MenuItemService, Depends(get_menu_item_service)]
 
 
 def get_meal_session_service(
-    session: DBSessionDep, meal_session_repo: MealSessionRepoDep, meal_session_item_repo: MealSessionItemRepoDep
+    session: DBSessionDep,
+    meal_session_repo: MealSessionRepoDep,
+    meal_session_item_repo: MealSessionItemRepoDep,
+    cart_repo: CartRepoDep,
 ) -> MealSessionService:
     return MealSessionService(
-        session=session, meal_session_repo=meal_session_repo, meal_session_item_repo=meal_session_item_repo
+        session=session,
+        meal_session_repo=meal_session_repo,
+        meal_session_item_repo=meal_session_item_repo,
+        cart_repo=cart_repo,
     )
 
 
@@ -714,12 +722,14 @@ def get_meal_session_item_service(
     meal_session_repo: MealSessionRepoDep,
     menu_item_repo: MenuItemRepoDep,
     meal_session_item_repo: MealSessionItemRepoDep,
+    cart_repo: CartRepoDep,
 ) -> MealSessionItemService:
     return MealSessionItemService(
         session=session,
         meal_session_repo=meal_session_repo,
         menu_item_repo=menu_item_repo,
         meal_session_item_repo=meal_session_item_repo,
+        cart_repo=cart_repo,
     )
 
 
@@ -736,9 +746,24 @@ RestaurantSettingsServiceDep = Annotated[RestaurantSettingsService, Depends(get_
 
 
 def get_customer_menu_service(
-    meal_session_repo: MealSessionRepoDep, meal_session_item_repo: MealSessionItemRepoDep
+    meal_session_repo: MealSessionRepoDep, meal_session_item_repo: MealSessionItemRepoDep, cart_repo: CartRepoDep
 ) -> CustomerMenuService:
-    return CustomerMenuService(meal_session_repo=meal_session_repo, meal_session_item_repo=meal_session_item_repo)
+    return CustomerMenuService(
+        meal_session_repo=meal_session_repo, meal_session_item_repo=meal_session_item_repo, cart_repo=cart_repo
+    )
 
 
 CustomerMenuServiceDep = Annotated[CustomerMenuService, Depends(get_customer_menu_service)]
+
+
+def get_cart_service(
+    session: DBSessionDep,
+    cart_repo: CartRepoDep,
+    meal_session_repo: MealSessionRepoDep,
+    meal_session_item_repo: MealSessionItemRepoDep,
+    restaurant_settings_repo: RestaurantSettingsRepoDep,
+) -> CartService:
+    return CartService(session, cart_repo, meal_session_repo, meal_session_item_repo, restaurant_settings_repo)
+
+
+CartServiceDep = Annotated[CartService, Depends(get_cart_service)]

@@ -10,7 +10,7 @@ _MENU_NOT_FOUND = "菜色不存在或已刪除"
 _CANCELLED = "已取消的訂購餐次不能修改"
 
 LIST_SUMMARY = "[Admin] 查詢餐次菜色"
-LIST_DESC = "依加入順序列出訂購餐次的菜色，包含停用或已刪除的 Menu Item；最多 50 道，不分頁。"
+LIST_DESC = "依加入順序列出訂購餐次的菜色與有效保留量，包含停用或已刪除的 Menu Item；最多 50 道，不分頁。"
 LIST_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
@@ -42,7 +42,7 @@ CREATE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 )
 
 PATCH_SUMMARY = "[Admin] 更新餐次備料量"
-PATCH_DESC = "修改份數或開放新增狀態；減少份數時不能低於已售份數，相同值不算修改。"
+PATCH_DESC = "修改份數或開放新增狀態；減少份數時不能低於已售與有效保留份數合計，相同值不算修改。"
 PATCH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
@@ -55,12 +55,12 @@ PATCH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     | doc_from_exc(
         ConflictError,
         description="餐次狀態或份數不允許修改",
-        examples={"已取消": _CANCELLED, "低於已售": "備料量不能低於已售出與保留中的份數"},
+        examples={"已取消": _CANCELLED, "低於已售與有效保留": "備料量不能低於已售出與保留中的份數"},
     ),
 )
 
 DELETE_SUMMARY = "[Admin] 移除餐次菜色"
-DELETE_DESC = "移除沒有已售份數的菜色；移除後可重新加入。"
+DELETE_DESC = "移除沒有已售份數與有效保留的菜色，過期或已結束購物車的舊明細一併刪除；移除後可重新加入。"
 DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     dict[int | str, dict[str, Any]],
     BASE_RESPONSES
@@ -72,7 +72,7 @@ DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
     )
     | doc_from_exc(
         ConflictError,
-        description="餐次狀態或已售份數不允許移除",
+        description="餐次狀態、已售份數或有效保留不允許移除",
         examples={"已取消": _CANCELLED, "已有購買": "已有人購買或保留的菜色不能移除，請改為停止新增"},
     ),
 )

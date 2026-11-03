@@ -7,7 +7,12 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.exceptions import ConflictError, DatabaseError
 from app.features.restaurant.models import MealSession, MenuItem
-from app.features.restaurant.repositories import MealSessionItemRepository, MealSessionRepository, MenuItemRepository
+from app.features.restaurant.repositories import (
+    CartRepository,
+    MealSessionItemRepository,
+    MealSessionRepository,
+    MenuItemRepository,
+)
 from app.features.restaurant.schemas.meal_session_item_schema import MealSessionItemCreate
 from app.features.restaurant.services import MealSessionItemService
 from app.shared.constants import MealSessionStatus
@@ -30,7 +35,7 @@ async def test_add_meal_session_item_given_unique_violation_will_raise_conflict(
     error = DatabaseError()
     error.__cause__ = IntegrityError("INSERT", {}, Exception("duplicate key"))
     item_repo.create.side_effect = error
-    service = MealSessionItemService(mock_db, session_repo, menu_repo, item_repo)
+    service = MealSessionItemService(mock_db, session_repo, menu_repo, item_repo, AsyncMock(spec=CartRepository))
 
     with pytest.raises(ConflictError, match="這道菜色已在此訂購餐次中"):
         await service.add_meal_session_item(1, MealSessionItemCreate(menu_item_id=2, capacity=30))

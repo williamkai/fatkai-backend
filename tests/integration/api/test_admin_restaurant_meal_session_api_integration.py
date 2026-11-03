@@ -9,8 +9,12 @@ import pytest
 from httpx import AsyncClient, Response
 
 from app.features.restaurant.models import MealSession
-from app.shared.constants import MealSessionStatus, MealType
+from app.shared.constants import CartStatus, MealSessionStatus, MealType
 from app.utils.date_utils import TPE_TZ, UTC_TZ, now_utc, today_tpe
+from tests.integration.api.restaurant_cart_test_support import CartSetup
+from tests.integration.api.restaurant_cart_test_support import (
+    cart_setup as cart_setup,  # noqa: PLC0414
+)
 from tests.integration.api.restaurant_test_support import (
     ADMIN_MEAL_SESSIONS,
     admin_headers,
@@ -465,3 +469,23 @@ async def test_meal_session_endpoints_given_missing_or_deleted_id_will_return_40
     response = await _action(async_client, headers, meal_session_id, action)
 
     _assert_error(response, 404, _NOT_FOUND_MESSAGE)
+
+
+async def test_cancel_meal_session_given_active_carts_will_abandon_them(cart_setup: CartSetup) -> None:
+    await cart_setup.settings(max_active_carts_per_user=1)
+    meal = await cart_setup.meal()
+    item, _ = await cart_setup.item(meal)
+    other, other_headers = await cart_setup.user()
+    first_cart = await cart_setup.seed(meal, {item: 1})
+    second_cart = await cart_setup.seed(meal, {item: 2}, user_id=other)
+    result = data_of(await cart_setup.client.post(f"{ADMIN_MEAL_SESSIONS}{meal}/cancel", headers=cart_setup.admin))
+    assert result["status"] == MealSessionStatus.CANCELLED
+    assert (await cart_setup.snapshot(first_cart))[0] == CartStatus.ABANDONED
+    assert (await cart_setup.snapshot(second_cart))[0] == CartStatus.ABANDONED
+    for headers in (cart_setup.headers, other_headers):
+        carts = data_of(await cart_setup.client.get("/v1/restaurant/carts", headers=headers))
+        assert carts["active_cart_count"] == 0
+    next_meal = await cart_setup.meal(4)
+    next_item, _ = await cart_setup.item(next_meal)
+    for headers in (cart_setup.headers, other_headers):
+        assert data_of(await cart_setup.put(next_meal, next_item, 1, headers))["total_quantity"] == 1

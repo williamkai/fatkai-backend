@@ -10,6 +10,10 @@ from httpx import AsyncClient
 from app.core.config import settings
 from app.shared.constants import MealSessionStatus, MealType
 from app.utils.date_utils import TPE_TZ, now_utc, today_tpe
+from tests.integration.api.restaurant_cart_test_support import CartSetup
+from tests.integration.api.restaurant_cart_test_support import (
+    cart_setup as cart_setup,  # noqa: PLC0414
+)
 from tests.integration.api.restaurant_test_support import (
     ADMIN_MENU_ITEMS,
     admin_headers,
@@ -280,3 +284,15 @@ async def test_get_restaurant_session_menu_given_hidden_session_will_return_404(
 
     assert response.status_code == 404, response.text
     assert (response.json()["code"], response.json()["message"]) == ("RES_NOT_FOUND", _UNAVAILABLE)
+
+
+async def test_get_restaurant_session_menu_given_reservations_will_subtract_active_holds(cart_setup: CartSetup) -> None:
+    meal = await cart_setup.meal()
+    item, _ = await cart_setup.item(meal, capacity=10, sold=2)
+    other, _ = await cart_setup.user()
+    expired, _ = await cart_setup.user()
+    await cart_setup.seed(meal, {item: 3})
+    await cart_setup.seed(meal, {item: 1}, user_id=other)
+    await cart_setup.seed(meal, {item: 4}, user_id=expired, expires_at=now_utc() - timedelta(seconds=1))
+    menu = data_of(await cart_setup.client.get(f"{_SESSIONS}{meal}", headers=cart_setup.headers))
+    assert menu["items"][0]["available_qty"] == 4

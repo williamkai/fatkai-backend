@@ -8,8 +8,8 @@ from app.shared.schema_validators import reject_explicit_null_fields
 # 份數範圍只在 API 檢查；DB 只擋負數，留給第 7 批無法供餐取消調降（issue #19 第 7 節）
 _CAPACITY_MIN = 1
 _CAPACITY_MAX = 9999
-# 「不得低於已售」需要比對既有值，由 Service 檢查
-_CAPACITY_DESC = "餐次備料量 (可售份數，1～9,999)；減少時不得低於已售份數"
+# 「不得低於已售＋有效保留」需要比對既有值與購物車，由 Service 檢查
+_CAPACITY_DESC = "餐次備料量 (可售份數，1～9,999)；減少時不得低於已售與有效保留份數的合計"
 _OPEN_FOR_NEW_DESC = "是否開放新增；false 為停止新增，已加入購物車與已售者不受影響"
 
 
@@ -59,6 +59,9 @@ class MealSessionItemRead(AutoSchema):
     menu_item: MenuItemBriefRead = Field(..., description="Menu Item 摘要")
     capacity: int = Field(..., description="餐次備料量 (可售份數)")
     sold_qty: int = Field(..., description="已售份數 (付款成功時累加)")
+    reserved_qty: int = Field(
+        ..., ge=0, description="有效保留量 (有效購物車中的份數合計)；份數下限為 max(1, sold_qty + reserved_qty)"
+    )
     is_open_for_new: bool = Field(..., description="是否開放新增 (false=停止新增)")
     created_at: datetime = Field(..., description="建立時間 (UTC)")
     updated_at: datetime = Field(..., description="最後更新時間 (UTC)")

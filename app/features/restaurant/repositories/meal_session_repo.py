@@ -68,6 +68,18 @@ class MealSessionRepository(BaseRepository[MealSession]):
         ]
         return (await self.db.execute(select(self.model).where(*conditions))).scalars().first()
 
+    async def get_visible_for_share(self, meal_session_id: int) -> MealSession | None:
+        """鎖住顧客可讀的餐次，與後臺修改互斥並強制重讀。"""
+        conditions = [
+            self.model.id == meal_session_id,
+            self.model.deleted_at.is_(None),
+            self.model.status.in_([MealSessionStatus.PUBLISHED, MealSessionStatus.CLOSED]),
+        ]
+        stmt = (
+            select(self.model).where(*conditions).with_for_update(read=True).execution_options(populate_existing=True)
+        )
+        return (await self.db.execute(stmt)).scalars().first()
+
     async def get_by_id_for_update(self, meal_session_id: int) -> MealSession | None:
         """鎖定未刪除的訂購餐次並強制重讀，讓狀態與時間檢查使用最新值。"""
         stmt = (

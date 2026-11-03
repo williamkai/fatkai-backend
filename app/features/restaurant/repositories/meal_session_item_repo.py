@@ -54,6 +54,24 @@ class MealSessionItemRepository(BaseRepository[MealSessionItem]):
         )
         return (await self.db.execute(stmt)).scalars().first()
 
+    async def get_customer_item_for_update(
+        self, meal_session_id: int, meal_session_item_id: int
+    ) -> MealSessionItem | None:
+        """只鎖定備料量，已刪除的 Menu Item 與不存在的菜色相同。"""
+        conditions = [
+            self.model.meal_session_id == meal_session_id,
+            self.model.id == meal_session_item_id,
+            MenuItem.deleted_at.is_(None),
+        ]
+        stmt = (
+            select(self.model)
+            .join(self.model.menu_item)
+            .where(*conditions)
+            .with_for_update(of=MealSessionItem)
+            .execution_options(populate_existing=True)
+        )
+        return (await self.db.execute(stmt)).scalars().first()
+
     async def exists_for_menu_item(self, meal_session_id: int, menu_item_id: int) -> bool:
         stmt = select(
             exists().where(self.model.meal_session_id == meal_session_id, self.model.menu_item_id == menu_item_id)

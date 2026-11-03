@@ -1,6 +1,7 @@
 from .core import ConnectionManagerDep, DBSessionDep, RedisDep
 from .repos import (
     BodyMetricRepoDep,
+    CartRepoDep,
     ChatMessageRepoDep,
     ChatRoomMemberRepoDep,
     ChatRoomRepoDep,
@@ -48,6 +49,7 @@ from .services import (
     AdminServiceDep,
     AuthServiceDep,
     BodyMetricServiceDep,
+    CartServiceDep,
     ChatMessageServiceDep,
     ChatRoomServiceDep,
     CoachingInvitationServiceDep,
@@ -184,6 +186,7 @@ __all__ = [
     "MenuItemRepoDep",
     "MealSessionRepoDep",
     "MealSessionItemRepoDep",
+    "CartRepoDep",
     # Service Dependencies
     "TokenServiceDep",
     "EmailSenderDep",
@@ -231,6 +234,7 @@ __all__ = [
     "MealSessionItemServiceDep",
     "RestaurantSettingsServiceDep",
     "CustomerMenuServiceDep",
+    "CartServiceDep",
     # Usecase Dependencies
     "GetAppOptionsUseCaseDep",
     "GetDailyDashboardUseCaseDep",

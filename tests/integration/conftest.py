@@ -33,6 +33,7 @@ from tests.support.integration_resources import (
 from tests.utility.factory import (
     ApiUserFactory,
     BodyMetricFactory,
+    CartFactory,
     ChatFactory,
     DateInviteFactory,
     FoodCatalogFactory,
@@ -149,6 +150,11 @@ async def meal_session_factory(transactional_session_factory: AsyncSessionFactor
 @pytest_asyncio.fixture
 async def meal_session_item_factory(transactional_session_factory: AsyncSessionFactory) -> MealSessionItemFactory:
     return MealSessionItemFactory(transactional_session_factory)
+
+
+@pytest_asyncio.fixture
+async def cart_factory(transactional_session_factory: AsyncSessionFactory) -> CartFactory:
+    return CartFactory(transactional_session_factory)
 
 
 @pytest_asyncio.fixture

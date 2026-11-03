@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints.restaurant import sessions
+from app.api.v1.endpoints.restaurant import carts, sessions
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 顧客端餐廳點餐 Router 組裝
@@ -9,6 +9,7 @@ from app.api.v1.endpoints.restaurant import sessions
 # ─────────────────────────────────────────────────────────────────────────────
 
 restaurant_router = APIRouter()
+restaurant_router.include_router(carts.router, tags=["Restaurant - Carts"])
 restaurant_router.include_router(sessions.router, prefix="/sessions", tags=["Restaurant - Sessions"])
 
 

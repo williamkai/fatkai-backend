@@ -491,3 +491,13 @@ class MealSessionStatus(StrEnum):
     PUBLISHED = "published"  # 已發布：收單截止前可下單
     CLOSED = "closed"  # 已收單：截止前提早停止接單，截止前可重新開放
     CANCELLED = "cancelled"  # 已取消：終態，之後不能再修改
+
+
+class CartStatus(StrEnum):
+    """購物車狀態 (對應 restaurant_carts.status)；是否「有效」看到期時間，不只看狀態（issue #22 規則 2）。
+
+    第 3 批結帳再加入 checking_out、converted（issue #22 規則 11）。
+    """
+
+    ACTIVE = "active"  # 進行中：現在早於 expires_at 才算有效，過期後狀態可能仍是 active
+    ABANDONED = "abandoned"  # 已結束：移除最後一份、過期後同餐次再加入、或餐次被取消
