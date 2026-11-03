@@ -47,13 +47,6 @@ from app.features.nutrition.repositories import (
     FoodVendorRepository,
     RecommendationBlocklistRepository,
 )
-from app.features.restaurant.repositories import (
-    CartRepository,
-    MealSessionItemRepository,
-    MealSessionRepository,
-    MenuItemRepository,
-    RestaurantSettingsRepository,
-)
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
@@ -128,11 +121,6 @@ TrainingProgramRepoDep = Annotated[TrainingProgramRepository, Depends(get_repo(T
 TrainingOverrideRepoDep = Annotated[TrainingOverrideRepository, Depends(get_repo(TrainingOverrideRepository))]
 ImageTransformJobRepoDep = Annotated[ImageTransformJobRepository, Depends(get_repo(ImageTransformJobRepository))]
 ImageTransformStyleRepoDep = Annotated[ImageTransformStyleRepository, Depends(get_repo(ImageTransformStyleRepository))]
-MenuItemRepoDep = Annotated[MenuItemRepository, Depends(get_repo(MenuItemRepository))]
-MealSessionRepoDep = Annotated[MealSessionRepository, Depends(get_repo(MealSessionRepository))]
-MealSessionItemRepoDep = Annotated[MealSessionItemRepository, Depends(get_repo(MealSessionItemRepository))]
-RestaurantSettingsRepoDep = Annotated[RestaurantSettingsRepository, Depends(get_repo(RestaurantSettingsRepository))]
-CartRepoDep = Annotated[CartRepository, Depends(get_repo(CartRepository))]
 
 
 def _get_finance_sync_status_repo(  # noqa: PLR0913

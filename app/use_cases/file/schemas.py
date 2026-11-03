@@ -49,9 +49,7 @@ class FileResourceRead(AutoSchema):
     created_at: datetime = Field(..., description="上傳時間")
     is_bound: bool = Field(
         ...,
-        description=(
-            "是否被 note 附件表、food、exercise、約會地點圖片、圖片轉換 Job（來源／結果）或餐廳菜色引用（非孤兒）"
-        ),
+        description="是否被 note 附件表、food、exercise、約會地點圖片或圖片轉換 Job（來源／結果）引用（非孤兒）",
     )
 
 

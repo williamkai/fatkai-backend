@@ -22,7 +22,7 @@ Admin 分頁列出系統內上傳的圖片檔案，含綁定狀態。
 `PageResponseSchema`：`data.items` 為當頁檔案；`data.total` 依篩選條件為對應總筆數。
 
 ## 欄位說明
-- `is_bound = true`：被筆記附件表、食物、運動項目、約會地點圖片、圖片轉換 Job（來源／結果圖）或餐廳菜色引用
+- `is_bound = true`：被筆記附件表、食物、運動項目、約會地點圖片或圖片轉換 Job（來源／結果圖）引用
 - `is_bound = false`：未被任何內容引用
 - `purpose = library`：素材庫永久資產，即使 `is_bound = false` 也不會被孤兒清除
 - `purpose = attachment`：一般附件，未被引用即為孤兒
@@ -76,7 +76,7 @@ PURGE_ORPHANS_DESC = """
 Admin 一次刪除系統內所有 User 中，建立時間已**嚴格超過 24 小時**的未使用孤兒圖片（磁碟 + 資料庫）。
 
 孤兒定義：`purpose = attachment` 且未被 `note_file_attachments`、食物 `image_file_id`、運動 `image_file_id`、
-約會地點 `image_file_id`、圖片轉換 Job（來源／結果圖）、餐廳菜色 `image_file_id` 任一引用（包含已軟刪除的菜色）。
+約會地點 `image_file_id`、圖片轉換 Job（來源／結果圖）任一引用。
 
 `purpose = library` 的素材庫資產本來就不綁定任何內容，一律排除在清除範圍外。
 

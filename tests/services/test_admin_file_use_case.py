@@ -18,7 +18,6 @@ from app.features.fitness.repositories import ExerciseRepository
 from app.features.image_transform.repositories import ImageTransformJobRepository
 from app.features.note.repositories import NoteFileAttachmentRepository
 from app.features.nutrition.repositories import FoodItemRepository
-from app.features.restaurant.repositories import MenuItemRepository
 from app.shared.constants import FilePurpose
 from app.shared.types import PaginationResult
 from app.use_cases.file import AdminFileUseCase
@@ -49,7 +48,6 @@ def _use_case(
     exercise_repo: AsyncMock | None = None,
     date_location_repo: AsyncMock | None = None,
     image_transform_job_repo: AsyncMock | None = None,
-    menu_item_repo: AsyncMock | None = None,
 ) -> AdminFileUseCase:
     note = note_repo or AsyncMock(spec=NoteFileAttachmentRepository)
     food = food_repo or AsyncMock(spec=FoodItemRepository)
@@ -65,10 +63,6 @@ def _use_case(
     image_transform_job.file_bound_exists = ImageTransformJobRepository.file_bound_exists
     if image_transform_job_repo is None:
         image_transform_job.list_referenced_file_ids = AsyncMock(return_value=set())
-    menu_item = menu_item_repo or AsyncMock(spec=MenuItemRepository)
-    menu_item.file_bound_exists = MenuItemRepository.file_bound_exists
-    if menu_item_repo is None:
-        menu_item.list_referenced_file_ids.return_value = set()
     return AdminFileUseCase(
         file_service=file_service or AsyncMock(spec=FileService),
         file_resource_repo=file_repo,
@@ -77,7 +71,6 @@ def _use_case(
         exercise_repo=exercise,
         date_location_repo=date_location,
         image_transform_job_repo=image_transform_job,
-        menu_item_repo=menu_item,
     )
 
 
@@ -491,12 +484,11 @@ _OWNER_REPOS = {
     "exercise_repo": ExerciseRepository,
     "date_location_repo": DateLocationRepository,
     "image_transform_job_repo": ImageTransformJobRepository,
-    "menu_item_repo": MenuItemRepository,
 }
 
 
 def _owner_repos_referencing(owner: str, file_id: int) -> dict[str, AsyncMock]:
-    """六種 owning-feature repo；只有 owner 回報引用 file_id。"""
+    """五種 owning-feature repo；只有 owner 回報引用 file_id。"""
     repos: dict[str, AsyncMock] = {}
     for name, repo_class in _OWNER_REPOS.items():
         repo = AsyncMock(spec=repo_class)
@@ -509,7 +501,7 @@ def _owner_repos_referencing(owner: str, file_id: int) -> dict[str, AsyncMock]:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("owner", list(_OWNER_REPOS))
 async def test_admin_file_given_each_owner_reference_will_mark_bound_and_block_delete_and_purge(owner: str) -> None:
-    """六種引用來源都要讓 list 顯示 is_bound、單檔刪除被拒、purge 保留該檔案。"""
+    """五種引用來源都要讓 list 顯示 is_bound、單檔刪除被拒、purge 保留該檔案。"""
     record = _file_record(5)
     file_repo = AsyncMock(spec=FileResourceRepository)
     file_repo.paginate_admin_files = AsyncMock(

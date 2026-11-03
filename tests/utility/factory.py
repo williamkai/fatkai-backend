@@ -1,6 +1,6 @@
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
@@ -24,20 +24,9 @@ from app.features.fitness.models import Exercise
 from app.features.health.models.body_metric_log import BodyMetricLog
 from app.features.note.models import Note
 from app.features.nutrition.models import DietLog, FoodCategory, FoodItem, FoodVendor, FoodVendorItem
-from app.features.restaurant.models import Cart, CartItem, MealSession, MealSessionItem, MenuItem, RestaurantSettings
 from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole, UserSocialAccount
-from app.shared.constants import (
-    CartStatus,
-    MealSessionStatus,
-    MealType,
-    ModuleAccessStatus,
-    ModuleCode,
-    NoteVisibility,
-    RoleName,
-    VendorChannel,
-)
+from app.shared.constants import ModuleAccessStatus, ModuleCode, NoteVisibility, RoleName, VendorChannel
 from app.shared.security import hash_password
-from app.utils.date_utils import TPE_TZ, today_tpe
 from tests.support.integration_database import AsyncSessionFactory
 
 _DEFAULT_PASSWORD = "password123"
@@ -250,24 +239,6 @@ def build_food_item(  # noqa: PLR0913
         parent_id=parent_id,
         allergens=allergens,
         client_uuid=uuid4(),
-    )
-
-
-def build_restaurant_settings(*, id: int) -> RestaurantSettings:
-    """餐廳設定只有一列（由 migration 建立）；這裡只供驗證單列約束的測試建立多餘的列。"""
-    return RestaurantSettings(id=id)
-
-
-def build_restaurant_menu_item(*, name: str) -> MenuItem:
-    """建立真實並行測試所需的 Menu Item。"""
-    return MenuItem(
-        name=name,
-        price=120,
-        calories=Decimal("650.5"),
-        protein=Decimal("32.25"),
-        fat=Decimal("20.50"),
-        carbohydrates=Decimal("80.75"),
-        sodium=Decimal("900"),
     )
 
 
@@ -578,107 +549,6 @@ class DateInviteFactory:
                 raise TestFactoryError("找不到指定的約會邀請任務")
             invite.expires_at = expires_at
             await session.commit()
-
-
-class MealSessionFactory:
-    """[測試專用] 直接建立任意狀態與時間的訂購餐次，供截止已過等 Service 無法建立的情境使用。"""
-
-    def __init__(self, session_factory: AsyncSessionFactory) -> None:
-        self._session_factory = session_factory
-
-    async def create(
-        self,
-        *,
-        service_date: date | None = None,
-        meal_type: MealType = MealType.LUNCH,
-        status: MealSessionStatus = MealSessionStatus.DRAFT,
-        order_cutoff_at: datetime | None = None,
-        pickup_start_at: datetime | None = None,
-        pickup_end_at: datetime | None = None,
-        deleted_at: datetime | None = None,
-    ) -> int:
-        day = service_date if service_date is not None else today_tpe() + timedelta(days=3)
-        async with self._session_factory() as session:
-            meal_session = MealSession(
-                service_date=day,
-                meal_type=meal_type,
-                status=status,
-                order_cutoff_at=order_cutoff_at
-                if order_cutoff_at is not None
-                else datetime.combine(day, time(10, 30), tzinfo=TPE_TZ),
-                pickup_start_at=pickup_start_at
-                if pickup_start_at is not None
-                else datetime.combine(day, time(11, 30), tzinfo=TPE_TZ),
-                pickup_end_at=pickup_end_at
-                if pickup_end_at is not None
-                else datetime.combine(day, time(13, 30), tzinfo=TPE_TZ),
-                deleted_at=deleted_at,
-            )
-            session.add(meal_session)
-            await session.flush()
-            meal_session_id = meal_session.id
-            await session.commit()
-            return meal_session_id
-
-
-class MealSessionItemFactory:
-    """[測試專用] 直接建立餐次備料量，可設定已售份數並略過 Service 規則。"""
-
-    def __init__(self, session_factory: AsyncSessionFactory) -> None:
-        self._session_factory = session_factory
-
-    async def create(
-        self,
-        *,
-        meal_session_id: int,
-        menu_item_id: int,
-        capacity: int = 30,
-        sold_qty: int = 0,
-        is_open_for_new: bool = True,
-    ) -> int:
-        async with self._session_factory() as session:
-            item = MealSessionItem(
-                meal_session_id=meal_session_id,
-                menu_item_id=menu_item_id,
-                capacity=capacity,
-                sold_qty=sold_qty,
-                is_open_for_new=is_open_for_new,
-            )
-            session.add(item)
-            await session.flush()
-            item_id = item.id
-            await session.commit()
-            return item_id
-
-
-class CartFactory:
-    """直接建立任意狀態及到期時間的購物車與明細。"""
-
-    def __init__(self, session_factory: AsyncSessionFactory) -> None:
-        self._session_factory = session_factory
-
-    async def create(
-        self,
-        *,
-        user_id: int,
-        meal_session_id: int,
-        expires_at: datetime,
-        lines: Mapping[int, int],
-        status: CartStatus = CartStatus.ACTIVE,
-    ) -> int:
-        async with self._session_factory() as session:
-            cart = Cart(user_id=user_id, meal_session_id=meal_session_id, expires_at=expires_at, status=status)
-            session.add(cart)
-            await session.flush()
-            session.add_all(
-                [
-                    CartItem(cart_id=cart.id, meal_session_item_id=item_id, quantity=qty)
-                    for item_id, qty in lines.items()
-                ]
-            )
-            cart_id = cart.id
-            await session.commit()
-            return cart_id
 
 
 class NoteFactory:
