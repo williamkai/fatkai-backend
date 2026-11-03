@@ -44,6 +44,7 @@ from app.features.nutrition.services import (
     RecommendationBlocklistService,
 )
 from app.features.restaurant.services import (
+    CustomerMenuService,
     MealSessionItemService,
     MealSessionService,
     MenuItemService,
@@ -732,3 +733,12 @@ def get_restaurant_settings_service(
 
 
 RestaurantSettingsServiceDep = Annotated[RestaurantSettingsService, Depends(get_restaurant_settings_service)]
+
+
+def get_customer_menu_service(
+    meal_session_repo: MealSessionRepoDep, meal_session_item_repo: MealSessionItemRepoDep
+) -> CustomerMenuService:
+    return CustomerMenuService(meal_session_repo=meal_session_repo, meal_session_item_repo=meal_session_item_repo)
+
+
+CustomerMenuServiceDep = Annotated[CustomerMenuService, Depends(get_customer_menu_service)]

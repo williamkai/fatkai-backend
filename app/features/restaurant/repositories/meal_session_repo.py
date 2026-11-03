@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from sqlalchemy import ColumnElement, asc, desc, exists, select
@@ -44,6 +44,29 @@ class MealSessionRepository(BaseRepository[MealSession]):
             )
         )
         return await self._paginate(stmt, page=page, per_page=per_page)
+
+    async def list_accepting(self, *, now: datetime, page: int, per_page: int) -> PaginationResult[MealSession]:
+        """顧客端列表：只列接單中，與 `MealSession.is_accepting_orders` 同一定義（issue #21 規則 2、3）。"""
+        conditions = [
+            self.model.deleted_at.is_(None),
+            self.model.status == MealSessionStatus.PUBLISHED,
+            self.model.order_cutoff_at > now,
+        ]
+        stmt = (
+            select(self.model)
+            .where(*conditions)
+            .order_by(asc(self.model.service_date), asc(self.model.pickup_start_at), asc(self.model.id))
+        )
+        return await self._paginate(stmt, page=page, per_page=per_page)
+
+    async def get_visible_to_customer(self, meal_session_id: int) -> MealSession | None:
+        """顧客能讀的餐次：未刪除且已發布或已收單；截止已過仍可讀（issue #21 規則 4）。"""
+        conditions = [
+            self.model.id == meal_session_id,
+            self.model.deleted_at.is_(None),
+            self.model.status.in_([MealSessionStatus.PUBLISHED, MealSessionStatus.CLOSED]),
+        ]
+        return (await self.db.execute(select(self.model).where(*conditions))).scalars().first()
 
     async def get_by_id_for_update(self, meal_session_id: int) -> MealSession | None:
         """鎖定未刪除的訂購餐次並強制重讀，讓狀態與時間檢查使用最新值。"""

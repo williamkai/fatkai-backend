@@ -374,6 +374,29 @@ async def test_publish_meal_session_given_no_open_item_will_return_409(
     assert published["status"] == "published"
 
 
+async def test_publish_meal_session_given_only_deleted_menu_item_open_will_return_409(
+    async_client: AsyncClient,
+    meal_session_factory: MealSessionFactory,
+    meal_session_item_factory: MealSessionItemFactory,
+) -> None:
+    """issue #21 規則 8：已刪除的 Menu Item 不算開放新增的菜色（#19 已知邊界）。"""
+    headers = await admin_headers(async_client)
+    session_id = await meal_session_factory.create()
+    deleted = await create_menu_item(async_client, headers, name="排骨便當")
+    data_of(await async_client.delete(f"{ADMIN_MENU_ITEMS}{deleted['id']}", headers=headers))
+    stopped = await create_menu_item(async_client, headers, name="雞腿便當")
+    await meal_session_item_factory.create(meal_session_id=session_id, menu_item_id=deleted["id"])
+    await meal_session_item_factory.create(
+        meal_session_id=session_id, menu_item_id=stopped["id"], is_open_for_new=False
+    )
+
+    response = await async_client.post(f"{ADMIN_MEAL_SESSIONS}{session_id}/publish", headers=headers)
+    current = data_of(await async_client.get(f"{ADMIN_MEAL_SESSIONS}{session_id}", headers=headers))
+
+    _assert_error(response, 409, "至少要有一道開放新增的菜色才能發布")
+    assert current["status"] == "draft"
+
+
 @pytest.mark.parametrize(
     "day_offset,status,deleted,blocked",
     [

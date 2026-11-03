@@ -53,6 +53,7 @@ from .services import (
     CoachingInvitationServiceDep,
     CoachingRelationshipServiceDep,
     CommentServiceDep,
+    CustomerMenuServiceDep,
     DateInviteGuestServiceDep,
     DateInviteServiceDep,
     DateLocationServiceDep,
@@ -229,6 +230,7 @@ __all__ = [
     "MealSessionServiceDep",
     "MealSessionItemServiceDep",
     "RestaurantSettingsServiceDep",
+    "CustomerMenuServiceDep",
     # Usecase Dependencies
     "GetAppOptionsUseCaseDep",
     "GetDailyDashboardUseCaseDep",

@@ -17,6 +17,7 @@ from app.api.v1.endpoints import (
     notification,
     nutrition,
     options,
+    restaurant,
     sync_status,
     user,
 )
@@ -82,6 +83,10 @@ api_router.include_router(image_transform.router, prefix="/image-transforms", ta
 # ── 推播通知 Notification ── /notifications/subscriptions
 
 notification.register_routes(api_router)
+
+# ── 餐廳點餐 Restaurant ── /restaurant/sessions（顧客端只需登入；後臺在 /admin/restaurant）
+
+restaurant.register_routes(api_router)
 
 # ── 基礎設施 ── /options、/files
 

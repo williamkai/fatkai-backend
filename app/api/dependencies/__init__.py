@@ -62,6 +62,7 @@ from .providers import (
     CommentUseCaseDep,
     CompleteRegistrationUseCaseDep,
     ConnectionManagerDep,
+    CustomerMenuServiceDep,
     DateInviteGuestServiceDep,
     DateInviteServiceDep,
     DateLocationServiceDep,
@@ -214,6 +215,7 @@ __all__ = [
     "MealSessionItemServiceDep",
     "MenuItemServiceDep",
     "RestaurantSettingsServiceDep",
+    "CustomerMenuServiceDep",
     # UseCase
     "AdminFileUseCaseDep",
     "DeleteImageTransformUseCaseDep",

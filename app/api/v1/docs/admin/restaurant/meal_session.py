@@ -94,7 +94,8 @@ DELETE_RESPONSES: dict[int | str, dict[str, Any]] = cast(
 
 PUBLISH_SUMMARY = "[Admin] 發布或重新開放訂購餐次"
 PUBLISH_DESC = """
-無 request body。草稿或已收單者可發布為 published：現在必須早於餐次收單截止，且至少要有一道開放新增的菜色。
+無 request body。草稿或已收單者可發布為 published：現在必須早於餐次收單截止，
+且至少要有一道開放新增的菜色（Menu Item 已刪除者不算）。
 已收單者透過相同動作重新開放；截止已過時須先延後收單截止。
 """
 PUBLISH_RESPONSES: dict[int | str, dict[str, Any]] = cast(
