@@ -17,7 +17,7 @@
 - `app/features/nutrition/repositories/food_item_repo.py`、`app/features/nutrition/repositories/diet_log_repo.py`
 - `app/features/nutrition/services/food_item_service.py`、`app/features/nutrition/services/diet_log_service.py`
 - `app/features/nutrition/use_cases/manage_own_food_item_image.py`、`app/features/nutrition/use_cases/manage_public_food_item_image.py`
-- `app/features/nutrition/schemas/food_item_schema.py`、`app/features/nutrition/schemas/diet_log_schema.py`、`app/features/nutrition/schemas/_decimal_types.py`、`app/features/nutrition/schemas/_validators.py`
+- `app/features/nutrition/schemas/food_item_schema.py`、`app/features/nutrition/schemas/diet_log_schema.py`、`app/features/nutrition/schemas/_decimal_types.py`
 - `app/features/file/services/file_service.py`（`commit_or_cleanup`、`get_file_by_id_for_update`、`cleanup_uncommitted_files`、`_upload_file_uncommitted`、`_replace_file_uncommitted`、`delete_from_disk`、`_store_upload`）
 - `app/use_cases/dashboard/get_daily_dashboard.py`、`app/use_cases/dashboard/schemas.py`
 - `app/use_cases/insights/get_energy_balance_insights.py`（僅讀 `execute`、`_load_daily_series`、`_build_consumed_maps`、`_resolve_day_consumed` 與檔頭說明）
@@ -492,7 +492,7 @@ sequenceDiagram
 - 商品身分由 Food Vendor 與 Vendor Product Code 決定；人工確認相同商品後，可用 `link_to_food_item_id` 連到既有公開根項目。匯入直接管理公開根項目，不走使用者手打食物的自動 Fork 流程。
 - 預檢與正式寫入之間仍可能有並行變更；唯一性衝突回 409，該批回滾，試跑成功不保證稍後的正式匯入必定成功。
 - `update_forks` 是明確選用的欄位更新例外，不新增或替換 Fork 的廠商關聯，也不改 DietLog Snapshot；選項與欄位規則見 [ADR-0012](../../adr/0012-food-vendor-category-and-catalog-import.md)。
-- 首次匯入及正式區商品連結核對見 [食物目錄操作清單](../../operations/release-food-vendor-catalog.md)；本輪沒有實際匯入或驗收正式資料。
+- 首次匯入的操作清單已隨發版完成移除（見 Git 歷史 `docs/operations/release-food-vendor-catalog.md`）；本輪沒有實際匯入或驗收正式資料。
 
 ## 觀察（非圖）
 - `app/features/nutrition/services/food_item_service.py:140`、`:150`：私有方法 `_serialize_forked`、`_apply_own_nutrients` 位於公開方法 `update_food`（`:159`）之前，未在類別底部；AGENTS.md 規定 private 方法放在最後。

@@ -185,7 +185,6 @@ make dk-clean
 | Worker 的 Redis 權限隔離 | [`image-toon-redis-acl.md`](docs/operations/image-toon-redis-acl.md) |
 | 圖片轉換設計與進度 | [`image-transform-engine.md`](docs/planning/image-transform-engine.md)、[ADR-0008](docs/adr/0008-background-workers-via-redis-streams.md)、[ADR-0009](docs/adr/0009-image-transform-styles-in-database.md) |
 | 架構圖（依賴、ER、各 feature） | [`docs/diagrams/`](docs/diagrams/) |
-| 版本演進紀錄 | [`docs/version_note/`](docs/version_note/) |
 | 審查紀錄與發版前審查規則 | [`docs/code-review/current.md`](docs/code-review/current.md)、[`review-process.md`](docs/agent-playbooks/review-process.md) |
 | OpenAPI 契約文字 | `app/api/v1/docs/` 與執行中的 `/docs` UI |
 
