@@ -30,8 +30,10 @@ from .rate_limit import (
     PushSubscriptionWriteRateLimitDep,
     RegisterRateLimitDep,
     ResendVerificationRateLimitDep,
+    ShopPublicReadRateLimitDep,
     WorkoutWriteRateLimitDep,
 )
+from .shop import require_shop_enabled
 from .ws_origin import require_ws_origin
 
 __all__ = [
@@ -45,6 +47,8 @@ __all__ = [
     "CurrentUser",
     "CurrentSuperUser",
     "require_module",
+    "require_shop_enabled",
+    "ShopPublicReadRateLimitDep",
     "LoginRateLimitDep",
     "RegisterRateLimitDep",
     "ResendVerificationRateLimitDep",

@@ -43,6 +43,7 @@ from app.features.nutrition.services import (
     FoodVendorService,
     RecommendationBlocklistService,
 )
+from app.features.shop.services import ProductCategoryService, ProductService
 from app.features.user.services import AdminService, ModuleAvailabilityService, UserService
 
 from .core import DBSessionDep, RedisDep
@@ -77,6 +78,10 @@ from .repos import (
     LifeGoalRepoDep,
     NoteFileAttachmentRepoDep,
     NoteRepoDep,
+    ProductCategoryRepoDep,
+    ProductImageRepoDep,
+    ProductRepoDep,
+    ProductVariantRepoDep,
     PushSubscriptionRepoDep,
     RecommendationBlocklistRepoDep,
     RoleRepoDep,
@@ -669,3 +674,38 @@ def get_image_transform_style_service(
 
 
 ImageTransformStyleServiceDep = Annotated[ImageTransformStyleService, Depends(get_image_transform_style_service)]
+
+
+# ==========================================
+# Shop
+# ==========================================
+
+
+def get_product_category_service(
+    session: DBSessionDep, product_category_repo: ProductCategoryRepoDep
+) -> ProductCategoryService:
+    return ProductCategoryService(session=session, product_category_repo=product_category_repo)
+
+
+ProductCategoryServiceDep = Annotated[ProductCategoryService, Depends(get_product_category_service)]
+
+
+def get_product_service(  # noqa: PLR0913
+    session: DBSessionDep,
+    product_repo: ProductRepoDep,
+    product_variant_repo: ProductVariantRepoDep,
+    product_image_repo: ProductImageRepoDep,
+    product_category_repo: ProductCategoryRepoDep,
+    file_service: FileServiceDep,
+) -> ProductService:
+    return ProductService(
+        session=session,
+        product_repo=product_repo,
+        product_variant_repo=product_variant_repo,
+        product_image_repo=product_image_repo,
+        product_category_repo=product_category_repo,
+        file_service=file_service,
+    )
+
+
+ProductServiceDep = Annotated[ProductService, Depends(get_product_service)]

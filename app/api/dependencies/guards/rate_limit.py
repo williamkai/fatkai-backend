@@ -107,6 +107,17 @@ PublicNoteReadRateLimitDep = Annotated[
     ),
 ]
 
+ShopPublicReadRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.shop_public_read_times,
+            seconds=_RATE_LIMIT.shop_public_read_seconds,
+            bucket="shop_public_read",
+        )
+    ),
+]
+
 FinanceBudgetWriteRateLimitDep = Annotated[
     None,
     Depends(

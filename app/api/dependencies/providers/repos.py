@@ -47,6 +47,12 @@ from app.features.nutrition.repositories import (
     FoodVendorRepository,
     RecommendationBlocklistRepository,
 )
+from app.features.shop.repositories import (
+    ProductCategoryRepository,
+    ProductImageRepository,
+    ProductRepository,
+    ProductVariantRepository,
+)
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
@@ -142,3 +148,7 @@ def _get_finance_sync_status_repo(  # noqa: PLR0913
 
 
 FinanceSyncStatusRepoDep = Annotated[FinanceSyncStatusRepo, Depends(_get_finance_sync_status_repo)]
+ProductCategoryRepoDep = Annotated[ProductCategoryRepository, Depends(get_repo(ProductCategoryRepository))]
+ProductRepoDep = Annotated[ProductRepository, Depends(get_repo(ProductRepository))]
+ProductVariantRepoDep = Annotated[ProductVariantRepository, Depends(get_repo(ProductVariantRepository))]
+ProductImageRepoDep = Annotated[ProductImageRepository, Depends(get_repo(ProductImageRepository))]

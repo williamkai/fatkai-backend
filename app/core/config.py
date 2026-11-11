@@ -159,6 +159,9 @@ class RateLimitConfig(BaseModel):
     # 換發憑證：每個 IP 每分鐘 30 次；refresh token 一次性且前端有跨分頁鎖，正常流量遠低於此
     auth_refresh_times: int = 30
     auth_refresh_seconds: int = 60
+    # Shop 公開瀏覽（分類、商品列表、商品頁）：免登入，以 IP 限速擋爬取與灌請求
+    shop_public_read_times: int = 120
+    shop_public_read_seconds: int = 60
 
 
 class ImageTransformConfig(BaseModel):
@@ -239,6 +242,8 @@ def _testing_rate_limit_config() -> RateLimitConfig:
         image_transform_create_seconds=60,
         auth_refresh_times=10000,
         auth_refresh_seconds=60,
+        shop_public_read_times=10000,
+        shop_public_read_seconds=60,
     )
 
 
@@ -275,6 +280,10 @@ class Settings(BaseSettings):
     TURNSTILE_ENABLED: bool = True
     TURNSTILE_SECRET_KEY: str | None = None
 
+    # --- Shop ---
+    # 此環境是否提供 Shop；關閉時所有 Shop 路由回 404（ADR-0015）。production 在正式販售前維持關閉
+    SHOP_ENABLED: bool = False
+
     # --- OAuth ---
     OAUTH: OAuthConfig
 
@@ -295,6 +304,7 @@ class Settings(BaseSettings):
         """測試模式關閉 Turnstile、放寬限流；啟用 Turnstile 時必須有 Secret。"""
         if self.MODE == "testing":
             object.__setattr__(self, "TURNSTILE_ENABLED", False)
+            object.__setattr__(self, "SHOP_ENABLED", True)
             object.__setattr__(self, "RATE_LIMIT", _testing_rate_limit_config())
             object.__setattr__(self, "IMAGE_TRANSFORM", ImageTransformConfig(result_consumer_enabled=False))
             return self

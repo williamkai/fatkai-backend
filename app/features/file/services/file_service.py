@@ -166,6 +166,20 @@ class FileService:
             raise NotFoundError(message="找不到該圖片檔案")
         return record
 
+    async def get_referenceable_images_for_update(self, user_id: int, file_ids: list[int]) -> list[FileResource]:
+        """
+        批次鎖定 user_id 可引用的圖片（規則同 get_referenceable_file_for_update），供一次引用多張圖的功能使用。
+        任何一個 id 不存在或不可引用都回相同 404；非圖片檔（例如素材庫影片）則拒絕。
+        """
+        unique_ids = sorted(set(file_ids))
+        records = await self.file_resource_repo.get_by_ids_for_update(unique_ids)
+        allowed = [r for r in records if r.user_id == user_id or r.purpose == FilePurpose.LIBRARY]
+        if len(allowed) != len(unique_ids):
+            raise NotFoundError(message="找不到該圖片檔案")
+        if any(not (record.file_type or "").startswith("image/") for record in allowed):
+            raise BusinessError(message="只能選用圖片檔")
+        return allowed
+
     async def cleanup_uncommitted_files(self, urls: list[str]) -> None:
         """補償未commit檔案；清理失敗不得遮蔽原交易錯誤。"""
         await self._cleanup_urls_best_effort(urls, operation="uncommitted_file")

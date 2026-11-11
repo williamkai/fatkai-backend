@@ -348,8 +348,12 @@ The capability through which Fatkai sells Products. It is the one business capab
 _Avoid_: Store, Mall, Restaurant
 
 **Product**:
-One item offered for sale in the Shop. A Product belongs to exactly one Product Category. Only an Admin creates or edits Products. A Product is either Listed (visible and purchasable) or Unlisted; there is no stock quantity, so an Admin unlists a Product that is sold out. Checkout fails as a whole, naming the Product, when any Product in it is Unlisted.
+One page of the Shop that presents something for sale, such as "baseball cap". A Product belongs to exactly one Product Category and has one or more Product Variants; a visitor always buys a Product Variant, never the Product itself, so a Product has no price of its own. Only an Admin creates, edits or deletes Products. A Product may have several images in a chosen order; the first is its cover, and one image may be used by several Products. A Product is either Listed (visible) or Unlisted (temporarily not sold, may be listed again); deleting a Product is separate and permanent, and never affects past Orders.
 _Avoid_: Item, Goods, FoodItem (a Nutrition term), Merchandise
+
+**Product Variant**:
+One purchasable form of a Product, such as "blue" or "large", with its own name and price in whole New Taiwan dollars. A Product with nothing to choose still has exactly one Product Variant. A Product Variant is Listed or Unlisted on its own and can be bought only while both it and its Product are Listed; there is no stock quantity, so an Admin unlists a Product Variant that is sold out. Checkout fails as a whole, naming the Product Variant, when any one in it cannot be bought.
+_Avoid_: SKU, Spec, Option, Model
 
 **Product Category**:
 A system-owned, single-level classification of Products used for browsing and filtering. Only an Admin maintains Product Categories, and a Product may choose only from existing ones. It carries no per-category attributes and does not determine how a Product is shipped.
@@ -368,11 +372,11 @@ A way of delivering an Order, with its fee, maintained only by an Admin. Every S
 _Avoid_: Delivery option, Logistics, Carrier
 
 **Order Line**:
-One row of an Order: a Product, its quantity, and the Product's name and unit price as they were at checkout. An Order Line never changes when the Product is later renamed, repriced or unlisted.
+One row of an Order: a Product Variant, its quantity, and the Product name, Product Variant name and unit price as they were at checkout. An Order Line never changes when the Product or Product Variant is later renamed, repriced, unlisted or deleted.
 _Avoid_: Order Item, Item, Snapshot (a Nutrition term)
 
 **Cart**:
-The Products and quantities a visitor intends to buy, before checkout. It exists only on the visitor's device, needs no login, and holds no prices: current names, prices and Listed state are always asked from the Shop. Checkout turns a Cart into an Order, and fails when the total the visitor was shown differs from the total calculated at that moment.
+The Product Variants and quantities a visitor intends to buy, before checkout. It exists only on the visitor's device, needs no login, and holds no prices: current names, prices and Listed state are always asked from the Shop. Checkout turns a Cart into an Order, and fails when the total the visitor was shown differs from the total calculated at that moment.
 _Avoid_: Basket, Order (an Order exists only after checkout)
 
 **Payment**:

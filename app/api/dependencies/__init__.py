@@ -36,11 +36,13 @@ from .guards import (
     RefreshCookieDep,
     RegisterRateLimitDep,
     ResendVerificationRateLimitDep,
+    ShopPublicReadRateLimitDep,
     TokenDep,
     WorkoutWriteRateLimitDep,
     get_current_superuser,
     get_ws_current_user,
     require_module,
+    require_shop_enabled,
     require_ws_origin,
 )
 from .guards.date_invite_guest import DateInviteGuestAvailableDep
@@ -108,6 +110,8 @@ from .providers import (
     NotifyOfflineMembersUseCaseDep,
     PartitionFinanceAccountUseCaseDep,
     PreviewInvitationUseCaseDep,
+    ProductCategoryServiceDep,
+    ProductServiceDep,
     PublicNoteUseCaseDep,
     RecommendationBlocklistServiceDep,
     RecommendFoodUseCaseDep,
@@ -172,6 +176,8 @@ __all__ = [
     "ImageTransformCreateRateLimitDep",
     # Permissions
     "require_module",
+    "require_shop_enabled",
+    "ShopPublicReadRateLimitDep",
     # Services
     "AdminServiceDep",
     "AuthServiceDep",
@@ -181,6 +187,8 @@ __all__ = [
     "ExerciseServiceDep",
     "FileServiceDep",
     "FoodCategoryServiceDep",
+    "ProductCategoryServiceDep",
+    "ProductServiceDep",
     "FoodItemServiceDep",
     "FoodVendorServiceDep",
     "RecommendationBlocklistServiceDep",

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import get_current_superuser
+from app.api.dependencies import get_current_superuser, require_shop_enabled
 from app.api.v1.endpoints.admin import (
     email,
     exercise,
@@ -11,6 +11,8 @@ from app.api.v1.endpoints.admin import (
     image_transform,
     note,
     role,
+    shop_category,
+    shop_product,
     system_module,
     user,
 )
@@ -32,6 +34,12 @@ admin_router.include_router(file.router, prefix="/files", tags=["Admin - Files"]
 admin_router.include_router(email.router, prefix="/email", tags=["Admin - Email"])
 admin_router.include_router(note.router, prefix="/notes", tags=["Admin - Notes"])
 admin_router.include_router(image_transform.router, prefix="/image-transform", tags=["Admin - Image Transform"])
+
+# Shop 管理路由：先過 Admin 檢查，SHOP_ENABLED 關閉時再回 404（ADR-0015）
+_shop_admin_router = APIRouter(prefix="/shop", dependencies=[Depends(require_shop_enabled)])
+_shop_admin_router.include_router(shop_category.router, prefix="/categories", tags=["Admin - Shop"])
+_shop_admin_router.include_router(shop_product.router, prefix="/products", tags=["Admin - Shop"])
+admin_router.include_router(_shop_admin_router)
 
 
 def register_routes(api_router: APIRouter) -> None:
