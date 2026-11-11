@@ -341,6 +341,50 @@ _Avoid_: Service (ambiguous with the Service layer), Microservice, Uvicorn worke
 
 ---
 
+### Shop
+
+**Shop**:
+The capability through which Fatkai sells Products. It is the one business capability not enabled by a Module: anyone may browse, and any logged-in User may check out. See ADR-0015.
+_Avoid_: Store, Mall, Restaurant
+
+**Product**:
+One item offered for sale in the Shop. A Product belongs to exactly one Product Category. Only an Admin creates or edits Products. A Product is either Listed (visible and purchasable) or Unlisted; there is no stock quantity, so an Admin unlists a Product that is sold out. Checkout fails as a whole, naming the Product, when any Product in it is Unlisted.
+_Avoid_: Item, Goods, FoodItem (a Nutrition term), Merchandise
+
+**Product Category**:
+A system-owned, single-level classification of Products used for browsing and filtering. Only an Admin maintains Product Categories, and a Product may choose only from existing ones. It carries no per-category attributes and does not determine how a Product is shipped.
+_Avoid_: Category (a Finance term), Food Category (a Nutrition term), Tag, Type
+
+**Order**:
+The result of one checkout by a User: which Products were bought, in what quantities, where and how they are delivered, and the amount due (Product subtotal plus shipping fee, in whole New Taiwan dollars). An Order may have several Payments over its life. Its status is `pending_payment`, `paid`, `cancelled` (the User cancelled it before paying) or `expired` (the payment deadline of 24 hours after checkout passed). `paid`, `cancelled` and `expired` are final: a cancelled or expired Order never becomes payable or paid again. A new Payment cannot be started in the last 30 minutes before the deadline.
+_Avoid_: Transaction (a Finance term), Purchase, Cart
+
+**Shipping Address**:
+A recipient name, phone and address that a User saves for reuse at checkout. A User may keep several. An Order stores its own copy of the chosen Shipping Address, so editing or deleting the saved one never changes a past Order.
+_Avoid_: Address book entry, Location (a Date Invite term), Recipient
+
+**Shipping Method**:
+A way of delivering an Order, with its fee, maintained only by an Admin. Every Shipping Method applies to every Product, and an Order has exactly one. An Order stores its own copy of the method's name and fee as they were at checkout.
+_Avoid_: Delivery option, Logistics, Carrier
+
+**Order Line**:
+One row of an Order: a Product, its quantity, and the Product's name and unit price as they were at checkout. An Order Line never changes when the Product is later renamed, repriced or unlisted.
+_Avoid_: Order Item, Item, Snapshot (a Nutrition term)
+
+**Cart**:
+The Products and quantities a visitor intends to buy, before checkout. It exists only on the visitor's device, needs no login, and holds no prices: current names, prices and Listed state are always asked from the Shop. Checkout turns a Cart into an Order, and fails when the total the visitor was shown differs from the total calculated at that moment.
+_Avoid_: Basket, Order (an Order exists only after checkout)
+
+**Payment**:
+One attempt to pay for an Order through the payment provider, identified by its own provider trade number. A failed or abandoned Payment does not end the Order; the User may start another Payment for the same Order. An Order has at most one active Payment: starting a new one supersedes the previous one. Its status is `pending`, `succeeded`, `failed` or `superseded`. What the payment provider reports as paid is always recorded, even for a superseded Payment: it pays the Order if the Order is still `pending_payment`, otherwise it is an Unapplied Payment.
+_Avoid_: Transaction (a Finance term), Charge, Trade
+
+**Unapplied Payment**:
+A Payment the provider reports as paid that could not pay its Order, because the Order was already `paid` by another Payment, or was `cancelled` or `expired`. It never changes the Order and is marked as needing a refund, which an Admin handles manually.
+_Avoid_: Duplicate payment (covers only one of the causes), Double charge, Overpayment
+
+---
+
 ## Resolved Ambiguities
 
 ~~**GoalType vs. Goal (naming conflict)**~~ **Resolved on 2026-05-28**:

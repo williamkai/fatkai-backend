@@ -48,6 +48,7 @@ This is a single-context repository with root `CONTEXT.md` and `docs/adr/`. See 
 | Home server hardware | `docs/operations/server-hardware.md` |
 | Image Toon worker Redis ACL checklist | `docs/operations/image-toon-redis-acl.md` |
 | Image transform engine roadmap | `docs/planning/image-transform-engine.md` |
+| Shop and ECPay payment plan | `docs/planning/shop.md` |
 | Unresolved review work | `docs/code-review/current.md` |
 | Commit messages | `docs/agent-playbooks/commit-message.md` |
 | Release SOP | `docs/agent-playbooks/release.md` |
