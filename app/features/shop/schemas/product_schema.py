@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Annotated
 
 from pydantic import Field, model_validator
 
@@ -7,6 +8,7 @@ from app.features.shop.constants import (
     PRODUCT_MAX_IMAGES,
     PRODUCT_MAX_VARIANTS,
     PRODUCT_NAME_MAX_LENGTH,
+    PRODUCT_VARIANT_LOOKUP_MAX_IDS,
     PRODUCT_VARIANT_MAX_PRICE,
     PRODUCT_VARIANT_MIN_PRICE,
     PRODUCT_VARIANT_NAME_MAX_LENGTH,
@@ -169,10 +171,36 @@ class ProductPublicListRead(AutoSchema):
 
     id: int = Field(..., description="商品 ID")
     category_id: int = Field(..., description="商品分類 ID")
+    category_name: str = Field(..., description="商品分類名稱")
     name: str = Field(..., description="商品名稱")
+    description: str = Field(..., description="商品描述（純文字）")
+    variants: list[ProductVariantRead] = Field(..., description="上架且未刪除的規格清單，依顯示順序排列")
     cover_image_url: str | None = Field(None, description="封面圖片網址；沒有圖片時為 null")
     min_price: int = Field(..., description="上架中規格的最低價格（新台幣整數元）")
     has_multiple_prices: bool = Field(..., description="上架中規格是否有不同價格（前台可顯示「起」）")
+
+
+class ProductVariantLookupParams(AutoSchema):
+    """[公開查詢參數] Cart 顯示所需的規格 ID 集合"""
+
+    variant_ids: list[Annotated[int, Field(ge=1)]] = Field(
+        ...,
+        min_length=1,
+        max_length=PRODUCT_VARIANT_LOOKUP_MAX_IDS,
+        description=f"規格 ID 清單，1 至 {PRODUCT_VARIANT_LOOKUP_MAX_IDS} 筆；使用重複的 variant_ids 查詢參數",
+    )
+
+
+class ProductVariantCartRead(AutoSchema):
+    """[公開回傳格式] Cart 的規格現況；已無法購買的既存規格仍可供顯示"""
+
+    id: int = Field(..., description="規格 ID")
+    name: str = Field(..., description="規格目前的名稱")
+    price: int = Field(..., description="目前價格（新台幣整數元）")
+    product_id: int = Field(..., description="商品 ID")
+    product_name: str = Field(..., description="商品目前的名稱")
+    cover_image_url: str | None = Field(None, description="封面圖片網址；沒有圖片時為 null")
+    is_purchasable: bool = Field(..., description="商品與規格皆未刪除且已上架，且商品分類啟用中時為 true")
 
 
 class ProductPublicRead(AutoSchema):

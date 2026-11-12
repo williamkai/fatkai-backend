@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import event
 
 from app.core.config import settings
+from app.database.postgres import engine
 from app.shared.constants import ModuleCode
 from tests.integration.api.nutrition_catalog_test_support import admin_headers, data_of, unique_suffix
 from tests.support.api_client import async_login, auth_headers
@@ -26,6 +29,7 @@ _ADMIN_CATEGORIES = f"{_V1}/admin/shop/categories/"
 _ADMIN_PRODUCTS = f"{_V1}/admin/shop/products/"
 _CATEGORIES = f"{_V1}/shop/categories/"
 _PRODUCTS = f"{_V1}/shop/products/"
+_VARIANTS = f"{_PRODUCTS}variants"
 _UPLOAD = f"{_V1}/files/upload"
 _MINIMAL_PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
@@ -38,6 +42,22 @@ _MINIMAL_PNG = (
 def upload_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
     return tmp_path
+
+
+@pytest.fixture
+def sql_selects() -> Iterator[list[str]]:
+    statements: list[str] = []
+
+    def _record(*args: object) -> None:
+        statement = str(args[2])
+        if statement.lstrip().upper().startswith("SELECT"):
+            statements.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", _record)
+    try:
+        yield statements
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", _record)
 
 
 async def _create_category(client: AsyncClient, admin: dict[str, str], **overrides: Any) -> dict[str, Any]:
@@ -80,6 +100,7 @@ async def test_shop_routes_given_shop_disabled_will_return_not_found(
 
     assert (await async_client.get(_CATEGORIES)).status_code == 404
     assert (await async_client.get(_PRODUCTS)).status_code == 404
+    assert (await async_client.get(_VARIANTS, params={"variant_ids": 1})).status_code == 404
     assert (await async_client.get(_ADMIN_PRODUCTS, headers=admin)).status_code == 404
     # 未登入者先被登入檢查擋下，不透露功能是否存在
     assert (await async_client.get(_ADMIN_PRODUCTS)).status_code == 401
@@ -122,7 +143,9 @@ async def test_create_product_given_variants_and_images_will_show_on_public_page
     cover = await _upload_image(async_client, admin)
     second = await _upload_image(async_client, admin)
 
-    product = await _create_product(async_client, admin, image_file_ids=[cover["id"], second["id"]])
+    product = await _create_product(
+        async_client, admin, description="純文字商品描述", image_file_ids=[cover["id"], second["id"]]
+    )
 
     assert [(v["name"], v["price"], v["sort_order"]) for v in product["variants"]] == [
         ("藍色", 390, 0),
@@ -135,8 +158,145 @@ async def test_create_product_given_variants_and_images_will_show_on_public_page
     assert (item["id"], item["min_price"], item["has_multiple_prices"]) == (product["id"], 390, True)
     assert item["cover_image_url"] == cover["url"]
     detail = data_of(await async_client.get(f"{_PRODUCTS}{product['id']}"))
+    assert (item["category_name"], item["description"]) == (product["category_name"], "純文字商品描述")
+    assert item["variants"] == detail["variants"]
     assert [variant["name"] for variant in detail["variants"]] == ["藍色", "紅色"]
     assert [image["url"] for image in detail["images"]] == [cover["url"], second["url"]]
+
+
+async def test_public_list_given_reordered_unlisted_and_deleted_variants_will_return_visible_variants_in_order(
+    async_client: AsyncClient,
+) -> None:
+    admin = await admin_headers(async_client)
+    product = await _create_product(
+        async_client,
+        admin,
+        variants=[
+            {"name": name, "price": price} for name, price in (("甲", 100), ("乙", 200), ("丙", 300), ("丁", 400))
+        ],
+    )
+    first, unlisted, deleted, last = product["variants"]
+    payload = {
+        "variants": [
+            {"id": last["id"], "name": "丁", "price": 450},
+            {"id": unlisted["id"], "name": "乙", "price": 50, "is_listed": False},
+            {"id": first["id"], "name": "甲", "price": 150},
+        ]
+    }
+    data_of(await async_client.patch(f"{_ADMIN_PRODUCTS}{product['id']}", headers=admin, json=payload))
+
+    listed = data_of(await async_client.get(_PRODUCTS, params={"category_id": product["category_id"]}))
+    detail = data_of(await async_client.get(f"{_PRODUCTS}{product['id']}"))
+
+    item = listed["items"][0]
+    assert item["variants"] == detail["variants"]
+    assert [variant["id"] for variant in item["variants"]] == [last["id"], first["id"]]
+    assert [variant["sort_order"] for variant in item["variants"]] == [0, 2]
+    assert deleted["id"] not in {variant["id"] for variant in item["variants"]}
+    assert (item["min_price"], item["has_multiple_prices"]) == (150, True)
+
+
+async def test_variant_lookup_given_existing_unknown_and_duplicate_ids_will_return_current_rows_in_one_query(
+    async_client: AsyncClient, upload_dir: Path, sql_selects: list[str]
+) -> None:
+    admin = await admin_headers(async_client)
+    first_image = await _upload_image(async_client, admin)
+    cover = await _upload_image(async_client, admin)
+    product = await _create_product(async_client, admin, image_file_ids=[cover["id"], first_image["id"]])
+    other = await _create_product(async_client, admin)
+    variant = product["variants"][0]
+    updated = data_of(
+        await async_client.patch(
+            f"{_ADMIN_PRODUCTS}{product['id']}",
+            headers=admin,
+            json={"name": "目前商品名稱", "variants": [{"id": variant["id"], "name": "目前規格名稱", "price": 700}]},
+        )
+    )
+    other_variant = other["variants"][0]
+    params = [("variant_ids", value) for value in (other_variant["id"], 999_999_999, variant["id"], variant["id"])]
+    sql_selects.clear()
+
+    response = await async_client.get(_VARIANTS, params=params)
+
+    assert len(sql_selects) == 1
+    assert response.json() == {
+        "result": True,
+        "code": "SUCCESS",
+        "message": "Success",
+        "data": [
+            {
+                "id": source["id"],
+                "name": source["name"],
+                "price": source["price"],
+                "product_id": parent["id"],
+                "product_name": parent["name"],
+                "cover_image_url": image_url,
+                "is_purchasable": True,
+            }
+            for parent, source, image_url in (
+                (updated, updated["variants"][0], cover["url"]),
+                (other, other_variant, None),
+            )
+        ],
+    }
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "state", ["unlisted_variant", "deleted_variant", "unlisted_product", "deleted_product", "inactive_category"]
+)
+async def test_variant_lookup_given_non_purchasable_state_will_keep_row_with_false_flag(
+    async_client: AsyncClient, state: str
+) -> None:
+    admin = await admin_headers(async_client)
+    product = await _create_product(async_client, admin)
+    variant, other = product["variants"]
+    url = f"{_ADMIN_PRODUCTS}{product['id']}"
+    if state == "unlisted_variant":
+        variants = [{key: value for key, value in row.items() if key != "sort_order"} for row in (variant, other)]
+        variants[0]["is_listed"] = False
+        data_of(await async_client.patch(url, headers=admin, json={"variants": variants}))
+    elif state == "deleted_variant":
+        remaining = {key: value for key, value in other.items() if key != "sort_order"}
+        data_of(await async_client.patch(url, headers=admin, json={"variants": [remaining]}))
+    elif state == "unlisted_product":
+        data_of(await async_client.patch(url, headers=admin, json={"is_listed": False}))
+    elif state == "deleted_product":
+        data_of(await async_client.delete(url, headers=admin))
+    else:
+        category_url = f"{_ADMIN_CATEGORIES}{product['category_id']}"
+        data_of(await async_client.patch(category_url, headers=admin, json={"is_active": False}))
+
+    rows = data_of(await async_client.get(_VARIANTS, params={"variant_ids": variant["id"]}))
+
+    assert rows == [
+        {
+            "id": variant["id"],
+            "name": variant["name"],
+            "price": variant["price"],
+            "product_id": product["id"],
+            "product_name": product["name"],
+            "cover_image_url": None,
+            "is_purchasable": False,
+        }
+    ]
+
+
+@pytest.mark.parametrize("variant_ids", [[], list(range(1, 102)), [0], [-1], ["invalid"]])
+async def test_variant_lookup_given_invalid_or_unbounded_ids_will_return_validation_error(
+    async_client: AsyncClient, variant_ids: list[int | str]
+) -> None:
+    response = await async_client.get(_VARIANTS, params=[("variant_ids", value) for value in variant_ids])
+
+    assert response.status_code == 422
+
+
+async def test_variant_lookup_given_maximum_unknown_ids_will_return_empty_list(async_client: AsyncClient) -> None:
+    response = await async_client.get(
+        _VARIANTS, params=[("variant_ids", value) for value in range(999_999_800, 999_999_900)]
+    )
+
+    assert data_of(response) == []
 
 
 async def test_update_product_given_variant_list_will_update_add_and_remove_by_id(async_client: AsyncClient) -> None:

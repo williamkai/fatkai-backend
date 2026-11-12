@@ -47,6 +47,7 @@ _PUBLIC_ROUTES = frozenset(
         ("GET", f"{_V1}/files/public/{{filename}}"),
         ("GET", f"{_V1}/shop/categories/"),
         ("GET", f"{_V1}/shop/products/"),
+        ("GET", f"{_V1}/shop/products/variants"),
         ("GET", f"{_V1}/shop/products/{{product_id}}"),
     }
 )

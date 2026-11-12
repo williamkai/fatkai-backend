@@ -10,6 +10,7 @@ from app.features.shop.repositories import (
     ProductRepository,
     ProductVariantRepository,
 )
+from app.features.shop.repositories.product_variant_repo import ProductVariantDisplayRow
 from app.features.shop.schemas.product_schema import (
     ProductAdminRead,
     ProductAdminSearchParams,
@@ -19,6 +20,8 @@ from app.features.shop.schemas.product_schema import (
     ProductPublicRead,
     ProductPublicSearchParams,
     ProductUpdate,
+    ProductVariantCartRead,
+    ProductVariantLookupParams,
     ProductVariantRead,
     ProductVariantWrite,
 )
@@ -113,6 +116,10 @@ class ProductService:
             images=self._to_image_reads(product),
         )
 
+    async def lookup_public_variants(self, params: ProductVariantLookupParams) -> list[ProductVariantCartRead]:
+        rows = await self.product_variant_repo.list_for_display(params.variant_ids)
+        return [self._to_variant_cart_read(row) for row in rows]
+
     # ── 私有 ────────────────────────────────────────────────────────────────
     async def _get_or_raise(self, product_id: int) -> Product:
         if not (product := await self.product_repo.get_by_id(product_id)):
@@ -201,8 +208,31 @@ class ProductService:
         return ProductPublicListRead(
             id=product.id,
             category_id=product.category_id,
+            category_name=product.category.name,
             name=product.name,
+            description=product.description,
+            variants=[ProductVariantRead.model_validate(variant) for variant in product.variants],
             cover_image_url=product.images[0].file_resource.url if product.images else None,
             min_price=min(prices),
             has_multiple_prices=len(prices) > 1,
+        )
+
+    @staticmethod
+    def _to_variant_cart_read(row: ProductVariantDisplayRow) -> ProductVariantCartRead:
+        variant = row.variant
+        product = variant.product
+        return ProductVariantCartRead(
+            id=variant.id,
+            name=variant.name,
+            price=variant.price,
+            product_id=product.id,
+            product_name=product.name,
+            cover_image_url=row.cover_image_url,
+            is_purchasable=(
+                product.deleted_at is None
+                and product.is_listed
+                and product.category.is_active
+                and variant.deleted_at is None
+                and variant.is_listed
+            ),
         )
