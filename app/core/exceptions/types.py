@@ -53,6 +53,26 @@ class FinanceAccountArchivedError(ConflictError):
     code, message = "FINANCE_ACCOUNT_ARCHIVED", "交易涉及的帳戶不存在或已封存，請先重新啟用所有帳戶"
 
 
+class ShippingAddressLimitError(ConflictError):
+    code, message = "SHOP_ADDRESS_LIMIT", "收件資料最多可保存 20 筆"
+
+
+class CheckoutVariantsError(ConflictError):
+    code, message = "SHOP_VARIANTS_UNPURCHASABLE", "部分商品規格已無法購買"
+
+
+class CheckoutTotalMismatchError(ConflictError):
+    code, message = "SHOP_TOTAL_MISMATCH", "金額已變更，請確認最新金額後重新結帳"
+
+
+class OrderStateConflictError(ConflictError):
+    code, message = "SHOP_ORDER_STATE_CONFLICT", "訂單目前狀態不允許此操作"
+
+
+class StoreMapSessionNotFoundError(NotFoundError):
+    code, message = "SHOP_STORE_MAP_NOT_FOUND", "找不到可領取的門市選擇"
+
+
 # ==========================================
 # 3. 業務邏輯與資料驗證 (400)
 # ==========================================
@@ -74,6 +94,22 @@ class TurnstileVerificationError(BusinessError):
     """Cloudflare Turnstile siteverify 未通過。"""
 
     code, message = "TURNSTILE_FAILED", "人機驗證失敗，請重新驗證"
+
+
+class ShippingFieldsError(BusinessError):
+    code, message = "SHOP_SHIPPING_FIELDS_INVALID", "貨運種類與填寫的欄位不一致"
+
+
+class StoreMapUnsupportedError(BusinessError):
+    code, message = "SHOP_STORE_MAP_UNSUPPORTED", "此超商品牌不支援門市地圖"
+
+
+class CheckoutShippingMismatchError(BusinessError):
+    code, message = "SHOP_SHIPPING_MISMATCH", "收件資料與貨運方式的種類或超商品牌不符"
+
+
+class OrderAmountLimitError(BusinessError):
+    code, message = "SHOP_ORDER_AMOUNT_LIMIT", "訂單金額超過上限"
 
 
 class ValidationDocError(AppExceptionError):
@@ -144,3 +180,7 @@ class LogoutRevocationError(ServiceUnavailableError):
 
 class EpochSyncError(ServiceUnavailableError):
     code, message = "AUTH_EPOCH_SYNC_FAILED", "權限狀態快取同步失敗，請稍後再試"
+
+
+class OrderNumberUnavailableError(ServiceUnavailableError):
+    code, message = "SHOP_ORDER_NUMBER_UNAVAILABLE", "無法產生訂單編號，請重試"

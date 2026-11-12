@@ -39,6 +39,18 @@ _MODULE_EXEMPT_ROUTES = frozenset(
         ("POST", f"{_V1}/users/modules/{{module_code}}/apply"),
         # 登出屬於 Session 本身（撤銷目前 token），與模組無關；且會使後續請求全部 401，必須排除
         ("POST", f"{_V1}/auth/logout"),
+        # Shop 不掛 Module，Shipping Address 與門市選擇只需登入（ADR-0015）。
+        ("GET", f"{_V1}/shop/shipping-addresses/"),
+        ("POST", f"{_V1}/shop/shipping-addresses/"),
+        ("PATCH", f"{_V1}/shop/shipping-addresses/{{address_id}}"),
+        ("DELETE", f"{_V1}/shop/shipping-addresses/{{address_id}}"),
+        ("POST", f"{_V1}/shop/store-map/sessions"),
+        ("GET", f"{_V1}/shop/store-map/sessions/{{token}}"),
+        ("POST", f"{_V1}/shop/checkout/preview"),
+        ("POST", f"{_V1}/shop/orders/"),
+        ("GET", f"{_V1}/shop/orders/"),
+        ("GET", f"{_V1}/shop/orders/{{order_number}}"),
+        ("POST", f"{_V1}/shop/orders/{{order_number}}/cancel"),
         # 前端啟動時依登入狀態讀取的共用資料與同步狀態，本身不屬於任何模組
         ("GET", f"{_V1}/options/"),
         ("GET", f"{_V1}/options/finance"),

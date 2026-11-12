@@ -18,6 +18,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.shared.password import validate_bcrypt_password_bytes
 
+# ECPay 物流公開的測試商店代號與電子地圖網址；測試值只允許出現在非 production
+_ECPAY_STAGE_MERCHANT_C2C = "2000933"
+_ECPAY_STAGE_MERCHANT_B2C = "2000132"
+_ECPAY_MAP_URL_STAGE = "https://logistics-stage.ecpay.com.tw/Express/map"
+_ECPAY_MAP_URL_PRODUCTION = "https://logistics.ecpay.com.tw/Express/map"
+
 
 class ServerConfig(BaseModel):
     host: str = "0.0.0.0"
@@ -162,6 +168,11 @@ class RateLimitConfig(BaseModel):
     # Shop 公開瀏覽（分類、商品列表、商品頁）：免登入，以 IP 限速擋爬取與灌請求
     shop_public_read_times: int = 120
     shop_public_read_seconds: int = 60
+    shop_order_create_times: int = Field(default=5, ge=1)
+    shop_order_create_seconds: int = Field(default=60, ge=1)
+    # 門市地圖：建立選店 session 與 ECPay 經瀏覽器的回傳共用，以 IP 限速
+    shop_store_map_times: int = Field(default=30, ge=1)
+    shop_store_map_seconds: int = Field(default=60, ge=1)
 
 
 class ImageTransformConfig(BaseModel):
@@ -244,6 +255,10 @@ def _testing_rate_limit_config() -> RateLimitConfig:
         auth_refresh_seconds=60,
         shop_public_read_times=10000,
         shop_public_read_seconds=60,
+        shop_order_create_times=10000,
+        shop_order_create_seconds=60,
+        shop_store_map_times=10000,
+        shop_store_map_seconds=60,
     )
 
 
@@ -283,6 +298,9 @@ class Settings(BaseSettings):
     # --- Shop ---
     # 此環境是否提供 Shop；關閉時所有 Shop 路由回 404（ADR-0015）。production 在正式販售前維持關閉
     SHOP_ENABLED: bool = False
+    ECPAY_LOGISTICS_MERCHANT_ID: str | None = Field(default=None, min_length=1, max_length=10, pattern=r"^[0-9]+$")
+    ECPAY_LOGISTICS_MAP_URL: AnyHttpUrl = AnyHttpUrl(_ECPAY_MAP_URL_STAGE)
+    ECPAY_LOGISTICS_C2C: bool = True
 
     # --- OAuth ---
     OAUTH: OAuthConfig
@@ -311,6 +329,27 @@ class Settings(BaseSettings):
         if self.TURNSTILE_ENABLED and (not self.TURNSTILE_SECRET_KEY or not self.TURNSTILE_SECRET_KEY.strip()):
             msg = "已啟用 Turnstile（TURNSTILE_ENABLED=true）時必須設定 TURNSTILE_SECRET_KEY"
             raise ValueError(msg)
+        return self
+
+    @property
+    def ecpay_logistics_merchant_id(self) -> str | None:
+        """實際使用的物流商店代號；非 production 未設定時用 ECPay 公開測試代號。"""
+        if self.ECPAY_LOGISTICS_MERCHANT_ID is not None or self.MODE == "production":
+            return self.ECPAY_LOGISTICS_MERCHANT_ID
+        return _ECPAY_STAGE_MERCHANT_C2C if self.ECPAY_LOGISTICS_C2C else _ECPAY_STAGE_MERCHANT_B2C
+
+    @model_validator(mode="after")
+    def _validate_shop_store_map_settings(self) -> Self:
+        """測試商店只供非 production；啟用正式 Shop 時必須明確設定正式物流參數。"""
+        if self.MODE != "production" or not self.SHOP_ENABLED:
+            return self
+        merchant_id = self.ECPAY_LOGISTICS_MERCHANT_ID
+        if not merchant_id or merchant_id in {_ECPAY_STAGE_MERCHANT_C2C, _ECPAY_STAGE_MERCHANT_B2C}:
+            raise ValueError("production Shop 必須明確設定正式 ECPAY_LOGISTICS_MERCHANT_ID")
+        if str(self.ECPAY_LOGISTICS_MAP_URL) != _ECPAY_MAP_URL_PRODUCTION:
+            raise ValueError("production Shop 必須設定正式 ECPAY_LOGISTICS_MAP_URL")
+        if self.SERVER.base_url.scheme != "https" or self.SERVER.base_url.host in {"localhost", "127.0.0.1", "::1"}:
+            raise ValueError("production Shop 的 SERVER__BASE_URL 必須是公開 https 網址")
         return self
 
     @model_validator(mode="after")

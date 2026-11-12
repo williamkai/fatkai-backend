@@ -25,6 +25,7 @@ from app.features.shop.schemas.product_schema import (
     ProductVariantRead,
     ProductVariantWrite,
 )
+from app.features.shop.utils import is_variant_purchasable
 from app.shared.base_schema import PageData
 
 _NOT_FOUND_MESSAGE = "找不到該商品"
@@ -228,11 +229,5 @@ class ProductService:
             product_id=product.id,
             product_name=product.name,
             cover_image_url=row.cover_image_url,
-            is_purchasable=(
-                product.deleted_at is None
-                and product.is_listed
-                and product.category.is_active
-                and variant.deleted_at is None
-                and variant.is_listed
-            ),
+            is_purchasable=is_variant_purchasable(variant),
         )

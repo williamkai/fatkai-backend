@@ -1,6 +1,6 @@
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
@@ -24,12 +24,105 @@ from app.features.fitness.models import Exercise
 from app.features.health.models.body_metric_log import BodyMetricLog
 from app.features.note.models import Note
 from app.features.nutrition.models import DietLog, FoodCategory, FoodItem, FoodVendor, FoodVendorItem
+from app.features.shop.models import Order, OrderLine, ShippingAddress, ShippingMethod
 from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole, UserSocialAccount
-from app.shared.constants import ModuleAccessStatus, ModuleCode, NoteVisibility, RoleName, VendorChannel
+from app.shared.constants import (
+    ConvenienceStoreBrand,
+    ModuleAccessStatus,
+    ModuleCode,
+    NoteVisibility,
+    OrderFulfilmentStatus,
+    OrderStatus,
+    RoleName,
+    ShippingKind,
+    VendorChannel,
+)
 from app.shared.security import hash_password
+from app.utils.date_utils import now_utc, today_tpe
 from tests.support.integration_database import AsyncSessionFactory
 
 _DEFAULT_PASSWORD = "password123"
+
+
+def build_shipping_method(**overrides: Any) -> ShippingMethod:
+    """建立 Shipping Method；可覆寫停用、刪除與配送欄位。"""
+    return ShippingMethod(
+        **{
+            "name": "宅配",
+            "kind": ShippingKind.HOME_DELIVERY.value,
+            "fee": 80,
+            "is_active": True,
+            "sort_order": 0,
+            **overrides,
+        }
+    )
+
+
+def build_shipping_address(
+    *, user_id: int, kind: ShippingKind = ShippingKind.HOME_DELIVERY, **overrides: Any
+) -> ShippingAddress:
+    """依配送種類建立完整 Shipping Address。"""
+    fields: dict[str, Any] = (
+        {"postal_code": "100", "city": "臺北市", "district": "中正區", "address_line": "測試路 1 號"}
+        if kind == ShippingKind.HOME_DELIVERY
+        else {
+            "store_brand": ConvenienceStoreBrand.SEVEN_ELEVEN.value,
+            "store_id": "001234",
+            "store_name": "測試門市",
+            "store_address": "臺北市測試路 1 號",
+        }
+    )
+    return ShippingAddress(
+        **{
+            "user_id": user_id,
+            "kind": kind.value,
+            "recipient_name": "測試收件人",
+            "recipient_phone": "0912345678",
+            "is_default": False,
+            **fields,
+            **overrides,
+        }
+    )
+
+
+def build_shop_order(*, user_id: int, **overrides: Any) -> Order:
+    """建立含完整配送副本的 Order；狀態與付款期限可由情境覆寫。"""
+    return Order(
+        **{
+            "user_id": user_id,
+            "order_number": f"SH{today_tpe():%Y%m%d}{uuid4().hex[:20].upper()}",
+            "status": OrderStatus.PENDING_PAYMENT,
+            "fulfilment_status": OrderFulfilmentStatus.UNFULFILLED,
+            "subtotal": 200,
+            "shipping_fee": 80,
+            "total": 280,
+            "payment_deadline": now_utc() + timedelta(hours=24),
+            "shipping_method_name": "宅配副本",
+            "shipping_kind": ShippingKind.HOME_DELIVERY,
+            "recipient_name": "收件人副本",
+            "recipient_phone": "0912345678",
+            "postal_code": "100",
+            "city": "臺北市",
+            "district": "中正區",
+            "address_line": "副本路 1 號",
+            **overrides,
+        }
+    )
+
+
+def build_shop_order_line(*, order_id: int, variant_id: int, **overrides: Any) -> OrderLine:
+    """建立 Order Line 副本，不從目前商品回填歷史資料。"""
+    return OrderLine(
+        **{
+            "order_id": order_id,
+            "product_variant_id": variant_id,
+            "quantity": 2,
+            "product_name": "商品副本",
+            "product_variant_name": "規格副本",
+            "unit_price": 100,
+            **overrides,
+        }
+    )
 
 
 class TestFactoryError(AppExceptionError):
@@ -46,6 +139,46 @@ class ApiUserCredentials:
     username: str
     email: str
     password: str
+
+
+class ShopFactory:
+    def __init__(self, session_factory: AsyncSessionFactory) -> None:
+        self.session_factory = session_factory
+
+    async def create_shipping_methods(self, rows: list[dict[str, Any]]) -> list[int]:
+        async with self.session_factory() as session:
+            methods = [build_shipping_method(**values) for values in rows]
+            session.add_all(methods)
+            await session.flush()
+            ids = [method.id for method in methods]
+            await session.commit()
+            return ids
+
+    async def create_shipping_addresses(self, *, user_id: int, count: int, **overrides: Any) -> list[int]:
+        async with self.session_factory() as session:
+            addresses = [build_shipping_address(user_id=user_id, **overrides) for _ in range(count)]
+            session.add_all(addresses)
+            await session.flush()
+            ids = [address.id for address in addresses]
+            await session.commit()
+            return ids
+
+    async def create_orders(self, *, user_id: int, variant_id: int, count: int = 1, **overrides: Any) -> list[str]:
+        async with self.session_factory() as session:
+            orders = [build_shop_order(user_id=user_id, **overrides) for _ in range(count)]
+            session.add_all(orders)
+            await session.flush()
+            session.add_all([build_shop_order_line(order_id=order.id, variant_id=variant_id) for order in orders])
+            await session.flush()
+            numbers = [order.order_number for order in orders]
+            await session.commit()
+            return numbers
+
+    async def update_order(self, order_number: str, **overrides: Any) -> None:
+        async with self.session_factory() as session:
+            await session.execute(update(Order).where(Order.order_number == order_number).values(**overrides))
+            await session.flush()
+            await session.commit()
 
 
 def build_user(*, role_id: int, username: str | None, email: str, password: str) -> User:

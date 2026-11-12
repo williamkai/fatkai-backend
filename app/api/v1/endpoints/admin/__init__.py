@@ -12,7 +12,9 @@ from app.api.v1.endpoints.admin import (
     note,
     role,
     shop_category,
+    shop_order,
     shop_product,
+    shop_shipping_method,
     system_module,
     user,
 )
@@ -39,6 +41,8 @@ admin_router.include_router(image_transform.router, prefix="/image-transform", t
 _shop_admin_router = APIRouter(prefix="/shop", dependencies=[Depends(require_shop_enabled)])
 _shop_admin_router.include_router(shop_category.router, prefix="/categories", tags=["Admin - Shop"])
 _shop_admin_router.include_router(shop_product.router, prefix="/products", tags=["Admin - Shop"])
+_shop_admin_router.include_router(shop_shipping_method.router, prefix="/shipping-methods", tags=["Admin - Shop"])
+_shop_admin_router.include_router(shop_order.router, prefix="/orders", tags=["Admin - Shop"])
 admin_router.include_router(_shop_admin_router)
 
 

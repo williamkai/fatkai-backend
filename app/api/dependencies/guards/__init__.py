@@ -30,7 +30,9 @@ from .rate_limit import (
     PushSubscriptionWriteRateLimitDep,
     RegisterRateLimitDep,
     ResendVerificationRateLimitDep,
+    ShopOrderCreateRateLimitDep,
     ShopPublicReadRateLimitDep,
+    ShopStoreMapRateLimitDep,
     WorkoutWriteRateLimitDep,
 )
 from .shop import require_shop_enabled
@@ -48,7 +50,9 @@ __all__ = [
     "CurrentSuperUser",
     "require_module",
     "require_shop_enabled",
+    "ShopOrderCreateRateLimitDep",
     "ShopPublicReadRateLimitDep",
+    "ShopStoreMapRateLimitDep",
     "LoginRateLimitDep",
     "RegisterRateLimitDep",
     "ResendVerificationRateLimitDep",

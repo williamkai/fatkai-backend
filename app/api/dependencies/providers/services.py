@@ -43,7 +43,14 @@ from app.features.nutrition.services import (
     FoodVendorService,
     RecommendationBlocklistService,
 )
-from app.features.shop.services import ProductCategoryService, ProductService
+from app.features.shop.services import (
+    OrderService,
+    ProductCategoryService,
+    ProductService,
+    ShippingAddressService,
+    ShippingMethodService,
+    StoreMapService,
+)
 from app.features.user.services import AdminService, ModuleAvailabilityService, UserService
 
 from .core import DBSessionDep, RedisDep
@@ -78,6 +85,7 @@ from .repos import (
     LifeGoalRepoDep,
     NoteFileAttachmentRepoDep,
     NoteRepoDep,
+    OrderRepoDep,
     ProductCategoryRepoDep,
     ProductImageRepoDep,
     ProductRepoDep,
@@ -85,6 +93,8 @@ from .repos import (
     PushSubscriptionRepoDep,
     RecommendationBlocklistRepoDep,
     RoleRepoDep,
+    ShippingAddressRepoDep,
+    ShippingMethodRepoDep,
     SystemModuleRepoDep,
     TrainingOverrideRepoDep,
     TrainingProgramRepoDep,
@@ -709,3 +719,31 @@ def get_product_service(  # noqa: PLR0913
 
 
 ProductServiceDep = Annotated[ProductService, Depends(get_product_service)]
+
+
+def get_shipping_method_service(session: DBSessionDep, repo: ShippingMethodRepoDep) -> ShippingMethodService:
+    return ShippingMethodService(session, repo)
+
+
+ShippingMethodServiceDep = Annotated[ShippingMethodService, Depends(get_shipping_method_service)]
+
+
+def get_shipping_address_service(session: DBSessionDep, repo: ShippingAddressRepoDep) -> ShippingAddressService:
+    return ShippingAddressService(session, repo)
+
+
+ShippingAddressServiceDep = Annotated[ShippingAddressService, Depends(get_shipping_address_service)]
+
+
+def get_store_map_service(redis: RedisDep) -> StoreMapService:
+    return StoreMapService(redis)
+
+
+StoreMapServiceDep = Annotated[StoreMapService, Depends(get_store_map_service)]
+
+
+def get_order_service(session: DBSessionDep, repo: OrderRepoDep) -> OrderService:
+    return OrderService(session, repo)
+
+
+OrderServiceDep = Annotated[OrderService, Depends(get_order_service)]

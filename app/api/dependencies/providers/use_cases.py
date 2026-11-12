@@ -23,6 +23,7 @@ from app.features.nutrition.use_cases import (
     ManagePublicFoodItemImageUseCase,
     RecommendFoodUseCase,
 )
+from app.features.shop.use_cases.checkout import CheckoutUseCase
 from app.features.user.use_cases import UpdateSystemModuleUseCase
 from app.use_cases import (
     GetAppOptionsUseCase,
@@ -68,7 +69,11 @@ from .repos import (
     ImageTransformJobRepoDep,
     NoteFileAttachmentRepoDep,
     NoteRepoDep,
+    OrderRepoDep,
     ProductImageRepoDep,
+    ProductVariantRepoDep,
+    ShippingAddressRepoDep,
+    ShippingMethodRepoDep,
     TrainingOverrideRepoDep,
     TrainingProgramRepoDep,
     TrainingTemplateRepoDep,
@@ -718,3 +723,16 @@ def get_workout_draft_use_case(
 
 
 GetWorkoutDraftUseCaseDep = Annotated[GetWorkoutDraftUseCase, Depends(get_workout_draft_use_case)]
+
+
+def get_checkout_use_case(
+    session: DBSessionDep,
+    variants: ProductVariantRepoDep,
+    methods: ShippingMethodRepoDep,
+    addresses: ShippingAddressRepoDep,
+    orders: OrderRepoDep,
+) -> CheckoutUseCase:
+    return CheckoutUseCase(session, variants, methods, addresses, orders)
+
+
+CheckoutUseCaseDep = Annotated[CheckoutUseCase, Depends(get_checkout_use_case)]

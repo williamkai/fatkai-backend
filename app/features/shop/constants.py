@@ -14,3 +14,27 @@ PRODUCT_MAX_IMAGES = 10
 
 # Cart 只存規格 ID；公開批次查詢以輸入筆數限制回傳集合
 PRODUCT_VARIANT_LOOKUP_MAX_IDS = 100
+
+SHIPPING_ADDRESS_MAX_ROWS = 20
+SHIPPING_MONEY_MAX = 9_999_999
+STORE_MAP_SESSION_TTL = 15 * 60
+STORE_MAP_KEY_PREFIX = "shop:store-map:"
+# 選完門市後導回的前端頁面與查詢參數；前端 checkout 頁依這些名稱讀取結果
+STORE_MAP_RETURN_PATH = "/shop/checkout"
+STORE_MAP_RESULT_PARAM = "store_map_token"
+STORE_MAP_ERROR_PARAM = "store_map_error"
+STORE_MAP_ERROR_INVALID_SESSION = "invalid_session"
+# ECPay 表單原始欄位的寬鬆長度上限；嚴格長度由 StoreMapCallback 驗證
+STORE_MAP_RAW_FIELD_MAX_LENGTH = 255
+
+CHECKOUT_MAX_VARIANTS = 50
+CHECKOUT_MAX_QUANTITY = 99
+# shop_orders 的金額欄位使用 PostgreSQL Integer。
+ORDER_AMOUNT_MAX = 2_147_483_647
+ORDER_PAYMENT_HOURS = 24
+ORDER_NUMBER_ATTEMPTS = 3
+ORDER_NUMBER_PREFIX = "SH"
+# 字首＋台北日期 8 碼＋隨機 8 碼，共 18 字元；隨機碼排除 0／O、1／I 等易混淆字元，方便口頭核對
+ORDER_NUMBER_RANDOM_LENGTH = 8
+ORDER_NUMBER_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+ORDER_NUMBER_UNIQUE_CONSTRAINT = "uq_shop_order_order_number"

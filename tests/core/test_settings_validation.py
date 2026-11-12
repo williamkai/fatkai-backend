@@ -13,6 +13,7 @@ def _settings_with(**overrides: Any) -> Settings:
     base.update({"TURNSTILE_ENABLED": False, **overrides})
     if overrides.get("MODE") == "production":
         safe_defaults: dict[str, Any] = {
+            "SHOP_ENABLED": False,
             "FRONTEND_URL": "https://app.example.com",
             "BACKEND_CORS_ORIGINS": ["https://app.example.com"],
             "TURNSTILE_ENABLED": True,
@@ -70,3 +71,52 @@ def test_settings_given_production_with_unsafe_security_config_will_fail_validat
     resend = {"api_key": "re_xxx", "from_email": "noreply@example.com"}
     with pytest.raises(ValidationError, match=match):
         _settings_with(MODE="production", RESEND=resend, **overrides)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("c2c,merchant", [(True, "2000933"), (False, "2000132")])
+def test_shop_map_settings_given_nonproduction_without_merchant_will_select_matching_stage_default(
+    c2c: bool, merchant: str
+) -> None:
+    result = _settings_with(MODE="development", ECPAY_LOGISTICS_MERCHANT_ID=None, ECPAY_LOGISTICS_C2C=c2c)
+    assert merchant == result.ecpay_logistics_merchant_id
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "overrides,match",
+    [
+        ({"ECPAY_LOGISTICS_MERCHANT_ID": None}, "ECPAY_LOGISTICS_MERCHANT_ID"),
+        ({"ECPAY_LOGISTICS_MERCHANT_ID": "2000933"}, "ECPAY_LOGISTICS_MERCHANT_ID"),
+        ({"ECPAY_LOGISTICS_MERCHANT_ID": "2000132"}, "ECPAY_LOGISTICS_MERCHANT_ID"),
+        ({"ECPAY_LOGISTICS_MAP_URL": "https://logistics-stage.ecpay.com.tw/Express/map"}, "ECPAY_LOGISTICS_MAP_URL"),
+        ({"SERVER": {"base_url": "http://localhost:8000"}}, "SERVER__BASE_URL"),
+    ],
+)
+def test_shop_map_settings_given_enabled_production_with_test_or_local_values_will_reject(
+    overrides: dict[str, Any], match: str
+) -> None:
+    values: dict[str, Any] = {
+        "MODE": "production",
+        "SHOP_ENABLED": True,
+        "RESEND": {"api_key": "re_xxx", "from_email": "noreply@example.com"},
+        "ECPAY_LOGISTICS_MERCHANT_ID": "1234567",
+        "ECPAY_LOGISTICS_MAP_URL": "https://logistics.ecpay.com.tw/Express/map",
+        "SERVER": {"base_url": "https://api.example.com"},
+        **overrides,
+    }
+    with pytest.raises(ValidationError, match=match):
+        _settings_with(**values)
+
+
+@pytest.mark.unit
+def test_shop_map_settings_given_enabled_production_with_explicit_live_values_will_pass() -> None:
+    result = _settings_with(
+        MODE="production",
+        SHOP_ENABLED=True,
+        RESEND={"api_key": "re_xxx", "from_email": "noreply@example.com"},
+        ECPAY_LOGISTICS_MERCHANT_ID="1234567",
+        ECPAY_LOGISTICS_MAP_URL="https://logistics.ecpay.com.tw/Express/map",
+        SERVER={"base_url": "https://api.example.com"},
+    )
+    assert result.ECPAY_LOGISTICS_MERCHANT_ID == "1234567"

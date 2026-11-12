@@ -36,7 +36,9 @@ from .guards import (
     RefreshCookieDep,
     RegisterRateLimitDep,
     ResendVerificationRateLimitDep,
+    ShopOrderCreateRateLimitDep,
     ShopPublicReadRateLimitDep,
+    ShopStoreMapRateLimitDep,
     TokenDep,
     WorkoutWriteRateLimitDep,
     get_current_superuser,
@@ -56,6 +58,7 @@ from .providers import (
     BodyMetricUseCaseDep,
     ChatMessageServiceDep,
     ChatRoomServiceDep,
+    CheckoutUseCaseDep,
     CloseFinanceAccountUseCaseDep,
     CoachingInvitationServiceDep,
     CoachingRelationshipQueryUseCaseDep,
@@ -108,6 +111,7 @@ from .providers import (
     NoteServiceDep,
     NotificationServiceDep,
     NotifyOfflineMembersUseCaseDep,
+    OrderServiceDep,
     PartitionFinanceAccountUseCaseDep,
     PreviewInvitationUseCaseDep,
     ProductCategoryServiceDep,
@@ -116,7 +120,10 @@ from .providers import (
     RecommendationBlocklistServiceDep,
     RecommendFoodUseCaseDep,
     RedisDep,
+    ShippingAddressServiceDep,
+    ShippingMethodServiceDep,
     SocialLoginUseCaseDep,
+    StoreMapServiceDep,
     TokenServiceDep,
     TraineeWorkoutLogUseCaseDep,
     TrainingContentQueryUseCaseDep,
@@ -133,6 +140,12 @@ from .providers import (
 )
 
 __all__ = [
+    "CheckoutUseCaseDep",
+    "OrderServiceDep",
+    "ShopOrderCreateRateLimitDep",
+    "ShippingAddressServiceDep",
+    "ShippingMethodServiceDep",
+    "StoreMapServiceDep",
     # 基礎
     "TokenServiceDep",
     "EmailSenderDep",
@@ -178,6 +191,7 @@ __all__ = [
     "require_module",
     "require_shop_enabled",
     "ShopPublicReadRateLimitDep",
+    "ShopStoreMapRateLimitDep",
     # Services
     "AdminServiceDep",
     "AuthServiceDep",

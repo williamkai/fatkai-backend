@@ -48,10 +48,13 @@ from app.features.nutrition.repositories import (
     RecommendationBlocklistRepository,
 )
 from app.features.shop.repositories import (
+    OrderRepository,
     ProductCategoryRepository,
     ProductImageRepository,
     ProductRepository,
     ProductVariantRepository,
+    ShippingAddressRepository,
+    ShippingMethodRepository,
 )
 from app.features.user.repositories import (
     SystemModuleRepository,
@@ -152,3 +155,6 @@ ProductCategoryRepoDep = Annotated[ProductCategoryRepository, Depends(get_repo(P
 ProductRepoDep = Annotated[ProductRepository, Depends(get_repo(ProductRepository))]
 ProductVariantRepoDep = Annotated[ProductVariantRepository, Depends(get_repo(ProductVariantRepository))]
 ProductImageRepoDep = Annotated[ProductImageRepository, Depends(get_repo(ProductImageRepository))]
+ShippingMethodRepoDep = Annotated[ShippingMethodRepository, Depends(get_repo(ShippingMethodRepository))]
+ShippingAddressRepoDep = Annotated[ShippingAddressRepository, Depends(get_repo(ShippingAddressRepository))]
+OrderRepoDep = Annotated[OrderRepository, Depends(get_repo(OrderRepository))]
