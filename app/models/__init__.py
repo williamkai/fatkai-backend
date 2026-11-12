@@ -50,7 +50,16 @@ from app.features.nutrition.models import (
     FoodVendorItem,
     RecommendationBlocklistEntry,
 )
-from app.features.shop.models import Product, ProductCategory, ProductImage, ProductVariant
+from app.features.shop.models import (
+    Order,
+    OrderLine,
+    Product,
+    ProductCategory,
+    ProductImage,
+    ProductVariant,
+    ShippingAddress,
+    ShippingMethod,
+)
 from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole, UserSocialAccount
 
 __all__ = [
@@ -107,4 +116,8 @@ __all__ = [
     "Product",
     "ProductVariant",
     "ProductImage",
+    "ShippingMethod",
+    "ShippingAddress",
+    "Order",
+    "OrderLine",
 ]

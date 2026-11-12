@@ -360,15 +360,15 @@ A system-owned, single-level classification of Products used for browsing and fi
 _Avoid_: Category (a Finance term), Food Category (a Nutrition term), Tag, Type
 
 **Order**:
-The result of one checkout by a User: which Products were bought, in what quantities, where and how they are delivered, and the amount due (Product subtotal plus shipping fee, in whole New Taiwan dollars). An Order may have several Payments over its life. Its status is `pending_payment`, `paid`, `cancelled` (the User cancelled it before paying) or `expired` (the payment deadline of 24 hours after checkout passed). `paid`, `cancelled` and `expired` are final: a cancelled or expired Order never becomes payable or paid again. A new Payment cannot be started in the last 30 minutes before the deadline.
+The result of one checkout by a User: which Products were bought, in what quantities, where and how they are delivered, and the amount due (Product subtotal plus shipping fee, in whole New Taiwan dollars). An Order has a unique human-facing order number, separate from its database id, and is a permanent record. An Order may have several Payments over its life. Its payment status is `pending_payment`, `paid`, `cancelled` (the User cancelled it before paying) or `expired` (the payment deadline of 24 hours after checkout passed). `paid`, `cancelled` and `expired` are final: a cancelled or expired Order never becomes payable or paid again. A new Payment cannot be started in the last 30 minutes before the deadline. Fulfilment is tracked separately as `unfulfilled`, `shipped` or `completed`, with an optional tracking number and shipped-at time.
 _Avoid_: Transaction (a Finance term), Purchase, Cart
 
 **Shipping Address**:
-A recipient name, phone and address that a User saves for reuse at checkout. A User may keep several. An Order stores its own copy of the chosen Shipping Address, so editing or deleting the saved one never changes a past Order.
+A recipient name and phone with either a home delivery address (postal code, city, district and address line) or a saved convenience store (brand, ECPay logistics map store id, name and address) that a User saves for reuse at checkout. A User may keep several, with at most one default per kind among those not deleted. An Order stores its own copy of the chosen Shipping Address, so editing or deleting the saved one never changes a past Order.
 _Avoid_: Address book entry, Location (a Date Invite term), Recipient
 
 **Shipping Method**:
-A way of delivering an Order, with its fee, maintained only by an Admin. Every Shipping Method applies to every Product, and an Order has exactly one. An Order stores its own copy of the method's name and fee as they were at checkout.
+A way of delivering an Order, maintained only by an Admin: home delivery or convenience-store pickup. A pickup Shipping Method names its store brand (7-ELEVEN, FamilyMart, Hi-Life or OK). Each has a fixed fee and an optional free-shipping threshold in whole New Taiwan dollars: reaching the threshold with the Product subtotal makes the fee zero; no threshold means never free. Every Shipping Method applies to every Product, and an Order has exactly one. An Order stores its own copy of the method's name, kind, store brand and charged fee as they were at checkout.
 _Avoid_: Delivery option, Logistics, Carrier
 
 **Order Line**:
