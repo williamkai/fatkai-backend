@@ -11,23 +11,19 @@ from app.api.dependencies import (
     GoogleOAuthCallbackRateLimitDep,
     GoogleOAuthLoginRateLimitDep,
     GoogleOAuthServiceDep,
-    LoginRateLimitDep,
+    LoginTurnstileDep,
     RefreshCookieDep,
-    ResendVerificationRateLimitDep,
+    ResendVerificationTurnstileDep,
     SocialLoginUseCaseDep,
-    TurnstileServiceDep,
 )
 from app.api.v1.docs import auth_doc
 from app.core.config import settings
-from app.core.exceptions.types import AuthenticationError, ExternalServiceError
-from app.core.request_ip import get_client_ip
+from app.core.exceptions.types import AuthenticationError
 from app.features.auth.schemas.auth_schema import (
     AuthSessionRead,
     CompleteRegistrationRequest,
     GoogleCallbackRequest,
     GoogleLoginUrlResponse,
-    LoginRequest,
-    ResendVerificationRequest,
 )
 from app.features.auth.services.email_verification_service import RESEND_VERIFICATION_MESSAGE
 from app.features.auth.types import AuthTokens
@@ -49,14 +45,10 @@ router: APIRouter = APIRouter()
     responses=auth_doc.LOGIN_RESPONSES,
 )
 async def login(
-    request: Request,
     response: Response,
-    data: LoginRequest,
-    turnstile: TurnstileServiceDep,
+    data: LoginTurnstileDep,
     service: AuthServiceDep,
-    _: LoginRateLimitDep,
 ) -> ResponseSchema[AuthSessionRead]:
-    await turnstile.verify(token=data.turnstile_token, remote_ip=get_client_ip(request))
     token_data = await service.login(data)
     _set_auth_cookies(response, token_data.access_token, token_data.refresh_token)
     return _session_response(token_data)
@@ -73,8 +65,6 @@ async def google_login(
     google_service: GoogleOAuthServiceDep,
     _: GoogleOAuthLoginRateLimitDep,
 ) -> ResponseSchema[GoogleLoginUrlResponse]:
-    if not settings.OAUTH.google.client_id:
-        raise ExternalServiceError(message="Google OAuth 尚未設定")
     url, state = await google_service.get_authorization_url()
     return ResponseSchema[GoogleLoginUrlResponse](data=GoogleLoginUrlResponse(authorization_url=url, state=state))
 
@@ -164,15 +154,11 @@ async def complete_registration(
     description=auth_doc.RESEND_VERIFICATION_DESC,
     responses=auth_doc.RESEND_VERIFICATION_RESPONSES,
 )
-async def resend_verification(  # noqa: PLR0913
-    request: Request,
-    data: ResendVerificationRequest,
+async def resend_verification(
+    data: ResendVerificationTurnstileDep,
     background_tasks: BackgroundTasks,
-    turnstile: TurnstileServiceDep,
     service: EmailVerificationServiceDep,
-    _: ResendVerificationRateLimitDep,
 ) -> ResponseSchema[dict[str, str]]:
-    await turnstile.verify(token=data.turnstile_token, remote_ip=get_client_ip(request))
     # 寄信放背景：有無待驗證註冊都回相同 200，寄信故障也不會讓回應洩漏帳號狀態
     verify_link = await service.prepare_resend_verification(data.email)
     if verify_link is not None:

@@ -36,9 +36,13 @@ from .rate_limit import (
     WorkoutWriteRateLimitDep,
 )
 from .shop import require_shop_enabled
+from .turnstile import LoginTurnstileDep, RegisterTurnstileDep, ResendVerificationTurnstileDep
 from .ws_origin import require_ws_origin
 
 __all__ = [
+    "LoginTurnstileDep",
+    "RegisterTurnstileDep",
+    "ResendVerificationTurnstileDep",
     "AccessTokenCookie",
     "RefreshCookieDep",
     "TokenDep",

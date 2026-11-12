@@ -7,6 +7,7 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import AsyncClient
 
+from app.api.dependencies.providers.services import get_email_sender
 from app.core.config import settings
 from app.core.exceptions import EmailSendError
 from app.features.auth.schemas.admin_schema import AdminTestEmailResult
@@ -50,20 +51,20 @@ class _StubEmailSender(ResendEmailSender):
 
 
 def _override_email_sender(app: FastAPI, sender: ResendEmailSender) -> None:
-    app.dependency_overrides[ResendEmailSender] = lambda: sender
+    app.dependency_overrides[get_email_sender] = lambda: sender
 
 
 @pytest_asyncio.fixture(loop_scope="session")
 async def restore_email_sender_override(transactional_app: FastAPI) -> AsyncIterator[None]:
     """測試結束後還原既有 dependency override，避免污染其他測試。"""
-    previous_override = transactional_app.dependency_overrides.get(ResendEmailSender)
+    previous_override = transactional_app.dependency_overrides.get(get_email_sender)
     try:
         yield
     finally:
         if previous_override is None:
-            transactional_app.dependency_overrides.pop(ResendEmailSender, None)
+            transactional_app.dependency_overrides.pop(get_email_sender, None)
         else:
-            transactional_app.dependency_overrides[ResendEmailSender] = previous_override
+            transactional_app.dependency_overrides[get_email_sender] = previous_override
 
 
 async def test_test_send_given_regular_user_will_reject_with_403(

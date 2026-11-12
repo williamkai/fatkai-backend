@@ -404,6 +404,7 @@ _Avoid_: Duplicate payment (covers only one of the causes), Double charge, Overp
 - `app/use_cases/` coordinates multiple features.
 - `auth` is the only feature allowed to reference `user` feature models and repositories directly. Every other feature uses only a `user_id: int` foreign key.
 - `file` is the only Infrastructure Feature, and any service may inject `FileService`.
+- Calls to third-party services live in `app/integrations/<vendor>/`, which translates wire formats and holds no business rules; Services, Use Cases and guards may inject its clients (ADR-0017).
 
 ---
 

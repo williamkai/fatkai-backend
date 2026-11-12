@@ -12,7 +12,6 @@ from app.features.auth.services import (
     UserProvisioningService,
 )
 from app.features.auth.services.pending_registration_store import PendingRegistrationStore
-from app.features.auth.services.turnstile_service import TurnstileService
 from app.features.chat.services import ChatMessageService, ChatRoomService
 from app.features.coaching.services import (
     CoachingInvitationService,
@@ -54,6 +53,7 @@ from app.features.shop.services import (
 from app.features.user.services import AdminService, ModuleAvailabilityService, UserService
 
 from .core import DBSessionDep, RedisDep
+from .integrations import GoogleOAuthClientDep, ResendClientDep
 from .repos import (
     BodyMetricRepoDep,
     ChatMessageRepoDep,
@@ -111,8 +111,13 @@ from .repos import (
 # ==========================================
 
 TokenServiceDep = Annotated[TokenService, Depends(TokenService)]
-EmailSenderDep = Annotated[ResendEmailSender, Depends(ResendEmailSender)]
-TurnstileServiceDep = Annotated[TurnstileService, Depends(TurnstileService)]
+
+
+def get_email_sender(client: ResendClientDep) -> ResendEmailSender:
+    return ResendEmailSender(client=client)
+
+
+EmailSenderDep = Annotated[ResendEmailSender, Depends(get_email_sender)]
 
 
 # ==========================================
@@ -230,8 +235,8 @@ def get_email_verification_service(
 EmailVerificationServiceDep = Annotated[EmailVerificationService, Depends(get_email_verification_service)]
 
 
-def get_google_oauth_service(redis: RedisDep) -> GoogleOAuthService:
-    return GoogleOAuthService(redis=redis)
+def get_google_oauth_service(redis: RedisDep, client: GoogleOAuthClientDep) -> GoogleOAuthService:
+    return GoogleOAuthService(redis=redis, client=client)
 
 
 GoogleOAuthServiceDep = Annotated[GoogleOAuthService, Depends(get_google_oauth_service)]

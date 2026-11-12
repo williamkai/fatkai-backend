@@ -31,11 +31,14 @@ from .guards import (
     GoogleOAuthLoginRateLimitDep,
     ImageTransformCreateRateLimitDep,
     LoginRateLimitDep,
+    LoginTurnstileDep,
     PublicNoteReadRateLimitDep,
     PushSubscriptionWriteRateLimitDep,
     RefreshCookieDep,
     RegisterRateLimitDep,
+    RegisterTurnstileDep,
     ResendVerificationRateLimitDep,
+    ResendVerificationTurnstileDep,
     ShopOrderCreateRateLimitDep,
     ShopPublicReadRateLimitDep,
     ShopStoreMapRateLimitDep,
@@ -133,13 +136,16 @@ from .providers import (
     TrainingProgramWriteUseCaseDep,
     TrainingTemplateServiceDep,
     TrainingTemplateWriteUseCaseDep,
-    TurnstileServiceDep,
+    TurnstileClientDep,
     UpdateSystemModuleUseCaseDep,
     UserServiceDep,
     WorkoutServiceDep,
 )
 
 __all__ = [
+    "LoginTurnstileDep",
+    "RegisterTurnstileDep",
+    "ResendVerificationTurnstileDep",
     "CheckoutUseCaseDep",
     "OrderServiceDep",
     "ShopOrderCreateRateLimitDep",
@@ -149,7 +155,7 @@ __all__ = [
     # 基礎
     "TokenServiceDep",
     "EmailSenderDep",
-    "TurnstileServiceDep",
+    "TurnstileClientDep",
     "GoogleOAuthServiceDep",
     # Auth
     "CurrentSuperUser",

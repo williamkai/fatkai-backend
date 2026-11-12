@@ -1,27 +1,17 @@
-"""
-app/features/auth/services/google_oauth_service.py
-"""
+"""Google OAuth 的 Redis PKCE 狀態與內部 UserInfo 映射。"""
 
 from __future__ import annotations
 
 import secrets
 from typing import Any, NoReturn, cast
 
-import httpx
-from authlib.integrations.httpx_client import AsyncOAuth2Client
 from loguru import logger
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
-from app.core.config import settings
 from app.core.exceptions import AuthenticationError, BusinessError, GoogleOAuthUnavailableError, RedisUnavailableError
+from app.integrations.google.oauth import GoogleOAuthClient
 from app.shared.types import OAuthUserInfo
-
-# ── Google 端點 ───────────────────────────────────────────────────────────────
-_GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
-_GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105
-_GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
-_SCOPES = "openid email profile"
 
 _PKCE_PREFIX = "oauth_pkce:"
 _PKCE_TTL = 300
@@ -30,15 +20,10 @@ _PKCE_TTL = 300
 _USER_EMAIL_MAX_LENGTH = 100
 
 
-def _redirect_uri() -> str:
-    base = str(settings.FRONTEND_URL).rstrip("/")
-    uri = f"{base}/auth/google/callback"
-    return uri
-
-
 class GoogleOAuthService:
-    def __init__(self, redis: Redis) -> None:
+    def __init__(self, redis: Redis, client: GoogleOAuthClient) -> None:
         self.redis = redis
+        self.client = client
 
     # ------------------------------------------------------------------
     # 產生授權 URL，並把 code_verifier 存進 Redis
@@ -53,19 +38,7 @@ class GoogleOAuthService:
         """
         code_verifier = secrets.token_urlsafe(64)
 
-        client = AsyncOAuth2Client(
-            client_id=settings.OAUTH.google.client_id,
-            redirect_uri=_redirect_uri(),
-            scope=_SCOPES,
-            code_challenge_method="S256",
-        )
-
-        url, state = client.create_authorization_url(
-            _GOOGLE_AUTH_URL,
-            code_verifier=code_verifier,
-            access_type="offline",
-            prompt="select_account",
-        )
+        url, state = self.client.build_authorization_url(code_verifier)
 
         # state 當 key，code_verifier 當 value，5 分鐘後自動過期
         try:
@@ -87,8 +60,8 @@ class GoogleOAuthService:
         """
         code_verifier = await self._pop_code_verifier(state)
 
-        access_token = await self._exchange_token(code, code_verifier)
-        raw_userinfo = await self._fetch_userinfo(access_token)
+        access_token = await self.client.exchange_token(code, code_verifier)
+        raw_userinfo = await self.client.fetch_userinfo(access_token)
         return self._build_oauth_user_info(raw_userinfo)
 
     # ── 私有 ────────────────────────────────────────────────────────────────
@@ -108,57 +81,6 @@ class GoogleOAuthService:
             raise AuthenticationError(message="OAuth state 無效或已過期，請重新登入")
 
         return code_verifier
-
-    async def _exchange_token(self, code: str, code_verifier: str) -> str:
-        """[內部工具] 步驟一：用 code + PKCE 換取 access_token"""
-        oauth_client = AsyncOAuth2Client(
-            client_id=settings.OAUTH.google.client_id,
-            client_secret=settings.OAUTH.google.client_secret,
-            redirect_uri=_redirect_uri(),
-            code_challenge_method="S256",
-        )
-        try:
-            token_data: dict[str, Any] = await oauth_client.fetch_token(
-                _GOOGLE_TOKEN_URL,
-                code=code,
-                code_verifier=code_verifier,
-            )
-        except Exception as error:
-            self._log_upstream_failure("token_exchange", error)
-            raise GoogleOAuthUnavailableError() from error
-        finally:
-            await oauth_client.aclose()  # type: ignore[attr-defined]
-
-        try:
-            return token_data["access_token"]
-        except KeyError as error:
-            self._log_upstream_failure("token_exchange", error)
-            raise GoogleOAuthUnavailableError() from error
-
-    async def _fetch_userinfo(self, access_token: str) -> dict[str, Any]:
-        """[內部工具] 步驟二：使用 access_token 獲取 Google UserInfo"""
-        try:
-            async with httpx.AsyncClient() as http:
-                resp = await http.get(
-                    _GOOGLE_USERINFO_URL,
-                    headers={"Authorization": f"Bearer {access_token}"},
-                    timeout=10,
-                )
-        except Exception as error:
-            self._log_upstream_failure("userinfo", error)
-            raise GoogleOAuthUnavailableError() from error
-
-        if resp.status_code != 200:
-            logger.bind(provider="google", operation="userinfo", upstream_status=resp.status_code).warning(
-                "Google OAuth upstream request failed"
-            )
-            raise GoogleOAuthUnavailableError()
-
-        try:
-            return resp.json()
-        except ValueError as error:
-            self._log_upstream_failure("userinfo", error)
-            raise GoogleOAuthUnavailableError() from error
 
     def _build_oauth_user_info(self, data: dict[str, Any]) -> OAuthUserInfo:
         """[內部工具] 步驟三：解析回應並組裝成系統內部的 OAuthUserInfo 模型"""

@@ -1,4 +1,12 @@
 from .core import ConnectionManagerDep, DBSessionDep, RedisDep
+from .integrations import (
+    GoogleOAuthClientDep,
+    ResendClientDep,
+    TurnstileClientDep,
+    get_google_oauth_client,
+    get_resend_client,
+    get_turnstile_client,
+)
 from .repos import (
     BodyMetricRepoDep,
     ChatMessageRepoDep,
@@ -92,7 +100,6 @@ from .services import (
     TrainingOverrideServiceDep,
     TrainingProgramServiceDep,
     TrainingTemplateServiceDep,
-    TurnstileServiceDep,
     UserProvisioningServiceDep,
     UserServiceDep,
     WorkoutServiceDep,
@@ -196,7 +203,12 @@ __all__ = [
     # Service Dependencies
     "TokenServiceDep",
     "EmailSenderDep",
-    "TurnstileServiceDep",
+    "TurnstileClientDep",
+    "get_turnstile_client",
+    "ResendClientDep",
+    "get_resend_client",
+    "GoogleOAuthClientDep",
+    "get_google_oauth_client",
     "AuthServiceDep",
     "UserServiceDep",
     "AdminServiceDep",

@@ -10,7 +10,7 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
 
-from app.api.dependencies.providers.services import get_auth_service
+from app.api.dependencies.providers.services import get_auth_service, get_email_sender
 from app.api.dependencies.providers.use_cases import get_social_login_use_case
 from app.core.config import settings
 from app.core.exceptions import EmailSendError, GoogleOAuthUnavailableError, LogoutRevocationError
@@ -80,19 +80,19 @@ async def auth_client(async_client: AsyncClient) -> AsyncIterator[AsyncClient]:
 async def captured_email_sender(transactional_app: FastAPI) -> AsyncIterator[CapturedEmailSender]:
     """攔截驗證信，並在測試結束後還原既有 dependency override。"""
     sender = CapturedEmailSender()
-    previous_override = transactional_app.dependency_overrides.get(ResendEmailSender)
+    previous_override = transactional_app.dependency_overrides.get(get_email_sender)
 
     def provide_captured_email_sender() -> CapturedEmailSender:
         return sender
 
-    transactional_app.dependency_overrides[ResendEmailSender] = provide_captured_email_sender
+    transactional_app.dependency_overrides[get_email_sender] = provide_captured_email_sender
     try:
         yield sender
     finally:
         if previous_override is None:
-            transactional_app.dependency_overrides.pop(ResendEmailSender, None)
+            transactional_app.dependency_overrides.pop(get_email_sender, None)
         else:
-            transactional_app.dependency_overrides[ResendEmailSender] = previous_override
+            transactional_app.dependency_overrides[get_email_sender] = previous_override
 
 
 async def test_register_verify_login_refresh_logout_given_valid_registration_will_keep_tokens_in_cookies(
