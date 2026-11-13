@@ -1,26 +1,13 @@
-from typing import Literal
-
 from pydantic import Field
 
 from app.features.shop.constants import STORE_MAP_RAW_FIELD_MAX_LENGTH
+from app.integrations.ecpay.schemas import LogisticsSubType, StoreMapFormFields
 from app.shared.base_schema import AutoSchema
 from app.shared.constants import ConvenienceStoreBrand
-
-type LogisticsSubType = Literal["UNIMARTC2C", "FAMIC2C", "HILIFEC2C", "UNIMART", "FAMI", "HILIFE"]
 
 
 class StoreMapCreate(AutoSchema):
     store_brand: ConvenienceStoreBrand
-
-
-class StoreMapFormFields(AutoSchema):
-    MerchantID: str = Field(min_length=1, max_length=10)
-    MerchantTradeNo: str = Field(min_length=1, max_length=20, pattern=r"^[A-Za-z0-9]+$")
-    LogisticsType: Literal["CVS"] = "CVS"
-    LogisticsSubType: LogisticsSubType
-    IsCollection: Literal["N"] = "N"
-    ServerReplyURL: str = Field(min_length=1, max_length=200)
-    ExtraData: str = Field(min_length=20, max_length=20, pattern=r"^[A-Za-z0-9_-]{20}$")
 
 
 class StoreMapSessionRead(AutoSchema):
@@ -45,18 +32,6 @@ class StoreMapCallbackForm(AutoSchema):
     CVSTelephone: str | None = Field(default=None, max_length=STORE_MAP_RAW_FIELD_MAX_LENGTH)
     CVSOutSide: str | None = Field(default=None, max_length=STORE_MAP_RAW_FIELD_MAX_LENGTH)
     ExtraData: str | None = Field(default=None, max_length=STORE_MAP_RAW_FIELD_MAX_LENGTH)
-
-
-class StoreMapCallback(AutoSchema):
-    MerchantID: str = Field(min_length=1, max_length=10)
-    MerchantTradeNo: str = Field(min_length=1, max_length=20, pattern=r"^[A-Za-z0-9]+$")
-    LogisticsSubType: LogisticsSubType
-    CVSStoreID: str = Field(min_length=1, max_length=9)
-    CVSStoreName: str = Field(min_length=1, max_length=10)
-    CVSAddress: str = Field(min_length=1, max_length=60)
-    CVSTelephone: str | None = Field(default=None, max_length=20)
-    CVSOutSide: str | None = Field(default=None, max_length=20)
-    ExtraData: str = Field(min_length=1, max_length=20, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class SelectedStoreRead(AutoSchema):

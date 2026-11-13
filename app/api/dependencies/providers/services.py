@@ -53,7 +53,7 @@ from app.features.shop.services import (
 from app.features.user.services import AdminService, ModuleAvailabilityService, UserService
 
 from .core import DBSessionDep, RedisDep
-from .integrations import GoogleOAuthClientDep, ResendClientDep
+from .integrations import ECPayLogisticsClientDep, GoogleOAuthClientDep, ResendClientDep, WebPushClientDep
 from .repos import (
     BodyMetricRepoDep,
     ChatMessageRepoDep,
@@ -552,8 +552,9 @@ ChatMessageServiceDep = Annotated[ChatMessageService, Depends(get_chat_message_s
 def get_notification_service(
     session: DBSessionDep,
     subscription_repo: PushSubscriptionRepoDep,
+    webpush: WebPushClientDep,
 ) -> NotificationService:
-    return NotificationService(session=session, subscription_repo=subscription_repo)
+    return NotificationService(session=session, subscription_repo=subscription_repo, webpush=webpush)
 
 
 NotificationServiceDep = Annotated[NotificationService, Depends(get_notification_service)]
@@ -740,8 +741,8 @@ def get_shipping_address_service(session: DBSessionDep, repo: ShippingAddressRep
 ShippingAddressServiceDep = Annotated[ShippingAddressService, Depends(get_shipping_address_service)]
 
 
-def get_store_map_service(redis: RedisDep) -> StoreMapService:
-    return StoreMapService(redis)
+def get_store_map_service(redis: RedisDep, ecpay_logistics: ECPayLogisticsClientDep) -> StoreMapService:
+    return StoreMapService(redis, ecpay_logistics)
 
 
 StoreMapServiceDep = Annotated[StoreMapService, Depends(get_store_map_service)]

@@ -2,11 +2,9 @@ import asyncio
 from dataclasses import dataclass
 
 from loguru import logger
-from pywebpush import WebPushException, webpush_async
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.core.exceptions import DatabaseError, NotificationNotConfiguredError
 from app.features.notification.constants import PUSH_SEND_MAX_CONCURRENCY, PUSH_SUBSCRIPTIONS_MAX_PER_USER
 from app.features.notification.models import PushSubscription
@@ -17,15 +15,8 @@ from app.features.notification.schemas.push_subscription_schema import (
     PushSubscriptionRead,
 )
 from app.features.notification.utils.push_endpoint import is_allowed_push_endpoint
+from app.integrations.webpush.client import WebPushClient, WebPushOutcome, WebPushResult
 from app.shared.security import TokenUser
-
-_EXPIRED_SUBSCRIPTION_STATUS_CODES = {404, 410}
-"""推播服務回這兩碼代表該 endpoint 已失效（使用者解除瀏覽器授權、清除瀏覽器資料等），
-應直接刪除訂閱，而非視為暫時性錯誤重試。"""
-
-_PUSH_TIMEOUT_SECONDS = 10
-"""單次推播請求逾時秒數；逾時視同單一裝置推播失敗，記錄後直接跳過，不重試——這條呼叫鏈與
-呼叫方（WebSocket 收訊迴圈）共用同一個 AsyncSession，重試只會放大連線被卡住的最壞時間。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,9 +30,12 @@ class _PushTarget:
 
 
 class NotificationService:
-    def __init__(self, session: AsyncSession, subscription_repo: PushSubscriptionRepository) -> None:
+    def __init__(
+        self, session: AsyncSession, subscription_repo: PushSubscriptionRepository, webpush: WebPushClient
+    ) -> None:
         self.session = session
         self.subscription_repo = subscription_repo
+        self.webpush = webpush
 
     async def subscribe(self, current_user: TokenUser, obj_in: PushSubscriptionCreate) -> PushSubscriptionRead:
         """endpoint 全站唯一：同一裝置重新訂閱（金鑰輪替）或換帳號登入都直接覆寫既有 row 的
@@ -69,25 +63,25 @@ class NotificationService:
 
     async def send_to_users(self, user_ids: list[int], payload: PushNotificationPayload) -> None:
         """對多個使用者名下所有訂閱裝置送出推播；單一裝置失敗（含已失效）不影響其餘裝置。"""
-        if not settings.VAPID.public_key or not settings.VAPID.private_key:
+        if not self.webpush.is_configured:
             raise NotificationNotConfiguredError()
         subscriptions = await self.subscription_repo.list_by_user_ids(user_ids)
         # 各裝置的推播 HTTP 呼叫互相獨立、不觸碰 DB，符合 known-design §1 的允許例外，故併發送出，
-        # 避免序列疊加逾時卡住呼叫方（見 _PUSH_TIMEOUT_SECONDS 說明）；但失效訂閱的刪除／commit
-        # 共用同一個 AsyncSession，不可併發，因此 _send_one 只回傳失敗例外，DB 清理另外序列處理。
+        # 避免序列疊加逾時卡住呼叫方；但失效訂閱的刪除／commit
+        # 共用同一個 AsyncSession，不可併發，因此 _send_one 只回傳送出結果，DB 清理另外序列處理。
         # 先保存 id：BaseRepository.delete() 會 expire_all()，之後讀 ORM 屬性會 MissingGreenlet
         targets = [_PushTarget(s.id, s.endpoint, s.p256dh, s.auth) for s in subscriptions]
         subscription_ids = [target.id for target in targets]
-        # 推播最長等 _PUSH_TIMEOUT_SECONDS：先結束唯讀 transaction，網路等待期間不占用 DB connection。
+        # 單次推播最長等到 WebPushClient 的逾時：先結束唯讀 transaction，網路等待期間不占用 DB connection。
         # 呼叫端不得帶著未提交的寫入進來（目前唯一呼叫者是 Chat 離線推播，只讀取）。
         await self.session.rollback()
         # semaphore 每次呼叫新建，不跨 event loop 共用；以此限制同時出站的推播請求數
         semaphore = asyncio.Semaphore(PUSH_SEND_MAX_CONCURRENCY)
-        errors = await asyncio.gather(*(self._send_bounded(semaphore, target, payload) for target in targets))
+        results = await asyncio.gather(*(self._send_bounded(semaphore, target, payload) for target in targets))
         has_expired = False
-        for subscription_id, error in zip(subscription_ids, errors, strict=True):
-            if error is not None:
-                has_expired |= await self._handle_send_failure(subscription_id, error)
+        for subscription_id, result in zip(subscription_ids, results, strict=True):
+            if result is not None:
+                has_expired |= await self._handle_send_result(subscription_id, result)
         if has_expired:
             await self.session.commit()
 
@@ -108,47 +102,33 @@ class NotificationService:
 
     async def _send_bounded(
         self, semaphore: asyncio.Semaphore, subscription: _PushTarget, payload: PushNotificationPayload
-    ) -> WebPushException | None:
+    ) -> WebPushResult | None:
         async with semaphore:
             return await self._send_one(subscription, payload)
 
-    async def _send_one(self, subscription: _PushTarget, payload: PushNotificationPayload) -> WebPushException | None:
-        """純網路 I/O，不觸碰 DB；失敗時回傳例外供 `send_to_users` 序列處理 DB 善後
+    async def _send_one(self, subscription: _PushTarget, payload: PushNotificationPayload) -> WebPushResult | None:
+        """純網路 I/O，不觸碰 DB；回傳送出結果供 `send_to_users` 序列處理 DB 善後，未送出時回傳 None
         （多個 `_send_one` 會被 `asyncio.gather()` 併發呼叫，DB 寫入不可在這裡發生，見 known-design §1）。"""
         # 派發前再驗一次：白名單上線前已存入的 endpoint 不能繞過 schema 驗證
         if not is_allowed_push_endpoint(subscription.endpoint):
             logger.bind(subscription_id=subscription.id).warning("推播 endpoint 不在允許的服務網域內，已跳過")
             return None
-        try:
-            await webpush_async(
-                subscription_info={
-                    "endpoint": subscription.endpoint,
-                    "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth},
-                },
-                data=payload.model_dump_json(),
-                vapid_private_key=settings.VAPID.private_key,
-                vapid_claims={"sub": settings.VAPID.subject},
-                timeout=_PUSH_TIMEOUT_SECONDS,
-            )
-        except WebPushException as error:
-            return error
-        except TimeoutError:
-            logger.bind(subscription_id=subscription.id, timeout_seconds=_PUSH_TIMEOUT_SECONDS).warning(
-                "推播發送逾時，已跳過"
-            )
-        except Exception as error:
-            # pywebpush 底層網路層例外（如連線被拒絕、DNS 失敗）不是 WebPushException 的子類，
-            # 但同樣屬於「這一台裝置」的暫時性失敗，不應中斷同一批次其餘裝置的推播。
-            logger.bind(subscription_id=subscription.id, exception_type=type(error).__name__).warning(
-                "推播發送因網路層例外失敗，已跳過"
-            )
-        return None
+        return await self.webpush.send(
+            endpoint=subscription.endpoint,
+            p256dh=subscription.p256dh,
+            auth=subscription.auth,
+            data=payload.model_dump_json(),
+        )
 
-    async def _handle_send_failure(self, subscription_id: int, error: WebPushException) -> bool:
+    async def _handle_send_result(self, subscription_id: int, result: WebPushResult) -> bool:
         """回傳是否刪除了失效訂閱；`send_to_users` 依此在迴圈外統一 commit 一次，避免 N 個失效裝置產生 N 次 commit。"""
-        status_code = getattr(error.response, "status", None)
-        if status_code in _EXPIRED_SUBSCRIPTION_STATUS_CODES:
+        if result.outcome is WebPushOutcome.EXPIRED:
             await self.subscription_repo.delete(subscription_id)
             return True
-        logger.bind(subscription_id=subscription_id, status_code=status_code).warning(f"推播發送失敗: {error}")
+        if result.outcome is not WebPushOutcome.DELIVERED:
+            # 暫時性失敗只記錄後跳過，不重試：這條呼叫鏈與呼叫方（WebSocket 收訊迴圈）共用同一個 AsyncSession，
+            # 重試只會放大連線被卡住的最壞時間。
+            logger.bind(
+                subscription_id=subscription_id, outcome=result.outcome.value, status_code=result.status_code
+            ).warning("推播發送失敗，已跳過")
         return False

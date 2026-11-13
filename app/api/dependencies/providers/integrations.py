@@ -4,9 +4,11 @@ from typing import Annotated
 
 from fastapi import Depends
 
+from app.integrations.ecpay.logistics import ECPayLogisticsClient
 from app.integrations.google.oauth import GoogleOAuthClient
 from app.integrations.resend.client import ResendClient
 from app.integrations.turnstile.client import TurnstileClient
+from app.integrations.webpush.client import WebPushClient
 
 
 def get_turnstile_client() -> TurnstileClient:
@@ -28,3 +30,17 @@ def get_google_oauth_client() -> GoogleOAuthClient:
 
 
 GoogleOAuthClientDep = Annotated[GoogleOAuthClient, Depends(get_google_oauth_client)]
+
+
+def get_webpush_client() -> WebPushClient:
+    return WebPushClient()
+
+
+WebPushClientDep = Annotated[WebPushClient, Depends(get_webpush_client)]
+
+
+def get_ecpay_logistics_client() -> ECPayLogisticsClient:
+    return ECPayLogisticsClient()
+
+
+ECPayLogisticsClientDep = Annotated[ECPayLogisticsClient, Depends(get_ecpay_logistics_client)]

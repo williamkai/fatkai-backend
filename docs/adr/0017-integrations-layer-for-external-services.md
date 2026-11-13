@@ -35,7 +35,7 @@ Exceptions stay in `app/core/exceptions/types.py` and secrets stay in `settings`
 
 - `file` is no longer the only cross-feature dependency a Service may inject; integration clients are the second kind. `file` remains the only Infrastructure Feature, because it owns tables and business rules and integrations own neither.
 - Turnstile, Google OAuth and Resend, written before this decision inside `features/auth/services/`, move here. Their business halves stay in `auth`: the Redis PKCE state, and the subject and body of each email.
-- Browser push (`pywebpush` in `features/notification`) and the ECPay store-map form in `features/shop` predate this decision and are not moved yet; `docs/planning/integrations-migration.md` tracks them.
+- Browser push (`pywebpush`) and the ECPay store-map form, which also predate this decision, move to `webpush/` and `ecpay/`. Their business halves stay in `notification` (which subscriptions to delete) and `shop` (the store-map session). `docs/planning/integrations-migration.md` tracks what is left.
 - Endpoints that called Turnstile, Google OAuth or the email sender directly stop doing so. CAPTCHA verification becomes a guard; the others go through an `auth` Service.
 - Replacing a vendor changes one directory and one provider. Adding a second vendor for the same purpose needs a feature-side choice of client, not a change here.
 - An integration cannot be tested through the database harness; it is unit-tested against recorded vendor payloads.

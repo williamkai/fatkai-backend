@@ -24,7 +24,7 @@ STORE_MAP_RETURN_PATH = "/shop/checkout"
 STORE_MAP_RESULT_PARAM = "store_map_token"
 STORE_MAP_ERROR_PARAM = "store_map_error"
 STORE_MAP_ERROR_INVALID_SESSION = "invalid_session"
-# ECPay 表單原始欄位的寬鬆長度上限；嚴格長度由 StoreMapCallback 驗證
+# ECPay 表單原始欄位的寬鬆長度上限；嚴格長度由 app/integrations/ecpay 的 StoreMapCallback 驗證
 STORE_MAP_RAW_FIELD_MAX_LENGTH = 255
 
 CHECKOUT_MAX_VARIANTS = 50

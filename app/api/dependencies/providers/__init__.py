@@ -1,11 +1,15 @@
 from .core import ConnectionManagerDep, DBSessionDep, RedisDep
 from .integrations import (
+    ECPayLogisticsClientDep,
     GoogleOAuthClientDep,
     ResendClientDep,
     TurnstileClientDep,
+    WebPushClientDep,
+    get_ecpay_logistics_client,
     get_google_oauth_client,
     get_resend_client,
     get_turnstile_client,
+    get_webpush_client,
 )
 from .repos import (
     BodyMetricRepoDep,
@@ -209,6 +213,10 @@ __all__ = [
     "get_resend_client",
     "GoogleOAuthClientDep",
     "get_google_oauth_client",
+    "WebPushClientDep",
+    "ECPayLogisticsClientDep",
+    "get_ecpay_logistics_client",
+    "get_webpush_client",
     "AuthServiceDep",
     "UserServiceDep",
     "AdminServiceDep",

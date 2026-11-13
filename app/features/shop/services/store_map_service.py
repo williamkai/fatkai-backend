@@ -8,12 +8,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from app.core.config import settings
-from app.core.exceptions import (
-    RedisUnavailableError,
-    ServiceUnavailableError,
-    StoreMapSessionNotFoundError,
-    StoreMapUnsupportedError,
-)
+from app.core.exceptions import RedisUnavailableError, ServiceUnavailableError, StoreMapSessionNotFoundError
 from app.features.shop.constants import (
     STORE_MAP_ERROR_INVALID_SESSION,
     STORE_MAP_ERROR_PARAM,
@@ -23,21 +18,15 @@ from app.features.shop.constants import (
     STORE_MAP_SESSION_TTL,
 )
 from app.features.shop.schemas.store_map_schema import (
-    LogisticsSubType,
     SelectedStoreRead,
-    StoreMapCallback,
     StoreMapCallbackForm,
-    StoreMapFormFields,
     StoreMapSessionRead,
     StoreMapState,
 )
+from app.integrations.ecpay.logistics import ECPayLogisticsClient
+from app.integrations.ecpay.schemas import StoreMapCallback
 from app.shared.constants import ConvenienceStoreBrand
 
-_SUB_TYPES: dict[ConvenienceStoreBrand, tuple[LogisticsSubType, LogisticsSubType]] = {
-    ConvenienceStoreBrand.SEVEN_ELEVEN: ("UNIMARTC2C", "UNIMART"),
-    ConvenienceStoreBrand.FAMILY_MART: ("FAMIC2C", "FAMI"),
-    ConvenienceStoreBrand.HI_LIFE: ("HILIFEC2C", "HILIFE"),
-}
 _SAVE_SELECTION = """
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
@@ -54,26 +43,24 @@ return cjson.encode(state.selected_store)
 
 
 class StoreMapService:
-    def __init__(self, redis: Redis) -> None:
+    def __init__(self, redis: Redis, ecpay_logistics: ECPayLogisticsClient) -> None:
         self.redis = redis
+        self.ecpay_logistics = ecpay_logistics
 
     async def create_session(self, user_id: int, store_brand: ConvenienceStoreBrand) -> StoreMapSessionRead:
-        if store_brand not in _SUB_TYPES:
-            raise StoreMapUnsupportedError()
-        merchant_id = settings.ecpay_logistics_merchant_id
-        if not merchant_id:
-            raise ServiceUnavailableError(message="門市地圖尚未設定")
         token, trade_no = secrets.token_urlsafe(15), uuid4().hex[:20]
-        sub_type = _SUB_TYPES[store_brand][0 if settings.ECPAY_LOGISTICS_C2C else 1]
-        fields = StoreMapFormFields(
-            MerchantID=merchant_id,
-            MerchantTradeNo=trade_no,
-            LogisticsSubType=sub_type,
-            ServerReplyURL=f"{str(settings.SERVER.base_url).rstrip('/')}{settings.API_V1_STR}/shop/store-map/callback",
-            ExtraData=token,
+        form = self.ecpay_logistics.build_store_map_form(
+            store_brand=store_brand,
+            trade_no=trade_no,
+            reply_url=f"{str(settings.SERVER.base_url).rstrip('/')}{settings.API_V1_STR}/shop/store-map/callback",
+            extra_data=token,
         )
         state = StoreMapState(
-            user_id=user_id, store_brand=store_brand, merchant_id=merchant_id, trade_no=trade_no, sub_type=sub_type
+            user_id=user_id,
+            store_brand=store_brand,
+            merchant_id=form.fields.MerchantID,
+            trade_no=trade_no,
+            sub_type=form.fields.LogisticsSubType,
         )
         try:
             saved = await self.redis.set(
@@ -83,12 +70,12 @@ class StoreMapService:
             raise RedisUnavailableError() from error
         if not saved:
             raise ServiceUnavailableError(message="無法建立門市選擇，請重試")
-        return StoreMapSessionRead(token=token, action_url=str(settings.ECPAY_LOGISTICS_MAP_URL), fields=fields)
+        return StoreMapSessionRead(token=token, action_url=form.action_url, fields=form.fields)
 
     async def handle_callback(self, form: StoreMapCallbackForm) -> str:
         """回傳瀏覽器要被導向的前端網址；欄位不合格或 session 無效一律帶錯誤旗標導回。"""
         try:
-            callback = StoreMapCallback.model_validate(form.model_dump())
+            callback = self.ecpay_logistics.parse_store_map_callback(form.model_dump())
             return await self._save_selection(callback)
         except ValidationError, StoreMapSessionNotFoundError:
             return self._redirect_url()
