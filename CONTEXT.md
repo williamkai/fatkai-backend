@@ -380,11 +380,11 @@ The Product Variants and quantities a visitor intends to buy, before checkout. I
 _Avoid_: Basket, Order (an Order exists only after checkout)
 
 **Payment**:
-One attempt to pay for an Order through the payment provider, identified by its own provider trade number. A failed or abandoned Payment does not end the Order; the User may start another Payment for the same Order. An Order has at most one active Payment: starting a new one supersedes the previous one. Its status is `pending`, `succeeded`, `failed` or `superseded`. What the payment provider reports as paid is always recorded, even for a superseded Payment: it pays the Order if the Order is still `pending_payment`, otherwise it is an Unapplied Payment.
+One attempt to pay for an Order through the payment provider, identified by its own provider trade number. A failed or abandoned Payment does not end the Order; the User may start another Payment for the same Order. An Order has at most one active Payment: starting a new one supersedes the previous one. Its status is `pending`, `succeeded`, `failed` or `superseded`. What the payment provider reports as paid is always recorded, even for a superseded Payment: it pays the Order if the Order is still `pending_payment` and the reported amount matches, otherwise it is an Unapplied Payment.
 _Avoid_: Transaction (a Finance term), Charge, Trade
 
 **Unapplied Payment**:
-A Payment the provider reports as paid that could not pay its Order, because the Order was already `paid` by another Payment, or was `cancelled` or `expired`. It never changes the Order and is marked as needing a refund, which an Admin handles manually.
+A Payment the provider reports as paid that could not pay its Order, because the Order was already `paid` by another Payment, or was `cancelled` or `expired`, or because the reported amount differs from the amount that Payment was started for. It never changes the Order and is marked as needing a refund, which an Admin handles manually.
 _Avoid_: Duplicate payment (covers only one of the causes), Double charge, Overpayment
 
 ---

@@ -512,3 +512,12 @@ class OrderFulfilmentStatus(StrEnum):
     UNFULFILLED = "unfulfilled"  # 尚未出貨
     SHIPPED = "shipped"  # 已出貨
     COMPLETED = "completed"  # 已完成
+
+
+class PaymentStatus(StrEnum):
+    """Payment 的付款嘗試狀態 (ADR-0016)。"""
+
+    PENDING = "pending"  # 等待付款
+    SUCCEEDED = "succeeded"  # 付款成功
+    FAILED = "failed"  # 付款失敗
+    SUPERSEDED = "superseded"  # 已被新的付款嘗試取代

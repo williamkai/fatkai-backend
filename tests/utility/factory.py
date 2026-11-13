@@ -24,7 +24,7 @@ from app.features.fitness.models import Exercise
 from app.features.health.models.body_metric_log import BodyMetricLog
 from app.features.note.models import Note
 from app.features.nutrition.models import DietLog, FoodCategory, FoodItem, FoodVendor, FoodVendorItem
-from app.features.shop.models import Order, OrderLine, ShippingAddress, ShippingMethod
+from app.features.shop.models import Order, OrderLine, Payment, ShippingAddress, ShippingMethod
 from app.features.user.models import SystemModule, User, UserModuleAccess, UserProfile, UserRole, UserSocialAccount
 from app.shared.constants import (
     ConvenienceStoreBrand,
@@ -33,6 +33,7 @@ from app.shared.constants import (
     NoteVisibility,
     OrderFulfilmentStatus,
     OrderStatus,
+    PaymentStatus,
     RoleName,
     ShippingKind,
     VendorChannel,
@@ -120,6 +121,20 @@ def build_shop_order_line(*, order_id: int, variant_id: int, **overrides: Any) -
             "product_name": "商品副本",
             "product_variant_name": "規格副本",
             "unit_price": 100,
+            **overrides,
+        }
+    )
+
+
+def build_shop_payment(*, order_id: int, **overrides: Any) -> Payment:
+    """建立 Payment；交易編號每次呼叫皆產生新的 20 碼英數字。"""
+    return Payment(
+        **{
+            "order_id": order_id,
+            "merchant_trade_no": uuid4().hex[:20].upper(),
+            "amount": 100,
+            "status": PaymentStatus.PENDING,
+            "needs_refund": False,
             **overrides,
         }
     )

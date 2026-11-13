@@ -11,6 +11,7 @@ from app.shared.constants import ConvenienceStoreBrand, OrderFulfilmentStatus, O
 
 if TYPE_CHECKING:
     from app.features.shop.models.order_line import OrderLine
+    from app.features.shop.models.payment import Payment
 
 
 class Order(Base, TimestampMixin):
@@ -101,3 +102,4 @@ class Order(Base, TimestampMixin):
     )
 
     lines: Mapped[list[OrderLine]] = relationship(back_populates="order", lazy="raise")
+    payments: Mapped[list[Payment]] = relationship(back_populates="order", lazy="raise")
