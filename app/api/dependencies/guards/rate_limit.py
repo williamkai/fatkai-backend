@@ -134,6 +134,22 @@ async def _check_shop_order_create(request: Request, redis: RedisDep, current_us
 
 ShopOrderCreateRateLimitDep = Annotated[None, Depends(_check_shop_order_create)]
 
+
+async def _check_shop_payment_start(request: Request, redis: RedisDep, current_user: CurrentUser) -> None:
+    """發起 Payment 依 User 限流；額度於請求時讀取，變更 IP 不會重置。"""
+    await check_rate_limit(
+        request,
+        redis,
+        times=_RATE_LIMIT.shop_payment_start_times,
+        seconds=_RATE_LIMIT.shop_payment_start_seconds,
+        bucket="shop_payment_start",
+        identity=f"user:{current_user.user_id}",
+    )
+
+
+ShopPaymentStartRateLimitDep = Annotated[None, Depends(_check_shop_payment_start)]
+
+
 ShopStoreMapRateLimitDep = Annotated[
     None,
     Depends(

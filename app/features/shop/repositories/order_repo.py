@@ -50,7 +50,7 @@ class OrderRepository(BaseRepository[Order]):
         stmt = (
             select(self.model)
             .where(*conditions)
-            .options(*self._detail_opts())
+            .options(*self._lines_opts())
             .order_by(self.model.created_at.desc(), self.model.id.desc())
         )
         return await self._paginate(stmt, page=page, per_page=per_page)
@@ -72,4 +72,8 @@ class OrderRepository(BaseRepository[Order]):
 
     @staticmethod
     def _detail_opts() -> LoaderOptions:
+        return (selectinload(Order.lines), selectinload(Order.payments))
+
+    @staticmethod
+    def _lines_opts() -> LoaderOptions:
         return (selectinload(Order.lines),)

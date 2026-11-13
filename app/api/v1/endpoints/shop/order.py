@@ -2,11 +2,20 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, Query
 
-from app.api.dependencies import CheckoutUseCaseDep, CurrentUser, OrderServiceDep, ShopOrderCreateRateLimitDep
+from app.api.dependencies import (
+    CheckoutUseCaseDep,
+    CurrentUser,
+    OrderServiceDep,
+    PaymentServiceDep,
+    ShopOrderCreateRateLimitDep,
+    ShopPaymentStartRateLimitDep,
+)
 from app.api.v1.docs.shop import checkout as checkout_doc
 from app.api.v1.docs.shop import order as order_doc
+from app.api.v1.docs.shop import payment as payment_doc
 from app.features.shop.schemas.checkout_schema import CheckoutCreate
 from app.features.shop.schemas.order_schema import OrderDetailRead, OrderListRead, OrderSearchParams
+from app.features.shop.schemas.payment_schema import PaymentStartRead
 from app.shared.base_schema import PageData, ResponseSchema
 
 router = APIRouter()
@@ -63,3 +72,19 @@ async def cancel_order(
     order_number: OrderNumberPath, current_user: CurrentUser, service: OrderServiceDep
 ) -> ResponseSchema[OrderDetailRead]:
     return ResponseSchema(data=await service.cancel_order(current_user.user_id, order_number))
+
+
+@router.post(
+    "/{order_number}/payments",
+    response_model=ResponseSchema[PaymentStartRead],
+    summary=payment_doc.START_SUMMARY,
+    description=payment_doc.START_DESC,
+    responses=payment_doc.START_RESPONSES,
+)
+async def start_payment(
+    order_number: OrderNumberPath,
+    current_user: CurrentUser,
+    service: PaymentServiceDep,
+    _: ShopPaymentStartRateLimitDep,
+) -> ResponseSchema[PaymentStartRead]:
+    return ResponseSchema(data=await service.start_payment(current_user.user_id, order_number))

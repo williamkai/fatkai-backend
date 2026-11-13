@@ -44,6 +44,7 @@ from app.features.nutrition.services import (
 )
 from app.features.shop.services import (
     OrderService,
+    PaymentService,
     ProductCategoryService,
     ProductService,
     ShippingAddressService,
@@ -53,7 +54,13 @@ from app.features.shop.services import (
 from app.features.user.services import AdminService, ModuleAvailabilityService, UserService
 
 from .core import DBSessionDep, RedisDep
-from .integrations import ECPayLogisticsClientDep, GoogleOAuthClientDep, ResendClientDep, WebPushClientDep
+from .integrations import (
+    ECPayLogisticsClientDep,
+    ECPayPaymentClientDep,
+    GoogleOAuthClientDep,
+    ResendClientDep,
+    WebPushClientDep,
+)
 from .repos import (
     BodyMetricRepoDep,
     ChatMessageRepoDep,
@@ -86,6 +93,7 @@ from .repos import (
     NoteFileAttachmentRepoDep,
     NoteRepoDep,
     OrderRepoDep,
+    PaymentRepoDep,
     ProductCategoryRepoDep,
     ProductImageRepoDep,
     ProductRepoDep,
@@ -753,3 +761,12 @@ def get_order_service(session: DBSessionDep, repo: OrderRepoDep) -> OrderService
 
 
 OrderServiceDep = Annotated[OrderService, Depends(get_order_service)]
+
+
+def get_payment_service(
+    session: DBSessionDep, orders: OrderRepoDep, payments: PaymentRepoDep, ecpay: ECPayPaymentClientDep
+) -> PaymentService:
+    return PaymentService(session, orders, payments, ecpay)
+
+
+PaymentServiceDep = Annotated[PaymentService, Depends(get_payment_service)]

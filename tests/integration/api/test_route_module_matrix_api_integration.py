@@ -51,6 +51,7 @@ _MODULE_EXEMPT_ROUTES = frozenset(
         ("GET", f"{_V1}/shop/orders/"),
         ("GET", f"{_V1}/shop/orders/{{order_number}}"),
         ("POST", f"{_V1}/shop/orders/{{order_number}}/cancel"),
+        ("POST", f"{_V1}/shop/orders/{{order_number}}/payments"),
         # 前端啟動時依登入狀態讀取的共用資料與同步狀態，本身不屬於任何模組
         ("GET", f"{_V1}/options/"),
         ("GET", f"{_V1}/options/finance"),

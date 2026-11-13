@@ -2,7 +2,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError, OrderStateConflictError
+from app.core.exceptions import OrderStateConflictError
 from app.features.shop.models import Order
 from app.features.shop.repositories.order_repo import OrderRepository
 from app.features.shop.schemas.order_schema import (
@@ -13,7 +13,8 @@ from app.features.shop.schemas.order_schema import (
     OrderListRead,
     OrderSearchParams,
 )
-from app.features.shop.utils import to_order_detail
+from app.features.shop.schemas.payment_schema import OrderPaymentRead
+from app.features.shop.utils import load_and_expire_order, to_order_detail
 from app.shared.base_schema import PageData
 from app.shared.constants import OrderFulfilmentStatus, OrderStatus
 from app.utils.date_utils import now_utc
@@ -100,13 +101,7 @@ class OrderService:
         return result
 
     async def _load(self, order_number: str, *, user_id: int | None) -> tuple[Order, bool]:
-        order = await self.repo.get_detail(order_number, user_id=user_id)
-        if order is None:
-            raise NotFoundError(message="找不到該訂單")
-        changed = order.status == OrderStatus.PENDING_PAYMENT and order.payment_deadline <= now_utc()
-        if changed:
-            await self.repo.update_instance(order, {"status": OrderStatus.EXPIRED})
-        return order, changed
+        return await load_and_expire_order(self.repo, order_number, user_id=user_id)
 
     async def _require_state(self, order: Order, allowed: bool, *, changed: bool) -> None:
         if allowed:
@@ -129,4 +124,10 @@ class OrderService:
 
     @staticmethod
     def _to_admin_detail(order: Order) -> OrderAdminDetailRead:
-        return OrderAdminDetailRead.model_validate(to_order_detail(order).model_dump() | {"user_id": order.user_id})
+        payments = [
+            OrderPaymentRead.model_validate(payment)
+            for payment in sorted(order.payments, key=lambda payment: (payment.created_at, payment.id))
+        ]
+        return OrderAdminDetailRead.model_validate(
+            to_order_detail(order).model_dump() | {"user_id": order.user_id, "payments": payments}
+        )

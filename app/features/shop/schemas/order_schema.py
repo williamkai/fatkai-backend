@@ -2,8 +2,9 @@ from datetime import datetime
 
 from pydantic import Field
 
+from app.features.shop.schemas.payment_schema import OrderPaymentRead
 from app.shared.base_schema import AutoSchema
-from app.shared.constants import ConvenienceStoreBrand, OrderFulfilmentStatus, OrderStatus, ShippingKind
+from app.shared.constants import ConvenienceStoreBrand, OrderFulfilmentStatus, OrderStatus, PaymentStatus, ShippingKind
 
 
 class OrderSearchParams(AutoSchema):
@@ -66,6 +67,8 @@ class OrderDetailRead(AutoSchema):
     total: int
     created_at: datetime
     payment_deadline: datetime
+    can_start_payment: bool
+    latest_payment_status: PaymentStatus | None
     buyer_note: str | None
     shipping_method_name: str
     shipping_kind: ShippingKind
@@ -94,6 +97,8 @@ class OrderAdminDetailRead(AutoSchema):
     total: int
     created_at: datetime
     payment_deadline: datetime
+    can_start_payment: bool
+    latest_payment_status: PaymentStatus | None
     buyer_note: str | None
     shipping_method_name: str
     shipping_kind: ShippingKind
@@ -110,3 +115,4 @@ class OrderAdminDetailRead(AutoSchema):
     tracking_number: str | None
     shipped_at: datetime | None
     lines: list[OrderLineRead]
+    payments: list[OrderPaymentRead]

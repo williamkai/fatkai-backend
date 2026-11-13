@@ -69,6 +69,14 @@ class OrderStateConflictError(ConflictError):
     code, message = "SHOP_ORDER_STATE_CONFLICT", "訂單目前狀態不允許此操作"
 
 
+class PaymentWindowClosedError(ConflictError):
+    code, message = "SHOP_PAYMENT_WINDOW_CLOSED", "訂單已進入付款期限前 30 分鐘，請重新下單"
+
+
+class PaymentAttemptsExhaustedError(ConflictError):
+    code, message = "SHOP_PAYMENT_ATTEMPTS_EXHAUSTED", "訂單付款嘗試次數已達上限，請重新下單"
+
+
 class StoreMapSessionNotFoundError(NotFoundError):
     code, message = "SHOP_STORE_MAP_NOT_FOUND", "找不到可領取的門市選擇"
 

@@ -91,7 +91,7 @@ def build_shop_order(*, user_id: int, **overrides: Any) -> Order:
     return Order(
         **{
             "user_id": user_id,
-            "order_number": f"SH{today_tpe():%Y%m%d}{uuid4().hex[:20].upper()}",
+            "order_number": f"SH{today_tpe():%Y%m%d}{uuid4().hex[:8].upper()}",
             "status": OrderStatus.PENDING_PAYMENT,
             "fulfilment_status": OrderFulfilmentStatus.UNFULFILLED,
             "subtotal": 200,
@@ -192,6 +192,27 @@ class ShopFactory:
     async def update_order(self, order_number: str, **overrides: Any) -> None:
         async with self.session_factory() as session:
             await session.execute(update(Order).where(Order.order_number == order_number).values(**overrides))
+            await session.flush()
+            await session.commit()
+
+    async def create_payments(self, order_number: str, rows: list[dict[str, Any]]) -> None:
+        async with self.session_factory() as session:
+            order = await session.scalar(select(Order).where(Order.order_number == order_number))
+            if order is None:
+                raise TestFactoryError(message="找不到要建立 Payment 的 Order")
+            session.add_all(
+                [
+                    build_shop_payment(
+                        order_id=order.id,
+                        **{
+                            "merchant_trade_no": f"{order_number}{index:02d}",
+                            "amount": order.total,
+                            **values,
+                        },
+                    )
+                    for index, values in enumerate(rows, start=1)
+                ]
+            )
             await session.flush()
             await session.commit()
 

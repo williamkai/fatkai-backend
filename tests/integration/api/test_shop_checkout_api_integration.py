@@ -223,6 +223,7 @@ async def test_checkout_given_matching_shipping_will_copy_every_field_and_genera
     assert first["shipping_method_name"] == ctx["method"]["name"] and first["shipping_kind"] == source["kind"]
     _assert_recipient_copy(first, source)
     assert first["tracking_number"] is None and first["shipped_at"] is None
+    assert first["can_start_payment"] is True and first["latest_payment_status"] is None
     line = first["lines"][0]
     assert (line["product_name"], line["variant_name"], line["unit_price"], line["quantity"], line["line_total"]) == (
         "棒球帽",

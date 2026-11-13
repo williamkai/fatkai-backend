@@ -14,7 +14,11 @@ LIST_DESC = (
 )
 LIST_RESPONSES = _BASE
 DETAIL_SUMMARY = "[Admin] Order 詳細資料"
-DETAIL_DESC = "同前台完整副本資料，另含 user_id；讀取會保存 lazy expiry。"
+DETAIL_DESC = (
+    "同前台完整副本資料與 can_start_payment、latest_payment_status，另含 user_id；讀取會保存 lazy expiry。"
+    "payments 依建立時間由舊到新，包含 merchant_trade_no、provider_trade_no、amount、status、"
+    "needs_refund、paid_at、created_at；不公開 provider_payload。"
+)
 DETAIL_RESPONSES = _BASE
 SHIP_SUMMARY = "[Admin] 出貨"
 SHIP_DESC = "僅 paid 且 unfulfilled 可出貨；保存 tracking_number、shipped_at，fulfilment_status 改為 shipped。"

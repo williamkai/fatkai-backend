@@ -49,6 +49,7 @@ from app.features.nutrition.repositories import (
 )
 from app.features.shop.repositories import (
     OrderRepository,
+    PaymentRepository,
     ProductCategoryRepository,
     ProductImageRepository,
     ProductRepository,
@@ -158,3 +159,4 @@ ProductImageRepoDep = Annotated[ProductImageRepository, Depends(get_repo(Product
 ShippingMethodRepoDep = Annotated[ShippingMethodRepository, Depends(get_repo(ShippingMethodRepository))]
 ShippingAddressRepoDep = Annotated[ShippingAddressRepository, Depends(get_repo(ShippingAddressRepository))]
 OrderRepoDep = Annotated[OrderRepository, Depends(get_repo(OrderRepository))]
+PaymentRepoDep = Annotated[PaymentRepository, Depends(get_repo(PaymentRepository))]
