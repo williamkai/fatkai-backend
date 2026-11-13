@@ -40,6 +40,7 @@ from .guards import (
     ResendVerificationRateLimitDep,
     ResendVerificationTurnstileDep,
     ShopOrderCreateRateLimitDep,
+    ShopPaymentNotifyRateLimitDep,
     ShopPaymentStartRateLimitDep,
     ShopPublicReadRateLimitDep,
     ShopStoreMapRateLimitDep,
@@ -202,6 +203,7 @@ __all__ = [
     "require_shop_enabled",
     "ShopPublicReadRateLimitDep",
     "ShopStoreMapRateLimitDep",
+    "ShopPaymentNotifyRateLimitDep",
     # Services
     "AdminServiceDep",
     "AuthServiceDep",

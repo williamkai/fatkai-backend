@@ -66,7 +66,28 @@ def _build(
 
 
 def _signed(params: dict[str, str]) -> dict[str, str]:
-    return {**params, "CheckMacValue": compute_check_mac_value(params, hash_key=_HASH_KEY, hash_iv=_HASH_IV)}
+    return ECPayPaymentClient().sign_notification(params)
+
+
+def test_sign_notification_given_raw_fields_will_preserve_values_and_replace_signature() -> None:
+    fields = {**_NOTIFICATION, "CheckMacValue": "stale"}
+    signed = ECPayPaymentClient().sign_notification(fields)
+    assert fields["CheckMacValue"] == "stale"
+    assert signed == {
+        **_NOTIFICATION,
+        "CheckMacValue": compute_check_mac_value(_NOTIFICATION, hash_key=_HASH_KEY, hash_iv=_HASH_IV),
+    }
+    assert verify_check_mac_value(signed, hash_key=_HASH_KEY, hash_iv=_HASH_IV)
+
+
+@pytest.mark.parametrize("field", ["ECPAY_PAYMENT_MERCHANT_ID", "ECPAY_PAYMENT_HASH_KEY", "ECPAY_PAYMENT_HASH_IV"])
+def test_sign_notification_given_missing_configuration_will_raise_unavailable(
+    monkeypatch: pytest.MonkeyPatch, field: str
+) -> None:
+    monkeypatch.setattr(settings, "MODE", "production")
+    monkeypatch.setattr(settings, field, None)
+    with pytest.raises(ServiceUnavailableError):
+        ECPayPaymentClient().sign_notification(_NOTIFICATION)
 
 
 def test_build_form_given_valid_values_will_return_exact_fields_and_valid_signature() -> None:

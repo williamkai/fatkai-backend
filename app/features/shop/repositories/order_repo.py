@@ -29,6 +29,12 @@ class OrderRepository(BaseRepository[Order]):
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
 
+    async def get_for_payment(self, order_id: int) -> Order:
+        """僅由已驗簽通知取得的 Payment.order_id 查詢並鎖定 Order。"""
+        conditions = [self.model.id == order_id]
+        stmt = select(self.model).where(*conditions).with_for_update().execution_options(populate_existing=True)
+        return (await self.db.execute(stmt)).scalar_one()
+
     async def paginate_orders(  # noqa: PLR0913
         self,
         *,

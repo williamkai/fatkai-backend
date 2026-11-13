@@ -61,6 +61,13 @@ class ECPayPaymentClient:
         )
         return PaymentForm(action_url=str(settings.ECPAY_PAYMENT_URL), fields=fields)
 
+    def sign_notification(self, fields: Mapping[str, str]) -> dict[str, str]:
+        """供本機模擬與測試共用，使用目前設定簽署完整原始欄位。"""
+        hash_key, hash_iv = settings.ecpay_payment_hash_key, settings.ecpay_payment_hash_iv
+        if not settings.ecpay_payment_merchant_id or not hash_key or not hash_iv:
+            raise ServiceUnavailableError(message="線上付款尚未設定")
+        return {**fields, "CheckMacValue": compute_check_mac_value(fields, hash_key=hash_key, hash_iv=hash_iv)}
+
     def parse_notification(self, raw: Mapping[str, str]) -> PaymentNotification:
         """先驗證完整原始欄位的簽章及商店代號，所有格式錯誤統一轉成付款通知錯誤。
 

@@ -6,6 +6,7 @@ from app.core.exceptions import (
     NotFoundError,
     OrderStateConflictError,
     PaymentAttemptsExhaustedError,
+    PaymentNotificationInvalidError,
     PaymentWindowClosedError,
     RedisUnavailableError,
     ServiceUnavailableError,
@@ -31,4 +32,31 @@ START_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         variants=[OrderStateConflictError, PaymentWindowClosedError, PaymentAttemptsExhaustedError],
     )
     | doc_from_exc(ServiceUnavailableError, variants=[ServiceUnavailableError, RedisUnavailableError]),
+)
+
+NOTIFY_SUMMARY = "接收 ECPay Payment 通知（免登入）"
+NOTIFY_DESC = (
+    "接收 application/x-www-form-urlencoded，所有原始欄位（含未知欄位及空值）皆參與驗簽。"
+    "最多 50 個欄位，名稱最多 50 字元、值最多 500 字元。簽章、商店或交易編號不符回 400。"
+    "以 Order → Payment 順序鎖定，套用 lazy expiry；已付款一律保存，無法套用時標記 needs_refund。"
+    "已處理或無須變更皆回 text/plain 的 1|OK；正式環境忽略模擬付款。"
+    "與瀏覽器導回共用 IP 限流，預設每 60 秒 300 次。"
+)
+NOTIFY_RESPONSES = (
+    PUBLIC_BASE_RESPONSES
+    | doc_from_exc(PaymentNotificationInvalidError)
+    | doc_from_exc(RedisUnavailableError)
+    | {200: {"description": "已處理通知", "content": {"text/plain": {"example": "1|OK"}}}}
+)
+RESULT_SUMMARY = "ECPay 付款後瀏覽器導回（免登入）"
+RESULT_DESC = (
+    "只讀取 MerchantTradeNo，不驗證付款、不查詢或修改資料。"
+    "符合 Shop 交易編號格式時以 303 導回 /shop/orders/{order_number}?payment=returned，"
+    "缺少或格式不符則導回 /shop/orders；其他欄位忽略。"
+)
+RESULT_RESPONSES = (
+    PUBLIC_BASE_RESPONSES
+    | VALIDATION_ERROR_422
+    | doc_from_exc(RedisUnavailableError)
+    | {303: {"description": "導回前端 Order 頁", "headers": {"Location": {"schema": {"type": "string"}}}}}
 )

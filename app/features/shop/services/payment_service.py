@@ -1,19 +1,34 @@
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.exceptions import PaymentNotificationInvalidError
 from app.features.shop.constants import (
     PAYMENT_DESCRIPTION,
     PAYMENT_ITEM_NAME,
     PAYMENT_NOTIFY_PATH,
     PAYMENT_RESULT_PATH,
 )
+from app.features.shop.models import Order, Payment
 from app.features.shop.repositories.order_repo import OrderRepository
 from app.features.shop.repositories.payment_repo import PaymentRepository
 from app.features.shop.schemas.payment_schema import PaymentStartRead
-from app.features.shop.utils import get_payment_start_conflict, load_and_expire_order
+from app.features.shop.utils import expire_order, get_payment_start_conflict, load_and_expire_order
 from app.integrations.ecpay.payment import ECPayPaymentClient
-from app.shared.constants import PaymentStatus
+from app.integrations.ecpay.schemas import PaymentNotification
+from app.shared.constants import OrderStatus, PaymentStatus
 from app.utils.date_utils import now_utc
+
+
+@dataclass(frozen=True)
+class PaymentNotificationDecision:
+    payment_status: PaymentStatus | None = None
+    pay_order: bool = False
+    needs_refund: bool = False
+    ignored_simulation: bool = False
 
 
 class PaymentService:
@@ -55,3 +70,67 @@ class PaymentService:
         )
         await self.session.commit()
         return result
+
+    async def handle_notification(self, raw: Mapping[str, str]) -> None:
+        notification = self.ecpay.parse_notification(raw)
+        found = await self._require_payment(notification.merchant_trade_no)
+        order = await self.orders.get_for_payment(found.order_id)
+        payment = await self._require_payment(notification.merchant_trade_no, for_update=True)
+        production = settings.MODE == "production"
+        # 正式環境的模擬通知不得連帶寫入 lazy expiry。
+        if not (notification.simulated and production):
+            await expire_order(self.orders, order)
+        decision = decide_payment_notification(notification, payment, order, production=production)
+        await self._apply_notification(notification, payment, order, decision)
+        await self.session.commit()
+
+    async def _require_payment(self, trade_no: str, *, for_update: bool = False) -> Payment:
+        payment = await self.payments.get_by_trade_no(trade_no, for_update=for_update)
+        if payment is None:
+            logger.bind(merchant_trade_no=trade_no).error("付款通知找不到 Payment")
+            raise PaymentNotificationInvalidError()
+        return payment
+
+    async def _apply_notification(
+        self, notification: PaymentNotification, payment: Payment, order: Order, decision: PaymentNotificationDecision
+    ) -> None:
+        log = logger.bind(
+            payment_id=payment.id,
+            order_id=order.id,
+            merchant_trade_no=payment.merchant_trade_no,
+            payment_status=payment.status,
+            order_status=order.status,
+        )
+        if decision.ignored_simulation:
+            log.warning("正式環境忽略模擬付款通知")
+        if decision.payment_status is None:
+            return
+        values: dict[str, object] = {
+            "status": decision.payment_status,
+            "provider_trade_no": notification.provider_trade_no,
+            "provider_payload": notification.payload,
+        }
+        if decision.payment_status == PaymentStatus.SUCCEEDED:
+            values |= {"needs_refund": decision.needs_refund, "paid_at": notification.paid_at or now_utc()}
+        await self.payments.update_instance(payment, values)
+        if decision.pay_order:
+            await self.orders.update_instance(order, {"status": OrderStatus.PAID})
+        if decision.needs_refund:
+            log.error("Unapplied Payment，需人工退款")
+
+
+def decide_payment_notification(
+    notification: PaymentNotification, payment: Payment, order: Order, *, production: bool
+) -> PaymentNotificationDecision:
+    """純決策：業者回報的已付款必須保存，且不得倒退終態。"""
+    if notification.simulated and production:
+        return PaymentNotificationDecision(ignored_simulation=True)
+    if payment.status == PaymentStatus.SUCCEEDED:
+        return PaymentNotificationDecision()
+    if not notification.paid:
+        status = PaymentStatus.FAILED if payment.status != PaymentStatus.FAILED else None
+        return PaymentNotificationDecision(payment_status=status)
+    needs_refund = notification.amount != payment.amount or order.status != OrderStatus.PENDING_PAYMENT
+    return PaymentNotificationDecision(
+        payment_status=PaymentStatus.SUCCEEDED, pay_order=not needs_refund, needs_refund=needs_refund
+    )

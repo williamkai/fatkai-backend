@@ -48,6 +48,8 @@ _PUBLIC_ROUTES = frozenset(
         ("GET", f"{_V1}/shop/categories/"),
         ("GET", f"{_V1}/shop/shipping-methods/"),
         ("POST", f"{_V1}/shop/store-map/callback"),
+        ("POST", f"{_V1}/shop/payments/notify"),
+        ("POST", f"{_V1}/shop/payments/result"),
         ("GET", f"{_V1}/shop/products/"),
         ("GET", f"{_V1}/shop/products/variants"),
         ("GET", f"{_V1}/shop/products/{{product_id}}"),

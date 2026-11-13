@@ -29,6 +29,9 @@ pytestmark = [
 _V1 = settings.API_V1_STR
 _HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 
+# 綠界以公開跨站表單送入，無 Cookie 及 Module 需求；不得放進需登入的白名單。
+_PUBLIC_PAYMENT_ROUTES = frozenset({("POST", f"{_V1}/shop/payments/notify"), ("POST", f"{_V1}/shop/payments/result")})
+
 # 刻意只需登入、不需任何模組的路由；每組都對應 CONTEXT.md／ADR 的明文規則
 _MODULE_EXEMPT_ROUTES = frozenset(
     {
@@ -129,6 +132,15 @@ async def test_module_exempt_whitelist_given_openapi_will_only_list_existing_aut
     operations = await _authenticated_operations(async_client)
 
     assert sorted(_MODULE_EXEMPT_ROUTES - operations) == []
+
+
+async def test_payment_routes_given_openapi_will_require_neither_login_nor_module(async_client: AsyncClient) -> None:
+    response = await async_client.get("/openapi.json")
+    assert response.status_code == 200
+    paths = response.json()["paths"]
+    for method, path in _PUBLIC_PAYMENT_ROUTES:
+        assert not paths[path][method.lower()].get("security")
+    assert not _PUBLIC_PAYMENT_ROUTES & await _authenticated_operations(async_client)
 
 
 async def test_routes_given_user_without_modules_will_return_403_except_explicit_exempt_whitelist(

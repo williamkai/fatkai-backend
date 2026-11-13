@@ -150,6 +150,18 @@ async def _check_shop_payment_start(request: Request, redis: RedisDep, current_u
 ShopPaymentStartRateLimitDep = Annotated[None, Depends(_check_shop_payment_start)]
 
 
+ShopPaymentNotifyRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.shop_payment_notify_times,
+            seconds=_RATE_LIMIT.shop_payment_notify_seconds,
+            bucket="shop_payment_notify",
+        )
+    ),
+]
+
+
 ShopStoreMapRateLimitDep = Annotated[
     None,
     Depends(

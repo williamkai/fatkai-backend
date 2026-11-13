@@ -58,10 +58,15 @@ async def load_and_expire_order(repo: OrderRepository, order_number: str, *, use
     order = await repo.get_detail(order_number, user_id=user_id)
     if order is None:
         raise NotFoundError(message="找不到該訂單")
+    return order, await expire_order(repo, order)
+
+
+async def expire_order(repo: OrderRepository, order: Order) -> bool:
+    """呼叫端須先鎖住 Order；所有路徑共用相同的 lazy expiry 規則。"""
     changed = order.status == OrderStatus.PENDING_PAYMENT and order.payment_deadline <= now_utc()
     if changed:
         await repo.update_instance(order, {"status": OrderStatus.EXPIRED})
-    return order, changed
+    return changed
 
 
 def get_payment_start_conflict(

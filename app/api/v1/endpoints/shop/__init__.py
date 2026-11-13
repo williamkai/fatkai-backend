@@ -4,6 +4,7 @@ from app.api.dependencies import require_shop_enabled
 from app.api.v1.endpoints.shop import (
     checkout,
     order,
+    payment,
     product,
     product_category,
     shipping_address,
@@ -20,6 +21,7 @@ shop_router.include_router(shipping_address.router, prefix="/shipping-addresses"
 shop_router.include_router(store_map.router, prefix="/store-map", tags=["Shop"])
 shop_router.include_router(checkout.router, prefix="/checkout", tags=["Shop"])
 shop_router.include_router(order.router, prefix="/orders", tags=["Shop"])
+shop_router.include_router(payment.router, prefix="/payments", tags=["Shop"])
 
 
 def register_routes(api_router: APIRouter) -> None:

@@ -179,6 +179,9 @@ class RateLimitConfig(BaseModel):
     shop_order_create_seconds: int = Field(default=60, ge=1)
     shop_payment_start_times: int = Field(default=10, ge=1)
     shop_payment_start_seconds: int = Field(default=60, ge=1)
+    # 綠界通知與瀏覽器導回共用 IP 額度；來源集中，刻意給予寬鬆限制。
+    shop_payment_notify_times: int = Field(default=300, ge=1)
+    shop_payment_notify_seconds: int = Field(default=60, ge=1)
     # 門市地圖：建立選店 session 與 ECPay 經瀏覽器的回傳共用，以 IP 限速
     shop_store_map_times: int = Field(default=30, ge=1)
     shop_store_map_seconds: int = Field(default=60, ge=1)
@@ -268,6 +271,8 @@ def _testing_rate_limit_config() -> RateLimitConfig:
         shop_order_create_seconds=60,
         shop_payment_start_times=10000,
         shop_payment_start_seconds=60,
+        shop_payment_notify_times=10000,
+        shop_payment_notify_seconds=60,
         shop_store_map_times=10000,
         shop_store_map_seconds=60,
     )
