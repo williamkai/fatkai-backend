@@ -24,6 +24,13 @@ _ECPAY_STAGE_MERCHANT_B2C = "2000132"
 _ECPAY_MAP_URL_STAGE = "https://logistics-stage.ecpay.com.tw/Express/map"
 _ECPAY_MAP_URL_PRODUCTION = "https://logistics.ecpay.com.tw/Express/map"
 
+# ECPay 金流公開測試參數；production 啟用 Shop 時必須明確設定正式值
+_ECPAY_PAYMENT_STAGE_MERCHANT_ID = "3002607"
+_ECPAY_PAYMENT_STAGE_HASH_KEY = "pwFHCqoQZGmho4w6"
+_ECPAY_PAYMENT_STAGE_HASH_IV = "EkRm7iFT261dpevs"
+_ECPAY_PAYMENT_URL_STAGE = "https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5"
+_ECPAY_PAYMENT_URL_PRODUCTION = "https://payment.ecpay.com.tw/Cashier/AioCheckOut/V5"
+
 
 class ServerConfig(BaseModel):
     host: str = "0.0.0.0"
@@ -301,6 +308,10 @@ class Settings(BaseSettings):
     ECPAY_LOGISTICS_MERCHANT_ID: str | None = Field(default=None, min_length=1, max_length=10, pattern=r"^[0-9]+$")
     ECPAY_LOGISTICS_MAP_URL: AnyHttpUrl = AnyHttpUrl(_ECPAY_MAP_URL_STAGE)
     ECPAY_LOGISTICS_C2C: bool = True
+    ECPAY_PAYMENT_MERCHANT_ID: str | None = Field(default=None, min_length=1, max_length=10, pattern=r"^[0-9]+$")
+    ECPAY_PAYMENT_HASH_KEY: SecretStr | None = Field(default=None, min_length=1)
+    ECPAY_PAYMENT_HASH_IV: SecretStr | None = Field(default=None, min_length=1)
+    ECPAY_PAYMENT_URL: AnyHttpUrl = AnyHttpUrl(_ECPAY_PAYMENT_URL_STAGE)
 
     # --- OAuth ---
     OAUTH: OAuthConfig
@@ -338,6 +349,34 @@ class Settings(BaseSettings):
             return self.ECPAY_LOGISTICS_MERCHANT_ID
         return _ECPAY_STAGE_MERCHANT_C2C if self.ECPAY_LOGISTICS_C2C else _ECPAY_STAGE_MERCHANT_B2C
 
+    @property
+    def ecpay_payment_merchant_id(self) -> str | None:
+        """實際使用的金流商店代號；只有非 production 三項皆未設定時使用測試值。"""
+        if self._use_ecpay_payment_stage_credentials:
+            return _ECPAY_PAYMENT_STAGE_MERCHANT_ID
+        return self.ECPAY_PAYMENT_MERCHANT_ID
+
+    @property
+    def ecpay_payment_hash_key(self) -> str | None:
+        """實際使用的金流 HashKey，與商店代號採同一組設定。"""
+        if self._use_ecpay_payment_stage_credentials:
+            return _ECPAY_PAYMENT_STAGE_HASH_KEY
+        return self.ECPAY_PAYMENT_HASH_KEY.get_secret_value() if self.ECPAY_PAYMENT_HASH_KEY is not None else None
+
+    @property
+    def ecpay_payment_hash_iv(self) -> str | None:
+        """實際使用的金流 HashIV，與商店代號採同一組設定。"""
+        if self._use_ecpay_payment_stage_credentials:
+            return _ECPAY_PAYMENT_STAGE_HASH_IV
+        return self.ECPAY_PAYMENT_HASH_IV.get_secret_value() if self.ECPAY_PAYMENT_HASH_IV is not None else None
+
+    @property
+    def _use_ecpay_payment_stage_credentials(self) -> bool:
+        return self.MODE != "production" and all(
+            value is None
+            for value in (self.ECPAY_PAYMENT_MERCHANT_ID, self.ECPAY_PAYMENT_HASH_KEY, self.ECPAY_PAYMENT_HASH_IV)
+        )
+
     @model_validator(mode="after")
     def _validate_shop_store_map_settings(self) -> Self:
         """測試商店只供非 production；啟用正式 Shop 時必須明確設定正式物流參數。"""
@@ -350,6 +389,29 @@ class Settings(BaseSettings):
             raise ValueError("production Shop 必須設定正式 ECPAY_LOGISTICS_MAP_URL")
         if self.SERVER.base_url.scheme != "https" or self.SERVER.base_url.host in {"localhost", "127.0.0.1", "::1"}:
             raise ValueError("production Shop 的 SERVER__BASE_URL 必須是公開 https 網址")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_shop_payment_settings(self) -> Self:
+        """防止正式商店混用測試金鑰，並驗證 production Shop 的完整金流設定。"""
+        credentials = (
+            ("ECPAY_PAYMENT_MERCHANT_ID", self.ECPAY_PAYMENT_MERCHANT_ID, _ECPAY_PAYMENT_STAGE_MERCHANT_ID),
+            ("ECPAY_PAYMENT_HASH_KEY", self.ecpay_payment_hash_key, _ECPAY_PAYMENT_STAGE_HASH_KEY),
+            ("ECPAY_PAYMENT_HASH_IV", self.ecpay_payment_hash_iv, _ECPAY_PAYMENT_STAGE_HASH_IV),
+        )
+        if self.MODE != "production":
+            if not self._use_ecpay_payment_stage_credentials:
+                for name, value, _ in credentials:
+                    if not value or not value.strip():
+                        raise ValueError(f"金流設定必須完整提供，缺少 {name}")
+            return self
+        if not self.SHOP_ENABLED:
+            return self
+        for name, value, stage_value in credentials:
+            if not value or not value.strip() or value == stage_value:
+                raise ValueError(f"production Shop 必須明確設定正式 {name}")
+        if str(self.ECPAY_PAYMENT_URL) != _ECPAY_PAYMENT_URL_PRODUCTION:
+            raise ValueError("production Shop 必須設定正式 ECPAY_PAYMENT_URL")
         return self
 
     @model_validator(mode="after")

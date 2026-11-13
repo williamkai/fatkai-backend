@@ -1,11 +1,13 @@
 from .core import ConnectionManagerDep, DBSessionDep, RedisDep
 from .integrations import (
     ECPayLogisticsClientDep,
+    ECPayPaymentClientDep,
     GoogleOAuthClientDep,
     ResendClientDep,
     TurnstileClientDep,
     WebPushClientDep,
     get_ecpay_logistics_client,
+    get_ecpay_payment_client,
     get_google_oauth_client,
     get_resend_client,
     get_turnstile_client,
@@ -216,6 +218,8 @@ __all__ = [
     "WebPushClientDep",
     "ECPayLogisticsClientDep",
     "get_ecpay_logistics_client",
+    "ECPayPaymentClientDep",
+    "get_ecpay_payment_client",
     "get_webpush_client",
     "AuthServiceDep",
     "UserServiceDep",

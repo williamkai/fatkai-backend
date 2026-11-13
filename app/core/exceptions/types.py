@@ -104,6 +104,10 @@ class StoreMapUnsupportedError(BusinessError):
     code, message = "SHOP_STORE_MAP_UNSUPPORTED", "此超商品牌不支援門市地圖"
 
 
+class PaymentNotificationInvalidError(BusinessError):
+    code, message = "SHOP_PAYMENT_NOTIFICATION_INVALID", "付款通知驗證失敗"
+
+
 class CheckoutShippingMismatchError(BusinessError):
     code, message = "SHOP_SHIPPING_MISMATCH", "收件資料與貨運方式的種類或超商品牌不符"
 

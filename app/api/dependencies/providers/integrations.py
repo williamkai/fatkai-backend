@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import Depends
 
 from app.integrations.ecpay.logistics import ECPayLogisticsClient
+from app.integrations.ecpay.payment import ECPayPaymentClient
 from app.integrations.google.oauth import GoogleOAuthClient
 from app.integrations.resend.client import ResendClient
 from app.integrations.turnstile.client import TurnstileClient
@@ -44,3 +45,10 @@ def get_ecpay_logistics_client() -> ECPayLogisticsClient:
 
 
 ECPayLogisticsClientDep = Annotated[ECPayLogisticsClient, Depends(get_ecpay_logistics_client)]
+
+
+def get_ecpay_payment_client() -> ECPayPaymentClient:
+    return ECPayPaymentClient()
+
+
+ECPayPaymentClientDep = Annotated[ECPayPaymentClient, Depends(get_ecpay_payment_client)]
