@@ -25,6 +25,21 @@ production 啟用 Shop 時必須是公開 HTTPS 網址。沿用 `FRONTEND_URL`�
 瀏覽器必須整頁以表單 POST 開啟地圖，不可使用 iframe；本機需可從瀏覽器到達的 callback 網址。
 門市選擇不建立物流訂單、不使用 CheckMacValue，也不是金流或物流憑證。
 
+## Shop 金流設定
+
+| 環境變數 | 意義與預設值 |
+|---|---|
+| `SHOP_ENABLED` | 此環境是否提供 Shop，預設 `false`；關閉時所有 Shop 路由回 `404`。 |
+| `ECPAY_PAYMENT_MERCHANT_ID`、`ECPAY_PAYMENT_HASH_KEY`、`ECPAY_PAYMENT_HASH_IV` | 綠界金流商店代號與簽章金鑰。非 production 三項皆未填時使用綠界公開測試值；只填部分會在啟動時被拒絕。production 啟用 Shop 時三項都必須明填正式值，不接受測試值。 |
+| `ECPAY_PAYMENT_URL` | 預設 `https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5`；production 啟用 Shop 時必須設 `https://payment.ecpay.com.tw/Cashier/AioCheckOut/V5`。 |
+
+沿用 `SERVER__BASE_URL` 組成綠界伺服器通知 `/v1/shop/payments/notify` 與瀏覽器導回 `/v1/shop/payments/result`，
+綠界必須能從外部連到這個網址；導回後以 `FRONTEND_URL` 回到 `/shop/orders/<訂單編號>?payment=returned`。
+只有伺服器通知會改變資料。本機以 `make shop-simulate-payment trade_no=<交易編號>` 模擬通知（production 拒絕執行）。
+
+`RATE_LIMIT__SHOP_PAYMENT_START_TIMES` 預設 `10`，`RATE_LIMIT__SHOP_PAYMENT_START_SECONDS` 預設 `60`（發起付款，以 User 計）。
+`RATE_LIMIT__SHOP_PAYMENT_NOTIFY_TIMES` 預設 `300`，`RATE_LIMIT__SHOP_PAYMENT_NOTIFY_SECONDS` 預設 `60`（綠界通知與瀏覽器導回共用，以 IP 計）。
+
 Order 建立以 User 共用跨 IP 的 Redis sliding window 限流：
 `RATE_LIMIT__SHOP_STORE_MAP_TIMES` 預設 `30`，`RATE_LIMIT__SHOP_STORE_MAP_SECONDS` 預設 `60`（門市地圖 session 建立與 ECPay 回傳，以 IP 計）。`RATE_LIMIT__SHOP_ORDER_CREATE_TIMES` 預設 `5`，`RATE_LIMIT__SHOP_ORDER_CREATE_SECONDS` 預設 `60`；兩者皆須為正整數。
 測試模式次數放寬至 `10000`，其餘配送與 Order 讀取不共用此額度。

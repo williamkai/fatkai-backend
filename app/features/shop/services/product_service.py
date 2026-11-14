@@ -29,6 +29,8 @@ from app.features.shop.utils import is_variant_purchasable
 from app.shared.base_schema import PageData
 
 _NOT_FOUND_MESSAGE = "找不到該商品"
+# 同一次請求內對調規格名稱時的暫時名稱；只存在於 flush 之間，不會被 commit
+_RENAMING_PREFIX = "__renaming_"
 
 
 class ProductService:
@@ -152,6 +154,7 @@ class ProductService:
         try:
             # 先軟刪除再寫入，讓被刪除規格的名稱可在同一次請求被新規格沿用
             await self.product_variant_repo.soft_delete_by_ids(removed)
+            await self._release_reused_names(by_id, removed, payload)
             for order, item in enumerate(payload):
                 values = {"name": item.name, "price": item.price, "is_listed": item.is_listed, "sort_order": order}
                 if item.id is None:
@@ -164,6 +167,22 @@ class ProductService:
             if isinstance(db_err.__cause__, IntegrityError):
                 raise ConflictError(message="規格名稱重複") from db_err
             raise
+
+    async def _release_reused_names(
+        self, by_id: dict[int, ProductVariant], removed: set[int], payload: list[ProductVariantWrite]
+    ) -> None:
+        """保留的規格互換或接手彼此的名稱時，逐筆 UPDATE 會先撞到唯一索引；先把改名者換成暫時名稱並 flush。"""
+        renamed = [
+            by_id[item.id]
+            for item in payload
+            if item.id is not None and by_id[item.id].name.lower() != item.name.lower()
+        ]
+        kept_names = {variant.name.lower() for variant_id, variant in by_id.items() if variant_id not in removed}
+        if not any(item.name.lower() in kept_names for item in payload if item.id is None or by_id[item.id] in renamed):
+            return
+        for variant in renamed:
+            variant.name = f"{_RENAMING_PREFIX}{variant.id}"
+        await self.product_variant_repo.save_changes()
 
     async def _replace_images(self, product_id: int, image_file_ids: list[int]) -> None:
         """整批取代圖片關聯；清單位置即顯示順序，第一張為封面。"""

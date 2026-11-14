@@ -30,7 +30,12 @@ class ProductRepository(BaseRepository[Product]):
             conditions.append(self.model.category_id == category_id)
         if is_listed is not None:
             conditions.append(self.model.is_listed.is_(is_listed))
-        stmt = select(self.model).where(*conditions).options(*self._admin_opts()).order_by(self.model.created_at.desc())
+        stmt = (
+            select(self.model)
+            .where(*conditions)
+            .options(*self._admin_opts())
+            .order_by(self.model.created_at.desc(), self.model.id.desc())
+        )
         return await self._paginate(stmt, page=page, per_page=per_page)
 
     async def get_public_detail(self, product_id: int) -> Product | None:
@@ -48,7 +53,10 @@ class ProductRepository(BaseRepository[Product]):
         if category_id is not None:
             conditions.append(self.model.category_id == category_id)
         stmt = (
-            select(self.model).where(*conditions).options(*self._public_opts()).order_by(self.model.created_at.desc())
+            select(self.model)
+            .where(*conditions)
+            .options(*self._public_opts())
+            .order_by(self.model.created_at.desc(), self.model.id.desc())
         )
         return await self._paginate(stmt, page=page, per_page=per_page)
 

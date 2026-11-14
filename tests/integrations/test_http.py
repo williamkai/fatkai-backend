@@ -141,3 +141,25 @@ async def test_call_external_given_threaded_sdk_call_will_return_result() -> Non
         "sdk", "send", lambda: asyncio.to_thread(str, 123), timeout=1, unavailable=ExternalServiceError
     )
     assert result == "123"
+
+
+async def test_call_external_given_business_rejection_will_log_rejected_at_info(
+    external_logs: list[dict[str, object]],
+) -> None:
+    call = AsyncMock(spec=_operation, side_effect=ExternalServiceError(message="rejected by vendor"))
+    with pytest.raises(ExternalServiceError):
+        await call_external("vendor", "operation", call, timeout=1, unavailable=TurnstileUnavailableError)
+
+    assert len(external_logs) == 1
+    assert external_logs[0]["outcome"] == "rejected"
+    assert external_logs[0]["exception_type"] == "ExternalServiceError"
+
+
+async def test_call_external_given_client_raised_unavailable_will_log_failure(
+    external_logs: list[dict[str, object]],
+) -> None:
+    call = AsyncMock(spec=_operation, side_effect=TurnstileUnavailableError())
+    with pytest.raises(TurnstileUnavailableError):
+        await call_external("vendor", "operation", call, timeout=1, unavailable=TurnstileUnavailableError)
+
+    assert external_logs[0]["outcome"] == "failure"

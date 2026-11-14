@@ -317,6 +317,27 @@ async def test_update_product_given_variant_list_will_update_add_and_remove_by_i
     assert fetched["variants"] == variants
 
 
+async def test_update_product_given_swapped_variant_names_will_rename_both(async_client: AsyncClient) -> None:
+    admin = await admin_headers(async_client)
+    product = await _create_product(async_client, admin)
+    blue, red = product["variants"]
+    url = f"{_ADMIN_PRODUCTS}{product['id']}"
+
+    # 兩個保留的規格對調名稱，另一筆新規格不受影響
+    payload = {
+        "variants": [
+            {"id": blue["id"], "name": "紅色", "price": 390},
+            {"id": red["id"], "name": "藍色", "price": 450},
+            {"name": "綠色", "price": 400},
+        ]
+    }
+    updated = data_of(await async_client.patch(url, headers=admin, json=payload))
+
+    assert [(v["id"], v["name"]) for v in updated["variants"][:2]] == [(blue["id"], "紅色"), (red["id"], "藍色")]
+    assert updated["variants"][2]["name"] == "綠色"
+    assert data_of(await async_client.get(url, headers=admin))["variants"] == updated["variants"]
+
+
 async def test_update_product_given_image_list_will_replace_and_reorder(
     async_client: AsyncClient, upload_dir: Path
 ) -> None:
