@@ -21,6 +21,7 @@ from app.features.notification.repositories import PushSubscriptionRepository
 from app.features.notification.schemas.push_subscription_schema import PushSubscriptionCreate
 from app.features.notification.services.notification_service import NotificationService
 from app.features.user.models import User
+from app.integrations.webpush.client import WebPushClient
 from app.shared.security import TokenUser
 from tests.utility.factory import ApiUserFactory
 
@@ -67,7 +68,7 @@ async def test_subscribe_given_concurrent_same_endpoint_will_recover_and_end_wit
             winner.add(PushSubscription(user_id=winner_id, endpoint=endpoint, p256dh="w", auth="w"))
             await winner.flush()
             loser_pid = await loser.scalar(select(func.pg_backend_pid()))
-            service = NotificationService(loser, PushSubscriptionRepository(loser))
+            service = NotificationService(loser, PushSubscriptionRepository(loser), WebPushClient())
             async with asyncio.TaskGroup() as group:
                 pending = group.create_task(service.subscribe(_token(loser_id), body))
                 await _wait_until_blocked(loser_pid)

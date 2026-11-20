@@ -12,7 +12,6 @@ from app.features.auth.services import (
     UserProvisioningService,
 )
 from app.features.auth.services.pending_registration_store import PendingRegistrationStore
-from app.features.auth.services.turnstile_service import TurnstileService
 from app.features.chat.services import ChatMessageService, ChatRoomService
 from app.features.coaching.services import (
     CoachingInvitationService,
@@ -43,9 +42,25 @@ from app.features.nutrition.services import (
     FoodVendorService,
     RecommendationBlocklistService,
 )
+from app.features.shop.services import (
+    OrderService,
+    PaymentService,
+    ProductCategoryService,
+    ProductService,
+    ShippingAddressService,
+    ShippingMethodService,
+    StoreMapService,
+)
 from app.features.user.services import AdminService, ModuleAvailabilityService, UserService
 
 from .core import DBSessionDep, RedisDep
+from .integrations import (
+    ECPayLogisticsClientDep,
+    ECPayPaymentClientDep,
+    GoogleOAuthClientDep,
+    ResendClientDep,
+    WebPushClientDep,
+)
 from .repos import (
     BodyMetricRepoDep,
     ChatMessageRepoDep,
@@ -77,9 +92,17 @@ from .repos import (
     LifeGoalRepoDep,
     NoteFileAttachmentRepoDep,
     NoteRepoDep,
+    OrderRepoDep,
+    PaymentRepoDep,
+    ProductCategoryRepoDep,
+    ProductImageRepoDep,
+    ProductRepoDep,
+    ProductVariantRepoDep,
     PushSubscriptionRepoDep,
     RecommendationBlocklistRepoDep,
     RoleRepoDep,
+    ShippingAddressRepoDep,
+    ShippingMethodRepoDep,
     SystemModuleRepoDep,
     TrainingOverrideRepoDep,
     TrainingProgramRepoDep,
@@ -96,8 +119,13 @@ from .repos import (
 # ==========================================
 
 TokenServiceDep = Annotated[TokenService, Depends(TokenService)]
-EmailSenderDep = Annotated[ResendEmailSender, Depends(ResendEmailSender)]
-TurnstileServiceDep = Annotated[TurnstileService, Depends(TurnstileService)]
+
+
+def get_email_sender(client: ResendClientDep) -> ResendEmailSender:
+    return ResendEmailSender(client=client)
+
+
+EmailSenderDep = Annotated[ResendEmailSender, Depends(get_email_sender)]
 
 
 # ==========================================
@@ -215,8 +243,8 @@ def get_email_verification_service(
 EmailVerificationServiceDep = Annotated[EmailVerificationService, Depends(get_email_verification_service)]
 
 
-def get_google_oauth_service(redis: RedisDep) -> GoogleOAuthService:
-    return GoogleOAuthService(redis=redis)
+def get_google_oauth_service(redis: RedisDep, client: GoogleOAuthClientDep) -> GoogleOAuthService:
+    return GoogleOAuthService(redis=redis, client=client)
 
 
 GoogleOAuthServiceDep = Annotated[GoogleOAuthService, Depends(get_google_oauth_service)]
@@ -532,8 +560,9 @@ ChatMessageServiceDep = Annotated[ChatMessageService, Depends(get_chat_message_s
 def get_notification_service(
     session: DBSessionDep,
     subscription_repo: PushSubscriptionRepoDep,
+    webpush: WebPushClientDep,
 ) -> NotificationService:
-    return NotificationService(session=session, subscription_repo=subscription_repo)
+    return NotificationService(session=session, subscription_repo=subscription_repo, webpush=webpush)
 
 
 NotificationServiceDep = Annotated[NotificationService, Depends(get_notification_service)]
@@ -669,3 +698,75 @@ def get_image_transform_style_service(
 
 
 ImageTransformStyleServiceDep = Annotated[ImageTransformStyleService, Depends(get_image_transform_style_service)]
+
+
+# ==========================================
+# Shop
+# ==========================================
+
+
+def get_product_category_service(
+    session: DBSessionDep, product_category_repo: ProductCategoryRepoDep
+) -> ProductCategoryService:
+    return ProductCategoryService(session=session, product_category_repo=product_category_repo)
+
+
+ProductCategoryServiceDep = Annotated[ProductCategoryService, Depends(get_product_category_service)]
+
+
+def get_product_service(  # noqa: PLR0913
+    session: DBSessionDep,
+    product_repo: ProductRepoDep,
+    product_variant_repo: ProductVariantRepoDep,
+    product_image_repo: ProductImageRepoDep,
+    product_category_repo: ProductCategoryRepoDep,
+    file_service: FileServiceDep,
+) -> ProductService:
+    return ProductService(
+        session=session,
+        product_repo=product_repo,
+        product_variant_repo=product_variant_repo,
+        product_image_repo=product_image_repo,
+        product_category_repo=product_category_repo,
+        file_service=file_service,
+    )
+
+
+ProductServiceDep = Annotated[ProductService, Depends(get_product_service)]
+
+
+def get_shipping_method_service(session: DBSessionDep, repo: ShippingMethodRepoDep) -> ShippingMethodService:
+    return ShippingMethodService(session, repo)
+
+
+ShippingMethodServiceDep = Annotated[ShippingMethodService, Depends(get_shipping_method_service)]
+
+
+def get_shipping_address_service(session: DBSessionDep, repo: ShippingAddressRepoDep) -> ShippingAddressService:
+    return ShippingAddressService(session, repo)
+
+
+ShippingAddressServiceDep = Annotated[ShippingAddressService, Depends(get_shipping_address_service)]
+
+
+def get_store_map_service(redis: RedisDep, ecpay_logistics: ECPayLogisticsClientDep) -> StoreMapService:
+    return StoreMapService(redis, ecpay_logistics)
+
+
+StoreMapServiceDep = Annotated[StoreMapService, Depends(get_store_map_service)]
+
+
+def get_order_service(session: DBSessionDep, repo: OrderRepoDep) -> OrderService:
+    return OrderService(session, repo)
+
+
+OrderServiceDep = Annotated[OrderService, Depends(get_order_service)]
+
+
+def get_payment_service(
+    session: DBSessionDep, orders: OrderRepoDep, payments: PaymentRepoDep, ecpay: ECPayPaymentClientDep
+) -> PaymentService:
+    return PaymentService(session, orders, payments, ecpay)
+
+
+PaymentServiceDep = Annotated[PaymentService, Depends(get_payment_service)]

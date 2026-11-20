@@ -18,6 +18,7 @@ from app.features.fitness.repositories import ExerciseRepository
 from app.features.image_transform.repositories import ImageTransformJobRepository
 from app.features.note.repositories import NoteFileAttachmentRepository
 from app.features.nutrition.repositories import FoodItemRepository
+from app.features.shop.repositories import ProductImageRepository
 from app.shared.constants import FilePurpose
 from app.shared.types import PaginationResult
 from app.use_cases.file import AdminFileUseCase
@@ -63,6 +64,9 @@ def _use_case(
     image_transform_job.file_bound_exists = ImageTransformJobRepository.file_bound_exists
     if image_transform_job_repo is None:
         image_transform_job.list_referenced_file_ids = AsyncMock(return_value=set())
+    product_image = AsyncMock(spec=ProductImageRepository)
+    product_image.file_bound_exists = ProductImageRepository.file_bound_exists
+    product_image.list_referenced_file_ids = AsyncMock(return_value=set())
     return AdminFileUseCase(
         file_service=file_service or AsyncMock(spec=FileService),
         file_resource_repo=file_repo,
@@ -71,6 +75,7 @@ def _use_case(
         exercise_repo=exercise,
         date_location_repo=date_location,
         image_transform_job_repo=image_transform_job,
+        product_image_repo=product_image,
     )
 
 

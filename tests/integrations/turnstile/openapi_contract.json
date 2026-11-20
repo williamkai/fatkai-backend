@@ -1,0 +1,504 @@
+{
+  "/v1/auth/login": {
+    "requestBody": {
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/LoginRequest"
+          }
+        }
+      },
+      "required": true
+    },
+    "responses": {
+      "200": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_AuthSessionRead_"
+            }
+          }
+        },
+        "description": "Successful Response"
+      },
+      "400": {
+        "content": {
+          "application/json": {
+            "examples": {
+              "缺少權杖": {
+                "summary": "缺少權杖",
+                "value": {
+                  "code": "TURNSTILE_FAILED",
+                  "message": "缺少人機驗證權杖",
+                  "result": false
+                }
+              },
+              "驗證失敗": {
+                "summary": "驗證失敗",
+                "value": {
+                  "code": "TURNSTILE_FAILED",
+                  "message": "人機驗證失敗，請重新驗證",
+                  "result": false
+                }
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "人機驗證失敗"
+      },
+      "401": {
+        "content": {
+          "application/json": {
+            "examples": {
+              "密碼錯誤": {
+                "summary": "密碼錯誤",
+                "value": {
+                  "code": "AUTH_FAILED",
+                  "message": "帳號或密碼錯誤",
+                  "result": false
+                }
+              },
+              "帳號停用": {
+                "summary": "帳號停用",
+                "value": {
+                  "code": "AUTH_FAILED",
+                  "message": "帳號已被停用",
+                  "result": false
+                }
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "登入失敗（帳號密碼錯誤或已被停用）"
+      },
+      "422": {
+        "content": {
+          "application/json": {
+            "example": {
+              "code": "VALIDATION_ERROR",
+              "data": [
+                {
+                  "input": {},
+                  "loc": [
+                    "body",
+                    "name"
+                  ],
+                  "msg": "Field required",
+                  "type": "missing"
+                }
+              ],
+              "message": "參數驗證失敗: name: Field required",
+              "result": false
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "資料格式錯誤 (Validation Error)"
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "example": {
+              "code": "RATE_LIMIT_EXCEEDED",
+              "message": "請求過於頻繁，請稍後再試",
+              "result": false
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "登入嘗試次數超過限制"
+      },
+      "500": {
+        "content": {
+          "application/json": {
+            "example": {
+              "code": "SYS_EXTERNAL_SERVICE_ERROR",
+              "message": "外部服務異常",
+              "result": false
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "外部服務異常"
+      },
+      "503": {
+        "content": {
+          "application/json": {
+            "examples": {
+              "SYS_REDIS_UNAVAILABLE": {
+                "summary": "SYS_REDIS_UNAVAILABLE",
+                "value": {
+                  "code": "SYS_REDIS_UNAVAILABLE",
+                  "message": "服務狀態暫時無法確認，請稍後再試",
+                  "result": false
+                }
+              },
+              "SYS_UNAVAILABLE": {
+                "summary": "SYS_UNAVAILABLE",
+                "value": {
+                  "code": "SYS_UNAVAILABLE",
+                  "message": "服務暫時無法使用，請稍後再試",
+                  "result": false
+                }
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "依賴服務暫時無法使用（Redis、外部驗證服務等），請稍後重試"
+      }
+    }
+  },
+  "/v1/auth/resend-verification": {
+    "requestBody": {
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ResendVerificationRequest"
+          }
+        }
+      },
+      "required": true
+    },
+    "responses": {
+      "200": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_dict_str__str__"
+            }
+          }
+        },
+        "description": "Successful Response"
+      },
+      "400": {
+        "content": {
+          "application/json": {
+            "examples": {
+              "缺少權杖": {
+                "summary": "缺少權杖",
+                "value": {
+                  "code": "TURNSTILE_FAILED",
+                  "message": "缺少人機驗證權杖",
+                  "result": false
+                }
+              },
+              "驗證失敗": {
+                "summary": "驗證失敗",
+                "value": {
+                  "code": "TURNSTILE_FAILED",
+                  "message": "人機驗證失敗，請重新驗證",
+                  "result": false
+                }
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "人機驗證失敗"
+      },
+      "422": {
+        "content": {
+          "application/json": {
+            "example": {
+              "code": "VALIDATION_ERROR",
+              "data": [
+                {
+                  "input": {},
+                  "loc": [
+                    "body",
+                    "name"
+                  ],
+                  "msg": "Field required",
+                  "type": "missing"
+                }
+              ],
+              "message": "參數驗證失敗: name: Field required",
+              "result": false
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "資料格式錯誤 (Validation Error)"
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "example": {
+              "code": "RATE_LIMIT_EXCEEDED",
+              "message": "請求過於頻繁，請稍後再試",
+              "result": false
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "重送驗證信次數超過限制"
+      },
+      "500": {
+        "content": {
+          "application/json": {
+            "examples": {
+              "未預期錯誤": {
+                "summary": "未預期錯誤",
+                "value": {
+                  "code": "INTERNAL_SERVER_ERROR",
+                  "message": "系統發生未預期錯誤，請聯繫管理員",
+                  "result": false
+                }
+              },
+              "未預期錯誤（development）": {
+                "summary": "未預期錯誤（development）",
+                "value": {
+                  "code": "INTERNAL_SERVER_ERROR",
+                  "data": "unexpected error detail",
+                  "message": "系統發生未預期錯誤，請聯繫管理員",
+                  "result": false
+                }
+              },
+              "資料庫操作失敗": {
+                "summary": "資料庫操作失敗",
+                "value": {
+                  "code": "DB_ERROR",
+                  "message": "資料庫操作失敗",
+                  "result": false
+                }
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "伺服器內部錯誤（資料庫操作失敗或未預期錯誤）"
+      },
+      "503": {
+        "content": {
+          "application/json": {
+            "examples": {
+              "SYS_REDIS_UNAVAILABLE": {
+                "summary": "SYS_REDIS_UNAVAILABLE",
+                "value": {
+                  "code": "SYS_REDIS_UNAVAILABLE",
+                  "message": "服務狀態暫時無法確認，請稍後再試",
+                  "result": false
+                }
+              },
+              "SYS_UNAVAILABLE": {
+                "summary": "SYS_UNAVAILABLE",
+                "value": {
+                  "code": "SYS_UNAVAILABLE",
+                  "message": "服務暫時無法使用，請稍後再試",
+                  "result": false
+                }
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "依賴服務暫時無法使用（Redis、外部驗證服務等），請稍後重試"
+      }
+    }
+  },
+  "/v1/users/register": {
+    "requestBody": {
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/UserCreate"
+          }
+        }
+      },
+      "required": true
+    },
+    "responses": {
+      "200": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_dict_str__str__"
+            }
+          }
+        },
+        "description": "Successful Response"
+      },
+      "400": {
+        "content": {
+          "application/json": {
+            "examples": {
+              "缺少權杖": {
+                "summary": "缺少權杖",
+                "value": {
+                  "code": "TURNSTILE_FAILED",
+                  "message": "缺少人機驗證權杖",
+                  "result": false
+                }
+              },
+              "驗證失敗": {
+                "summary": "驗證失敗",
+                "value": {
+                  "code": "TURNSTILE_FAILED",
+                  "message": "人機驗證失敗，請重新驗證",
+                  "result": false
+                }
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "人機驗證失敗"
+      },
+      "409": {
+        "content": {
+          "application/json": {
+            "examples": {
+              "Email 待驗證中": {
+                "summary": "Email 待驗證中",
+                "value": {
+                  "code": "RES_CONFLICT",
+                  "message": "此 Email 已在等待驗證中，請至信箱完成驗證或重新寄送驗證信",
+                  "result": false
+                }
+              },
+              "Email 重複": {
+                "summary": "Email 重複",
+                "value": {
+                  "code": "RES_CONFLICT",
+                  "message": "此 Email 已經被註冊",
+                  "result": false
+                }
+              },
+              "帳號待驗證中": {
+                "summary": "帳號待驗證中",
+                "value": {
+                  "code": "RES_CONFLICT",
+                  "message": "此使用者名稱已在等待驗證中，請稍後再試或使用其他名稱",
+                  "result": false
+                }
+              },
+              "帳號重複": {
+                "summary": "帳號重複",
+                "value": {
+                  "code": "RES_CONFLICT",
+                  "message": "此使用者名稱已經被使用",
+                  "result": false
+                }
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "註冊失敗 (資料重複)"
+      },
+      "422": {
+        "content": {
+          "application/json": {
+            "example": {
+              "code": "VALIDATION_ERROR",
+              "data": [
+                {
+                  "input": {},
+                  "loc": [
+                    "body",
+                    "name"
+                  ],
+                  "msg": "Field required",
+                  "type": "missing"
+                }
+              ],
+              "message": "參數驗證失敗: name: Field required",
+              "result": false
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "資料格式錯誤 (Validation Error)"
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "example": {
+              "code": "RATE_LIMIT_EXCEEDED",
+              "message": "請求過於頻繁，請稍後再試",
+              "result": false
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "註冊嘗試次數超過限制"
+      },
+      "500": {
+        "content": {
+          "application/json": {
+            "example": {
+              "code": "SYS_EXTERNAL_SERVICE_ERROR",
+              "message": "外部服務異常",
+              "result": false
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "外部服務異常"
+      },
+      "503": {
+        "content": {
+          "application/json": {
+            "examples": {
+              "SYS_REDIS_UNAVAILABLE": {
+                "summary": "SYS_REDIS_UNAVAILABLE",
+                "value": {
+                  "code": "SYS_REDIS_UNAVAILABLE",
+                  "message": "服務狀態暫時無法確認，請稍後再試",
+                  "result": false
+                }
+              },
+              "SYS_UNAVAILABLE": {
+                "summary": "SYS_UNAVAILABLE",
+                "value": {
+                  "code": "SYS_UNAVAILABLE",
+                  "message": "服務暫時無法使用，請稍後再試",
+                  "result": false
+                }
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ResponseSchema_Any_"
+            }
+          }
+        },
+        "description": "依賴服務暫時無法使用（Redis、外部驗證服務等），請稍後重試"
+      }
+    }
+  }
+}

@@ -18,6 +18,19 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.shared.password import validate_bcrypt_password_bytes
 
+# ECPay 物流公開的測試商店代號與電子地圖網址；測試值只允許出現在非 production
+_ECPAY_STAGE_MERCHANT_C2C = "2000933"
+_ECPAY_STAGE_MERCHANT_B2C = "2000132"
+_ECPAY_MAP_URL_STAGE = "https://logistics-stage.ecpay.com.tw/Express/map"
+_ECPAY_MAP_URL_PRODUCTION = "https://logistics.ecpay.com.tw/Express/map"
+
+# ECPay 金流公開測試參數；production 啟用 Shop 時必須明確設定正式值
+_ECPAY_PAYMENT_STAGE_MERCHANT_ID = "3002607"
+_ECPAY_PAYMENT_STAGE_HASH_KEY = "pwFHCqoQZGmho4w6"
+_ECPAY_PAYMENT_STAGE_HASH_IV = "EkRm7iFT261dpevs"
+_ECPAY_PAYMENT_URL_STAGE = "https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5"
+_ECPAY_PAYMENT_URL_PRODUCTION = "https://payment.ecpay.com.tw/Cashier/AioCheckOut/V5"
+
 
 class ServerConfig(BaseModel):
     host: str = "0.0.0.0"
@@ -159,6 +172,19 @@ class RateLimitConfig(BaseModel):
     # 換發憑證：每個 IP 每分鐘 30 次；refresh token 一次性且前端有跨分頁鎖，正常流量遠低於此
     auth_refresh_times: int = 30
     auth_refresh_seconds: int = 60
+    # Shop 公開瀏覽（分類、商品列表、商品頁）：免登入，以 IP 限速擋爬取與灌請求
+    shop_public_read_times: int = 120
+    shop_public_read_seconds: int = 60
+    shop_order_create_times: int = Field(default=5, ge=1)
+    shop_order_create_seconds: int = Field(default=60, ge=1)
+    shop_payment_start_times: int = Field(default=10, ge=1)
+    shop_payment_start_seconds: int = Field(default=60, ge=1)
+    # 綠界通知與瀏覽器導回共用 IP 額度；來源集中，刻意給予寬鬆限制。
+    shop_payment_notify_times: int = Field(default=300, ge=1)
+    shop_payment_notify_seconds: int = Field(default=60, ge=1)
+    # 門市地圖：建立選店 session 與 ECPay 經瀏覽器的回傳共用，以 IP 限速
+    shop_store_map_times: int = Field(default=30, ge=1)
+    shop_store_map_seconds: int = Field(default=60, ge=1)
 
 
 class ImageTransformConfig(BaseModel):
@@ -239,6 +265,16 @@ def _testing_rate_limit_config() -> RateLimitConfig:
         image_transform_create_seconds=60,
         auth_refresh_times=10000,
         auth_refresh_seconds=60,
+        shop_public_read_times=10000,
+        shop_public_read_seconds=60,
+        shop_order_create_times=10000,
+        shop_order_create_seconds=60,
+        shop_payment_start_times=10000,
+        shop_payment_start_seconds=60,
+        shop_payment_notify_times=10000,
+        shop_payment_notify_seconds=60,
+        shop_store_map_times=10000,
+        shop_store_map_seconds=60,
     )
 
 
@@ -275,6 +311,17 @@ class Settings(BaseSettings):
     TURNSTILE_ENABLED: bool = True
     TURNSTILE_SECRET_KEY: str | None = None
 
+    # --- Shop ---
+    # 此環境是否提供 Shop；關閉時所有 Shop 路由回 404（ADR-0015）。production 在正式販售前維持關閉
+    SHOP_ENABLED: bool = False
+    ECPAY_LOGISTICS_MERCHANT_ID: str | None = Field(default=None, min_length=1, max_length=10, pattern=r"^[0-9]+$")
+    ECPAY_LOGISTICS_MAP_URL: AnyHttpUrl = AnyHttpUrl(_ECPAY_MAP_URL_STAGE)
+    ECPAY_LOGISTICS_C2C: bool = True
+    ECPAY_PAYMENT_MERCHANT_ID: str | None = Field(default=None, min_length=1, max_length=10, pattern=r"^[0-9]+$")
+    ECPAY_PAYMENT_HASH_KEY: SecretStr | None = Field(default=None, min_length=1)
+    ECPAY_PAYMENT_HASH_IV: SecretStr | None = Field(default=None, min_length=1)
+    ECPAY_PAYMENT_URL: AnyHttpUrl = AnyHttpUrl(_ECPAY_PAYMENT_URL_STAGE)
+
     # --- OAuth ---
     OAUTH: OAuthConfig
 
@@ -295,12 +342,85 @@ class Settings(BaseSettings):
         """測試模式關閉 Turnstile、放寬限流；啟用 Turnstile 時必須有 Secret。"""
         if self.MODE == "testing":
             object.__setattr__(self, "TURNSTILE_ENABLED", False)
+            object.__setattr__(self, "SHOP_ENABLED", True)
             object.__setattr__(self, "RATE_LIMIT", _testing_rate_limit_config())
             object.__setattr__(self, "IMAGE_TRANSFORM", ImageTransformConfig(result_consumer_enabled=False))
             return self
         if self.TURNSTILE_ENABLED and (not self.TURNSTILE_SECRET_KEY or not self.TURNSTILE_SECRET_KEY.strip()):
             msg = "已啟用 Turnstile（TURNSTILE_ENABLED=true）時必須設定 TURNSTILE_SECRET_KEY"
             raise ValueError(msg)
+        return self
+
+    @property
+    def ecpay_logistics_merchant_id(self) -> str | None:
+        """實際使用的物流商店代號；非 production 未設定時用 ECPay 公開測試代號。"""
+        if self.ECPAY_LOGISTICS_MERCHANT_ID is not None or self.MODE == "production":
+            return self.ECPAY_LOGISTICS_MERCHANT_ID
+        return _ECPAY_STAGE_MERCHANT_C2C if self.ECPAY_LOGISTICS_C2C else _ECPAY_STAGE_MERCHANT_B2C
+
+    @property
+    def ecpay_payment_merchant_id(self) -> str | None:
+        """實際使用的金流商店代號；只有非 production 三項皆未設定時使用測試值。"""
+        if self._use_ecpay_payment_stage_credentials:
+            return _ECPAY_PAYMENT_STAGE_MERCHANT_ID
+        return self.ECPAY_PAYMENT_MERCHANT_ID
+
+    @property
+    def ecpay_payment_hash_key(self) -> str | None:
+        """實際使用的金流 HashKey，與商店代號採同一組設定。"""
+        if self._use_ecpay_payment_stage_credentials:
+            return _ECPAY_PAYMENT_STAGE_HASH_KEY
+        return self.ECPAY_PAYMENT_HASH_KEY.get_secret_value() if self.ECPAY_PAYMENT_HASH_KEY is not None else None
+
+    @property
+    def ecpay_payment_hash_iv(self) -> str | None:
+        """實際使用的金流 HashIV，與商店代號採同一組設定。"""
+        if self._use_ecpay_payment_stage_credentials:
+            return _ECPAY_PAYMENT_STAGE_HASH_IV
+        return self.ECPAY_PAYMENT_HASH_IV.get_secret_value() if self.ECPAY_PAYMENT_HASH_IV is not None else None
+
+    @property
+    def _use_ecpay_payment_stage_credentials(self) -> bool:
+        return self.MODE != "production" and all(
+            value is None
+            for value in (self.ECPAY_PAYMENT_MERCHANT_ID, self.ECPAY_PAYMENT_HASH_KEY, self.ECPAY_PAYMENT_HASH_IV)
+        )
+
+    @model_validator(mode="after")
+    def _validate_shop_store_map_settings(self) -> Self:
+        """測試商店只供非 production；啟用正式 Shop 時必須明確設定正式物流參數。"""
+        if self.MODE != "production" or not self.SHOP_ENABLED:
+            return self
+        merchant_id = self.ECPAY_LOGISTICS_MERCHANT_ID
+        if not merchant_id or merchant_id in {_ECPAY_STAGE_MERCHANT_C2C, _ECPAY_STAGE_MERCHANT_B2C}:
+            raise ValueError("production Shop 必須明確設定正式 ECPAY_LOGISTICS_MERCHANT_ID")
+        if str(self.ECPAY_LOGISTICS_MAP_URL) != _ECPAY_MAP_URL_PRODUCTION:
+            raise ValueError("production Shop 必須設定正式 ECPAY_LOGISTICS_MAP_URL")
+        if self.SERVER.base_url.scheme != "https" or self.SERVER.base_url.host in {"localhost", "127.0.0.1", "::1"}:
+            raise ValueError("production Shop 的 SERVER__BASE_URL 必須是公開 https 網址")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_shop_payment_settings(self) -> Self:
+        """防止正式商店混用測試金鑰，並驗證 production Shop 的完整金流設定。"""
+        credentials = (
+            ("ECPAY_PAYMENT_MERCHANT_ID", self.ECPAY_PAYMENT_MERCHANT_ID, _ECPAY_PAYMENT_STAGE_MERCHANT_ID),
+            ("ECPAY_PAYMENT_HASH_KEY", self.ecpay_payment_hash_key, _ECPAY_PAYMENT_STAGE_HASH_KEY),
+            ("ECPAY_PAYMENT_HASH_IV", self.ecpay_payment_hash_iv, _ECPAY_PAYMENT_STAGE_HASH_IV),
+        )
+        if self.MODE != "production":
+            if not self._use_ecpay_payment_stage_credentials:
+                for name, value, _ in credentials:
+                    if not value or not value.strip():
+                        raise ValueError(f"金流設定必須完整提供，缺少 {name}")
+            return self
+        if not self.SHOP_ENABLED:
+            return self
+        for name, value, stage_value in credentials:
+            if not value or not value.strip() or value == stage_value:
+                raise ValueError(f"production Shop 必須明確設定正式 {name}")
+        if str(self.ECPAY_PAYMENT_URL) != _ECPAY_PAYMENT_URL_PRODUCTION:
+            raise ValueError("production Shop 必須設定正式 ECPAY_PAYMENT_URL")
         return self
 
     @model_validator(mode="after")

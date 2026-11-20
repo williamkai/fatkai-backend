@@ -1,17 +1,18 @@
 name: CI
 
-# PR 與 dev／main 的 push 自動跑品質閘門；deploy.yml 也以 workflow_call 重用，測試未過不部署。
+# 只在 PR 進 main 與 push main 時跑品質閘門（私有倉庫 Actions 額度有限，日常 push dev 不觸發）；
+# deploy.yml 也以 workflow_call 重用，測試未過不部署。
 on:
   pull_request:
-    branches: [dev, main]
+    branches: [main]
   push:
-    branches: [dev, main]
+    branches: [main]
   workflow_call:
 
 permissions:
   contents: read
 
-# 同一個 PR 有新 push 時取消舊的執行；push 到 dev／main 與 tag 部署則一律跑完
+# 同一個 PR 有新 push 時取消舊的執行；push 到 main 與 tag 部署則一律跑完
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

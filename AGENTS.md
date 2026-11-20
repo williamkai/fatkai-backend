@@ -46,9 +46,10 @@ This is a single-context repository with root `CONTEXT.md` and `docs/adr/`. See 
 | Production backup and restore | `docs/operations/backup-and-restore.md` |
 | Migration failure recovery | `docs/operations/migration-failure-recovery.md` |
 | Home server hardware | `docs/operations/server-hardware.md` |
-| Release checklist: food vendor catalog (one-off) | `docs/operations/release-food-vendor-catalog.md` |
 | Image Toon worker Redis ACL checklist | `docs/operations/image-toon-redis-acl.md` |
 | Image transform engine roadmap | `docs/planning/image-transform-engine.md` |
+| Shop and ECPay payment plan | `docs/planning/shop.md` |
+| Integrations layer migration status | `docs/planning/integrations-migration.md` |
 | Unresolved review work | `docs/code-review/current.md` |
 | Commit messages | `docs/agent-playbooks/commit-message.md` |
 | Release SOP | `docs/agent-playbooks/release.md` |
@@ -95,6 +96,7 @@ app/
 ├── api/dependencies/      # providers/ assembly and guards/ interception
 ├── features/<feature>/    # models, repositories, schemas, services, optional use_cases
 ├── features/file/         # Infrastructure Feature
+├── integrations/<vendor>/ # third-party wire formats: sign, send, parse, verify
 ├── use_cases/<domain>/    # cross-feature coordination and aggregate DTOs
 ├── shared/                # pure utilities only
 ├── core/                  # config, exceptions, bootstrap, factory
@@ -110,12 +112,26 @@ app/
 | Repositories | Avoid cross-feature references unless a JOIN is unavoidable. |
 | Services | Horizontal dependencies between business features are forbidden. |
 | Service to `file/` | Allowed; `file` is the only injectable Infrastructure Feature. |
+| Service / Use Case / guard to `integrations/` | Allowed by injection; see Integrations below. |
 | Coordination | Use `features/<name>/use_cases/` within one feature and root `use_cases/` across features. |
 
 - `user` is the Shared Kernel because its entity is referenced by foreign keys.
 - `auth` may directly depend on `user`; no other feature may import User models or repositories at runtime. Type-only references may use `TYPE_CHECKING`.
 - `shared/` contains no business logic. Before moving reused logic there, decide whether it belongs in a Use Case or should remain duplicated.
 - A feature-only calculation helper may use either `feature/utils.py` or `feature/utils/`; another feature must not import it.
+
+### Integrations
+
+`app/integrations/<vendor>/` holds every call to a third-party service; follow ADR-0017.
+
+- An integration only translates: build and sign requests or forms, send, parse the response, verify an inbound notification, and convert vendor or transport failures into a typed `AppExceptionError`.
+- No business rules, no PostgreSQL or Redis, no import of `app.features`, `app.use_cases`, `app.database` or `app.api`. State a vendor flow needs between requests stays in the owning feature's Service.
+- Callers: Service and Use Case by constructor injection; a guard for a pre-business check such as CAPTCHA. Endpoints and Repositories never use an integration.
+- Assemble clients in `app/api/dependencies/providers/integrations.py`. A Service never constructs a client itself; tests replace it with `AsyncMock(spec=...)`.
+- One directory per vendor, not per purpose. Vendor-specific field schemas live in that directory.
+- Share timeout, logging and error conversion through `app/integrations/_http.py` by composition. No common base class, and the helper never retries.
+- Configuration: a value that differs per environment or is a secret comes from `settings`; a value fixed by the vendor's protocol (endpoint URL, scope) is a module constant in that integration.
+- New vendor code goes here from the start. Never call `httpx`, a vendor SDK, or a vendor URL from a feature. Existing code not yet moved is listed in `docs/planning/integrations-migration.md`.
 
 ### Schema Placement and Imports
 
@@ -176,7 +192,7 @@ One write API request has at most one final `commit()`:
 ### Services
 
 - A Service owns business logic for one feature and injects only same-feature repositories.
-- The only cross-feature Service dependency allowed is `FileService`.
+- The only cross-feature Service dependencies allowed are `FileService` and integration clients from `app/integrations/`.
 - A public write method validates, delegates to an uncommitted path where composition is needed, commits once, and returns a DTO.
 - A private `_..._uncommitted` method contains the same business rules, flushes without committing, and returns an ORM object for Use Case composition.
 - Never duplicate business rules in a Use Case merely to bypass a Service commit.
@@ -201,7 +217,7 @@ Classes with at most two methods may omit visual sectioning. Private static and 
 ```text
 app/api/dependencies/
 ├── __init__.py     # unified public re-export for endpoint imports
-├── providers/      # core, repositories, services, use cases
+├── providers/      # core, repositories, services, use cases, integrations
 └── guards/         # auth, permissions, rate limits
 ```
 
@@ -381,7 +397,7 @@ When the user requests tests through `/test`, follow `docs/agent-playbooks/task-
 ## Branches, PRs and CI
 
 - Daily work: this is a solo project; commit directly on `dev` and push. Do not create a feature branch or open a PR into `dev` unless the user asks. Run `make test` and `make typecheck` locally before pushing.
-- Release gate: open a PR from `dev` into `main`; merge only on green CI. `.github/workflows/ci.yml` runs on PRs into `dev`/`main` and on pushes to `dev`/`main`: `ruff check`, `ruff format --check`, `make typecheck`, `make test` against PostgreSQL 18 + Redis service containers.
+- Release gate: open a PR from `dev` into `main`; merge only on green CI. `.github/workflows/ci.yml` runs only on PRs into `main` and on pushes to `main` (not on `dev` pushes, to save private-repo Actions minutes): `ruff check`, `ruff format --check`, `make typecheck`, `make test` against PostgreSQL 18 + Redis service containers.
 - Merging a PR never deploys. Production deploys only when a `vX.Y.Z` tag is pushed, or when `deploy.yml` is run manually (`workflow_dispatch`) with a valid `vX.Y.Z` tag selected; any other ref is rejected. Follow the release steps in `docs/agent-playbooks/release.md`; `deploy.yml` re-runs the same CI gate before building anything.
 - Tags are created on a release commit during a release, never on a PR (a PR can only carry labels).
 - CI runs the same commands as the Testing section; run them locally before pushing. Never skip, disable, or weaken a test to turn CI green. `make typecheck-workers` is not part of CI; run it locally when `workers/` or its dependencies change.

@@ -1,6 +1,6 @@
 [project]
 name = "fatkai-api"
-version = "0.36.0"
+version = "0.37.0"
 description = "FastAPI 專案"
 # 🔥 [更新] 鎖定 Python 3.14 或更新版本
 requires-python = ">=3.14"

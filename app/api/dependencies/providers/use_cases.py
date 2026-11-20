@@ -23,6 +23,7 @@ from app.features.nutrition.use_cases import (
     ManagePublicFoodItemImageUseCase,
     RecommendFoodUseCase,
 )
+from app.features.shop.use_cases.checkout import CheckoutUseCase
 from app.features.user.use_cases import UpdateSystemModuleUseCase
 from app.use_cases import (
     GetAppOptionsUseCase,
@@ -68,6 +69,11 @@ from .repos import (
     ImageTransformJobRepoDep,
     NoteFileAttachmentRepoDep,
     NoteRepoDep,
+    OrderRepoDep,
+    ProductImageRepoDep,
+    ProductVariantRepoDep,
+    ShippingAddressRepoDep,
+    ShippingMethodRepoDep,
     TrainingOverrideRepoDep,
     TrainingProgramRepoDep,
     TrainingTemplateRepoDep,
@@ -350,6 +356,7 @@ def get_admin_file_use_case(  # noqa: PLR0913
     exercise_repo: ExerciseRepoDep,
     date_location_repo: DateLocationRepoDep,
     image_transform_job_repo: ImageTransformJobRepoDep,
+    product_image_repo: ProductImageRepoDep,
 ) -> AdminFileUseCase:
     return AdminFileUseCase(
         file_service=file_service,
@@ -359,6 +366,7 @@ def get_admin_file_use_case(  # noqa: PLR0913
         exercise_repo=exercise_repo,
         date_location_repo=date_location_repo,
         image_transform_job_repo=image_transform_job_repo,
+        product_image_repo=product_image_repo,
     )
 
 
@@ -715,3 +723,16 @@ def get_workout_draft_use_case(
 
 
 GetWorkoutDraftUseCaseDep = Annotated[GetWorkoutDraftUseCase, Depends(get_workout_draft_use_case)]
+
+
+def get_checkout_use_case(
+    session: DBSessionDep,
+    variants: ProductVariantRepoDep,
+    methods: ShippingMethodRepoDep,
+    addresses: ShippingAddressRepoDep,
+    orders: OrderRepoDep,
+) -> CheckoutUseCase:
+    return CheckoutUseCase(session, variants, methods, addresses, orders)
+
+
+CheckoutUseCaseDep = Annotated[CheckoutUseCase, Depends(get_checkout_use_case)]

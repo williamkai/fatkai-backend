@@ -1,4 +1,4 @@
-.PHONY: help bench-food-recommendation run run-workers worker-image-toon tune-image-toon dk-up dk-down dk-clean db-mig db-up db-down db-status diagrams-er diagrams-deps openapi-export weight-trend-golden family-build family-crawl family-clean lint format typecheck typecheck-workers test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
+.PHONY: help bench-food-recommendation shop-simulate-payment run run-workers worker-image-toon tune-image-toon dk-up dk-down dk-clean db-mig db-up db-down db-status diagrams-er diagrams-deps openapi-export weight-trend-golden family-build family-crawl family-clean lint format typecheck typecheck-workers test test-services test-integration test-api test-note-pilot test-only test-cov show-cov clean
 
 # ===== 0. 全域變數設定 =====
 ENV_FILE := .env
@@ -15,6 +15,7 @@ help:
 	@echo "                   make run-workers    (啟動 4 個 Workers 進行併發測試)"
 	@echo "                   make worker-image-toon (啟動圖片轉換 worker，連本機 Redis 與 uploads)"
 	@echo "                   make tune-image-toon ARGS=\"...\" (圖片轉換調參數工具)"
+	@echo "                   make shop-simulate-payment trade_no=X [result=paid|failed] [amount=N] (模擬本機付款通知)"
 	@echo "-------------------------------------------------------------------"
 	@echo "🐳 [Docker]        make dk-up          (啟動資料庫/Redis 容器)"
 	@echo "                   make dk-down        (停止並移除容器)"
@@ -60,6 +61,10 @@ run:
 		--reload-exclude '.venv' \
 		--reload-exclude '.git' \
 		--host 0.0.0.0 --port 8000
+
+shop-simulate-payment:
+	@test -n "$(trade_no)" || (echo "❌ 請提供 trade_no=交易編號"; exit 2)
+	$(UV_RUN) python -m scripts.simulate_shop_payment "$(trade_no)" --result "$(or $(result),paid)" $(if $(amount),--amount "$(amount)")
 
 run-workers:
 	@echo "🚀 啟動 4 個 Workers 進行併發測試..."

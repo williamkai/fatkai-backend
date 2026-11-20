@@ -474,3 +474,50 @@ class ImageTransformStatus(StrEnum):
     PENDING = "pending"  # 已排入佇列，等待 worker 處理
     SUCCEEDED = "succeeded"  # worker 轉換成功，result_file_id 指向結果圖
     FAILED = "failed"  # worker 回報失敗，或超過逾時仍未完成
+
+
+# ──────────────────────────────────────────────
+#  Shop
+# ──────────────────────────────────────────────
+
+
+class ShippingKind(StrEnum):
+    """Shipping Method 與 Shipping Address 的配送種類。"""
+
+    HOME_DELIVERY = "home_delivery"  # 宅配
+    STORE_PICKUP = "store_pickup"  # 超商取貨
+
+
+class ConvenienceStoreBrand(StrEnum):
+    """超商取貨品牌；門市代碼須搭配品牌識別。"""
+
+    SEVEN_ELEVEN = "seven_eleven"  # 7-ELEVEN
+    FAMILY_MART = "family_mart"  # FamilyMart
+    HI_LIFE = "hi_life"  # Hi-Life
+    OK_MART = "ok_mart"  # OK
+
+
+class OrderStatus(StrEnum):
+    """Order 的付款狀態，與履約狀態分開（ADR-0016）。"""
+
+    PENDING_PAYMENT = "pending_payment"  # 等待付款
+    PAID = "paid"  # 已付款
+    CANCELLED = "cancelled"  # 付款前取消
+    EXPIRED = "expired"  # 已超過付款期限
+
+
+class OrderFulfilmentStatus(StrEnum):
+    """Order 的履約狀態。"""
+
+    UNFULFILLED = "unfulfilled"  # 尚未出貨
+    SHIPPED = "shipped"  # 已出貨
+    COMPLETED = "completed"  # 已完成
+
+
+class PaymentStatus(StrEnum):
+    """Payment 的付款嘗試狀態 (ADR-0016)。"""
+
+    PENDING = "pending"  # 等待付款
+    SUCCEEDED = "succeeded"  # 付款成功
+    FAILED = "failed"  # 付款失敗
+    SUPERSEDED = "superseded"  # 已被新的付款嘗試取代

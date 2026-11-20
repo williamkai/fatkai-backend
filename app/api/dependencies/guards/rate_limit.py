@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from app.api.dependencies.guards.auth import CurrentUser
 from app.api.dependencies.providers.core import RedisDep
 from app.core.config import settings
 from app.core.rate_limit import check_rate_limit
@@ -103,6 +104,71 @@ PublicNoteReadRateLimitDep = Annotated[
             times=_RATE_LIMIT.public_note_read_times,
             seconds=_RATE_LIMIT.public_note_read_seconds,
             bucket="public_note_read",
+        )
+    ),
+]
+
+ShopPublicReadRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.shop_public_read_times,
+            seconds=_RATE_LIMIT.shop_public_read_seconds,
+            bucket="shop_public_read",
+        )
+    ),
+]
+
+
+async def _check_shop_order_create(request: Request, redis: RedisDep, current_user: CurrentUser) -> None:
+    """建立 Order 以 User 為限流身分，換 IP 不會取得新額度；額度於請求時讀取設定。"""
+    await check_rate_limit(
+        request,
+        redis,
+        times=_RATE_LIMIT.shop_order_create_times,
+        seconds=_RATE_LIMIT.shop_order_create_seconds,
+        bucket="shop_order_create",
+        identity=f"user:{current_user.user_id}",
+    )
+
+
+ShopOrderCreateRateLimitDep = Annotated[None, Depends(_check_shop_order_create)]
+
+
+async def _check_shop_payment_start(request: Request, redis: RedisDep, current_user: CurrentUser) -> None:
+    """發起 Payment 依 User 限流；額度於請求時讀取，變更 IP 不會重置。"""
+    await check_rate_limit(
+        request,
+        redis,
+        times=_RATE_LIMIT.shop_payment_start_times,
+        seconds=_RATE_LIMIT.shop_payment_start_seconds,
+        bucket="shop_payment_start",
+        identity=f"user:{current_user.user_id}",
+    )
+
+
+ShopPaymentStartRateLimitDep = Annotated[None, Depends(_check_shop_payment_start)]
+
+
+ShopPaymentNotifyRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.shop_payment_notify_times,
+            seconds=_RATE_LIMIT.shop_payment_notify_seconds,
+            bucket="shop_payment_notify",
+        )
+    ),
+]
+
+
+ShopStoreMapRateLimitDep = Annotated[
+    None,
+    Depends(
+        _make_rate_limiter(
+            times=_RATE_LIMIT.shop_store_map_times,
+            seconds=_RATE_LIMIT.shop_store_map_seconds,
+            bucket="shop_store_map",
         )
     ),
 ]

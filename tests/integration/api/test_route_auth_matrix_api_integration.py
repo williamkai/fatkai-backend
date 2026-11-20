@@ -28,7 +28,7 @@ pytestmark = [
 _V1 = settings.API_V1_STR
 _HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 
-# 刻意免登入：登入／註冊／驗證信流程、公開筆記、約會邀請訪客端、公開檔案
+# 刻意免登入：登入／註冊／驗證信流程、公開筆記、約會邀請訪客端、公開檔案、Shop 公開瀏覽
 _PUBLIC_ROUTES = frozenset(
     {
         ("POST", f"{_V1}/auth/login"),
@@ -45,6 +45,14 @@ _PUBLIC_ROUTES = frozenset(
         ("POST", f"{_V1}/date-invites/guest/response"),
         ("POST", f"{_V1}/date-invites/guest/rsvp"),
         ("GET", f"{_V1}/files/public/{{filename}}"),
+        ("GET", f"{_V1}/shop/categories/"),
+        ("GET", f"{_V1}/shop/shipping-methods/"),
+        ("POST", f"{_V1}/shop/store-map/callback"),
+        ("POST", f"{_V1}/shop/payments/notify"),
+        ("POST", f"{_V1}/shop/payments/result"),
+        ("GET", f"{_V1}/shop/products/"),
+        ("GET", f"{_V1}/shop/products/variants"),
+        ("GET", f"{_V1}/shop/products/{{product_id}}"),
     }
 )
 # 以 refresh_token Cookie 驗證，缺 Cookie 時由 endpoint 自行處理，不走 access_token 依賴

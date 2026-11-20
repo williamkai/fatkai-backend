@@ -4,12 +4,13 @@ import httpx
 
 from app.core.config import settings
 from app.core.exceptions.types import ExternalServiceError, TurnstileUnavailableError, TurnstileVerificationError
+from app.integrations._http import call_external
 
 _SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 _TIMEOUT_SEC = 10.0
 
 
-class TurnstileService:
+class TurnstileClient:
     """呼叫 Cloudflare siteverify，不存狀態。"""
 
     async def verify(self, *, token: str, remote_ip: str) -> None:
@@ -21,19 +22,29 @@ class TurnstileService:
         if not secret:
             raise ExternalServiceError(message="Turnstile 未正確設定")
 
+        await call_external(
+            "turnstile",
+            "siteverify",
+            lambda: self._verify(token.strip(), remote_ip, secret),
+            timeout=_TIMEOUT_SEC,
+            unavailable=TurnstileUnavailableError,
+        )
+
+    @staticmethod
+    async def _verify(token: str, remote_ip: str, secret: str) -> None:
         try:
             async with httpx.AsyncClient(timeout=_TIMEOUT_SEC) as client:
                 resp = await client.post(
                     _SITEVERIFY_URL,
                     data={
                         "secret": secret,
-                        "response": token.strip(),
+                        "response": token,
                         "remoteip": remote_ip,
                     },
                 )
             resp.raise_for_status()
             payload = resp.json()
-        except (httpx.HTTPError, ValueError) as e:
+        except ValueError as e:
             raise TurnstileUnavailableError() from e
 
         if payload.get("success") is True:

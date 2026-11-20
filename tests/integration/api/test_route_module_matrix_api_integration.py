@@ -29,6 +29,9 @@ pytestmark = [
 _V1 = settings.API_V1_STR
 _HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 
+# 綠界以公開跨站表單送入，無 Cookie 及 Module 需求；不得放進需登入的白名單。
+_PUBLIC_PAYMENT_ROUTES = frozenset({("POST", f"{_V1}/shop/payments/notify"), ("POST", f"{_V1}/shop/payments/result")})
+
 # 刻意只需登入、不需任何模組的路由；每組都對應 CONTEXT.md／ADR 的明文規則
 _MODULE_EXEMPT_ROUTES = frozenset(
     {
@@ -39,6 +42,19 @@ _MODULE_EXEMPT_ROUTES = frozenset(
         ("POST", f"{_V1}/users/modules/{{module_code}}/apply"),
         # 登出屬於 Session 本身（撤銷目前 token），與模組無關；且會使後續請求全部 401，必須排除
         ("POST", f"{_V1}/auth/logout"),
+        # Shop 不掛 Module，Shipping Address 與門市選擇只需登入（ADR-0015）。
+        ("GET", f"{_V1}/shop/shipping-addresses/"),
+        ("POST", f"{_V1}/shop/shipping-addresses/"),
+        ("PATCH", f"{_V1}/shop/shipping-addresses/{{address_id}}"),
+        ("DELETE", f"{_V1}/shop/shipping-addresses/{{address_id}}"),
+        ("POST", f"{_V1}/shop/store-map/sessions"),
+        ("GET", f"{_V1}/shop/store-map/sessions/{{token}}"),
+        ("POST", f"{_V1}/shop/checkout/preview"),
+        ("POST", f"{_V1}/shop/orders/"),
+        ("GET", f"{_V1}/shop/orders/"),
+        ("GET", f"{_V1}/shop/orders/{{order_number}}"),
+        ("POST", f"{_V1}/shop/orders/{{order_number}}/cancel"),
+        ("POST", f"{_V1}/shop/orders/{{order_number}}/payments"),
         # 前端啟動時依登入狀態讀取的共用資料與同步狀態，本身不屬於任何模組
         ("GET", f"{_V1}/options/"),
         ("GET", f"{_V1}/options/finance"),
@@ -116,6 +132,15 @@ async def test_module_exempt_whitelist_given_openapi_will_only_list_existing_aut
     operations = await _authenticated_operations(async_client)
 
     assert sorted(_MODULE_EXEMPT_ROUTES - operations) == []
+
+
+async def test_payment_routes_given_openapi_will_require_neither_login_nor_module(async_client: AsyncClient) -> None:
+    response = await async_client.get("/openapi.json")
+    assert response.status_code == 200
+    paths = response.json()["paths"]
+    for method, path in _PUBLIC_PAYMENT_ROUTES:
+        assert not paths[path][method.lower()].get("security")
+    assert not _PUBLIC_PAYMENT_ROUTES & await _authenticated_operations(async_client)
 
 
 async def test_routes_given_user_without_modules_will_return_403_except_explicit_exempt_whitelist(

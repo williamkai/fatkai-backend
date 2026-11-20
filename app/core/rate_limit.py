@@ -9,6 +9,7 @@ Sliding Window 限流核心實作。
 Fail-closed：Redis 異常時直接拒絕請求（安全優先）。
 
 Key 格式：rate_limit:{scope}:{ip}
+  - 指定 identity（例如 user:{id}）時以它取代 ip，額度不隨 IP 改變
   - scope預設為request path；高成本route可指定共同logical bucket
 """
 
@@ -23,22 +24,23 @@ from app.core.exceptions.types import RateLimitError
 from app.core.request_ip import get_client_ip
 
 
-async def check_rate_limit(
+async def check_rate_limit(  # noqa: PLR0913
     connection: HTTPConnection,
     redis: Redis,
     *,
     times: int,
     seconds: int,
     bucket: str | None = None,
+    identity: str | None = None,
 ) -> None:
     """Sliding window rate limit 檢查。
 
     connection 可為 Request 或 WebSocket；bucket 供多個 route 共用，省略時用 request path。
+    identity 省略時以 client IP 為限流身分。
     超過 times／seconds 的限制，或 Redis 異常（fail-closed）時拋出 RateLimitError。
     """
-    ip = get_client_ip(connection)
     scope_name = bucket or connection.scope["path"]
-    key = f"rate_limit:{scope_name}:{ip}"
+    key = f"rate_limit:{scope_name}:{identity or get_client_ip(connection)}"
 
     now = time.time()
     window_start = now - seconds

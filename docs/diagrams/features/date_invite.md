@@ -6,7 +6,7 @@
 - `app/features/date_invite/repositories/date_invite_repo.py`、`app/features/date_invite/repositories/date_invite_guest_repo.py`、`app/features/date_invite/repositories/date_invite_location_repo.py`、`app/features/date_invite/repositories/date_invite_response_repo.py`、`app/features/date_invite/repositories/date_location_repo.py`
 - `app/features/date_invite/services/date_invite_service.py`、`app/features/date_invite/services/date_invite_guest_service.py`、`app/features/date_invite/services/date_location_service.py`
 - `app/features/date_invite/use_cases/finalize_date_invite_use_case.py`
-- `app/features/date_invite/schemas/invite_schema.py`、`app/features/date_invite/schemas/finalize_schema.py`、`app/features/date_invite/schemas/guest_public_schema.py`、`app/features/date_invite/schemas/_validators.py`、`app/features/date_invite/types.py`（`location_schema.py`、`guest_schema.py` 僅以 grep 讀欄位定義）
+- `app/features/date_invite/schemas/invite_schema.py`、`app/features/date_invite/schemas/finalize_schema.py`、`app/features/date_invite/schemas/guest_public_schema.py`、`app/features/date_invite/types.py`（`location_schema.py`、`guest_schema.py` 僅以 grep 讀欄位定義）
 - `app/shared/constants.py`（`ModuleCode.DATE_INVITE`、`DateInviteStatus`、`DateInviteGuestStatus`、`DateInviteTimePeriod`、`DateInviteStyle`）
 - `app/core/rate_limit.py`、`app/api/dependencies/guards/rate_limit.py`（`DateInviteGuestRateLimitDep`）、`app/api/dependencies/guards/permissions.py`（`require_module`）、`app/core/config.py`（`date_invite_guest_times`／`date_invite_guest_seconds`）
 - `app/api/dependencies/providers/services.py`、`app/api/dependencies/providers/use_cases.py`

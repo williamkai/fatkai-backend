@@ -47,6 +47,16 @@ from app.features.nutrition.repositories import (
     FoodVendorRepository,
     RecommendationBlocklistRepository,
 )
+from app.features.shop.repositories import (
+    OrderRepository,
+    PaymentRepository,
+    ProductCategoryRepository,
+    ProductImageRepository,
+    ProductRepository,
+    ProductVariantRepository,
+    ShippingAddressRepository,
+    ShippingMethodRepository,
+)
 from app.features.user.repositories import (
     SystemModuleRepository,
     UserModuleAccessRepository,
@@ -142,3 +152,11 @@ def _get_finance_sync_status_repo(  # noqa: PLR0913
 
 
 FinanceSyncStatusRepoDep = Annotated[FinanceSyncStatusRepo, Depends(_get_finance_sync_status_repo)]
+ProductCategoryRepoDep = Annotated[ProductCategoryRepository, Depends(get_repo(ProductCategoryRepository))]
+ProductRepoDep = Annotated[ProductRepository, Depends(get_repo(ProductRepository))]
+ProductVariantRepoDep = Annotated[ProductVariantRepository, Depends(get_repo(ProductVariantRepository))]
+ProductImageRepoDep = Annotated[ProductImageRepository, Depends(get_repo(ProductImageRepository))]
+ShippingMethodRepoDep = Annotated[ShippingMethodRepository, Depends(get_repo(ShippingMethodRepository))]
+ShippingAddressRepoDep = Annotated[ShippingAddressRepository, Depends(get_repo(ShippingAddressRepository))]
+OrderRepoDep = Annotated[OrderRepository, Depends(get_repo(OrderRepository))]
+PaymentRepoDep = Annotated[PaymentRepository, Depends(get_repo(PaymentRepository))]

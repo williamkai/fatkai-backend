@@ -14,6 +14,19 @@ A Coach and a Trainee are two Users joined by a `CoachingRelationship` row, not 
 - **Pending invitations are capped.** A Coach can hold at most `INVITATION_MAX_PENDING` (20) pending invitations; creating more returns 409 until some are revoked, accepted, or expire. The count check is not serialized, so concurrent creates may overshoot slightly, which is accepted.
 - **Maintenance (ADR-0010).** Issuing, previewing, and accepting invitations are blocked while `FITNESS_COACHING` is disabled. Viewing, ending relationships, and revoking invitations stay available.
 
+## Product decisions carried over from the planning record
+
+The planning document `fitness-coaching.md` was retired after batches 1-3 shipped; its still-relevant product decisions live here. Current contracts are authoritative in `app/features/coaching/`, `app/use_cases/coaching/` and OpenAPI.
+
+- **One Module, no Trainee Module.** `FITNESS_COACHING` is the only Coach Module; approval equals eligibility, it is not in the default grant set, and Trainees need only login.
+- **Many-to-many, directed.** No limit on relationships; the same pair may coach each other. Only an active directed pair is unique. "Unfollow" is the same as ending the relationship.
+- **Invitations.** Single use, 7-day expiry, no named recipient; only the token hash is stored and the token is shown once at creation. A forwarded link binds to the first Trainee who consents.
+- **Data sharing.** A Coach reads the Trainee's entire Workout Log history (including before binding), with `note` and `title` shared. Body Metric, DietLog and private Notes are never shared. The consent text must say so.
+- **Training content.** Template library (Coach-owned, reusable) and per-relationship Program (Monday-Sunday, seven cells, copied from templates as snapshots with no live reference). At most one active Program per relationship. An Override is a Taipei calendar day (today or later) that replaces the whole day of the Program. Content lengths for notes are capped at 200 characters; no limit on the number of templates or programs.
+- **Exercises.** Only Public Exercises may be referenced; the Trainee's own save forks them through the existing `fork_exercise`. Coach Private Exercises are unsupported.
+- **Import is plan A.** The Trainee reads the day's content, prefills the editor, and saves a normal Workout Log. No source link or completion tracking is stored; importing is append-only and may mix several plans. Source tracking (plan B) is a future option that requires a composable uncommitted create path in `WorkoutService`.
+- **Ending is final for content.** Ending a relationship invalidates its Program and Overrides; the Trainee's own Workout Logs stay.
+
 ## Consequences
 
 - Accept has a small race with an administrator revoking the Coach Module. It is accepted (known-design §78): the new relationship gives the revoked Coach no capability, because every Coach-side operation is still guarded by the Coach's own JWT.

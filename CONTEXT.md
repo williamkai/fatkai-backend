@@ -135,122 +135,6 @@ _Avoid_: Servings multiplier, Portion count
 
 ---
 
-### Restaurant Ordering
-
-**Menu Item**:
-餐廳自己定義並販售的一道餐點，例如某款便當或菜色；每份的價格與營養素（熱量、蛋白質、脂肪、碳水、鈉）由餐廳在備餐時自行核算並直接保存，不由公開 **FoodItem** 的組成換算。顧客的 **DietLog** 以這份營養素為準，不記錄用了哪些食材。
-_Avoid_: FoodItem、食材組成
-
-**訂購餐次**:
-餐廳在指定日期提供的一餐，例如某日午餐或晚餐；點餐時依此選擇菜單及查看可用份數，也是自動 **DietLog** 餐別的預設來源。
-_Avoid_: Delivery Slot、精確取餐時間
-
-**餐次備料量**:
-餐廳為指定日期、訂購餐次及菜色分別準備的可售份數；午餐與晚餐獨立備菜及計量，與一定時間內可完成出餐的 **Preparation Capacity** 分開。
-_Avoid_: 全日共用菜色庫存、Preparation Capacity
-
-**餐次收單截止**:
-餐廳為指定 **訂購餐次** 設定的最晚付款完成時間，用於確定該餐的訂單量並安排備餐。
-_Avoid_: Reservation 保留時間、Group Cutoff
-
-**可取餐區間**:
-餐廳為指定 **訂購餐次** 公布的自取時間範圍，讓顧客安排到店取餐。
-_Avoid_: 餐次收單截止、Delivery Slot
-
-**無法供餐取消**:
-餐廳因意外無法供應已付款的餐點時，單方面取消受影響的 **Order** 並全額退款；與顧客聯繫餐廳後經協商的取消／退費不同。
-_Avoid_: 顧客取消、協商取消
-
-**Reservation**:
-購物車餐點對指定日期、**訂購餐次** 及菜色份數的暫時占用；加入成功後，該份數不再供其他人購買，移除或到期時釋放。Reservation 尚不代表已付款或已售。
-_Avoid_: 已售份數、永久鎖定
-
-**Order**:
-同一日期、同一 **訂購餐次** 的一次結帳所形成的餐點集合，包含一位 **Payer** 與各份餐點的 **Meal Allocation**；跨日期或餐次形成不同 Order。
-_Avoid_: 購物車、Transaction（後者表示 Finance 的資金異動）
-
-**Payer**:
-為一張 **Order** 結帳付款的 **User**，不一定是其中每份餐點的 **Meal Recipient**。
-_Avoid_: 食用者、Meal Recipient（用於表示付款責任時）
-
-**Payment**:
-一張 **Order** 的金流收款紀錄，描述該次付款事實，與 **Payer** 可選擇建立的個人 **Transaction** 分開。
-_Avoid_: Transaction（用於表示訂單收款時）
-
-**Refund**:
-對一筆 **Payment** 退還款項的金流紀錄，與原 **Payment** 對應。
-_Avoid_: 刪除 Transaction（用於表示實際退款時）
-
-**Restaurant Accounting**:
-餐廳自己的資產、負債、權益、收入、費用、成本與資金流資訊，包含訂單收款、退款及後續金流撥款／銀行入帳；與 **User** 的個人 Finance 分屬不同資料與責任範圍。
-_Avoid_: 個人 Finance、員工個人記帳（用於表示餐廳帳務時）
-
-**Restaurant Revenue**:
-餐廳依履行餐點交付義務所認列的銷售收入，與顧客的 **Payment** 及後續銀行實際入帳分開。
-_Avoid_: 銀行實收、成功 Payment 總額（用於表示已認列收入時）
-
-**Paid Order Amount**:
-系統已確認付款成功的 **Order** 金額，用於掌握訂單銷售狀況；與已認列的 **Restaurant Revenue**、銀行實際入帳及利潤分開。
-_Avoid_: 已認列營收、銀行實收、利潤
-
-**Handover**:
-餐點實際交付給 **Meal Recipient** 的事件；自取由餐廳確認，外送由 **Courier** 在送達後確認。
-_Avoid_: 餐點已做好、交給 Courier（用於表示已交付給客人時）
-
-**Fulfillment Status**:
-一張 **Order** 的備餐、待取餐／配送、外送中及交付進度，與 **Payment**、**Refund** 及餐廳帳務分開追蹤。
-_Avoid_: 付款狀態、退款狀態
-
-**Courier**:
-執行外送配送並確認 **Handover** 的送貨人員，是配送流程中的職責。
-_Avoid_: Organizer、Payer、Role（用於表示配送職責時）
-
-**Meal Recipient**:
-一份餐點被指定歸屬的對象，可以是 **Payer**、另一位 **User**，或未綁定 **User** 的其他人；歸屬不代表對象已實際食用。
-_Avoid_: Payer（用於表示餐點歸屬時）
-
-**Meal Allocation**:
-一份餐點對 **Meal Recipient** 的歸屬指定，預設歸屬 **Payer**，也可指定另一位 **User** 或未綁定 **User** 的其他人。
-_Avoid_: 分帳、付款分配
-
-**Ordering Group**:
-由一位 **Organizer** 發起、讓多位 **Ordering Participant** 各自選餐的點餐群；共同選餐與形成 **Order** 結帳是不同概念。
-_Avoid_: Order、ChatRoom
-
-**Organizer**:
-建立並管理一個 **Ordering Group** 的 **User**，負責邀請參與者及設定收單規則；統一付款時也擔任 **Payer**。
-_Avoid_: Host（保留給 DateInvite）、Payer（用於表示點餐群管理責任時）
-
-**Ordering Participant**:
-一個 **Ordering Group** 內自行選餐的對象，可以是 **User**，或由 **Organizer** 單獨邀請的非會員。
-_Avoid_: Guest（保留給 DateInvite）、Meal Recipient（用於表示點餐操作身分時）
-
-**Delivery Slot**:
-餐廳提供給點餐者選擇的預計送達區間，例如 12:00～12:20，每個區間都有對應的 **Restaurant Cutoff**。
-_Avoid_: Time Slot（保留給 DateInvite）
-
-**Preparation Capacity**:
-餐廳依實際可用人手，在一段備餐時間內可完成製作及包裝的餐點量，受製作能力與 **Packing Capacity** 共同限制；外送與自取使用同一廚房時，共用這份產能。
-_Avoid_: 餐次備料量、Delivery Slot（用於表示備餐能力時）
-
-**Packing Capacity**:
-負責包裝的作業單位在一段時間內可完成包裝的餐點量，是 **Preparation Capacity** 的限制之一；外送餐點可由專人或小部門負責包裝。
-_Avoid_: 餐次備料量、配送能力
-
-**Restaurant Cutoff**:
-所選 **Delivery Slot** 的最晚付款完成時間，由餐廳依該時段所需的提前時間決定。
-_Avoid_: Group Cutoff
-
-**Group Cutoff**:
-**Organizer** 為 **Ordering Group** 設定的固定收單截止時間，到時停止接收及修改餐點，已收集餐點的 **Reservation** 繼續保留至 **團購付款截止**。
-_Avoid_: Restaurant Cutoff、閒置逾時
-
-**團購付款截止**:
-**Ordering Group** 收單後，**Organizer** 須完成付款的最晚時間；未付款的保留到期釋放，且期限不得超過適用的 **餐次收單截止** 或 **Restaurant Cutoff**。
-_Avoid_: Group Cutoff、付款後退款窗口
-
----
-
 ### Body Metrics and Fitness
 
 **Body Metric**:
@@ -457,6 +341,54 @@ _Avoid_: Service (ambiguous with the Service layer), Microservice, Uvicorn worke
 
 ---
 
+### Shop
+
+**Shop**:
+The capability through which Fatkai sells Products. It is the one business capability not enabled by a Module: anyone may browse, and any logged-in User may check out. See ADR-0015.
+_Avoid_: Store, Mall, Restaurant
+
+**Product**:
+One page of the Shop that presents something for sale, such as "baseball cap". A Product belongs to exactly one Product Category and has one or more Product Variants; a visitor always buys a Product Variant, never the Product itself, so a Product has no price of its own. Only an Admin creates, edits or deletes Products. A Product may have several images in a chosen order; the first is its cover, and one image may be used by several Products. A Product is either Listed (visible) or Unlisted (temporarily not sold, may be listed again); deleting a Product is separate and permanent, and never affects past Orders.
+_Avoid_: Item, Goods, FoodItem (a Nutrition term), Merchandise
+
+**Product Variant**:
+One purchasable form of a Product, such as "blue" or "large", with its own name and price in whole New Taiwan dollars. A Product with nothing to choose still has exactly one Product Variant. A Product Variant is Listed or Unlisted on its own and can be bought only while both it and its Product are Listed; there is no stock quantity, so an Admin unlists a Product Variant that is sold out. Checkout fails as a whole, naming the Product Variant, when any one in it cannot be bought.
+_Avoid_: SKU, Spec, Option, Model
+
+**Product Category**:
+A system-owned, single-level classification of Products used for browsing and filtering. Only an Admin maintains Product Categories, and a Product may choose only from existing ones. It carries no per-category attributes and does not determine how a Product is shipped.
+_Avoid_: Category (a Finance term), Food Category (a Nutrition term), Tag, Type
+
+**Order**:
+The result of one checkout by a User: which Products were bought, in what quantities, where and how they are delivered, and the amount due (Product subtotal plus shipping fee, in whole New Taiwan dollars). An Order has a unique human-facing order number, separate from its database id, and is a permanent record. An Order may have several Payments over its life. Its payment status is `pending_payment`, `paid`, `cancelled` (the User cancelled it before paying) or `expired` (the payment deadline of 24 hours after checkout passed). `paid`, `cancelled` and `expired` are final: a cancelled or expired Order never becomes payable or paid again. A new Payment cannot be started in the last 30 minutes before the deadline. Fulfilment is tracked separately as `unfulfilled`, `shipped` or `completed`, with an optional tracking number and shipped-at time.
+_Avoid_: Transaction (a Finance term), Purchase, Cart
+
+**Shipping Address**:
+A recipient name and phone with either a home delivery address (postal code, city, district and address line) or a saved convenience store (brand, ECPay logistics map store id, name and address) that a User saves for reuse at checkout. A User may keep several, with at most one default per kind among those not deleted. An Order stores its own copy of the chosen Shipping Address, so editing or deleting the saved one never changes a past Order.
+_Avoid_: Address book entry, Location (a Date Invite term), Recipient
+
+**Shipping Method**:
+A way of delivering an Order, maintained only by an Admin: home delivery or convenience-store pickup. A pickup Shipping Method names its store brand (7-ELEVEN, FamilyMart, Hi-Life or OK). Each has a fixed fee and an optional free-shipping threshold in whole New Taiwan dollars: reaching the threshold with the Product subtotal makes the fee zero; no threshold means never free. Every Shipping Method applies to every Product, and an Order has exactly one. An Order stores its own copy of the method's name, kind, store brand and charged fee as they were at checkout.
+_Avoid_: Delivery option, Logistics, Carrier
+
+**Order Line**:
+One row of an Order: a Product Variant, its quantity, and the Product name, Product Variant name and unit price as they were at checkout. An Order Line never changes when the Product or Product Variant is later renamed, repriced, unlisted or deleted.
+_Avoid_: Order Item, Item, Snapshot (a Nutrition term)
+
+**Cart**:
+The Product Variants and quantities a visitor intends to buy, before checkout. It exists only on the visitor's device, needs no login, and holds no prices: current names, prices and Listed state are always asked from the Shop. Checkout turns a Cart into an Order, and fails when the total the visitor was shown differs from the total calculated at that moment.
+_Avoid_: Basket, Order (an Order exists only after checkout)
+
+**Payment**:
+One attempt to pay for an Order through the payment provider, identified by its own provider trade number. A failed or abandoned Payment does not end the Order; the User may start another Payment for the same Order. An Order has at most one active Payment: starting a new one supersedes the previous one. Its status is `pending`, `succeeded`, `failed` or `superseded`. What the payment provider reports as paid is always recorded, even for a superseded Payment: it pays the Order if the Order is still `pending_payment` and the reported amount matches, otherwise it is an Unapplied Payment.
+_Avoid_: Transaction (a Finance term), Charge, Trade
+
+**Unapplied Payment**:
+A Payment the provider reports as paid that could not pay its Order, because the Order was already `paid` by another Payment, or was `cancelled` or `expired`, or because the reported amount differs from the amount that Payment was started for. It never changes the Order and is marked as needing a refund, which an Admin handles manually.
+_Avoid_: Duplicate payment (covers only one of the causes), Double charge, Overpayment
+
+---
+
 ## Resolved Ambiguities
 
 ~~**GoalType vs. Goal (naming conflict)**~~ **Resolved on 2026-05-28**:
@@ -472,6 +404,7 @@ _Avoid_: Service (ambiguous with the Service layer), Microservice, Uvicorn worke
 - `app/use_cases/` coordinates multiple features.
 - `auth` is the only feature allowed to reference `user` feature models and repositories directly. Every other feature uses only a `user_id: int` foreign key.
 - `file` is the only Infrastructure Feature, and any service may inject `FileService`.
+- Calls to third-party services live in `app/integrations/<vendor>/`, which translates wire formats and holds no business rules; Services, Use Cases and guards may inject its clients (ADR-0017).
 
 ---
 
@@ -482,12 +415,6 @@ _Avoid_: Service (ambiguous with the Service layer), Microservice, Uvicorn worke
 >
 > **Developer**: "Which food_item_id should a new DietLog reference?"
 > **Domain expert**: "Always a Private FoodItem (Fork). If the User does not have a Fork for that Public FoodItem yet, create one first."
->
-> **開發者**：「甲付款買三份餐，是否三份都屬於甲？」
-> **領域專家**：「甲是 Payer；Meal Allocation 可以把三份分別指定給甲、另一位 User 乙，以及未綁定 User 的其他人。付款責任與餐點歸屬分開。」
->
-> **開發者**：「大家在 Ordering Group 各自選餐，是否也必須各自付款？」
-> **領域專家**：「Ordering Participant 表示點餐身分；統一付款時由 Organizer 擔任 Payer。共同選餐與付款方式分開決定。」
 >
 > **Developer**: "Does an Admin need to apply for the nutrition Module?"
 > **Domain expert**: "No. A User with the admin Role bypasses every Module check."

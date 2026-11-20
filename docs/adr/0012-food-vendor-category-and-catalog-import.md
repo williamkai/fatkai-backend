@@ -74,7 +74,7 @@
 | `update_brand=true` | 項目有非空品牌時，也以匯入項目的 `name`、`brand` 改寫名稱與品牌。改名若與其他公開食物或本批項目衝突，該筆失敗。人工編輯過的食物仍需 `include_edited`。 |
 | `update_forks=true` | 將食物欄位變更逐欄位套用到私人 Fork；只有仍等於「公開食物更新前的值」的欄位跟著改，使用者調整過的值保留。 |
 
-`include_edited`、`update_brand`、`update_forks` 的 API 預設皆為 `false`，啟用時必須搭配 `on_existing=update`。前端或一次性匯入作業可以明確設定不同選項；操作流程與本版設定見 [發版操作清單](../operations/release-food-vendor-catalog.md)。
+`include_edited`、`update_brand`、`update_forks` 的 API 預設皆為 `false`，啟用時必須搭配 `on_existing=update`。前端或一次性匯入作業可以明確設定不同選項；首次發版的操作流程與設定清單已隨發版完成移除，可由 Git 歷史查閱 `docs/operations/release-food-vendor-catalog.md`。
 
 `description` 不會因 `update_brand` 被覆蓋；`manufacturer` 目前只在匯入建立新食物時寫入，不屬於重新匯入的更新欄位。匯入也不寫 `last_editor_id`，避免下次匯入將前次匯入誤認為人工修改。
 
@@ -112,4 +112,4 @@
 - 廠商圖片可能改網址、加入防盜連結或消失；前端需要備援，不能假設 PWA 可將跨來源圖片存成可讀取的離線回應。
 - 食物 API 契約變更時，前端型別、表單序列化、回應解析及離線同步欄位要同步調整。
 - 仍有未刪除食物引用的廠商不能刪除，可改為停用；首次停用前須依 known-design §81 統一通路篩選的線上／離線規則。
-- 部署依 [發版操作清單](../operations/release-food-vendor-catalog.md) 執行：先後端與遷移、驗證成功後再部署前端；資料匯入另由管理員逐批試跑並確認後寫入。
+- 首次部署依發版操作清單（已移除，見 Git 歷史）執行：先後端與遷移、驗證成功後再部署前端；資料匯入另由管理員逐批試跑並確認後寫入。

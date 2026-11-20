@@ -17,6 +17,7 @@ from app.api.v1.endpoints import (
     notification,
     nutrition,
     options,
+    shop,
     sync_status,
     user,
 )
@@ -78,6 +79,10 @@ date_invite.register_routes(api_router)
 # ── 圖片轉換 Image Transform ── /image-transforms（背景 worker 非同步處理）
 
 api_router.include_router(image_transform.router, prefix="/image-transforms", tags=["Image Transform"])
+
+# ── 購物 Shop ── /shop/categories、/shop/products（公開瀏覽；不掛 Module，見 ADR-0015）
+
+shop.register_routes(api_router)
 
 # ── 推播通知 Notification ── /notifications/subscriptions
 

@@ -30,11 +30,21 @@ from .rate_limit import (
     PushSubscriptionWriteRateLimitDep,
     RegisterRateLimitDep,
     ResendVerificationRateLimitDep,
+    ShopOrderCreateRateLimitDep,
+    ShopPaymentNotifyRateLimitDep,
+    ShopPaymentStartRateLimitDep,
+    ShopPublicReadRateLimitDep,
+    ShopStoreMapRateLimitDep,
     WorkoutWriteRateLimitDep,
 )
+from .shop import require_shop_enabled
+from .turnstile import LoginTurnstileDep, RegisterTurnstileDep, ResendVerificationTurnstileDep
 from .ws_origin import require_ws_origin
 
 __all__ = [
+    "LoginTurnstileDep",
+    "RegisterTurnstileDep",
+    "ResendVerificationTurnstileDep",
     "AccessTokenCookie",
     "RefreshCookieDep",
     "TokenDep",
@@ -45,6 +55,12 @@ __all__ = [
     "CurrentUser",
     "CurrentSuperUser",
     "require_module",
+    "require_shop_enabled",
+    "ShopOrderCreateRateLimitDep",
+    "ShopPaymentNotifyRateLimitDep",
+    "ShopPaymentStartRateLimitDep",
+    "ShopPublicReadRateLimitDep",
+    "ShopStoreMapRateLimitDep",
     "LoginRateLimitDep",
     "RegisterRateLimitDep",
     "ResendVerificationRateLimitDep",

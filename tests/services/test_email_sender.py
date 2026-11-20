@@ -1,56 +1,41 @@
-# tests/services/test_email_sender.py
-"""ResendEmailSender 單元測試。"""
+"""ResendEmailSender 的信件文案、略過政策與結果時間。"""
 
-import time
 from datetime import UTC, datetime
-from unittest.mock import MagicMock, create_autospec
+from unittest.mock import AsyncMock, PropertyMock
 
 import pytest
-import resend
 from loguru import logger
 
 from app.core.exceptions.types import EmailSendError
 from app.features.auth.services.email_sender import ResendEmailSender
+from app.integrations.resend.client import ResendClient
+
+pytestmark = pytest.mark.unit
 
 
-def _patch_resend_ok(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    """設定 RESEND 金鑰與寄件者，並 mock resend.Emails.send 為成功。"""
-    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", "re_xxx")
-    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", "noreply@example.com")
-    mock_send = create_autospec(resend.Emails.send, return_value={"id": "msg_1"})
-    monkeypatch.setattr("app.features.auth.services.email_sender.resend.Emails.send", mock_send)
-    return mock_send
+@pytest.fixture
+def resend_client() -> AsyncMock:
+    client = AsyncMock(spec=ResendClient)
+    client.is_configured = True
+    client.from_email = "noreply@example.com"
+    client.send_email.return_value = "msg_1"
+    return client
 
 
-@pytest.mark.unit
-@pytest.mark.asyncio
 async def test_send_verification_email_given_no_resend_config_will_return_without_error(
-    monkeypatch: pytest.MonkeyPatch,
+    resend_client: AsyncMock,
 ) -> None:
-    """send_verification_email：未設定 api_key 與 from_email 時只記錄 log，不拋錯、不呼叫 Resend。"""
-    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", None)
-    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", None)
-    mock_send = create_autospec(resend.Emails.send)
-    monkeypatch.setattr("app.features.auth.services.email_sender.resend.Emails.send", mock_send)
+    resend_client.is_configured = False
 
-    sender = ResendEmailSender()
-    await sender.send_verification_email("a@example.com", "http://localhost/verify")
+    await ResendEmailSender(resend_client).send_verification_email("a@example.com", "http://localhost/verify")
 
-    mock_send.assert_not_called()
+    resend_client.send_email.assert_not_called()
 
 
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_send_verification_email_given_no_resend_config_will_not_log_pii(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """send_verification_email：未設定 Resend 時 log 不得含 email 或 verify link。"""
-    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", None)
-    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", None)
-
+async def test_send_verification_email_given_no_resend_config_will_not_log_pii(resend_client: AsyncMock) -> None:
+    resend_client.is_configured = False
     to_email = "a@example.com"
     verify_link = "http://localhost/verify?token=secret-token-xyz"
-
     messages: list[str] = []
 
     def sink(message: str) -> None:
@@ -58,179 +43,101 @@ async def test_send_verification_email_given_no_resend_config_will_not_log_pii(
 
     handler_id = logger.add(sink, format="{message}")
     try:
-        sender = ResendEmailSender()
-        await sender.send_verification_email(to_email, verify_link)
+        await ResendEmailSender(resend_client).send_verification_email(to_email, verify_link)
     finally:
         logger.remove(handler_id)
 
     log_text = "\n".join(messages)
-    assert "skipped" in log_text.lower() or "not configured" in log_text.lower()
+    assert "not configured" in log_text.lower()
     assert to_email not in log_text
     assert verify_link not in log_text
     assert "secret-token-xyz" not in log_text
 
 
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_send_verification_email_given_missing_api_key_will_skip_send(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """send_verification_email：僅有 from_email 而無 api_key 時不寄信、不呼叫 Resend。"""
-    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", None)
-    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", "noreply@example.com")
-    mock_send = create_autospec(resend.Emails.send)
-    monkeypatch.setattr("app.features.auth.services.email_sender.resend.Emails.send", mock_send)
-
-    sender = ResendEmailSender()
-    await sender.send_verification_email("b@example.com", "http://x/verify")
-
-    mock_send.assert_not_called()
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_send_verification_email_given_missing_from_email_will_skip_send(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """send_verification_email：僅有 api_key 而無 from_email 時不寄信、不呼叫 Resend。"""
-    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", "re_xxx")
-    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", None)
-    mock_send = create_autospec(resend.Emails.send)
-    monkeypatch.setattr("app.features.auth.services.email_sender.resend.Emails.send", mock_send)
-
-    sender = ResendEmailSender()
-    await sender.send_verification_email("c@example.com", "http://y/verify")
-
-    mock_send.assert_not_called()
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_send_verification_email_given_config_ok_will_call_resend_send(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """send_verification_email：api_key 與 from_email 皆設定時，以 to_thread 呼叫 resend.Emails.send。"""
-    mock_send = _patch_resend_ok(monkeypatch)
-
-    sender = ResendEmailSender()
+async def test_send_verification_email_given_config_ok_will_send_business_copy(resend_client: AsyncMock) -> None:
     to_addr = "user@example.com"
     link = "https://app.example/verify?token=abc"
-    await sender.send_verification_email(to_addr, link)
 
-    mock_send.assert_called_once()
-    call_kw = mock_send.call_args[0][0]
-    assert call_kw["from"] == "noreply@example.com"
-    assert call_kw["to"] == to_addr
-    assert call_kw["subject"] == "請確認你的信箱"
-    assert link in call_kw["html"]
+    await ResendEmailSender(resend_client).send_verification_email(to_addr, link)
+
+    resend_client.send_email.assert_awaited_once()
+    arguments = resend_client.send_email.call_args.kwargs
+    assert arguments["recipient"] == to_addr
+    assert arguments["subject"] == "請確認你的信箱"
+    assert link in arguments["html"]
+    assert "設定您的登入密碼" in arguments["html"]
 
 
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_send_verification_email_given_resend_raises_will_raise_email_send_error(
-    monkeypatch: pytest.MonkeyPatch,
+async def test_send_verification_email_given_client_failure_will_propagate_email_send_error(
+    resend_client: AsyncMock,
 ) -> None:
-    """send_verification_email：Resend 拋例外時應包成 EmailSendError 並保留 cause。"""
-    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", "re_xxx")
-    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", "noreply@example.com")
-    boom = RuntimeError("resend down")
-    monkeypatch.setattr(
-        "app.features.auth.services.email_sender.resend.Emails.send",
-        MagicMock(side_effect=boom),
-    )
+    error = EmailSendError()
+    resend_client.send_email.side_effect = error
 
-    sender = ResendEmailSender()
-    with pytest.raises(EmailSendError) as exc_info:
-        await sender.send_verification_email("d@example.com", "http://z/verify")
+    with pytest.raises(EmailSendError) as caught:
+        await ResendEmailSender(resend_client).send_verification_email("d@example.com", "http://z/verify")
 
-    assert exc_info.value.__cause__ is boom
+    assert caught.value is error
 
 
-@pytest.mark.unit
-@pytest.mark.asyncio
 async def test_send_test_email_given_no_resend_config_will_raise_email_send_error(
-    monkeypatch: pytest.MonkeyPatch,
+    resend_client: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """send_test_email：未設定 api_key 或 from_email 時應直接拋錯，不靜默略過（測試信的目的就是確認設定）。"""
-    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", None)
-    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", None)
-    mock_send = create_autospec(resend.Emails.send)
-    monkeypatch.setattr("app.features.auth.services.email_sender.resend.Emails.send", mock_send)
+    error = EmailSendError(message="Resend 尚未設定 API Key 或寄件人信箱，請確認環境變數")
+    monkeypatch.setattr(type(resend_client), "from_email", PropertyMock(side_effect=error), raising=False)
 
-    sender = ResendEmailSender()
-    with pytest.raises(EmailSendError):
-        await sender.send_test_email("admin@example.com")
+    with pytest.raises(EmailSendError) as caught:
+        await ResendEmailSender(resend_client).send_test_email("admin@example.com")
 
-    mock_send.assert_not_called()
+    assert caught.value is error
+    resend_client.send_email.assert_not_called()
 
 
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_send_test_email_given_config_ok_will_call_resend_send_and_return_result(
-    monkeypatch: pytest.MonkeyPatch,
+async def test_send_test_email_given_config_ok_will_send_business_copy_and_return_result(
+    resend_client: AsyncMock,
 ) -> None:
-    """send_test_email：設定齊全時應呼叫 Resend 寄信，並回傳含 provider_message_id 的結果。"""
-    mock_send = _patch_resend_ok(monkeypatch)
-
-    sender = ResendEmailSender()
     to_addr = "admin@example.com"
-    result = await sender.send_test_email(to_addr)
 
-    mock_send.assert_called_once()
-    call_kw = mock_send.call_args[0][0]
-    assert call_kw["from"] == "noreply@example.com"
-    assert call_kw["to"] == to_addr
-    assert call_kw["subject"] == "Fatkai 測試信件"
+    result = await ResendEmailSender(resend_client).send_test_email(to_addr)
 
+    resend_client.send_email.assert_awaited_once()
+    arguments = resend_client.send_email.call_args.kwargs
+    assert arguments["recipient"] == to_addr
+    assert arguments["subject"] == "Fatkai 測試信件"
+    assert "寄件人：noreply@example.com" in arguments["html"]
+    assert "送出時間（UTC）" in arguments["html"]
     assert result.to_email == to_addr
     assert result.from_email == "noreply@example.com"
     assert result.provider_message_id == "msg_1"
 
 
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_send_test_email_given_resend_raises_will_raise_email_send_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """send_test_email：Resend 拋例外時應包成 EmailSendError 並保留 cause。"""
-    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.api_key", "re_xxx")
-    monkeypatch.setattr("app.features.auth.services.email_sender.settings.RESEND.from_email", "noreply@example.com")
-    boom = RuntimeError("resend down")
-    monkeypatch.setattr(
-        "app.features.auth.services.email_sender.resend.Emails.send",
-        MagicMock(side_effect=boom),
-    )
+async def test_send_test_email_given_client_failure_will_raise_test_email_error(resend_client: AsyncMock) -> None:
+    error = EmailSendError()
+    resend_client.send_email.side_effect = error
 
-    sender = ResendEmailSender()
-    with pytest.raises(EmailSendError) as exc_info:
-        await sender.send_test_email("admin@example.com")
+    with pytest.raises(EmailSendError) as caught:
+        await ResendEmailSender(resend_client).send_test_email("admin@example.com")
 
-    assert exc_info.value.__cause__ is boom
+    assert caught.value.__cause__ is error
+    assert caught.value.message == "測試信寄送失敗，請確認 Resend 設定或稍後再試"
 
 
-@pytest.mark.unit
-@pytest.mark.asyncio
 async def test_send_test_email_given_slow_provider_will_return_time_after_resend_accepts(
-    monkeypatch: pytest.MonkeyPatch,
+    resend_client: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """send_test_email：sent_at 為收到 Resend 成功回應後的時間，而非呼叫前。"""
     before_send = datetime(2026, 9, 28, 1, 0, 0, tzinfo=UTC)
     after_send = datetime(2026, 9, 28, 1, 0, 5, tzinfo=UTC)
     clock = iter([before_send, after_send])
     monkeypatch.setattr("app.features.auth.services.email_sender.now_utc", lambda: next(clock))
-    _patch_resend_ok(monkeypatch)
 
-    result = await ResendEmailSender().send_test_email("admin@example.com")
+    result = await ResendEmailSender(resend_client).send_test_email("admin@example.com")
 
     assert result.sent_at == after_send
 
 
-@pytest.mark.unit
-@pytest.mark.asyncio
 async def test_send_test_email_given_clock_reads_will_sample_accepted_time_after_resend_returns(
-    monkeypatch: pytest.MonkeyPatch,
+    resend_client: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """以事件順序固定 accepted_at 必須在 Resend 成功返回之後才取樣（不只比對兩個時間值）。"""
     events: list[str] = []
     instants = iter([datetime(2026, 9, 28, 1, 0, 0, tzinfo=UTC), datetime(2026, 9, 28, 1, 0, 5, tzinfo=UTC)])
 
@@ -238,29 +145,13 @@ async def test_send_test_email_given_clock_reads_will_sample_accepted_time_after
         events.append("clock")
         return next(instants)
 
-    mock_send = _patch_resend_ok(monkeypatch)
-
-    def send_side_effect(_params: object) -> dict[str, str]:
+    async def send_side_effect(**_kwargs: str) -> str:
         events.append("send")
-        return {"id": "msg_1"}
+        return "msg_1"
 
-    mock_send.side_effect = send_side_effect
+    resend_client.send_email.side_effect = send_side_effect
     monkeypatch.setattr("app.features.auth.services.email_sender.now_utc", clock)
 
-    await ResendEmailSender().send_test_email("admin@example.com")
+    await ResendEmailSender(resend_client).send_test_email("admin@example.com")
 
     assert events == ["clock", "send", "clock"]
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_send_verification_email_given_resend_hangs_will_raise_email_send_error_after_timeout(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Resend 卡住時不得讓同步等待寄信的請求掛到 SDK 預設逾時：整體逾時後轉成 EmailSendError。"""
-    _patch_resend_ok(monkeypatch)
-    monkeypatch.setattr("app.features.auth.services.email_sender._RESEND_TIMEOUT_SECONDS", 0.05)
-    monkeypatch.setattr("app.features.auth.services.email_sender.resend.Emails.send", lambda _params: time.sleep(0.3))
-
-    with pytest.raises(EmailSendError):
-        await ResendEmailSender().send_verification_email("a@example.com", "http://localhost/verify")
