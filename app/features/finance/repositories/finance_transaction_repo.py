@@ -22,7 +22,7 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
         self,
         user_id: int,
         account_id: int | None = None,
-        category_id: int | None = None,
+        category_ids: list[int] | None = None,
         transaction_type: str | None = None,
         start_dt: datetime | None = None,
         end_dt: datetime | None = None,
@@ -41,8 +41,8 @@ class FinanceTransactionRepository(BaseRepository[FinanceTransaction]):
                     FinanceTransaction.transfer_account_id == account_id,
                 )
             )
-        if category_id is not None:
-            conditions.append(FinanceTransaction.category_id == category_id)
+        if category_ids is not None:
+            conditions.append(FinanceTransaction.category_id.in_(category_ids))
         if transaction_type is not None:
             conditions.append(FinanceTransaction.transaction_type == transaction_type)
         if start_dt is not None:

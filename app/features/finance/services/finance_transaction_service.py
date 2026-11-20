@@ -35,6 +35,7 @@ from app.features.finance.schemas.transaction_schema import (
     TransactionSyncRead,
     TransactionUpdate,
 )
+from app.features.finance.utils.budget_category import build_budget_category_rollup_ids
 from app.features.finance.utils.linked_goal_sync import build_linked_goal_sync_update
 from app.features.finance.utils.numeric import finance_amount_fits, normalize_finance_amount
 from app.features.finance.utils.transaction import expected_category_type_for_transaction
@@ -78,10 +79,20 @@ class FinanceTransactionService:
         start_dt = datetime.combine(params.start_date, time.min, tzinfo=TPE_TZ) if params.start_date else None
         end_dt = datetime.combine(params.end_date, time.max, tzinfo=TPE_TZ) if params.end_date else None
 
+        category_ids: list[int] | None = None
+        if params.category_id is not None and not params.include_child_categories:
+            category_ids = [params.category_id]
+        elif params.category_id is not None:
+            # 父分類預設包含其子分類的交易，與預算的分類 rollup 一致
+            child_ids_by_parent = await self.category_repo.list_direct_child_ids_by_parent_ids(
+                user_id, [params.category_id]
+            )
+            category_ids = build_budget_category_rollup_ids(params.category_id, child_ids_by_parent)
+
         page_data = await self.transaction_repo.list_by_user(
             user_id=user_id,
             account_id=params.account_id,
-            category_id=params.category_id,
+            category_ids=category_ids,
             transaction_type=params.transaction_type,
             start_dt=start_dt,
             end_dt=end_dt,

@@ -102,7 +102,10 @@ class TransactionListParams(AutoSchema):
     """[搜尋參數封裝] 交易列表篩選"""
 
     account_id: int | None = Field(None, description="依帳戶篩選")
-    category_id: int | None = Field(None, description="依分類篩選")
+    category_id: int | None = Field(None, description="依分類篩選；預設父分類包含其子分類的交易")
+    include_child_categories: bool = Field(
+        True, description="category_id 為父分類時是否包含子分類的交易；false 代表只看掛在該分類本身的交易"
+    )
     transaction_type: FinanceTransactionType | None = Field(None, description="依交易類型篩選")
     start_date: date | None = Field(None, description="開始日期（含，格式 YYYY-MM-DD）")
     end_date: date | None = Field(None, description="結束日期（含，格式 YYYY-MM-DD）")

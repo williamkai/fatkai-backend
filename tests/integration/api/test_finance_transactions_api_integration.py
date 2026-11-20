@@ -528,3 +528,43 @@ async def test_create_transaction_given_client_uuid_resent_after_delete_will_ret
     assert (await api.get(f"/transactions/{resource_id(created)}")).status_code == 404
     assert float((await get_account(api, bank_id))["current_balance"]) == pytest.approx(1000.0)
     assert float((await get_account(api, wallet_id))["current_balance"]) == pytest.approx(0.0)
+
+
+async def test_list_transactions_given_parent_category_filter_will_include_child_category_transactions(
+    async_client: AsyncClient,
+    api_user_factory: ApiUserFactory,
+) -> None:
+    api = await create_finance_api(async_client, api_user_factory)
+    account_id = resource_id(await create_account(api, name="分類篩選", initial_balance="1000.00"))
+    parent_id = resource_id(await create_category(api, name="篩選父層", category_type="expense"))
+    child_id = resource_id(await create_category(api, name="篩選子層", category_type="expense", parent_id=parent_id))
+    other_id = resource_id(await create_category(api, name="篩選其他", category_type="expense"))
+    tx_ids: dict[str, int] = {}
+    for key, category_id in (("parent", parent_id), ("child", child_id), ("other", other_id)):
+        created = await create_transaction(
+            api,
+            account_id=account_id,
+            category_id=category_id,
+            transaction_type="expense",
+            amount="10.00",
+            transaction_at="2026-06-20T12:00:00+00:00",
+        )
+        tx_ids[key] = resource_id(created)
+
+    by_parent = {
+        resource_id(i) for i in response_items(await api.get("/transactions/", params={"category_id": parent_id}))
+    }
+    by_child = {
+        resource_id(i) for i in response_items(await api.get("/transactions/", params={"category_id": child_id}))
+    }
+
+    exact_parent = {
+        resource_id(i)
+        for i in response_items(
+            await api.get("/transactions/", params={"category_id": parent_id, "include_child_categories": "false"})
+        )
+    }
+
+    assert exact_parent == {tx_ids["parent"]}
+    assert by_parent == {tx_ids["parent"], tx_ids["child"]}
+    assert by_child == {tx_ids["child"]}
