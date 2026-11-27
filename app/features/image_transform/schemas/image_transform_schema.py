@@ -32,7 +32,7 @@ class ImageTransformCreateInput:
 
     def __init__(  # noqa: PLR0913 - FastAPI 以參數宣告每個表單欄位
         self,
-        file: UploadFile = File(..., description="要轉換的原圖（JPG／PNG／GIF／WebP）"),
+        file: UploadFile = File(..., description="要轉換的原圖（JPG／PNG／GIF／WebP／AVIF）"),
         style_id: int = Form(..., ge=1, description="啟用中的風格 ID"),
         strength: float | None = Form(
             default=None, ge=USER_STRENGTH_MIN, le=USER_STRENGTH_MAX, description="轉換強度；省略則用風格預設"

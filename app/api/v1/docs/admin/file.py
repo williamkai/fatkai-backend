@@ -110,7 +110,7 @@ Admin 上傳可重複取用的靜態素材（`purpose = library`），不綁定�
 ## 支援格式與大小
 | 類型 | 格式 | 上限 |
 |---|---|---|
-| 圖片 | JPG / PNG / GIF / WebP | 10 MB |
+| 圖片 | JPG / PNG / GIF / WebP / AVIF | 10 MB |
 | 影片 | MP4 / WebM | 200 MB |
 
 型別一律以檔頭 magic bytes 判定，不信任 client 宣告的檔名與 Content-Type。
@@ -132,7 +132,7 @@ UPLOAD_RESPONSES: dict[int | str, dict[str, Any]] = cast(
         BusinessError,
         description="檔案不合法",
         examples={
-            "格式不支援": "檔案內容不是支援的格式（圖片：JPG/PNG/GIF/WebP；影片：MP4/WebM）",
+            "格式不支援": "檔案內容不是支援的格式（圖片：JPG/PNG/GIF/WebP/AVIF；影片：MP4/WebM）",
             "型別不一致": "檔案內容與宣告的格式不一致",
             "超過大小": "檔案大小超過限制（最大 200 MB）",
             "缺少檔名": "無效的檔案，缺少檔案名稱",

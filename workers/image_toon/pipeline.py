@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # 與 API 上傳檔名規則一致：uuid4 hex + 副檔名，只允許單一檔名，杜絕路徑穿越
-_SOURCE_FILENAME_PATTERN = re.compile(r"[0-9a-f]{32}\.(?:jpg|png|gif|webp)")
+_SOURCE_FILENAME_PATTERN = re.compile(r"[0-9a-f]{32}\.(?:jpg|png|gif|webp|avif)")
 # 結果圖一律輸出 WebP；API 依檔頭與副檔名重新驗證
 _OUTPUT_SUFFIX = ".webp"
 _OUTPUT_FORMAT = "WEBP"

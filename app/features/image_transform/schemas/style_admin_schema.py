@@ -64,7 +64,7 @@ class ImageTransformTrialInput:
 
     def __init__(
         self,
-        file: UploadFile = File(..., description="要轉換的原圖（JPG／PNG／GIF／WebP）"),
+        file: UploadFile = File(..., description="要轉換的原圖（JPG／PNG／GIF／WebP／AVIF）"),
         params: str = Form(..., max_length=20_000, description="GenerationParams 的 JSON 字串；seed 為 null 時隨機"),
     ) -> None:
         self.file = file

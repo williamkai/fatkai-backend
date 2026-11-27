@@ -384,6 +384,7 @@ ALLOWED_IMAGE_TYPES: frozenset[str] = frozenset(
         "image/png",
         "image/gif",
         "image/webp",
+        "image/avif",
     }
 )
 
