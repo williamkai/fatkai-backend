@@ -42,6 +42,7 @@ _CONTENT_TYPE_EXT: dict[str, str] = {
     "image/png": ".png",
     "image/gif": ".gif",
     "image/webp": ".webp",
+    "image/avif": ".avif",
     "video/mp4": ".mp4",
     "video/webm": ".webm",
 }
@@ -97,7 +98,7 @@ IMAGE_TRANSFORM_SOURCE_POLICY = _UploadPolicy(
 )
 _MEDIA_LIBRARY_POLICY = _UploadPolicy(
     allowed_types=ALLOWED_MEDIA_TYPES,
-    reject_message="檔案內容不是支援的格式（圖片：JPG/PNG/GIF/WebP；影片：MP4/WebM）",
+    reject_message="檔案內容不是支援的格式（圖片：JPG/PNG/GIF/WebP/AVIF；影片：MP4/WebM）",
 )
 
 

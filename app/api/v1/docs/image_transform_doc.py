@@ -51,7 +51,7 @@ CREATE_DESC = """
 ## 參數限制
 - `style_id`：`GET /image-transforms/options` 回傳的啟用中風格；不存在或已停用回 404。
 - 可調整參數的範圍見 `GET /image-transforms/options` 的 `limits`，超出範圍回 422。
-- 原圖支援 JPG／PNG／GIF／WebP，最大 50 MB；一般 `/files/upload` 上限仍為 10 MB。
+- 原圖支援 JPG／PNG／GIF／WebP／AVIF，最大 50 MB；一般 `/files/upload` 上限仍為 10 MB。
 - 每位使用者同時最多 3 筆 `pending` 的 Job。
 
 ## 模組權限

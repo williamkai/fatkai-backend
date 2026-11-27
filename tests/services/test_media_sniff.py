@@ -1,8 +1,9 @@
 # tests/services/test_media_sniff.py
-"""影片 magic bytes 判定測試（brand 白名單與 EBML DocType 辨識）。"""
+"""媒體 magic bytes 判定測試（ISO BMFF brand 白名單、AVIF 與 EBML DocType 辨識）。"""
 
 import pytest
 
+from app.features.file.utils.image_sniff import sniff_image_mime
 from app.features.file.utils.media_sniff import sniff_media_mime, sniff_video_mime
 
 
@@ -77,3 +78,46 @@ def test_sniff_media_given_image_will_still_return_image_mime() -> None:
 @pytest.mark.unit
 def test_sniff_media_given_video_will_return_video_mime() -> None:
     assert sniff_media_mime(_ftyp(b"isom")) == "video/mp4"
+
+
+def _ftyp_with_compatible(major: bytes, *compatible: bytes) -> bytes:
+    """組出含 compatible brands 的 ftyp box；box size 與實際長度一致。"""
+    body = b"ftyp" + major + b"\x00" * 4 + b"".join(compatible)
+    return (len(body) + 4).to_bytes(4, "big") + body + b"\x00" * 8
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("major", [b"avif", b"avis"])
+def test_sniff_image_given_avif_major_brand_will_return_avif(major: bytes) -> None:
+    """avif 為靜態圖、avis 為動圖，MIME 都是 image/avif。"""
+    assert sniff_image_mime(_ftyp_with_compatible(major, b"mif1", b"miaf")) == "image/avif"
+
+
+@pytest.mark.unit
+def test_sniff_image_given_avif_only_in_compatible_brands_will_return_avif() -> None:
+    """有些編碼器 major brand 寫 mif1，avif 只出現在 compatible brands。"""
+    assert sniff_image_mime(_ftyp_with_compatible(b"mif1", b"miaf", b"avif")) == "image/avif"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("major", [b"heic", b"mif1"])
+def test_sniff_image_given_non_avif_heif_will_return_none(major: bytes) -> None:
+    """HEIC 與 AVIF 共用 HEIF 結構，但瀏覽器幾乎無法顯示，不可放行。"""
+    assert sniff_image_mime(_ftyp_with_compatible(major, b"mif1", b"heic")) is None
+
+
+@pytest.mark.unit
+def test_sniff_image_given_avif_only_in_minor_version_will_return_none() -> None:
+    """offset 12 是 minor version，不是 brand。"""
+    content = (32).to_bytes(4, "big") + b"ftyp" + b"XXXX" + b"avif" + b"\x00" * 16
+
+    assert sniff_image_mime(content) is None
+
+
+@pytest.mark.unit
+def test_sniff_media_given_avif_will_not_be_classified_as_mp4() -> None:
+    """AVIF 與 MP4 同為 ISO BMFF；統一入口必須回傳圖片而非影片。"""
+    content = _ftyp_with_compatible(b"avif", b"mif1", b"miaf")
+
+    assert sniff_media_mime(content) == "image/avif"
+    assert sniff_video_mime(content) is None

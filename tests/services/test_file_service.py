@@ -796,6 +796,38 @@ async def test_upload_library_file_given_generic_content_type_will_accept(
     assert file_repo.create.await_args.args[0]["file_type"] == "video/mp4"
 
 
+# 最小 AVIF 檔頭（box size + ftyp + avif brand + minor version + compatible brands）
+_MIN_AVIF_BYTES = (28).to_bytes(4, "big") + b"ftyp" + b"avif" + b"\x00" * 4 + b"mif1miafMA1B"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("content_type", ["image/avif", "application/octet-stream"])
+async def test_upload_file_given_avif_will_persist_with_avif_extension(
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    content_type: str,
+) -> None:
+    """AVIF 依檔頭判定；瀏覽器給不出型別時送 octet-stream 也要放行，副檔名一律由後端決定。"""
+    monkeypatch.setattr("app.features.file.services.file_service.UPLOAD_DIR", tmp_path)
+    file_repo = AsyncMock(spec=FileResourceRepository)
+    file_repo.create = AsyncMock(return_value=SimpleNamespace(id=5, url="/v1/files/public/x.avif"))
+    svc = FileService(mock_db, file_repo)
+
+    up = AsyncMock(spec=UploadFile)
+    up.content_type = content_type
+    up.filename = "photo.avif"
+    up.read = _stub_read(_MIN_AVIF_BYTES)
+
+    await svc._upload_file_uncommitted(user_id=1, file=up)
+
+    payload = file_repo.create.await_args.args[0]
+    assert payload["file_type"] == "image/avif"
+    assert payload["url"].endswith(".avif")
+    assert [p.suffix for p in tmp_path.iterdir()] == [".avif"]
+
+
 # ── worker 產出圖片登記 ──────────────────────────────────────────────────────
 
 _GENERATED_PNG_NAME = "c" * 32 + ".png"

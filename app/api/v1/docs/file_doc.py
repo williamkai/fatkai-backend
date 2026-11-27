@@ -15,7 +15,7 @@ from app.core.exceptions.types import BusinessError, FileStorageError, NotFoundE
 UPLOAD_SUMMARY = "上傳圖片檔案"
 UPLOAD_DESC = """
 ## 功能說明
-上傳圖片並將其保存至伺服器。支援 JPG, PNG, GIF, WEBP 格式。
+上傳圖片並將其保存至伺服器。支援 JPG, PNG, GIF, WEBP, AVIF 格式（AVIF 含動圖）。
 成功上傳後，將回傳一組對外的公開 `url`。
 
 ## 💡 使用情境
