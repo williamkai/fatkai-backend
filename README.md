@@ -1,6 +1,22 @@
 # Fatkai API
 
-個人健康、財務與生活管理用的 FastAPI 後端。Fatkai 涵蓋飲食紀錄、體態數據、健身紀錄、筆記與留言、聊天室、推播通知、人生計算器、約會邀請、檔案上傳與財務記帳，Web 前端透過 HttpOnly Cookie 進行驗證。
+個人健康、財務與生活管理平台 **Kai Studio** 的後端。個人獨立開發，從需求、資料模型、API、測試到部署一手包辦，目前已經上線，也是我自己在用的工具。
+
+- 線上網站：<https://fatkai.idv.tw>
+- 前端 repo：[fatkai-frontend](https://github.com/williamkai/fatkai-frontend)（Vue 3 + TypeScript PWA）
+
+功能涵蓋飲食紀錄、體態數據、健身紀錄、教練工具、筆記與留言、聊天室、推播通知、人生計算器、約會邀請、圖片轉換、檔案上傳與財務記帳；Web 前端透過 HttpOnly Cookie 進行驗證。
+
+## 專案亮點
+
+- **分層清楚的 Feature-Oriented Architecture**：Endpoint → Service／Use Case → Repository 職責分離，跨 feature 的協調集中在 Use Case，每個寫入請求只有一次 commit。規範寫在 [`AGENTS.md`](AGENTS.md)，重要的架構決策記錄在 17 份 [ADR](docs/adr/)。
+- **完整的自動化測試**：約 3,900 個測試，涵蓋單元測試、Service 整合測試與 API E2E；整合測試使用真實的 PostgreSQL 與 Redis，每個案例在獨立 transaction 中執行後回滾。Pyright 型別檢查涵蓋 `app/` 與全部測試。
+- **安全的身分驗證**：JWT 只放在 HttpOnly Cookie，refresh token 輪替；Redis 撤銷清單與 permission epoch 讓權限變更立即生效。Google OAuth 使用 PKCE，登入與註冊有 Cloudflare Turnstile 和 rate limit。
+- **即時與背景處理**：聊天室使用 WebSocket，跨 worker 以 Redis Pub/Sub 廣播；Web Push 支援多裝置推播；圖片轉換交給獨立 Worker，透過 Redis Streams 取得 Job，在 CPU 上執行 Stable Diffusion 1.5。
+- **支援前端離線同步**：提供游標分頁的同步 API，寫入以 `client_uuid` 保證冪等，讓前端 PWA 離線記錄後能安全補送。
+- **數值精度**：金額與營養素的業務計算全程使用 Decimal，資料庫欄位使用 Numeric。
+- **自動化部署**：推送版本 tag 後，GitHub Actions 先跑 CI（Ruff、Pyright、全部測試），再建置 Docker image 推到 GHCR，透過 Cloudflare Access SSH 部署到家用伺服器的 Docker Compose。
+- **可視化文件**：[`docs/diagrams/`](docs/diagrams/) 有系統全貌、分層架構、ER 圖與各 feature 的流程圖，全部以 Mermaid 撰寫。
 
 ## 技術棧
 
@@ -91,7 +107,7 @@ app/
 | 圖片轉換 | 後台管理的 Style、使用者可調整的 Generation Params、非同步 Job 與 Worker、Trial Run、Model Inventory |
 | 檔案 | 上傳生命週期、筆記附件、孤兒檔案管理 |
 
-正式網域用語定義在 [`CONTEXT.md`](CONTEXT.md)。架構決策在 [`docs/adr/`](docs/adr/)，實作取捨在 [`docs/decisions/known-design-decisions.md`](docs/decisions/known-design-decisions.md)。
+正式網域用語定義在 [`CONTEXT.md`](CONTEXT.md)，架構決策在 [`docs/adr/`](docs/adr/)。
 
 **Fork 機制小補充**：食物庫／動作庫是所有使用者共筆維護的公開 wiki。除了既有的 Fork-on-Log（透過飲食/健身紀錄第一次引用公開項目時自動 fork），`POST /v1/food-items/`／`POST /v1/exercises/` 手打全新項目時也會立即自動 fork 一份給建立者自己。名稱、營養等一般欄位不受後續 Wiki 編輯影響；Catalog Representative Image 是明確的共享例外，仍依 known-design §35 同步，不能視為歷史 Snapshot。
 
@@ -176,20 +192,16 @@ make dk-clean
 
 | 用途 | 來源 |
 |---|---|
-| 文件總覽與規劃狀態 | [`docs/README.md`](docs/README.md) |
-| AI agent 與工程規範 | [`AGENTS.md`](AGENTS.md) |
+| 工程規範（同時作為 AI agent 的指引） | [`AGENTS.md`](AGENTS.md) |
 | 正式網域用語 | [`CONTEXT.md`](CONTEXT.md) |
 | 架構決策 | [`docs/adr/`](docs/adr/) |
-| 已知的實作取捨 | [`known-design-decisions.md`](docs/decisions/known-design-decisions.md) 主題索引；正文位於 [`known-design/`](docs/decisions/known-design/) |
-| 正式環境備份與還原 | [`backup-and-restore.md`](docs/operations/backup-and-restore.md) |
-| Worker 的 Redis 權限隔離 | [`image-toon-redis-acl.md`](docs/operations/image-toon-redis-acl.md) |
-| 圖片轉換設計與進度 | [`image-transform-engine.md`](docs/planning/image-transform-engine.md)、[ADR-0008](docs/adr/0008-background-workers-via-redis-streams.md)、[ADR-0009](docs/adr/0009-image-transform-styles-in-database.md) |
+| 圖片轉換設計 | [ADR-0008](docs/adr/0008-background-workers-via-redis-streams.md)、[ADR-0009](docs/adr/0009-image-transform-styles-in-database.md) |
 | 架構圖（依賴、ER、各 feature） | [`docs/diagrams/`](docs/diagrams/) |
-| 審查紀錄與發版前審查規則 | [`docs/code-review/current.md`](docs/code-review/current.md)、[`review-process.md`](docs/agent-playbooks/review-process.md) |
+| 整合測試架構 | [`integration-test-architecture.md`](docs/testing/integration-test-architecture.md) |
 | OpenAPI 契約文字 | `app/api/v1/docs/` 與執行中的 `/docs` UI |
 
 功能實際行為以 `app/features/<name>/`、`app/use_cases/`、測試與 OpenAPI 文件為準。這份 README 只維持總覽層級，不要在這裡重複 endpoint 或資料表的完整契約。
 
 ## License
 
-MIT
+[MIT](LICENSE)
